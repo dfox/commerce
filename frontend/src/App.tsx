@@ -148,7 +148,7 @@ function CartItems({
   onDecrease: (item: CartItem) => void;
   onRemove: (item: CartItem) => void;
 }) {
-  const tableRef = useRef<HTMLTableElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const emptyRef = useRef<HTMLParagraphElement>(null);
   const removing = useRef<{ productId: string; index: number } | null>(null);
 
@@ -161,7 +161,7 @@ function CartItems({
       return;
     }
 
-    const buttons = tableRef.current?.querySelectorAll<HTMLButtonElement>("[data-remove]");
+    const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>("[data-remove]");
     const target = buttons?.[Math.min(removed.index, buttons.length - 1)] ?? emptyRef.current;
     target?.focus();
   }, [items]);
@@ -175,60 +175,51 @@ function CartItems({
   const newestFirst = [...items].reverse();
 
   return (
-    <table ref={tableRef}>
-      <thead>
-        <tr>
-          <th scope="col" className="cart-detail">Sku</th>
-          <th scope="col">Name</th>
-          <th scope="col" className="cart-detail">Description</th>
-          <th scope="col" className="number">Quantity</th>
-          <th scope="col" className="cart-detail">Updated</th>
-          <th scope="col"><span className="visually-hidden">Actions</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        {newestFirst.map((item, index) => (
-          <tr key={item.productId}>
-            <td className="cart-detail">{item.sku}</td>
-            <td>{item.name}</td>
-            <td className="cart-detail">{item.description}</td>
-            <td className="number">
-              <span className="quantity">
-                <ActionButton
-                  // The server rejects a quantity of 0, so the remove button handles the last one
-                  disabled={!canUpdate || item.quantity <= 1}
-                  aria-label={`Decrease quantity of ${item.name}`}
-                  onClick={() => onDecrease(item)}
-                >
-                  −
-                </ActionButton>
-                {item.quantity}
-                <ActionButton
-                  disabled={!canUpdate}
-                  aria-label={`Increase quantity of ${item.name}`}
-                  onClick={() => onIncrease(item)}
-                >
-                  +
-                </ActionButton>
-              </span>
-            </td>
-            <td className="cart-detail">{new Date(item.updatedAt).toLocaleString()}</td>
-            <td className="number">
+    <ul ref={listRef} className="cart-items">
+      {newestFirst.map((item, index) => (
+        <li key={item.productId} className="cart-item">
+          <div className="cart-item-details">
+            <h3 className="cart-item-name">{item.name}</h3>
+            <div className="cart-item-meta">{item.sku}</div>
+            <div className="cart-item-meta">{item.description}</div>
+            <div className="cart-item-meta">
+              Updated {new Date(item.updatedAt).toLocaleString()}
+            </div>
+          </div>
+          <div className="cart-item-controls">
+            <span className="quantity">
               <ActionButton
-                data-remove
-                disabled={!canUpdate}
-                aria-label={`Remove ${item.name} from cart`}
-                onClick={() => {
-                  removing.current = { productId: item.productId, index };
-                  onRemove(item);
-                }}
+                // The server rejects a quantity of 0, so the remove button handles the last one
+                disabled={!canUpdate || item.quantity <= 1}
+                aria-label={`Decrease quantity of ${item.name}`}
+                onClick={() => onDecrease(item)}
               >
-                Remove
+                −
               </ActionButton>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+              {item.quantity}
+              <ActionButton
+                disabled={!canUpdate}
+                aria-label={`Increase quantity of ${item.name}`}
+                onClick={() => onIncrease(item)}
+              >
+                +
+              </ActionButton>
+            </span>
+            <ActionButton
+              data-remove
+              className="cart-item-remove"
+              disabled={!canUpdate}
+              aria-label={`Remove ${item.name} from cart`}
+              onClick={() => {
+                removing.current = { productId: item.productId, index };
+                onRemove(item);
+              }}
+            >
+              Remove
+            </ActionButton>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

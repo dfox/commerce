@@ -96,7 +96,7 @@ class ServerTest {
     }
 
     @Test
-    fun `test root endpoint`() = testApplication {
+    fun `the built-in cart starts empty`() = testApplication {
         val dependencies = Dependencies()
 
         application {
@@ -106,7 +106,8 @@ class ServerTest {
 
         val response = client.get("/cart/9044d7c4-7bea-4370-b9a5-cb6461b67ca2")
 
-        assertEquals(2, response.toCart().items.size)
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(emptyList(), response.toCart().items)
     }
 
     @Test
@@ -419,12 +420,12 @@ class ServerTest {
         val received = mutableListOf<ServerSentEvent>()
         val sseClient = createClient { install(SSE) }
 
-        // Seeding Dependencies saves 3 events and seeding this test's cart saves 3 more, so the
-        // oldest has already been dropped from the replay. Heartbeats aren't events.
+        // Seeding Dependencies saves 1 event and seeding this test's cart saves 3 more, which
+        // all fit in the replay. Heartbeats aren't events.
         sseClient.sse("/events") {
-            incoming.filter { it.data != null }.take(CartRepository.EVENT_REPLAY_SIZE + 1).collect { event ->
+            incoming.filter { it.data != null }.take(5).collect { event ->
                 received.add(event)
-                if (received.size == CartRepository.EVENT_REPLAY_SIZE) {
+                if (received.size == 4) {
                     val response = postItem(body = """{"productId":"$newProduct","quantity":3}""")
                     assertEquals(HttpStatusCode.OK, response.status)
                 }
