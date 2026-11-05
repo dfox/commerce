@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ActionButton } from "./ActionButton";
 
 type Product = {
   id: string;
@@ -52,35 +53,36 @@ export function ProductList({
         <p>No products available.</p>
       )}
       {state.status === "loaded" && state.products.length > 0 && (
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Sku</th>
-              <th scope="col">Name</th>
-              <th scope="col">Description</th>
-              <th scope="col"><span className="visually-hidden">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {state.products.map((product) => (
-              <tr key={product.id}>
-                <td>{product.sku}</td>
-                <td>{product.name}</td>
-                <td>{product.description}</td>
-                <td className="number">
-                  <button
-                    type="button"
-                    disabled={!canAdd}
-                    aria-label={`Add ${product.name} to cart`}
-                    onClick={() => onAdd(product.id)}
-                  >
-                    Add to cart
-                  </button>
-                </td>
+        <div className="scrollable">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Sku</th>
+                <th scope="col">Name</th>
+                <th scope="col">Description</th>
+                <th scope="col"><span className="visually-hidden">Actions</span></th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {state.products.map((product) => (
+                <tr key={product.id}>
+                  <td>{product.sku}</td>
+                  <td>{product.name}</td>
+                  <td>{product.description}</td>
+                  <td className="number">
+                    <ActionButton
+                      disabled={!canAdd}
+                      aria-label={`Add ${product.name} to cart`}
+                      onClick={() => onAdd(product.id)}
+                    >
+                      Add to cart
+                    </ActionButton>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );

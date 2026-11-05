@@ -225,14 +225,14 @@ class CartServiceTest {
     fun testEventsKeepsOnlyRecentEventsForNewSubscribers() = runBlocking {
         val created = Cart.create(cartId, now())
         cartRepository.save(created).unwrap()
-        (1..CartService.EVENT_REPLAY_SIZE).forEach { sequenceNumber ->
+        (1..CartRepository.EVENT_REPLAY_SIZE).forEach { sequenceNumber ->
             cartRepository.save(CartItemAdded(cartId, sequenceNumber, now(), Uuid.random(), 1)).unwrap()
         }
 
         val replayed = service.events.replayCache.map { it as CartEvent }
 
-        assertEquals(CartService.EVENT_REPLAY_SIZE, replayed.size)
+        assertEquals(CartRepository.EVENT_REPLAY_SIZE, replayed.size)
         assertEquals(1, replayed.first().sequenceNumber)
-        assertEquals(CartService.EVENT_REPLAY_SIZE, replayed.last().sequenceNumber)
+        assertEquals(CartRepository.EVENT_REPLAY_SIZE, replayed.last().sequenceNumber)
     }
 }

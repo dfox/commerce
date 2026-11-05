@@ -17,6 +17,7 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.testing.*
 import io.ktor.sse.*
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.take
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -159,6 +160,16 @@ class ServerTest {
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals(4, response.toCart().items.first { it.productId == productA }.quantity)
+    }
+
+    @Test
+    fun `items stay in the order they were added when quantities change`() = serverTest {
+        val newProduct = Uuid.random()
+        val _ = postItem(body = """{"productId":"$newProduct","quantity":1}""")
+
+        val response = patchQuantity(body = """{"quantity":5}""")
+
+        assertEquals(listOf(productA, productB, newProduct), response.toCart().items.map { it.productId })
     }
 
     @Test
@@ -408,19 +419,24 @@ class ServerTest {
         val received = mutableListOf<ServerSentEvent>()
         val sseClient = createClient { install(SSE) }
 
-        // 3 events from seeding Dependencies and 3 from seeding this test's cart
+        // Seeding Dependencies saves 3 events and seeding this test's cart saves 3 more, so the
+        // oldest has already been dropped from the replay. Heartbeats aren't events.
         sseClient.sse("/events") {
-            incoming.take(7).collect { event ->
+            incoming.filter { it.data != null }.take(CartRepository.EVENT_REPLAY_SIZE + 1).collect { event ->
                 received.add(event)
-                if (received.size == 6) {
+                if (received.size == CartRepository.EVENT_REPLAY_SIZE) {
                     val response = postItem(body = """{"productId":"$newProduct","quantity":3}""")
                     assertEquals(HttpStatusCode.OK, response.status)
                 }
             }
         }
 
-        assertEquals("$cartId:0", received[3].id)
-        assertEquals("CartCreated", received[3].event)
+        val testCartEvents = received.takeLast(4)
+        assertEquals(
+            listOf("$cartId:0", "$cartId:1", "$cartId:2", "$cartId:3"),
+            testCartEvents.map { it.id }
+        )
+        assertEquals("CartCreated", testCartEvents.first().event)
 
         val added = received.last()
         assertEquals("$cartId:3", added.id)

@@ -2,9 +2,15 @@ package io.dfox.commerce.domain
 
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test
@@ -188,10 +194,8 @@ class InMemoryCartRepositoryTest {
     }
 
     @Test
-    fun testListenersReceiveOnlySavedEvents() = runBlocking {
+    fun testEventsPublishesOnlySavedEvents() = runBlocking {
         val repository = InMemoryCartRepository()
-        val received = mutableListOf<CartEvent>()
-        repository.addListener { event -> received.add(event) }
         val cartId = Uuid.random()
         val created = Cart.create(cartId, now())
         val conflicting = CartItemAdded(cartId, 5, now(), Uuid.random(), 1)
@@ -202,34 +206,63 @@ class InMemoryCartRepositoryTest {
             repository.save(conflicting).getError()
         )
 
-        assertEquals(listOf<CartEvent>(created), received)
+        assertEquals(listOf<CartEvent>(created), repository.events.replayCache)
     }
 
     @Test
-    fun testRemovedListenerIsNotNotified() = runBlocking {
+    fun testEventsDeliversNewEventsToSubscribers() = runBlocking {
         val repository = InMemoryCartRepository()
-        val received = mutableListOf<CartEvent>()
-        val listener: (CartEvent) -> Unit = { event -> received.add(event) }
-        repository.addListener(listener)
-        repository.removeListener(listener)
+        val cartId = Uuid.random()
+        val created = Cart.create(cartId, now())
+        val added = CartItemAdded(cartId, 1, now(), Uuid.random(), 1)
 
-        repository.save(Cart.create(Uuid.random(), now())).unwrap()
+        val received = async(start = CoroutineStart.UNDISPATCHED) {
+            repository.events.take(2).toList()
+        }
 
-        assertEquals(emptyList(), received)
+        repository.save(created).unwrap()
+        repository.save(added).unwrap()
+
+        assertEquals(listOf(created, added), received.await())
     }
 
     @Test
-    fun testFailingListenerDoesNotFailSaveOrOtherListeners() = runBlocking {
+    fun testFailingSubscriberDoesNotFailSaveOrOtherSubscribers() = runBlocking {
         val repository = InMemoryCartRepository()
-        val received = mutableListOf<CartEvent>()
-        repository.addListener { throw IllegalStateException("Listener failed") }
-        repository.addListener { event -> received.add(event) }
         val created = Cart.create(Uuid.random(), now())
+
+        val failing = async(start = CoroutineStart.UNDISPATCHED) {
+            runCatching {
+                repository.events.collect { throw IllegalStateException("Subscriber failed") }
+            }
+        }
+        val other = async(start = CoroutineStart.UNDISPATCHED) { repository.events.first() }
 
         repository.save(created).unwrap()
 
-        assertEquals(listOf<CartEvent>(created), received)
+        assertEquals(created, other.await())
+        assertEquals("Subscriber failed", failing.await().exceptionOrNull()?.message)
         assertNotNull(repository.findCart(created.id))
         Unit
+    }
+
+    @Test
+    fun testSlowSubscriberDoesNotHoldUpSaves() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val cartId = Uuid.random()
+        val saves = CartRepository.EVENT_REPLAY_SIZE * 2
+
+        val slow = launch(start = CoroutineStart.UNDISPATCHED) {
+            repository.events.collect { awaitCancellation() }
+        }
+
+        repository.save(Cart.create(cartId, now())).unwrap()
+        (1..saves).forEach { sequenceNumber ->
+            repository.save(CartItemAdded(cartId, sequenceNumber, now(), Uuid.random(), 1)).unwrap()
+        }
+        slow.cancel()
+
+        assertEquals(saves, repository.findCart(cartId)?.version)
+        assertEquals(saves, repository.events.replayCache.last().sequenceNumber)
     }
 }

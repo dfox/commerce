@@ -4,10 +4,64 @@
   line-height: 1.5;
 }
 
+body {
+  margin: 0;
+}
+
 main {
-  max-width: 48rem;
+  max-width: 96rem;
   margin: 0 auto;
   padding: 2rem 1rem;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+}
+
+.scrollable {
+  overflow: auto;
+}
+
+/* Fill the window, with the lists scrolling in the space above the event log */
+@media (min-width: 64rem) and (min-height: 40rem) {
+  main {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: 100dvh;
+    padding: 1rem;
+  }
+
+  h1 {
+    margin: 0;
+  }
+
+  .columns {
+    flex: 1;
+    min-height: 0;
+    /* The cart is never narrower than its table, so all of its columns stay visible */
+    grid-template-columns: minmax(0, 1fr) minmax(min-content, 40%);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .columns > section {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .scrollable {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .event-log {
+    /* The header and 5 events, at 2.5rem of text and padding plus a 1px border per row */
+    height: calc(6 * 2.5rem + 6px);
+    max-height: none;
+  }
 }
 
 table {
@@ -22,8 +76,32 @@ td {
   text-align: left;
 }
 
+th {
+  position: sticky;
+  top: 0;
+  background: Canvas;
+}
+
 .number {
   text-align: right;
+}
+
+button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Too narrow for every cart column. The product list still shows the sku and description. */
+@media (max-width: 40rem) {
+  .cart-detail {
+    display: none;
+  }
+}
+
+.quantity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .visually-hidden {

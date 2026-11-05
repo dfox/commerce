@@ -3,7 +3,10 @@ package io.dfox.commerce.domain
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
-import org.slf4j.LoggerFactory
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.uuid.Uuid
@@ -11,18 +14,16 @@ import kotlin.uuid.Uuid
 class InMemoryCartRepository : CartRepository {
 
     private val snapshots = ConcurrentHashMap<Uuid, Cart>()
-    private val events = ConcurrentHashMap<Uuid, CopyOnWriteArrayList<CartEvent>>()
-    private val listeners = CopyOnWriteArrayList<(CartEvent) -> Unit>()
+    private val eventsByCart = ConcurrentHashMap<Uuid, CopyOnWriteArrayList<CartEvent>>()
 
-    private val logger = LoggerFactory.getLogger(InMemoryCartRepository::class.java)
+    // Dropping the oldest events means tryEmit never fails, and a slow subscriber
+    // misses events rather than holding up a save
+    private val _events = MutableSharedFlow<CartEvent>(
+        replay = CartRepository.EVENT_REPLAY_SIZE,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
 
-    override fun addListener(listener: (CartEvent) -> Unit) {
-        listeners.addIfAbsent(listener)
-    }
-
-    override fun removeListener(listener: (CartEvent) -> Unit) {
-        listeners.remove(listener)
-    }
+    override val events: SharedFlow<CartEvent> = _events.asSharedFlow()
 
     override suspend fun findCart(id: Uuid): Cart? {
         // Read the snapshot first: save appends events before publishing the
@@ -31,7 +32,7 @@ class InMemoryCartRepository : CartRepository {
         // of the list, whereas List.drop can re-read the list as it grows.
 
         val snapshot = snapshots[id]
-        val entityEvents = events[id]
+        val entityEvents = eventsByCart[id]
         return if (entityEvents == null) {
             null
         }
@@ -60,7 +61,7 @@ class InMemoryCartRepository : CartRepository {
                 else {
                     val newEvents = CopyOnWriteArrayList<CartEvent>()
                     newEvents.add(event)
-                    events[event.id] = newEvents
+                    eventsByCart[event.id] = newEvents
                     Cart.applyCreate(event)
                 }
             }
@@ -71,7 +72,7 @@ class InMemoryCartRepository : CartRepository {
             else {
                 if (snapshot.version == event.sequenceNumber - 1) {
                     val updated = snapshot.applyEvent(event)
-                    events.getValue(event.id).add(event)
+                    eventsByCart.getValue(event.id).add(event)
                     updated
                 }
                 else {
@@ -83,23 +84,11 @@ class InMemoryCartRepository : CartRepository {
             }
         }
 
-        // Notify outside compute so that listeners never run while holding the map's lock
+        // Emit outside compute so that subscribers never run while holding the map's lock
         if (result.isOk) {
-            notifyListeners(event)
+            _events.tryEmit(event)
         }
         return result
-    }
-
-    private fun notifyListeners(event: CartEvent) {
-        listeners.forEach { listener ->
-            // The event is already saved, so a failing listener must not fail the save
-            try {
-                listener(event)
-            }
-            catch (e: Exception) {
-                logger.error("Cart event listener failed for event: $event", e)
-            }
-        }
     }
 
     private fun replay(entityEvents: List<CartEvent>): Cart {

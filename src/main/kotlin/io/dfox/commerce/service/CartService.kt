@@ -2,10 +2,7 @@ package io.dfox.commerce.service
 
 import com.github.michaelbull.result.*
 import io.dfox.commerce.domain.*
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import org.slf4j.LoggerFactory
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.CartNotFound as RepositoryCartNotFound
@@ -17,21 +14,10 @@ class CartService(
     private val cartRepository: CartRepository,
     private val productRepository: ProductRepository
 ) {
-    // Dropping the oldest events means tryEmit never fails, and a slow subscriber
-    // misses events rather than holding up a save
-    private val _events = MutableSharedFlow<Event>(
-        replay = EVENT_REPLAY_SIZE,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
-
-    /** Saved events, starting with up to [EVENT_REPLAY_SIZE] recent ones for each new subscriber */
-    val events: SharedFlow<Event> = _events.asSharedFlow()
+    /** Saved events, starting with up to [CartRepository.EVENT_REPLAY_SIZE] recent ones for each new subscriber */
+    val events: SharedFlow<Event> = cartRepository.events
 
     private val logger = LoggerFactory.getLogger(CartService::class.java)
-
-    init {
-        cartRepository.addListener { event -> _events.tryEmit(event) }
-    }
 
     suspend fun findProducts() = productRepository.findAll()
 
@@ -96,9 +82,5 @@ class CartService(
             is CartAlreadyExists ->
                 throw IllegalStateException("Cart already exists: $cartId")
         }
-
-    companion object {
-        const val EVENT_REPLAY_SIZE = 5
-    }
 }
 
