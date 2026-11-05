@@ -3,6 +3,10 @@ package io.dfox.commerce.domain
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.get
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.onOk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,78 +30,103 @@ class InMemoryCartRepository : CartRepository {
     override val events: SharedFlow<CartEvent> = _events.asSharedFlow()
 
     override suspend fun findCart(id: Uuid): Cart? {
-        // Read the snapshot first: save appends events before publishing the
-        // snapshot, so the events read here are never behind this snapshot.
-        // Replay through a Sequence because its single iterator sees a fixed view
-        // of the list, whereas List.drop can re-read the list as it grows.
+        // Read the snapshot first: snapshots are only built from saved events, so
+        // the events read here are never behind this snapshot.
 
         val snapshot = snapshots[id]
-        val entityEvents = eventsByCart[id]
-        return if (entityEvents == null) {
-            null
-        }
-        else if (snapshot == null) {
-            replay(entityEvents)
-        }
-        else {
-            entityEvents
-                .asSequence()
-                .drop(snapshot.version + 1)
-                .fold(snapshot) { cart, event ->
-                    cart.applyEvent(event)
-                }
-        }
+        val newEvents = findEventsAfter(id, snapshot)
+        return if (newEvents.isEmpty()) snapshot else replay(snapshot, newEvents)
     }
+
+    // Copy through a Sequence because its single iterator sees a fixed view
+    // of the list, whereas List.drop can re-read the list as it grows.
+    override suspend fun findEvents(cartId: Uuid, fromSequenceNumber: Int): List<CartEvent> =
+        eventsByCart[cartId]
+            ?.asSequence()
+            ?.drop(fromSequenceNumber)
+            ?.toList()
+            .orEmpty()
 
     override suspend fun save(event: CartEvent): Result<Unit, CartRepositoryError> {
         var result: Result<Unit, CartRepositoryError> = Ok(Unit)
 
-        snapshots.compute(event.id) { _, snapshot ->
+        eventsByCart.compute(event.id) { _, entityEvents ->
             if (event is CartCreated) {
-                if (snapshot != null) {
+                if (entityEvents != null) {
                     result = Err(CartAlreadyExists(event.id))
-                    snapshot
+                    entityEvents
                 }
                 else {
                     val newEvents = CopyOnWriteArrayList<CartEvent>()
                     newEvents.add(event)
-                    eventsByCart[event.id] = newEvents
-                    Cart.applyCreate(event)
+                    newEvents
                 }
             }
-            else if (snapshot == null) {
+            else if (entityEvents == null) {
                 result = Err(CartNotFound(event.id))
                 null
             }
             else {
-                if (snapshot.version == event.sequenceNumber - 1) {
-                    val updated = snapshot.applyEvent(event)
-                    eventsByCart.getValue(event.id).add(event)
-                    updated
+                val version = entityEvents.size - 1
+                if (version == event.sequenceNumber - 1) {
+                    Cart.checkEvent(event)
+                    entityEvents.add(event)
                 }
                 else {
                     result = Err(
-                        CartVersionConflict(event.id, snapshot.version, event.sequenceNumber)
+                        CartVersionConflict(event.id, version, event.sequenceNumber)
                     )
-                    snapshot
                 }
+                entityEvents
             }
         }
 
         // Emit outside compute so that subscribers never run while holding the map's lock
-        if (result.isOk) {
+        return result.onOk {
             _events.tryEmit(event)
         }
-        return result
     }
 
-    private fun replay(entityEvents: List<CartEvent>): Cart {
-        val createEvent = entityEvents[0] as CartCreated
-        return entityEvents
-            .asSequence()
-            .drop(1)
-            .fold(Cart.applyCreate(createEvent)) { cart, event ->
+    override suspend fun updateSnapshots(): SnapshotUpdates {
+        val results = eventsByCart.keys.associateWith { id -> buildUpdatedSnapshot(id) }
+
+        val updates = results.mapNotNull { (id, result) -> result.get()?.let { id to it } }
+        val failures = results.mapNotNull { (id, result) -> result.getError()?.let { id to it } }
+
+        snapshots.putAll(updates)
+        return SnapshotUpdates(updates.size, failures.toMap())
+    }
+
+    /** The cart's new snapshot, or null if its current one is up to date */
+    private suspend fun buildUpdatedSnapshot(id: Uuid): Result<Cart?, Exception> =
+        try {
+            val snapshot = snapshots[id]
+            Ok(
+                findEventsAfter(id, snapshot)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { newEvents -> replay(snapshot, newEvents) }
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Err(e)
+        }
+
+    private suspend fun findEventsAfter(id: Uuid, snapshot: Cart?): List<CartEvent> =
+        findEvents(id, if (snapshot == null) 0 else snapshot.version + 1)
+
+    private fun replay(snapshot: Cart?, newEvents: List<CartEvent>): Cart =
+        if (snapshot == null) {
+            val createEvent = newEvents[0] as CartCreated
+            newEvents
+                .drop(1)
+                .fold(Cart.applyCreate(createEvent)) { cart, event ->
+                    cart.applyEvent(event)
+                }
+        }
+        else {
+            newEvents.fold(snapshot) { cart, event ->
                 cart.applyEvent(event)
             }
-    }
+        }
 }

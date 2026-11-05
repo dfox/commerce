@@ -16,8 +16,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.uuid.Uuid
 
 class InMemoryCartRepositoryTest {
@@ -191,6 +194,184 @@ class InMemoryCartRepositoryTest {
 
         readers.awaitAll()
         assertEquals(5000, repository.findCart(cartId)?.version)
+    }
+
+    @Test
+    fun testFindCartDuringSavesAndSnapshotUpdatesReturnsConsistentCart() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val cartId = Uuid.random()
+        val writing = AtomicBoolean(true)
+        val created = Cart.create(cartId, now())
+        repository.save(created).unwrap()
+
+        val readers = (1..4).map {
+            async(Dispatchers.Default) {
+                while (writing.get()) {
+                    val cart = assertNotNull(repository.findCart(cartId))
+                    // Every event adds a new product, so size must always match the version
+                    assertEquals(cart.version, cart.size())
+                }
+            }
+        }
+        val updater = async(Dispatchers.Default) {
+            while (writing.get()) {
+                val _ = repository.updateSnapshots()
+            }
+        }
+
+        var cart = Cart.applyCreate(created)
+        try {
+            repeat(5000) {
+                val event = cart.addItem(Uuid.random(), 1, now()).unwrap()
+                repository.save(event).unwrap()
+                cart = cart.applyEvent(event)
+            }
+        } finally {
+            writing.set(false)
+        }
+
+        readers.awaitAll()
+        updater.await()
+        assertEquals(5000, repository.findCart(cartId)?.version)
+    }
+
+    @Test
+    fun testUpdateSnapshotsOnlyUpdatesCartsThatAreBehind() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val cartA = Uuid.random()
+        val cartB = Uuid.random()
+
+        assertEquals(0, repository.updateSnapshots().updated)
+
+        repository.save(Cart.create(cartA, now())).unwrap()
+        repository.save(Cart.create(cartB, now())).unwrap()
+        assertEquals(2, repository.updateSnapshots().updated)
+        assertEquals(0, repository.updateSnapshots().updated)
+
+        repository.save(CartItemAdded(cartA, 1, now(), Uuid.random(), 1)).unwrap()
+        assertEquals(1, repository.updateSnapshots().updated)
+        assertEquals(0, repository.updateSnapshots().updated)
+    }
+
+    @Test
+    fun testUpdateSnapshotsReportsFailedCartAndUpdatesTheOthers() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val goodCart = Uuid.random()
+        val badCart = Uuid.random()
+
+        repository.save(Cart.create(goodCart, now())).unwrap()
+        repository.save(Cart.create(badCart, now())).unwrap()
+        // Saving doesn't check the item exists, so this only fails when replayed
+        repository.save(CartItemRemoved(badCart, 1, now(), Uuid.random())).unwrap()
+
+        val first = repository.updateSnapshots()
+        assertEquals(1, first.updated)
+        assertEquals(setOf(badCart), first.failures.keys)
+        assertIs<IllegalStateException>(first.failures[badCart])
+
+        val second = repository.updateSnapshots()
+        assertEquals(0, second.updated)
+        assertEquals(setOf(badCart), second.failures.keys)
+    }
+
+    @Test
+    fun testFindCartReflectsEventsSavedAfterSnapshotUpdate() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val cartId = Uuid.random()
+        val productA = Uuid.random()
+        val productB = Uuid.random()
+
+        repository.save(Cart.create(cartId, now())).unwrap()
+        repository.save(CartItemAdded(cartId, 1, now(), productA, 1)).unwrap()
+        val _ = repository.updateSnapshots()
+
+        repository.save(CartItemAdded(cartId, 2, now(), productB, 2)).unwrap()
+        repository.save(CartItemQuantityUpdated(cartId, 3, now(), productA, 5)).unwrap()
+
+        val behind = assertNotNull(repository.findCart(cartId))
+        assertEquals(3, behind.version)
+        assertEquals(5, behind.findItemByProductId(productA)?.quantity)
+        assertEquals(2, behind.findItemByProductId(productB)?.quantity)
+
+        val _ = repository.updateSnapshots()
+
+        val updated = assertNotNull(repository.findCart(cartId))
+        assertEquals(3, updated.version)
+        assertEquals(5, updated.findItemByProductId(productA)?.quantity)
+        assertEquals(2, updated.findItemByProductId(productB)?.quantity)
+    }
+
+    @Test
+    fun testSaveDetectsConflictWhenSnapshotIsBehind() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val cartId = Uuid.random()
+
+        repository.save(Cart.create(cartId, now())).unwrap()
+        val _ = repository.updateSnapshots()
+        repository.save(CartItemAdded(cartId, 1, now(), Uuid.random(), 1)).unwrap()
+
+        val result = repository.save(CartItemAdded(cartId, 1, now(), Uuid.random(), 1))
+
+        assertEquals(CartVersionConflict(cartId, 1, 1), result.getError())
+    }
+
+    @Test
+    fun testFindCartReturnsSnapshotWhenUpToDate() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val cartId = Uuid.random()
+
+        repository.save(Cart.create(cartId, now())).unwrap()
+        repository.save(CartItemAdded(cartId, 1, now(), Uuid.random(), 1)).unwrap()
+        val _ = repository.updateSnapshots()
+
+        val snapshot = assertNotNull(repository.findCart(cartId))
+
+        assertEquals(1, snapshot.version)
+        assertSame(snapshot, repository.findCart(cartId))
+
+        repository.save(CartItemAdded(cartId, 2, now(), Uuid.random(), 1)).unwrap()
+
+        val behind = assertNotNull(repository.findCart(cartId))
+
+        assertEquals(2, behind.version)
+        assertNotSame(snapshot, behind)
+    }
+
+    @Test
+    fun testFindEventsReturnsEventsFromSequenceNumber() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val cartId = Uuid.random()
+        val created = Cart.create(cartId, now())
+        val added = CartItemAdded(cartId, 1, now(), Uuid.random(), 1)
+        val updated = CartItemQuantityUpdated(cartId, 2, now(), added.productId, 5)
+
+        repository.save(created).unwrap()
+        repository.save(added).unwrap()
+        repository.save(updated).unwrap()
+
+        assertEquals(listOf(created, added, updated), repository.findEvents(cartId, 0))
+        assertEquals(listOf(added, updated), repository.findEvents(cartId, 1))
+        assertEquals(listOf<CartEvent>(updated), repository.findEvents(cartId, 2))
+        assertEquals(emptyList(), repository.findEvents(cartId, 3))
+    }
+
+    @Test
+    fun testFindEventsOnlyReturnsEventsForThatCart() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val cartId = Uuid.random()
+        val created = Cart.create(cartId, now())
+
+        repository.save(created).unwrap()
+        repository.save(Cart.create(Uuid.random(), now())).unwrap()
+
+        assertEquals(listOf<CartEvent>(created), repository.findEvents(cartId, 0))
+    }
+
+    @Test
+    fun testFindEventsReturnsEmptyForUnknownCart() = runBlocking {
+        val repository = InMemoryCartRepository()
+
+        assertEquals(emptyList(), repository.findEvents(Uuid.random(), 0))
     }
 
     @Test

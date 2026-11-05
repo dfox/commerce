@@ -16,6 +16,24 @@ class Cart private constructor(
 
         private fun isValidQuantity(quantity: Int) = quantity in 1..MAX_QUANTITY
 
+        private fun checkEventQuantity(quantity: Int) {
+            if (!isValidQuantity(quantity)) {
+                throw IllegalStateException("Invalid quantity: $quantity")
+            }
+        }
+
+        /**
+         * Checks what can be checked without the cart. The rest relies on the event coming from a
+         * cart at the previous version, which is what a matching sequence number shows.
+         */
+        fun checkEvent(event: CartEvent) {
+            when (event) {
+                is CartItemAdded -> checkEventQuantity(event.quantity)
+                is CartItemQuantityUpdated -> checkEventQuantity(event.quantity)
+                is CartCreated, is CartItemRemoved -> Unit
+            }
+        }
+
         fun create(id: Uuid, createdAt: Instant) =
             CartCreated(id, createdAt)
 
@@ -51,12 +69,6 @@ class Cart private constructor(
             is CartItemQuantityUpdated -> applyCartItemQuantityUpdated(event)
             is CartCreated ->
                 throw IllegalStateException("Cannot apply CartCreated to existing cart")
-        }
-    }
-
-    private fun checkEventQuantity(quantity: Int) {
-        if (!isValidQuantity(quantity)) {
-            throw IllegalStateException("Invalid quantity: $quantity")
         }
     }
 

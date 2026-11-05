@@ -2,6 +2,7 @@ package io.dfox.commerce.http
 
 import io.dfox.commerce.Dependencies
 import io.dfox.commerce.http.configureRouting
+import io.dfox.commerce.service.launchCartSnapshotUpdates
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
@@ -13,7 +14,10 @@ fun main(args: Array<String>) {
         configureSerialization()
         install(AutoHeadResponse)
 
-        configureRouting(Dependencies().cartService)
+        val dependencies = Dependencies()
+        val _ = launchCartSnapshotUpdates(dependencies.cartRepository)
+
+        configureRouting(dependencies.cartService)
 
     }.start(wait = true)
 }

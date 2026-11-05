@@ -3,7 +3,6 @@ package io.dfox.commerce.service
 import com.github.michaelbull.result.*
 import io.dfox.commerce.domain.*
 import kotlinx.coroutines.flow.SharedFlow
-import org.slf4j.LoggerFactory
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.CartNotFound as RepositoryCartNotFound
 import io.dfox.commerce.domain.InvalidQuantity as RepositoryInvalidQuantity
@@ -14,10 +13,7 @@ class CartService(
     private val cartRepository: CartRepository,
     private val productRepository: ProductRepository
 ) {
-    /** Saved events, starting with up to [CartRepository.EVENT_REPLAY_SIZE] recent ones for each new subscriber */
     val events: SharedFlow<Event> = cartRepository.events
-
-    private val logger = LoggerFactory.getLogger(CartService::class.java)
 
     suspend fun findProducts() = productRepository.findAll()
 
@@ -25,13 +21,8 @@ class CartService(
 
     suspend fun findProductById(id: Uuid) = productRepository.findById(id)
 
-    suspend fun findCart(cartId: Uuid): Result<Cart, CartServiceError> {
-        val cart = cartRepository.findCart(cartId)
-
-        logger.info("Found cart: $cart")
-
-        return cart.toResultOr { CartNotFound(cartId) }
-    }
+    suspend fun findCart(cartId: Uuid): Result<Cart, CartServiceError> =
+        cartRepository.findCart(cartId).toResultOr { CartNotFound(cartId) }
 
     suspend fun addItem(
         cartId: Uuid,
