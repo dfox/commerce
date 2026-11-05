@@ -7,15 +7,15 @@ import com.github.michaelbull.result.map
 import com.github.michaelbull.result.mapError
 import com.github.michaelbull.result.toResultOr
 import io.dfox.commerce.domain.Cart
+import io.dfox.commerce.domain.CartNotFound as RepositoryCartNotFound
 import io.dfox.commerce.domain.CartAlreadyExists
 import io.dfox.commerce.domain.CartError
 import io.dfox.commerce.domain.CartEvent
-import io.dfox.commerce.domain.CartNotFound
 import io.dfox.commerce.domain.CartRepository
 import io.dfox.commerce.domain.CartVersionConflict
-import io.dfox.commerce.domain.InvalidQuantity
-import io.dfox.commerce.domain.ItemNotInCart
-import io.dfox.commerce.domain.QuantityLimitExceeded
+import io.dfox.commerce.domain.InvalidQuantity as RepositoryInvalidQuantity
+import io.dfox.commerce.domain.ItemNotInCart as RepositoryItemNotInCart
+import io.dfox.commerce.domain.QuantityLimitExceeded as RepositoryQuantityLimitExceeded
 import io.dfox.commerce.domain.now
 import org.slf4j.LoggerFactory
 import kotlin.uuid.Uuid
@@ -29,7 +29,7 @@ class CartService(private val cartRepository: CartRepository) {
 
         logger.info("Found cart: $cart")
 
-        return cart.toResultOr { CartServiceError.CartNotFound(cartId) }
+        return cart.toResultOr { CartNotFound(cartId) }
     }
 
     suspend fun addItem(
@@ -57,7 +57,7 @@ class CartService(private val cartRepository: CartRepository) {
         change: (cart: Cart) -> Result<CartEvent, CartError>
     ): Result<Cart, CartServiceError> {
         val cart = cartRepository.findCart(cartId)
-            ?: return Err(CartServiceError.CartNotFound(cartId))
+            ?: return Err(CartNotFound(cartId))
 
         return change(cart)
             .andThen { event ->
@@ -68,35 +68,18 @@ class CartService(private val cartRepository: CartRepository) {
 
     private fun CartError.toServiceError(cartId: Uuid): CartServiceError =
         when (this) {
-            is InvalidQuantity -> CartServiceError.InvalidQuantity(quantity)
-            is QuantityLimitExceeded -> CartServiceError.QuantityLimitExceeded(
+            is RepositoryInvalidQuantity -> InvalidQuantity(quantity)
+            is RepositoryQuantityLimitExceeded -> QuantityLimitExceeded(
                 cartId,
                 productId,
                 existingQuantity,
                 requestedQuantity
             )
-            is ItemNotInCart -> CartServiceError.ItemNotInCart(cartId, productId)
-            is CartNotFound -> CartServiceError.CartNotFound(cartId)
-            // The event was valid for the cart we read, so the cart has changed since
-            is CartVersionConflict -> CartServiceError.CartChanged(cartId)
+            is RepositoryItemNotInCart -> ItemNotInCart(cartId, productId)
+            is RepositoryCartNotFound -> CartNotFound(cartId)
+            is CartVersionConflict -> CartChanged(cartId)
             is CartAlreadyExists ->
                 throw IllegalStateException("Cart already exists: $cartId")
         }
 }
 
-sealed interface CartServiceError {
-    data class CartNotFound(val cartId: Uuid): CartServiceError
-
-    data class ItemNotInCart(val cartId: Uuid, val productId: Uuid): CartServiceError
-
-    data class InvalidQuantity(val quantity: Int): CartServiceError
-
-    data class QuantityLimitExceeded(
-        val cartId: Uuid,
-        val productId: Uuid,
-        val existingQuantity: Int,
-        val requestedQuantity: Int
-    ): CartServiceError
-
-    data class CartChanged(val cartId: Uuid): CartServiceError
-}

@@ -136,13 +136,10 @@ class Cart private constructor(
         }
     }
 
-    fun findItemByProductId(productId: Uuid): CartItem? {
-        return items.find { item -> item.productId == productId }
-    }
+    fun findItemByProductId(productId: Uuid): CartItem? =
+        items.find { item -> item.productId == productId }
 
-    fun size(): Int {
-        return items.size
-    }
+    fun size(): Int = items.size
 
     fun addItem(
         productId: Uuid,
@@ -167,19 +164,25 @@ class Cart private constructor(
         else {
             val existingQuantity = items[index].quantity
             if (quantity > MAX_QUANTITY - existingQuantity) {
-                return Err(
-                    QuantityLimitExceeded(productId, existingQuantity, quantity)
+                Err(
+                    QuantityLimitExceeded(
+                        productId,
+                        existingQuantity,
+                        quantity
+                    )
                 )
             }
-            Ok(
-                CartItemQuantityUpdated(
-                    id,
-                    version + 1,
-                    updatedAt,
-                    productId,
-                    quantity + existingQuantity
+            else {
+                Ok(
+                    CartItemQuantityUpdated(
+                        id,
+                        version + 1,
+                        updatedAt,
+                        productId,
+                        quantity + existingQuantity
+                    )
                 )
-            )
+            }
         }
     }
 
@@ -187,38 +190,40 @@ class Cart private constructor(
         productId: Uuid,
         quantity: Int,
         updatedAt: Instant
-    ): Result<CartEvent, CartError> {
+    ): Result<CartEvent, CartError> =
         if (findItemByProductId(productId) == null) {
-            return Err(ItemNotInCart(productId))
+            Err(ItemNotInCart(productId))
         }
-        if (!isValidQuantity(quantity)) {
-            return Err(InvalidQuantity(quantity))
+        else if (!isValidQuantity(quantity)) {
+            Err(InvalidQuantity(quantity))
         }
-        return Ok(
-            CartItemQuantityUpdated(
-                id,
-                version + 1,
-                updatedAt,
-                productId,
-                quantity
+        else {
+            Ok(
+                CartItemQuantityUpdated(
+                    id,
+                    version + 1,
+                    updatedAt,
+                    productId,
+                    quantity
+                )
             )
-        )
-    }
+        }
 
     fun removeItem(
         productId: Uuid,
         updatedAt: Instant
-    ): Result<CartEvent, CartError> {
+    ): Result<CartEvent, CartError> =
         if (findItemByProductId(productId) == null) {
-            return Err(ItemNotInCart(productId))
+            Err(ItemNotInCart(productId))
         }
-        return Ok(
-            CartItemRemoved(
-                id,
-                version + 1,
-                updatedAt,
-                productId
-            )
+        else {
+            Ok(
+                CartItemRemoved(
+                    id,
+                    version + 1,
+                    updatedAt,
+                    productId
+                )
         )
     }
 }

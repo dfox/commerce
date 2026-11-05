@@ -54,7 +54,7 @@ class CartServiceTest {
     @Test
     fun testFindCartReportsUnknownCart() = runBlocking {
         assertEquals(
-            CartServiceError.CartNotFound(cartId),
+            CartNotFound(cartId),
             service.findCart(cartId).getError()
         )
     }
@@ -83,7 +83,7 @@ class CartServiceTest {
     @Test
     fun testAddItemReportsUnknownCart() = runBlocking {
         assertEquals(
-            CartServiceError.CartNotFound(cartId),
+            CartNotFound(cartId),
             service.addItem(cartId, productA, 1).getError()
         )
     }
@@ -93,7 +93,7 @@ class CartServiceTest {
         saveCart()
 
         assertEquals(
-            CartServiceError.InvalidQuantity(0),
+            InvalidQuantity(0),
             service.addItem(cartId, productB, 0).getError()
         )
         assertEquals(1, repository.findCart(cartId)?.version)
@@ -104,7 +104,7 @@ class CartServiceTest {
         saveCart()
 
         assertEquals(
-            CartServiceError.QuantityLimitExceeded(cartId, productA, 1, Cart.MAX_QUANTITY),
+            QuantityLimitExceeded(cartId, productA, 1, Cart.MAX_QUANTITY),
             service.addItem(cartId, productA, Cart.MAX_QUANTITY).getError()
         )
         assertEquals(1, repository.findCart(cartId)?.version)
@@ -124,7 +124,7 @@ class CartServiceTest {
     @Test
     fun testChangeItemQuantityReportsUnknownCart() = runBlocking {
         assertEquals(
-            CartServiceError.CartNotFound(cartId),
+            CartNotFound(cartId),
             service.changeItemQuantity(cartId, productA, 5).getError()
         )
     }
@@ -134,7 +134,7 @@ class CartServiceTest {
         saveCart()
 
         assertEquals(
-            CartServiceError.ItemNotInCart(cartId, productB),
+            ItemNotInCart(cartId, productB),
             service.changeItemQuantity(cartId, productB, 5).getError()
         )
     }
@@ -144,7 +144,7 @@ class CartServiceTest {
         saveCart()
 
         assertEquals(
-            CartServiceError.InvalidQuantity(0),
+            InvalidQuantity(0),
             service.changeItemQuantity(cartId, productA, 0).getError()
         )
         assertEquals(1, repository.findCart(cartId)?.findItemByProductId(productA)?.quantity)
@@ -155,7 +155,7 @@ class CartServiceTest {
         saveCart()
 
         assertEquals(
-            CartServiceError.ItemNotInCart(cartId, productB),
+            ItemNotInCart(cartId, productB),
             service.changeItemQuantity(cartId, productB, 0).getError()
         )
     }
@@ -174,7 +174,7 @@ class CartServiceTest {
     @Test
     fun testRemoveItemReportsUnknownCart() = runBlocking {
         assertEquals(
-            CartServiceError.CartNotFound(cartId),
+            CartNotFound(cartId),
             service.removeItem(cartId, productA).getError()
         )
     }
@@ -184,7 +184,7 @@ class CartServiceTest {
         saveCart()
 
         assertEquals(
-            CartServiceError.ItemNotInCart(cartId, productB),
+            ItemNotInCart(cartId, productB),
             service.removeItem(cartId, productB).getError()
         )
     }
@@ -193,7 +193,7 @@ class CartServiceTest {
     fun testChangesReportCartChangedWhenSaveConflicts() = runBlocking {
         saveCart()
         val conflicted = CartService(ConflictingCartRepository(repository))
-        val expected = CartServiceError.CartChanged(cartId)
+        val expected = CartChanged(cartId)
 
         assertEquals(expected, conflicted.addItem(cartId, productB, 1).getError())
         assertEquals(expected, conflicted.changeItemQuantity(cartId, productA, 5).getError())

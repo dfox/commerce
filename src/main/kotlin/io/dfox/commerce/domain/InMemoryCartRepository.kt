@@ -17,6 +17,7 @@ class InMemoryCartRepository : CartRepository {
         // snapshot, so the events read here are never behind this snapshot.
         // Replay through a Sequence because its single iterator sees a fixed view
         // of the list, whereas List.drop can re-read the list as it grows.
+
         val snapshot = snapshots[id]
         val entityEvents = events[id]
         return if (entityEvents == null) {

@@ -8,8 +8,13 @@ import io.dfox.commerce.api.AddCartItem
 import io.dfox.commerce.api.Cart
 import io.dfox.commerce.api.UpdateCartItemQuantity
 import io.dfox.commerce.api.toApi
+import io.dfox.commerce.service.CartChanged
+import io.dfox.commerce.service.CartNotFound
 import io.dfox.commerce.service.CartService
 import io.dfox.commerce.service.CartServiceError
+import io.dfox.commerce.service.InvalidQuantity
+import io.dfox.commerce.service.ItemNotInCart
+import io.dfox.commerce.service.QuantityLimitExceeded
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.http.content.*
@@ -68,16 +73,16 @@ private suspend fun RoutingCall.respondCart(result: Result<Cart, CartServiceErro
 
 private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError) {
     when (error) {
-        is CartServiceError.InvalidQuantity ->
+        is InvalidQuantity ->
             respondText("Invalid quantity: ${error.quantity}", status = HttpStatusCode.BadRequest)
-        is CartServiceError.QuantityLimitExceeded ->
+        is QuantityLimitExceeded ->
             respondText(
                 "Quantity too large: ${error.existingQuantity} + ${error.requestedQuantity}",
                 status = HttpStatusCode.BadRequest
             )
-        is CartServiceError.CartNotFound, is CartServiceError.ItemNotInCart ->
+        is CartNotFound, is ItemNotInCart ->
             respond(HttpStatusCode.NotFound)
-        is CartServiceError.CartChanged ->
+        is CartChanged ->
             respondText("Cart has changed", status = HttpStatusCode.Conflict)
     }
 }
