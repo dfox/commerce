@@ -10,10 +10,14 @@ import io.dfox.commerce.domain.CartItemQuantityUpdated
 import io.dfox.commerce.domain.CartRepository
 import io.dfox.commerce.domain.CartRepositoryError
 import io.dfox.commerce.domain.InMemoryCartRepository
+import io.dfox.commerce.domain.Product
+import io.ktor.client.plugins.sse.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.testing.*
+import io.ktor.sse.*
+import kotlinx.coroutines.flow.take
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -22,6 +26,8 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.api.Cart as ApiCart
+import io.dfox.commerce.api.Event as ApiEvent
+import io.dfox.commerce.api.Product as ApiProduct
 
 class ServerTest {
 
@@ -347,5 +353,81 @@ class ServerTest {
             HttpStatusCode.BadRequest,
             client.delete("/cart/$cartId/items/not-a-uuid").status
         )
+    }
+
+    @Test
+    fun `get products returns all products sorted by name`() = serverTest { dependencies ->
+        val product = Product(Uuid.random(), "sku456", "Gadget", "A handy gadget")
+        dependencies.productRepository.save(product)
+
+        val response = client.get("/products")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+
+        val products = commerceObjectMapper.readValue(response.bodyAsText(), Array<ApiProduct>::class.java)
+        val names = products.map { it.name }
+        assertEquals(names.sorted(), names)
+        assertEquals(
+            ApiProduct(product.id, "sku456", "Gadget", "A handy gadget"),
+            products.single { it.id == product.id }
+        )
+    }
+
+    @Test
+    fun `seeded products have unique skus`() = serverTest {
+        val response = client.get("/products")
+
+        val products = commerceObjectMapper.readValue(response.bodyAsText(), Array<ApiProduct>::class.java)
+        assertEquals(12, products.size)
+        assertEquals(12, products.map { it.sku }.toSet().size)
+    }
+
+    @Test
+    fun `cart changes return product details for every item`() = serverTest { dependencies ->
+        dependencies.productRepository.save(Product(productA, "skuA", "Product A", "The first"))
+        dependencies.productRepository.save(Product(productB, "skuB", "Product B", "The second"))
+        val newProduct = Uuid.random()
+        dependencies.productRepository.save(Product(newProduct, "skuC", "Product C", "The third"))
+
+        val added = postItem(body = """{"productId":"$newProduct","quantity":1}""").toCart()
+        assertEquals(setOf("Product A", "Product B", "Product C"), added.items.map { it.name }.toSet())
+
+        val patched = patchQuantity(body = """{"quantity":5}""").toCart()
+        assertEquals(setOf("Product A", "Product B", "Product C"), patched.items.map { it.name }.toSet())
+
+        val removed = client.delete("/cart/$cartId/items/$newProduct").toCart()
+        assertEquals(setOf("Product A", "Product B"), removed.items.map { it.name }.toSet())
+    }
+
+    @Test
+    fun `events replays recent events and streams new ones`() = serverTest {
+        val newProduct = Uuid.random()
+        val received = mutableListOf<ServerSentEvent>()
+        val sseClient = createClient { install(SSE) }
+
+        // 3 events from seeding Dependencies and 3 from seeding this test's cart
+        sseClient.sse("/events") {
+            incoming.take(7).collect { event ->
+                received.add(event)
+                if (received.size == 6) {
+                    val response = postItem(body = """{"productId":"$newProduct","quantity":3}""")
+                    assertEquals(HttpStatusCode.OK, response.status)
+                }
+            }
+        }
+
+        assertEquals("$cartId:0", received[3].id)
+        assertEquals("CartCreated", received[3].event)
+
+        val added = received.last()
+        assertEquals("$cartId:3", added.id)
+        assertEquals("CartItemAdded", added.event)
+
+        val event = commerceObjectMapper.readValue(added.data, ApiEvent::class.java)
+        assertEquals("CartItemAdded", event.type)
+        assertEquals(cartId, event.cartId)
+        assertEquals(3, event.sequenceNumber)
+        assertEquals(newProduct, event.productId)
+        assertEquals(3, event.quantity)
     }
 }

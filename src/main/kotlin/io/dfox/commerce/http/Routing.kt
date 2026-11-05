@@ -21,24 +21,44 @@ import io.ktor.server.http.content.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.ktor.server.sse.*
 import io.ktor.server.util.*
+import io.ktor.sse.*
+import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
+import io.dfox.commerce.domain.Cart as DomainCart
 
 
 fun Application.configureRouting(cartService: CartService) {
+    install(SSE)
 
     routing {
         staticResources("/", "static")
 
+        sse("/events") {
+            heartbeat {
+                period = 15.seconds
+                event = ServerSentEvent(comments = "heartbeat")
+            }
+
+            cartService.events.collect { domainEvent ->
+                val event = domainEvent.toApi()
+                send(
+                    data = commerceObjectMapper.writeValueAsString(event),
+                    event = event.type,
+                    id = "${event.cartId}:${event.sequenceNumber}"
+                )
+            }
+        }
+
         get("/cart/{id}") {
             val id = call.pathParameters.getOrFail<Uuid>("id")
 
-            val apiCart = cartService.findCart(id).map { cart ->
-                val productIds = cart.items.map{ it.productId }.toSet()
-                val products = cartService.findProductsByIds(productIds)
-                cart.toApi(products)
-            }
-            call.respondCart(apiCart)
+            call.respondCart(cartService.findCart(id).map { cartService.toApiCart(it) })
+        }
+
+        get("/products") {
+            call.respond(cartService.findProducts().map { it.toApi() })
         }
 
         post("/cart/{id}/items") {
@@ -46,10 +66,7 @@ fun Application.configureRouting(cartService: CartService) {
             val id = call.pathParameters.getOrFail<Uuid>("id")
 
             call.respondCart(
-                cartService.addItem(id, item.productId, item.quantity).map {
-                    val products = cartService.findProductsByIds(setOf(item.productId))
-                    it.toApi(products)
-                }
+                cartService.addItem(id, item.productId, item.quantity).map { cartService.toApiCart(it) }
             )
         }
 
@@ -59,11 +76,7 @@ fun Application.configureRouting(cartService: CartService) {
             val productId = call.pathParameters.getOrFail<Uuid>("productId")
 
             call.respondCart(
-
-                cartService.changeItemQuantity(id, productId, quantity).map {
-                    val products = cartService.findProductsByIds(setOf(productId))
-                    it.toApi(products)
-                }
+                cartService.changeItemQuantity(id, productId, quantity).map { cartService.toApiCart(it) }
             )
         }
 
@@ -71,12 +84,14 @@ fun Application.configureRouting(cartService: CartService) {
             val id = call.pathParameters.getOrFail<Uuid>("id")
             val productId = call.pathParameters.getOrFail<Uuid>("productId")
 
-            call.respondCart(cartService.removeItem(id, productId).map {
-                val products = cartService.findProductsByIds(setOf(productId))
-                it.toApi(products)
-            })
+            call.respondCart(cartService.removeItem(id, productId).map { cartService.toApiCart(it) })
         }
     }
+}
+
+private suspend fun CartService.toApiCart(cart: DomainCart): Cart {
+    val productIds = cart.items.map { it.productId }.toSet()
+    return cart.toApi(findProductsByIds(productIds))
 }
 
 private suspend fun RoutingCall.respondCart(result: Result<Cart, CartServiceError>) {

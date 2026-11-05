@@ -3,6 +3,7 @@ package io.dfox.commerce.domain
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.uuid.Uuid
@@ -11,6 +12,17 @@ class InMemoryCartRepository : CartRepository {
 
     private val snapshots = ConcurrentHashMap<Uuid, Cart>()
     private val events = ConcurrentHashMap<Uuid, CopyOnWriteArrayList<CartEvent>>()
+    private val listeners = CopyOnWriteArrayList<(CartEvent) -> Unit>()
+
+    private val logger = LoggerFactory.getLogger(InMemoryCartRepository::class.java)
+
+    override fun addListener(listener: (CartEvent) -> Unit) {
+        listeners.addIfAbsent(listener)
+    }
+
+    override fun removeListener(listener: (CartEvent) -> Unit) {
+        listeners.remove(listener)
+    }
 
     override suspend fun findCart(id: Uuid): Cart? {
         // Read the snapshot first: save appends events before publishing the
@@ -70,7 +82,24 @@ class InMemoryCartRepository : CartRepository {
                 }
             }
         }
+
+        // Notify outside compute so that listeners never run while holding the map's lock
+        if (result.isOk) {
+            notifyListeners(event)
+        }
         return result
+    }
+
+    private fun notifyListeners(event: CartEvent) {
+        listeners.forEach { listener ->
+            // The event is already saved, so a failing listener must not fail the save
+            try {
+                listener(event)
+            }
+            catch (e: Exception) {
+                logger.error("Cart event listener failed for event: $event", e)
+            }
+        }
     }
 
     private fun replay(entityEvents: List<CartEvent>): Cart {

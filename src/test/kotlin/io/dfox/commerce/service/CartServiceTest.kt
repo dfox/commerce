@@ -13,6 +13,8 @@ import io.dfox.commerce.domain.CartVersionConflict
 import io.dfox.commerce.domain.InMemoryCartRepository
 import io.dfox.commerce.domain.InMemoryProductRepository
 import io.dfox.commerce.domain.now
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -200,5 +202,37 @@ class CartServiceTest {
         assertEquals(expected, conflicted.addItem(cartId, productB, 1).getError())
         assertEquals(expected, conflicted.changeItemQuantity(cartId, productA, 5).getError())
         assertEquals(expected, conflicted.removeItem(cartId, productA).getError())
+    }
+
+    @Test
+    fun testEventsPublishesSavedEvents() = runBlocking {
+        saveCart()
+
+        val missingProduct = Uuid.random()
+
+        assertEquals(2, service.addItem(cartId, productB, 2).unwrap().version)
+        assertEquals(
+            ItemNotInCart(cartId, missingProduct),
+            service.removeItem(cartId, missingProduct).getError()
+        )
+
+        val events = service.events.take(3).toList().map { it as CartEvent }
+        assertEquals(listOf(0, 1, 2), events.map { it.sequenceNumber })
+        assertEquals(3, service.events.replayCache.size)
+    }
+
+    @Test
+    fun testEventsKeepsOnlyRecentEventsForNewSubscribers() = runBlocking {
+        val created = Cart.create(cartId, now())
+        cartRepository.save(created).unwrap()
+        (1..CartService.EVENT_REPLAY_SIZE).forEach { sequenceNumber ->
+            cartRepository.save(CartItemAdded(cartId, sequenceNumber, now(), Uuid.random(), 1)).unwrap()
+        }
+
+        val replayed = service.events.replayCache.map { it as CartEvent }
+
+        assertEquals(CartService.EVENT_REPLAY_SIZE, replayed.size)
+        assertEquals(1, replayed.first().sequenceNumber)
+        assertEquals(CartService.EVENT_REPLAY_SIZE, replayed.last().sequenceNumber)
     }
 }

@@ -59,6 +59,7 @@ dependencies {
     implementation(libs.logback.classic)
     implementation(ktorLibs.server.contentNegotiation)
     implementation(ktorLibs.server.autoHeadResponse)
+    implementation(ktorLibs.server.sse)
     implementation("com.michael-bull.kotlin-result:kotlin-result:2.3.1")
     implementation("io.ktor:ktor-serialization-jackson:3.6.1")
 

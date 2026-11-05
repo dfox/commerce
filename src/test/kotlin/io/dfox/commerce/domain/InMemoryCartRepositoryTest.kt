@@ -186,4 +186,50 @@ class InMemoryCartRepositoryTest {
         readers.awaitAll()
         assertEquals(5000, repository.findCart(cartId)?.version)
     }
+
+    @Test
+    fun testListenersReceiveOnlySavedEvents() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val received = mutableListOf<CartEvent>()
+        repository.addListener { event -> received.add(event) }
+        val cartId = Uuid.random()
+        val created = Cart.create(cartId, now())
+        val conflicting = CartItemAdded(cartId, 5, now(), Uuid.random(), 1)
+
+        repository.save(created).unwrap()
+        assertEquals(
+            CartVersionConflict(cartId, 0, 5),
+            repository.save(conflicting).getError()
+        )
+
+        assertEquals(listOf<CartEvent>(created), received)
+    }
+
+    @Test
+    fun testRemovedListenerIsNotNotified() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val received = mutableListOf<CartEvent>()
+        val listener: (CartEvent) -> Unit = { event -> received.add(event) }
+        repository.addListener(listener)
+        repository.removeListener(listener)
+
+        repository.save(Cart.create(Uuid.random(), now())).unwrap()
+
+        assertEquals(emptyList(), received)
+    }
+
+    @Test
+    fun testFailingListenerDoesNotFailSaveOrOtherListeners() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val received = mutableListOf<CartEvent>()
+        repository.addListener { throw IllegalStateException("Listener failed") }
+        repository.addListener { event -> received.add(event) }
+        val created = Cart.create(Uuid.random(), now())
+
+        repository.save(created).unwrap()
+
+        assertEquals(listOf<CartEvent>(created), received)
+        assertNotNull(repository.findCart(created.id))
+        Unit
+    }
 }

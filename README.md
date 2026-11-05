@@ -33,4 +33,4 @@ If the server starts successfully, you'll see the following output:
 ## Frontend
 The React app lives in `frontend/`. Gradle downloads Node, builds the app and packages it into the server's resources, so it's served at http://localhost:8080/ with no separate step.
 
-For live reloading, run `./gradlew run` and then, from `frontend/`, `npm run dev` (this needs a local Node install). The Vite dev server proxies `/cart` requests to the Ktor server.
+For live reloading, run `./gradlew run` and then, from `frontend/`, `npm run dev` (this needs a local Node install). The Vite dev server proxies `/cart`, `/events` and `/products` requests to the Ktor server.

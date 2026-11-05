@@ -11,6 +11,8 @@ export default defineConfig({
   server: {
     proxy: {
       "/cart": "http://localhost:8080",
+      "/events": "http://localhost:8080",
+      "/products": "http://localhost:8080",
     },
   },
 });

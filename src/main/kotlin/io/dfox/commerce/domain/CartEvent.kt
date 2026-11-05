@@ -3,7 +3,9 @@ package io.dfox.commerce.domain
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-sealed interface CartEvent {
+sealed interface Event
+
+sealed interface CartEvent : Event {
     val id: Uuid
     val createdAt: Instant
     val sequenceNumber: Int

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { EventLog } from "./EventLog";
+import { ProductList } from "./ProductList";
 
 // The cart seeded by Dependencies.kt on the server
 const CART_ID = "9044d7c4-7bea-4370-b9a5-cb6461b67ca2";
@@ -30,8 +32,22 @@ async function fetchCart(id: string, signal: AbortSignal): Promise<Cart> {
   return response.json();
 }
 
+async function addCartItem(id: string, productId: string): Promise<Cart> {
+  const response = await fetch(`/cart/${id}/items`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ productId, quantity: 1 }),
+  });
+  if (!response.ok) {
+    throw new Error(`Could not add the product (HTTP ${response.status})`);
+  }
+  return response.json();
+}
+
 export function App() {
   const [state, setState] = useState<CartState>({ status: "loading" });
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -47,12 +63,25 @@ export function App() {
     return () => controller.abort();
   }, []);
 
+  function addToCart(productId: string) {
+    setAdding(true);
+    setAddError(null);
+
+    addCartItem(CART_ID, productId)
+      .then((cart) => setState({ status: "loaded", cart }))
+      .catch((error: Error) => setAddError(error.message))
+      .finally(() => setAdding(false));
+  }
+
   return (
     <main>
       <h1>Your cart</h1>
       {state.status === "loading" && <p>Loading…</p>}
       {state.status === "error" && <p role="alert">{state.message}</p>}
       {state.status === "loaded" && <CartItems items={state.cart.items} />}
+      {addError && <p role="alert">{addError}</p>}
+      <ProductList canAdd={state.status === "loaded" && !adding} onAdd={addToCart} />
+      <EventLog />
     </main>
   );
 }

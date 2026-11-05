@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.DeserializationContext
 import com.fasterxml.jackson.databind.deser.std.FromStringDeserializer
 import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.ktor.serialization.jackson.*
 import io.ktor.server.application.*
 import io.ktor.server.plugins.contentnegotiation.*
@@ -14,6 +15,8 @@ val commerceJacksonModule = SimpleModule("commerce").apply {
     addStringType(Uuid::parse)
     addStringType { Instant.parse(it) }
 }
+
+val commerceObjectMapper = jacksonObjectMapper().registerModule(commerceJacksonModule)
 
 fun Application.configureSerialization() {
     install(ContentNegotiation) {
