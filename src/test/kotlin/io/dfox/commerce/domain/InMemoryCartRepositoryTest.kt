@@ -1,0 +1,189 @@
+package io.dfox.commerce.domain
+
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.unwrap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.uuid.Uuid
+
+class InMemoryCartRepositoryTest {
+
+    @Test
+    fun testFindCartReturnsNullForUnknownCart() = runBlocking {
+        val repository = InMemoryCartRepository()
+
+        assertNull(repository.findCart(Uuid.random()))
+    }
+
+    @Test
+    fun testFindCartReflectsAllSavedEvents() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val cartId = Uuid.random()
+        val productA = Uuid.random()
+        val productB = Uuid.random()
+
+        repository.save(Cart.create(cartId, now())).unwrap()
+        repository.save(CartItemAdded(cartId, 1, now(), productA, 1)).unwrap()
+        repository.save(CartItemAdded(cartId, 2, now(), productB, 2)).unwrap()
+        repository.save(CartItemQuantityUpdated(cartId, 3, now(), productA, 5)).unwrap()
+        repository.save(CartItemRemoved(cartId, 4, now(), productB)).unwrap()
+
+        val cart = assertNotNull(repository.findCart(cartId))
+
+        assertEquals(4, cart.version)
+        assertEquals(1, cart.size())
+        assertEquals(5, cart.findItemByProductId(productA)?.quantity)
+        assertNull(cart.findItemByProductId(productB))
+    }
+
+    @Test
+    fun testRejectedEventIsNotStored() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val cartId = Uuid.random()
+        val productId = Uuid.random()
+        val invalidEvent = CartItemAdded(cartId, 1, now(), Uuid.random(), 0)
+
+        repository.save(Cart.create(cartId, now())).unwrap()
+
+        assertFailsWith<IllegalStateException> {
+            repository.save(invalidEvent)
+        }
+
+        assertEquals(0, repository.findCart(cartId)?.version)
+
+        // The rejected event must not have used up its sequence number
+        repository.save(CartItemAdded(cartId, 1, now(), productId, 1)).unwrap()
+
+        val cart = assertNotNull(repository.findCart(cartId))
+
+        assertEquals(1, cart.version)
+        assertEquals(1, cart.size())
+        assertEquals(1, cart.findItemByProductId(productId)?.quantity)
+    }
+
+    @Test
+    fun testSaveRejectsCartCreatedForExistingCart() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val cartId = Uuid.random()
+
+        repository.save(Cart.create(cartId, now())).unwrap()
+        repository.save(CartItemAdded(cartId, 1, now(), Uuid.random(), 1)).unwrap()
+
+        val result = repository.save(Cart.create(cartId, now()))
+
+        assertEquals(CartAlreadyExists(cartId), result.getError())
+        assertEquals(1, repository.findCart(cartId)?.version)
+        assertEquals(1, repository.findCart(cartId)?.size())
+    }
+
+    @Test
+    fun testSaveRejectsEventForUnknownCart() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val cartId = Uuid.random()
+
+        val result = repository.save(CartItemAdded(cartId, 1, now(), Uuid.random(), 1))
+
+        assertEquals(CartNotFound(cartId), result.getError())
+        assertNull(repository.findCart(cartId))
+    }
+
+    @Test
+    fun testSaveRejectsEventWithUnexpectedSequenceNumber() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val cartId = Uuid.random()
+
+        repository.save(Cart.create(cartId, now())).unwrap()
+        repository.save(CartItemAdded(cartId, 1, now(), Uuid.random(), 1)).unwrap()
+
+        listOf(1, 3).forEach { sequenceNumber ->
+            val result = repository.save(
+                CartItemAdded(cartId, sequenceNumber, now(), Uuid.random(), 1)
+            )
+
+            assertEquals(CartVersionConflict(cartId, 1, sequenceNumber), result.getError())
+        }
+
+        assertEquals(1, repository.findCart(cartId)?.version)
+        assertEquals(1, repository.findCart(cartId)?.size())
+    }
+
+    @Test
+    fun testConcurrentSavesWithSameSequenceNumberStoreOnlyOne() = runBlocking {
+        repeat(200) {
+            val repository = InMemoryCartRepository()
+            val cartId = Uuid.random()
+            repository.save(Cart.create(cartId, now())).unwrap()
+
+            val saved = (1..8).map {
+                async(Dispatchers.Default) {
+                    repository.save(CartItemAdded(cartId, 1, now(), Uuid.random(), 1)).isOk
+                }
+            }.awaitAll()
+
+            assertEquals(1, saved.count { it })
+            assertEquals(1, repository.findCart(cartId)?.version)
+            assertEquals(1, repository.findCart(cartId)?.size())
+        }
+    }
+
+    @Test
+    fun testFindCartDuringCreateReturnsNullOrNewCart() = runBlocking {
+        repeat(200) {
+            val repository = InMemoryCartRepository()
+            val cartId = Uuid.random()
+
+            val reader = async(Dispatchers.Default) {
+                var cart = repository.findCart(cartId)
+                while (cart == null) {
+                    cart = repository.findCart(cartId)
+                }
+                cart
+            }
+
+            repository.save(Cart.create(cartId, now())).unwrap()
+
+            assertEquals(0, reader.await().version)
+        }
+    }
+
+    @Test
+    fun testFindCartDuringConcurrentSavesReturnsConsistentCart() = runBlocking {
+        val repository = InMemoryCartRepository()
+        val cartId = Uuid.random()
+        val writing = AtomicBoolean(true)
+        val created = Cart.create(cartId, now())
+        repository.save(created).unwrap()
+
+        val readers = (1..4).map {
+            async(Dispatchers.Default) {
+                while (writing.get()) {
+                    val cart = assertNotNull(repository.findCart(cartId))
+                    // Every event adds a new product, so size must always match the version
+                    assertEquals(cart.version, cart.size())
+                }
+            }
+        }
+
+        var cart = Cart.applyCreate(created)
+        try {
+            repeat(5000) {
+                val event = cart.addItem(Uuid.random(), 1, now()).unwrap()
+                repository.save(event).unwrap()
+                cart = cart.applyEvent(event)
+            }
+        } finally {
+            writing.set(false)
+        }
+
+        readers.awaitAll()
+        assertEquals(5000, repository.findCart(cartId)?.version)
+    }
+}

@@ -1,0 +1,54 @@
+package io.dfox.commerce.domain
+
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+sealed interface CartEvent {
+    val id: Uuid
+    val createdAt: Instant
+    val sequenceNumber: Int
+}
+
+@ConsistentCopyVisibility
+data class CartCreated private constructor (
+    override val id: Uuid,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant
+): CartEvent {
+    constructor(id: Uuid, createdAt: Instant): this(id, 0, createdAt)
+}
+
+data class CartItemAdded(
+    override val id: Uuid,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val productId: Uuid,
+    val quantity: Int,
+): CartEvent
+
+data class CartItemQuantityUpdated(
+    override val id: Uuid,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val productId: Uuid,
+    val quantity: Int
+): CartEvent
+
+data class CartItemRemoved(
+    override val id: Uuid,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val productId: Uuid
+): CartEvent
+
+sealed interface CartError
+
+data class InvalidQuantity(val quantity: Int): CartError
+
+data class QuantityLimitExceeded(
+    val productId: Uuid,
+    val existingQuantity: Int,
+    val requestedQuantity: Int
+): CartError
+
+data class ItemNotInCart(val productId: Uuid): CartError
