@@ -11,6 +11,7 @@ import io.dfox.commerce.domain.CartRepository
 import io.dfox.commerce.domain.CartRepositoryError
 import io.dfox.commerce.domain.CartVersionConflict
 import io.dfox.commerce.domain.InMemoryCartRepository
+import io.dfox.commerce.domain.InMemoryProductRepository
 import io.dfox.commerce.domain.now
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -23,8 +24,9 @@ class CartServiceTest {
     private val cartId = Uuid.random()
     private val productA = Uuid.random()
     private val productB = Uuid.random()
-    private val repository = InMemoryCartRepository()
-    private val service = CartService(repository)
+    private val cartRepository = InMemoryCartRepository()
+    private val productRepository = InMemoryProductRepository()
+    private val service = CartService(cartRepository, productRepository)
 
     /** Rejects every save, as if another writer always got in after the service's read */
     private class ConflictingCartRepository(
@@ -37,8 +39,8 @@ class CartServiceTest {
 
     // Version 1, holding 1 of productA
     private suspend fun saveCart() {
-        repository.save(Cart.create(cartId, now())).unwrap()
-        repository.save(CartItemAdded(cartId, 1, now(), productA, 1)).unwrap()
+        cartRepository.save(Cart.create(cartId, now())).unwrap()
+        cartRepository.save(CartItemAdded(cartId, 1, now(), productA, 1)).unwrap()
     }
 
     @Test
@@ -67,7 +69,7 @@ class CartServiceTest {
 
         assertEquals(2, cart.version)
         assertEquals(3, cart.findItemByProductId(productB)?.quantity)
-        assertEquals(3, repository.findCart(cartId)?.findItemByProductId(productB)?.quantity)
+        assertEquals(3, cartRepository.findCart(cartId)?.findItemByProductId(productB)?.quantity)
     }
 
     @Test
@@ -77,7 +79,7 @@ class CartServiceTest {
         val cart = service.addItem(cartId, productA, 3).unwrap()
 
         assertEquals(4, cart.findItemByProductId(productA)?.quantity)
-        assertEquals(4, repository.findCart(cartId)?.findItemByProductId(productA)?.quantity)
+        assertEquals(4, cartRepository.findCart(cartId)?.findItemByProductId(productA)?.quantity)
     }
 
     @Test
@@ -96,7 +98,7 @@ class CartServiceTest {
             InvalidQuantity(0),
             service.addItem(cartId, productB, 0).getError()
         )
-        assertEquals(1, repository.findCart(cartId)?.version)
+        assertEquals(1, cartRepository.findCart(cartId)?.version)
     }
 
     @Test
@@ -107,7 +109,7 @@ class CartServiceTest {
             QuantityLimitExceeded(cartId, productA, 1, Cart.MAX_QUANTITY),
             service.addItem(cartId, productA, Cart.MAX_QUANTITY).getError()
         )
-        assertEquals(1, repository.findCart(cartId)?.version)
+        assertEquals(1, cartRepository.findCart(cartId)?.version)
     }
 
     @Test
@@ -118,7 +120,7 @@ class CartServiceTest {
 
         assertEquals(2, cart.version)
         assertEquals(5, cart.findItemByProductId(productA)?.quantity)
-        assertEquals(5, repository.findCart(cartId)?.findItemByProductId(productA)?.quantity)
+        assertEquals(5, cartRepository.findCart(cartId)?.findItemByProductId(productA)?.quantity)
     }
 
     @Test
@@ -147,7 +149,7 @@ class CartServiceTest {
             InvalidQuantity(0),
             service.changeItemQuantity(cartId, productA, 0).getError()
         )
-        assertEquals(1, repository.findCart(cartId)?.findItemByProductId(productA)?.quantity)
+        assertEquals(1, cartRepository.findCart(cartId)?.findItemByProductId(productA)?.quantity)
     }
 
     @Test
@@ -168,7 +170,7 @@ class CartServiceTest {
 
         assertEquals(2, cart.version)
         assertNull(cart.findItemByProductId(productA))
-        assertNull(repository.findCart(cartId)?.findItemByProductId(productA))
+        assertNull(cartRepository.findCart(cartId)?.findItemByProductId(productA))
     }
 
     @Test
@@ -192,7 +194,7 @@ class CartServiceTest {
     @Test
     fun testChangesReportCartChangedWhenSaveConflicts() = runBlocking {
         saveCart()
-        val conflicted = CartService(ConflictingCartRepository(repository))
+        val conflicted = CartService(ConflictingCartRepository(cartRepository), productRepository)
         val expected = CartChanged(cartId)
 
         assertEquals(expected, conflicted.addItem(cartId, productB, 1).getError())

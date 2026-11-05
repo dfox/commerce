@@ -5,6 +5,9 @@ const CART_ID = "9044d7c4-7bea-4370-b9a5-cb6461b67ca2";
 
 type CartItem = {
   productId: string;
+  sku: string;
+  name: string;
+  description: string;
   quantity: number;
   updatedAt: string;
 };
@@ -64,6 +67,9 @@ function CartItems({ items }: { items: CartItem[] }) {
       <thead>
         <tr>
           <th scope="col">Product</th>
+          <th scope="col">Sku</th>
+          <th scope="col">Name</th>
+          <th scope="col">Description</th>
           <th scope="col" className="number">Quantity</th>
           <th scope="col">Updated</th>
         </tr>
@@ -72,6 +78,9 @@ function CartItems({ items }: { items: CartItem[] }) {
         {items.map((item) => (
           <tr key={item.productId}>
             <td><code>{item.productId}</code></td>
+            <td>{item.sku}</td>
+            <td>{item.name}</td>
+            <td>{item.description}</td>
             <td className="number">{item.quantity}</td>
             <td>{new Date(item.updatedAt).toLocaleString()}</td>
           </tr>

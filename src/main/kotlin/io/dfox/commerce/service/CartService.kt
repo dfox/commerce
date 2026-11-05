@@ -13,6 +13,7 @@ import io.dfox.commerce.domain.CartError
 import io.dfox.commerce.domain.CartEvent
 import io.dfox.commerce.domain.CartRepository
 import io.dfox.commerce.domain.CartVersionConflict
+import io.dfox.commerce.domain.ProductRepository
 import io.dfox.commerce.domain.InvalidQuantity as RepositoryInvalidQuantity
 import io.dfox.commerce.domain.ItemNotInCart as RepositoryItemNotInCart
 import io.dfox.commerce.domain.QuantityLimitExceeded as RepositoryQuantityLimitExceeded
@@ -20,9 +21,15 @@ import io.dfox.commerce.domain.now
 import org.slf4j.LoggerFactory
 import kotlin.uuid.Uuid
 
-class CartService(private val cartRepository: CartRepository) {
-
+class CartService(
+    private val cartRepository: CartRepository,
+    private val productRepository: ProductRepository
+) {
     private val logger = LoggerFactory.getLogger(CartService::class.java)
+
+    suspend fun findProductsByIds(ids: Set<Uuid>) = productRepository.findByIds(ids)
+
+    suspend fun findProductById(id: Uuid) = productRepository.findById(id)
 
     suspend fun findCart(cartId: Uuid): Result<Cart, CartServiceError> {
         val cart = cartRepository.findCart(cartId)

@@ -4,4 +4,6 @@ import kotlin.uuid.Uuid
 
 interface ProductRepository {
     fun findById(id: Uuid): Product?
+    fun findByIds(ids: Set<Uuid>): Map<Uuid, Product>
+    fun save(product: Product)
 }

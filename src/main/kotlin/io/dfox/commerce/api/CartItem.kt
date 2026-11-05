@@ -5,6 +5,9 @@ import kotlin.uuid.Uuid
 
 data class CartItem (
     val productId: Uuid,
+    val sku: String,
+    val name: String,
+    val description: String,
     val quantity: Int,
     val updatedAt: Instant
 )

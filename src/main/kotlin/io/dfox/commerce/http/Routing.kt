@@ -33,7 +33,12 @@ fun Application.configureRouting(cartService: CartService) {
         get("/cart/{id}") {
             val id = call.pathParameters.getOrFail<Uuid>("id")
 
-            call.respondCart(cartService.findCart(id).map { it.toApi() })
+            val apiCart = cartService.findCart(id).map { cart ->
+                val productIds = cart.items.map{ it.productId }.toSet()
+                val products = cartService.findProductsByIds(productIds)
+                cart.toApi(products)
+            }
+            call.respondCart(apiCart)
         }
 
         post("/cart/{id}/items") {
@@ -41,7 +46,10 @@ fun Application.configureRouting(cartService: CartService) {
             val id = call.pathParameters.getOrFail<Uuid>("id")
 
             call.respondCart(
-                cartService.addItem(id, item.productId, item.quantity).map { it.toApi() }
+                cartService.addItem(id, item.productId, item.quantity).map {
+                    val products = cartService.findProductsByIds(setOf(item.productId))
+                    it.toApi(products)
+                }
             )
         }
 
@@ -51,7 +59,11 @@ fun Application.configureRouting(cartService: CartService) {
             val productId = call.pathParameters.getOrFail<Uuid>("productId")
 
             call.respondCart(
-                cartService.changeItemQuantity(id, productId, quantity).map { it.toApi() }
+
+                cartService.changeItemQuantity(id, productId, quantity).map {
+                    val products = cartService.findProductsByIds(setOf(productId))
+                    it.toApi(products)
+                }
             )
         }
 
@@ -59,7 +71,10 @@ fun Application.configureRouting(cartService: CartService) {
             val id = call.pathParameters.getOrFail<Uuid>("id")
             val productId = call.pathParameters.getOrFail<Uuid>("productId")
 
-            call.respondCart(cartService.removeItem(id, productId).map { it.toApi() })
+            call.respondCart(cartService.removeItem(id, productId).map {
+                val products = cartService.findProductsByIds(setOf(productId))
+                it.toApi(products)
+            })
         }
     }
 }
