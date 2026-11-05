@@ -118,8 +118,11 @@ class ServerTest {
         val html = response.bodyAsText()
         assertTrue(html.contains("""<div id="root">"""))
 
-        val script = assertNotNull(Regex("""src="(/assets/[^"]+\.js)"""").find(html)).groupValues[1]
+        val script = assertNotNull(Regex("""src="(/[^"]+\.js)"""").find(html)).groupValues[1]
         assertEquals(HttpStatusCode.OK, client.get(script).status)
+
+        val stylesheet = assertNotNull(Regex("""href="(/[^"]+\.css)"""").find(html)).groupValues[1]
+        assertEquals(HttpStatusCode.OK, client.get(stylesheet).status)
     }
 
     @Test

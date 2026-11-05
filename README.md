@@ -1,18 +1,6 @@
-# ktor-sample
+# Commerce Example
 
-This project was created using the [Ktor Project Generator](https://start.ktor.io).
-
-Here are some useful links to get you started:
- * [Ktor Documentation](https://ktor.io/docs/home.html)
- * [Ktor GitHub page](https://github.com/ktorio/ktor)
- * [Ktor Slack chat](https://app.slack.com/client/T09229ZC6/C0A974TJ9). [Request an invite](https://surveys.jetbrains.com/s3/kotlin-slack-sign-up).
-
-
-## Features
-Here's a list of features included in this project:
-
-| Name | Description |
-|------|-------------|
+An e-commerce application which demonstrates DDD and CQRS concepts.
 
 ## Building & Running
 To build or run the project, use one of the following tasks:
@@ -33,4 +21,4 @@ If the server starts successfully, you'll see the following output:
 ## Frontend
 The React app lives in `frontend/`. Gradle downloads Node, builds the app and packages it into the server's resources, so it's served at http://localhost:8080/ with no separate step.
 
-For live reloading, run `./gradlew run` and then, from `frontend/`, `npm run dev` (this needs a local Node install). The Vite dev server proxies `/cart`, `/events` and `/products` requests to the Ktor server.
+To work on the frontend, run `./gradlew run` in one terminal and `./gradlew -t processResources` in another. Gradle rebuilds the app whenever a frontend file changes, without restarting the server, and you refresh the browser to see the result.
