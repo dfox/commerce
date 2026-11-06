@@ -5,6 +5,7 @@ import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.map
 import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.api.AddCartItem
+import io.dfox.commerce.api.ApiError
 import io.dfox.commerce.api.Cart
 import io.dfox.commerce.api.Checkout
 import io.dfox.commerce.api.UpdateCartItemQuantity
@@ -26,7 +27,6 @@ import io.dfox.commerce.service.InsufficientStock
 import io.dfox.commerce.service.InvalidQuantity
 import io.dfox.commerce.service.ItemNotInCart
 import io.dfox.commerce.service.ProductNotFound
-import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.QuantityLimitExceeded
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -182,28 +182,25 @@ private suspend fun RoutingCall.respondCheckoutServiceError(error: CheckoutServi
         is CartNotFound, is CheckoutNotFound ->
             respond(HttpStatusCode.NotFound)
         is CartEmpty ->
-            respondText("Cart is empty", status = HttpStatusCode.Conflict)
+            respond(HttpStatusCode.Conflict, ApiError.CartEmpty)
         is CartChanged ->
-            respondText("Cart has changed", status = HttpStatusCode.Conflict)
+            respond(HttpStatusCode.Conflict, ApiError.CartChanged)
         is InsufficientStock ->
-            respondText(
-                error.shortages.joinToString("; ") { it.toMessage() },
-                status = HttpStatusCode.Conflict
-            )
+            respond(HttpStatusCode.Conflict, error.toApiError())
         is CheckoutInProgress ->
-            respondText("Checkout in progress", status = HttpStatusCode.Conflict)
+            respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
         is CheckoutClosed ->
-            respondText(error.status.toClosedMessage(), status = HttpStatusCode.Conflict)
+            respond(HttpStatusCode.Conflict, error.status.toClosedError())
     }
 }
 
-private fun ReservationStatus.toClosedMessage(): String =
+private fun ReservationStatus.toClosedError(): ApiError =
     when (this) {
-        ReservationStatus.Committed -> "Checkout has already completed"
+        ReservationStatus.Committed -> ApiError.CheckoutCompleted
         is ReservationStatus.Released -> when (reason) {
-            ReleaseReason.CANCELLED -> "Checkout was cancelled"
-            ReleaseReason.EXPIRED -> "Checkout has expired"
-            ReleaseReason.CART_CHANGED -> "Cart has changed"
+            ReleaseReason.CANCELLED -> ApiError.CheckoutCancelled
+            ReleaseReason.EXPIRED -> ApiError.CheckoutExpired
+            ReleaseReason.CART_CHANGED -> ApiError.CartChanged
         }
         ReservationStatus.Active, ReservationStatus.Completing ->
             throw IllegalStateException("Checkout isn't closed: $this")
@@ -212,30 +209,24 @@ private fun ReservationStatus.toClosedMessage(): String =
 private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError) {
     when (error) {
         is InvalidQuantity ->
-            respondText("Invalid quantity: ${error.quantity}", status = HttpStatusCode.BadRequest)
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidQuantity(error.quantity))
         is QuantityLimitExceeded ->
-            respondText(
-                "Quantity too large: ${error.existingQuantity} + ${error.requestedQuantity}",
-                status = HttpStatusCode.BadRequest
+            respond(
+                HttpStatusCode.BadRequest,
+                ApiError.QuantityLimitExceeded(error.existingQuantity, error.requestedQuantity)
             )
         is CartNotFound, is ItemNotInCart, is ProductNotFound ->
             respond(HttpStatusCode.NotFound)
         is CartChanged ->
-            respondText("Cart has changed", status = HttpStatusCode.Conflict)
+            respond(HttpStatusCode.Conflict, ApiError.CartChanged)
         is InsufficientStock ->
-            respondText(
-                error.shortages.joinToString("; ") { it.toMessage() },
-                status = HttpStatusCode.Conflict
-            )
+            respond(HttpStatusCode.Conflict, error.toApiError())
         is CheckoutInProgress ->
-            respondText("Checkout in progress", status = HttpStatusCode.Conflict)
+            respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
     }
 }
 
-private fun ProductShortage.toMessage(): String =
-    if (available == 0) {
-        "$name is out of stock"
-    }
-    else {
-        "Only $available of $name available"
-    }
+private fun InsufficientStock.toApiError(): ApiError =
+    ApiError.InsufficientStock(
+        shortages.map { ApiError.Shortage(it.productId, it.name, it.available) }
+    )

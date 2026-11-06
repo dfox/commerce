@@ -1,0 +1,54 @@
+import i18n from "i18next";
+import { initReactI18next } from "react-i18next";
+import en from "./locales/en.json";
+import es from "./locales/es.json";
+
+// Each language is named in its own language, so people can find theirs whatever is showing
+export const LANGUAGES = [
+  { code: "en", name: "English" },
+  { code: "es", name: "Español" },
+];
+
+const LANGUAGE_KEY = "language";
+
+// Storage can be unavailable, for example in a private window, and the choice is only a
+// convenience, so the page carries on without it
+function savedLanguage(): string | null {
+  try {
+    return localStorage.getItem(LANGUAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function chooseLanguage(code: string) {
+  void i18n.changeLanguage(code);
+  try {
+    localStorage.setItem(LANGUAGE_KEY, code);
+  } catch {
+    // The choice just won't outlast this page
+  }
+}
+
+i18n.on("languageChanged", () => {
+  document.documentElement.lang = i18n.resolvedLanguage ?? "en";
+  document.title = i18n.t("pageTitle");
+});
+
+// Until a language is chosen, it stays as the browser's even when there's no translation for
+// it, so dates and times keep following the browser's locale while the text falls back to English
+void i18n.use(initReactI18next).init({
+  lng: savedLanguage() ?? navigator.language,
+  fallbackLng: "en",
+  // Comparing to English makes a missing translation a compile error
+  resources: {
+    en: { translation: en },
+    es: { translation: es satisfies typeof en },
+  },
+  // Resources are bundled, so this is ready before the first render
+  initAsync: false,
+  // React already escapes what it renders
+  interpolation: { escapeValue: false },
+});
+
+export default i18n;

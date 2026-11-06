@@ -1,0 +1,76 @@
+{
+  "pageTitle": "Cart",
+  "appName": "Commerce",
+  "language": "Language",
+  "loading": "Loading…",
+  "cart": {
+    "title": "Your cart",
+    "empty": "Your cart is empty.",
+    "updated": "Updated {{date}}",
+    "decreaseQuantity": "Decrease quantity of {{name}}",
+    "increaseQuantity": "Increase quantity of {{name}}",
+    "remove": "Remove",
+    "removeItem": "Remove {{name}} from cart"
+  },
+  "checkout": {
+    "start": "Checkout",
+    "reservedFor": "Your items are reserved for <strong>{{remaining}}</strong>",
+    "placeOrder": "Place order",
+    "cancel": "Cancel",
+    "expired": "Your checkout expired, so the items are no longer reserved.",
+    "orderPlaced": "Thank you! Your order has been placed."
+  },
+  "products": {
+    "title": "Products",
+    "empty": "No products available.",
+    "sku": "Sku",
+    "name": "Name",
+    "description": "Description",
+    "available": "Available",
+    "actions": "Actions",
+    "outOfStock": "Out of stock",
+    "itemOutOfStock": "{{name}} is out of stock",
+    "addToCart": "Add to cart",
+    "addItemToCart": "Add {{name}} to cart"
+  },
+  "eventLog": {
+    "title": "Event log",
+    "empty": "No events yet.",
+    "time": "Time",
+    "event": "Event",
+    "cart": "Cart",
+    "sequence": "Seq",
+    "product": "Product",
+    "quantity": "Quantity",
+    "status": {
+      "connecting": "Connecting…",
+      "connected": "Live",
+      "disconnected": "Disconnected"
+    }
+  },
+  "errors": {
+    "dismiss": "Dismiss",
+    "withStatus": "{{message}} (HTTP {{status}})",
+    "loadCart": "Could not load the cart",
+    "loadCheckout": "Could not load the checkout",
+    "loadProducts": "Could not load the products",
+    "addItem": "Could not add the product",
+    "updateQuantity": "Could not update the quantity",
+    "removeItem": "Could not remove the item",
+    "startCheckout": "Could not start the checkout",
+    "placeOrder": "Could not place the order",
+    "cancelCheckout": "Could not cancel the checkout",
+    "invalidQuantity": "Invalid quantity: {{quantity}}",
+    "quantityLimitExceeded": "Quantity too large: {{existingQuantity}} + {{requestedQuantity}}",
+    "itemOutOfStock": "{{name}} is out of stock",
+    "itemLowStock_one": "Only {{count}} of {{name}} available",
+    "itemLowStock_other": "Only {{count}} of {{name}} available",
+    "shortageSeparator": "; ",
+    "cartChanged": "Cart has changed",
+    "cartEmpty": "Cart is empty",
+    "checkoutInProgress": "Checkout in progress",
+    "checkoutCompleted": "Checkout has already completed",
+    "checkoutCancelled": "Checkout was cancelled",
+    "checkoutExpired": "Checkout has expired"
+  }
+}

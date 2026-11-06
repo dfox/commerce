@@ -150,6 +150,12 @@ class ServerTest {
         setBody(body)
     }
 
+    /** Compares the JSON values, so the order of the properties doesn't matter */
+    private suspend fun assertErrorBody(expected: String, response: HttpResponse) {
+        assertEquals(ContentType.Application.Json, response.contentType()?.withoutParameters())
+        assertEquals(commerceObjectMapper.readTree(expected), commerceObjectMapper.readTree(response.bodyAsText()))
+    }
+
     @Test
     fun `the built-in cart starts empty`() = seededServerTest {
         val response = client.get("/cart/9044d7c4-7bea-4370-b9a5-cb6461b67ca2")
@@ -229,7 +235,7 @@ class ServerTest {
             val response = postItem(body = """{"productId":"$productA","quantity":$quantity}""")
 
             assertEquals(HttpStatusCode.BadRequest, response.status)
-            assertEquals("Invalid quantity: $quantity", response.bodyAsText())
+            assertErrorBody("""{"code":"INVALID_QUANTITY","quantity":$quantity}""", response)
         }
 
         assertEquals(2, dependencies.cartRepository.findCart(cartId)?.version)
@@ -242,7 +248,10 @@ class ServerTest {
         )
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
-        assertEquals("Quantity too large: 1 + ${Cart.MAX_QUANTITY}", response.bodyAsText())
+        assertErrorBody(
+            """{"code":"QUANTITY_LIMIT_EXCEEDED","existingQuantity":1,"requestedQuantity":${Cart.MAX_QUANTITY}}""",
+            response
+        )
         assertEquals(2, dependencies.cartRepository.findCart(cartId)?.version)
     }
 
@@ -262,7 +271,10 @@ class ServerTest {
         val response = postItem(body = """{"productId":"$product","quantity":3}""")
 
         assertEquals(HttpStatusCode.Conflict, response.status)
-        assertEquals("Only 2 of Limited Lamp available", response.bodyAsText())
+        assertErrorBody(
+            """{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"$product","name":"Limited Lamp","available":2}]}""",
+            response
+        )
         assertEquals(2, dependencies.cartRepository.findCart(cartId)?.version)
     }
 
@@ -274,7 +286,10 @@ class ServerTest {
         val response = postItem(body = """{"productId":"$product","quantity":1}""")
 
         assertEquals(HttpStatusCode.Conflict, response.status)
-        assertEquals("Missing Mug is out of stock", response.bodyAsText())
+        assertErrorBody(
+            """{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"$product","name":"Missing Mug","available":0}]}""",
+            response
+        )
     }
 
     @Test
@@ -354,7 +369,10 @@ class ServerTest {
         val response = patchQuantity("/cart/$cartId/items/$product", """{"quantity":3}""")
 
         assertEquals(HttpStatusCode.Conflict, response.status)
-        assertEquals("Only 2 of Limited Lamp available", response.bodyAsText())
+        assertErrorBody(
+            """{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"$product","name":"Limited Lamp","available":2}]}""",
+            response
+        )
     }
 
     @Test
@@ -380,7 +398,7 @@ class ServerTest {
             client.delete("/cart/$cartId/items/$productA")
         ).forEach { response ->
             assertEquals(HttpStatusCode.Conflict, response.status)
-            assertEquals("Checkout in progress", response.bodyAsText())
+            assertErrorBody("""{"code":"CHECKOUT_IN_PROGRESS"}""", response)
         }
 
         assertEquals(2, dependencies.cartRepository.findCart(cartId)?.version)
@@ -392,7 +410,7 @@ class ServerTest {
             val response = patchQuantity(body = """{"quantity":$quantity}""")
 
             assertEquals(HttpStatusCode.BadRequest, response.status)
-            assertEquals("Invalid quantity: $quantity", response.bodyAsText())
+            assertErrorBody("""{"code":"INVALID_QUANTITY","quantity":$quantity}""", response)
         }
 
         assertEquals(2, dependencies.cartRepository.findCart(cartId)?.version)
@@ -741,7 +759,7 @@ class ServerTest {
         val response = client.post("/cart/$emptyCart/checkout")
 
         assertEquals(HttpStatusCode.Conflict, response.status)
-        assertEquals("Cart is empty", response.bodyAsText())
+        assertErrorBody("""{"code":"CART_EMPTY"}""", response)
     }
 
     @Test
@@ -758,9 +776,14 @@ class ServerTest {
         val response = client.post("/cart/$cartId/checkout")
 
         assertEquals(HttpStatusCode.Conflict, response.status)
-        assertEquals(
-            "Only 1 of Limited Lamp available; Missing Mug is out of stock",
-            response.bodyAsText()
+        assertErrorBody(
+            """
+            {"code":"INSUFFICIENT_STOCK","shortages":[
+                {"productId":"$lamp","name":"Limited Lamp","available":1},
+                {"productId":"$mug","name":"Missing Mug","available":0}
+            ]}
+            """,
+            response
         )
         assertEquals(0, dependencies.inventoryRepository.findItem(productA)?.reserved)
     }
@@ -842,7 +865,7 @@ class ServerTest {
         val response = client.post("/checkout/${checkout.id}/complete")
 
         assertEquals(HttpStatusCode.Conflict, response.status)
-        assertEquals("Checkout was cancelled", response.bodyAsText())
+        assertErrorBody("""{"code":"CHECKOUT_CANCELLED"}""", response)
     }
 
     @Test
@@ -861,7 +884,7 @@ class ServerTest {
         val response = client.post("/checkout/${reservation.id}/complete")
 
         assertEquals(HttpStatusCode.Conflict, response.status)
-        assertEquals("Checkout has expired", response.bodyAsText())
+        assertErrorBody("""{"code":"CHECKOUT_EXPIRED"}""", response)
         assertEquals(0, dependencies.inventoryRepository.findItem(productA)?.reserved)
         assertEquals(2, client.get("/cart/$cartId").toCart().items.size)
     }
@@ -879,14 +902,14 @@ class ServerTest {
             val response = client.post("/checkout/${checkout.id}/complete")
 
             assertEquals(HttpStatusCode.Conflict, response.status)
-            assertEquals("Cart has changed", response.bodyAsText())
+            assertErrorBody("""{"code":"CART_CHANGED"}""", response)
             assertEquals(0, dependencies.inventoryRepository.findItem(productA)?.reserved)
             assertEquals(HttpStatusCode.NotFound, client.get("/cart/$cartId/checkout").status)
 
             val repeated = client.post("/checkout/${checkout.id}/complete")
 
             assertEquals(HttpStatusCode.Conflict, repeated.status)
-            assertEquals("Cart has changed", repeated.bodyAsText())
+            assertErrorBody("""{"code":"CART_CHANGED"}""", repeated)
         }
     }
 
@@ -901,7 +924,7 @@ class ServerTest {
                     val response = client.post("/checkout/${checkout.id}/$action")
 
                     assertEquals(HttpStatusCode.Conflict, response.status)
-                    assertEquals("Checkout in progress", response.bodyAsText())
+                    assertErrorBody("""{"code":"CHECKOUT_IN_PROGRESS"}""", response)
                 }
             }
 
@@ -943,7 +966,7 @@ class ServerTest {
         val response = client.post("/checkout/${checkout.id}/cancel")
 
         assertEquals(HttpStatusCode.Conflict, response.status)
-        assertEquals("Checkout has already completed", response.bodyAsText())
+        assertErrorBody("""{"code":"CHECKOUT_COMPLETED"}""", response)
     }
 
     @Test

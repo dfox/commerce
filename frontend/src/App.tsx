@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
+import { httpError, responseError } from "./apiError";
+import { ErrorBands, type BandError } from "./ErrorBands";
 import { EventLog } from "./EventLog";
+import i18n from "./i18n";
+import { LanguageSwitcher } from "./LanguageSwitcher";
 import { ProductList } from "./ProductList";
 
 // The cart seeded by Dependencies.kt on the server
@@ -32,16 +37,10 @@ type Checkout = {
   expiresAt: string;
 };
 
-// The server explains most failures in the response body, and the fallback covers the rest
-async function responseError(response: Response, fallback: string): Promise<Error> {
-  const message = await response.text();
-  return new Error(message || `${fallback} (HTTP ${response.status})`);
-}
-
 async function fetchCart(id: string, signal?: AbortSignal): Promise<Cart> {
   const response = await fetch(`/cart/${id}`, { signal });
   if (!response.ok) {
-    throw new Error(`Could not load the cart (HTTP ${response.status})`);
+    throw httpError(i18n.t("errors.loadCart"), response);
   }
   return response.json();
 }
@@ -53,7 +52,7 @@ async function addCartItem(id: string, productId: string): Promise<void> {
     body: JSON.stringify({ productId, quantity: 1 }),
   });
   if (!response.ok) {
-    throw await responseError(response, "Could not add the product");
+    throw await responseError(response, i18n.t("errors.addItem"));
   }
 }
 
@@ -68,7 +67,7 @@ async function setCartItemQuantity(
     body: JSON.stringify({ quantity }),
   });
   if (!response.ok) {
-    throw await responseError(response, "Could not update the quantity");
+    throw await responseError(response, i18n.t("errors.updateQuantity"));
   }
 }
 
@@ -77,7 +76,7 @@ async function removeCartItem(id: string, productId: string): Promise<void> {
     method: "DELETE",
   });
   if (!response.ok) {
-    throw await responseError(response, "Could not remove the item");
+    throw await responseError(response, i18n.t("errors.removeItem"));
   }
 }
 
@@ -88,7 +87,7 @@ async function fetchCheckout(cartId: string, signal?: AbortSignal): Promise<Chec
     return null;
   }
   if (!response.ok) {
-    throw new Error(`Could not load the checkout (HTTP ${response.status})`);
+    throw httpError(i18n.t("errors.loadCheckout"), response);
   }
   return response.json();
 }
@@ -96,31 +95,41 @@ async function fetchCheckout(cartId: string, signal?: AbortSignal): Promise<Chec
 async function startCheckout(cartId: string): Promise<void> {
   const response = await fetch(`/cart/${cartId}/checkout`, { method: "POST" });
   if (!response.ok) {
-    throw await responseError(response, "Could not start the checkout");
+    throw await responseError(response, i18n.t("errors.startCheckout"));
   }
 }
 
 async function completeCheckout(id: string): Promise<void> {
   const response = await fetch(`/checkout/${id}/complete`, { method: "POST" });
   if (!response.ok) {
-    throw await responseError(response, "Could not place the order");
+    throw await responseError(response, i18n.t("errors.placeOrder"));
   }
 }
 
 async function cancelCheckout(id: string): Promise<void> {
   const response = await fetch(`/checkout/${id}/cancel`, { method: "POST" });
   if (!response.ok) {
-    throw await responseError(response, "Could not cancel the checkout");
+    throw await responseError(response, i18n.t("errors.cancelCheckout"));
   }
 }
 
 export function App() {
+  const { t } = useTranslation();
   const [state, setState] = useState<CartState>({ status: "loading" });
   const [checkout, setCheckout] = useState<Checkout | null>(null);
   const [updating, setUpdating] = useState(false);
-  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<BandError[]>([]);
+  const lastErrorId = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [productsVersion, setProductsVersion] = useState(0);
+
+  // Newest first, so a band doesn't move when an older one below it goes. Repeating a message
+  // replaces it, which restarts its timer rather than piling up copies.
+  function showError(message: string) {
+    lastErrorId.current += 1;
+    const id = lastErrorId.current;
+    setErrors((current) => [{ id, message }, ...current.filter((e) => e.message !== message)]);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -136,6 +145,7 @@ export function App() {
       .catch((error: Error) => {
         if (!controller.signal.aborted) {
           setState({ status: "error", message: error.message });
+          showError(error.message);
         }
       });
 
@@ -155,23 +165,18 @@ export function App() {
   // was out of date. For example, the checkout may have expired or stock may have run out.
   async function runAction(action: () => Promise<void>) {
     setUpdating(true);
-    setUpdateError(null);
     setNotice(null);
 
-    let failed = false;
     try {
       await action();
     } catch (error) {
-      failed = true;
-      setUpdateError((error as Error).message);
+      showError((error as Error).message);
     }
 
     try {
       await reload();
     } catch (error) {
-      if (!failed) {
-        setUpdateError((error as Error).message);
-      }
+      showError((error as Error).message);
     } finally {
       setUpdating(false);
     }
@@ -185,72 +190,81 @@ export function App() {
     }
     try {
       if ((await reload()) === null) {
-        setNotice("Your checkout expired, so the items are no longer reserved.");
+        setNotice(t("checkout.expired"));
       }
     } catch (error) {
-      setUpdateError((error as Error).message);
+      showError((error as Error).message);
     }
   }
 
   const canUpdate = state.status === "loaded" && !updating && checkout === null;
 
   return (
-    <main>
-      <h1>Commerce</h1>
-      <div className="columns">
-        <ProductList
-          version={productsVersion}
-          canAdd={canUpdate}
-          onAdd={(productId) => runAction(() => addCartItem(CART_ID, productId))}
-        />
-        <section>
-          <h2>Your cart</h2>
-          {state.status === "loading" && <p>Loading…</p>}
-          {state.status === "error" && <p role="alert">{state.message}</p>}
-          {state.status === "loaded" && (
-            <div className="scrollable">
-              <CartItems
-                items={state.cart.items}
-                canUpdate={canUpdate}
-                onIncrease={(item) => runAction(() => addCartItem(CART_ID, item.productId))}
-                onDecrease={(item) =>
-                  runAction(() => setCartItemQuantity(CART_ID, item.productId, item.quantity - 1))
+    <>
+      <ErrorBands
+        errors={errors}
+        onDismiss={(id) => setErrors((current) => current.filter((e) => e.id !== id))}
+      />
+      <main>
+        <header className="page-header">
+          <h1>{t("appName")}</h1>
+          <LanguageSwitcher />
+        </header>
+        <div className="columns">
+          <ProductList
+            version={productsVersion}
+            canAdd={canUpdate}
+            onError={showError}
+            onAdd={(productId) => runAction(() => addCartItem(CART_ID, productId))}
+          />
+          <section>
+            <h2>{t("cart.title")}</h2>
+            {state.status === "loading" && <p>{t("loading")}</p>}
+            {state.status === "error" && <p>{state.message}</p>}
+            {state.status === "loaded" && (
+              <div className="scrollable">
+                <CartItems
+                  items={state.cart.items}
+                  canUpdate={canUpdate}
+                  onIncrease={(item) => runAction(() => addCartItem(CART_ID, item.productId))}
+                  onDecrease={(item) =>
+                    runAction(() => setCartItemQuantity(CART_ID, item.productId, item.quantity - 1))
+                  }
+                  onRemove={(item) => runAction(() => removeCartItem(CART_ID, item.productId))}
+                />
+              </div>
+            )}
+            {state.status === "loaded" && checkout === null && state.cart.items.length > 0 && (
+              <div className="checkout">
+                <ActionButton
+                  disabled={!canUpdate}
+                  onClick={() => runAction(() => startCheckout(CART_ID))}
+                >
+                  {t("checkout.start")}
+                </ActionButton>
+              </div>
+            )}
+            {checkout !== null && (
+              <CheckoutPanel
+                key={checkout.id}
+                checkout={checkout}
+                disabled={updating}
+                onExpired={onExpired}
+                onPlaceOrder={() =>
+                  runAction(async () => {
+                    await completeCheckout(checkout.id);
+                    setNotice(t("checkout.orderPlaced"));
+                  })
                 }
-                onRemove={(item) => runAction(() => removeCartItem(CART_ID, item.productId))}
+                onCancel={() => runAction(() => cancelCheckout(checkout.id))}
               />
-            </div>
-          )}
-          {state.status === "loaded" && checkout === null && state.cart.items.length > 0 && (
-            <div className="checkout">
-              <ActionButton
-                disabled={!canUpdate}
-                onClick={() => runAction(() => startCheckout(CART_ID))}
-              >
-                Checkout
-              </ActionButton>
-            </div>
-          )}
-          {checkout !== null && (
-            <CheckoutPanel
-              key={checkout.id}
-              checkout={checkout}
-              disabled={updating}
-              onExpired={onExpired}
-              onPlaceOrder={() =>
-                runAction(async () => {
-                  await completeCheckout(checkout.id);
-                  setNotice("Thank you! Your order has been placed.");
-                })
-              }
-              onCancel={() => runAction(() => cancelCheckout(checkout.id))}
-            />
-          )}
-          {notice && <p role="status">{notice}</p>}
-          {updateError && <p role="alert">{updateError}</p>}
-        </section>
-      </div>
-      <EventLog />
-    </main>
+            )}
+            {notice && <p role="status">{notice}</p>}
+          </section>
+        </div>
+        <EventLog />
+      </main>
+    </>
   );
 }
 
@@ -272,6 +286,7 @@ function CheckoutPanel({
   onPlaceOrder: () => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation();
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
@@ -291,13 +306,17 @@ function CheckoutPanel({
   return (
     <div className="checkout">
       <p className="checkout-timer">
-        Your items are reserved for <strong>{formatRemaining(remaining)}</strong>
+        <Trans
+          i18nKey="checkout.reservedFor"
+          values={{ remaining: formatRemaining(remaining) }}
+          components={{ strong: <strong /> }}
+        />
       </p>
       <ActionButton disabled={disabled} onClick={onPlaceOrder}>
-        Place order
+        {t("checkout.placeOrder")}
       </ActionButton>
       <ActionButton disabled={disabled} onClick={onCancel}>
-        Cancel
+        {t("checkout.cancel")}
       </ActionButton>
     </div>
   );
@@ -316,6 +335,7 @@ function CartItems({
   onDecrease: (item: CartItem) => void;
   onRemove: (item: CartItem) => void;
 }) {
+  const { t, i18n } = useTranslation();
   const listRef = useRef<HTMLUListElement>(null);
   const emptyRef = useRef<HTMLParagraphElement>(null);
   const removing = useRef<{ productId: string; index: number } | null>(null);
@@ -335,7 +355,7 @@ function CartItems({
   }, [items]);
 
   if (items.length === 0) {
-    return <p ref={emptyRef} tabIndex={-1}>Your cart is empty.</p>;
+    return <p ref={emptyRef} tabIndex={-1}>{t("cart.empty")}</p>;
   }
 
   // The server keeps items in the order they were added, so this shows the last added first.
@@ -351,7 +371,7 @@ function CartItems({
             <div className="cart-item-meta">{item.sku}</div>
             <div className="cart-item-meta">{item.description}</div>
             <div className="cart-item-meta">
-              Updated {new Date(item.updatedAt).toLocaleString()}
+              {t("cart.updated", { date: new Date(item.updatedAt).toLocaleString(i18n.language) })}
             </div>
           </div>
           <div className="cart-item-controls">
@@ -359,7 +379,7 @@ function CartItems({
               <ActionButton
                 // The server rejects a quantity of 0, so the remove button handles the last one
                 disabled={!canUpdate || item.quantity <= 1}
-                aria-label={`Decrease quantity of ${item.name}`}
+                aria-label={t("cart.decreaseQuantity", { name: item.name })}
                 onClick={() => onDecrease(item)}
               >
                 −
@@ -367,7 +387,7 @@ function CartItems({
               {item.quantity}
               <ActionButton
                 disabled={!canUpdate}
-                aria-label={`Increase quantity of ${item.name}`}
+                aria-label={t("cart.increaseQuantity", { name: item.name })}
                 onClick={() => onIncrease(item)}
               >
                 +
@@ -377,13 +397,13 @@ function CartItems({
               data-remove
               className="cart-item-remove"
               disabled={!canUpdate}
-              aria-label={`Remove ${item.name} from cart`}
+              aria-label={t("cart.removeItem", { name: item.name })}
               onClick={() => {
                 removing.current = { productId: item.productId, index };
                 onRemove(item);
               }}
             >
-              Remove
+              {t("cart.remove")}
             </ActionButton>
           </div>
         </li>

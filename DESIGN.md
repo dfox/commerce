@@ -356,7 +356,7 @@ Domain:   CartError ◀── CartRepositoryError      InventoryError
                 │                                     │
 Service:  CartServiceError                   CheckoutServiceError
                 │                                     │
-HTTP:     status code + plain-text message
+HTTP:     status code + ApiError
 ```
 
 - Names repeat between layers (`CartNotFound`, `InvalidQuantity`, `InsufficientStock`), so services import the domain versions under aliases such as `RepositoryCartNotFound`.
@@ -390,11 +390,11 @@ Checkout actions are `POST` sub-resources such as `/complete` and `/cancel`, bec
 
 | Status | Meaning | Body |
 |---|---|---|
-| 400 | Invalid quantity, quantity over the limit, malformed ID or body | Plain text for quantity errors |
+| 400 | Invalid quantity, quantity over the limit, malformed ID or body | `ApiError` for quantity errors |
 | 404 | Unknown cart, checkout, product or cart item | Empty |
-| 409 | Valid request that conflicts with current state: cart changed, insufficient stock, checkout in progress or closed, empty cart | A plain-text, user-readable message |
+| 409 | Valid request that conflicts with current state: cart changed, insufficient stock, checkout in progress or closed, empty cart | `ApiError` |
 
-Conflict messages are written for people, such as "Only 2 of Dutch Oven available", and the frontend shows them directly. So the server owns the wording, and the client has one simple error path. An insufficient-stock message joins every shortage together.
+`ApiError` is JSON with a stable `code` and the values a message needs, such as `{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"…","name":"Dutch Oven","available":2}]}`. The client owns the wording, so all translations live in one place. `frontend/src/apiError.ts` mirrors the type and turns it into a message, joining every shortage together. Any other failure shows the client's fallback message with the HTTP status.
 
 ### Serialization
 
@@ -430,6 +430,10 @@ The client holds a copy of server state and never predicts changes:
 
 Loading state is a discriminated union (`loading`, `error` or `loaded`), so invalid combinations can't be represented. Effects use `AbortController` to cancel in-flight requests when they re-run or unmount.
 
+### Errors
+
+`ErrorBands` shows each failed action and failed load in its own band, in a stack fixed to the top of the window, with the newest first. Each band disappears after 10 seconds or when dismissed, and starting another action doesn't clear them. A repeated message replaces the band showing it and restarts its timer, rather than piling up copies. The stack is limited to half of the window and scrolls beyond that. It covers what's beneath it rather than pushing it down, so controls don't move under the pointer when bands come and go. A section that failed to load also keeps its message in place, because it would otherwise be blank once the band has gone. Notices such as an order being placed aren't errors, so they stay in the cart section.
+
 ### Event log
 
 - Events are placed by `createdAt` and then sequence number, not by arrival, because replay and concurrent saves can deliver them out of order.
@@ -438,12 +442,22 @@ Loading state is a discriminated union (`loading`, `error` or `loaded`), so inva
 - Connection status (Live, Connecting…, Disconnected) comes from `EventSource`'s own state.
 - The log only displays events. It doesn't drive updates to the cart or product list.
 
+### Internationalization
+
+Text uses `i18next` with `react-i18next`, and messages are bundled from `frontend/src/locales`. The languages are English and Spanish. To add one, add its file and list it in `LANGUAGES` and the resources in `i18n.ts`.
+
+- **Translations are type-checked.** `i18next.d.ts` derives the keys from `en.json`, so a key that doesn't exist fails `tsc`, and so does a language that's missing one. Plural forms that English doesn't have, such as Spanish `_many`, aren't checked.
+- **The language comes from the switcher in the page header**, which remembers the choice in `localStorage`. Until a language is chosen it comes from the browser. Text without a translation falls back to English, while dates and times still follow the browser's locale.
+- **Errors and notices are translated when they appear**, so one already on screen keeps its language until the next action.
+- **Product names and descriptions aren't translated.** They come from the server in one language, as do the names inside stock errors.
+- **Event types and release reasons aren't translated**, because they're diagnostic identifiers. The event log's headings and connection status are.
+
 ### Accessibility
 
 Accessibility is treated as a design requirement, and several decisions exist only for it:
 
 - **`ActionButton` uses `aria-disabled`, not `disabled`.** A disabled button loses keyboard focus, which would send the user back to the top of the page each time it was briefly disabled during a request.
-- **Focus moves on removal.** Removing a line destroys the focused button, so focus moves to the item that replaced it, then the last item, then the empty-cart message.
+- **Focus moves on removal.** Removing a line destroys the focused button, so focus moves to the item that replaced it, then the last item, then the empty-cart message. Dismissing an error band moves focus to the next band, and dismissing the last one returns focus to where it was outside the bands.
 - **Live regions:** errors use `role="alert"`, notices and connection status use `role="status"`, and the event log uses `role="log"`.
 - **Labels:** icon-like buttons have specific labels such as "Decrease quantity of …", and the actions column has a visually hidden header.
 

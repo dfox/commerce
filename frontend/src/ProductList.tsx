@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
+import { httpError } from "./apiError";
+import i18n from "./i18n";
 
 type Product = {
   id: string;
@@ -17,7 +20,7 @@ type ProductsState =
 async function fetchProducts(signal: AbortSignal): Promise<Product[]> {
   const response = await fetch("/products", { signal });
   if (!response.ok) {
-    throw new Error(`Could not load the products (HTTP ${response.status})`);
+    throw httpError(i18n.t("errors.loadProducts"), response);
   }
   return response.json();
 }
@@ -27,11 +30,14 @@ export function ProductList({
   version,
   canAdd,
   onAdd,
+  onError,
 }: {
   version: number;
   canAdd: boolean;
   onAdd: (productId: string) => void;
+  onError: (message: string) => void;
 }) {
+  const { t } = useTranslation();
   const [state, setState] = useState<ProductsState>({ status: "loading" });
 
   useEffect(() => {
@@ -42,6 +48,7 @@ export function ProductList({
       .catch((error: Error) => {
         if (!controller.signal.aborted) {
           setState({ status: "error", message: error.message });
+          onError(error.message);
         }
       });
 
@@ -50,22 +57,22 @@ export function ProductList({
 
   return (
     <section>
-      <h2>Products</h2>
-      {state.status === "loading" && <p>Loading…</p>}
-      {state.status === "error" && <p role="alert">{state.message}</p>}
+      <h2>{t("products.title")}</h2>
+      {state.status === "loading" && <p>{t("loading")}</p>}
+      {state.status === "error" && <p>{state.message}</p>}
       {state.status === "loaded" && state.products.length === 0 && (
-        <p>No products available.</p>
+        <p>{t("products.empty")}</p>
       )}
       {state.status === "loaded" && state.products.length > 0 && (
         <div className="scrollable">
           <table>
             <thead>
               <tr>
-                <th scope="col">Sku</th>
-                <th scope="col">Name</th>
-                <th scope="col">Description</th>
-                <th scope="col" className="number">Available</th>
-                <th scope="col"><span className="visually-hidden">Actions</span></th>
+                <th scope="col">{t("products.sku")}</th>
+                <th scope="col">{t("products.name")}</th>
+                <th scope="col">{t("products.description")}</th>
+                <th scope="col" className="number">{t("products.available")}</th>
+                <th scope="col"><span className="visually-hidden">{t("products.actions")}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -77,16 +84,16 @@ export function ProductList({
                   <td className="number">{product.available}</td>
                   <td className="number">
                     {product.available === 0 ? (
-                      <ActionButton disabled aria-label={`${product.name} is out of stock`}>
-                        Out of stock
+                      <ActionButton disabled aria-label={t("products.itemOutOfStock", { name: product.name })}>
+                        {t("products.outOfStock")}
                       </ActionButton>
                     ) : (
                       <ActionButton
                         disabled={!canAdd}
-                        aria-label={`Add ${product.name} to cart`}
+                        aria-label={t("products.addItemToCart", { name: product.name })}
                         onClick={() => onAdd(product.id)}
                       >
-                        Add to cart
+                        {t("products.addToCart")}
                       </ActionButton>
                     )}
                   </td>

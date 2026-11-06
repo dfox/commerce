@@ -7,8 +7,10 @@
     "build": "tsc --noEmit && esbuild src/main.tsx index.html --bundle --minify --target=es2022 --format=esm --loader:.html=copy --entry-names=[name] --outdir=../build/frontend"
   },
   "dependencies": {
+    "i18next": "^26.7.2",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-i18next": "^17.1.13"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",

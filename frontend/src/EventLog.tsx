@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 const MAX_EVENTS = 500;
 
@@ -30,12 +31,6 @@ type LogEvent = {
 
 type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
-const STATUS_LABELS: Record<ConnectionStatus, string> = {
-  connecting: "Connecting…",
-  connected: "Live",
-  disconnected: "Disconnected",
-};
-
 // Newest first. Reconnecting replays recent events, and concurrent saves can arrive out
 // of order, so events are placed by when they happened rather than when they arrived.
 function compareEvents(a: LogEvent, b: LogEvent): number {
@@ -53,6 +48,7 @@ function addEvent(events: LogEvent[], event: LogEvent): LogEvent[] {
 }
 
 export function EventLog() {
+  const { t, i18n } = useTranslation();
   const [events, setEvents] = useState<LogEvent[]>([]);
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
 
@@ -76,27 +72,27 @@ export function EventLog() {
 
   return (
     <section>
-      <h2>Event log</h2>
-      <p role="status" className="event-log-status">{STATUS_LABELS[status]}</p>
+      <h2>{t("eventLog.title")}</h2>
+      <p role="status" className="event-log-status">{t(`eventLog.status.${status}`)}</p>
       {events.length === 0 ? (
-        <p>No events yet.</p>
+        <p>{t("eventLog.empty")}</p>
       ) : (
         <div className="event-log" role="log" tabIndex={0}>
           <table>
             <thead>
               <tr>
-                <th scope="col">Time</th>
-                <th scope="col">Event</th>
-                <th scope="col">Cart</th>
-                <th scope="col" className="number">Seq</th>
-                <th scope="col">Product</th>
-                <th scope="col" className="number">Quantity</th>
+                <th scope="col">{t("eventLog.time")}</th>
+                <th scope="col">{t("eventLog.event")}</th>
+                <th scope="col">{t("eventLog.cart")}</th>
+                <th scope="col" className="number">{t("eventLog.sequence")}</th>
+                <th scope="col">{t("eventLog.product")}</th>
+                <th scope="col" className="number">{t("eventLog.quantity")}</th>
               </tr>
             </thead>
             <tbody>
               {events.map((event) => (
                 <tr key={event.id}>
-                  <td>{new Date(event.createdAt).toLocaleTimeString()}</td>
+                  <td>{new Date(event.createdAt).toLocaleTimeString(i18n.language)}</td>
                   <td>{event.reason ? `${event.type} (${event.reason})` : event.type}</td>
                   <td>{event.cartId && <ShortId id={event.cartId} />}</td>
                   <td className="number">{event.sequenceNumber}</td>
