@@ -1,0 +1,530 @@
+# Commerce: Design Decisions
+
+This document describes the current design of the application.
+
+**Where the reasoning comes from.** Most of the reasoning below comes from the code comments, the README and the tests. Where nothing records why a choice was made, the reasoning is marked *(inferred)*: it's a reading of the code rather than a stated intent, so treat it as a question to check. Section 12 lists gaps and inconsistencies found while writing this.
+
+## Contents
+
+1. [Purpose and scope](#1-purpose-and-scope)
+2. [Architecture](#2-architecture)
+3. [Domain model](#3-domain-model)
+4. [Event sourcing and persistence](#4-event-sourcing-and-persistence)
+5. [Concurrency](#5-concurrency)
+6. [Inventory and reservations](#6-inventory-and-reservations)
+7. [Checkout](#7-checkout)
+8. [Error handling](#8-error-handling)
+9. [HTTP API and event stream](#9-http-api-and-event-stream)
+10. [Frontend](#10-frontend)
+11. [Build, tooling and testing](#11-build-tooling-and-testing)
+12. [Known gaps and open questions](#12-known-gaps-and-open-questions)
+
+---
+
+## 1. Purpose and scope
+
+The README describes the project as "an e-commerce application which demonstrates DDD and CQRS concepts." It's an example application, and that explains much of what it does and doesn't include.
+
+**Implemented:** a product catalogue, a cart, stock tracking, time-limited stock reservations, a checkout flow, a live event log, and a React UI over all of them.
+
+**Deliberately or currently absent:**
+
+| Absent | How the application behaves instead |
+|---|---|
+| Payment | `CheckoutService.finishCompletion` marks where it would go. Completing a checkout means it succeeded. |
+| Persistence | Every repository is in-memory, so a restart resets everything. |
+| Users and authentication | There is one seeded cart, and its ID is hard-coded in `App.tsx`. |
+| Prices and money | Products have a SKU, name and description only. |
+| An order aggregate | A `Committed` reservation plus a `CartCheckedOut` event is the only record of a sale. |
+
+---
+
+## 2. Architecture
+
+### Layers
+
+```
+frontend (React)
+    │  JSON over HTTP, Server-Sent Events
+http      Routing.kt, Serialization.kt, main.kt
+    │
+api       Wire DTOs and domain-to-DTO mapping
+service   CartService, CheckoutService, background jobs
+    │
+domain    Aggregates, events, errors, repository interfaces and in-memory implementations
+```
+
+Routes call services and never touch repositories. Services return domain objects, and routes convert them to DTOs with `toApi`.
+
+### Separate wire types
+
+The `api` package has its own `Cart`, `CartItem`, `Product`, `Checkout` and event types, separate from the domain ones. This lets the API differ from the domain model:
+
+- A domain `CartItem` holds only a product ID, quantity and timestamp. The API version adds the SKU, name and description, which are joined in at read time.
+- A domain `Product` knows nothing about stock. The API version adds `available`.
+- The domain `ReservationStatus` is a sealed hierarchy. The API flattens it to one string, using the release reason as the status (`CANCELLED`, `EXPIRED` or `CART_CHANGED`).
+
+### "Checkout" outside, "Reservation" inside
+
+There is no `Checkout` domain type. The service and API call it a checkout, and the inventory domain calls the same thing a `Reservation`, because to inventory it's only a time-limited hold on stock. A checkout's ID is its reservation's ID.
+
+### Repositories live in the domain package
+
+The interfaces and their in-memory implementations sit together in `domain`, with no separate infrastructure package. *(inferred)* That's a reasonable simplification while in-memory is the only implementation. The interfaces are still written for a real database: they're `suspend`, and `InventoryRepository` documents that each stock-changing method "maps to one database transaction."
+
+### Manual dependency injection
+
+`Dependencies` is a plain class that builds the repositories and services, with no DI framework. Its constructor takes repositories as default arguments, so tests can substitute one, such as `InterleavingCartRepository`. It also seeds the data from `Fixtures`, which means the tests run against the same starting data as the real server.
+
+### Background jobs are scope extensions
+
+`launchCartSnapshotUpdates` and `launchReservationExpiry` are extension functions on `CoroutineScope`. `main` calls them on the Ktor `Application`, so they stop with the server. Both follow the same rules:
+
+- They run on `Dispatchers.Default` with a default interval of 5 seconds.
+- They rethrow `CancellationException`, and log and continue on any other exception. This is safe because neither job is needed for correct reads: snapshots only speed up reads, and expiry is also checked when a reservation is used.
+- They're started in `main`, not in `configureRouting`, so HTTP tests don't run them. Those tests trigger the work directly and stay deterministic.
+
+### How far CQRS goes
+
+The separation of commands and queries is real but lightweight:
+
+- **Commands** go through an aggregate that decides what happened, producing an event that's then saved.
+- **Queries** read from the repositories and compose read models, such as cart plus product details or product plus availability.
+- **Published events** are streamed to subscribers. The event log UI is effectively a client-side projection.
+
+There's no separate read store: reads and writes share a repository.
+
+---
+
+## 3. Domain model
+
+There are four kinds of domain object, each handled differently according to what it needs. The reasons in this table are *(inferred)*.
+
+| Concept | Style | Why |
+|---|---|---|
+| `Cart` | Event-sourced aggregate | Current state is derived entirely from its events. |
+| `InventoryItem` | Current state plus a ledger, updated together | Every stock change must be auditable and also immediately readable. |
+| `Reservation` | Immutable record, replaced in the store when its status changes | It's a process state rather than a history. Its stock effects are recorded on the inventory ledger. |
+| `Product` | Plain record with simple CRUD | Supporting catalogue data, with no behaviour or invariants. |
+
+### Deciding is separate from applying
+
+Both aggregates split a change into two steps:
+
+- **Decide:** `Cart.addItem` and `InventoryItem.receive` validate the request and return `Result<Event, Error>`. They don't change anything.
+- **Apply:** `applyEvent` takes an event and returns a new immutable aggregate.
+
+The aggregate's state therefore only ever changes through events, and replaying a log uses the same code as a live change. `testReplayingLedgerGivesCurrentState` checks this for inventory.
+
+### Invalid objects are hard to construct
+
+- `Cart` and `InventoryItem` have private constructors, so they can only be created through their factories and events.
+- `CartItem`'s factory is `internal`.
+- `CartCreated` has a private primary constructor that fixes its sequence number at 0. `@ConsistentCopyVisibility` stops `copy` from getting around this, and `InventoryItem` uses the same annotation.
+- `init` blocks enforce constructor invariants, including `reserved in 0..onHand` and a non-empty `Reservation` with no repeated product.
+
+### Time is passed in
+
+Domain methods take an `Instant` rather than reading the clock, so they stay pure and testable. `Utils.now()` is the only place that reads the system clock.
+
+### Cart decisions
+
+- **Adding an existing product produces `CartItemQuantityUpdated`.** `CartItemAdded` means a new line, and applying it to an existing line is treated as a bug.
+- **Quantity events carry the resulting total, not a delta.** Each event states the line's quantity after the change.
+- **A quantity of 0 is invalid.** Removing a line is its own operation and its own event, `CartItemRemoved`.
+- **Overflow is checked by subtraction.** `quantity > MAX_QUANTITY - existingQuantity` can't overflow, unlike adding the two together. Inventory does the same with `Int.MAX_VALUE - onHand`.
+- **Items keep the order they were added**, including when a quantity changes. The UI relies on this.
+- **Checking out leaves the cart reusable.** `CartCheckedOut` empties the cart and keeps its identity and event history, so the same cart can check out again.
+- **The cart knows nothing about checkouts.** The "can't change during checkout" rule lives in `CartService`, which coordinates the two aggregates.
+
+### Validation order
+
+The order in which errors are reported is deliberate, and tests pin it:
+
+1. A checkout in progress is reported before any other validation (`testCheckoutInProgressReportedBeforeOtherValidation`).
+2. For a quantity update, a missing item is reported before an invalid quantity.
+3. For an add, an invalid quantity is reported before an unknown product.
+
+---
+
+## 4. Event sourcing and persistence
+
+### Carts: the event log is the truth
+
+`InMemoryCartRepository` stores an append-only list of events per cart. `findCart` rebuilds a cart by replaying events on top of the latest snapshot.
+
+### Snapshots are an optimisation only
+
+- Saving a cart doesn't touch its snapshot. A background job calls `updateSnapshots` every 5 seconds.
+- The interface documents that `findCart` "is correct however far behind they are, but has more events to replay."
+- **Read order matters:** `findCart` reads the snapshot first, then the events. Snapshots are built only from saved events, so the events read afterwards can never be behind the snapshot.
+- **One bad cart doesn't stop the others.** `updateSnapshots` returns a `SnapshotUpdates` with a per-cart failure map, and the job logs each failure.
+
+### A save trusts the sequence number
+
+`save` doesn't load the cart and replay the event against it. `Cart.checkEvent` checks only what it can without the cart (the quantity), and a matching sequence number is taken as evidence that the event came from a cart at the previous version. Saving therefore stays cheap. The cost is that a wrongly constructed event with a correct sequence number would be stored and only fail when replayed. Isolating snapshot failures per cart limits the damage from that *(inferred)*.
+
+### Publishing happens at the repository
+
+Each repository owns a `SharedFlow` of its events, and services simply expose it, as in `cartRepository.events`. This puts publishing in the one place that knows an event was really saved *(inferred)*. Tests confirm that only saved events are published.
+
+### Event flow configuration
+
+Both repositories configure their flows the same way:
+
+```kotlin
+MutableSharedFlow(replay = EVENT_REPLAY_SIZE, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+```
+
+- **`DROP_OLDEST`** means `tryEmit` never fails, and a slow subscriber misses events rather than holding up a save. Publishing favours write availability over complete delivery, and tests cover both slow and failing subscribers.
+- **Replay of 5** gives a new subscriber some recent history.
+- **Events are emitted outside the lock**, so subscribers never run while holding it.
+
+The flow is a notification channel, so it isn't a reliable source of the full history. `findEvents` is.
+
+### Sequence numbers
+
+| Stream | First sequence number | `version` |
+|---|---|---|
+| Cart | 0 (`CartCreated`) | Sequence number of the latest event |
+| Inventory | 1 | Sequence number of the latest event, or 0 if none |
+
+The difference follows from the models: a cart has an explicit creation event, while an inventory item springs into existence the first time stock is received.
+
+### Seed data
+
+`Fixtures` holds 12 products and a stock level per SKU. The levels are chosen to exercise the UI's healthy, low-stock and out-of-stock cases, and a product with no entry (`OUT-4001`) is out of stock. Product IDs are random per JVM. The cart's ID is fixed, because the frontend hard-codes it.
+
+---
+
+## 5. Concurrency
+
+The two main repositories use different strategies because they protect different things.
+
+| | Cart | Inventory |
+|---|---|---|
+| Strategy | Optimistic, per aggregate | Pessimistic, single global lock |
+| Mechanism | `ConcurrentHashMap.compute`, version check on save | Coroutine `Mutex` guarding all state |
+| Contention result | `CartVersionConflict`, mapped to 409 | Callers wait |
+| Scope of atomicity | One event on one cart | A change across many products and reservations |
+
+**Cart:** a cart is usually changed by one person, so conflicts should be rare. A conflict is reported to the caller and not retried, because the caller's decision was based on a state that no longer exists. Both reasons are *(inferred)*.
+
+**Inventory:** a reservation must hold every line or none, across several products, and must never oversell. One mutex makes that simple to get right, and `testConcurrentReservationsNeverOversell` checks it. The cost is that all stock operations are serialized, which is fine in memory and maps to a transaction in a database.
+
+**`Change` scope:** every inventory write runs through `change { … }`, which runs a block under the lock while collecting new events, then emits them after releasing it. Helpers that write state, such as `append` and `applyRelease`, are methods on the private `Change` inner class, so they can only be reached from inside a `change` block. The class's structure enforces the locking discipline for writes, though read helpers such as `findDueReservations` rely on their callers holding the lock.
+
+**Copying the event list:** `findEvents` on the cart repository goes through a `Sequence`, because its single iterator sees a fixed view of the `CopyOnWriteArrayList`, whereas `List.drop` can re-read the list as it grows.
+
+---
+
+## 6. Inventory and reservations
+
+### Stock model
+
+```
+available = onHand − reserved
+```
+
+| Event | `onHand` | `reserved` |
+|---|---|---|
+| `StockReceived` | + quantity | |
+| `StockReserved` | | + quantity |
+| `StockReleased` | | − quantity |
+| `StockCommitted` | − quantity | − quantity |
+
+### Adding to a cart holds nothing
+
+Stock is checked when adding to a cart, but only as advice: two carts can both add the last unit, and checkout makes the final decision. A cart item isn't a claim on stock, so abandoned carts can't lock inventory. The cost is that a shopper can learn at checkout that an item has sold out.
+
+The check only applies to increases. A decrease is always allowed, even if the cart holds more than is now available, so a shopper can always fix an oversubscribed cart. Unknown products are also only rejected as part of this check.
+
+### Reservations are all-or-nothing
+
+`reserve` holds stock for every line or for none. If lines are short, `InsufficientStock` lists **every** short line rather than the first, so the shopper can fix them all at once. A cart can have only one open reservation, tracked by `openReservationIdsByCart`.
+
+### Expiry is logical first and physical later
+
+A reservation expires at `expiresAt`, 10 minutes after it starts. No timer has to fire for that to take effect, because expiry is enforced in several places:
+
+| Where | Effect |
+|---|---|
+| `findAvailability` | Counts due reservations' stock as available **without changing anything** |
+| `findActiveReservation` | Treats an expired reservation as absent, so the cart can change immediately |
+| `reserve` | Releases due reservations first, so their stock and carts are free |
+| `beginCompletion` | Refuses and releases an expired reservation |
+| Background sweep | Releases due reservations within 5 seconds, which writes the ledger events |
+
+This means correctness never depends on the sweep. Its job is to make the ledger catch up.
+
+`findAvailability` stays a pure read, so a query never has to write. `Completing` reservations are never treated as expired, because `isExpiredAt` is only true for `Active`.
+
+### Reservation state machine
+
+```
+             beginCompletion                commit
+  Active ───────────────────▶ Completing ───────────▶ Committed
+    │                             │
+    │ cancel, or expiry           │ cart changed
+    ▼                             ▼
+  Released(CANCELLED | EXPIRED)   Released(CART_CHANGED)
+```
+
+| Status | `beginCompletion` | `commit` | `release` | Sweep |
+|---|---|---|---|---|
+| `Active`, not due | → `Completing` | Throws (bug) | → `Released(reason)` | No change |
+| `Active`, due | → `Released(EXPIRED)`, returns `ReservationClosed` | Throws (bug) | → `Released(reason)` | → `Released(EXPIRED)` |
+| `Completing` | `ReservationInProgress` | → `Committed` | `CART_CHANGED` allowed, otherwise `ReservationInProgress` | No change |
+| `Committed` | `ReservationClosed` | No-op, success | `ReservationClosed` | No change |
+| `Released` | `ReservationClosed` | `ReservationClosed` | No-op, keeps original reason | No change |
+
+**`Completing` exists** so that a reservation can't expire or be cancelled while payment and the cart update are happening. `CART_CHANGED` is the one permitted release, because it's the one failure that can occur during completion.
+
+**Releasing is idempotent and keeps the first reason.** A checkout that expired and is then cancelled still reports `EXPIRED`.
+
+**Stock history and reservation status are recorded differently.** Stock changes are on the ledger, and reservation status is stored as a plain field. `Completing` has no event, because it doesn't change stock.
+
+---
+
+## 7. Checkout
+
+`CheckoutService` coordinates three repositories and acts as a small process manager. Cart and inventory are separate aggregates with no shared transaction, so the flow relies on ordering, version checks and compensation.
+
+### Starting
+
+1. Find the cart, or return 404.
+2. If the cart already has an active checkout, return it. Repeating a start is safe, including while another request is completing.
+3. Reject an empty cart.
+4. Build a reservation that records the **cart version** it was made from, then reserve.
+
+If another request reserved after step 2, `ActiveReservationExists` carries the winner and is returned as a success, so concurrent starts converge on one checkout.
+
+### Completing
+
+```
+findReservation
+  └─ NonCancellable:
+       beginCompletion            Active → Completing (expiry can no longer take it)
+       [payment would go here]
+       save CartCheckedOut        at reservation.cartVersion + 1
+         ├─ ok        → commit    Completing → Committed, stock sold
+         └─ conflict  → release   Released(CART_CHANGED), stock returned, 409
+```
+
+The order is deliberate: "so that a failure can't lose a sale or strand stock."
+
+**The cart version closes the race between the two aggregates.** `CartService` checks for an active checkout and then saves, and these aren't atomic, so a cart change can slip in just after a checkout starts. Rather than try to prevent that, the design detects it: `CartCheckedOut` is built directly at `cartVersion + 1`, so any intervening change makes the save fail. The shopper is never sold something different from what the reservation holds. `testCompleteReleasesStockWhenCartChanged` and the HTTP-level equivalent cover this.
+
+**`NonCancellable` makes completion finish.** If the caller disconnects partway through, stopping "would leave the reservation completing forever, holding its stock and blocking its cart." `testCompleteFinishesEvenIfTheCallerIsCancelled` covers this.
+
+**Failures after `beginCompletion` that shouldn't occur use `unwrap`.** After a successful cart save, a failing `commit` is a bug rather than a business outcome, so it throws.
+
+### Idempotency
+
+| Repeated call | Result |
+|---|---|
+| `start` with an active checkout | Returns the same checkout |
+| `complete` after success | Returns the same result, with no changes |
+| `cancel` after cancel or expiry | Returns its status, with no changes |
+| `complete` or `cancel` while completing | 409 `CheckoutInProgress` |
+| `complete` after a release, or `cancel` after commit | 409 `CheckoutClosed` |
+
+Retry safety matters here because the caller of a completion can lose the response without knowing whether it succeeded *(inferred)*.
+
+---
+
+## 8. Error handling
+
+### The core rule
+
+Recoverable failures are error classes returned through `Result`, and exceptions are only for unrecoverable failures that indicate a bug. This is a rule stated by the project's author, and exceptions in `applyEvent` and `init` blocks are expected to stay as exceptions.
+
+| Failure | Mechanism | Example |
+|---|---|---|
+| Anything a caller can cause or handle | `Result` error class | `InvalidQuantity`, `CartVersionConflict`, `InsufficientStock` |
+| Corrupted state or a broken invariant | Exception | Bad sequence number in `applyEvent`, `reserved > onHand` |
+| Internal misuse | Exception | Reserving a non-new reservation, committing without `beginCompletion` |
+
+Results use `kotlin-result` (`com.michael-bull.kotlin-result`). The compiler flag `-Xreturn-value-checker=full` reports ignored return values, so a `Result` can't be dropped by accident, and a deliberate discard has to be written as `val _ = …`.
+
+### Each layer has its own error types
+
+Errors are sealed hierarchies, so every `when` is exhaustive and a new error forces each mapping to be updated.
+
+```
+Domain:   CartError ◀── CartRepositoryError      InventoryError
+                │                                     │
+Service:  CartServiceError                   CheckoutServiceError
+                │                                     │
+HTTP:     status code + plain-text message
+```
+
+- Names repeat between layers (`CartNotFound`, `InvalidQuantity`, `InsufficientStock`), so services import the domain versions under aliases such as `RepositoryCartNotFound`.
+- Service errors add what the domain doesn't know. `ProductShortage` adds a product name to the domain's `StockShortage`, so the message can name the product.
+- Errors that apply to both services, such as `CartNotFound` and `CartChanged`, implement both sealed interfaces.
+- Mappings throw for impossible cases, such as `CartAlreadyExists` when changing an existing cart. The type system allows those cases, but reaching one indicates a bug.
+
+---
+
+## 9. HTTP API and event stream
+
+### Routes
+
+| Method and path | Purpose |
+|---|---|
+| `GET /products` | All products sorted by name, with availability |
+| `GET /cart/{id}` | The cart with product details |
+| `POST /cart/{id}/items` | Add a product, summing with any existing quantity |
+| `PATCH /cart/{id}/items/{productId}` | Set an absolute quantity |
+| `DELETE /cart/{id}/items/{productId}` | Remove a line. Repeating it returns 404. |
+| `POST /cart/{id}/checkout` | Start a checkout, or return the active one |
+| `GET /cart/{id}/checkout` | The active checkout, or 404 |
+| `POST /checkout/{id}/complete` | Complete. Safe to retry. |
+| `POST /checkout/{id}/cancel` | Cancel. Safe to retry. |
+| `GET /events` | SSE stream of cart and stock events |
+| `GET /` | The React app, from static resources |
+
+Checkout actions are `POST` sub-resources such as `/complete` and `/cancel`, because they're commands rather than state replacements *(inferred)*. Mutations return the full updated cart or checkout.
+
+### Status codes
+
+| Status | Meaning | Body |
+|---|---|---|
+| 400 | Invalid quantity, quantity over the limit, malformed ID or body | Plain text for quantity errors |
+| 404 | Unknown cart, checkout, product or cart item | Empty |
+| 409 | Valid request that conflicts with current state: cart changed, insufficient stock, checkout in progress or closed, empty cart | A plain-text, user-readable message |
+
+Conflict messages are written for people, such as "Only 2 of Dutch Oven available", and the frontend shows them directly. So the server owns the wording, and the client has one simple error path. An insufficient-stock message joins every shortage together.
+
+### Serialization
+
+The API uses Jackson rather than `kotlinx.serialization`. `kotlin.uuid.Uuid` and `kotlin.time.Instant` are registered as string types through `commerceJacksonModule`, and a shared `commerceObjectMapper` is also used for SSE payloads, so both channels produce the same format.
+
+### Server-Sent Events
+
+SSE fits because the data only flows from server to client, and it works over plain HTTP with browser-managed reconnection *(inferred)*.
+
+- **Merged streams:** cart and inventory flows are merged into one endpoint, so a client gets one view of the system. The merge doesn't guarantee an order across the two flows, which is why the client sorts events itself.
+- **Named events:** the SSE `event` field is the event type, such as `CartItemAdded`.
+- **Stable IDs:** `{cartId}:{seq}` and `inventory:{productId}:{seq}`. The prefix stops the two streams from colliding, and the client uses these IDs to discard duplicates.
+- **Heartbeat:** a comment is sent every 15 seconds, to keep idle connections alive *(inferred)*.
+- **No `Last-Event-ID` resume:** a reconnecting client gets the most recent replay from each flow and removes duplicates. Events beyond that window are missed, which suits a diagnostic log *(inferred)*.
+
+---
+
+## 10. Frontend
+
+### Stack
+
+React 19 with TypeScript in strict mode, bundled by esbuild, with plain CSS. There's no router, state library, or data-fetching library. `useState`, `useEffect` and `fetch` cover a one-page app.
+
+### The server is the source of truth
+
+The client holds a copy of server state and never predicts changes:
+
+- **Every action reloads.** `runAction` runs the action and then reloads the cart and checkout, and also bumps `productsVersion` to reload products. It does this **whether or not the action worked**, because a failure usually means the page was out of date, for example if the checkout expired or stock ran out.
+- **Mutation responses are ignored.** One reload path keeps the logic simple, at the cost of extra requests.
+- **Business rules are mostly left to the server.** The UI disables what it knows won't work, but the server decides. The expiry timer is the clearest example: when it reaches zero, the client asks the server, because "clocks can differ." It only tells the shopper the checkout expired if the server agrees.
+
+### State shapes
+
+Loading state is a discriminated union (`loading`, `error` or `loaded`), so invalid combinations can't be represented. Effects use `AbortController` to cancel in-flight requests when they re-run or unmount.
+
+### Event log
+
+- Events are placed by `createdAt` and then sequence number, not by arrival, because replay and concurrent saves can deliver them out of order.
+- Duplicates from reconnect replay are removed by event ID.
+- The log is capped at 500 events.
+- Connection status (Live, Connecting…, Disconnected) comes from `EventSource`'s own state.
+- The log only displays events. It doesn't drive updates to the cart or product list.
+
+### Accessibility
+
+Accessibility is treated as a design requirement, and several decisions exist only for it:
+
+- **`ActionButton` uses `aria-disabled`, not `disabled`.** A disabled button loses keyboard focus, which would send the user back to the top of the page each time it was briefly disabled during a request.
+- **Focus moves on removal.** Removing a line destroys the focused button, so focus moves to the item that replaced it, then the last item, then the empty-cart message.
+- **Live regions:** errors use `role="alert"`, notices and connection status use `role="status"`, and the event log uses `role="log"`.
+- **Labels:** icon-like buttons have specific labels such as "Decrease quantity of …", and the actions column has a visually hidden header.
+
+### Display decisions
+
+- **The cart is shown newest first** by reversing server order. `updatedAt` isn't used, "because rows would jump to the top whenever a quantity changed."
+- **The minus button is disabled at quantity 1**, because the server rejects 0. Remove handles the last unit.
+- **The checkout panel is keyed by checkout ID**, so a new checkout gets fresh timer state.
+- **Stock and cart controls are locked** while any request runs or a checkout is active.
+
+### Layout and theming
+
+- On large windows (at least `64rem` wide and `40rem` tall) the page fills the viewport, the lists scroll individually, and the event log has a fixed height of a header plus 5 rows. Smaller windows fall back to a normal scrolling page.
+- The cart column is never narrower than its content, so nothing in it gets cut off.
+- `color-scheme: light dark`, the `Canvas` system color and `currentColor`-based borders provide dark mode without a separate theme.
+
+---
+
+## 11. Build, tooling and testing
+
+### One command builds everything
+
+Gradle owns the whole build, so there's no separate frontend step:
+
+- The `node-gradle` plugin downloads a pinned Node version, so developers don't need Node installed.
+- `buildFrontend` runs `tsc --noEmit` followed by esbuild, with declared inputs and outputs so Gradle can skip it when nothing changed.
+- `processResources` copies the output into `static`, and Ktor serves it from the classpath.
+- The Node repository is declared in `settings.gradle.kts`, with `distBaseUrl = null`, because a repository added by the plugin at project level would take precedence over those in settings.
+
+Serving the frontend from the backend means the same origin in development and production, so no CORS or proxy configuration is needed.
+
+### Frontend development workflow
+
+The frontend is built with esbuild plus `tsc`, with no dev server or proxy. Frontend work uses `./gradlew run` alongside `./gradlew -t processResources`: Gradle rebuilds on change without restarting the server, and you refresh the browser. The trade-off is no hot reloading in exchange for fewer tools and a single development path *(inferred)*.
+
+### Testing approach
+
+No mocking library is used. Tests run against real in-memory implementations.
+
+| Level | Files | Focus |
+|---|---|---|
+| Domain | `CartTest`, `InventoryItemTest` | Decisions, event application, invariants |
+| Repository | `InMemoryCartRepositoryTest`, `InMemoryInventoryRepositoryTest` | Conflicts, concurrency, snapshots, publishing, atomicity |
+| Service | `CartServiceTest`, `CheckoutServiceTest` | Coordination, ordering, idempotency, cancellation |
+| Background jobs | `CartSnapshotUpdatesTest`, `ReservationExpiryTest` | Continuing after failure, stopping when cancelled |
+| HTTP | `ServerTest` | Status codes, messages, SSE, the seeded app, static assets |
+
+**Races are tested deterministically.** `InterleavingCartRepository` wraps the real repository using Kotlin delegation and runs an action just before the next save, "as if another writer got in after the caller's read." This reproduces a specific interleaving on every run, instead of hoping a stress test hits it. Stress tests cover the cases where the property matters more than the specific order, such as never overselling.
+
+**Time is injected.** `CheckoutService` and `launchReservationExpiry` take a `clock`, and the inventory repository takes `at` arguments, so expiry tests don't have to wait.
+
+The frontend has no automated tests beyond `ServerTest` checking that the app and its assets are served.
+
+---
+
+## 12. Known gaps and open questions
+
+These came up while writing this document. They're from reading the code: none has been reproduced by running the application. They're listed for review, and some may be acceptable for an example project.
+
+### Would matter once real payment or persistence is added
+
+1. **Payment comes before the check that can fail.** The placeholder for payment sits before the `CartCheckedOut` save, so a cart-version conflict would happen after the shopper has paid and would need a refund path. Alternatively, payment could move after a step that can no longer conflict.
+2. **A `Completing` reservation can get stuck.** `NonCancellable` handles caller cancellation only. An exception or a process crash between `beginCompletion` and `commit` would leave the reservation `Completing` forever, because nothing sweeps that state. Retrying `complete` returns `CheckoutInProgress`, so a retry can't recover it either. This can't outlive a restart today because everything is in memory, but it could with a database.
+3. **Cart save and commit aren't atomic.** A crash between them would empty the cart without recording the sale. This is the same recovery problem as item 2.
+4. **The inventory lock is global.** All stock operations across all products are serialized, and availability checks scan every open reservation. This is fine for an example, but a database implementation should use narrower locking.
+
+### Behaviour worth confirming
+
+5. **Cancelling after the expiry time but before the sweep records `CANCELLED`, not `EXPIRED`.** `release` doesn't check `isExpiredAt`. `testCancelAfterExpiryKeepsTheExpiredStatus` only covers a cancel after the sweep has run. The stock outcome is the same either way.
+6. **The frontend can stop checking for expiry when its clock is ahead of the server's.** The effect in `CheckoutPanel` runs only when `expired` changes. If the first check finds the checkout still active, the timer stays at 0:00 and nothing checks again until the user acts.
+7. **The UI doesn't react to other clients' changes.** The cart and availability only refresh after the user's own actions or on page load, even though the SSE stream carries the information needed. This also means stock can look stale.
+8. **`GET /cart/{id}/checkout` returns 404 for both an unknown cart and a cart with no checkout**, so a client can't tell them apart. The frontend treats both as no checkout.
+
+### Inconsistencies
+
+9. **Clock injection is uneven.** `CheckoutService` takes a `clock`, while `CartService` calls `now()` directly.
+10. **`EVENT_REPLAY_SIZE` is defined twice**, on `CartRepository` and `InventoryRepository`, and on connect a client can receive up to 10 replayed events in total.
+11. **The frontend's `EVENT_TYPES` duplicates the server's event names.** A new event type won't appear in the log until it's added there, because named SSE events need an explicit listener.
+
+### Apparently unused configuration
+
+12. **`kotlin("plugin.serialization")` and the KSP plugin** are applied in `build.gradle.kts`, but nothing in `src/main/kotlin` or the build uses `kotlinx.serialization` or declares a KSP processor. The serialization plugin is also pinned to 2.0.21, while Kotlin is 2.4.20.
+13. **`application.yaml` sets port 8080**, but `main` uses `embeddedServer(Netty, port = 8080)` directly, and no code in `src/main/kotlin` reads the configuration file.
+14. **The `kotlin-multiplatform` plugin alias** in `libs.versions.toml` isn't applied.
