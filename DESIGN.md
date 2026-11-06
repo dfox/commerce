@@ -57,7 +57,7 @@ domain    Aggregates, events, errors and repository interfaces
 infrastructure   In-memory repositories, periodic jobs
 ```
 
-`domain` and `service` hold the application's logic, and don't schedule work, log or use any framework. Infrastructure depends on them and never the other way round. They do use coroutines, because their functions suspend, repository interfaces expose their events as a `SharedFlow`, and services publish their errors on one.
+`domain` and `service` hold the application's logic, and don't schedule work, log or use any framework. Infrastructure depends on them and never the other way round. They do use coroutines, because their functions suspend, repository interfaces expose their events as a `SharedFlow`, and services publish their own events and errors on flows.
 
 Routes call services and never touch repositories. Services return domain objects, and routes convert them to DTOs with `toApi`.
 
@@ -83,9 +83,9 @@ The interfaces are in `domain`, and the in-memory implementations are in `infras
 
 ### Background work is a service method on a timer
 
-The work itself is an ordinary service method, `CartService.updateSnapshots` or `CheckoutService.expireReservations`. Each does one run and returns the `ServiceEvent`s that resulted, so it can be tested by calling it, with no timer involved.
+The work itself is an ordinary service method, `CartService.updateSnapshots` or `CheckoutService.expireReservations`. Each does one run, publishes what happened and returns it, so it can be tested by calling it, with no timer involved.
 
-`PeriodicJob` in `infrastructure` provides everything else: it calls a method on a timer and publishes what it returns. `Dependencies` builds one for each method, and `main` starts them with `launchIn` on the Ktor `Application`, so they stop with the server.
+`PeriodicJob` in `infrastructure` provides only the timer. `Dependencies` builds one for each method, and `main` starts them with `launchIn` on the Ktor `Application`, so they stop with the server.
 
 - They run on `Dispatchers.Default` with a default interval of 5 seconds.
 - A run with nothing to do reports nothing.
@@ -196,7 +196,7 @@ Each repository owns a `SharedFlow` of its events, and services simply expose it
 
 ### Event flow configuration
 
-Every flow of events or errors comes from `eventFlow` in `service`, whether it carries a repository's events, a service's errors or a job's results:
+Every flow of events or errors comes from `eventFlow` in `service`, whether it carries a repository's events or a service's own events or errors:
 
 ```kotlin
 MutableSharedFlow(
@@ -213,18 +213,18 @@ MutableSharedFlow(
 
 The flow is a notification channel, so it isn't a reliable source of the full history. `findEvents` is.
 
-### The bus and logging
+### The event stream and logging
 
-Application code doesn't log. Its state and actions are all published, so `Dependencies.bus` merges every flow into one `Flow<Any>`, and `launchBusLogger` writes that stream to logback as JSON under the `io.dfox.commerce.Bus` logger. That's the only logging in the application's own code, although Ktor still logs for itself.
+Application code doesn't log. Its state and actions are all published, so `Dependencies.events` merges every flow into one `Flow<Any>`, and `launchEventLogger` writes that stream to logback as JSON under the `io.dfox.commerce.EventLogger` logger. That's the only logging in the application's own code, although Ktor still logs for itself.
 
 | Message | Published by | Level |
 |---|---|---|
 | Domain events | Repositories | INFO |
-| `ServiceEvent` | `PeriodicJob` | INFO |
+| `ServiceEvent`, on a service's `serviceEvents` flow | Services | INFO |
 | `ServiceError` | Services, for every error they return | WARN |
-| `ServiceFailure` | `PeriodicJob` | ERROR, with the cause |
+| `ServiceFailure`, on a service's `errors` flow | Services | ERROR, with the cause |
 
-The bus has no message type of its own, so the things on it don't need to know about it, and the logger chooses each level from the message's type. For example: `{"type":"StockReceived","productId":"…","sequenceNumber":1,"createdAt":"…","quantity":3}`.
+The stream has no message type of its own, so the things on it don't need to know about it, and the logger chooses each level from the message's type. For example: `{"type":"StockReceived","productId":"…","sequenceNumber":1,"createdAt":"…","quantity":3}`.
 
 The logger decides how messages become JSON, so the domain needs no serialization annotations:
 
@@ -233,9 +233,9 @@ The logger decides how messages become JSON, so the domain needs no serializatio
 - **A `ReservationStatus` is its text**, because some statuses have no fields for JSON to show.
 - **A message that can't be converted is logged as text**, so that it can't stop everything after it from being logged.
 
-Each service publishes every error it returns on an `errors` flow, as well as returning it, so an error reaches the bus whoever called the service. A service failure is a warning because a caller can cause it, and it has already been reported to that caller. A background failure has no caller to tell, so the log is the only place it appears.
+Each service publishes every error it returns on an `errors` flow, as well as returning it, so an error reaches the event stream whoever called the service. A service failure is a warning because a caller can cause it, and it has already been reported to that caller. A background failure has no caller to tell, so the log is the only place it appears.
 
-This is separate from the event log in the UI. `/events` sends only domain events, because it's a view of the domain for clients, whereas the bus is for operating the application. Anything else that needs to see everything can collect the bus too, and it will get its own subscription.
+This is separate from the event log in the UI. `/events` sends only domain events, because it's a view of the domain for clients, whereas the event stream is for operating the application. Anything else that needs to see everything can collect the event stream too, and it will get its own subscription.
 
 ### Sequence numbers
 
@@ -434,9 +434,9 @@ HTTP:     status code + ApiError
 
 - Names repeat between layers (`CartNotFound`, `InvalidQuantity`, `InsufficientStock`), so services import the domain versions under aliases such as `RepositoryCartNotFound`.
 - Service errors add what the domain doesn't know. `ProductShortage` adds a product name to the domain's `StockShortage`, so the message can name the product.
-- Errors that apply to both services, such as `CartNotFound` and `CartChanged`, implement both sealed interfaces.
-- All three services' hierarchies extend `ServiceError`, and each service publishes the errors it returns on an `errors` flow, for the bus.
-- Background work has no caller to explain an error to, so a failure is a `ServiceFailure`. It's a `ServiceEvent` that holds the exception, returned and published like any other event from that work.
+- Each service's errors are nested in its own sealed interface, as with `ApiError`. An error that more than one service can return, such as `CartNotFound`, has a separate class in each hierarchy, so `CartServiceError.CartNotFound` and `CheckoutServiceError.CartNotFound` aren't equal. Each hierarchy can then change without affecting the others.
+- All three services' hierarchies extend `ServiceError`, and each service publishes the errors it returns on an `errors` flow, for the event stream.
+- Background work has no caller to explain an error to, so a failure is a `ServiceFailure` holding the exception. These are also part of their service's error hierarchy, such as `CheckoutServiceError.ReservationExpiryFailed`, so they're published on its `errors` flow. Routes treat receiving one as a bug, and the logger checks for `ServiceFailure` first so that it stays an ERROR with its cause.
 - Mappings throw for impossible cases, such as `CartAlreadyExists` when changing an existing cart. The type system allows those cases, but reaching one indicates a bug.
 
 ---
@@ -562,6 +562,7 @@ Accessibility is treated as a design requirement, and several decisions exist on
 
 ### Display decisions
 
+- **The product list shows what's in the cart beside what's available.** Adding to a cart reserves nothing, so `available` doesn't change until a checkout starts. Subtracting the cart's quantity would count it twice during a checkout, when that stock is already reserved, and would misstate stock that other carts can still buy. The add button and the cart's increase button are disabled once the cart holds everything available, although the server still decides. `App` loads the products through `useProducts`, so the list and the cart read the same availability.
 - **The cart is shown newest first** by reversing server order. `updatedAt` isn't used, "because rows would jump to the top whenever a quantity changed."
 - **The minus button is disabled at quantity 1**, because the server rejects 0. Remove handles the last unit.
 - **The checkout panel is keyed by checkout ID**, so a new checkout gets fresh timer state.
@@ -602,8 +603,8 @@ No mocking library is used. Tests run against real in-memory implementations.
 | Domain | `CartTest`, `InventoryItemTest`, `ProductTest`, `MoneyTest` | Decisions, event application, invariants |
 | Repository | `InMemoryCartRepositoryTest`, `InMemoryInventoryRepositoryTest`, `InMemoryProductRepositoryTest` | Conflicts, concurrency, snapshots, publishing, atomicity |
 | Service | `CartServiceTest`, `CheckoutServiceTest`, `AdminServiceTest` | Coordination, ordering, idempotency, cancellation |
-| Background work | `BackgroundWorkTest`, `PeriodicJobTest` | What a run reports, cancellation, repeating until cancelled, what gets published |
-| Bus | `BusTest`, `BusLoggerTest`, `ServiceErrorsTest` | Every source reaching the bus, no loss in a burst, log levels |
+| Background work | `BackgroundWorkTest`, `PeriodicJobTest` | What a run returns and publishes, cancellation, repeating until cancelled |
+| Event stream | `EventsTest`, `EventLoggerTest`, `ServiceErrorsTest` | Every source reaching the stream, no loss in a burst, log levels |
 | HTTP | `ServerTest` | Status codes, messages, SSE, the seeded app, static assets |
 
 **Races are tested deterministically.** `InterleavingCartRepository` wraps the real repository using Kotlin delegation and runs an action just before the next save, "as if another writer got in after the caller's read." This reproduces a specific interleaving on every run, instead of hoping a stress test hits it. Stress tests cover the cases where the property matters more than the specific order, such as never overselling.
@@ -651,9 +652,9 @@ These came up while writing this document. They're from reading the code: none h
 17. **Saving without changing anything still records a `ProductUpdated`**, which a future subscriber would need to allow for.
 18. **The two pages each bundle their own copy of React**, because esbuild's code splitting isn't enabled. That keeps the build simple, at the cost of about 300 KB per page.
 
-### Limits of the bus
+### Limits of the event stream
 
-19. **Failures outside the services aren't on the bus, by design.** The bus covers the application's own state and actions, so Ktor's errors stay with Ktor's logger. A malformed ID or body gets its 400 before any service runs, and nothing is logged for it. An unexpected exception, which indicates a bug, is logged by Ktor.
-20. **Most seed data isn't logged.** `Dependencies` seeds its data before anything can collect the bus, so the logger only gets the replay of the last 5 events from each flow at startup.
-21. **The bus has no overall order.** Each flow stays in order, but merging them means that events from different flows can appear in either order, such as a product's `StockReceived` before its `ProductCreated`. Each event's `createdAt` shows when it happened, and the log's own timestamp doesn't.
+19. **Failures outside the services aren't on the event stream, by design.** The stream covers the application's own state and actions, so Ktor's errors stay with Ktor's logger. A malformed ID or body gets its 400 before any service runs, and nothing is logged for it. An unexpected exception, which indicates a bug, is logged by Ktor.
+20. **Most seed data isn't logged.** `Dependencies` seeds its data before anything can collect the event stream, so the logger only gets the replay of the last 5 events from each flow at startup.
+21. **The event stream has no overall order.** Each flow stays in order, but merging them means that events from different flows can appear in either order, such as a product's `StockReceived` before its `ProductCreated`. Each event's `createdAt` shows when it happened, and the log's own timestamp doesn't.
 22. **The log can still miss events.** A subscriber that falls more than 1024 events behind a flow loses the oldest, because publishing never waits for it. The log could also lose whatever is still buffered when the process stops.

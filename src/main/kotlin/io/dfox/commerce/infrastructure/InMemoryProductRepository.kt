@@ -1,11 +1,11 @@
 package io.dfox.commerce.infrastructure
 
-import io.dfox.commerce.domain.*
-import io.dfox.commerce.service.eventFlow
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.onOk
+import io.dfox.commerce.domain.*
+import io.dfox.commerce.service.eventFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import java.util.concurrent.ConcurrentHashMap

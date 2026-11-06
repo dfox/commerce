@@ -11,10 +11,11 @@ import io.dfox.commerce.domain.ReleaseReason
 import io.dfox.commerce.domain.ReservationStatus
 import io.dfox.commerce.domain.StockReceived
 import io.dfox.commerce.http.commerceObjectMapper
-import io.dfox.commerce.service.CartNotFound
+import io.dfox.commerce.service.CartServiceError.CartNotFound
 import io.dfox.commerce.service.CartSnapshotsUpdated
-import io.dfox.commerce.service.CheckoutClosed
-import io.dfox.commerce.service.ReservationExpiryFailed
+import io.dfox.commerce.service.ServiceError
+import io.dfox.commerce.service.CheckoutServiceError.CheckoutClosed
+import io.dfox.commerce.service.CheckoutServiceError.ReservationExpiryFailed
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
@@ -25,16 +26,16 @@ import kotlin.test.assertNull
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-class BusLoggerTest {
+class EventLoggerTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
     private fun logged(vararg messages: Any): List<ILoggingEvent> = runBlocking {
-        val logger = LoggerFactory.getLogger("io.dfox.commerce.Bus") as Logger
+        val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger") as Logger
         val appender = ListAppender<ILoggingEvent>().apply { start() }
         logger.addAppender(appender)
         try {
-            launchBusLogger(flowOf(*messages)).join()
+            launchEventLogger(flowOf(*messages)).join()
             appender.list.toList()
         } finally {
             logger.detachAppender(appender)
@@ -107,6 +108,13 @@ class BusLoggerTest {
         assertEquals("ReservationExpiryFailed", json["type"].asText())
         assertEquals("java.lang.IllegalStateException: Sweep failed", json["cause"].asText())
         assertFalse(logged.formattedMessage.contains("stackTrace"))
+    }
+
+    @Test
+    fun testFailureThatIsAlsoAServiceErrorIsStillLoggedAsAnError() {
+        val error: ServiceError = ReservationExpiryFailed(at, IllegalStateException("Sweep failed"))
+
+        assertEquals(Level.ERROR, logged(error).single().level)
     }
 
     @Test

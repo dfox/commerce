@@ -4,6 +4,7 @@ import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.service.CartServiceError.*
 import io.dfox.commerce.domain.Cart
 import io.dfox.commerce.domain.CartEvent
 import io.dfox.commerce.domain.CartItemAdded

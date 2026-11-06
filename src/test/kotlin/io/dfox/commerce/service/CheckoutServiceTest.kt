@@ -3,6 +3,7 @@ package io.dfox.commerce.service
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.service.CheckoutServiceError.*
 import io.dfox.commerce.domain.Cart
 import io.dfox.commerce.domain.CartCheckedOut
 import io.dfox.commerce.domain.CartEvent

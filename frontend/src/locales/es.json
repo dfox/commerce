@@ -30,6 +30,7 @@
     "description": "Descripción",
     "price": "Precio",
     "available": "Disponibles",
+    "inCart": "En el carrito",
     "actions": "Acciones",
     "outOfStock": "Agotado",
     "itemOutOfStock": "{{name}}: agotado",

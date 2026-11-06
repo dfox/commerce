@@ -7,7 +7,7 @@ import { EventLog } from "./EventLog";
 import i18n from "./i18n";
 import { formatMoney, type Money } from "./money";
 import { PageHeader } from "./PageHeader";
-import { ProductList } from "./ProductList";
+import { ProductList, useProducts } from "./ProductList";
 
 // The cart seeded by Dependencies.kt on the server
 const CART_ID = "9044d7c4-7bea-4370-b9a5-cb6461b67ca2";
@@ -135,6 +135,7 @@ export function App() {
   const { errors, showError, dismissError } = useErrorBands();
   const [notice, setNotice] = useState<string | null>(null);
   const [productsVersion, setProductsVersion] = useState(0);
+  const products = useProducts(productsVersion, showError);
 
   useEffect(() => {
     document.title = t("pageTitle");
@@ -207,6 +208,17 @@ export function App() {
   }
 
   const canUpdate = state.status === "loaded" && !updating && checkout === null;
+  const cartQuantities = new Map(
+    state.status === "loaded"
+      ? state.cart.items.map((item): [string, number] => [item.productId, item.quantity])
+      : [],
+  );
+  // Empty until the products load, which leaves the cart's controls for the server to decide
+  const availability = new Map(
+    products.status === "loaded"
+      ? products.products.map((product): [string, number] => [product.id, product.available])
+      : [],
+  );
 
   return (
     <>
@@ -215,9 +227,9 @@ export function App() {
         <PageHeader title={t("appName")} link={{ href: "/admin", label: t("admin.title") }} />
         <div className="columns">
           <ProductList
-            version={productsVersion}
+            state={products}
+            cartQuantities={cartQuantities}
             canAdd={canUpdate}
-            onError={showError}
             onAdd={(productId) => runAction(() => addCartItem(CART_ID, productId))}
           />
           <section>
@@ -228,6 +240,7 @@ export function App() {
               <div className="scrollable">
                 <CartItems
                   items={withCheckoutPrices(state.cart.items, checkout)}
+                  availability={availability}
                   canUpdate={canUpdate}
                   onIncrease={(item) => runAction(() => addCartItem(CART_ID, item.productId))}
                   onDecrease={(item) =>
@@ -341,12 +354,14 @@ function CheckoutPanel({
 
 function CartItems({
   items,
+  availability,
   canUpdate,
   onIncrease,
   onDecrease,
   onRemove,
 }: {
   items: CartItem[];
+  availability: Map<string, number>;
   canUpdate: boolean;
   onIncrease: (item: CartItem) => void;
   onDecrease: (item: CartItem) => void;
@@ -407,7 +422,8 @@ function CartItems({
               </ActionButton>
               {item.quantity}
               <ActionButton
-                disabled={!canUpdate}
+                // The server would reject more than is available, and it still decides
+                disabled={!canUpdate || item.quantity >= (availability.get(item.productId) ?? Infinity)}
                 aria-label={t("cart.increaseQuantity", { name: item.name })}
                 onClick={() => onIncrease(item)}
               >

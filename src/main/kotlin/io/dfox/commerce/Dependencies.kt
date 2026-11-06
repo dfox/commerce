@@ -44,17 +44,21 @@ open class Dependencies(
         inventoryRepository
     )
 
-    val cartSnapshotUpdates = PeriodicJob(jobInterval, cartService::updateSnapshots)
+    val cartSnapshotUpdates = PeriodicJob(jobInterval) {
+        val _ = cartService.updateSnapshots()
+    }
 
-    val reservationExpiry = PeriodicJob(jobInterval, checkoutService::expireReservations)
+    val reservationExpiry = PeriodicJob(jobInterval) {
+        val _ = checkoutService.expireReservations()
+    }
 
     /** Every event and error in the application. Each collector gets the recent ones replayed. */
-    val bus: Flow<Any> = merge(
+    val events: Flow<Any> = merge(
         cartRepository.events,
         inventoryRepository.events,
         productRepository.events,
-        cartSnapshotUpdates.events,
-        reservationExpiry.events,
+        cartService.serviceEvents,
+        checkoutService.serviceEvents,
         cartService.errors,
         checkoutService.errors,
         adminService.errors

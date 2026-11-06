@@ -47,8 +47,8 @@ class ServiceErrorsTest {
             listOf(notFound, notFoundToChange, invalid, notInCart, notInCartToChange),
             cartService.errors.replayCache
         )
-        assertEquals(CartNotFound(cartId), notFound)
-        assertEquals(InvalidQuantity(0), invalid)
+        assertEquals(CartServiceError.CartNotFound(cartId), notFound)
+        assertEquals(CartServiceError.InvalidQuantity(0), invalid)
     }
 
     @Test
@@ -63,7 +63,7 @@ class ServiceErrorsTest {
             listOf(cartNotFound, notFoundToComplete, notFoundToCancel),
             checkoutService.errors.replayCache
         )
-        assertEquals(CheckoutNotFound(unknown), notFoundToCancel)
+        assertEquals(CheckoutServiceError.CheckoutNotFound(unknown), notFoundToCancel)
     }
 
     @Test
@@ -77,7 +77,7 @@ class ServiceErrorsTest {
             listOf(invalid, notFoundToUpdate, notFoundToReceive, notFoundToRemove),
             adminService.errors.replayCache
         )
-        assertEquals(InvalidProduct(listOf(ProductProblem.INVALID_SKU)), invalid)
+        assertEquals(AdminServiceError.InvalidProduct(listOf(ProductProblem.INVALID_SKU)), invalid)
     }
 
     @Test

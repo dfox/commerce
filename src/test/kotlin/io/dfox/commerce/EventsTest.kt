@@ -11,12 +11,12 @@ import io.dfox.commerce.domain.ProductCreated
 import io.dfox.commerce.domain.SnapshotUpdates
 import io.dfox.commerce.domain.StockReceived
 import io.dfox.commerce.service.now
-import io.dfox.commerce.service.CartNotFound
+import io.dfox.commerce.service.CartServiceError.CartNotFound
 import io.dfox.commerce.service.CartSnapshotsUpdated
-import io.dfox.commerce.service.CartSnapshotUpdatesFailed
-import io.dfox.commerce.service.CheckoutNotFound
-import io.dfox.commerce.service.ProductNotFound
-import io.dfox.commerce.service.ReservationExpiryFailed
+import io.dfox.commerce.service.CartServiceError.CartSnapshotUpdatesFailed
+import io.dfox.commerce.service.CheckoutServiceError.CheckoutNotFound
+import io.dfox.commerce.service.AdminServiceError.ProductNotFound
+import io.dfox.commerce.service.CheckoutServiceError.ReservationExpiryFailed
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -34,18 +35,18 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-class BusTest {
+class EventsTest {
 
     private suspend fun Flow<Any>.await(predicate: (Any) -> Boolean): Any =
         withTimeout(10.seconds) { first(predicate) }
 
     @Test
     fun testCarriesDomainEventsFromEveryRepository() = runBlocking {
-        val bus = Dependencies().bus
+        val events = Dependencies().events
 
-        val _ = bus.await { it is CartCreated }
-        val _ = bus.await { it is StockReceived }
-        val _ = bus.await { it is ProductCreated }
+        val _ = events.await { it is CartCreated }
+        val _ = events.await { it is StockReceived }
+        val _ = events.await { it is ProductCreated }
     }
 
     @Test
@@ -61,7 +62,7 @@ class BusTest {
         assertEquals(CheckoutNotFound(unknown), checkoutError)
         assertEquals(ProductNotFound(unknown), adminError)
         listOf(cartError, checkoutError, adminError).forEach { error ->
-            val _ = dependencies.bus.await { it == error }
+            val _ = dependencies.events.await { it == error }
         }
     }
 
@@ -70,7 +71,7 @@ class BusTest {
         val dependencies = Dependencies(jobInterval = 1.milliseconds)
 
         val job = dependencies.cartSnapshotUpdates.launchIn(this)
-        val message = dependencies.bus.await { it is CartSnapshotsUpdated }
+        val message = dependencies.events.await { it is CartSnapshotsUpdated }
         job.cancel()
 
         assertEquals(1, (message as CartSnapshotsUpdated).updated)
@@ -92,10 +93,29 @@ class BusTest {
 
         val snapshots = dependencies.cartSnapshotUpdates.launchIn(this)
         val expiry = dependencies.reservationExpiry.launchIn(this)
-        val _ = dependencies.bus.await { it is CartSnapshotUpdatesFailed }
-        val _ = dependencies.bus.await { it is ReservationExpiryFailed }
+        val _ = dependencies.events.await { it is CartSnapshotUpdatesFailed }
+        val _ = dependencies.events.await { it is ReservationExpiryFailed }
         snapshots.cancel()
         expiry.cancel()
+    }
+
+    @Test
+    fun testCarriesABackgroundFailureOnlyOnce() = runBlocking {
+        val cartRepository = object : CartRepository by InMemoryCartRepository() {
+            override suspend fun updateSnapshots(): SnapshotUpdates = throw IllegalStateException("Update failed")
+        }
+        val dependencies = Dependencies(cartRepository = cartRepository)
+
+        val _ = dependencies.cartService.updateSnapshots()
+
+        val received = withTimeout(10.seconds) {
+            // The later message shows that everything published before it has been seen
+            val marker = CartNotFound(Uuid.random())
+            val _ = dependencies.cartService.findCart(marker.cartId).getError()
+            dependencies.events.takeWhile { it != marker }.filter { it is CartSnapshotUpdatesFailed }.toList()
+        }
+
+        assertEquals(1, received.size)
     }
 
     @Test
@@ -107,7 +127,7 @@ class BusTest {
 
         // A replayed stock event from seeding shows that this has subscribed to the stock events
         val received = async(Dispatchers.Default) {
-            dependencies.bus
+            dependencies.events
                 .filter { message ->
                     if (message is StockReceived) {
                         subscribed.complete(Unit)

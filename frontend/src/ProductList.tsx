@@ -14,7 +14,7 @@ type Product = {
   available: number;
 };
 
-type ProductsState =
+export type ProductsState =
   | { status: "loading" }
   | { status: "error"; message: string }
   | { status: "loaded"; products: Product[] };
@@ -28,18 +28,7 @@ async function fetchProducts(signal: AbortSignal): Promise<Product[]> {
 }
 
 // Changing the version reloads the products, because their availability may have changed
-export function ProductList({
-  version,
-  canAdd,
-  onAdd,
-  onError,
-}: {
-  version: number;
-  canAdd: boolean;
-  onAdd: (productId: string) => void;
-  onError: (message: string) => void;
-}) {
-  const { t } = useTranslation();
+export function useProducts(version: number, onError: (message: string) => void): ProductsState {
   const [state, setState] = useState<ProductsState>({ status: "loading" });
 
   useEffect(() => {
@@ -56,6 +45,24 @@ export function ProductList({
 
     return () => controller.abort();
   }, [version]);
+
+  return state;
+}
+
+export function ProductList({
+  state,
+  cartQuantities,
+  canAdd,
+  onAdd,
+}: {
+  state: ProductsState;
+  // How many of each product the cart holds. Adding to a cart doesn't reserve stock, so this is
+  // shown beside what's available rather than subtracted from it.
+  cartQuantities: Map<string, number>;
+  canAdd: boolean;
+  onAdd: (productId: string) => void;
+}) {
+  const { t } = useTranslation();
 
   return (
     <section>
@@ -75,6 +82,7 @@ export function ProductList({
                 <th scope="col">{t("products.description")}</th>
                 <th scope="col" className="number">{t("products.price")}</th>
                 <th scope="col" className="number">{t("products.available")}</th>
+                <th scope="col" className="number">{t("products.inCart")}</th>
                 <th scope="col"><span className="visually-hidden">{t("products.actions")}</span></th>
               </tr>
             </thead>
@@ -86,6 +94,7 @@ export function ProductList({
                   <td>{product.description}</td>
                   <td className="number">{formatMoney(product.price)}</td>
                   <td className="number">{product.available}</td>
+                  <td className="number">{cartQuantities.get(product.id)}</td>
                   <td className="number">
                     {product.available === 0 ? (
                       <ActionButton disabled aria-label={t("products.itemOutOfStock", { name: product.name })}>
@@ -93,7 +102,8 @@ export function ProductList({
                       </ActionButton>
                     ) : (
                       <ActionButton
-                        disabled={!canAdd}
+                        // The server would reject more than is available, and it still decides
+                        disabled={!canAdd || (cartQuantities.get(product.id) ?? 0) >= product.available}
                         aria-label={t("products.addItemToCart", { name: product.name })}
                         onClick={() => onAdd(product.id)}
                       >

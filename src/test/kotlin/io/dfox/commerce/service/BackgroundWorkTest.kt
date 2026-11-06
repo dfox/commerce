@@ -1,6 +1,9 @@
 package io.dfox.commerce.service
 
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.service.CartServiceError.CartSnapshotFailed
+import io.dfox.commerce.service.CartServiceError.CartSnapshotUpdatesFailed
+import io.dfox.commerce.service.CheckoutServiceError.ReservationExpiryFailed
 import io.dfox.commerce.domain.Cart
 import io.dfox.commerce.domain.CartRepository
 import io.dfox.commerce.domain.InventoryRepository
@@ -77,6 +80,54 @@ class BackgroundWorkTest {
     }
 
     @Test
+    fun testUpdateSnapshotsPublishesEachOnOneFlowOnly() = runBlocking {
+        val cartId = Uuid.random()
+        val repository = object : CartRepository by InMemoryCartRepository() {
+            override suspend fun updateSnapshots() = SnapshotUpdates(1, mapOf(cartId to cause))
+        }
+        val service = cartService(repository)
+
+        val _ = service.updateSnapshots()
+
+        assertEquals(listOf<CartServiceEvent>(CartSnapshotsUpdated(startedAt, 1)), service.serviceEvents.replayCache)
+        assertEquals(listOf<CartServiceError>(CartSnapshotFailed(startedAt, cartId, cause)), service.errors.replayCache)
+    }
+
+    @Test
+    fun testUpdateSnapshotsPublishesARunThatFailed() = runBlocking {
+        val service = cartService(failingCarts(cause))
+
+        val _ = service.updateSnapshots()
+
+        assertEquals(emptyList(), service.serviceEvents.replayCache)
+        assertEquals(listOf<CartServiceError>(CartSnapshotUpdatesFailed(startedAt, cause)), service.errors.replayCache)
+    }
+
+    @Test
+    fun testARunWithNothingToDoPublishesNothing() = runBlocking {
+        val cartService = cartService(InMemoryCartRepository())
+        val checkoutService = checkoutService(inventoryRepository)
+
+        val _ = cartService.updateSnapshots()
+        val _ = checkoutService.expireReservations()
+
+        assertEquals(emptyList(), cartService.serviceEvents.replayCache)
+        assertEquals(emptyList(), cartService.errors.replayCache)
+        assertEquals(emptyList(), checkoutService.serviceEvents.replayCache)
+        assertEquals(emptyList(), checkoutService.errors.replayCache)
+    }
+
+    @Test
+    fun testExpireReservationsPublishesAFailureAsAnErrorOnly() = runBlocking {
+        val service = checkoutService(failingInventory(cause))
+
+        val _ = service.expireReservations()
+
+        assertEquals(emptyList(), service.serviceEvents.replayCache)
+        assertEquals(listOf<CheckoutServiceError>(ReservationExpiryFailed(sweptAt, cause)), service.errors.replayCache)
+    }
+
+    @Test
     fun testUpdateSnapshotsLetsCancellationThrough() = runBlocking {
         val _ = assertFailsWith<CancellationException> {
             cartService(failingCarts(CancellationException("Cancelled"))).updateSnapshots()
@@ -98,6 +149,7 @@ class BackgroundWorkTest {
         val service = checkoutService(inventoryRepository)
 
         assertEquals(listOf<ServiceEvent>(ReservationsExpired(sweptAt, 1)), service.expireReservations())
+        assertEquals(listOf<CheckoutServiceEvent>(ReservationsExpired(sweptAt, 1)), service.serviceEvents.replayCache)
         assertEquals(
             ReservationStatus.Released(ReleaseReason.EXPIRED),
             inventoryRepository.findReservation(reservation.id)?.status

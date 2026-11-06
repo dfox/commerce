@@ -37,9 +37,9 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.api.AdminProduct as ApiAdminProduct
-import io.dfox.commerce.service.CartNotFound
-import io.dfox.commerce.service.CheckoutNotFound
-import io.dfox.commerce.service.ProductNotFound
+import io.dfox.commerce.service.CartServiceError.CartNotFound
+import io.dfox.commerce.service.CheckoutServiceError.CheckoutNotFound
+import io.dfox.commerce.service.AdminServiceError.ProductNotFound
 import io.dfox.commerce.api.Cart as ApiCart
 import io.dfox.commerce.api.Checkout as ApiCheckout
 import io.dfox.commerce.api.CheckoutItem as ApiCheckoutItem
@@ -788,7 +788,7 @@ class ServerTest {
             .single { it.id == id }
 
     @Test
-    fun `failed requests reach the bus`() = serverTest { dependencies ->
+    fun `failed requests reach the event stream`() = serverTest { dependencies ->
         val unknown = Uuid.random()
 
         val _ = client.get("/cart/$unknown")
@@ -797,7 +797,7 @@ class ServerTest {
 
         val errors = listOf(CartNotFound(unknown), CheckoutNotFound(unknown), ProductNotFound(unknown))
         errors.forEach { error ->
-            val _ = withTimeout(10.seconds) { dependencies.bus.first { it == error } }
+            val _ = withTimeout(10.seconds) { dependencies.events.first { it == error } }
         }
     }
 

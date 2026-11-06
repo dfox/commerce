@@ -1,6 +1,13 @@
 package io.dfox.commerce.service
 
 import com.github.michaelbull.result.*
+import io.dfox.commerce.service.AdminServiceError.DuplicateSku
+import io.dfox.commerce.service.AdminServiceError.InsufficientStock
+import io.dfox.commerce.service.AdminServiceError.InvalidProduct
+import io.dfox.commerce.service.AdminServiceError.InvalidQuantity
+import io.dfox.commerce.service.AdminServiceError.ProductChanged
+import io.dfox.commerce.service.AdminServiceError.ProductNotFound
+import io.dfox.commerce.service.AdminServiceError.StockLimitExceeded
 import io.dfox.commerce.domain.*
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow

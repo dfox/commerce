@@ -1,6 +1,16 @@
 package io.dfox.commerce.service
 
 import com.github.michaelbull.result.*
+import io.dfox.commerce.service.CartServiceError.CartChanged
+import io.dfox.commerce.service.CartServiceError.CartNotFound
+import io.dfox.commerce.service.CartServiceError.CartSnapshotFailed
+import io.dfox.commerce.service.CartServiceError.CartSnapshotUpdatesFailed
+import io.dfox.commerce.service.CartServiceError.CheckoutInProgress
+import io.dfox.commerce.service.CartServiceError.InsufficientStock
+import io.dfox.commerce.service.CartServiceError.InvalidQuantity
+import io.dfox.commerce.service.CartServiceError.ItemNotInCart
+import io.dfox.commerce.service.CartServiceError.ProductNotFound
+import io.dfox.commerce.service.CartServiceError.QuantityLimitExceeded
 import io.dfox.commerce.domain.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharedFlow
@@ -24,9 +34,12 @@ class CartService(
 
     val errors: SharedFlow<CartServiceError> = _errors.asSharedFlow()
 
+    private val _serviceEvents = eventFlow<CartServiceEvent>()
+
+    val serviceEvents: SharedFlow<CartServiceEvent> = _serviceEvents.asSharedFlow()
+
     suspend fun findProducts() = productRepository.findAll()
 
-    /** How many of each product can be bought, which is 0 for a product that has no stock */
     suspend fun findAvailability(ids: Set<Uuid>): Map<Uuid, Int> =
         inventoryRepository.findAvailability(ids, clock())
 
@@ -59,19 +72,28 @@ class CartService(
 
     /**
      * Brings the cart snapshots up to date. Reads are still correct with old snapshots, so a
-     * failure is reported rather than thrown, and the next run tries again.
+     * failure is reported rather than thrown, and the next run tries again. What happened is
+     * published as well as returned.
      */
     suspend fun updateSnapshots(): List<ServiceEvent> {
         val at = clock()
         return try {
             val updates = cartRepository.updateSnapshots()
-            val updated: List<ServiceEvent> =
-                if (updates.updated > 0) listOf(CartSnapshotsUpdated(at, updates.updated)) else emptyList()
-            updated + updates.failures.map { (cartId, e) -> CartSnapshotFailed(at, cartId, e) }
+            val updated = if (updates.updated > 0) listOf(CartSnapshotsUpdated(at, updates.updated)) else emptyList()
+            val failed = updates.failures.map { (cartId, e) -> CartSnapshotFailed(at, cartId, e) }
+            updated.forEach { event ->
+                val _ = _serviceEvents.tryEmit(event)
+            }
+            failed.forEach { error ->
+                val _ = _errors.tryEmit(error)
+            }
+            updated + failed
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            listOf(CartSnapshotUpdatesFailed(at, e))
+            val failed = CartSnapshotUpdatesFailed(at, e)
+            val _ = _errors.tryEmit(failed)
+            listOf(failed)
         }
     }
 

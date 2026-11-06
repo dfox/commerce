@@ -15,12 +15,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 
-private val logger = LoggerFactory.getLogger("io.dfox.commerce.Bus")
+private val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger")
 
 // These stay out of the domain as annotations. A failure's stack trace goes to logback rather than
 // into its JSON, and some reservation statuses have no fields for JSON to show.
-private val busMapper = commerceObjectMapper.copy().registerModule(
-    SimpleModule("bus").apply {
+private val eventMapper = commerceObjectMapper.copy().registerModule(
+    SimpleModule("eventLogger").apply {
         addSerializer(Throwable::class.java, ToStringSerializer(Throwable::class.java))
         addSerializer(ReservationStatus::class.java, ToStringSerializer(ReservationStatus::class.java))
     }
@@ -29,9 +29,9 @@ private val busMapper = commerceObjectMapper.copy().registerModule(
 /** The message as JSON, with a type because most messages don't say what they are. */
 private fun toJson(message: Any): String =
     try {
-        val json = busMapper.valueToTree<JsonNode>(message)
+        val json = eventMapper.valueToTree<JsonNode>(message)
         if (json is ObjectNode) {
-            busMapper.createObjectNode().put("type", message.javaClass.simpleName).setAll<ObjectNode>(json).toString()
+            eventMapper.createObjectNode().put("type", message.javaClass.simpleName).setAll<ObjectNode>(json).toString()
         }
         else {
             json.toString()
@@ -42,13 +42,14 @@ private fun toJson(message: Any): String =
     }
 
 /**
- * Logs everything on [bus], until this scope is cancelled. This is the only logging in the
+ * Logs everything on [events], until this scope is cancelled. This is the only logging in the
  * application's own code, because its state and actions are all published. Events are info, errors
  * that a caller caused are warnings, and failures in background work are errors with their cause.
  */
-fun CoroutineScope.launchBusLogger(bus: Flow<Any>): Job = launch(Dispatchers.Default) {
-    bus.collect { message ->
+fun CoroutineScope.launchEventLogger(events: Flow<Any>): Job = launch(Dispatchers.Default) {
+    events.collect { message ->
         when (message) {
+            // This comes first because a failure can also be a service's error
             is ServiceFailure -> logger.error(toJson(message), message.cause)
             is ServiceError -> logger.warn(toJson(message))
             else -> logger.info(toJson(message))

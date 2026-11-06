@@ -17,21 +17,11 @@ import io.dfox.commerce.domain.ReleaseReason
 import io.dfox.commerce.domain.Reservation
 import io.dfox.commerce.domain.ReservationStatus
 import io.dfox.commerce.service.AdminService
-import io.dfox.commerce.service.CartChanged
-import io.dfox.commerce.service.CartEmpty
-import io.dfox.commerce.service.CartNotFound
 import io.dfox.commerce.service.CartService
 import io.dfox.commerce.service.CartServiceError
-import io.dfox.commerce.service.CheckoutClosed
-import io.dfox.commerce.service.CheckoutInProgress
-import io.dfox.commerce.service.CheckoutNotFound
 import io.dfox.commerce.service.CheckoutService
 import io.dfox.commerce.service.CheckoutServiceError
-import io.dfox.commerce.service.InsufficientStock
-import io.dfox.commerce.service.InvalidQuantity
-import io.dfox.commerce.service.ItemNotInCart
-import io.dfox.commerce.service.ProductNotFound
-import io.dfox.commerce.service.QuantityLimitExceeded
+import io.dfox.commerce.service.ProductShortage
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.http.content.*
@@ -180,18 +170,20 @@ private suspend fun RoutingCall.respondCheckout(result: Result<Checkout, Checkou
 
 private suspend fun RoutingCall.respondCheckoutServiceError(error: CheckoutServiceError) {
     when (error) {
-        is CartNotFound, is CheckoutNotFound ->
+        is CheckoutServiceError.CartNotFound, is CheckoutServiceError.CheckoutNotFound ->
             respond(HttpStatusCode.NotFound)
-        is CartEmpty ->
+        is CheckoutServiceError.CartEmpty ->
             respond(HttpStatusCode.Conflict, ApiError.CartEmpty)
-        is CartChanged ->
+        is CheckoutServiceError.CartChanged ->
             respond(HttpStatusCode.Conflict, ApiError.CartChanged)
-        is InsufficientStock ->
-            respond(HttpStatusCode.Conflict, error.toApiError())
-        is CheckoutInProgress ->
+        is CheckoutServiceError.InsufficientStock ->
+            respond(HttpStatusCode.Conflict, error.shortages.toApiError())
+        is CheckoutServiceError.CheckoutInProgress ->
             respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
-        is CheckoutClosed ->
+        is CheckoutServiceError.CheckoutClosed ->
             respond(HttpStatusCode.Conflict, error.status.toClosedError())
+        is CheckoutServiceError.ReservationExpiryFailed ->
+            throw IllegalStateException("Background failure returned to a request: $error")
     }
 }
 
@@ -209,25 +201,27 @@ private fun ReservationStatus.toClosedError(): ApiError =
 
 private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError) {
     when (error) {
-        is InvalidQuantity ->
+        is CartServiceError.InvalidQuantity ->
             respond(HttpStatusCode.BadRequest, ApiError.InvalidQuantity(error.quantity))
-        is QuantityLimitExceeded ->
+        is CartServiceError.QuantityLimitExceeded ->
             respond(
                 HttpStatusCode.BadRequest,
                 ApiError.QuantityLimitExceeded(error.existingQuantity, error.requestedQuantity)
             )
-        is CartNotFound, is ItemNotInCart, is ProductNotFound ->
+        is CartServiceError.CartNotFound, is CartServiceError.ItemNotInCart, is CartServiceError.ProductNotFound ->
             respond(HttpStatusCode.NotFound)
-        is CartChanged ->
+        is CartServiceError.CartChanged ->
             respond(HttpStatusCode.Conflict, ApiError.CartChanged)
-        is InsufficientStock ->
-            respond(HttpStatusCode.Conflict, error.toApiError())
-        is CheckoutInProgress ->
+        is CartServiceError.InsufficientStock ->
+            respond(HttpStatusCode.Conflict, error.shortages.toApiError())
+        is CartServiceError.CheckoutInProgress ->
             respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
+        is CartServiceError.CartSnapshotFailed, is CartServiceError.CartSnapshotUpdatesFailed ->
+            throw IllegalStateException("Background failure returned to a request: $error")
     }
 }
 
-internal fun InsufficientStock.toApiError(): ApiError =
+internal fun List<ProductShortage>.toApiError(): ApiError =
     ApiError.InsufficientStock(
-        shortages.map { ApiError.Shortage(it.productId, it.name, it.available) }
+        map { ApiError.Shortage(it.productId, it.name, it.available) }
     )

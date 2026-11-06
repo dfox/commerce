@@ -9,14 +9,7 @@ import io.dfox.commerce.api.UpdateProduct
 import io.dfox.commerce.api.toApi
 import io.dfox.commerce.service.AdminService
 import io.dfox.commerce.service.AdminServiceError
-import io.dfox.commerce.service.DuplicateSku
-import io.dfox.commerce.service.InsufficientStock
-import io.dfox.commerce.service.InvalidProduct
-import io.dfox.commerce.service.InvalidQuantity
-import io.dfox.commerce.service.ProductChanged
-import io.dfox.commerce.service.ProductNotFound
 import io.dfox.commerce.service.ProductWithStock
-import io.dfox.commerce.service.StockLimitExceeded
 import io.ktor.http.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
@@ -88,19 +81,19 @@ private suspend fun RoutingCall.respondProduct(
 
 private suspend fun RoutingCall.respondAdminServiceError(error: AdminServiceError) {
     when (error) {
-        is ProductNotFound ->
+        is AdminServiceError.ProductNotFound ->
             respond(HttpStatusCode.NotFound)
-        is InvalidProduct ->
+        is AdminServiceError.InvalidProduct ->
             respond(HttpStatusCode.BadRequest, ApiError.InvalidProduct(error.problems.map { it.name }))
-        is InvalidQuantity ->
+        is AdminServiceError.InvalidQuantity ->
             respond(HttpStatusCode.BadRequest, ApiError.InvalidQuantity(error.quantity))
-        is StockLimitExceeded ->
+        is AdminServiceError.StockLimitExceeded ->
             respond(HttpStatusCode.BadRequest, ApiError.StockLimitExceeded(error.onHand, error.received))
-        is DuplicateSku ->
+        is AdminServiceError.DuplicateSku ->
             respond(HttpStatusCode.Conflict, ApiError.DuplicateSku(error.sku))
-        is ProductChanged ->
+        is AdminServiceError.ProductChanged ->
             respond(HttpStatusCode.Conflict, ApiError.ProductChanged)
-        is InsufficientStock ->
-            respond(HttpStatusCode.Conflict, error.toApiError())
+        is AdminServiceError.InsufficientStock ->
+            respond(HttpStatusCode.Conflict, error.shortages.toApiError())
     }
 }

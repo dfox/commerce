@@ -1,6 +1,14 @@
 package io.dfox.commerce.service
 
 import com.github.michaelbull.result.*
+import io.dfox.commerce.service.CheckoutServiceError.CartChanged
+import io.dfox.commerce.service.CheckoutServiceError.CartEmpty
+import io.dfox.commerce.service.CheckoutServiceError.CartNotFound
+import io.dfox.commerce.service.CheckoutServiceError.CheckoutClosed
+import io.dfox.commerce.service.CheckoutServiceError.CheckoutInProgress
+import io.dfox.commerce.service.CheckoutServiceError.CheckoutNotFound
+import io.dfox.commerce.service.CheckoutServiceError.InsufficientStock
+import io.dfox.commerce.service.CheckoutServiceError.ReservationExpiryFailed
 import io.dfox.commerce.domain.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -27,6 +35,10 @@ class CheckoutService(
     private val _errors = eventFlow<CheckoutServiceError>()
 
     val errors: SharedFlow<CheckoutServiceError> = _errors.asSharedFlow()
+
+    private val _serviceEvents = eventFlow<CheckoutServiceEvent>()
+
+    val serviceEvents: SharedFlow<CheckoutServiceEvent> = _serviceEvents.asSharedFlow()
 
     suspend fun findProductsByIds(ids: Set<Uuid>) = productRepository.findByIds(ids)
 
@@ -150,17 +162,27 @@ class CheckoutService(
 
     /**
      * Releases the reservations that have expired. They're still checked for expiry when used, so
-     * a failure is reported rather than thrown, and the next run tries again.
+     * a failure is reported rather than thrown, and the next run tries again. What happened is
+     * published as well as returned.
      */
     suspend fun expireReservations(): List<ServiceEvent> {
         val at = clock()
         return try {
             val expired = inventoryRepository.expireReservations(at)
-            if (expired > 0) listOf(ReservationsExpired(at, expired)) else emptyList()
+            if (expired > 0) {
+                val event = ReservationsExpired(at, expired)
+                val _ = _serviceEvents.tryEmit(event)
+                listOf(event)
+            }
+            else {
+                emptyList()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            listOf(ReservationExpiryFailed(at, e))
+            val failed = ReservationExpiryFailed(at, e)
+            val _ = _errors.tryEmit(failed)
+            listOf(failed)
         }
     }
 
