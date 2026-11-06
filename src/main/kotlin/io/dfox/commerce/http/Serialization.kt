@@ -1,6 +1,7 @@
 package io.dfox.commerce.http
 
 import com.fasterxml.jackson.databind.DeserializationContext
+import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.deser.std.FromStringDeserializer
 import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer
@@ -22,6 +23,8 @@ fun Application.configureSerialization() {
     install(ContentNegotiation) {
         jackson {
             registerModule(commerceJacksonModule)
+            // Otherwise a price of 19.99 would silently be read as 19 cents
+            disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
         }
     }
 }

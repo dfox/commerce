@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 import { httpError, responseError } from "./apiError";
-import { ErrorBands, type BandError } from "./ErrorBands";
+import { ErrorBands, useErrorBands } from "./ErrorBands";
 import { EventLog } from "./EventLog";
 import i18n from "./i18n";
-import { LanguageSwitcher } from "./LanguageSwitcher";
 import { formatMoney, type Money } from "./money";
+import { PageHeader } from "./PageHeader";
 import { ProductList } from "./ProductList";
 
 // The cart seeded by Dependencies.kt on the server
@@ -39,8 +39,17 @@ type Checkout = {
   cartId: string;
   status: string;
   expiresAt: string;
+  items: { productId: string; unitPrice: Money; lineTotal: Money }[];
   total: Money;
 };
+
+/** During a checkout, shows the prices it fixed so that the rows add up to its total */
+function withCheckoutPrices(items: CartItem[], checkout: Checkout | null): CartItem[] {
+  return items.map((item) => {
+    const line = checkout?.items.find(({ productId }) => productId === item.productId);
+    return line ? { ...item, unitPrice: line.unitPrice, lineTotal: line.lineTotal } : item;
+  });
+}
 
 async function fetchCart(id: string, signal?: AbortSignal): Promise<Cart> {
   const response = await fetch(`/cart/${id}`, { signal });
@@ -123,18 +132,13 @@ export function App() {
   const [state, setState] = useState<CartState>({ status: "loading" });
   const [checkout, setCheckout] = useState<Checkout | null>(null);
   const [updating, setUpdating] = useState(false);
-  const [errors, setErrors] = useState<BandError[]>([]);
-  const lastErrorId = useRef(0);
+  const { errors, showError, dismissError } = useErrorBands();
   const [notice, setNotice] = useState<string | null>(null);
   const [productsVersion, setProductsVersion] = useState(0);
 
-  // Newest first, so a band doesn't move when an older one below it goes. Repeating a message
-  // replaces it, which restarts its timer rather than piling up copies.
-  function showError(message: string) {
-    lastErrorId.current += 1;
-    const id = lastErrorId.current;
-    setErrors((current) => [{ id, message }, ...current.filter((e) => e.message !== message)]);
-  }
+  useEffect(() => {
+    document.title = t("pageTitle");
+  }, [t]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -206,15 +210,9 @@ export function App() {
 
   return (
     <>
-      <ErrorBands
-        errors={errors}
-        onDismiss={(id) => setErrors((current) => current.filter((e) => e.id !== id))}
-      />
+      <ErrorBands errors={errors} onDismiss={dismissError} />
       <main>
-        <header className="page-header">
-          <h1>{t("appName")}</h1>
-          <LanguageSwitcher />
-        </header>
+        <PageHeader title={t("appName")} link={{ href: "/admin", label: t("admin.title") }} />
         <div className="columns">
           <ProductList
             version={productsVersion}
@@ -229,7 +227,7 @@ export function App() {
             {state.status === "loaded" && (
               <div className="scrollable">
                 <CartItems
-                  items={state.cart.items}
+                  items={withCheckoutPrices(state.cart.items, checkout)}
                   canUpdate={canUpdate}
                   onIncrease={(item) => runAction(() => addCartItem(CART_ID, item.productId))}
                   onDecrease={(item) =>

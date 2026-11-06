@@ -36,6 +36,26 @@
     "addToCart": "Add to cart",
     "addItemToCart": "Add {{name}} to cart"
   },
+  "admin": {
+    "title": "Admin",
+    "pageTitle": "Admin",
+    "backToShop": "Back to shop",
+    "newProduct": "New product",
+    "selectProduct": "Choose a product to edit, or create a new one.",
+    "edit": "Edit",
+    "editItem": "Edit {{name}}",
+    "create": "Create product",
+    "save": "Save changes",
+    "priceIn": "Price ({{currency}})",
+    "changedNotice": "This product has changed since you opened it.",
+    "loadLatest": "Load latest values",
+    "stock": "Stock",
+    "onHand": "On hand",
+    "reserved": "Reserved",
+    "quantity": "Quantity",
+    "receive": "Receive",
+    "remove": "Remove"
+  },
   "eventLog": {
     "title": "Event log",
     "empty": "No events yet.",
@@ -74,6 +94,16 @@
     "checkoutInProgress": "Checkout in progress",
     "checkoutCompleted": "Checkout has already completed",
     "checkoutCancelled": "Checkout was cancelled",
-    "checkoutExpired": "Checkout has expired"
+    "checkoutExpired": "Checkout has expired",
+    "createProduct": "Could not create the product",
+    "updateProduct": "Could not save the product",
+    "changeStock": "Could not change the stock",
+    "invalidSku": "SKU must be 1 to 64 characters with no spaces",
+    "invalidName": "Name must be 1 to 200 characters",
+    "invalidDescription": "Description must be at most 2000 characters",
+    "invalidPrice": "Price must be a number from 0 to 1000000.00, with no thousands separators",
+    "duplicateSku": "SKU {{sku}} is already in use",
+    "productChanged": "This product has changed since you opened it, so your changes weren't saved",
+    "stockLimitExceeded": "Too much stock: {{onHand}} + {{received}}"
   }
 }

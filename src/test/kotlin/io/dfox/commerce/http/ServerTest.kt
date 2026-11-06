@@ -11,11 +11,12 @@ import io.dfox.commerce.domain.CartRepository
 import io.dfox.commerce.domain.CartRepositoryError
 import io.dfox.commerce.domain.InMemoryCartRepository
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.Product
 import io.dfox.commerce.domain.Reservation
 import io.dfox.commerce.domain.ReservationLine
 import io.dfox.commerce.domain.ReservationStatus
+import io.dfox.commerce.domain.changePrice
 import io.dfox.commerce.domain.now
+import io.dfox.commerce.domain.saveNew
 import io.ktor.client.plugins.sse.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -32,6 +33,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
+import io.dfox.commerce.api.AdminProduct as ApiAdminProduct
 import io.dfox.commerce.api.Cart as ApiCart
 import io.dfox.commerce.api.Checkout as ApiCheckout
 import io.dfox.commerce.api.CheckoutItem as ApiCheckoutItem
@@ -39,6 +41,8 @@ import io.dfox.commerce.api.Event as ApiEvent
 import io.dfox.commerce.api.InventoryEvent as ApiInventoryEvent
 import io.dfox.commerce.api.Money as ApiMoney
 import io.dfox.commerce.api.Product as ApiProduct
+import io.dfox.commerce.api.ProductEvent as ApiProductEvent
+import io.dfox.commerce.api.Stock as ApiStock
 
 class ServerTest {
 
@@ -71,7 +75,7 @@ class ServerTest {
 
         application {
             configureSerialization()
-            configureRouting(dependencies.cartService, dependencies.checkoutService)
+            configureRouting(dependencies.cartService, dependencies.checkoutService, dependencies.adminService)
         }
 
         // As much stock as a cart can hold, so that these products only limit tests that want them to
@@ -95,14 +99,14 @@ class ServerTest {
 
         application {
             configureSerialization()
-            configureRouting(dependencies.cartService, dependencies.checkoutService)
+            configureRouting(dependencies.cartService, dependencies.checkoutService, dependencies.adminService)
         }
 
         block()
     }
 
     private suspend fun Dependencies.saveProduct(id: Uuid, name: String = "Product $id", stock: Int = 100) {
-        productRepository.save(Product(id, "sku-$id", name, "A product", Money.usd(1000)))
+        productRepository.saveNew(id, name)
         if (stock > 0) {
             inventoryRepository.receive(id, stock, createdAt).unwrap()
         }
@@ -514,8 +518,8 @@ class ServerTest {
 
     @Test
     fun `get products returns all products sorted by name`() = serverTest { dependencies ->
-        val product = Product(Uuid.random(), "sku456", "Gadget", "A handy gadget", Money.usd(1000))
-        dependencies.productRepository.save(product)
+        val product = Uuid.random()
+        dependencies.productRepository.saveNew(product, "Gadget", "sku456", "A handy gadget")
 
         val response = client.get("/products")
 
@@ -525,8 +529,8 @@ class ServerTest {
         val names = products.map { it.name }
         assertEquals(names.sorted(), names)
         assertEquals(
-            ApiProduct(product.id, "sku456", "Gadget", "A handy gadget", ApiMoney(1000, "USD"), 0),
-            products.single { it.id == product.id }
+            ApiProduct(product, "sku456", "Gadget", "A handy gadget", ApiMoney(1000, "USD"), 0),
+            products.single { it.id == product }
         )
     }
 
@@ -583,8 +587,6 @@ class ServerTest {
 
     @Test
     fun `cart changes return product details for every item`() = serverTest { dependencies ->
-        dependencies.productRepository.save(Product(productA, "skuA", "Product A", "The first", Money.usd(1000)))
-        dependencies.productRepository.save(Product(productB, "skuB", "Product B", "The second", Money.usd(1000)))
         val newProduct = Uuid.random()
         dependencies.saveProduct(newProduct, "Product C")
 
@@ -606,10 +608,10 @@ class ServerTest {
         val sseClient = createClient { install(SSE) }
 
         // Seeding Dependencies saves 1 cart event and seeding this test's cart saves 3 more, which
-        // all fit in the replay. Heartbeats and inventory events aren't cart events.
+        // all fit in the replay. Other events aren't cart events.
         sseClient.sse("/events") {
             incoming
-                .filter { it.data != null && it.id?.startsWith("inventory:") == false }
+                .filter { it.event?.startsWith("Cart") == true }
                 .take(5)
                 .collect { event ->
                 received.add(event)
@@ -714,6 +716,254 @@ class ServerTest {
         assertEquals(cartId, event.cartId)
     }
 
+    private suspend fun HttpResponse.toAdminProduct(): ApiAdminProduct =
+        commerceObjectMapper.readValue(bodyAsText(), ApiAdminProduct::class.java)
+
+    private suspend fun ApplicationTestBuilder.sendJson(
+        method: HttpMethod,
+        path: String,
+        body: String
+    ): HttpResponse =
+        client.request(path) {
+            this.method = method
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+
+    private suspend fun ApplicationTestBuilder.adminProduct(id: Uuid): ApiAdminProduct =
+        commerceObjectMapper
+            .readValue(client.get("/admin/products").bodyAsText(), Array<ApiAdminProduct>::class.java)
+            .single { it.id == id }
+
+    @Test
+    fun `admin serves its own page and assets`() = serverTest {
+        listOf("/admin", "/admin/").forEach { path ->
+            val response = client.get(path)
+
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals(ContentType.Text.Html, response.contentType()?.withoutParameters())
+
+            val html = response.bodyAsText()
+            val script = assertNotNull(Regex("""src="(/[^"]+\.js)"""").find(html)).groupValues[1]
+            assertEquals("/admin.js", script)
+            assertEquals(HttpStatusCode.OK, client.get(script).status)
+
+            val stylesheet = assertNotNull(Regex("""href="(/[^"]+\.css)"""").find(html)).groupValues[1]
+            assertEquals(HttpStatusCode.OK, client.get(stylesheet).status)
+        }
+    }
+
+    @Test
+    fun `root still serves the shop rather than the admin page`() = serverTest {
+        assertTrue(client.get("/").bodyAsText().contains("/main.js"))
+    }
+
+    @Test
+    fun `get admin products returns versions and stock levels`() = serverTest { dependencies ->
+        dependencies.reserve(Uuid.random(), productA, 4)
+
+        val product = adminProduct(productA)
+
+        assertEquals(0, product.version)
+        assertEquals("sku-$productA", product.sku)
+        assertEquals(ApiMoney(1000, "USD"), product.price)
+        assertEquals(ApiStock(Cart.MAX_QUANTITY, 4, Cart.MAX_QUANTITY - 4), product.stock)
+    }
+
+    @Test
+    fun `post admin products creates a product that the shop can sell`() = serverTest { dependencies ->
+        val response = sendJson(
+            HttpMethod.Post,
+            "/admin/products",
+            """{"sku":"NEW-1","name":"Aardvark","description":"New","priceAmount":1999}"""
+        )
+
+        assertEquals(HttpStatusCode.Created, response.status)
+        val created = response.toAdminProduct()
+        assertEquals(0, created.version)
+        assertEquals(ApiMoney(1999, "USD"), created.price)
+        assertEquals(ApiStock(0, 0, 0), created.stock)
+
+        val _ = sendJson(HttpMethod.Post, "/admin/products/${created.id}/stock/receive", """{"quantity":5}""")
+        val listed = client.get("/products").toProducts().single { it.id == created.id }
+        assertEquals("Aardvark", listed.name)
+        assertEquals(5, listed.available)
+        assertEquals(HttpStatusCode.OK, postItem(body = """{"productId":"${created.id}","quantity":1}""").status)
+    }
+
+    @Test
+    fun `post admin products reports every problem`() = serverTest {
+        val response = sendJson(
+            HttpMethod.Post,
+            "/admin/products",
+            """{"sku":"","name":" ","description":"","priceAmount":-1}"""
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(
+            """{"problems":["INVALID_SKU","INVALID_NAME","INVALID_PRICE"],"code":"INVALID_PRODUCT"}""",
+            response.bodyAsText()
+        )
+    }
+
+    @Test
+    fun `post admin products rejects a duplicate sku`() = serverTest {
+        val response = sendJson(
+            HttpMethod.Post,
+            "/admin/products",
+            """{"sku":"sku-$productA","name":"Copy","description":"","priceAmount":1}"""
+        )
+
+        assertEquals(HttpStatusCode.Conflict, response.status)
+        assertEquals("""{"sku":"sku-$productA","code":"DUPLICATE_SKU"}""", response.bodyAsText())
+    }
+
+    @Test
+    fun `a fractional price is rejected rather than truncated`() = serverTest {
+        val response = sendJson(
+            HttpMethod.Post,
+            "/admin/products",
+            """{"sku":"NEW-1","name":"Lamp","description":"","priceAmount":19.99}"""
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(client.get("/products").toProducts().none { it.sku == "NEW-1" })
+    }
+
+    @Test
+    fun `put admin product changes it for the shop and cart`() = serverTest {
+        val response = sendJson(
+            HttpMethod.Put,
+            "/admin/products/$productA",
+            """{"version":0,"name":"Renamed","description":"New","priceAmount":2500}"""
+        )
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val updated = response.toAdminProduct()
+        assertEquals(1, updated.version)
+        assertEquals("sku-$productA", updated.sku)
+        assertEquals("Renamed", updated.name)
+
+        val item = client.get("/cart/$cartId").toCart().items.single { it.productId == productA }
+        assertEquals("Renamed", item.name)
+        assertEquals(ApiMoney(2500, "USD"), item.unitPrice)
+    }
+
+    @Test
+    fun `put admin product rejects a stale version`() = serverTest {
+        val body = """{"version":0,"name":"Mine","description":"","priceAmount":1}"""
+        val _ = sendJson(HttpMethod.Put, "/admin/products/$productA", body)
+
+        val response = sendJson(HttpMethod.Put, "/admin/products/$productA", body)
+
+        assertEquals(HttpStatusCode.Conflict, response.status)
+        assertEquals("""{"code":"PRODUCT_CHANGED"}""", response.bodyAsText())
+        assertEquals(1, adminProduct(productA).version)
+    }
+
+    @Test
+    fun `put admin product reports an unknown product`() = serverTest {
+        val response = sendJson(
+            HttpMethod.Put,
+            "/admin/products/${Uuid.random()}",
+            """{"version":0,"name":"Lamp","description":"","priceAmount":1}"""
+        )
+
+        assertEquals(HttpStatusCode.NotFound, response.status)
+    }
+
+    @Test
+    fun `an admin price change does not affect a checkout in progress`() = serverTest {
+        val checkout = startCheckout()
+
+        val _ = sendJson(
+            HttpMethod.Put,
+            "/admin/products/$productA",
+            """{"version":0,"name":"Product A","description":"","priceAmount":5000}"""
+        )
+
+        assertEquals(checkout, client.get("/cart/$cartId/checkout").toCheckout())
+        assertEquals(ApiMoney(3000, "USD"), client.post("/checkout/${checkout.id}/complete").toCheckout().total)
+    }
+
+    @Test
+    fun `receive and remove change stock`() = serverTest { dependencies ->
+        val product = Uuid.random()
+        dependencies.saveProduct(product, stock = 10)
+
+        val received = sendJson(HttpMethod.Post, "/admin/products/$product/stock/receive", """{"quantity":5}""")
+        assertEquals(HttpStatusCode.OK, received.status)
+        assertEquals(ApiStock(15, 0, 15), received.toAdminProduct().stock)
+
+        val removed = sendJson(HttpMethod.Post, "/admin/products/$product/stock/remove", """{"quantity":12}""")
+        assertEquals(HttpStatusCode.OK, removed.status)
+        assertEquals(ApiStock(3, 0, 3), removed.toAdminProduct().stock)
+    }
+
+    @Test
+    fun `remove cannot take stock that a checkout holds`() = serverTest { dependencies ->
+        val product = Uuid.random()
+        dependencies.saveProduct(product, "Lamp", 10)
+        dependencies.reserve(Uuid.random(), product, 8)
+
+        val response = sendJson(HttpMethod.Post, "/admin/products/$product/stock/remove", """{"quantity":3}""")
+
+        assertEquals(HttpStatusCode.Conflict, response.status)
+        assertEquals(
+            """{"shortages":[{"productId":"$product","name":"Lamp","available":2}],"code":"INSUFFICIENT_STOCK"}""",
+            response.bodyAsText()
+        )
+        assertEquals(ApiStock(10, 8, 2), adminProduct(product).stock)
+    }
+
+    @Test
+    fun `stock changes report invalid quantities and unknown products`() = serverTest {
+        val invalid = sendJson(HttpMethod.Post, "/admin/products/$productA/stock/receive", """{"quantity":0}""")
+        assertEquals(HttpStatusCode.BadRequest, invalid.status)
+        assertEquals("""{"quantity":0,"code":"INVALID_QUANTITY"}""", invalid.bodyAsText())
+
+        val tooMuch = sendJson(HttpMethod.Post, "/admin/products/$productA/stock/receive", """{"quantity":1}""")
+        assertEquals(HttpStatusCode.BadRequest, tooMuch.status)
+        assertEquals(
+            """{"onHand":${Cart.MAX_QUANTITY},"received":1,"code":"STOCK_LIMIT_EXCEEDED"}""",
+            tooMuch.bodyAsText()
+        )
+
+        val unknown = sendJson(HttpMethod.Post, "/admin/products/${Uuid.random()}/stock/remove", """{"quantity":1}""")
+        assertEquals(HttpStatusCode.NotFound, unknown.status)
+    }
+
+    @Test
+    fun `events reports product changes and removed stock`() = serverTest { dependencies ->
+        val product = Uuid.random()
+        dependencies.saveProduct(product, "Lamp", 10)
+        val _ = sendJson(
+            HttpMethod.Put,
+            "/admin/products/$product",
+            """{"version":0,"name":"Desk Lamp","description":"New","priceAmount":2500}"""
+        )
+        val _ = sendJson(HttpMethod.Post, "/admin/products/$product/stock/remove", """{"quantity":4}""")
+        val received = mutableListOf<ServerSentEvent>()
+
+        createClient { install(SSE) }.sse("/events") {
+            incoming
+                .filter { it.event == "ProductUpdated" || it.event == "StockRemoved" }
+                .take(2)
+                .collect { received.add(it) }
+        }
+
+        val updated = received.single { it.event == "ProductUpdated" }
+        assertEquals("product:$product:1", updated.id)
+        val event = commerceObjectMapper.readValue(updated.data, ApiProductEvent::class.java)
+        assertEquals(product, event.productId)
+        assertEquals("Desk Lamp", event.name)
+        assertEquals(ApiMoney(2500, "USD"), event.price)
+
+        val removed = received.single { it.event == "StockRemoved" }
+        assertEquals("inventory:$product:2", removed.id)
+        assertEquals(4, commerceObjectMapper.readValue(removed.data, ApiInventoryEvent::class.java).quantity)
+    }
+
     @Test
     fun `post checkout holds stock for the cart`() = serverTest { dependencies ->
         val response = client.post("/cart/$cartId/checkout")
@@ -736,7 +986,7 @@ class ServerTest {
     }
 
     private suspend fun Dependencies.changePrice(id: Uuid, cents: Long) {
-        productRepository.save(assertNotNull(productRepository.findById(id)).copy(price = Money.usd(cents)))
+        productRepository.changePrice(id, cents)
     }
 
     @Test

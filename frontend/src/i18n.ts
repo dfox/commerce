@@ -32,7 +32,6 @@ export function chooseLanguage(code: string) {
 
 i18n.on("languageChanged", () => {
   document.documentElement.lang = i18n.resolvedLanguage ?? "en";
-  document.title = i18n.t("pageTitle");
 });
 
 // Until a language is chosen, it stays as the browser's even when there's no translation for

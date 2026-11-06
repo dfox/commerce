@@ -9,7 +9,10 @@ const EVENT_TYPES = [
   "CartItemQuantityUpdated",
   "CartItemRemoved",
   "CartCheckedOut",
+  "ProductCreated",
+  "ProductUpdated",
   "StockReceived",
+  "StockRemoved",
   "StockReserved",
   "StockReleased",
   "StockCommitted",
@@ -19,12 +22,13 @@ type LogEvent = {
   // The SSE event id, unique per cart or product and sequence number
   id: string;
   type: (typeof EVENT_TYPES)[number];
-  // Stock events belong to a product rather than a cart
+  // Product and stock events belong to a product rather than a cart
   cartId?: string | null;
   sequenceNumber: number;
   createdAt: string;
   productId: string | null;
-  quantity: number | null;
+  // Product events have no quantity
+  quantity?: number | null;
   // Why stock was released
   reason?: string | null;
 };

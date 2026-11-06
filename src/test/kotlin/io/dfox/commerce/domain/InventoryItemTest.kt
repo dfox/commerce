@@ -151,6 +151,39 @@ class InventoryItemTest {
     }
 
     @Test
+    fun testRemoveTakesFromOnHandAndLeavesReservedAlone() {
+        val item = partlyReservedItem()
+
+        val removed = item.remove(6, at).unwrap()
+
+        assertEquals(StockRemoved(productId, 3, at, 6), removed)
+        val updated = item.applyEvent(removed)
+        assertEquals(4, updated.onHand)
+        assertEquals(4, updated.reserved)
+        assertEquals(0, updated.available)
+    }
+
+    @Test
+    fun testRemoveReportsInvalidQuantity() {
+        assertEquals(InvalidStockQuantity(0), partlyReservedItem().remove(0, at).getError())
+    }
+
+    @Test
+    fun testRemoveCannotTakeReservedStock() {
+        assertEquals(
+            InsufficientStock(listOf(StockShortage(productId, 7, 6))),
+            partlyReservedItem().remove(7, at).getError()
+        )
+    }
+
+    @Test
+    fun testRemovingReservedStockInAnEventIsABug() {
+        assertFailsWith<IllegalStateException> {
+            partlyReservedItem().applyEvent(StockRemoved(productId, 3, at, 7))
+        }
+    }
+
+    @Test
     fun testRejectsEventForAnotherProduct() {
         assertFailsWith<IllegalStateException> {
             partlyReservedItem().applyEvent(StockReceived(Uuid.random(), 3, at, 1))

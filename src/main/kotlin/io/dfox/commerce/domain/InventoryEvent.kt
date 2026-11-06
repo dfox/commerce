@@ -18,6 +18,14 @@ data class StockReceived(
     override val quantity: Int
 ): InventoryEvent
 
+/** Stock left the business without being sold, such as a correction after a count. */
+data class StockRemoved(
+    override val productId: Uuid,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    override val quantity: Int
+): InventoryEvent
+
 data class StockReserved(
     override val productId: Uuid,
     override val sequenceNumber: Int,

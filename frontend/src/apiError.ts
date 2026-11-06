@@ -6,8 +6,18 @@ type Shortage = {
   available: number;
 };
 
+export type ProductProblem =
+  | "INVALID_SKU"
+  | "INVALID_NAME"
+  | "INVALID_DESCRIPTION"
+  | "INVALID_PRICE";
+
 // Matches ApiError.kt on the server
 type ApiError =
+  | { code: "INVALID_PRODUCT"; problems: ProductProblem[] }
+  | { code: "DUPLICATE_SKU"; sku: string }
+  | { code: "PRODUCT_CHANGED" }
+  | { code: "STOCK_LIMIT_EXCEEDED"; onHand: number; received: number }
   | { code: "INVALID_QUANTITY"; quantity: number }
   | { code: "QUANTITY_LIMIT_EXCEEDED"; existingQuantity: number; requestedQuantity: number }
   | { code: "INSUFFICIENT_STOCK"; shortages: Shortage[] }
@@ -24,8 +34,37 @@ function shortageMessage({ name, available }: Shortage): string {
     : i18n.t("errors.itemLowStock", { name, count: available });
 }
 
-function apiErrorMessage(error: ApiError): string {
+function problemMessage(problem: ProductProblem): string {
+  switch (problem) {
+    case "INVALID_SKU":
+      return i18n.t("errors.invalidSku");
+    case "INVALID_NAME":
+      return i18n.t("errors.invalidName");
+    case "INVALID_DESCRIPTION":
+      return i18n.t("errors.invalidDescription");
+    case "INVALID_PRICE":
+      return i18n.t("errors.invalidPrice");
+  }
+}
+
+/** Keeps the problems as well as the message, so that a form can mark the fields they're about */
+export class InvalidProductError extends Error {
+  problems: ProductProblem[];
+
+  constructor(problems: ProductProblem[]) {
+    super(problems.map(problemMessage).join(i18n.t("errors.shortageSeparator")));
+    this.problems = problems;
+  }
+}
+
+function apiErrorMessage(error: Exclude<ApiError, { code: "INVALID_PRODUCT" }>): string {
   switch (error.code) {
+    case "DUPLICATE_SKU":
+      return i18n.t("errors.duplicateSku", { sku: error.sku });
+    case "PRODUCT_CHANGED":
+      return i18n.t("errors.productChanged");
+    case "STOCK_LIMIT_EXCEEDED":
+      return i18n.t("errors.stockLimitExceeded", { onHand: error.onHand, received: error.received });
     case "INVALID_QUANTITY":
       return i18n.t("errors.invalidQuantity", { quantity: error.quantity });
     case "QUANTITY_LIMIT_EXCEEDED":
@@ -59,7 +98,10 @@ export function httpError(message: string, response: Response): Error {
 // covers the rest
 export async function responseError(response: Response, fallback: string): Promise<Error> {
   if (response.headers.get("Content-Type")?.startsWith("application/json")) {
-    return new Error(apiErrorMessage(await response.json()));
+    const error: ApiError = await response.json();
+    return error.code === "INVALID_PRODUCT"
+      ? new InvalidProductError(error.problems)
+      : new Error(apiErrorMessage(error));
   }
   return httpError(fallback, response);
 }

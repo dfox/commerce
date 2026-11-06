@@ -35,12 +35,16 @@ class InMemoryInventoryRepository : InventoryRepository {
         mutex.withLock { items[productId] }
 
     override suspend fun findAvailability(productIds: Set<Uuid>, at: Instant): Map<Uuid, Int> =
+        findStock(productIds, at).mapValues { (_, stock) -> stock.available }
+
+    override suspend fun findStock(productIds: Set<Uuid>, at: Instant): Map<Uuid, StockLevel> =
         mutex.withLock {
             val expiredLines = findDueReservations(at).flatMap { it.lines }
 
             productIds.associateWith { id ->
                 val expired = expiredLines.filter { it.productId == id }.sumOf { it.quantity }
-                (items[id]?.available ?: 0) + expired
+                val item = items[id] ?: InventoryItem.create(id)
+                StockLevel(item.onHand, item.reserved - expired)
             }
         }
 
@@ -70,6 +74,19 @@ class InMemoryInventoryRepository : InventoryRepository {
         change {
             (items[productId] ?: InventoryItem.create(productId))
                 .receive(quantity, at)
+                .map { event -> append(productId) { event } }
+        }
+
+    override suspend fun remove(
+        productId: Uuid,
+        quantity: Int,
+        at: Instant
+    ): Result<Unit, InventoryError> =
+        change {
+            val _ = expireDueReservations(at)
+
+            (items[productId] ?: InventoryItem.create(productId))
+                .remove(quantity, at)
                 .map { event -> append(productId) { event } }
         }
 

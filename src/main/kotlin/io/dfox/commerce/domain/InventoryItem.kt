@@ -6,6 +6,12 @@ import com.github.michaelbull.result.Result
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
+/** A product's stock at a moment in time, with reservations that are due to expire released. */
+data class StockLevel(val onHand: Int, val reserved: Int) {
+    val available: Int
+        get() = onHand - reserved
+}
+
 /** One product's stock. [version] is the sequence number of its latest event, or 0 if none. */
 @ConsistentCopyVisibility
 data class InventoryItem private constructor(
@@ -38,6 +44,18 @@ data class InventoryItem private constructor(
             Ok(StockReceived(productId, version + 1, at, quantity))
         }
 
+    /** Only stock that isn't reserved can be removed, so a checkout can always get what it holds. */
+    fun remove(quantity: Int, at: Instant): Result<StockRemoved, InventoryError> =
+        if (quantity < 1) {
+            Err(InvalidStockQuantity(quantity))
+        }
+        else if (quantity > available) {
+            Err(InsufficientStock(listOf(StockShortage(productId, quantity, available))))
+        }
+        else {
+            Ok(StockRemoved(productId, version + 1, at, quantity))
+        }
+
     fun applyEvent(event: InventoryEvent): InventoryItem {
         if (event.productId != productId) {
             throw IllegalStateException(
@@ -65,6 +83,14 @@ data class InventoryItem private constructor(
                     )
                 }
                 copy(version = nextVersion, onHand = onHand + event.quantity)
+            }
+            is StockRemoved -> {
+                if (event.quantity > available) {
+                    throw IllegalStateException(
+                        "Not enough stock: Available: $available, Removed: ${event.quantity}"
+                    )
+                }
+                copy(version = nextVersion, onHand = onHand - event.quantity)
             }
             is StockReserved -> {
                 if (event.quantity > available) {

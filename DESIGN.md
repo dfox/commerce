@@ -25,7 +25,7 @@ This document describes the current design of the application.
 
 The README describes the project as "an e-commerce application which demonstrates DDD and CQRS concepts." It's an example application, and that explains much of what it does and doesn't include.
 
-**Implemented:** a product catalogue with prices, a cart, stock tracking, time-limited stock reservations, a checkout flow, a live event log, and a React UI over all of them.
+**Implemented:** a product catalogue with prices, a cart, stock tracking, time-limited stock reservations, a checkout flow, a live event log, a React UI over all of them, and a separate admin page for editing products and stock.
 
 **Deliberately or currently absent:**
 
@@ -33,9 +33,9 @@ The README describes the project as "an e-commerce application which demonstrate
 |---|---|
 | Payment | `CheckoutService.finishCompletion` marks where it would go. Completing a checkout means it succeeded. |
 | Persistence | Every repository is in-memory, so a restart resets everything. |
-| Users and authentication | There is one seeded cart, and its ID is hard-coded in `App.tsx`. |
+| Users and authentication | There is one seeded cart, and its ID is hard-coded in `App.tsx`. Anyone who can reach the server can use `/admin`, which is accepted because this is a demonstration. |
 | Discounts, tax, shipping and other currencies | A checkout's total is its unit prices times its quantities, in USD. |
-| Changing products, prices or stock from the UI | Prices come from `Fixtures`, and nothing in the running application changes them. |
+| Deleting products | Carts and reservations refer to products, so products stay. Removing all of a product's stock stops new sales, although it stays listed as out of stock. |
 | An order aggregate | A `Committed` reservation plus a `CartCheckedOut` event is the only record of a sale. The reservation holds the prices paid. |
 
 ---
@@ -50,7 +50,7 @@ frontend (React)
 http      Routing.kt, Serialization.kt, main.kt
     │
 api       Wire DTOs and domain-to-DTO mapping
-service   CartService, CheckoutService, background jobs
+service   CartService, CheckoutService, AdminService, background jobs
     │
 domain    Aggregates, events, errors, repository interfaces and in-memory implementations
 ```
@@ -59,10 +59,10 @@ Routes call services and never touch repositories. Services return domain object
 
 ### Separate wire types
 
-The `api` package has its own `Cart`, `CartItem`, `Product`, `Checkout` and event types, separate from the domain ones. This lets the API differ from the domain model:
+The `api` package has its own `Cart`, `CartItem`, `Product`, `AdminProduct`, `Checkout` and event types, separate from the domain ones. This lets the API differ from the domain model:
 
 - A domain `CartItem` holds only a product ID, quantity and timestamp. The API version adds the SKU, name, description, unit price and line total, which are joined in at read time.
-- A domain `Product` knows nothing about stock. The API version adds `available`.
+- A domain `Product` knows nothing about stock. The API version adds `available`, and the separate `AdminProduct` adds its version and full stock levels, so the shop's `GET /products` doesn't expose them.
 - The domain `ReservationStatus` is a sealed hierarchy. The API flattens it to one string, using the release reason as the status (`CANCELLED`, `EXPIRED` or `CART_CHANGED`).
 
 ### "Checkout" outside, "Reservation" inside
@@ -106,22 +106,22 @@ There are four kinds of domain object, each handled differently according to wha
 | `Cart` | Event-sourced aggregate | Current state is derived entirely from its events. |
 | `InventoryItem` | Current state plus a ledger, updated together | Every stock change must be auditable and also immediately readable. |
 | `Reservation` | Immutable record, replaced in the store when its status changes | It's a process state rather than a history. Its stock effects are recorded on the inventory ledger. |
-| `Product` | Plain record with simple CRUD | Supporting catalogue data, with no behaviour or invariants. |
+| `Product` | Current state plus an event history, updated together | Changes need validating and need to be visible to anything that reacts to them, but nothing needs to rebuild a product by replaying. |
 
 ### Deciding is separate from applying
 
-Both aggregates split a change into two steps:
+All three aggregates split a change into two steps:
 
-- **Decide:** `Cart.addItem` and `InventoryItem.receive` validate the request and return `Result<Event, Error>`. They don't change anything.
+- **Decide:** `Cart.addItem`, `InventoryItem.receive` and `Product.update` validate the request and return `Result<Event, Error>`. They don't change anything.
 - **Apply:** `applyEvent` takes an event and returns a new immutable aggregate.
 
 The aggregate's state therefore only ever changes through events, and replaying a log uses the same code as a live change. `testReplayingLedgerGivesCurrentState` checks this for inventory.
 
 ### Invalid objects are hard to construct
 
-- `Cart` and `InventoryItem` have private constructors, so they can only be created through their factories and events.
+- `Cart`, `InventoryItem` and `Product` have private constructors, so they can only be created through their factories and events.
 - `CartItem`'s factory is `internal`.
-- `CartCreated` has a private primary constructor that fixes its sequence number at 0. `@ConsistentCopyVisibility` stops `copy` from getting around this, and `InventoryItem` uses the same annotation.
+- `CartCreated` has a private primary constructor that fixes its sequence number at 0. `ProductCreated` does the same. `@ConsistentCopyVisibility` stops `copy` from getting around this, and `InventoryItem` and `Product` use the same annotation.
 - `init` blocks enforce constructor invariants, including `reserved in 0..onHand` and a non-empty `Reservation` with no repeated product.
 
 ### Time is passed in
@@ -144,7 +144,16 @@ Domain methods take an `Instant` rather than reading the clock, so they stay pur
 `Money` holds a `Long` amount in the currency's smallest unit, such as cents, so arithmetic is always exact. Under the [core error rule](#the-core-rule), each of its failures is a bug rather than something a caller can cause:
 
 - A negative amount or adding a different currency throws.
-- Overflow throws, through `Math.addExact` and `Math.multiplyExact`. Quantities are limited by stock, so reaching it would take absurd stock and prices.
+- Overflow throws, through `Math.addExact` and `Math.multiplyExact`. `Product` caps prices at $1,000,000.00, so even one line at the largest price and quantity fits. A total could only overflow with 43 or more such lines ([gaps](#12-known-gaps-and-open-questions)).
+
+Admins type prices, so an invalid one is a caller's mistake rather than a bug. `Product` therefore takes the amount as a `Long` and validates it before building a `Money`, and a request sends only an amount, so it can't introduce a second currency.
+
+### Product decisions
+
+- **Validation reports every problem at once**, as `InvalidProduct`, so that a form can mark every wrong field. This is the same reasoning as a shortage listing every short line.
+- **A SKU can't change.** It's an identifier, so `ProductUpdated` doesn't carry one, and uniqueness only has to be checked on creation.
+- **Events hold the resulting values rather than what changed**, as quantity events do. Comparing an event with the one before it shows what changed, including the old price.
+- **Products can't be deleted.** See [section 1](#1-purpose-and-scope).
 
 ### Validation order
 
@@ -153,6 +162,7 @@ The order in which errors are reported is deliberate, and tests pin it:
 1. A checkout in progress is reported before any other validation (`testCheckoutInProgressReportedBeforeOtherValidation`).
 2. For a quantity update, a missing item is reported before an invalid quantity.
 3. For an add, an invalid quantity is reported before an unknown product.
+4. For a product update, invalid values are reported before a stale version, because reloading wouldn't fix them.
 
 ---
 
@@ -179,7 +189,7 @@ Each repository owns a `SharedFlow` of its events, and services simply expose it
 
 ### Event flow configuration
 
-Both repositories configure their flows the same way:
+All three repositories configure their flows the same way:
 
 ```kotlin
 MutableSharedFlow(replay = EVENT_REPLAY_SIZE, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -197,18 +207,19 @@ The flow is a notification channel, so it isn't a reliable source of the full hi
 |---|---|---|
 | Cart | 0 (`CartCreated`) | Sequence number of the latest event |
 | Inventory | 1 | Sequence number of the latest event, or 0 if none |
+| Product | 0 (`ProductCreated`) | Sequence number of the latest event |
 
-The difference follows from the models: a cart has an explicit creation event, while an inventory item springs into existence the first time stock is received.
+The difference follows from the models: carts and products have an explicit creation event, while an inventory item springs into existence the first time stock is received.
 
 ### Seed data
 
-`Fixtures` holds 12 products and a stock level per SKU. The levels are chosen to exercise the UI's healthy, low-stock and out-of-stock cases, and a product with no entry (`OUT-4001`) is out of stock. Product IDs are random per JVM. The cart's ID is fixed, because the frontend hard-codes it.
+`Fixtures` holds 12 products and a stock level per SKU, and `Dependencies` saves them through the same events as any other product. The levels are chosen to exercise the UI's healthy, low-stock and out-of-stock cases, and a product with no entry (`OUT-4001`) is out of stock. Product IDs are random per JVM. The cart's ID is fixed, because the frontend hard-codes it.
 
 ---
 
 ## 5. Concurrency
 
-The two main repositories use different strategies because they protect different things.
+The two main repositories use different strategies because they protect different things. Products work the same way as carts.
 
 | | Cart | Inventory |
 |---|---|---|
@@ -218,6 +229,8 @@ The two main repositories use different strategies because they protect differen
 | Scope of atomicity | One event on one cart | A change across many products and reservations |
 
 **Cart:** a cart is usually changed by one person, so conflicts should be rare. A conflict is reported to the caller and not retried, because the caller's decision was based on a state that no longer exists. Both reasons are *(inferred)*.
+
+**Products:** a stale edit could silently undo someone else's price change, so `InMemoryProductRepository` checks the version inside `ConcurrentHashMap.compute`, and `ProductVersionConflict` becomes a 409. The caller sends the version it read, because the form may have been open for a while. A SKU is claimed with `putIfAbsent` in the same step, so only one of two racing creates can get it.
 
 **Inventory:** a reservation must hold every line or none, across several products, and must never oversell. One mutex makes that simple to get right, and `testConcurrentReservationsNeverOversell` checks it. The cost is that all stock operations are serialized, which is fine in memory and maps to a transaction in a database.
 
@@ -238,9 +251,16 @@ available = onHand − reserved
 | Event | `onHand` | `reserved` |
 |---|---|---|
 | `StockReceived` | + quantity | |
+| `StockRemoved` | − quantity | |
 | `StockReserved` | | + quantity |
 | `StockReleased` | | − quantity |
 | `StockCommitted` | − quantity | − quantity |
+
+### Admins change stock by an amount
+
+An admin receives or removes a quantity rather than setting a total. Setting a total from a form that's been open for a while would overwrite any sale made in the meantime, whereas an amount can't lose one, and it's what the ledger records anyway.
+
+Only available stock can be removed, so a checkout always gets what it holds. `remove` releases due reservations first, and asking for too much returns `InsufficientStock`. Removing stock that's in someone's cart is allowed because a cart holds nothing, and checkout then reports the shortage.
 
 ### Adding to a cart holds nothing
 
@@ -261,6 +281,8 @@ A reservation expires at `expiresAt`, 10 minutes after it starts. No timer has t
 | `findAvailability` | Counts due reservations' stock as available **without changing anything** |
 | `findActiveReservation` | Treats an expired reservation as absent, so the cart can change immediately |
 | `reserve` | Releases due reservations first, so their stock and carts are free |
+| `remove` | Releases due reservations first, so their stock can be removed |
+| `findStock` | Counts due reservations' stock as available **without changing anything**, as `findAvailability` does |
 | `beginCompletion` | Refuses and releases an expired reservation |
 | Background sweep | Releases due reservations within 5 seconds, which writes the ledger events |
 
@@ -396,8 +418,14 @@ HTTP:     status code + ApiError
 | `GET /cart/{id}/checkout` | The active checkout, or 404 |
 | `POST /checkout/{id}/complete` | Complete. Safe to retry. |
 | `POST /checkout/{id}/cancel` | Cancel. Safe to retry. |
-| `GET /events` | SSE stream of cart and stock events |
-| `GET /` | The React app, from static resources |
+| `GET /events` | SSE stream of cart, stock and product events |
+| `GET /admin/products` | All products with their versions and stock levels |
+| `POST /admin/products` | Create a product, with no stock. Returns 201. |
+| `PUT /admin/products/{id}` | Change a product's name, description and price, sending the version that was read |
+| `POST /admin/products/{id}/stock/receive` | Add stock |
+| `POST /admin/products/{id}/stock/remove` | Remove stock that isn't reserved |
+| `GET /` | The shop, from static resources |
+| `GET /admin` | The admin page, from static resources |
 
 Checkout actions are `POST` sub-resources such as `/complete` and `/cancel`, because they're commands rather than state replacements *(inferred)*. Mutations return the full updated cart or checkout.
 
@@ -405,9 +433,9 @@ Checkout actions are `POST` sub-resources such as `/complete` and `/cancel`, bec
 
 | Status | Meaning | Body |
 |---|---|---|
-| 400 | Invalid quantity, quantity over the limit, malformed ID or body | `ApiError` for quantity errors |
+| 400 | Invalid quantity, quantity or stock over the limit, invalid product, malformed ID or body | `ApiError`, except for a malformed ID or body |
 | 404 | Unknown cart, checkout, product or cart item | Empty |
-| 409 | Valid request that conflicts with current state: cart changed, insufficient stock, checkout in progress or closed, empty cart | `ApiError` |
+| 409 | Valid request that conflicts with current state: cart or product changed, insufficient stock, checkout in progress or closed, empty cart, duplicate SKU | `ApiError` |
 
 `ApiError` is JSON with a stable `code` and the values a message needs, such as `{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"…","name":"Dutch Oven","available":2}]}`. The client owns the wording, so all translations live in one place. `frontend/src/apiError.ts` mirrors the type and turns it into a message, joining every shortage together. Any other failure shows the client's fallback message with the HTTP status.
 
@@ -417,13 +445,15 @@ The API uses Jackson rather than `kotlinx.serialization`. `kotlin.uuid.Uuid` and
 
 Money is sent as `{"amount":3000,"currency":"USD"}`, with the amount in the currency's smallest unit. An empty cart's `total` is `null`, because it has no items to take a currency from.
 
+A number with a fraction is rejected for an integer field, through `ACCEPT_FLOAT_AS_INT`. Jackson would otherwise read a price of `19.99` as 19 cents.
+
 ### Server-Sent Events
 
 SSE fits because the data only flows from server to client, and it works over plain HTTP with browser-managed reconnection *(inferred)*.
 
-- **Merged streams:** cart and inventory flows are merged into one endpoint, so a client gets one view of the system. The merge doesn't guarantee an order across the two flows, which is why the client sorts events itself.
+- **Merged streams:** cart, inventory and product flows are merged into one endpoint, so a client gets one view of the system. The merge doesn't guarantee an order across the two flows, which is why the client sorts events itself.
 - **Named events:** the SSE `event` field is the event type, such as `CartItemAdded`.
-- **Stable IDs:** `{cartId}:{seq}` and `inventory:{productId}:{seq}`. The prefix stops the two streams from colliding, and the client uses these IDs to discard duplicates.
+- **Stable IDs:** `{cartId}:{seq}`, `inventory:{productId}:{seq}` and `product:{productId}:{seq}`. The prefixes stop the streams from colliding, and the client uses these IDs to discard duplicates.
 - **Heartbeat:** a comment is sent every 15 seconds, to keep idle connections alive *(inferred)*.
 - **No `Last-Event-ID` resume:** a reconnecting client gets the most recent replay from each flow and removes duplicates. Events beyond that window are missed, which suits a diagnostic log *(inferred)*.
 
@@ -433,7 +463,7 @@ SSE fits because the data only flows from server to client, and it works over pl
 
 ### Stack
 
-React 19 with TypeScript in strict mode, bundled by esbuild, with plain CSS. There's no router, state library, or data-fetching library. `useState`, `useEffect` and `fetch` cover a one-page app.
+React 19 with TypeScript in strict mode, bundled by esbuild, with plain CSS. There's no router, state library, or data-fetching library. `useState`, `useEffect` and `fetch` cover two simple pages, which are separate bundles and navigate with plain links.
 
 ### The server is the source of truth
 
@@ -441,7 +471,7 @@ The client holds a copy of server state and never predicts changes:
 
 - **Every action reloads.** `runAction` runs the action and then reloads the cart and checkout, and also bumps `productsVersion` to reload products. It does this **whether or not the action worked**, because a failure usually means the page was out of date, for example if the checkout expired or stock ran out.
 - **Mutation responses are ignored.** One reload path keeps the logic simple, at the cost of extra requests.
-- **The server does all the money arithmetic.** It sends every line total and total, and `formatMoney` only displays them.
+- **The server does all the money arithmetic.** It sends every line total and total, and `formatMoney` only displays them. The one exception is `parseMoneyInput`, which reads a typed price using its digits, because floats can't hold every price exactly.
 - **Business rules are mostly left to the server.** The UI disables what it knows won't work, but the server decides. The expiry timer is the clearest example: when it reaches zero, the client asks the server, because "clocks can differ." It only tells the shopper the checkout expired if the server agrees.
 
 ### State shapes
@@ -451,6 +481,15 @@ Loading state is a discriminated union (`loading`, `error` or `loaded`), so inva
 ### Errors
 
 `ErrorBands` shows each failed action and failed load in its own band, in a stack fixed to the top of the window, with the newest first. Each band disappears after 10 seconds or when dismissed, and starting another action doesn't clear them. A repeated message replaces the band showing it and restarts its timer, rather than piling up copies. The stack is limited to half of the window and scrolls beyond that. It covers what's beneath it rather than pushing it down, so controls don't move under the pointer when bands come and go. A section that failed to load also keeps its message in place, because it would otherwise be blank once the band has gone. Notices such as an order being placed aren't errors, so they stay in the cart section.
+
+### Admin page
+
+The page at `/admin` has a table of products with their stock on the left, and a panel on the right for creating or editing one.
+
+- **Each form remembers the version it was filled from.** Reloading the list doesn't change it, so saving can't overwrite a change made since. When the list shows a newer version, the form says so and offers to load the latest values, without discarding what's been typed.
+- **Rejected fields are marked with `aria-invalid`.** `InvalidProductError` keeps the server's problem codes as well as the message, and the price parser reports through the same error.
+- **Prices accept either decimal separator and no group separators**, because `1,000` could mean 1 or 1000.
+- **Stock is reloaded after your own actions**, as in the shop, so reserved counts can lag. That's safe because the server decides what can be removed.
 
 ### Event log
 
@@ -466,6 +505,7 @@ Text uses `i18next` with `react-i18next`, and messages are bundled from `fronten
 
 - **Translations are type-checked.** `i18next.d.ts` derives the keys from `en.json`, so a key that doesn't exist fails `tsc`, and so does a language that's missing one. Plural forms that English doesn't have, such as Spanish `_many`, aren't checked.
 - **The language comes from the switcher in the page header**, which remembers the choice in `localStorage`. Until a language is chosen it comes from the browser. Text without a translation falls back to English, while dates and times still follow the browser's locale.
+- **Each page sets its own title**, which follows the language.
 - **Errors and notices are translated when they appear**, so one already on screen keeps its language until the next action.
 - **Prices follow the chosen language**, through `Intl.NumberFormat`, so the same price shows as `$45.00` or `45,00 US$`. The currency itself doesn't change.
 - **Product names and descriptions aren't translated.** They come from the server in one language, as do the names inside stock errors.
@@ -485,7 +525,7 @@ Accessibility is treated as a design requirement, and several decisions exist on
 - **The cart is shown newest first** by reversing server order. `updatedAt` isn't used, "because rows would jump to the top whenever a quantity changed."
 - **The minus button is disabled at quantity 1**, because the server rejects 0. Remove handles the last unit.
 - **The checkout panel is keyed by checkout ID**, so a new checkout gets fresh timer state.
-- **Only one total shows at a time.** The checkout panel's fixed total replaces the cart's total during a checkout.
+- **Only one total shows at a time.** The checkout panel's fixed total replaces the cart's total during a checkout, and the cart's rows show the prices that checkout fixed, so they always add up to it.
 - **Stock and cart controls are locked** while any request runs or a checkout is active.
 
 ### Layout and theming
@@ -503,7 +543,7 @@ Accessibility is treated as a design requirement, and several decisions exist on
 Gradle owns the whole build, so there's no separate frontend step:
 
 - The `node-gradle` plugin downloads a pinned Node version, so developers don't need Node installed.
-- `buildFrontend` runs `tsc --noEmit` followed by esbuild, with declared inputs and outputs so Gradle can skip it when nothing changed.
+- `buildFrontend` runs `tsc --noEmit` followed by esbuild, which builds the shop and the admin page as separate bundles, with declared inputs and outputs so Gradle can skip it when nothing changed.
 - `processResources` copies the output into `static`, and Ktor serves it from the classpath.
 - The Node repository is declared in `settings.gradle.kts`, with `distBaseUrl = null`, because a repository added by the plugin at project level would take precedence over those in settings.
 
@@ -519,9 +559,9 @@ No mocking library is used. Tests run against real in-memory implementations.
 
 | Level | Files | Focus |
 |---|---|---|
-| Domain | `CartTest`, `InventoryItemTest` | Decisions, event application, invariants |
-| Repository | `InMemoryCartRepositoryTest`, `InMemoryInventoryRepositoryTest` | Conflicts, concurrency, snapshots, publishing, atomicity |
-| Service | `CartServiceTest`, `CheckoutServiceTest` | Coordination, ordering, idempotency, cancellation |
+| Domain | `CartTest`, `InventoryItemTest`, `ProductTest`, `MoneyTest` | Decisions, event application, invariants |
+| Repository | `InMemoryCartRepositoryTest`, `InMemoryInventoryRepositoryTest`, `InMemoryProductRepositoryTest` | Conflicts, concurrency, snapshots, publishing, atomicity |
+| Service | `CartServiceTest`, `CheckoutServiceTest`, `AdminServiceTest` | Coordination, ordering, idempotency, cancellation |
 | Background jobs | `CartSnapshotUpdatesTest`, `ReservationExpiryTest` | Continuing after failure, stopping when cancelled |
 | HTTP | `ServerTest` | Status codes, messages, SSE, the seeded app, static assets |
 
@@ -554,7 +594,7 @@ These came up while writing this document. They're from reading the code: none h
 ### Inconsistencies
 
 9. **Clock injection is uneven.** `CheckoutService` takes a `clock`, while `CartService` calls `now()` directly.
-10. **`EVENT_REPLAY_SIZE` is defined twice**, on `CartRepository` and `InventoryRepository`, and on connect a client can receive up to 10 replayed events in total.
+10. **`EVENT_REPLAY_SIZE` is defined three times**, on each repository, and on connect a client can receive up to 15 replayed events in total.
 11. **The frontend's `EVENT_TYPES` duplicates the server's event names.** A new event type won't appear in the log until it's added there, because named SSE events need an explicit listener.
 
 ### Apparently unused configuration
@@ -563,10 +603,10 @@ These came up while writing this document. They're from reading the code: none h
 13. **`application.yaml` sets port 8080**, but `main` uses `embeddedServer(Netty, port = 8080)` directly, and no code in `src/main/kotlin` reads the configuration file.
 14. **The `kotlin-multiplatform` plugin alias** in `libs.versions.toml` isn't applied.
 
-### Would matter once products can be changed
+### Follow from the admin page
 
-Nothing in the running application changes or removes products today, so none of these can happen yet.
-
-15. **Cart rows can disagree with the checkout total.** During a checkout, the cart's rows still show current prices while the panel shows the fixed total. A price change in that window would show rows that don't add up to the total.
-16. **Removing a product breaks carts that hold it.** `GET /cart/{id}` and starting a checkout both treat a missing product as a bug and throw, so the request fails with a 500. Removal would need a recoverable path, or products would need to be retired rather than deleted.
-17. **Price changes leave no record.** `Product` is plain CRUD, so saving a new price overwrites the old one with no event or history. Reservations keep the prices that were paid, but anything that reacts to a price change needs an event published first.
+15. **`/admin` has no authentication.** Anyone who can reach the server can change prices and stock, and it listens on all interfaces. This is accepted for a demonstration. `adminRoutes` keeps every such route in one place for when that changes.
+16. **Deleting a product would break carts that hold it.** `GET /cart/{id}` and starting a checkout both treat a missing product as a bug and throw, so the request fails with a 500. Nothing can delete a product, so this can't happen today, but adding deletion would need a recoverable path or a way to retire products.
+17. **A total can still overflow in theory.** It would take 43 or more cart lines, each with about 2 billion units at the largest price, and the request would fail with a 500. JavaScript would also lose precision on any amount above about $90 trillion.
+18. **Saving without changing anything still records a `ProductUpdated`**, which a future subscriber would need to allow for.
+19. **The two pages each bundle their own copy of React**, because esbuild's code splitting isn't enabled. That keeps the build simple, at the cost of about 300 KB per page.

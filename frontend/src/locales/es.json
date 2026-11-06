@@ -36,6 +36,26 @@
     "addToCart": "Añadir al carrito",
     "addItemToCart": "Añadir {{name}} al carrito"
   },
+  "admin": {
+    "title": "Administración",
+    "pageTitle": "Administración",
+    "backToShop": "Volver a la tienda",
+    "newProduct": "Producto nuevo",
+    "selectProduct": "Elige un producto para editarlo o crea uno nuevo.",
+    "edit": "Editar",
+    "editItem": "Editar {{name}}",
+    "create": "Crear producto",
+    "save": "Guardar cambios",
+    "priceIn": "Precio ({{currency}})",
+    "changedNotice": "Este producto ha cambiado desde que lo abriste.",
+    "loadLatest": "Cargar los valores más recientes",
+    "stock": "Existencias",
+    "onHand": "En almacén",
+    "reserved": "Reservadas",
+    "quantity": "Cantidad",
+    "receive": "Recibir",
+    "remove": "Retirar"
+  },
   "eventLog": {
     "title": "Registro de eventos",
     "empty": "Aún no hay eventos.",
@@ -75,6 +95,16 @@
     "checkoutInProgress": "Hay una compra en curso",
     "checkoutCompleted": "La compra ya se completó",
     "checkoutCancelled": "La compra se canceló",
-    "checkoutExpired": "La compra caducó"
+    "checkoutExpired": "La compra caducó",
+    "createProduct": "No se pudo crear el producto",
+    "updateProduct": "No se pudo guardar el producto",
+    "changeStock": "No se pudieron cambiar las existencias",
+    "invalidSku": "El SKU debe tener de 1 a 64 caracteres, sin espacios",
+    "invalidName": "El nombre debe tener de 1 a 200 caracteres",
+    "invalidDescription": "La descripción debe tener como máximo 2000 caracteres",
+    "invalidPrice": "El precio debe ser un número de 0 a 1000000,00, sin separadores de miles",
+    "duplicateSku": "El SKU {{sku}} ya está en uso",
+    "productChanged": "Este producto ha cambiado desde que lo abriste, así que tus cambios no se guardaron",
+    "stockLimitExceeded": "Demasiadas existencias: {{onHand}} + {{received}}"
   }
 }

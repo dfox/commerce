@@ -36,7 +36,21 @@ Every stock change is recorded in a ledger of `StockReceived`, `StockReserved`, 
 ## Pricing
 Every product has a price in USD. The cart always shows current prices, and starting a checkout fixes the prices for as long as that checkout lasts, so a later price change doesn't affect what the shopper pays. Money is sent as an amount in the currency's smallest unit, such as `{"amount":3000,"currency":"USD"}` for $30.00, and the client formats it for the chosen language.
 
+## Admin
+The admin page at http://localhost:8080/admin creates and edits products and changes stock. It has no authentication, so anyone who can reach the server can use it. Products can't be deleted.
+
+- **Editing a product** records a `ProductUpdated` event and affects carts straight away, but not a checkout that has started. If the product changed after you opened it, your save is rejected rather than overwriting that change. A SKU can't change.
+- **Changing stock** receives or removes an amount, rather than setting a total, so it can't overwrite a sale. Stock that a checkout holds can't be removed.
+
+| Route | Description |
+|-------|-------------|
+| `GET /admin/products` | Get all products with their versions and stock levels |
+| `POST /admin/products` | Create a product |
+| `PUT /admin/products/{id}` | Change a product's name, description and price |
+| `POST /admin/products/{id}/stock/receive` | Add stock |
+| `POST /admin/products/{id}/stock/remove` | Remove stock that isn't reserved |
+
 ## Frontend
-The React app lives in `frontend/`. Gradle downloads Node, builds the app and packages it into the server's resources, so it's served at http://localhost:8080/ with no separate step.
+The React app lives in `frontend/`, with the shop and the admin page as separate bundles. Gradle downloads Node, builds the app and packages it into the server's resources, so they're served at http://localhost:8080/ and http://localhost:8080/admin with no separate step.
 
 To work on the frontend, run `./gradlew run` in one terminal and `./gradlew -t processResources` in another. Gradle rebuilds the app whenever a frontend file changes, without restarting the server, and you refresh the browser to see the result.

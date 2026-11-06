@@ -16,11 +16,12 @@ import io.dfox.commerce.domain.InMemoryProductRepository
 import io.dfox.commerce.domain.InventoryError
 import io.dfox.commerce.domain.InventoryRepository
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.Product
 import io.dfox.commerce.domain.ReleaseReason
 import io.dfox.commerce.domain.Reservation
 import io.dfox.commerce.domain.ReservationLine
 import io.dfox.commerce.domain.ReservationStatus
+import io.dfox.commerce.domain.changePrice
+import io.dfox.commerce.domain.saveNew
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -81,7 +82,7 @@ class CheckoutServiceTest {
     }
 
     private suspend fun saveProduct(id: Uuid, name: String, stock: Int) {
-        productRepository.save(Product(id, "sku-$name", name, "A product", Money.usd(1000)))
+        productRepository.saveNew(id, name)
         inventoryRepository.receive(id, stock, time).unwrap()
     }
 
@@ -118,7 +119,7 @@ class CheckoutServiceTest {
     }
 
     private suspend fun changePrice(id: Uuid, price: Money) {
-        productRepository.save(assertNotNull(productRepository.findById(id)).copy(price = price))
+        productRepository.changePrice(id, price.minorUnits)
     }
 
     @Test

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 
@@ -8,6 +8,25 @@ export type BandError = {
   id: number;
   message: string;
 };
+
+export function useErrorBands() {
+  const [errors, setErrors] = useState<BandError[]>([]);
+  const lastErrorId = useRef(0);
+
+  // Newest first, so a band doesn't move when an older one below it goes. Repeating a message
+  // replaces it, which restarts its timer rather than piling up copies.
+  function showError(message: string) {
+    lastErrorId.current += 1;
+    const id = lastErrorId.current;
+    setErrors((current) => [{ id, message }, ...current.filter((e) => e.message !== message)]);
+  }
+
+  function dismissError(id: number) {
+    setErrors((current) => current.filter((e) => e.id !== id));
+  }
+
+  return { errors, showError, dismissError };
+}
 
 export function ErrorBands({
   errors,

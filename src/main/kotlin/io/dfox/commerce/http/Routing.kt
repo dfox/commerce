@@ -13,6 +13,7 @@ import io.dfox.commerce.api.toApi
 import io.dfox.commerce.domain.ReleaseReason
 import io.dfox.commerce.domain.Reservation
 import io.dfox.commerce.domain.ReservationStatus
+import io.dfox.commerce.service.AdminService
 import io.dfox.commerce.service.CartChanged
 import io.dfox.commerce.service.CartEmpty
 import io.dfox.commerce.service.CartNotFound
@@ -45,11 +46,18 @@ import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.Cart as DomainCart
 
 
-fun Application.configureRouting(cartService: CartService, checkoutService: CheckoutService) {
+fun Application.configureRouting(
+    cartService: CartService,
+    checkoutService: CheckoutService,
+    adminService: AdminService
+) {
     install(SSE)
 
     routing {
         staticResources("/", "static")
+        staticResources("/admin", "static", index = "admin.html")
+
+        adminRoutes(adminService)
 
         sse("/events") {
             heartbeat {
@@ -57,7 +65,11 @@ fun Application.configureRouting(cartService: CartService, checkoutService: Chec
                 event = ServerSentEvent(comments = "heartbeat")
             }
 
-            merge(cartEvents(cartService), inventoryEvents(checkoutService)).collect { event ->
+            merge(
+                cartEvents(cartService),
+                inventoryEvents(checkoutService),
+                productEvents(adminService)
+            ).collect { event ->
                 send(event)
             }
         }
@@ -153,6 +165,16 @@ private fun inventoryEvents(checkoutService: CheckoutService): Flow<ServerSentEv
         )
     }
 
+private fun productEvents(adminService: AdminService): Flow<ServerSentEvent> =
+    adminService.events.map { domainEvent ->
+        val event = domainEvent.toApi()
+        ServerSentEvent(
+            data = commerceObjectMapper.writeValueAsString(event),
+            event = event.type,
+            id = "product:${event.productId}:${event.sequenceNumber}"
+        )
+    }
+
 private suspend fun CheckoutService.toApiCheckout(checkout: Reservation): Checkout {
     val productIds = checkout.lines.map { it.productId }.toSet()
     return checkout.toApi(findProductsByIds(productIds))
@@ -226,7 +248,7 @@ private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError)
     }
 }
 
-private fun InsufficientStock.toApiError(): ApiError =
+internal fun InsufficientStock.toApiError(): ApiError =
     ApiError.InsufficientStock(
         shortages.map { ApiError.Shortage(it.productId, it.name, it.available) }
     )

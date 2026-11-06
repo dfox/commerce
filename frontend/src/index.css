@@ -62,8 +62,102 @@ main {
   gap: 0.5rem 1.5rem;
 }
 
+.page-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+}
+
 .language-switcher {
   font-size: 0.875rem;
+}
+
+.section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+/* Only code can focus it, so the ring would mark nothing that someone could act on */
+h2[tabindex="-1"]:focus {
+  outline: none;
+}
+
+tr.selected {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.admin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0 0.75rem 1rem;
+}
+
+.admin-form h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.admin-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.admin-form input,
+.admin-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+}
+
+.admin-form input[readonly] {
+  opacity: 0.7;
+}
+
+.admin-form [aria-invalid="true"] {
+  outline: 2px solid #b3261e;
+}
+
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.admin-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid currentColor;
+}
+
+.admin-notice p {
+  margin: 0;
+}
+
+.stock-levels {
+  display: flex;
+  gap: 2rem;
+  margin: 0;
+}
+
+.stock-levels dt {
+  font-size: 0.875rem;
+  opacity: 0.7;
+}
+
+.stock-levels dd {
+  margin: 0;
+  font-weight: bold;
 }
 
 .columns {

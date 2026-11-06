@@ -19,7 +19,7 @@ fun main(args: Array<String>) {
         val _ = launchCartSnapshotUpdates(dependencies.cartRepository)
         val _ = launchReservationExpiry(dependencies.inventoryRepository)
 
-        configureRouting(dependencies.cartService, dependencies.checkoutService)
+        configureRouting(dependencies.cartService, dependencies.checkoutService, dependencies.adminService)
 
     }.start(wait = true)
 }

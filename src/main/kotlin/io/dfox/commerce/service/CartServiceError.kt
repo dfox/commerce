@@ -8,7 +8,7 @@ data class CartNotFound(val cartId: Uuid): CartServiceError, CheckoutServiceErro
 
 data class ItemNotInCart(val cartId: Uuid, val productId: Uuid): CartServiceError
 
-data class InvalidQuantity(val quantity: Int): CartServiceError
+data class InvalidQuantity(val quantity: Int): CartServiceError, AdminServiceError
 
 data class QuantityLimitExceeded(
     val cartId: Uuid,
@@ -19,7 +19,7 @@ data class QuantityLimitExceeded(
 
 data class CartChanged(val cartId: Uuid): CartServiceError, CheckoutServiceError
 
-data class ProductNotFound(val productId: Uuid): CartServiceError
+data class ProductNotFound(val productId: Uuid): CartServiceError, AdminServiceError
 
 data class ProductShortage(
     val productId: Uuid,
@@ -30,6 +30,6 @@ data class ProductShortage(
 
 data class InsufficientStock(
     val shortages: List<ProductShortage>
-): CartServiceError, CheckoutServiceError
+): CartServiceError, CheckoutServiceError, AdminServiceError
 
 data class CheckoutInProgress(val cartId: Uuid): CartServiceError, CheckoutServiceError

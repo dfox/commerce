@@ -11,6 +11,7 @@ import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.CartNotFound as RepositoryCartNotFound
 import io.dfox.commerce.domain.InsufficientStock as RepositoryInsufficientStock
+import io.dfox.commerce.domain.StockLimitExceeded as RepositoryStockLimitExceeded
 
 class CheckoutService(
     private val cartRepository: CartRepository,
@@ -154,7 +155,7 @@ class CheckoutService(
             is ActiveReservationExists,
             is RepositoryInsufficientStock,
             is InvalidStockQuantity,
-            is StockLimitExceeded ->
+            is RepositoryStockLimitExceeded ->
                 throw IllegalStateException("Unexpected error for cart $cartId: $this")
         }
 }

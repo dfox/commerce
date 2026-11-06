@@ -39,6 +39,7 @@ val buildFrontend = tasks.register<NpmTask>("buildFrontend") {
     inputs.dir("frontend/src")
     inputs.files(
         "frontend/index.html",
+        "frontend/admin.html",
         "frontend/package.json",
         "frontend/package-lock.json",
         "frontend/tsconfig.json"

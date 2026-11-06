@@ -20,6 +20,13 @@ interface InventoryRepository {
      */
     suspend fun findAvailability(productIds: Set<Uuid>, at: Instant): Map<Uuid, Int>
 
+    /**
+     * Each product's stock at [at], read together so that the numbers agree. As with
+     * [findAvailability], an expired reservation's stock counts as available, a product that has
+     * never had stock has none, and this doesn't change anything.
+     */
+    suspend fun findStock(productIds: Set<Uuid>, at: Instant): Map<Uuid, StockLevel>
+
     /** The product's saved events from [fromSequenceNumber] onwards, in order. */
     suspend fun findEvents(productId: Uuid, fromSequenceNumber: Int): List<InventoryEvent>
 
@@ -29,6 +36,12 @@ interface InventoryRepository {
     suspend fun findActiveReservation(cartId: Uuid, now: Instant): Reservation?
 
     suspend fun receive(productId: Uuid, quantity: Int, at: Instant): Result<Unit, InventoryError>
+
+    /**
+     * Removes stock that isn't reserved. Reservations that are due to expire at [at] are released
+     * first, so their stock can be removed.
+     */
+    suspend fun remove(productId: Uuid, quantity: Int, at: Instant): Result<Unit, InventoryError>
 
     /**
      * Holds stock for every line of [reservation], or for none of them. Reservations that are

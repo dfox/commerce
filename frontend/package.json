@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && esbuild src/main.tsx index.html --bundle --minify --target=es2022 --format=esm --loader:.html=copy --entry-names=[name] --outdir=../build/frontend"
+    "build": "tsc --noEmit && esbuild src/main.tsx src/admin.tsx index.html admin.html --bundle --minify --target=es2022 --format=esm --loader:.html=copy --entry-names=[name] --outdir=../build/frontend"
   },
   "dependencies": {
     "i18next": "^26.7.2",

@@ -506,9 +506,94 @@ class InMemoryInventoryRepositoryTest {
     }
 
     @Test
+    fun testRemoveTakesStockAndRecordsIt() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+
+        repository.remove(productA, 4, at).assertOk()
+
+        assertStock(productA, 6, 0)
+        assertEquals(
+            StockRemoved(productA, 2, at, 4),
+            repository.findEvents(productA, 2).single()
+        )
+    }
+
+    @Test
+    fun testRemoveCannotTakeReservedStock() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        repository.reserve(reservationOf(productA to 4), at).assertOk()
+
+        assertEquals(
+            InsufficientStock(listOf(StockShortage(productA, 7, 6))),
+            repository.remove(productA, 7, at).getError()
+        )
+        assertStock(productA, 10, 4)
+    }
+
+    @Test
+    fun testRemoveFromProductThatHasNeverHadStockReportsNoneAvailable() = runBlocking {
+        assertEquals(
+            InsufficientStock(listOf(StockShortage(productA, 1, 0))),
+            repository.remove(productA, 1, at).getError()
+        )
+        assertNull(repository.findItem(productA))
+    }
+
+    @Test
+    fun testRemoveReleasesDueReservationsFirst() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val reservation = reservationOf(productA to 4)
+        repository.reserve(reservation, at).assertOk()
+
+        repository.remove(productA, 10, afterExpiry).assertOk()
+
+        assertStock(productA, 0, 0)
+        assertEquals(
+            ReservationStatus.Released(ReleaseReason.EXPIRED),
+            repository.findReservation(reservation.id)?.status
+        )
+    }
+
+    @Test
+    fun testFailedRemoveStillReleasesDueReservations() = runBlocking {
+        repository.receive(productA, 2, at).assertOk()
+        val reservation = reservationOf(productA to 2)
+        repository.reserve(reservation, at).assertOk()
+
+        val _ = repository.remove(productA, 3, afterExpiry).getError()
+
+        assertStock(productA, 2, 0)
+    }
+
+    @Test
+    fun testRemovedStockCannotBeReserved() = runBlocking {
+        repository.receive(productA, 3, at).assertOk()
+        repository.remove(productA, 2, at).assertOk()
+
+        assertEquals(
+            InsufficientStock(listOf(StockShortage(productA, 2, 1))),
+            repository.reserve(reservationOf(productA to 2), at).getError()
+        )
+    }
+
+    @Test
+    fun testFindStockReadsLevelsWithoutChangingAnything() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        repository.reserve(reservationOf(productA to 4), at).assertOk()
+
+        assertEquals(
+            mapOf(productA to StockLevel(10, 4), productB to StockLevel(0, 0)),
+            repository.findStock(setOf(productA, productB), at)
+        )
+        assertEquals(StockLevel(10, 0), repository.findStock(setOf(productA), afterExpiry)[productA])
+        assertStock(productA, 10, 4)
+    }
+
+    @Test
     fun testReplayingLedgerGivesCurrentState() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         repository.receive(productB, 10, at).assertOk()
+        repository.remove(productB, 1, at).assertOk()
         val committed = completing(reservationOf(productA to 2, productB to 1))
         repository.commit(committed.id, at).assertOk()
         val released = reservationOf(productA to 3)

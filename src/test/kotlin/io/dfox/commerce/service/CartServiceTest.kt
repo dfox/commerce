@@ -14,11 +14,11 @@ import io.dfox.commerce.domain.InMemoryCartRepository
 import io.dfox.commerce.domain.InMemoryInventoryRepository
 import io.dfox.commerce.domain.InMemoryProductRepository
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.Product
 import io.dfox.commerce.domain.ReleaseReason
 import io.dfox.commerce.domain.Reservation
 import io.dfox.commerce.domain.ReservationLine
 import io.dfox.commerce.domain.now
+import io.dfox.commerce.domain.saveNew
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -57,7 +57,7 @@ class CartServiceTest {
     }
 
     private suspend fun saveProduct(id: Uuid, name: String, stock: Int) {
-        productRepository.save(Product(id, "sku-$name", name, "A product", Money.usd(1000)))
+        productRepository.saveNew(id, name)
         inventoryRepository.receive(id, stock, now()).unwrap()
     }
 
@@ -138,7 +138,7 @@ class CartServiceTest {
     fun testAddItemReportsProductWithNoStock() = runBlocking {
         saveCart()
         val unstocked = Uuid.random()
-        productRepository.save(Product(unstocked, "sku", "Unstocked", "A product", Money.usd(1000)))
+        productRepository.saveNew(unstocked, "Unstocked")
 
         assertEquals(
             InsufficientStock(listOf(ProductShortage(unstocked, "Unstocked", 1, 0))),
