@@ -50,10 +50,14 @@ frontend (React)
 http      Routing.kt, Serialization.kt, main.kt
     │
 api       Wire DTOs and domain-to-DTO mapping
-service   CartService, CheckoutService, AdminService, background jobs
+service   CartService, CheckoutService, AdminService
     │
-domain    Aggregates, events, errors, repository interfaces and in-memory implementations
+domain    Aggregates, events, errors and repository interfaces
+
+infrastructure   In-memory repositories, event flows, periodic jobs
 ```
+
+`domain` and `service` hold the application's logic, and don't publish flows, schedule work, log or use any framework. Infrastructure depends on them and never the other way round. They do use coroutines, because their functions suspend, and repository interfaces expose their events as a `SharedFlow`.
 
 Routes call services and never touch repositories. Services return domain objects, and routes convert them to DTOs with `toApi`.
 
@@ -69,20 +73,23 @@ The `api` package has its own `Cart`, `CartItem`, `Product`, `AdminProduct`, `Ch
 
 There is no `Checkout` domain type. The service and API call it a checkout, and the inventory domain calls the same thing a `Reservation`, because to inventory it's only a time-limited hold on stock. A checkout's ID is its reservation's ID. The reservation also carries the checkout's prices, which inventory never reads ([Prices are fixed when a checkout starts](#prices-are-fixed-when-a-checkout-starts)).
 
-### Repositories live in the domain package
+### Repository interfaces and implementations are separate
 
-The interfaces and their in-memory implementations sit together in `domain`, with no separate infrastructure package. *(inferred)* That's a reasonable simplification while in-memory is the only implementation. The interfaces are still written for a real database: they're `suspend`, and `InventoryRepository` documents that each stock-changing method "maps to one database transaction."
+The interfaces are in `domain`, and the in-memory implementations are in `infrastructure`, with their locks, concurrent maps and publishing. Only `Dependencies` and tests refer to the implementations. The interfaces are written for a real database: they're `suspend`, and `InventoryRepository` documents that each stock-changing method "maps to one database transaction."
 
 ### Manual dependency injection
 
 `Dependencies` is a plain class that builds the repositories and services, with no DI framework. Its constructor takes repositories as default arguments, so tests can substitute one, such as `InterleavingCartRepository`. It also seeds the data from `Fixtures`, which means the tests run against the same starting data as the real server.
 
-### Background jobs are scope extensions
+### Background work is a service method on a timer
 
-`launchCartSnapshotUpdates` and `launchReservationExpiry` are extension functions on `CoroutineScope`. `main` calls them on the Ktor `Application`, so they stop with the server. Both follow the same rules:
+The work itself is an ordinary service method, `CartService.updateSnapshots` or `CheckoutService.expireReservations`. Each does one run and returns the `ServiceEvent`s that resulted, so it can be tested by calling it, with no timer involved.
+
+`PeriodicJob` in `infrastructure` provides everything else: it calls a method on a timer and publishes what it returns. `Dependencies` builds one for each method, and `main` starts them with `launchIn` on the Ktor `Application`, so they stop with the server.
 
 - They run on `Dispatchers.Default` with a default interval of 5 seconds.
-- They rethrow `CancellationException`, and log and continue on any other exception. This is safe because neither job is needed for correct reads: snapshots only speed up reads, and expiry is also checked when a reservation is used.
+- A run with nothing to do reports nothing.
+- The service methods rethrow `CancellationException`, and report any other exception as a `ServiceFailure`. Continuing is safe because neither is needed for correct reads: snapshots only speed up reads, and expiry is also checked when a reservation is used.
 - They're started in `main`, not in `configureRouting`, so HTTP tests don't run them. Those tests trigger the work directly and stay deterministic.
 
 ### How far CQRS goes
@@ -126,7 +133,7 @@ The aggregate's state therefore only ever changes through events, and replaying 
 
 ### Time is passed in
 
-Domain methods take an `Instant` rather than reading the clock, so they stay pure and testable. `Utils.now()` is the only place that reads the system clock.
+Domain methods take an `Instant` rather than reading the clock, so they stay pure and testable. `now()` in `service/Clock.kt` is the only place that reads the system clock, and services take it as an injected `clock`.
 
 ### Cart decisions
 
@@ -177,7 +184,7 @@ The order in which errors are reported is deliberate, and tests pin it:
 - Saving a cart doesn't touch its snapshot. A background job calls `updateSnapshots` every 5 seconds.
 - The interface documents that `findCart` "is correct however far behind they are, but has more events to replay."
 - **Read order matters:** `findCart` reads the snapshot first, then the events. Snapshots are built only from saved events, so the events read afterwards can never be behind the snapshot.
-- **One bad cart doesn't stop the others.** `updateSnapshots` returns a `SnapshotUpdates` with a per-cart failure map, and the job logs each failure.
+- **One bad cart doesn't stop the others.** `updateSnapshots` returns a `SnapshotUpdates` with a per-cart failure map, and the job publishes a `CartSnapshotFailed` for each failure.
 
 ### A save trusts the sequence number
 
@@ -189,17 +196,46 @@ Each repository owns a `SharedFlow` of its events, and services simply expose it
 
 ### Event flow configuration
 
-All three repositories configure their flows the same way:
+Every flow of events or errors comes from `eventFlow` in `infrastructure`, whether it carries a repository's events, service errors or a job's results:
 
 ```kotlin
-MutableSharedFlow(replay = EVENT_REPLAY_SIZE, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+MutableSharedFlow(
+    replay = EVENT_REPLAY_SIZE,
+    extraBufferCapacity = EVENT_BUFFER_SIZE,
+    onBufferOverflow = BufferOverflow.DROP_OLDEST
+)
 ```
 
 - **`DROP_OLDEST`** means `tryEmit` never fails, and a slow subscriber misses events rather than holding up a save. Publishing favours write availability over complete delivery, and tests cover both slow and failing subscribers.
 - **Replay of 5** gives a new subscriber some recent history.
+- **A buffer of 1024** lets a subscriber fall behind during a burst without missing anything, which the log depends on. A checkout alone publishes one stock event per line, all at once.
 - **Events are emitted outside the lock**, so subscribers never run while holding it.
 
 The flow is a notification channel, so it isn't a reliable source of the full history. `findEvents` is.
+
+### The bus and logging
+
+Application code doesn't log. Its state and actions are all published, so `Dependencies.bus` merges every flow into one `Flow<Any>`, and `launchBusLogger` writes that stream to logback as JSON under the `io.dfox.commerce.Bus` logger. That's the only logging in the application's own code, although Ktor still logs for itself.
+
+| Message | Published by | Level |
+|---|---|---|
+| Domain events | Repositories | INFO |
+| `ServiceEvent` | `PeriodicJob` | INFO |
+| `ServiceError` | The HTTP layer, for every error a service returns | WARN |
+| `ServiceFailure` | `PeriodicJob` | ERROR, with the cause |
+
+The bus has no message type of its own, so the things on it don't need to know about it, and the logger chooses each level from the message's type. For example: `{"type":"StockReceived","productId":"…","sequenceNumber":1,"createdAt":"…","quantity":3}`.
+
+The logger decides how messages become JSON, so the domain needs no serialization annotations:
+
+- **It adds `type`**, the class name, because most messages don't say what they are.
+- **An exception is its text.** A failure's stack trace goes to logback as usual, rather than into its JSON.
+- **A `ReservationStatus` is its text**, because some statuses have no fields for JSON to show.
+- **A message that can't be converted is logged as text**, so that it can't stop everything after it from being logged.
+
+Services only return their errors, and know nothing about the bus. Every failure already passes through one `respond…ServiceError` function per service on its way to the caller, so those publish it, through a function that `configureRouting` receives. A service failure is a warning because a caller can cause it, and it has already been reported to that caller. A background failure has no caller to tell, so the log is the only place it appears.
+
+This is separate from the event log in the UI. `/events` sends only domain events, because it's a view of the domain for clients, whereas the bus is for operating the application. Anything else that needs to see everything can collect the bus too, and it will get its own subscription.
 
 ### Sequence numbers
 
@@ -399,6 +435,8 @@ HTTP:     status code + ApiError
 - Names repeat between layers (`CartNotFound`, `InvalidQuantity`, `InsufficientStock`), so services import the domain versions under aliases such as `RepositoryCartNotFound`.
 - Service errors add what the domain doesn't know. `ProductShortage` adds a product name to the domain's `StockShortage`, so the message can name the product.
 - Errors that apply to both services, such as `CartNotFound` and `CartChanged`, implement both sealed interfaces.
+- All three services' hierarchies extend `ServiceError`, which is what the bus carries.
+- Background work has no caller to explain an error to, so a failure is a `ServiceFailure`. It's a `ServiceEvent` that holds the exception, returned and published like any other event from that work.
 - Mappings throw for impossible cases, such as `CartAlreadyExists` when changing an existing cart. The type system allows those cases, but reaching one indicates a bug.
 
 ---
@@ -564,12 +602,13 @@ No mocking library is used. Tests run against real in-memory implementations.
 | Domain | `CartTest`, `InventoryItemTest`, `ProductTest`, `MoneyTest` | Decisions, event application, invariants |
 | Repository | `InMemoryCartRepositoryTest`, `InMemoryInventoryRepositoryTest`, `InMemoryProductRepositoryTest` | Conflicts, concurrency, snapshots, publishing, atomicity |
 | Service | `CartServiceTest`, `CheckoutServiceTest`, `AdminServiceTest` | Coordination, ordering, idempotency, cancellation |
-| Background jobs | `CartSnapshotUpdatesTest`, `ReservationExpiryTest` | Continuing after failure, stopping when cancelled |
-| HTTP | `ServerTest` | Status codes, messages, SSE, the seeded app, static assets |
+| Background work | `BackgroundWorkTest`, `PeriodicJobTest` | What a run reports, cancellation, repeating until cancelled, what gets published |
+| Bus | `BusTest`, `BusLoggerTest` | Every source reaching the bus, no loss in a burst, log levels |
+| HTTP | `ServerTest` | Status codes, messages, SSE, publishing service errors, the seeded app, static assets |
 
 **Races are tested deterministically.** `InterleavingCartRepository` wraps the real repository using Kotlin delegation and runs an action just before the next save, "as if another writer got in after the caller's read." This reproduces a specific interleaving on every run, instead of hoping a stress test hits it. Stress tests cover the cases where the property matters more than the specific order, such as never overselling.
 
-**Time is injected.** `CheckoutService` and `launchReservationExpiry` take a `clock`, and the inventory repository takes `at` arguments, so expiry tests don't have to wait.
+**Time is injected.** All three services take a `clock`, and the inventory repository takes `at` arguments, so expiry tests don't have to wait.
 
 The frontend has no automated tests beyond `ServerTest` checking that the app and its assets are served.
 
@@ -595,20 +634,27 @@ These came up while writing this document. They're from reading the code: none h
 
 ### Inconsistencies
 
-9. **Clock injection is uneven.** `CheckoutService` takes a `clock`, while `CartService` calls `now()` directly.
-10. **`EVENT_REPLAY_SIZE` is defined three times**, on each repository, and on connect a client can receive up to 15 replayed events in total.
-11. **`api.Event` and `LogEvent` are kept in step by hand.** Each side's compiler catches a missing case on its own side, but nothing checks that the two match, so a field renamed on the server would still compile on the client. The same is true of `ApiError` and `apiError.ts`.
+9. **A client can receive up to 15 replayed events on connect**, 5 from each of the three domain flows, in no particular order across them.
+10. **`api.Event` and `LogEvent` are kept in step by hand.** Each side's compiler catches a missing case on its own side, but nothing checks that the two match, so a field renamed on the server would still compile on the client. The same is true of `ApiError` and `apiError.ts`.
 
 ### Apparently unused configuration
 
-12. **`kotlin("plugin.serialization")` and the KSP plugin** are applied in `build.gradle.kts`, but nothing in `src/main/kotlin` or the build uses `kotlinx.serialization` or declares a KSP processor. The serialization plugin is also pinned to 2.0.21, while Kotlin is 2.4.20.
-13. **`application.yaml` sets port 8080**, but `main` uses `embeddedServer(Netty, port = 8080)` directly, and no code in `src/main/kotlin` reads the configuration file.
-14. **The `kotlin-multiplatform` plugin alias** in `libs.versions.toml` isn't applied.
+11. **`kotlin("plugin.serialization")` and the KSP plugin** are applied in `build.gradle.kts`, but nothing in `src/main/kotlin` or the build uses `kotlinx.serialization` or declares a KSP processor. The serialization plugin is also pinned to 2.0.21, while Kotlin is 2.4.20.
+12. **`application.yaml` sets port 8080**, but `main` uses `embeddedServer(Netty, port = 8080)` directly, and no code in `src/main/kotlin` reads the configuration file.
+13. **The `kotlin-multiplatform` plugin alias** in `libs.versions.toml` isn't applied.
 
 ### Follow from the admin page
 
-15. **`/admin` has no authentication.** Anyone who can reach the server can change prices and stock, and it listens on all interfaces. This is accepted for a demonstration. `adminRoutes` keeps every such route in one place for when that changes.
-16. **Deleting a product would break carts that hold it.** `GET /cart/{id}` and starting a checkout both treat a missing product as a bug and throw, so the request fails with a 500. Nothing can delete a product, so this can't happen today, but adding deletion would need a recoverable path or a way to retire products.
-17. **A total can still overflow in theory.** It would take 43 or more cart lines, each with about 2 billion units at the largest price, and the request would fail with a 500. JavaScript would also lose precision on any amount above about $90 trillion.
-18. **Saving without changing anything still records a `ProductUpdated`**, which a future subscriber would need to allow for.
-19. **The two pages each bundle their own copy of React**, because esbuild's code splitting isn't enabled. That keeps the build simple, at the cost of about 300 KB per page.
+14. **`/admin` has no authentication.** Anyone who can reach the server can change prices and stock, and it listens on all interfaces. This is accepted for a demonstration. `adminRoutes` keeps every such route in one place for when that changes.
+15. **Deleting a product would break carts that hold it.** `GET /cart/{id}` and starting a checkout both treat a missing product as a bug and throw, so the request fails with a 500. Nothing can delete a product, so this can't happen today, but adding deletion would need a recoverable path or a way to retire products.
+16. **A total can still overflow in theory.** It would take 43 or more cart lines, each with about 2 billion units at the largest price, and the request would fail with a 500. JavaScript would also lose precision on any amount above about $90 trillion.
+17. **Saving without changing anything still records a `ProductUpdated`**, which a future subscriber would need to allow for.
+18. **The two pages each bundle their own copy of React**, because esbuild's code splitting isn't enabled. That keeps the build simple, at the cost of about 300 KB per page.
+
+### Limits of the bus
+
+19. **Failures outside the services aren't on the bus, by design.** The bus covers the application's own state and actions, so Ktor's errors stay with Ktor's logger. A malformed ID or body gets its 400 before any service runs, and nothing is logged for it. An unexpected exception, which indicates a bug, is logged by Ktor.
+20. **Only the HTTP layer publishes service errors.** It's the only caller today, but another way into the application, such as a message consumer, would need to publish its own.
+21. **Most seed data isn't logged.** `Dependencies` seeds its data before anything can collect the bus, so the logger only gets the replay of the last 5 events from each flow at startup.
+22. **The bus has no overall order.** Each flow stays in order, but merging them means that events from different flows can appear in either order, such as a product's `StockReceived` before its `ProductCreated`. Each event's `createdAt` shows when it happened, and the log's own timestamp doesn't.
+23. **The log can still miss events.** A subscriber that falls more than 1024 events behind a flow loses the oldest, because publishing never waits for it. The log could also lose whatever is still buffered when the process stops.

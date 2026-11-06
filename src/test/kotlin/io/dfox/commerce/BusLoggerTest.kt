@@ -1,0 +1,136 @@
+package io.dfox.commerce
+
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import com.fasterxml.jackson.databind.JsonNode
+import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.ProductUpdated
+import io.dfox.commerce.domain.ReleaseReason
+import io.dfox.commerce.domain.ReservationStatus
+import io.dfox.commerce.domain.StockReceived
+import io.dfox.commerce.http.commerceObjectMapper
+import io.dfox.commerce.service.CartNotFound
+import io.dfox.commerce.service.CartSnapshotsUpdated
+import io.dfox.commerce.service.CheckoutClosed
+import io.dfox.commerce.service.ReservationExpiryFailed
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.slf4j.LoggerFactory
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+class BusLoggerTest {
+
+    private val at = Instant.parse("2026-01-01T12:00:00Z")
+
+    private fun logged(vararg messages: Any): List<ILoggingEvent> = runBlocking {
+        val logger = LoggerFactory.getLogger("io.dfox.commerce.Bus") as Logger
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(appender)
+        try {
+            launchBusLogger(flowOf(*messages)).join()
+            appender.list.toList()
+        } finally {
+            logger.detachAppender(appender)
+        }
+    }
+
+    private fun ILoggingEvent.json(): JsonNode = commerceObjectMapper.readTree(formattedMessage)
+
+    @Test
+    fun testLogsEventsAsInfoInJsonWithTheirType() {
+        val productId = Uuid.random()
+
+        val logged = logged(StockReceived(productId, 1, at, 3)).single()
+
+        assertEquals(Level.INFO, logged.level)
+        val json = logged.json()
+        assertEquals("StockReceived", json["type"].asText())
+        assertEquals(productId.toString(), json["productId"].asText())
+        assertEquals(1, json["sequenceNumber"].asInt())
+        assertEquals("2026-01-01T12:00:00Z", json["createdAt"].asText())
+        assertEquals(3, json["quantity"].asInt())
+    }
+
+    @Test
+    fun testTypeComesFirst() {
+        val logged = logged(CartSnapshotsUpdated(at, 2)).single()
+
+        assertEquals("type", logged.json().fieldNames().next())
+    }
+
+    @Test
+    fun testLogsMoneyInJson() {
+        val logged = logged(ProductUpdated(Uuid.random(), 1, at, "Lamp", "", Money.usd(2500))).single()
+
+        val price = logged.json()["price"]
+        assertEquals(2500, price["minorUnits"].asInt())
+        assertEquals("USD", price["currency"].asText())
+    }
+
+    @Test
+    fun testLogsServiceErrorsAsWarnings() {
+        val cartId = Uuid.random()
+
+        val logged = logged(CartNotFound(cartId)).single()
+
+        assertEquals(Level.WARN, logged.level)
+        assertEquals("CartNotFound", logged.json()["type"].asText())
+        assertEquals(cartId.toString(), logged.json()["cartId"].asText())
+        assertNull(logged.throwableProxy)
+    }
+
+    @Test
+    fun testLogsReservationStatusesThatHaveNoFields() {
+        val logged = logged(
+            CheckoutClosed(ReservationStatus.Committed),
+            CheckoutClosed(ReservationStatus.Released(ReleaseReason.EXPIRED))
+        )
+
+        assertEquals("Committed", logged[0].json()["status"].asText())
+        assertEquals("Released(reason=EXPIRED)", logged[1].json()["status"].asText())
+    }
+
+    @Test
+    fun testLogsBackgroundFailuresAsErrorsWithTheStackTraceOutsideTheJson() {
+        val logged = logged(ReservationExpiryFailed(at, IllegalStateException("Sweep failed"))).single()
+
+        assertEquals(Level.ERROR, logged.level)
+        assertEquals("Sweep failed", logged.throwableProxy.message)
+        val json = logged.json()
+        assertEquals("ReservationExpiryFailed", json["type"].asText())
+        assertEquals("java.lang.IllegalStateException: Sweep failed", json["cause"].asText())
+        assertFalse(logged.formattedMessage.contains("stackTrace"))
+    }
+
+    @Test
+    fun testLogsSomethingThatIsNotAnObject() {
+        assertEquals("\"Hello\"", logged("Hello").single().formattedMessage)
+    }
+
+    @Test
+    fun testMessageThatCannotBeConvertedIsLoggedAsTextAndLoggingContinues() {
+        class Unconvertible {
+            val value: String get() = throw IllegalStateException("No value")
+            override fun toString() = "Unconvertible"
+        }
+
+        val logged = logged(Unconvertible(), CartSnapshotsUpdated(at, 1))
+
+        assertEquals("Unconvertible", logged[0].formattedMessage)
+        assertEquals("CartSnapshotsUpdated", logged[1].json()["type"].asText())
+    }
+
+    @Test
+    fun testLogsMessagesInOrder() {
+        val logged = logged(CartSnapshotsUpdated(at, 1), CartSnapshotsUpdated(at, 2))
+
+        assertEquals(listOf(1, 2), logged.map { it.json()["updated"].asInt() })
+    }
+}

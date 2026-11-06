@@ -7,7 +7,7 @@ import kotlin.uuid.Uuid
 
 /** Each method that changes stock is atomic, so it maps to one database transaction. */
 interface InventoryRepository {
-    /** Saved events, starting with up to [EVENT_REPLAY_SIZE] recent ones for each new subscriber */
+    /** Saved events, starting with some recent ones for each new subscriber */
     val events: SharedFlow<InventoryEvent>
 
     /** The product's stock, or null if it has never had any */
@@ -71,8 +71,4 @@ interface InventoryRepository {
 
     /** Releases the active reservations that are due to expire at [at], and returns how many. */
     suspend fun expireReservations(at: Instant): Int
-
-    companion object {
-        const val EVENT_REPLAY_SIZE = 5
-    }
 }

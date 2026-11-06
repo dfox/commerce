@@ -3,23 +3,30 @@ package io.dfox.commerce
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Cart
 import io.dfox.commerce.domain.CartRepository
-import io.dfox.commerce.domain.InMemoryCartRepository
-import io.dfox.commerce.domain.InMemoryInventoryRepository
-import io.dfox.commerce.domain.InMemoryProductRepository
+import io.dfox.commerce.infrastructure.InMemoryCartRepository
+import io.dfox.commerce.infrastructure.InMemoryInventoryRepository
+import io.dfox.commerce.infrastructure.InMemoryProductRepository
 import io.dfox.commerce.domain.InventoryRepository
 import io.dfox.commerce.domain.Product
 import io.dfox.commerce.domain.ProductRepository
-import io.dfox.commerce.domain.now
+import io.dfox.commerce.service.now
+import io.dfox.commerce.infrastructure.PeriodicJob
+import io.dfox.commerce.infrastructure.ServiceErrors
 import io.dfox.commerce.service.AdminService
 import io.dfox.commerce.service.CartService
 import io.dfox.commerce.service.CheckoutService
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.runBlocking
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 open class Dependencies(
     val cartRepository: CartRepository = InMemoryCartRepository(),
     val productRepository: ProductRepository = InMemoryProductRepository(),
-    val inventoryRepository: InventoryRepository = InMemoryInventoryRepository()
+    val inventoryRepository: InventoryRepository = InMemoryInventoryRepository(),
+    jobInterval: Duration = 5.seconds
 ) {
     val cartService = CartService(
         cartRepository,
@@ -36,6 +43,22 @@ open class Dependencies(
     val adminService = AdminService(
         productRepository,
         inventoryRepository
+    )
+
+    val serviceErrors = ServiceErrors()
+
+    val cartSnapshotUpdates = PeriodicJob(jobInterval, cartService::updateSnapshots)
+
+    val reservationExpiry = PeriodicJob(jobInterval, checkoutService::expireReservations)
+
+    /** Every event and error in the application. Each collector gets the recent ones replayed. */
+    val bus: Flow<Any> = merge(
+        cartRepository.events,
+        inventoryRepository.events,
+        productRepository.events,
+        cartSnapshotUpdates.events,
+        reservationExpiry.events,
+        serviceErrors.errors
     )
 
     init {

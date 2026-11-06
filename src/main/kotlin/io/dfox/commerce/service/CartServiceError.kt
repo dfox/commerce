@@ -1,8 +1,9 @@
 package io.dfox.commerce.service
 
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-sealed interface CartServiceError
+sealed interface CartServiceError : ServiceError
 
 data class CartNotFound(val cartId: Uuid): CartServiceError, CheckoutServiceError
 
@@ -33,3 +34,15 @@ data class InsufficientStock(
 ): CartServiceError, CheckoutServiceError, AdminServiceError
 
 data class CheckoutInProgress(val cartId: Uuid): CartServiceError, CheckoutServiceError
+
+/** One cart's snapshot couldn't be updated, which doesn't stop the others. */
+data class CartSnapshotFailed(
+    override val createdAt: Instant,
+    val cartId: Uuid,
+    override val cause: Exception
+): ServiceFailure
+
+data class CartSnapshotUpdatesFailed(
+    override val createdAt: Instant,
+    override val cause: Exception
+): ServiceFailure

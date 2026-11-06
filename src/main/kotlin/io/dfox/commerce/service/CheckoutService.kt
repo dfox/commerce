@@ -2,6 +2,7 @@ package io.dfox.commerce.service
 
 import com.github.michaelbull.result.*
 import io.dfox.commerce.domain.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.withContext
@@ -131,6 +132,22 @@ class CheckoutService(
 
         return inventoryRepository.release(id, ReleaseReason.CANCELLED, clock())
             .mapError { error -> error.toServiceError(existing.cartId) }
+    }
+
+    /**
+     * Releases the reservations that have expired. They're still checked for expiry when used, so
+     * a failure is reported rather than thrown, and the next run tries again.
+     */
+    suspend fun expireReservations(): List<ServiceEvent> {
+        val at = clock()
+        return try {
+            val expired = inventoryRepository.expireReservations(at)
+            if (expired > 0) listOf(ReservationsExpired(at, expired)) else emptyList()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            listOf(ReservationExpiryFailed(at, e))
+        }
     }
 
     private suspend fun RepositoryInsufficientStock.toServiceError(): InsufficientStock {

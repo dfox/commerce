@@ -1,5 +1,6 @@
-package io.dfox.commerce.domain
+package io.dfox.commerce.infrastructure
 
+import io.dfox.commerce.domain.*
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap

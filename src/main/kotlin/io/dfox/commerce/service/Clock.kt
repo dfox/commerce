@@ -1,4 +1,4 @@
-package io.dfox.commerce.domain
+package io.dfox.commerce.service
 
 import kotlin.time.Clock
 import kotlin.time.Instant

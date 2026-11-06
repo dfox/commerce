@@ -1,11 +1,10 @@
-package io.dfox.commerce.domain
+package io.dfox.commerce.infrastructure
 
+import io.dfox.commerce.domain.*
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.map
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
@@ -22,12 +21,7 @@ class InMemoryInventoryRepository : InventoryRepository {
     private val reservations = HashMap<Uuid, Reservation>()
     private val openReservationIdsByCart = HashMap<Uuid, Uuid>()
 
-    // Dropping the oldest events means tryEmit never fails, and a slow subscriber
-    // misses events rather than holding up a change
-    private val _events = MutableSharedFlow<InventoryEvent>(
-        replay = InventoryRepository.EVENT_REPLAY_SIZE,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    private val _events = eventFlow<InventoryEvent>()
 
     override val events: SharedFlow<InventoryEvent> = _events.asSharedFlow()
 

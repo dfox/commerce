@@ -11,7 +11,7 @@ data class SnapshotUpdates(
 )
 
 interface CartRepository {
-    /** Saved events, starting with up to [EVENT_REPLAY_SIZE] recent ones for each new subscriber */
+    /** Saved events, starting with some recent ones for each new subscriber */
     val events: SharedFlow<CartEvent>
 
     suspend fun findCart(id: Uuid): Cart?
@@ -30,9 +30,5 @@ interface CartRepository {
      * [findCart] is correct however far behind they are, but has more events to replay.
      */
     suspend fun updateSnapshots(): SnapshotUpdates
-
-    companion object {
-        const val EVENT_REPLAY_SIZE = 5
-    }
 }
 

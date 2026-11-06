@@ -3,7 +3,7 @@ package io.dfox.commerce.service
 import io.dfox.commerce.domain.ProductProblem
 import kotlin.uuid.Uuid
 
-sealed interface AdminServiceError
+sealed interface AdminServiceError : ServiceError
 
 data class InvalidProduct(val problems: List<ProductProblem>): AdminServiceError
 

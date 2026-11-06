@@ -1,5 +1,6 @@
-package io.dfox.commerce.domain
+package io.dfox.commerce.infrastructure
 
+import io.dfox.commerce.domain.*
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -7,8 +8,6 @@ import com.github.michaelbull.result.get
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.onOk
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import java.util.concurrent.ConcurrentHashMap
@@ -20,12 +19,7 @@ class InMemoryCartRepository : CartRepository {
     private val snapshots = ConcurrentHashMap<Uuid, Cart>()
     private val eventsByCart = ConcurrentHashMap<Uuid, CopyOnWriteArrayList<CartEvent>>()
 
-    // Dropping the oldest events means tryEmit never fails, and a slow subscriber
-    // misses events rather than holding up a save
-    private val _events = MutableSharedFlow<CartEvent>(
-        replay = CartRepository.EVENT_REPLAY_SIZE,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    private val _events = eventFlow<CartEvent>()
 
     override val events: SharedFlow<CartEvent> = _events.asSharedFlow()
 

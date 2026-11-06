@@ -1,5 +1,7 @@
-package io.dfox.commerce.domain
+package io.dfox.commerce.infrastructure
 
+import io.dfox.commerce.domain.*
+import io.dfox.commerce.service.now
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import kotlinx.coroutines.CoroutineStart
@@ -431,7 +433,7 @@ class InMemoryCartRepositoryTest {
     fun testSlowSubscriberDoesNotHoldUpSaves() = runBlocking {
         val repository = InMemoryCartRepository()
         val cartId = Uuid.random()
-        val saves = CartRepository.EVENT_REPLAY_SIZE * 2
+        val saves = (EVENT_REPLAY_SIZE + EVENT_BUFFER_SIZE) * 2
 
         val slow = launch(start = CoroutineStart.UNDISPATCHED) {
             repository.events.collect { awaitCancellation() }

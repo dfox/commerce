@@ -3,8 +3,8 @@ package io.dfox.commerce.service
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
-import io.dfox.commerce.domain.InMemoryInventoryRepository
-import io.dfox.commerce.domain.InMemoryProductRepository
+import io.dfox.commerce.infrastructure.InMemoryInventoryRepository
+import io.dfox.commerce.infrastructure.InMemoryProductRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.ProductEvent
 import io.dfox.commerce.domain.ProductProblem

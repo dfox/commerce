@@ -1,0 +1,118 @@
+package io.dfox.commerce
+
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.CartCreated
+import io.dfox.commerce.domain.CartRepository
+import io.dfox.commerce.infrastructure.InMemoryCartRepository
+import io.dfox.commerce.infrastructure.InMemoryInventoryRepository
+import io.dfox.commerce.domain.InventoryRepository
+import io.dfox.commerce.domain.ProductCreated
+import io.dfox.commerce.domain.SnapshotUpdates
+import io.dfox.commerce.domain.StockReceived
+import io.dfox.commerce.service.now
+import io.dfox.commerce.service.CartNotFound
+import io.dfox.commerce.service.CartSnapshotsUpdated
+import io.dfox.commerce.service.CartSnapshotUpdatesFailed
+import io.dfox.commerce.service.ReservationExpiryFailed
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+class BusTest {
+
+    private suspend fun Flow<Any>.await(predicate: (Any) -> Boolean): Any =
+        withTimeout(10.seconds) { first(predicate) }
+
+    @Test
+    fun testCarriesDomainEventsFromEveryRepository() = runBlocking {
+        val bus = Dependencies().bus
+
+        val _ = bus.await { it is CartCreated }
+        val _ = bus.await { it is StockReceived }
+        val _ = bus.await { it is ProductCreated }
+    }
+
+    @Test
+    fun testCarriesServiceErrors() = runBlocking {
+        val dependencies = Dependencies()
+        val error = CartNotFound(Uuid.random())
+
+        dependencies.serviceErrors.publish(error)
+
+        val _ = dependencies.bus.await { it == error }
+    }
+
+    @Test
+    fun testCarriesEventsFromBackgroundJobs() = runBlocking {
+        val dependencies = Dependencies(jobInterval = 1.milliseconds)
+
+        val job = dependencies.cartSnapshotUpdates.launchIn(this)
+        val message = dependencies.bus.await { it is CartSnapshotsUpdated }
+        job.cancel()
+
+        assertEquals(1, (message as CartSnapshotsUpdated).updated)
+    }
+
+    @Test
+    fun testCarriesErrorsFromBackgroundJobs() = runBlocking {
+        val cartRepository = object : CartRepository by InMemoryCartRepository() {
+            override suspend fun updateSnapshots(): SnapshotUpdates = throw IllegalStateException("Update failed")
+        }
+        val inventoryRepository = object : InventoryRepository by InMemoryInventoryRepository() {
+            override suspend fun expireReservations(at: Instant): Int = throw IllegalStateException("Sweep failed")
+        }
+        val dependencies = Dependencies(
+            cartRepository = cartRepository,
+            inventoryRepository = inventoryRepository,
+            jobInterval = 1.milliseconds
+        )
+
+        val snapshots = dependencies.cartSnapshotUpdates.launchIn(this)
+        val expiry = dependencies.reservationExpiry.launchIn(this)
+        val _ = dependencies.bus.await { it is CartSnapshotUpdatesFailed }
+        val _ = dependencies.bus.await { it is ReservationExpiryFailed }
+        snapshots.cancel()
+        expiry.cancel()
+    }
+
+    @Test
+    fun testBurstOfEventsIsNotLost() = runBlocking {
+        val dependencies = Dependencies()
+        val productId = Uuid.random()
+        val burst = 1000
+        val subscribed = CompletableDeferred<Unit>()
+
+        // A replayed stock event from seeding shows that this has subscribed to the stock events
+        val received = async(Dispatchers.Default) {
+            dependencies.bus
+                .filter { message ->
+                    if (message is StockReceived) {
+                        subscribed.complete(Unit)
+                    }
+                    message is StockReceived && message.productId == productId
+                }
+                .take(burst)
+                .toList()
+        }
+        withTimeout(10.seconds) { subscribed.await() }
+
+        repeat(burst) {
+            dependencies.inventoryRepository.receive(productId, 1, now()).unwrap()
+        }
+
+        assertEquals(burst, withTimeout(10.seconds) { received.await() }.size)
+    }
+}

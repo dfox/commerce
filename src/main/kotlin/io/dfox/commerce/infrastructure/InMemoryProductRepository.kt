@@ -1,11 +1,10 @@
-package io.dfox.commerce.domain
+package io.dfox.commerce.infrastructure
 
+import io.dfox.commerce.domain.*
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.onOk
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import java.util.concurrent.ConcurrentHashMap
@@ -18,12 +17,7 @@ class InMemoryProductRepository : ProductRepository {
     private val storedById = ConcurrentHashMap<Uuid, Stored>()
     private val idsBySku = ConcurrentHashMap<String, Uuid>()
 
-    // Dropping the oldest events means tryEmit never fails, and a slow subscriber
-    // misses events rather than holding up a save
-    private val _events = MutableSharedFlow<ProductEvent>(
-        replay = ProductRepository.EVENT_REPLAY_SIZE,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    private val _events = eventFlow<ProductEvent>()
 
     override val events: SharedFlow<ProductEvent> = _events.asSharedFlow()
 

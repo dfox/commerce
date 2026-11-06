@@ -1,0 +1,57 @@
+package io.dfox.commerce
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.module.SimpleModule
+import com.fasterxml.jackson.databind.node.ObjectNode
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer
+import io.dfox.commerce.domain.ReservationStatus
+import io.dfox.commerce.http.commerceObjectMapper
+import io.dfox.commerce.service.ServiceError
+import io.dfox.commerce.service.ServiceFailure
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import org.slf4j.LoggerFactory
+
+private val logger = LoggerFactory.getLogger("io.dfox.commerce.Bus")
+
+// These stay out of the domain as annotations. A failure's stack trace goes to logback rather than
+// into its JSON, and some reservation statuses have no fields for JSON to show.
+private val busMapper = commerceObjectMapper.copy().registerModule(
+    SimpleModule("bus").apply {
+        addSerializer(Throwable::class.java, ToStringSerializer(Throwable::class.java))
+        addSerializer(ReservationStatus::class.java, ToStringSerializer(ReservationStatus::class.java))
+    }
+)
+
+/** The message as JSON, with a type because most messages don't say what they are. */
+private fun toJson(message: Any): String =
+    try {
+        val json = busMapper.valueToTree<JsonNode>(message)
+        if (json is ObjectNode) {
+            busMapper.createObjectNode().put("type", message.javaClass.simpleName).setAll<ObjectNode>(json).toString()
+        }
+        else {
+            json.toString()
+        }
+    } catch (e: IllegalArgumentException) {
+        // A message that can't be converted must not stop everything after it from being logged
+        "$message"
+    }
+
+/**
+ * Logs everything on [bus], until this scope is cancelled. This is the only logging in the
+ * application's own code, because its state and actions are all published. Events are info, errors
+ * that a caller caused are warnings, and failures in background work are errors with their cause.
+ */
+fun CoroutineScope.launchBusLogger(bus: Flow<Any>): Job = launch(Dispatchers.Default) {
+    bus.collect { message ->
+        when (message) {
+            is ServiceFailure -> logger.error(toJson(message), message.cause)
+            is ServiceError -> logger.warn(toJson(message))
+            else -> logger.info(toJson(message))
+        }
+    }
+}

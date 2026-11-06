@@ -9,13 +9,13 @@ import io.dfox.commerce.domain.CartEvent
 import io.dfox.commerce.domain.CartItemQuantityUpdated
 import io.dfox.commerce.domain.CartRepository
 import io.dfox.commerce.domain.CartRepositoryError
-import io.dfox.commerce.domain.InMemoryCartRepository
+import io.dfox.commerce.infrastructure.InMemoryCartRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.Reservation
 import io.dfox.commerce.domain.ReservationLine
 import io.dfox.commerce.domain.ReservationStatus
 import io.dfox.commerce.domain.changePrice
-import io.dfox.commerce.domain.now
+import io.dfox.commerce.service.now
 import io.dfox.commerce.domain.saveNew
 import io.ktor.client.plugins.sse.*
 import io.ktor.client.request.*
@@ -34,6 +34,9 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.api.AdminProduct as ApiAdminProduct
+import io.dfox.commerce.service.CartNotFound
+import io.dfox.commerce.service.CheckoutNotFound
+import io.dfox.commerce.service.ProductNotFound
 import io.dfox.commerce.api.Cart as ApiCart
 import io.dfox.commerce.api.Checkout as ApiCheckout
 import io.dfox.commerce.api.CheckoutItem as ApiCheckoutItem
@@ -73,7 +76,12 @@ class ServerTest {
 
         application {
             configureSerialization()
-            configureRouting(dependencies.cartService, dependencies.checkoutService, dependencies.adminService)
+            configureRouting(
+                dependencies.cartService,
+                dependencies.checkoutService,
+                dependencies.adminService,
+                dependencies.serviceErrors::publish
+            )
         }
 
         // As much stock as a cart can hold, so that these products only limit tests that want them to
@@ -97,7 +105,12 @@ class ServerTest {
 
         application {
             configureSerialization()
-            configureRouting(dependencies.cartService, dependencies.checkoutService, dependencies.adminService)
+            configureRouting(
+                dependencies.cartService,
+                dependencies.checkoutService,
+                dependencies.adminService,
+                dependencies.serviceErrors::publish
+            )
         }
 
         block()
@@ -772,6 +785,29 @@ class ServerTest {
         commerceObjectMapper
             .readValue(client.get("/admin/products").bodyAsText(), Array<ApiAdminProduct>::class.java)
             .single { it.id == id }
+
+    @Test
+    fun `failed requests publish the service's error`() = serverTest { dependencies ->
+        val unknown = Uuid.random()
+
+        val _ = client.get("/cart/$unknown")
+        val _ = client.post("/checkout/$unknown/cancel")
+        val _ = sendJson(HttpMethod.Post, "/admin/products/$unknown/stock/receive", """{"quantity":1}""")
+
+        assertEquals(
+            listOf(CartNotFound(unknown), CheckoutNotFound(unknown), ProductNotFound(unknown)),
+            dependencies.serviceErrors.errors.replayCache
+        )
+    }
+
+    @Test
+    fun `successful requests publish no errors`() = serverTest { dependencies ->
+        val checkout = startCheckout()
+        val _ = client.post("/checkout/${checkout.id}/complete")
+        val _ = client.get("/admin/products")
+
+        assertEquals(emptyList(), dependencies.serviceErrors.errors.replayCache)
+    }
 
     @Test
     fun `admin serves its own page and assets`() = serverTest {

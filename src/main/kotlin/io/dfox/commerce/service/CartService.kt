@@ -2,7 +2,9 @@ package io.dfox.commerce.service
 
 import com.github.michaelbull.result.*
 import io.dfox.commerce.domain.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharedFlow
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.CartNotFound as RepositoryCartNotFound
 import io.dfox.commerce.domain.InvalidQuantity as RepositoryInvalidQuantity
@@ -12,7 +14,8 @@ import io.dfox.commerce.domain.QuantityLimitExceeded as RepositoryQuantityLimitE
 class CartService(
     private val cartRepository: CartRepository,
     private val productRepository: ProductRepository,
-    private val inventoryRepository: InventoryRepository
+    private val inventoryRepository: InventoryRepository,
+    private val clock: () -> Instant = ::now
 ) {
     val events: SharedFlow<CartEvent> = cartRepository.events
 
@@ -20,7 +23,7 @@ class CartService(
 
     /** How many of each product can be bought, which is 0 for a product that has no stock */
     suspend fun findAvailability(ids: Set<Uuid>): Map<Uuid, Int> =
-        inventoryRepository.findAvailability(ids, now())
+        inventoryRepository.findAvailability(ids, clock())
 
     suspend fun findProductsByIds(ids: Set<Uuid>) = productRepository.findByIds(ids)
 
@@ -34,20 +37,38 @@ class CartService(
         productId: Uuid,
         quantity: Int
     ): Result<Cart, CartServiceError> =
-        changeCart(cartId) { cart -> cart.addItem(productId, quantity, now()) }
+        changeCart(cartId) { cart -> cart.addItem(productId, quantity, clock()) }
 
     suspend fun changeItemQuantity(
         cartId: Uuid,
         productId: Uuid,
         quantity: Int
     ): Result<Cart, CartServiceError> =
-        changeCart(cartId) { cart -> cart.updateQuantity(productId, quantity, now()) }
+        changeCart(cartId) { cart -> cart.updateQuantity(productId, quantity, clock()) }
 
     suspend fun removeItem(
         cartId: Uuid,
         productId: Uuid
     ): Result<Cart, CartServiceError> =
-        changeCart(cartId) { cart -> cart.removeItem(productId, now()) }
+        changeCart(cartId) { cart -> cart.removeItem(productId, clock()) }
+
+    /**
+     * Brings the cart snapshots up to date. Reads are still correct with old snapshots, so a
+     * failure is reported rather than thrown, and the next run tries again.
+     */
+    suspend fun updateSnapshots(): List<ServiceEvent> {
+        val at = clock()
+        return try {
+            val updates = cartRepository.updateSnapshots()
+            val updated: List<ServiceEvent> =
+                if (updates.updated > 0) listOf(CartSnapshotsUpdated(at, updates.updated)) else emptyList()
+            updated + updates.failures.map { (cartId, e) -> CartSnapshotFailed(at, cartId, e) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            listOf(CartSnapshotUpdatesFailed(at, e))
+        }
+    }
 
     private suspend fun changeCart(
         cartId: Uuid,
@@ -56,7 +77,7 @@ class CartService(
         val cart = cartRepository.findCart(cartId)
             ?: return Err(CartNotFound(cartId))
 
-        if (inventoryRepository.findActiveReservation(cartId, now()) != null) {
+        if (inventoryRepository.findActiveReservation(cartId, clock()) != null) {
             return Err(CheckoutInProgress(cartId))
         }
 

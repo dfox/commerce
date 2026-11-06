@@ -10,9 +10,9 @@ import io.dfox.commerce.domain.CartItemAdded
 import io.dfox.commerce.domain.CartItemQuantityUpdated
 import io.dfox.commerce.domain.CartRepository
 import io.dfox.commerce.domain.CartRepositoryError
-import io.dfox.commerce.domain.InMemoryCartRepository
-import io.dfox.commerce.domain.InMemoryInventoryRepository
-import io.dfox.commerce.domain.InMemoryProductRepository
+import io.dfox.commerce.infrastructure.InMemoryCartRepository
+import io.dfox.commerce.infrastructure.InMemoryInventoryRepository
+import io.dfox.commerce.infrastructure.InMemoryProductRepository
 import io.dfox.commerce.domain.InventoryError
 import io.dfox.commerce.domain.InventoryRepository
 import io.dfox.commerce.domain.Money

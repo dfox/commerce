@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlin.uuid.Uuid
 
 interface ProductRepository {
-    /** Saved events, starting with up to [EVENT_REPLAY_SIZE] recent ones for each new subscriber */
+    /** Saved events, starting with some recent ones for each new subscriber */
     val events: SharedFlow<ProductEvent>
 
     suspend fun findAll(): List<Product>
@@ -19,8 +19,4 @@ interface ProductRepository {
     suspend fun findEvents(productId: Uuid, fromSequenceNumber: Int): List<ProductEvent>
 
     suspend fun save(event: ProductEvent): Result<Unit, ProductRepositoryError>
-
-    companion object {
-        const val EVENT_REPLAY_SIZE = 5
-    }
 }
