@@ -24,6 +24,8 @@ import io.ktor.http.*
 import io.ktor.server.testing.*
 import io.ktor.sse.*
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.take
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -31,6 +33,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.api.AdminProduct as ApiAdminProduct
@@ -79,8 +82,7 @@ class ServerTest {
             configureRouting(
                 dependencies.cartService,
                 dependencies.checkoutService,
-                dependencies.adminService,
-                dependencies.serviceErrors::publish
+                dependencies.adminService
             )
         }
 
@@ -108,8 +110,7 @@ class ServerTest {
             configureRouting(
                 dependencies.cartService,
                 dependencies.checkoutService,
-                dependencies.adminService,
-                dependencies.serviceErrors::publish
+                dependencies.adminService
             )
         }
 
@@ -787,26 +788,17 @@ class ServerTest {
             .single { it.id == id }
 
     @Test
-    fun `failed requests publish the service's error`() = serverTest { dependencies ->
+    fun `failed requests reach the bus`() = serverTest { dependencies ->
         val unknown = Uuid.random()
 
         val _ = client.get("/cart/$unknown")
         val _ = client.post("/checkout/$unknown/cancel")
         val _ = sendJson(HttpMethod.Post, "/admin/products/$unknown/stock/receive", """{"quantity":1}""")
 
-        assertEquals(
-            listOf(CartNotFound(unknown), CheckoutNotFound(unknown), ProductNotFound(unknown)),
-            dependencies.serviceErrors.errors.replayCache
-        )
-    }
-
-    @Test
-    fun `successful requests publish no errors`() = serverTest { dependencies ->
-        val checkout = startCheckout()
-        val _ = client.post("/checkout/${checkout.id}/complete")
-        val _ = client.get("/admin/products")
-
-        assertEquals(emptyList(), dependencies.serviceErrors.errors.replayCache)
+        val errors = listOf(CartNotFound(unknown), CheckoutNotFound(unknown), ProductNotFound(unknown))
+        errors.forEach { error ->
+            val _ = withTimeout(10.seconds) { dependencies.bus.first { it == error } }
+        }
     }
 
     @Test

@@ -1,6 +1,7 @@
 package io.dfox.commerce.infrastructure
 
 import io.dfox.commerce.service.ServiceEvent
+import io.dfox.commerce.service.eventFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

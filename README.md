@@ -51,7 +51,7 @@ The admin page at http://localhost:8080/admin creates and edits products and cha
 | `POST /admin/products/{id}/stock/remove` | Remove stock that isn't reserved |
 
 ## Logging
-The domain and service layers don't log. Repositories, background jobs and the HTTP layer publish events and errors on flows, `Dependencies.bus` merges those into one stream, and `launchBusLogger` writes it to logback as JSON under the `io.dfox.commerce.Bus` logger: events at INFO, errors a caller caused at WARN, and background job failures at ERROR with their cause. This is separate from the event log in the UI, which only shows domain events. Ktor's own errors go to Ktor's logger.
+The domain and service layers don't log. Repositories, services and background jobs publish events and errors on flows, `Dependencies.bus` merges those into one stream, and `launchBusLogger` writes it to logback as JSON under the `io.dfox.commerce.Bus` logger: events at INFO, errors a caller caused at WARN, and background job failures at ERROR with their cause. This is separate from the event log in the UI, which only shows domain events. Ktor's own errors go to Ktor's logger.
 
 ## Frontend
 The React app lives in `frontend/`, with the shop and the admin page as separate bundles. Gradle downloads Node, builds the app and packages it into the server's resources, so they're served at http://localhost:8080/ and http://localhost:8080/admin with no separate step.

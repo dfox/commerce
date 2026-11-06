@@ -11,7 +11,6 @@ import io.dfox.commerce.domain.Product
 import io.dfox.commerce.domain.ProductRepository
 import io.dfox.commerce.service.now
 import io.dfox.commerce.infrastructure.PeriodicJob
-import io.dfox.commerce.infrastructure.ServiceErrors
 import io.dfox.commerce.service.AdminService
 import io.dfox.commerce.service.CartService
 import io.dfox.commerce.service.CheckoutService
@@ -45,8 +44,6 @@ open class Dependencies(
         inventoryRepository
     )
 
-    val serviceErrors = ServiceErrors()
-
     val cartSnapshotUpdates = PeriodicJob(jobInterval, cartService::updateSnapshots)
 
     val reservationExpiry = PeriodicJob(jobInterval, checkoutService::expireReservations)
@@ -58,7 +55,9 @@ open class Dependencies(
         productRepository.events,
         cartSnapshotUpdates.events,
         reservationExpiry.events,
-        serviceErrors.errors
+        cartService.errors,
+        checkoutService.errors,
+        adminService.errors
     )
 
     init {

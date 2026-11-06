@@ -54,10 +54,10 @@ service   CartService, CheckoutService, AdminService
     │
 domain    Aggregates, events, errors and repository interfaces
 
-infrastructure   In-memory repositories, event flows, periodic jobs
+infrastructure   In-memory repositories, periodic jobs
 ```
 
-`domain` and `service` hold the application's logic, and don't publish flows, schedule work, log or use any framework. Infrastructure depends on them and never the other way round. They do use coroutines, because their functions suspend, and repository interfaces expose their events as a `SharedFlow`.
+`domain` and `service` hold the application's logic, and don't schedule work, log or use any framework. Infrastructure depends on them and never the other way round. They do use coroutines, because their functions suspend, repository interfaces expose their events as a `SharedFlow`, and services publish their errors on one.
 
 Routes call services and never touch repositories. Services return domain objects, and routes convert them to DTOs with `toApi`.
 
@@ -196,7 +196,7 @@ Each repository owns a `SharedFlow` of its events, and services simply expose it
 
 ### Event flow configuration
 
-Every flow of events or errors comes from `eventFlow` in `infrastructure`, whether it carries a repository's events, service errors or a job's results:
+Every flow of events or errors comes from `eventFlow` in `service`, whether it carries a repository's events, a service's errors or a job's results:
 
 ```kotlin
 MutableSharedFlow(
@@ -221,7 +221,7 @@ Application code doesn't log. Its state and actions are all published, so `Depen
 |---|---|---|
 | Domain events | Repositories | INFO |
 | `ServiceEvent` | `PeriodicJob` | INFO |
-| `ServiceError` | The HTTP layer, for every error a service returns | WARN |
+| `ServiceError` | Services, for every error they return | WARN |
 | `ServiceFailure` | `PeriodicJob` | ERROR, with the cause |
 
 The bus has no message type of its own, so the things on it don't need to know about it, and the logger chooses each level from the message's type. For example: `{"type":"StockReceived","productId":"…","sequenceNumber":1,"createdAt":"…","quantity":3}`.
@@ -233,7 +233,7 @@ The logger decides how messages become JSON, so the domain needs no serializatio
 - **A `ReservationStatus` is its text**, because some statuses have no fields for JSON to show.
 - **A message that can't be converted is logged as text**, so that it can't stop everything after it from being logged.
 
-Services only return their errors, and know nothing about the bus. Every failure already passes through one `respond…ServiceError` function per service on its way to the caller, so those publish it, through a function that `configureRouting` receives. A service failure is a warning because a caller can cause it, and it has already been reported to that caller. A background failure has no caller to tell, so the log is the only place it appears.
+Each service publishes every error it returns on an `errors` flow, as well as returning it, so an error reaches the bus whoever called the service. A service failure is a warning because a caller can cause it, and it has already been reported to that caller. A background failure has no caller to tell, so the log is the only place it appears.
 
 This is separate from the event log in the UI. `/events` sends only domain events, because it's a view of the domain for clients, whereas the bus is for operating the application. Anything else that needs to see everything can collect the bus too, and it will get its own subscription.
 
@@ -435,7 +435,7 @@ HTTP:     status code + ApiError
 - Names repeat between layers (`CartNotFound`, `InvalidQuantity`, `InsufficientStock`), so services import the domain versions under aliases such as `RepositoryCartNotFound`.
 - Service errors add what the domain doesn't know. `ProductShortage` adds a product name to the domain's `StockShortage`, so the message can name the product.
 - Errors that apply to both services, such as `CartNotFound` and `CartChanged`, implement both sealed interfaces.
-- All three services' hierarchies extend `ServiceError`, which is what the bus carries.
+- All three services' hierarchies extend `ServiceError`, and each service publishes the errors it returns on an `errors` flow, for the bus.
 - Background work has no caller to explain an error to, so a failure is a `ServiceFailure`. It's a `ServiceEvent` that holds the exception, returned and published like any other event from that work.
 - Mappings throw for impossible cases, such as `CartAlreadyExists` when changing an existing cart. The type system allows those cases, but reaching one indicates a bug.
 
@@ -603,8 +603,8 @@ No mocking library is used. Tests run against real in-memory implementations.
 | Repository | `InMemoryCartRepositoryTest`, `InMemoryInventoryRepositoryTest`, `InMemoryProductRepositoryTest` | Conflicts, concurrency, snapshots, publishing, atomicity |
 | Service | `CartServiceTest`, `CheckoutServiceTest`, `AdminServiceTest` | Coordination, ordering, idempotency, cancellation |
 | Background work | `BackgroundWorkTest`, `PeriodicJobTest` | What a run reports, cancellation, repeating until cancelled, what gets published |
-| Bus | `BusTest`, `BusLoggerTest` | Every source reaching the bus, no loss in a burst, log levels |
-| HTTP | `ServerTest` | Status codes, messages, SSE, publishing service errors, the seeded app, static assets |
+| Bus | `BusTest`, `BusLoggerTest`, `ServiceErrorsTest` | Every source reaching the bus, no loss in a burst, log levels |
+| HTTP | `ServerTest` | Status codes, messages, SSE, the seeded app, static assets |
 
 **Races are tested deterministically.** `InterleavingCartRepository` wraps the real repository using Kotlin delegation and runs an action just before the next save, "as if another writer got in after the caller's read." This reproduces a specific interleaving on every run, instead of hoping a stress test hits it. Stress tests cover the cases where the property matters more than the specific order, such as never overselling.
 
@@ -654,7 +654,6 @@ These came up while writing this document. They're from reading the code: none h
 ### Limits of the bus
 
 19. **Failures outside the services aren't on the bus, by design.** The bus covers the application's own state and actions, so Ktor's errors stay with Ktor's logger. A malformed ID or body gets its 400 before any service runs, and nothing is logged for it. An unexpected exception, which indicates a bug, is logged by Ktor.
-20. **Only the HTTP layer publishes service errors.** It's the only caller today, but another way into the application, such as a message consumer, would need to publish its own.
-21. **Most seed data isn't logged.** `Dependencies` seeds its data before anything can collect the bus, so the logger only gets the replay of the last 5 events from each flow at startup.
-22. **The bus has no overall order.** Each flow stays in order, but merging them means that events from different flows can appear in either order, such as a product's `StockReceived` before its `ProductCreated`. Each event's `createdAt` shows when it happened, and the log's own timestamp doesn't.
-23. **The log can still miss events.** A subscriber that falls more than 1024 events behind a flow loses the oldest, because publishing never waits for it. The log could also lose whatever is still buffered when the process stops.
+20. **Most seed data isn't logged.** `Dependencies` seeds its data before anything can collect the bus, so the logger only gets the replay of the last 5 events from each flow at startup.
+21. **The bus has no overall order.** Each flow stays in order, but merging them means that events from different flows can appear in either order, such as a product's `StockReceived` before its `ProductCreated`. Each event's `createdAt` shows when it happened, and the log's own timestamp doesn't.
+22. **The log can still miss events.** A subscriber that falls more than 1024 events behind a flow loses the oldest, because publishing never waits for it. The log could also lose whatever is still buffered when the process stops.

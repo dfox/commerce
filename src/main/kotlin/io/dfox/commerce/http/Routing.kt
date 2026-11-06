@@ -32,7 +32,6 @@ import io.dfox.commerce.service.InvalidQuantity
 import io.dfox.commerce.service.ItemNotInCart
 import io.dfox.commerce.service.ProductNotFound
 import io.dfox.commerce.service.QuantityLimitExceeded
-import io.dfox.commerce.service.ServiceError
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.http.content.*
@@ -42,7 +41,6 @@ import io.ktor.server.routing.*
 import io.ktor.server.sse.*
 import io.ktor.server.util.*
 import io.ktor.sse.*
-import io.ktor.util.*
 import kotlinx.coroutines.flow.merge
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
@@ -50,21 +48,12 @@ import io.dfox.commerce.domain.Cart as DomainCart
 import io.dfox.commerce.domain.Event as DomainEvent
 
 
-private val PublishServiceError = AttributeKey<(ServiceError) -> Unit>("PublishServiceError")
-
-/** Every failure that a service returns comes through here on its way to the caller. */
-internal fun RoutingCall.publishServiceError(error: ServiceError) {
-    application.attributes[PublishServiceError](error)
-}
-
 fun Application.configureRouting(
     cartService: CartService,
     checkoutService: CheckoutService,
-    adminService: AdminService,
-    publishError: (ServiceError) -> Unit
+    adminService: AdminService
 ) {
     install(SSE)
-    attributes.put(PublishServiceError, publishError)
 
     routing {
         staticResources("/", "static")
@@ -190,7 +179,6 @@ private suspend fun RoutingCall.respondCheckout(result: Result<Checkout, Checkou
 }
 
 private suspend fun RoutingCall.respondCheckoutServiceError(error: CheckoutServiceError) {
-    publishServiceError(error)
     when (error) {
         is CartNotFound, is CheckoutNotFound ->
             respond(HttpStatusCode.NotFound)
@@ -220,7 +208,6 @@ private fun ReservationStatus.toClosedError(): ApiError =
     }
 
 private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError) {
-    publishServiceError(error)
     when (error) {
         is InvalidQuantity ->
             respond(HttpStatusCode.BadRequest, ApiError.InvalidQuantity(error.quantity))

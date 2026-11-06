@@ -10,7 +10,6 @@ import io.dfox.commerce.domain.CartItemAdded
 import io.dfox.commerce.domain.CartRepository
 import io.dfox.commerce.domain.CartRepositoryError
 import io.dfox.commerce.domain.CartVersionConflict
-import io.dfox.commerce.infrastructure.EVENT_REPLAY_SIZE
 import io.dfox.commerce.infrastructure.InMemoryCartRepository
 import io.dfox.commerce.infrastructure.InMemoryInventoryRepository
 import io.dfox.commerce.infrastructure.InMemoryProductRepository

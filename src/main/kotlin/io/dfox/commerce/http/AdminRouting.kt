@@ -87,7 +87,6 @@ private suspend fun RoutingCall.respondProduct(
 }
 
 private suspend fun RoutingCall.respondAdminServiceError(error: AdminServiceError) {
-    publishServiceError(error)
     when (error) {
         is ProductNotFound ->
             respond(HttpStatusCode.NotFound)

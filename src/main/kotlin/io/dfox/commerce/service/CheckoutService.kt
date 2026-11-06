@@ -5,6 +5,7 @@ import io.dfox.commerce.domain.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -23,6 +24,10 @@ class CheckoutService(
 ) {
     val events: SharedFlow<InventoryEvent> = inventoryRepository.events
 
+    private val _errors = eventFlow<CheckoutServiceError>()
+
+    val errors: SharedFlow<CheckoutServiceError> = _errors.asSharedFlow()
+
     suspend fun findProductsByIds(ids: Set<Uuid>) = productRepository.findByIds(ids)
 
     suspend fun findActive(cartId: Uuid): Reservation? =
@@ -32,7 +37,10 @@ class CheckoutService(
      * Holds stock for everything in the cart at today's prices, or returns the cart's checkout if
      * it has one. Those prices stay fixed for as long as the checkout lasts.
      */
-    suspend fun start(cartId: Uuid): Result<Reservation, CheckoutServiceError> {
+    suspend fun start(cartId: Uuid): Result<Reservation, CheckoutServiceError> =
+        tryToStart(cartId).publishError()
+
+    private suspend fun tryToStart(cartId: Uuid): Result<Reservation, CheckoutServiceError> {
         val cart = cartRepository.findCart(cartId)
             ?: return Err(CartNotFound(cartId))
 
@@ -73,7 +81,10 @@ class CheckoutService(
      * Buys the checkout's items. The steps run in this order so that a failure can't lose a sale
      * or strand stock. Completing again after success returns the same result.
      */
-    suspend fun complete(id: Uuid): Result<Reservation, CheckoutServiceError> {
+    suspend fun complete(id: Uuid): Result<Reservation, CheckoutServiceError> =
+        tryToComplete(id).publishError()
+
+    private suspend fun tryToComplete(id: Uuid): Result<Reservation, CheckoutServiceError> {
         val existing = inventoryRepository.findReservation(id)
             ?: return Err(CheckoutNotFound(id))
 
@@ -126,7 +137,10 @@ class CheckoutService(
     }
 
     /** Releases the checkout's stock. Cancelling again returns its status without changing it. */
-    suspend fun cancel(id: Uuid): Result<Reservation, CheckoutServiceError> {
+    suspend fun cancel(id: Uuid): Result<Reservation, CheckoutServiceError> =
+        tryToCancel(id).publishError()
+
+    private suspend fun tryToCancel(id: Uuid): Result<Reservation, CheckoutServiceError> {
         val existing = inventoryRepository.findReservation(id)
             ?: return Err(CheckoutNotFound(id))
 
@@ -149,6 +163,9 @@ class CheckoutService(
             listOf(ReservationExpiryFailed(at, e))
         }
     }
+
+    private fun <T> Result<T, CheckoutServiceError>.publishError(): Result<T, CheckoutServiceError> =
+        onErr { error -> _errors.tryEmit(error) }
 
     private suspend fun RepositoryInsufficientStock.toServiceError(): InsufficientStock {
         val products = productRepository.findByIds(shortages.map { it.productId }.toSet())

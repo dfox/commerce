@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure
+package io.dfox.commerce.service
 
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow

@@ -4,6 +4,7 @@ import com.github.michaelbull.result.*
 import io.dfox.commerce.domain.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.CartNotFound as RepositoryCartNotFound
@@ -19,6 +20,10 @@ class CartService(
 ) {
     val events: SharedFlow<CartEvent> = cartRepository.events
 
+    private val _errors = eventFlow<CartServiceError>()
+
+    val errors: SharedFlow<CartServiceError> = _errors.asSharedFlow()
+
     suspend fun findProducts() = productRepository.findAll()
 
     /** How many of each product can be bought, which is 0 for a product that has no stock */
@@ -30,7 +35,7 @@ class CartService(
     suspend fun findProductById(id: Uuid) = productRepository.findById(id)
 
     suspend fun findCart(cartId: Uuid): Result<Cart, CartServiceError> =
-        cartRepository.findCart(cartId).toResultOr { CartNotFound(cartId) }
+        cartRepository.findCart(cartId).toResultOr { CartNotFound(cartId) }.publishError()
 
     suspend fun addItem(
         cartId: Uuid,
@@ -71,6 +76,15 @@ class CartService(
     }
 
     private suspend fun changeCart(
+        cartId: Uuid,
+        change: (cart: Cart) -> Result<CartEvent, CartError>
+    ): Result<Cart, CartServiceError> =
+        tryToChangeCart(cartId, change).publishError()
+
+    private fun <T> Result<T, CartServiceError>.publishError(): Result<T, CartServiceError> =
+        onErr { error -> _errors.tryEmit(error) }
+
+    private suspend fun tryToChangeCart(
         cartId: Uuid,
         change: (cart: Cart) -> Result<CartEvent, CartError>
     ): Result<Cart, CartServiceError> {

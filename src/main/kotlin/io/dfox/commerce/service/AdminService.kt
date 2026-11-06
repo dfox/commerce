@@ -3,6 +3,7 @@ package io.dfox.commerce.service
 import com.github.michaelbull.result.*
 import io.dfox.commerce.domain.*
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.DuplicateSku as RepositoryDuplicateSku
@@ -19,6 +20,10 @@ class AdminService(
     private val clock: () -> Instant = ::now
 ) {
     val events: SharedFlow<ProductEvent> = productRepository.events
+
+    private val _errors = eventFlow<AdminServiceError>()
+
+    val errors: SharedFlow<AdminServiceError> = _errors.asSharedFlow()
 
     suspend fun findProducts(): List<ProductWithStock> {
         val products = productRepository.findAll()
@@ -39,9 +44,19 @@ class AdminService(
                     .map { withStock(Product.applyCreate(event)) }
                     .mapError { error -> error.toServiceError() }
             }
+            .publishError()
 
     /** [version] is the one that the caller read, so that a stale change can't undo a newer one. */
     suspend fun updateProduct(
+        id: Uuid,
+        version: Int,
+        name: String,
+        description: String,
+        priceMinorUnits: Long
+    ): Result<ProductWithStock, AdminServiceError> =
+        tryToUpdateProduct(id, version, name, description, priceMinorUnits).publishError()
+
+    private suspend fun tryToUpdateProduct(
         id: Uuid,
         version: Int,
         name: String,
@@ -72,6 +87,15 @@ class AdminService(
         changeStock(id) { inventoryRepository.remove(id, quantity, clock()) }
 
     private suspend fun changeStock(
+        id: Uuid,
+        change: suspend () -> Result<Unit, InventoryError>
+    ): Result<ProductWithStock, AdminServiceError> =
+        tryToChangeStock(id, change).publishError()
+
+    private fun <T> Result<T, AdminServiceError>.publishError(): Result<T, AdminServiceError> =
+        onErr { error -> _errors.tryEmit(error) }
+
+    private suspend fun tryToChangeStock(
         id: Uuid,
         change: suspend () -> Result<Unit, InventoryError>
     ): Result<ProductWithStock, AdminServiceError> {

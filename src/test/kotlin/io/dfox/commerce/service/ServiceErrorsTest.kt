@@ -1,0 +1,105 @@
+package io.dfox.commerce.service
+
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.Cart
+import io.dfox.commerce.domain.ProductProblem
+import io.dfox.commerce.domain.saveNew
+import io.dfox.commerce.infrastructure.InMemoryCartRepository
+import io.dfox.commerce.infrastructure.InMemoryInventoryRepository
+import io.dfox.commerce.infrastructure.InMemoryProductRepository
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+class ServiceErrorsTest {
+
+    private val at = Instant.parse("2026-01-01T12:00:00Z")
+    private val cartId = Uuid.random()
+    private val productId = Uuid.random()
+
+    private val cartRepository = InMemoryCartRepository()
+    private val productRepository = InMemoryProductRepository()
+    private val inventoryRepository = InMemoryInventoryRepository()
+    private val cartService = CartService(cartRepository, productRepository, inventoryRepository)
+    private val checkoutService = CheckoutService(cartRepository, productRepository, inventoryRepository)
+    private val adminService = AdminService(productRepository, inventoryRepository)
+
+    private suspend fun saveCartWithItem() {
+        cartRepository.save(Cart.create(cartId, at)).unwrap()
+        productRepository.saveNew(productId)
+        inventoryRepository.receive(productId, 5, at).unwrap()
+        val _ = cartService.addItem(cartId, productId, 1).unwrap()
+    }
+
+    @Test
+    fun testCartServicePublishesWhatItReturns() = runBlocking {
+        val notFound = cartService.findCart(cartId).getError()
+        val notFoundToChange = cartService.addItem(cartId, productId, 1).getError()
+        cartRepository.save(Cart.create(cartId, at)).unwrap()
+        val invalid = cartService.addItem(cartId, productId, 0).getError()
+        val notInCart = cartService.removeItem(cartId, productId).getError()
+        val notInCartToChange = cartService.changeItemQuantity(cartId, productId, 1).getError()
+
+        assertEquals(
+            listOf(notFound, notFoundToChange, invalid, notInCart, notInCartToChange),
+            cartService.errors.replayCache
+        )
+        assertEquals(CartNotFound(cartId), notFound)
+        assertEquals(InvalidQuantity(0), invalid)
+    }
+
+    @Test
+    fun testCheckoutServicePublishesWhatItReturns() = runBlocking {
+        val unknown = Uuid.random()
+
+        val cartNotFound = checkoutService.start(cartId).getError()
+        val notFoundToComplete = checkoutService.complete(unknown).getError()
+        val notFoundToCancel = checkoutService.cancel(unknown).getError()
+
+        assertEquals(
+            listOf(cartNotFound, notFoundToComplete, notFoundToCancel),
+            checkoutService.errors.replayCache
+        )
+        assertEquals(CheckoutNotFound(unknown), notFoundToCancel)
+    }
+
+    @Test
+    fun testAdminServicePublishesWhatItReturns() = runBlocking {
+        val invalid = adminService.createProduct("", "Lamp", "", 1).getError()
+        val notFoundToUpdate = adminService.updateProduct(productId, 0, "Lamp", "", 1).getError()
+        val notFoundToReceive = adminService.receiveStock(productId, 1).getError()
+        val notFoundToRemove = adminService.removeStock(productId, 1).getError()
+
+        assertEquals(
+            listOf(invalid, notFoundToUpdate, notFoundToReceive, notFoundToRemove),
+            adminService.errors.replayCache
+        )
+        assertEquals(InvalidProduct(listOf(ProductProblem.INVALID_SKU)), invalid)
+    }
+
+    @Test
+    fun testSuccessPublishesNoError() = runBlocking {
+        saveCartWithItem()
+        val checkout = checkoutService.start(cartId).unwrap()
+        val _ = checkoutService.complete(checkout.id).unwrap()
+        val _ = checkoutService.complete(checkout.id).unwrap()
+        val _ = adminService.createProduct("NEW", "Lamp", "", 1).unwrap()
+        val _ = adminService.receiveStock(productId, 1).unwrap()
+
+        assertEquals(emptyList(), cartService.errors.replayCache)
+        assertEquals(emptyList(), checkoutService.errors.replayCache)
+        assertEquals(emptyList(), adminService.errors.replayCache)
+    }
+
+    @Test
+    fun testReturningTheActiveCheckoutIsNotAnError() = runBlocking {
+        saveCartWithItem()
+        val first = checkoutService.start(cartId).unwrap()
+
+        assertEquals(first, checkoutService.start(cartId).unwrap())
+        assertEquals(emptyList(), checkoutService.errors.replayCache)
+    }
+}

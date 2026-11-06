@@ -1,6 +1,8 @@
 package io.dfox.commerce.infrastructure
 
 import io.dfox.commerce.domain.*
+import io.dfox.commerce.service.EVENT_BUFFER_SIZE
+import io.dfox.commerce.service.EVENT_REPLAY_SIZE
 import io.dfox.commerce.service.now
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap

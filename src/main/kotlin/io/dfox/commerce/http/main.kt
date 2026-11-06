@@ -22,8 +22,7 @@ fun main(args: Array<String>) {
         configureRouting(
             dependencies.cartService,
             dependencies.checkoutService,
-            dependencies.adminService,
-            dependencies.serviceErrors::publish
+            dependencies.adminService
         )
 
     }.start(wait = true)

@@ -1,5 +1,6 @@
 package io.dfox.commerce
 
+import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.CartCreated
 import io.dfox.commerce.domain.CartRepository
@@ -13,6 +14,8 @@ import io.dfox.commerce.service.now
 import io.dfox.commerce.service.CartNotFound
 import io.dfox.commerce.service.CartSnapshotsUpdated
 import io.dfox.commerce.service.CartSnapshotUpdatesFailed
+import io.dfox.commerce.service.CheckoutNotFound
+import io.dfox.commerce.service.ProductNotFound
 import io.dfox.commerce.service.ReservationExpiryFailed
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -46,13 +49,20 @@ class BusTest {
     }
 
     @Test
-    fun testCarriesServiceErrors() = runBlocking {
+    fun testCarriesErrorsFromEveryService() = runBlocking {
         val dependencies = Dependencies()
-        val error = CartNotFound(Uuid.random())
+        val unknown = Uuid.random()
 
-        dependencies.serviceErrors.publish(error)
+        val cartError = dependencies.cartService.findCart(unknown).getError()
+        val checkoutError = dependencies.checkoutService.cancel(unknown).getError()
+        val adminError = dependencies.adminService.receiveStock(unknown, 1).getError()
 
-        val _ = dependencies.bus.await { it == error }
+        assertEquals(CartNotFound(unknown), cartError)
+        assertEquals(CheckoutNotFound(unknown), checkoutError)
+        assertEquals(ProductNotFound(unknown), adminError)
+        listOf(cartError, checkoutError, adminError).forEach { error ->
+            val _ = dependencies.bus.await { it == error }
+        }
     }
 
     @Test
