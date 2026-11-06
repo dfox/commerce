@@ -30,7 +30,7 @@ class Cart private constructor(
             when (event) {
                 is CartItemAdded -> checkEventQuantity(event.quantity)
                 is CartItemQuantityUpdated -> checkEventQuantity(event.quantity)
-                is CartCreated, is CartItemRemoved -> Unit
+                is CartCreated, is CartItemRemoved, is CartCheckedOut -> Unit
             }
         }
 
@@ -67,6 +67,7 @@ class Cart private constructor(
             is CartItemAdded -> applyCartItemAdded(event)
             is CartItemRemoved -> applyCartItemRemoved(event)
             is CartItemQuantityUpdated -> applyCartItemQuantityUpdated(event)
+            is CartCheckedOut -> Cart(id, version + 1, emptyList())
             is CartCreated ->
                 throw IllegalStateException("Cannot apply CartCreated to existing cart")
         }

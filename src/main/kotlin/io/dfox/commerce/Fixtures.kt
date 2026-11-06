@@ -4,6 +4,21 @@ import io.dfox.commerce.domain.Product
 import kotlin.uuid.Uuid
 
 object Fixtures {
+    /** Stock to start with. A product that isn't listed here has none, so it's out of stock. */
+    val stockBySku = mapOf(
+        "KIT-1001" to 25,
+        "KIT-1002" to 40,
+        "KIT-1003" to 15,
+        "KIT-1004" to 3,
+        "HOM-2001" to 12,
+        "HOM-2002" to 60,
+        "HOM-2003" to 2,
+        "OFF-3001" to 50,
+        "OFF-3002" to 1,
+        "OUT-4002" to 20,
+        "OUT-4003" to 35
+    )
+
     val products = listOf(
         Product(
             Uuid.random(),

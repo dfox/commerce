@@ -25,7 +25,20 @@ type CartState =
   | { status: "error"; message: string }
   | { status: "loaded"; cart: Cart };
 
-async function fetchCart(id: string, signal: AbortSignal): Promise<Cart> {
+type Checkout = {
+  id: string;
+  cartId: string;
+  status: string;
+  expiresAt: string;
+};
+
+// The server explains most failures in the response body, and the fallback covers the rest
+async function responseError(response: Response, fallback: string): Promise<Error> {
+  const message = await response.text();
+  return new Error(message || `${fallback} (HTTP ${response.status})`);
+}
+
+async function fetchCart(id: string, signal?: AbortSignal): Promise<Cart> {
   const response = await fetch(`/cart/${id}`, { signal });
   if (!response.ok) {
     throw new Error(`Could not load the cart (HTTP ${response.status})`);
@@ -33,54 +46,93 @@ async function fetchCart(id: string, signal: AbortSignal): Promise<Cart> {
   return response.json();
 }
 
-async function addCartItem(id: string, productId: string): Promise<Cart> {
+async function addCartItem(id: string, productId: string): Promise<void> {
   const response = await fetch(`/cart/${id}/items`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ productId, quantity: 1 }),
   });
   if (!response.ok) {
-    throw new Error(`Could not add the product (HTTP ${response.status})`);
+    throw await responseError(response, "Could not add the product");
   }
-  return response.json();
 }
 
 async function setCartItemQuantity(
   id: string,
   productId: string,
   quantity: number,
-): Promise<Cart> {
+): Promise<void> {
   const response = await fetch(`/cart/${id}/items/${productId}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ quantity }),
   });
   if (!response.ok) {
-    throw new Error(`Could not update the quantity (HTTP ${response.status})`);
+    throw await responseError(response, "Could not update the quantity");
   }
-  return response.json();
 }
 
-async function removeCartItem(id: string, productId: string): Promise<Cart> {
+async function removeCartItem(id: string, productId: string): Promise<void> {
   const response = await fetch(`/cart/${id}/items/${productId}`, {
     method: "DELETE",
   });
   if (!response.ok) {
-    throw new Error(`Could not remove the item (HTTP ${response.status})`);
+    throw await responseError(response, "Could not remove the item");
+  }
+}
+
+/** The cart's active checkout, or null if it doesn't have one */
+async function fetchCheckout(cartId: string, signal?: AbortSignal): Promise<Checkout | null> {
+  const response = await fetch(`/cart/${cartId}/checkout`, { signal });
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new Error(`Could not load the checkout (HTTP ${response.status})`);
   }
   return response.json();
 }
 
+async function startCheckout(cartId: string): Promise<void> {
+  const response = await fetch(`/cart/${cartId}/checkout`, { method: "POST" });
+  if (!response.ok) {
+    throw await responseError(response, "Could not start the checkout");
+  }
+}
+
+async function completeCheckout(id: string): Promise<void> {
+  const response = await fetch(`/checkout/${id}/complete`, { method: "POST" });
+  if (!response.ok) {
+    throw await responseError(response, "Could not place the order");
+  }
+}
+
+async function cancelCheckout(id: string): Promise<void> {
+  const response = await fetch(`/checkout/${id}/cancel`, { method: "POST" });
+  if (!response.ok) {
+    throw await responseError(response, "Could not cancel the checkout");
+  }
+}
+
 export function App() {
   const [state, setState] = useState<CartState>({ status: "loading" });
+  const [checkout, setCheckout] = useState<Checkout | null>(null);
   const [updating, setUpdating] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [productsVersion, setProductsVersion] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
 
-    fetchCart(CART_ID, controller.signal)
-      .then((cart) => setState({ status: "loaded", cart }))
+    Promise.all([
+      fetchCart(CART_ID, controller.signal),
+      fetchCheckout(CART_ID, controller.signal),
+    ])
+      .then(([cart, checkout]) => {
+        setState({ status: "loaded", cart });
+        setCheckout(checkout);
+      })
       .catch((error: Error) => {
         if (!controller.signal.aborted) {
           setState({ status: "error", message: error.message });
@@ -90,25 +142,66 @@ export function App() {
     return () => controller.abort();
   }, []);
 
-  function updateCart(update: Promise<Cart>) {
-    setUpdating(true);
-    setUpdateError(null);
-
-    update
-      .then((cart) => setState({ status: "loaded", cart }))
-      .catch((error: Error) => setUpdateError(error.message))
-      .finally(() => setUpdating(false));
+  /** Brings the page up to date with the server, and returns the active checkout */
+  async function reload(): Promise<Checkout | null> {
+    const [cart, checkout] = await Promise.all([fetchCart(CART_ID), fetchCheckout(CART_ID)]);
+    setState({ status: "loaded", cart });
+    setCheckout(checkout);
+    setProductsVersion((version) => version + 1);
+    return checkout;
   }
 
-  const canUpdate = state.status === "loaded" && !updating;
+  // Reloads whether or not the action worked, because a failure usually means that the page
+  // was out of date. For example, the checkout may have expired or stock may have run out.
+  async function runAction(action: () => Promise<void>) {
+    setUpdating(true);
+    setUpdateError(null);
+    setNotice(null);
+
+    let failed = false;
+    try {
+      await action();
+    } catch (error) {
+      failed = true;
+      setUpdateError((error as Error).message);
+    }
+
+    try {
+      await reload();
+    } catch (error) {
+      if (!failed) {
+        setUpdateError((error as Error).message);
+      }
+    } finally {
+      setUpdating(false);
+    }
+  }
+
+  // Clocks can differ, so the server decides whether the checkout has really expired. If an
+  // action is running, it will reload when it finishes.
+  async function onExpired() {
+    if (updating) {
+      return;
+    }
+    try {
+      if ((await reload()) === null) {
+        setNotice("Your checkout expired, so the items are no longer reserved.");
+      }
+    } catch (error) {
+      setUpdateError((error as Error).message);
+    }
+  }
+
+  const canUpdate = state.status === "loaded" && !updating && checkout === null;
 
   return (
     <main>
       <h1>Commerce</h1>
       <div className="columns">
         <ProductList
+          version={productsVersion}
           canAdd={canUpdate}
-          onAdd={(productId) => updateCart(addCartItem(CART_ID, productId))}
+          onAdd={(productId) => runAction(() => addCartItem(CART_ID, productId))}
         />
         <section>
           <h2>Your cart</h2>
@@ -119,19 +212,94 @@ export function App() {
               <CartItems
                 items={state.cart.items}
                 canUpdate={canUpdate}
-                onIncrease={(item) => updateCart(addCartItem(CART_ID, item.productId))}
+                onIncrease={(item) => runAction(() => addCartItem(CART_ID, item.productId))}
                 onDecrease={(item) =>
-                  updateCart(setCartItemQuantity(CART_ID, item.productId, item.quantity - 1))
+                  runAction(() => setCartItemQuantity(CART_ID, item.productId, item.quantity - 1))
                 }
-                onRemove={(item) => updateCart(removeCartItem(CART_ID, item.productId))}
+                onRemove={(item) => runAction(() => removeCartItem(CART_ID, item.productId))}
               />
             </div>
           )}
+          {state.status === "loaded" && checkout === null && state.cart.items.length > 0 && (
+            <div className="checkout">
+              <ActionButton
+                disabled={!canUpdate}
+                onClick={() => runAction(() => startCheckout(CART_ID))}
+              >
+                Checkout
+              </ActionButton>
+            </div>
+          )}
+          {checkout !== null && (
+            <CheckoutPanel
+              key={checkout.id}
+              checkout={checkout}
+              disabled={updating}
+              onExpired={onExpired}
+              onPlaceOrder={() =>
+                runAction(async () => {
+                  await completeCheckout(checkout.id);
+                  setNotice("Thank you! Your order has been placed.");
+                })
+              }
+              onCancel={() => runAction(() => cancelCheckout(checkout.id))}
+            />
+          )}
+          {notice && <p role="status">{notice}</p>}
           {updateError && <p role="alert">{updateError}</p>}
         </section>
       </div>
       <EventLog />
     </main>
+  );
+}
+
+function formatRemaining(milliseconds: number): string {
+  const seconds = Math.ceil(Math.max(milliseconds, 0) / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function CheckoutPanel({
+  checkout,
+  disabled,
+  onExpired,
+  onPlaceOrder,
+  onCancel,
+}: {
+  checkout: Checkout;
+  disabled: boolean;
+  onExpired: () => void;
+  onPlaceOrder: () => void;
+  onCancel: () => void;
+}) {
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const remaining = Date.parse(checkout.expiresAt) - now;
+  const expired = remaining <= 0;
+
+  useEffect(() => {
+    if (expired) {
+      onExpired();
+    }
+  }, [expired]);
+
+  return (
+    <div className="checkout">
+      <p className="checkout-timer">
+        Your items are reserved for <strong>{formatRemaining(remaining)}</strong>
+      </p>
+      <ActionButton disabled={disabled} onClick={onPlaceOrder}>
+        Place order
+      </ActionButton>
+      <ActionButton disabled={disabled} onClick={onCancel}>
+        Cancel
+      </ActionButton>
+    </div>
   );
 }
 

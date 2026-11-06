@@ -43,6 +43,14 @@ data class CartItemRemoved(
     val productId: Uuid
 ): CartEvent
 
+/** The cart's items were bought under the reservation, which leaves the cart empty and reusable. */
+data class CartCheckedOut(
+    override val id: Uuid,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val reservationId: Uuid
+): CartEvent
+
 sealed interface CartError
 
 data class InvalidQuantity(val quantity: Int): CartError

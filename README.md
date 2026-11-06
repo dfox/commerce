@@ -18,6 +18,21 @@ If the server starts successfully, you'll see the following output:
 2024-12-04 14:32:45.682 [main] INFO  Application - Responding at http://0.0.0.0:8080
 ```
 
+## Inventory and checkout
+Every stock change is recorded in a ledger of `StockReceived`, `StockReserved`, `StockReleased` and `StockCommitted` events. A product's available stock is what's on hand minus what's reserved.
+
+1. **Adding to a cart** checks availability but holds nothing, so two carts can both add the last unit.
+2. **Starting a checkout** reserves everything in the cart for 10 minutes, or nothing if any item is short. The cart can't be changed until the checkout ends.
+3. **Completing a checkout** empties the cart and turns the reservation into a sale. Payment isn't implemented, so completing a checkout means that it succeeded.
+4. **Cancelling or expiring** returns the stock. An expired reservation's stock counts as available straight away, and a sweep releases the reservation within 5 seconds.
+
+| Route | Description |
+|-------|-------------|
+| `POST /cart/{id}/checkout` | Start a checkout, or return the cart's active one |
+| `GET /cart/{id}/checkout` | Get the cart's active checkout |
+| `POST /checkout/{id}/complete` | Complete the checkout. Safe to retry. |
+| `POST /checkout/{id}/cancel` | Cancel the checkout. Safe to retry. |
+
 ## Frontend
 The React app lives in `frontend/`. Gradle downloads Node, builds the app and packages it into the server's resources, so it's served at http://localhost:8080/ with no separate step.
 

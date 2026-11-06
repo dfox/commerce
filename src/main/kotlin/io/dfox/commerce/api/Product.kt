@@ -7,7 +7,8 @@ data class Product(
     val id: Uuid,
     val sku: String,
     val name: String,
-    val description: String
+    val description: String,
+    val available: Int
 )
 
-fun DomainProduct.toApi(): Product = Product(id, sku, name, description)
+fun DomainProduct.toApi(available: Int): Product = Product(id, sku, name, description, available)

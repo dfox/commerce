@@ -1,0 +1,87 @@
+package io.dfox.commerce.domain
+
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
+import com.github.michaelbull.result.Result
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+/** One product's stock. [version] is the sequence number of its latest event, or 0 if none. */
+@ConsistentCopyVisibility
+data class InventoryItem private constructor(
+    val productId: Uuid,
+    val version: Int,
+    val onHand: Int,
+    val reserved: Int
+) {
+    val available: Int
+        get() = onHand - reserved
+
+    init {
+        if (reserved !in 0..onHand) {
+            throw IllegalStateException("Invalid stock: On hand: $onHand, Reserved: $reserved")
+        }
+    }
+
+    companion object {
+        fun create(productId: Uuid) = InventoryItem(productId, 0, 0, 0)
+    }
+
+    fun receive(quantity: Int, at: Instant): Result<StockReceived, InventoryError> =
+        if (quantity < 1) {
+            Err(InvalidStockQuantity(quantity))
+        }
+        else if (quantity > Int.MAX_VALUE - onHand) {
+            Err(StockLimitExceeded(productId, onHand, quantity))
+        }
+        else {
+            Ok(StockReceived(productId, version + 1, at, quantity))
+        }
+
+    fun applyEvent(event: InventoryEvent): InventoryItem {
+        if (event.productId != productId) {
+            throw IllegalStateException(
+                "Event belongs to another product: " +
+                "Product: $productId, " +
+                "Event product: ${event.productId}"
+            )
+        }
+        if (event.sequenceNumber != version + 1) {
+            throw IllegalStateException(
+                "Invalid sequence number: " +
+                "Version: $version, " +
+                "SequenceNumber: ${event.sequenceNumber}"
+            )
+        }
+        if (event.quantity < 1) {
+            throw IllegalStateException("Invalid quantity: ${event.quantity}")
+        }
+        val nextVersion = version + 1
+        return when (event) {
+            is StockReceived -> {
+                if (event.quantity > Int.MAX_VALUE - onHand) {
+                    throw IllegalStateException(
+                        "Too much stock: On hand: $onHand, Received: ${event.quantity}"
+                    )
+                }
+                copy(version = nextVersion, onHand = onHand + event.quantity)
+            }
+            is StockReserved -> {
+                if (event.quantity > available) {
+                    throw IllegalStateException(
+                        "Not enough stock: Available: $available, Reserved: ${event.quantity}"
+                    )
+                }
+                copy(version = nextVersion, reserved = reserved + event.quantity)
+            }
+            is StockReleased ->
+                copy(version = nextVersion, reserved = reserved - event.quantity)
+            is StockCommitted ->
+                copy(
+                    version = nextVersion,
+                    onHand = onHand - event.quantity,
+                    reserved = reserved - event.quantity
+                )
+        }
+    }
+}

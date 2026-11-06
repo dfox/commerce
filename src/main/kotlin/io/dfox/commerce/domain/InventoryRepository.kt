@@ -1,0 +1,65 @@
+package io.dfox.commerce.domain
+
+import com.github.michaelbull.result.Result
+import kotlinx.coroutines.flow.SharedFlow
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+/** Each method that changes stock is atomic, so it maps to one database transaction. */
+interface InventoryRepository {
+    /** Saved events, starting with up to [EVENT_REPLAY_SIZE] recent ones for each new subscriber */
+    val events: SharedFlow<InventoryEvent>
+
+    /** The product's stock, or null if it has never had any */
+    suspend fun findItem(productId: Uuid): InventoryItem?
+
+    /**
+     * How many of each product can be bought at [at], which is 0 for a product that has never had
+     * stock. Stock held by a reservation that has expired by then counts as available, even if the
+     * reservation hasn't been released yet. This doesn't change anything.
+     */
+    suspend fun findAvailability(productIds: Set<Uuid>, at: Instant): Map<Uuid, Int>
+
+    /** The product's saved events from [fromSequenceNumber] onwards, in order. */
+    suspend fun findEvents(productId: Uuid, fromSequenceNumber: Int): List<InventoryEvent>
+
+    suspend fun findReservation(id: Uuid): Reservation?
+
+    /** The cart's reservation that is holding stock at [now], including one that's completing */
+    suspend fun findActiveReservation(cartId: Uuid, now: Instant): Reservation?
+
+    suspend fun receive(productId: Uuid, quantity: Int, at: Instant): Result<Unit, InventoryError>
+
+    /**
+     * Holds stock for every line of [reservation], or for none of them. Reservations that are
+     * due to expire at [at] are released first, so their stock and their carts are free again.
+     *
+     * @throws IllegalStateException if [reservation] isn't new and active, which indicates a bug
+     */
+    suspend fun reserve(reservation: Reservation, at: Instant): Result<Reservation, InventoryError>
+
+    /** Stops an active reservation from expiring. Fails if it has already expired at [at]. */
+    suspend fun beginCompletion(id: Uuid, at: Instant): Result<Reservation, InventoryError>
+
+    /**
+     * Turns a completing reservation's hold into a sale. Does nothing if it's already committed.
+     *
+     * @throws IllegalStateException if the reservation is active, which indicates a bug because
+     * [beginCompletion] must succeed first
+     */
+    suspend fun commit(id: Uuid, at: Instant): Result<Reservation, InventoryError>
+
+    /**
+     * Returns the reservation's stock. Does nothing if it's already released, so the result keeps
+     * the original reason. A completing reservation can only be released for
+     * [ReleaseReason.CART_CHANGED], the one failure that can happen while it's completing.
+     */
+    suspend fun release(id: Uuid, reason: ReleaseReason, at: Instant): Result<Reservation, InventoryError>
+
+    /** Releases the active reservations that are due to expire at [at], and returns how many. */
+    suspend fun expireReservations(at: Instant): Int
+
+    companion object {
+        const val EVENT_REPLAY_SIZE = 5
+    }
+}

@@ -1,0 +1,568 @@
+package io.dfox.commerce.domain
+
+import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.unwrap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+class InMemoryInventoryRepositoryTest {
+
+    private val productA = Uuid.random()
+    private val productB = Uuid.random()
+    private val at = Instant.parse("2026-01-01T12:00:00Z")
+    private val expiresAt = at + 10.minutes
+    private val afterExpiry = expiresAt + 1.minutes
+
+    private val repository = InMemoryInventoryRepository()
+
+    private fun reservationOf(
+        vararg lines: Pair<Uuid, Int>,
+        cartId: Uuid = Uuid.random()
+    ) = Reservation(
+        Uuid.random(),
+        cartId,
+        1,
+        lines.map { (productId, quantity) -> ReservationLine(productId, quantity) },
+        expiresAt
+    )
+
+    private suspend fun assertStock(productId: Uuid, onHand: Int, reserved: Int) {
+        val item = assertNotNull(repository.findItem(productId))
+        assertEquals(onHand, item.onHand)
+        assertEquals(reserved, item.reserved)
+    }
+
+    private suspend fun completing(reservation: Reservation): Reservation {
+        repository.reserve(reservation, at).assertOk()
+        return repository.beginCompletion(reservation.id, at).unwrap()
+    }
+
+    private fun Result<*, InventoryError>.assertOk() {
+        assertNull(getError())
+    }
+
+    private fun assertInventoryError(expected: InventoryError, result: Result<*, InventoryError>) {
+        assertEquals(expected, result.getError())
+    }
+
+    @Test
+    fun testUnknownProductHasNoStockOrEvents() = runBlocking {
+        assertNull(repository.findItem(productA))
+        assertEquals(mapOf(productA to 0), repository.findAvailability(setOf(productA), at))
+        assertEquals(emptyList(), repository.findEvents(productA, 1))
+    }
+
+    @Test
+    fun testReceiveAddsStock() = runBlocking {
+        repository.receive(productA, 5, at).assertOk()
+        repository.receive(productA, 3, at).assertOk()
+
+        assertStock(productA, 8, 0)
+    }
+
+    @Test
+    fun testRejectedReceiveChangesNothing() = runBlocking {
+        repository.receive(productA, 5, at).assertOk()
+
+        assertInventoryError(InvalidStockQuantity(0), repository.receive(productA, 0, at))
+        assertInventoryError(
+            StockLimitExceeded(productA, 5, Int.MAX_VALUE),
+            repository.receive(productA, Int.MAX_VALUE, at)
+        )
+
+        assertStock(productA, 5, 0)
+        assertEquals(1, repository.findEvents(productA, 1).size)
+    }
+
+    @Test
+    fun testRejectedReceiveDoesNotCreateItem() = runBlocking {
+        assertInventoryError(InvalidStockQuantity(0), repository.receive(productA, 0, at))
+
+        assertNull(repository.findItem(productA))
+    }
+
+    @Test
+    fun testReserveRejectsReservationNotActive() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val reservation = reservationOf(productA to 1).copy(status = ReservationStatus.Committed)
+
+        assertFailsWith<IllegalStateException> {
+            repository.reserve(reservation, at)
+        }
+        assertStock(productA, 10, 0)
+        assertNull(repository.findReservation(reservation.id))
+    }
+
+    @Test
+    fun testReserveRejectsExistingReservationId() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val reservation = reservationOf(productA to 1)
+        repository.reserve(reservation, at).assertOk()
+
+        assertFailsWith<IllegalStateException> {
+            repository.reserve(reservation, at)
+        }
+        assertStock(productA, 10, 1)
+    }
+
+    @Test
+    fun testFindAvailabilityReturnsOnlyRequestedProducts() = runBlocking {
+        val unstocked = Uuid.random()
+        repository.receive(productA, 5, at).assertOk()
+        repository.receive(productB, 3, at).assertOk()
+
+        assertEquals(
+            mapOf(productA to 5, unstocked to 0),
+            repository.findAvailability(setOf(productA, unstocked), at)
+        )
+    }
+
+    @Test
+    fun testFindAvailabilitySubtractsHeldAndSoldStock() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        repository.reserve(reservationOf(productA to 2), at).assertOk()
+        val committed = completing(reservationOf(productA to 3))
+        repository.commit(committed.id, at).assertOk()
+
+        assertEquals(mapOf(productA to 5), repository.findAvailability(setOf(productA), at))
+    }
+
+    @Test
+    fun testFindAvailabilityCountsExpiredStockWithoutChangingAnything() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        repository.receive(productB, 10, at).assertOk()
+        val expiring = reservationOf(productA to 2, productB to 1)
+        repository.reserve(expiring, at).assertOk()
+        val longer = reservationOf(productA to 3).copy(expiresAt = afterExpiry + 1.minutes)
+        repository.reserve(longer, at).assertOk()
+        val eventsBefore = repository.findEvents(productA, 1)
+
+        assertEquals(
+            mapOf(productA to 5, productB to 9),
+            repository.findAvailability(setOf(productA, productB), at)
+        )
+        assertEquals(
+            mapOf(productA to 7, productB to 10),
+            repository.findAvailability(setOf(productA, productB), expiresAt)
+        )
+
+        assertStock(productA, 10, 5)
+        assertStock(productB, 10, 1)
+        assertEquals(eventsBefore, repository.findEvents(productA, 1))
+        assertEquals(ReservationStatus.Active, repository.findReservation(expiring.id)?.status)
+    }
+
+    @Test
+    fun testFindAvailabilityKeepsCompletingStockHeldAfterExpiry() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val _ = completing(reservationOf(productA to 2))
+
+        assertEquals(mapOf(productA to 8), repository.findAvailability(setOf(productA), afterExpiry))
+    }
+
+    @Test
+    fun testFindEventsStartsFromSequenceNumber() = runBlocking {
+        repository.receive(productA, 1, at).assertOk()
+        repository.receive(productA, 2, at).assertOk()
+        repository.receive(productA, 3, at).assertOk()
+
+        assertEquals(
+            listOf(2, 3),
+            repository.findEvents(productA, 2).map { it.sequenceNumber }
+        )
+    }
+
+    @Test
+    fun testReserveHoldsStockForEveryLine() = runBlocking {
+        repository.receive(productA, 5, at).assertOk()
+        repository.receive(productB, 5, at).assertOk()
+        val reservation = reservationOf(productA to 2, productB to 3)
+
+        assertEquals(reservation, repository.reserve(reservation, at).unwrap())
+
+        assertStock(productA, 5, 2)
+        assertStock(productB, 5, 3)
+        assertEquals(reservation, repository.findReservation(reservation.id))
+    }
+
+    @Test
+    fun testReserveWithOneShortLineChangesNothing() = runBlocking {
+        val unstocked = Uuid.random()
+        repository.receive(productA, 5, at).assertOk()
+        repository.receive(productB, 1, at).assertOk()
+        val reservation = reservationOf(productA to 2, productB to 3, unstocked to 1)
+
+        val result = repository.reserve(reservation, at)
+
+        assertInventoryError(
+            InsufficientStock(
+                listOf(StockShortage(productB, 3, 1), StockShortage(unstocked, 1, 0))
+            ),
+            result
+        )
+        assertStock(productA, 5, 0)
+        assertStock(productB, 1, 0)
+        assertNull(repository.findItem(unstocked))
+        assertNull(repository.findReservation(reservation.id))
+        assertEquals(1, repository.findEvents(productA, 1).size)
+    }
+
+    @Test
+    fun testConcurrentReservationsNeverOversell() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+
+        val results = withContext(Dispatchers.Default) {
+            (1..50).map {
+                async { repository.reserve(reservationOf(productA to 1), at) }
+            }.awaitAll()
+        }
+
+        assertEquals(10, results.count { it.isOk })
+        assertEquals(40, results.count { it.getError() is InsufficientStock })
+        assertStock(productA, 10, 10)
+    }
+
+    @Test
+    fun testCartCanHaveOnlyOneOpenReservation() = runBlocking {
+        val cartId = Uuid.random()
+        repository.receive(productA, 10, at).assertOk()
+        val first = reservationOf(productA to 1, cartId = cartId)
+        repository.reserve(first, at).assertOk()
+
+        val result = repository.reserve(reservationOf(productA to 1, cartId = cartId), at)
+
+        assertInventoryError(ActiveReservationExists(first), result)
+        assertStock(productA, 10, 1)
+    }
+
+    @Test
+    fun testCartCanReserveAgainOnceReleased() = runBlocking {
+        val cartId = Uuid.random()
+        repository.receive(productA, 10, at).assertOk()
+        val first = reservationOf(productA to 1, cartId = cartId)
+        repository.reserve(first, at).assertOk()
+        repository.release(first.id, ReleaseReason.CANCELLED, at).assertOk()
+
+        val second = reservationOf(productA to 2, cartId = cartId)
+
+        assertEquals(second, repository.reserve(second, at).unwrap())
+        assertStock(productA, 10, 2)
+    }
+
+    @Test
+    fun testCartCanReserveAgainOnceCommitted() = runBlocking {
+        val cartId = Uuid.random()
+        repository.receive(productA, 10, at).assertOk()
+        val first = completing(reservationOf(productA to 1, cartId = cartId))
+        repository.commit(first.id, at).assertOk()
+
+        val second = reservationOf(productA to 2, cartId = cartId)
+
+        assertEquals(second, repository.reserve(second, at).unwrap())
+        assertStock(productA, 9, 2)
+    }
+
+    @Test
+    fun testReserveExpiresDueReservationsFirst() = runBlocking {
+        val cartId = Uuid.random()
+        repository.receive(productA, 1, at).assertOk()
+        val first = reservationOf(productA to 1, cartId = cartId)
+        repository.reserve(first, at).assertOk()
+
+        val second = reservationOf(productA to 1, cartId = cartId)
+
+        assertEquals(second, repository.reserve(second, afterExpiry).unwrap())
+        assertStock(productA, 1, 1)
+        assertEquals(
+            ReservationStatus.Released(ReleaseReason.EXPIRED),
+            repository.findReservation(first.id)?.status
+        )
+    }
+
+    @Test
+    fun testFindActiveReservation() = runBlocking {
+        val cartId = Uuid.random()
+        repository.receive(productA, 10, at).assertOk()
+        val reservation = reservationOf(productA to 1, cartId = cartId)
+
+        assertNull(repository.findActiveReservation(cartId, at))
+
+        repository.reserve(reservation, at).assertOk()
+
+        assertEquals(reservation, repository.findActiveReservation(cartId, at))
+        assertNull(repository.findActiveReservation(Uuid.random(), at))
+        assertNull(repository.findActiveReservation(cartId, expiresAt))
+
+        repository.release(reservation.id, ReleaseReason.CANCELLED, at).assertOk()
+
+        assertNull(repository.findActiveReservation(cartId, at))
+    }
+
+    @Test
+    fun testBeginCompletionMovesActiveToCompleting() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val reservation = reservationOf(productA to 2)
+        repository.reserve(reservation, at).assertOk()
+
+        val completing = repository.beginCompletion(reservation.id, at).unwrap()
+
+        assertEquals(ReservationStatus.Completing, completing.status)
+        assertEquals(completing, repository.findReservation(reservation.id))
+        assertStock(productA, 10, 2)
+    }
+
+    @Test
+    fun testBeginCompletionAfterExpiryReleasesStock() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val reservation = reservationOf(productA to 2)
+        repository.reserve(reservation, at).assertOk()
+
+        val result = repository.beginCompletion(reservation.id, expiresAt)
+
+        assertInventoryError(
+            ReservationClosed(ReservationStatus.Released(ReleaseReason.EXPIRED)),
+            result
+        )
+        assertStock(productA, 10, 0)
+    }
+
+    @Test
+    fun testBeginCompletionRejectsReservationNotActive() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val unknownId = Uuid.random()
+        val inProgress = completing(reservationOf(productA to 1))
+        val committed = completing(reservationOf(productA to 1))
+        repository.commit(committed.id, at).assertOk()
+        val released = reservationOf(productA to 1)
+        repository.reserve(released, at).assertOk()
+        repository.release(released.id, ReleaseReason.CANCELLED, at).assertOk()
+
+        assertInventoryError(
+            ReservationNotFound(unknownId),
+            repository.beginCompletion(unknownId, at)
+        )
+        assertInventoryError(
+            ReservationInProgress(inProgress.id),
+            repository.beginCompletion(inProgress.id, at)
+        )
+        assertInventoryError(
+            ReservationClosed(ReservationStatus.Committed),
+            repository.beginCompletion(committed.id, at)
+        )
+        assertInventoryError(
+            ReservationClosed(ReservationStatus.Released(ReleaseReason.CANCELLED)),
+            repository.beginCompletion(released.id, at)
+        )
+    }
+
+    @Test
+    fun testCommitDecrementsStockOnce() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        repository.receive(productB, 10, at).assertOk()
+        val reservation = completing(reservationOf(productA to 2, productB to 3))
+
+        val committed = repository.commit(reservation.id, at).unwrap()
+
+        assertEquals(ReservationStatus.Committed, committed.status)
+        assertStock(productA, 8, 0)
+        assertStock(productB, 7, 0)
+
+        assertEquals(committed, repository.commit(reservation.id, at).unwrap())
+
+        assertStock(productA, 8, 0)
+        assertStock(productB, 7, 0)
+    }
+
+    @Test
+    fun testCommitRejectsReservationThatCannotBeCommitted() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val unknownId = Uuid.random()
+        val active = reservationOf(productA to 1)
+        repository.reserve(active, at).assertOk()
+        val released = reservationOf(productA to 1)
+        repository.reserve(released, at).assertOk()
+        repository.release(released.id, ReleaseReason.CANCELLED, at).assertOk()
+
+        assertInventoryError(ReservationNotFound(unknownId), repository.commit(unknownId, at))
+        assertInventoryError(
+            ReservationClosed(ReservationStatus.Released(ReleaseReason.CANCELLED)),
+            repository.commit(released.id, at)
+        )
+        assertFailsWith<IllegalStateException> {
+            repository.commit(active.id, at)
+        }
+        assertStock(productA, 10, 1)
+    }
+
+    @Test
+    fun testReleaseReturnsStock() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        repository.receive(productB, 10, at).assertOk()
+        val reservation = reservationOf(productA to 2, productB to 3)
+        repository.reserve(reservation, at).assertOk()
+
+        val released = repository.release(reservation.id, ReleaseReason.CANCELLED, at).unwrap()
+
+        assertEquals(ReservationStatus.Released(ReleaseReason.CANCELLED), released.status)
+        assertStock(productA, 10, 0)
+        assertStock(productB, 10, 0)
+    }
+
+    @Test
+    fun testReleaseAgainChangesNothingAndKeepsOriginalReason() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val reservation = reservationOf(productA to 2)
+        repository.reserve(reservation, at).assertOk()
+        val _ = repository.expireReservations(afterExpiry)
+
+        val released = repository.release(reservation.id, ReleaseReason.CANCELLED, at).unwrap()
+
+        assertEquals(ReservationStatus.Released(ReleaseReason.EXPIRED), released.status)
+        assertStock(productA, 10, 0)
+    }
+
+    @Test
+    fun testReleaseOfCompletingReservationOnlyAllowedWhenCartChanged() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val reservation = completing(reservationOf(productA to 2))
+
+        assertInventoryError(
+            ReservationInProgress(reservation.id),
+            repository.release(reservation.id, ReleaseReason.CANCELLED, at)
+        )
+        assertStock(productA, 10, 2)
+
+        val released = repository.release(reservation.id, ReleaseReason.CART_CHANGED, at).unwrap()
+
+        assertEquals(ReservationStatus.Released(ReleaseReason.CART_CHANGED), released.status)
+        assertStock(productA, 10, 0)
+    }
+
+    @Test
+    fun testReleaseRejectsUnknownAndCommittedReservations() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val unknownId = Uuid.random()
+        val committed = completing(reservationOf(productA to 2))
+        repository.commit(committed.id, at).assertOk()
+
+        assertInventoryError(
+            ReservationNotFound(unknownId),
+            repository.release(unknownId, ReleaseReason.CANCELLED, at)
+        )
+        assertInventoryError(
+            ReservationClosed(ReservationStatus.Committed),
+            repository.release(committed.id, ReleaseReason.CANCELLED, at)
+        )
+        assertStock(productA, 8, 0)
+    }
+
+    @Test
+    fun testExpireReservationsReleasesOnlyDueActiveReservations() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val due = reservationOf(productA to 1)
+        repository.reserve(due, at).assertOk()
+        val notDue = reservationOf(productA to 2).copy(expiresAt = afterExpiry + 1.minutes)
+        repository.reserve(notDue, at).assertOk()
+
+        assertEquals(1, repository.expireReservations(afterExpiry))
+
+        assertEquals(
+            ReservationStatus.Released(ReleaseReason.EXPIRED),
+            repository.findReservation(due.id)?.status
+        )
+        assertEquals(ReservationStatus.Active, repository.findReservation(notDue.id)?.status)
+        assertStock(productA, 10, 2)
+        assertEquals(0, repository.expireReservations(afterExpiry))
+    }
+
+    @Test
+    fun testCompletingReservationSurvivesExpiry() = runBlocking {
+        val cartId = Uuid.random()
+        repository.receive(productA, 10, at).assertOk()
+        val reservation = completing(reservationOf(productA to 2, cartId = cartId))
+
+        assertEquals(0, repository.expireReservations(afterExpiry))
+
+        assertStock(productA, 10, 2)
+        assertEquals(reservation, repository.findActiveReservation(cartId, afterExpiry))
+
+        repository.commit(reservation.id, afterExpiry).assertOk()
+
+        assertStock(productA, 8, 0)
+    }
+
+    @Test
+    fun testReplayingLedgerGivesCurrentState() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        repository.receive(productB, 10, at).assertOk()
+        val committed = completing(reservationOf(productA to 2, productB to 1))
+        repository.commit(committed.id, at).assertOk()
+        val released = reservationOf(productA to 3)
+        repository.reserve(released, at).assertOk()
+        repository.release(released.id, ReleaseReason.CANCELLED, at).assertOk()
+        val expired = reservationOf(productA to 1, productB to 1)
+        repository.reserve(expired, at).assertOk()
+        val _ = repository.expireReservations(afterExpiry)
+        val open = reservationOf(productA to 4)
+        repository.reserve(open, afterExpiry.plus(1.minutes)).assertOk()
+
+        listOf(productA, productB).forEach { productId ->
+            val replayed = repository.findEvents(productId, 1)
+                .fold(InventoryItem.create(productId)) { item, event -> item.applyEvent(event) }
+
+            assertEquals(repository.findItem(productId), replayed)
+        }
+    }
+
+    @Test
+    fun testEventsAreEmittedInOrder() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val reservation = completing(reservationOf(productA to 2))
+        repository.commit(reservation.id, at).assertOk()
+
+        assertEquals(
+            listOf(
+                StockReceived(productA, 1, at, 10),
+                StockReserved(productA, 2, at, 2, reservation.id),
+                StockCommitted(productA, 3, at, 2, reservation.id)
+            ),
+            repository.events.take(3).toList()
+        )
+    }
+
+    @Test
+    fun testRejectedChangesEmitNoEvents() = runBlocking {
+        repository.receive(productA, 1, at).assertOk()
+
+        assertInventoryError(
+            InsufficientStock(listOf(StockShortage(productA, 2, 1))),
+            repository.reserve(reservationOf(productA to 2), at)
+        )
+
+        assertEquals(
+            listOf<InventoryEvent>(StockReceived(productA, 1, at, 1)),
+            repository.events.replayCache
+        )
+    }
+
+    @Test
+    fun testReservationRejectsInvalidLines() {
+        assertFailsWith<IllegalArgumentException> { reservationOf() }
+        assertFailsWith<IllegalArgumentException> { reservationOf(productA to 0) }
+        assertFailsWith<IllegalArgumentException> { reservationOf(productA to 1, productA to 2) }
+    }
+}

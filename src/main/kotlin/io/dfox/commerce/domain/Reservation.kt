@@ -1,0 +1,51 @@
+package io.dfox.commerce.domain
+
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+enum class ReleaseReason {
+    CANCELLED,
+    EXPIRED,
+    CART_CHANGED
+}
+
+sealed interface ReservationStatus {
+    data object Active : ReservationStatus
+
+    /** Payment and the cart update are in progress, so the reservation can't expire. */
+    data object Completing : ReservationStatus
+
+    data object Committed : ReservationStatus
+
+    data class Released(val reason: ReleaseReason) : ReservationStatus
+}
+
+data class ReservationLine(val productId: Uuid, val quantity: Int) {
+    init {
+        if (quantity < 1) {
+            throw IllegalArgumentException("Invalid quantity: $quantity")
+        }
+    }
+}
+
+/** Stock held for a checkout of the cart at [cartVersion]. */
+data class Reservation(
+    val id: Uuid,
+    val cartId: Uuid,
+    val cartVersion: Int,
+    val lines: List<ReservationLine>,
+    val expiresAt: Instant,
+    val status: ReservationStatus = ReservationStatus.Active
+) {
+    init {
+        if (lines.isEmpty()) {
+            throw IllegalArgumentException("Reservation has no lines: $id")
+        }
+        if (lines.distinctBy { it.productId }.size != lines.size) {
+            throw IllegalArgumentException("Reservation repeats a product: $id")
+        }
+    }
+
+    fun isExpiredAt(at: Instant): Boolean =
+        status == ReservationStatus.Active && at >= expiresAt
+}

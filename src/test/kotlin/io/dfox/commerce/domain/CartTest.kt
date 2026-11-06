@@ -31,6 +31,35 @@ class CartTest {
         CartItemAdded(cartId, sequenceNumber, addedAt, productA, 1)
 
     @Test
+    fun testCartCheckedOutEmptiesCartAndIncrementsVersion() {
+        val cart = cartWithTwoItems().applyEvent(CartCheckedOut(cartId, 3, updatedAt, Uuid.random()))
+
+        assertEquals(3, cart.version)
+        assertEquals(0, cart.size())
+    }
+
+    @Test
+    fun testCartCheckedOutRejectsUnexpectedSequenceNumber() {
+        listOf(2, 4).forEach { sequenceNumber ->
+            assertFailsWith<IllegalStateException> {
+                cartWithTwoItems().applyEvent(
+                    CartCheckedOut(cartId, sequenceNumber, updatedAt, Uuid.random())
+                )
+            }
+        }
+    }
+
+    @Test
+    fun testCartCanBeReusedAfterCheckout() {
+        val cart = cartWithTwoItems()
+            .applyEvent(CartCheckedOut(cartId, 3, updatedAt, Uuid.random()))
+            .applyEvent { it.addItem(productA, 4, updatedAt).unwrap() }
+
+        assertEquals(4, cart.version)
+        assertEquals(4, cart.findItemByProductId(productA)?.quantity)
+    }
+
+    @Test
     fun testCreateReturnsCartCreatedEvent() {
         val event = Cart.create(cartId, createdAt)
 

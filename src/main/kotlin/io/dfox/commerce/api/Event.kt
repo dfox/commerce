@@ -1,12 +1,13 @@
 package io.dfox.commerce.api
 
+import io.dfox.commerce.domain.CartCheckedOut
 import io.dfox.commerce.domain.CartCreated
 import io.dfox.commerce.domain.CartItemAdded
 import io.dfox.commerce.domain.CartItemQuantityUpdated
+import io.dfox.commerce.domain.CartEvent
 import io.dfox.commerce.domain.CartItemRemoved
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
-import io.dfox.commerce.domain.Event as DomainEvent
 
 data class Event(
     val type: String,
@@ -17,7 +18,7 @@ data class Event(
     val quantity: Int? = null
 )
 
-fun DomainEvent.toApi(): Event =
+fun CartEvent.toApi(): Event =
     when (this) {
         is CartCreated ->
             Event("CartCreated", id, sequenceNumber, createdAt)
@@ -27,4 +28,6 @@ fun DomainEvent.toApi(): Event =
             Event("CartItemQuantityUpdated", id, sequenceNumber, createdAt, productId, quantity)
         is CartItemRemoved ->
             Event("CartItemRemoved", id, sequenceNumber, createdAt, productId)
+        is CartCheckedOut ->
+            Event("CartCheckedOut", id, sequenceNumber, createdAt)
     }

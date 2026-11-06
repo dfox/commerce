@@ -7,17 +7,25 @@ const EVENT_TYPES = [
   "CartItemAdded",
   "CartItemQuantityUpdated",
   "CartItemRemoved",
+  "CartCheckedOut",
+  "StockReceived",
+  "StockReserved",
+  "StockReleased",
+  "StockCommitted",
 ] as const;
 
-type CartEvent = {
-  // The SSE event id, unique per cart and sequence number
+type LogEvent = {
+  // The SSE event id, unique per cart or product and sequence number
   id: string;
   type: (typeof EVENT_TYPES)[number];
-  cartId: string;
+  // Stock events belong to a product rather than a cart
+  cartId?: string | null;
   sequenceNumber: number;
   createdAt: string;
   productId: string | null;
   quantity: number | null;
+  // Why stock was released
+  reason?: string | null;
 };
 
 type ConnectionStatus = "connecting" | "connected" | "disconnected";
@@ -30,14 +38,14 @@ const STATUS_LABELS: Record<ConnectionStatus, string> = {
 
 // Newest first. Reconnecting replays recent events, and concurrent saves can arrive out
 // of order, so events are placed by when they happened rather than when they arrived.
-function compareEvents(a: CartEvent, b: CartEvent): number {
+function compareEvents(a: LogEvent, b: LogEvent): number {
   return (
     Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
     b.sequenceNumber - a.sequenceNumber
   );
 }
 
-function addEvent(events: CartEvent[], event: CartEvent): CartEvent[] {
+function addEvent(events: LogEvent[], event: LogEvent): LogEvent[] {
   if (events.some((existing) => existing.id === event.id)) {
     return events;
   }
@@ -45,7 +53,7 @@ function addEvent(events: CartEvent[], event: CartEvent): CartEvent[] {
 }
 
 export function EventLog() {
-  const [events, setEvents] = useState<CartEvent[]>([]);
+  const [events, setEvents] = useState<LogEvent[]>([]);
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
 
   useEffect(() => {
@@ -58,7 +66,7 @@ export function EventLog() {
       );
 
     const onEvent = (message: MessageEvent<string>) => {
-      const event: CartEvent = { ...JSON.parse(message.data), id: message.lastEventId };
+      const event: LogEvent = { ...JSON.parse(message.data), id: message.lastEventId };
       setEvents((current) => addEvent(current, event));
     };
     EVENT_TYPES.forEach((type) => source.addEventListener(type, onEvent));
@@ -89,8 +97,8 @@ export function EventLog() {
               {events.map((event) => (
                 <tr key={event.id}>
                   <td>{new Date(event.createdAt).toLocaleTimeString()}</td>
-                  <td>{event.type}</td>
-                  <td><ShortId id={event.cartId} /></td>
+                  <td>{event.reason ? `${event.type} (${event.reason})` : event.type}</td>
+                  <td>{event.cartId && <ShortId id={event.cartId} />}</td>
                   <td className="number">{event.sequenceNumber}</td>
                   <td>{event.productId && <ShortId id={event.productId} />}</td>
                   <td className="number">{event.quantity}</td>

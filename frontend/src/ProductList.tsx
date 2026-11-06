@@ -6,6 +6,7 @@ type Product = {
   sku: string;
   name: string;
   description: string;
+  available: number;
 };
 
 type ProductsState =
@@ -21,10 +22,13 @@ async function fetchProducts(signal: AbortSignal): Promise<Product[]> {
   return response.json();
 }
 
+// Changing the version reloads the products, because their availability may have changed
 export function ProductList({
+  version,
   canAdd,
   onAdd,
 }: {
+  version: number;
   canAdd: boolean;
   onAdd: (productId: string) => void;
 }) {
@@ -42,7 +46,7 @@ export function ProductList({
       });
 
     return () => controller.abort();
-  }, []);
+  }, [version]);
 
   return (
     <section>
@@ -60,6 +64,7 @@ export function ProductList({
                 <th scope="col">Sku</th>
                 <th scope="col">Name</th>
                 <th scope="col">Description</th>
+                <th scope="col" className="number">Available</th>
                 <th scope="col"><span className="visually-hidden">Actions</span></th>
               </tr>
             </thead>
@@ -69,14 +74,21 @@ export function ProductList({
                   <td>{product.sku}</td>
                   <td>{product.name}</td>
                   <td>{product.description}</td>
+                  <td className="number">{product.available}</td>
                   <td className="number">
-                    <ActionButton
-                      disabled={!canAdd}
-                      aria-label={`Add ${product.name} to cart`}
-                      onClick={() => onAdd(product.id)}
-                    >
-                      Add to cart
-                    </ActionButton>
+                    {product.available === 0 ? (
+                      <ActionButton disabled aria-label={`${product.name} is out of stock`}>
+                        Out of stock
+                      </ActionButton>
+                    ) : (
+                      <ActionButton
+                        disabled={!canAdd}
+                        aria-label={`Add ${product.name} to cart`}
+                        onClick={() => onAdd(product.id)}
+                      >
+                        Add to cart
+                      </ActionButton>
+                    )}
                   </td>
                 </tr>
               ))}
