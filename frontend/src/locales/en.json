@@ -64,7 +64,20 @@
     "cart": "Cart",
     "sequence": "Seq",
     "product": "Product",
-    "quantity": "Quantity",
+    "details": {
+      "title": "Details",
+      "quantity": "Quantity",
+      "reason": "Reason",
+      "checkout": "Checkout",
+      "sku": "SKU",
+      "name": "Name",
+      "price": "Price",
+      "reasons": {
+        "CANCELLED": "cancelled",
+        "EXPIRED": "expired",
+        "CART_CHANGED": "cart changed"
+      }
+    },
     "status": {
       "connecting": "Connecting…",
       "connected": "Live",

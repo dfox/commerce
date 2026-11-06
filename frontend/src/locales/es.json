@@ -64,7 +64,20 @@
     "cart": "Carrito",
     "sequence": "Sec.",
     "product": "Producto",
-    "quantity": "Cantidad",
+    "details": {
+      "title": "Detalles",
+      "quantity": "Cantidad",
+      "reason": "Motivo",
+      "checkout": "Compra",
+      "sku": "SKU",
+      "name": "Nombre",
+      "price": "Precio",
+      "reasons": {
+        "CANCELLED": "cancelada",
+        "EXPIRED": "caducada",
+        "CART_CHANGED": "carrito modificado"
+      }
+    },
     "status": {
       "connecting": "Conectando…",
       "connected": "En directo",

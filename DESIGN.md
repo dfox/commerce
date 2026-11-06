@@ -452,7 +452,8 @@ A number with a fraction is rejected for an integer field, through `ACCEPT_FLOAT
 SSE fits because the data only flows from server to client, and it works over plain HTTP with browser-managed reconnection *(inferred)*.
 
 - **Merged streams:** cart, inventory and product flows are merged into one endpoint, so a client gets one view of the system. The merge doesn't guarantee an order across the two flows, which is why the client sorts events itself.
-- **Named events:** the SSE `event` field is the event type, such as `CartItemAdded`.
+- **One kind of message:** every event is a default SSE message, with its type in the data. A client therefore gets every event without listing their names, including ones it doesn't know about yet.
+- **A typed payload:** `api.Event` is a sealed class with one case per domain event, holding only that event's fields. It follows the same pattern as `ApiError`: a stable `type` and the values needed, with the client owning how they're shown. The JSON is flat, such as `{"type":"StockReleased","productId":"…","sequenceNumber":2,"createdAt":"…","quantity":3,"reservationId":"…","reason":"EXPIRED"}`. A new domain event fails the exhaustive `when` in `toApi`, so it can't be left out by accident.
 - **Stable IDs:** `{cartId}:{seq}`, `inventory:{productId}:{seq}` and `product:{productId}:{seq}`. The prefixes stop the streams from colliding, and the client uses these IDs to discard duplicates.
 - **Heartbeat:** a comment is sent every 15 seconds, to keep idle connections alive *(inferred)*.
 - **No `Last-Event-ID` resume:** a reconnecting client gets the most recent replay from each flow and removes duplicates. Events beyond that window are missed, which suits a diagnostic log *(inferred)*.
@@ -498,6 +499,7 @@ The page at `/admin` has a table of products with their stock on the left, and a
 - The log is capped at 500 events.
 - Connection status (Live, Connecting…, Disconnected) comes from `EventSource`'s own state.
 - The log only displays events. It doesn't drive updates to the cart or product list.
+- **Each event type is formatted by its own case.** `LogEvent` is a union on `type` that mirrors `api.Event`, and `EventDetails` switches on it to show labelled fields such as `Quantity: 3`, so a new event type is a compile error until it has a case. An event from a newer server has no case at runtime, so it shows as raw JSON rather than being lost.
 
 ### Internationalization
 
@@ -509,7 +511,7 @@ Text uses `i18next` with `react-i18next`, and messages are bundled from `fronten
 - **Errors and notices are translated when they appear**, so one already on screen keeps its language until the next action.
 - **Prices follow the chosen language**, through `Intl.NumberFormat`, so the same price shows as `$45.00` or `45,00 US$`. The currency itself doesn't change.
 - **Product names and descriptions aren't translated.** They come from the server in one language, as do the names inside stock errors.
-- **Event types and release reasons aren't translated**, because they're diagnostic identifiers. The event log's headings and connection status are.
+- **Event type names aren't translated**, because they're diagnostic identifiers. The event log's headings, connection status and details are, including field names, release reasons and prices. Text that comes from the server, such as a product's name, isn't.
 
 ### Accessibility
 
@@ -595,7 +597,7 @@ These came up while writing this document. They're from reading the code: none h
 
 9. **Clock injection is uneven.** `CheckoutService` takes a `clock`, while `CartService` calls `now()` directly.
 10. **`EVENT_REPLAY_SIZE` is defined three times**, on each repository, and on connect a client can receive up to 15 replayed events in total.
-11. **The frontend's `EVENT_TYPES` duplicates the server's event names.** A new event type won't appear in the log until it's added there, because named SSE events need an explicit listener.
+11. **`api.Event` and `LogEvent` are kept in step by hand.** Each side's compiler catches a missing case on its own side, but nothing checks that the two match, so a field renamed on the server would still compile on the client. The same is true of `ApiError` and `apiError.ts`.
 
 ### Apparently unused configuration
 

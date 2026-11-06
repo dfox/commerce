@@ -10,6 +10,9 @@ import io.dfox.commerce.api.Cart
 import io.dfox.commerce.api.Checkout
 import io.dfox.commerce.api.UpdateCartItemQuantity
 import io.dfox.commerce.api.toApi
+import io.dfox.commerce.domain.CartEvent
+import io.dfox.commerce.domain.InventoryEvent
+import io.dfox.commerce.domain.ProductEvent
 import io.dfox.commerce.domain.ReleaseReason
 import io.dfox.commerce.domain.Reservation
 import io.dfox.commerce.domain.ReservationStatus
@@ -38,12 +41,11 @@ import io.ktor.server.routing.*
 import io.ktor.server.sse.*
 import io.ktor.server.util.*
 import io.ktor.sse.*
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.Cart as DomainCart
+import io.dfox.commerce.domain.Event as DomainEvent
 
 
 fun Application.configureRouting(
@@ -65,13 +67,8 @@ fun Application.configureRouting(
                 event = ServerSentEvent(comments = "heartbeat")
             }
 
-            merge(
-                cartEvents(cartService),
-                inventoryEvents(checkoutService),
-                productEvents(adminService)
-            ).collect { event ->
-                send(event)
-            }
+            merge<DomainEvent>(cartService.events, checkoutService.events, adminService.events)
+                .collect { event -> send(event.toServerSentEvent()) }
         }
 
         get("/cart/{id}") {
@@ -145,35 +142,17 @@ fun Application.configureRouting(
     }
 }
 
-private fun cartEvents(cartService: CartService): Flow<ServerSentEvent> =
-    cartService.events.map { domainEvent ->
-        val event = domainEvent.toApi()
-        ServerSentEvent(
-            data = commerceObjectMapper.writeValueAsString(event),
-            event = event.type,
-            id = "${event.cartId}:${event.sequenceNumber}"
-        )
-    }
-
-private fun inventoryEvents(checkoutService: CheckoutService): Flow<ServerSentEvent> =
-    checkoutService.events.map { domainEvent ->
-        val event = domainEvent.toApi()
-        ServerSentEvent(
-            data = commerceObjectMapper.writeValueAsString(event),
-            event = event.type,
-            id = "inventory:${event.productId}:${event.sequenceNumber}"
-        )
-    }
-
-private fun productEvents(adminService: AdminService): Flow<ServerSentEvent> =
-    adminService.events.map { domainEvent ->
-        val event = domainEvent.toApi()
-        ServerSentEvent(
-            data = commerceObjectMapper.writeValueAsString(event),
-            event = event.type,
-            id = "product:${event.productId}:${event.sequenceNumber}"
-        )
-    }
+// The ID's prefix stops the streams from colliding. The type is in the data rather than the SSE
+// event field, so that a client gets every event without having to list their names.
+private fun DomainEvent.toServerSentEvent(): ServerSentEvent =
+    ServerSentEvent(
+        data = commerceObjectMapper.writeValueAsString(toApi()),
+        id = when (this) {
+            is CartEvent -> "$id:$sequenceNumber"
+            is InventoryEvent -> "inventory:$productId:$sequenceNumber"
+            is ProductEvent -> "product:$productId:$sequenceNumber"
+        }
+    )
 
 private suspend fun CheckoutService.toApiCheckout(checkout: Reservation): Checkout {
     val productIds = checkout.lines.map { it.productId }.toSet()

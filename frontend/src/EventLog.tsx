@@ -1,37 +1,50 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { formatMoney, type Money } from "./money";
 
 const MAX_EVENTS = 500;
 
-const EVENT_TYPES = [
-  "CartCreated",
-  "CartItemAdded",
-  "CartItemQuantityUpdated",
-  "CartItemRemoved",
-  "CartCheckedOut",
-  "ProductCreated",
-  "ProductUpdated",
-  "StockReceived",
-  "StockRemoved",
-  "StockReserved",
-  "StockReleased",
-  "StockCommitted",
-] as const;
-
-type LogEvent = {
+type Common = {
   // The SSE event id, unique per cart or product and sequence number
   id: string;
-  type: (typeof EVENT_TYPES)[number];
-  // Product and stock events belong to a product rather than a cart
-  cartId?: string | null;
   sequenceNumber: number;
   createdAt: string;
-  productId: string | null;
-  // Product events have no quantity
-  quantity?: number | null;
-  // Why stock was released
-  reason?: string | null;
 };
+
+type CartEvent = Common & { cartId: string };
+type StockEvent = Common & { productId: string; quantity: number };
+
+// Matches Event.kt on the server
+type LogEvent =
+  | (CartEvent & { type: "CartCreated" })
+  | (CartEvent & { type: "CartItemAdded"; productId: string; quantity: number })
+  | (CartEvent & { type: "CartItemQuantityUpdated"; productId: string; quantity: number })
+  | (CartEvent & { type: "CartItemRemoved"; productId: string })
+  | (CartEvent & { type: "CartCheckedOut"; reservationId: string })
+  | (StockEvent & { type: "StockReceived" })
+  | (StockEvent & { type: "StockRemoved" })
+  | (StockEvent & { type: "StockReserved"; reservationId: string })
+  | (StockEvent & {
+      type: "StockReleased";
+      reservationId: string;
+      reason: "CANCELLED" | "EXPIRED" | "CART_CHANGED";
+    })
+  | (StockEvent & { type: "StockCommitted"; reservationId: string })
+  | (Common & {
+      type: "ProductCreated";
+      productId: string;
+      sku: string;
+      name: string;
+      description: string;
+      price: Money;
+    })
+  | (Common & {
+      type: "ProductUpdated";
+      productId: string;
+      name: string;
+      description: string;
+      price: Money;
+    });
 
 type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
@@ -64,12 +77,10 @@ export function EventLog() {
       setStatus(
         source.readyState === EventSource.CLOSED ? "disconnected" : "connecting",
       );
-
-    const onEvent = (message: MessageEvent<string>) => {
+    source.onmessage = (message: MessageEvent<string>) => {
       const event: LogEvent = { ...JSON.parse(message.data), id: message.lastEventId };
       setEvents((current) => addEvent(current, event));
     };
-    EVENT_TYPES.forEach((type) => source.addEventListener(type, onEvent));
 
     return () => source.close();
   }, []);
@@ -90,18 +101,18 @@ export function EventLog() {
                 <th scope="col">{t("eventLog.cart")}</th>
                 <th scope="col" className="number">{t("eventLog.sequence")}</th>
                 <th scope="col">{t("eventLog.product")}</th>
-                <th scope="col" className="number">{t("eventLog.quantity")}</th>
+                <th scope="col">{t("eventLog.details.title")}</th>
               </tr>
             </thead>
             <tbody>
               {events.map((event) => (
                 <tr key={event.id}>
                   <td>{new Date(event.createdAt).toLocaleTimeString(i18n.language)}</td>
-                  <td>{event.reason ? `${event.type} (${event.reason})` : event.type}</td>
-                  <td>{event.cartId && <ShortId id={event.cartId} />}</td>
+                  <td>{event.type}</td>
+                  <td>{"cartId" in event && <ShortId id={event.cartId} />}</td>
                   <td className="number">{event.sequenceNumber}</td>
-                  <td>{event.productId && <ShortId id={event.productId} />}</td>
-                  <td className="number">{event.quantity}</td>
+                  <td>{"productId" in event && <ShortId id={event.productId} />}</td>
+                  <td><EventDetails event={event} /></td>
                 </tr>
               ))}
             </tbody>
@@ -109,6 +120,73 @@ export function EventLog() {
         </div>
       )}
     </section>
+  );
+}
+
+function EventDetails({ event }: { event: LogEvent }) {
+  const { t } = useTranslation();
+
+  switch (event.type) {
+    case "CartCreated":
+    case "CartItemRemoved":
+      return null;
+    case "CartItemAdded":
+    case "CartItemQuantityUpdated":
+    case "StockReceived":
+    case "StockRemoved":
+    case "StockReserved":
+    case "StockCommitted":
+      return <EventFields fields={[[t("eventLog.details.quantity"), event.quantity]]} />;
+    case "CartCheckedOut":
+      return (
+        <EventFields fields={[[t("eventLog.details.checkout"), event.reservationId.slice(0, 8)]]} />
+      );
+    case "StockReleased":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.quantity"), event.quantity],
+            [t("eventLog.details.reason"), t(`eventLog.details.reasons.${event.reason}`)],
+          ]}
+        />
+      );
+    case "ProductCreated":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.sku"), event.sku],
+            [t("eventLog.details.name"), event.name],
+            [t("eventLog.details.price"), formatMoney(event.price)],
+          ]}
+        />
+      );
+    case "ProductUpdated":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.name"), event.name],
+            [t("eventLog.details.price"), formatMoney(event.price)],
+          ]}
+        />
+      );
+    default: {
+      // Assigning to never makes a missing case a compile error, and at runtime this shows an
+      // event from a newer server rather than losing it
+      const unknown: never = event;
+      return <code>{JSON.stringify(unknown)}</code>;
+    }
+  }
+}
+
+function EventFields({ fields }: { fields: [name: string, value: string | number][] }) {
+  return (
+    <dl className="event-fields">
+      {fields.map(([name, value]) => (
+        <div key={name}>
+          <dt>{name}:</dt> <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

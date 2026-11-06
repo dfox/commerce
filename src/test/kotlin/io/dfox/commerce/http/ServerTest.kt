@@ -38,10 +38,8 @@ import io.dfox.commerce.api.Cart as ApiCart
 import io.dfox.commerce.api.Checkout as ApiCheckout
 import io.dfox.commerce.api.CheckoutItem as ApiCheckoutItem
 import io.dfox.commerce.api.Event as ApiEvent
-import io.dfox.commerce.api.InventoryEvent as ApiInventoryEvent
 import io.dfox.commerce.api.Money as ApiMoney
 import io.dfox.commerce.api.Product as ApiProduct
-import io.dfox.commerce.api.ProductEvent as ApiProductEvent
 import io.dfox.commerce.api.Stock as ApiStock
 
 class ServerTest {
@@ -611,7 +609,7 @@ class ServerTest {
         // all fit in the replay. Other events aren't cart events.
         sseClient.sse("/events") {
             incoming
-                .filter { it.event?.startsWith("Cart") == true }
+                .filter { it.eventType?.startsWith("Cart") == true }
                 .take(5)
                 .collect { event ->
                 received.add(event)
@@ -627,13 +625,13 @@ class ServerTest {
             listOf("$cartId:0", "$cartId:1", "$cartId:2", "$cartId:3"),
             testCartEvents.map { it.id }
         )
-        assertEquals("CartCreated", testCartEvents.first().event)
+        assertEquals("CartCreated", testCartEvents.first().eventType)
 
         val added = received.last()
         assertEquals("$cartId:3", added.id)
-        assertEquals("CartItemAdded", added.event)
+        assertEquals("CartItemAdded", added.eventType)
 
-        val event = commerceObjectMapper.readValue(added.data, ApiEvent::class.java)
+        val event = commerceObjectMapper.readValue(added.data, ApiEvent.CartItemAdded::class.java)
         assertEquals("CartItemAdded", event.type)
         assertEquals(cartId, event.cartId)
         assertEquals(3, event.sequenceNumber)
@@ -663,7 +661,7 @@ class ServerTest {
             listOf("inventory:$productA:1", "inventory:$productB:1"),
             received.subList(3, 5).map { it.id }
         )
-        assertEquals("StockReceived", received[4].event)
+        assertEquals("StockReceived", received[4].eventType)
 
         val checkout = dependencies.checkoutService.findActive(cartId)
         val reserved = received.takeLast(2)
@@ -671,15 +669,14 @@ class ServerTest {
             listOf("inventory:$productA:2", "inventory:$productB:2"),
             reserved.map { it.id }
         )
-        assertEquals(listOf("StockReserved", "StockReserved"), reserved.map { it.event })
+        assertEquals(listOf("StockReserved", "StockReserved"), reserved.map { it.eventType })
 
-        val event = commerceObjectMapper.readValue(reserved.last().data, ApiInventoryEvent::class.java)
+        val event = commerceObjectMapper.readValue(reserved.last().data, ApiEvent.StockReserved::class.java)
         assertEquals("StockReserved", event.type)
         assertEquals(productB, event.productId)
         assertEquals(2, event.sequenceNumber)
         assertEquals(2, event.quantity)
         assertEquals(checkout?.id, event.reservationId)
-        assertNull(event.reason)
     }
 
     @Test
@@ -689,10 +686,10 @@ class ServerTest {
         val received = mutableListOf<ServerSentEvent>()
 
         createClient { install(SSE) }.sse("/events") {
-            incoming.filter { it.event == "StockReleased" }.take(2).collect { received.add(it) }
+            incoming.filter { it.eventType == "StockReleased" }.take(2).collect { received.add(it) }
         }
 
-        val event = commerceObjectMapper.readValue(received.first().data, ApiInventoryEvent::class.java)
+        val event = commerceObjectMapper.readValue(received.first().data, ApiEvent.StockReleased::class.java)
         assertEquals(productA, event.productId)
         assertEquals(1, event.quantity)
         assertEquals(checkout.id, event.reservationId)
@@ -706,14 +703,55 @@ class ServerTest {
         val received = mutableListOf<ServerSentEvent>()
 
         createClient { install(SSE) }.sse("/events") {
-            incoming.filter { it.event == "CartCheckedOut" }.take(1).collect { received.add(it) }
+            incoming.filter { it.eventType == "CartCheckedOut" }.take(1).collect { received.add(it) }
         }
 
         assertEquals("$cartId:3", received.single().id)
 
-        val event = commerceObjectMapper.readValue(received.single().data, ApiEvent::class.java)
+        val event = commerceObjectMapper.readValue(received.single().data, ApiEvent.CartCheckedOut::class.java)
         assertEquals("CartCheckedOut", event.type)
         assertEquals(cartId, event.cartId)
+        assertEquals(checkout.id, event.reservationId)
+    }
+
+    /** Events carry their type in the data, so a heartbeat, which has no data, has none */
+    private val ServerSentEvent.eventType: String?
+        get() = data?.let { commerceObjectMapper.readTree(it)["type"].asText() }
+
+    @Test
+    fun `events are sent as one kind of message with their type in the data`() = serverTest {
+        val received = mutableListOf<ServerSentEvent>()
+
+        // The replay holds 4 cart events, and the last 5 stock and product events
+        createClient { install(SSE) }.sse("/events") {
+            incoming.filter { it.data != null }.take(14).collect { received.add(it) }
+        }
+
+        assertEquals(setOf(null), received.map { it.event }.toSet())
+        assertEquals(
+            setOf("CartCreated", "CartItemAdded", "StockReceived", "ProductCreated"),
+            received.map { it.eventType }.toSet()
+        )
+    }
+
+    @Test
+    fun `an event holds only the fields that its type has`() = serverTest { dependencies ->
+        val product = Uuid.random()
+        dependencies.saveProduct(product, "Lamp", 0)
+        val received = mutableListOf<ServerSentEvent>()
+
+        createClient { install(SSE) }.sse("/events") {
+            incoming
+                .filter { it.id == "product:$product:0" }
+                .take(1)
+                .collect { received.add(it) }
+        }
+
+        val fields = commerceObjectMapper.readTree(received.single().data).fieldNames().asSequence().toSet()
+        assertEquals(
+            setOf("type", "productId", "sequenceNumber", "createdAt", "sku", "name", "description", "price"),
+            fields
+        )
     }
 
     private suspend fun HttpResponse.toAdminProduct(): ApiAdminProduct =
@@ -947,21 +985,21 @@ class ServerTest {
 
         createClient { install(SSE) }.sse("/events") {
             incoming
-                .filter { it.event == "ProductUpdated" || it.event == "StockRemoved" }
+                .filter { it.eventType == "ProductUpdated" || it.eventType == "StockRemoved" }
                 .take(2)
                 .collect { received.add(it) }
         }
 
-        val updated = received.single { it.event == "ProductUpdated" }
+        val updated = received.single { it.eventType == "ProductUpdated" }
         assertEquals("product:$product:1", updated.id)
-        val event = commerceObjectMapper.readValue(updated.data, ApiProductEvent::class.java)
+        val event = commerceObjectMapper.readValue(updated.data, ApiEvent.ProductUpdated::class.java)
         assertEquals(product, event.productId)
         assertEquals("Desk Lamp", event.name)
         assertEquals(ApiMoney(2500, "USD"), event.price)
 
-        val removed = received.single { it.event == "StockRemoved" }
+        val removed = received.single { it.eventType == "StockRemoved" }
         assertEquals("inventory:$product:2", removed.id)
-        assertEquals(4, commerceObjectMapper.readValue(removed.data, ApiInventoryEvent::class.java).quantity)
+        assertEquals(4, commerceObjectMapper.readValue(removed.data, ApiEvent.StockRemoved::class.java).quantity)
     }
 
     @Test
