@@ -6,6 +6,7 @@ import { ErrorBands, type BandError } from "./ErrorBands";
 import { EventLog } from "./EventLog";
 import i18n from "./i18n";
 import { LanguageSwitcher } from "./LanguageSwitcher";
+import { formatMoney, type Money } from "./money";
 import { ProductList } from "./ProductList";
 
 // The cart seeded by Dependencies.kt on the server
@@ -17,12 +18,15 @@ type CartItem = {
   name: string;
   description: string;
   quantity: number;
+  unitPrice: Money;
+  lineTotal: Money;
   updatedAt: string;
 };
 
 type Cart = {
   id: string;
   items: CartItem[];
+  total: Money | null;
 };
 
 type CartState =
@@ -35,6 +39,7 @@ type Checkout = {
   cartId: string;
   status: string;
   expiresAt: string;
+  total: Money;
 };
 
 async function fetchCart(id: string, signal?: AbortSignal): Promise<Cart> {
@@ -234,8 +239,9 @@ export function App() {
                 />
               </div>
             )}
-            {state.status === "loaded" && checkout === null && state.cart.items.length > 0 && (
+            {state.status === "loaded" && checkout === null && state.cart.total !== null && (
               <div className="checkout">
+                <CheckoutTotal total={state.cart.total} />
                 <ActionButton
                   disabled={!canUpdate}
                   onClick={() => runAction(() => startCheckout(CART_ID))}
@@ -273,6 +279,18 @@ function formatRemaining(milliseconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+function CheckoutTotal({ total }: { total: Money }) {
+  return (
+    <p className="checkout-total">
+      <Trans
+        i18nKey="checkout.total"
+        values={{ total: formatMoney(total) }}
+        components={{ strong: <strong /> }}
+      />
+    </p>
+  );
+}
+
 function CheckoutPanel({
   checkout,
   disabled,
@@ -305,6 +323,7 @@ function CheckoutPanel({
 
   return (
     <div className="checkout">
+      <CheckoutTotal total={checkout.total} />
       <p className="checkout-timer">
         <Trans
           i18nKey="checkout.reservedFor"
@@ -371,10 +390,14 @@ function CartItems({
             <div className="cart-item-meta">{item.sku}</div>
             <div className="cart-item-meta">{item.description}</div>
             <div className="cart-item-meta">
+              {t("cart.unitPrice", { price: formatMoney(item.unitPrice) })}
+            </div>
+            <div className="cart-item-meta">
               {t("cart.updated", { date: new Date(item.updatedAt).toLocaleString(i18n.language) })}
             </div>
           </div>
           <div className="cart-item-controls">
+            <strong>{formatMoney(item.lineTotal)}</strong>
             <span className="quantity">
               <ActionButton
                 // The server rejects a quantity of 0, so the remove button handles the last one

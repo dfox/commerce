@@ -10,6 +10,7 @@ import io.dfox.commerce.domain.CartItemQuantityUpdated
 import io.dfox.commerce.domain.CartRepository
 import io.dfox.commerce.domain.CartRepositoryError
 import io.dfox.commerce.domain.InMemoryCartRepository
+import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.Product
 import io.dfox.commerce.domain.Reservation
 import io.dfox.commerce.domain.ReservationLine
@@ -36,6 +37,7 @@ import io.dfox.commerce.api.Checkout as ApiCheckout
 import io.dfox.commerce.api.CheckoutItem as ApiCheckoutItem
 import io.dfox.commerce.api.Event as ApiEvent
 import io.dfox.commerce.api.InventoryEvent as ApiInventoryEvent
+import io.dfox.commerce.api.Money as ApiMoney
 import io.dfox.commerce.api.Product as ApiProduct
 
 class ServerTest {
@@ -100,7 +102,7 @@ class ServerTest {
     }
 
     private suspend fun Dependencies.saveProduct(id: Uuid, name: String = "Product $id", stock: Int = 100) {
-        productRepository.save(Product(id, "sku-$id", name, "A product"))
+        productRepository.save(Product(id, "sku-$id", name, "A product", Money.usd(1000)))
         if (stock > 0) {
             inventoryRepository.receive(id, stock, createdAt).unwrap()
         }
@@ -112,7 +114,7 @@ class ServerTest {
             Uuid.random(),
             forCart,
             2,
-            listOf(ReservationLine(productId, quantity)),
+            listOf(ReservationLine(productId, quantity, Money.usd(1000))),
             now() + 10.minutes
         )
         val _ = inventoryRepository.reserve(reservation, now()).unwrap()
@@ -512,7 +514,7 @@ class ServerTest {
 
     @Test
     fun `get products returns all products sorted by name`() = serverTest { dependencies ->
-        val product = Product(Uuid.random(), "sku456", "Gadget", "A handy gadget")
+        val product = Product(Uuid.random(), "sku456", "Gadget", "A handy gadget", Money.usd(1000))
         dependencies.productRepository.save(product)
 
         val response = client.get("/products")
@@ -523,7 +525,7 @@ class ServerTest {
         val names = products.map { it.name }
         assertEquals(names.sorted(), names)
         assertEquals(
-            ApiProduct(product.id, "sku456", "Gadget", "A handy gadget", 0),
+            ApiProduct(product.id, "sku456", "Gadget", "A handy gadget", ApiMoney(1000, "USD"), 0),
             products.single { it.id == product.id }
         )
     }
@@ -547,7 +549,7 @@ class ServerTest {
             Uuid.random(),
             Uuid.random(),
             1,
-            listOf(ReservationLine(product, 2)),
+            listOf(ReservationLine(product, 2, Money.usd(1000))),
             now() - 1.minutes
         )
         val _ = dependencies.inventoryRepository.reserve(reservation, now()).unwrap()
@@ -581,8 +583,8 @@ class ServerTest {
 
     @Test
     fun `cart changes return product details for every item`() = serverTest { dependencies ->
-        dependencies.productRepository.save(Product(productA, "skuA", "Product A", "The first"))
-        dependencies.productRepository.save(Product(productB, "skuB", "Product B", "The second"))
+        dependencies.productRepository.save(Product(productA, "skuA", "Product A", "The first", Money.usd(1000)))
+        dependencies.productRepository.save(Product(productB, "skuB", "Product B", "The second", Money.usd(1000)))
         val newProduct = Uuid.random()
         dependencies.saveProduct(newProduct, "Product C")
 
@@ -724,13 +726,68 @@ class ServerTest {
         assertTrue(checkout.expiresAt > now())
         assertEquals(
             listOf(
-                ApiCheckoutItem(productA, "sku-$productA", "Product A", 1),
-                ApiCheckoutItem(productB, "sku-$productB", "Product B", 2)
+                ApiCheckoutItem(productA, "sku-$productA", "Product A", 1, ApiMoney(1000, "USD"), ApiMoney(1000, "USD")),
+                ApiCheckoutItem(productB, "sku-$productB", "Product B", 2, ApiMoney(1000, "USD"), ApiMoney(2000, "USD"))
             ),
             checkout.items
         )
         assertEquals(1, dependencies.inventoryRepository.findItem(productA)?.reserved)
         assertEquals(2, dependencies.inventoryRepository.findItem(productB)?.reserved)
+    }
+
+    private suspend fun Dependencies.changePrice(id: Uuid, cents: Long) {
+        productRepository.save(assertNotNull(productRepository.findById(id)).copy(price = Money.usd(cents)))
+    }
+
+    @Test
+    fun `get cart returns prices and totals`() = serverTest { dependencies ->
+        dependencies.changePrice(productB, 250)
+
+        val cart = client.get("/cart/$cartId").toCart()
+
+        val item = cart.items.single { it.productId == productB }
+        assertEquals(ApiMoney(250, "USD"), item.unitPrice)
+        assertEquals(ApiMoney(500, "USD"), item.lineTotal)
+        assertEquals(ApiMoney(1500, "USD"), cart.total)
+    }
+
+    @Test
+    fun `an empty cart has no total`() = serverTest {
+        val _ = client.delete("/cart/$cartId/items/$productA")
+        val response = client.delete("/cart/$cartId/items/$productB")
+
+        assertNull(response.toCart().total)
+    }
+
+    @Test
+    fun `money is sent as an amount in minor units and a currency code`() = serverTest {
+        val body = client.get("/cart/$cartId").bodyAsText()
+
+        assertTrue(body.contains(""""total":{"amount":3000,"currency":"USD"}"""), body)
+    }
+
+    @Test
+    fun `seeded products all have a price in dollars`() = seededServerTest {
+        val prices = client.get("/products").toProducts().map { it.price }
+
+        assertTrue(prices.all { it.amount > 0 && it.currency == "USD" })
+    }
+
+    @Test
+    fun `a checkout keeps its prices when a product's price changes`() = serverTest { dependencies ->
+        val checkout = startCheckout()
+        assertEquals(ApiMoney(3000, "USD"), checkout.total)
+
+        dependencies.changePrice(productA, 5000)
+
+        // The cart shows what a new checkout would cost, and the one in progress is unaffected
+        assertEquals(ApiMoney(7000, "USD"), client.get("/cart/$cartId").toCart().total)
+        assertEquals(checkout, client.get("/cart/$cartId/checkout").toCheckout())
+
+        val completed = client.post("/checkout/${checkout.id}/complete").toCheckout()
+        assertEquals("COMMITTED", completed.status)
+        assertEquals(checkout.items, completed.items)
+        assertEquals(ApiMoney(3000, "USD"), completed.total)
     }
 
     @Test
@@ -874,7 +931,7 @@ class ServerTest {
             Uuid.random(),
             cartId,
             2,
-            listOf(ReservationLine(productA, 1)),
+            listOf(ReservationLine(productA, 1, Money.usd(1000))),
             now() - 1.minutes
         )
         val _ = dependencies.inventoryRepository.reserve(reservation, now()).unwrap()

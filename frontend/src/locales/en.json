@@ -6,6 +6,7 @@
   "cart": {
     "title": "Your cart",
     "empty": "Your cart is empty.",
+    "unitPrice": "{{price}} each",
     "updated": "Updated {{date}}",
     "decreaseQuantity": "Decrease quantity of {{name}}",
     "increaseQuantity": "Increase quantity of {{name}}",
@@ -13,6 +14,7 @@
     "removeItem": "Remove {{name}} from cart"
   },
   "checkout": {
+    "total": "Total: <strong>{{total}}</strong>",
     "start": "Checkout",
     "reservedFor": "Your items are reserved for <strong>{{remaining}}</strong>",
     "placeOrder": "Place order",
@@ -26,6 +28,7 @@
     "sku": "Sku",
     "name": "Name",
     "description": "Description",
+    "price": "Price",
     "available": "Available",
     "actions": "Actions",
     "outOfStock": "Out of stock",

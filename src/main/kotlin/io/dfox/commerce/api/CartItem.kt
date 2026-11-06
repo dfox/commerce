@@ -9,5 +9,7 @@ data class CartItem (
     val name: String,
     val description: String,
     val quantity: Int,
+    val unitPrice: Money,
+    val lineTotal: Money,
     val updatedAt: Instant
 )

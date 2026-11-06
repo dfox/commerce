@@ -25,7 +25,7 @@ This document describes the current design of the application.
 
 The README describes the project as "an e-commerce application which demonstrates DDD and CQRS concepts." It's an example application, and that explains much of what it does and doesn't include.
 
-**Implemented:** a product catalogue, a cart, stock tracking, time-limited stock reservations, a checkout flow, a live event log, and a React UI over all of them.
+**Implemented:** a product catalogue with prices, a cart, stock tracking, time-limited stock reservations, a checkout flow, a live event log, and a React UI over all of them.
 
 **Deliberately or currently absent:**
 
@@ -34,8 +34,9 @@ The README describes the project as "an e-commerce application which demonstrate
 | Payment | `CheckoutService.finishCompletion` marks where it would go. Completing a checkout means it succeeded. |
 | Persistence | Every repository is in-memory, so a restart resets everything. |
 | Users and authentication | There is one seeded cart, and its ID is hard-coded in `App.tsx`. |
-| Prices and money | Products have a SKU, name and description only. |
-| An order aggregate | A `Committed` reservation plus a `CartCheckedOut` event is the only record of a sale. |
+| Discounts, tax, shipping and other currencies | A checkout's total is its unit prices times its quantities, in USD. |
+| Changing products, prices or stock from the UI | Prices come from `Fixtures`, and nothing in the running application changes them. |
+| An order aggregate | A `Committed` reservation plus a `CartCheckedOut` event is the only record of a sale. The reservation holds the prices paid. |
 
 ---
 
@@ -60,13 +61,13 @@ Routes call services and never touch repositories. Services return domain object
 
 The `api` package has its own `Cart`, `CartItem`, `Product`, `Checkout` and event types, separate from the domain ones. This lets the API differ from the domain model:
 
-- A domain `CartItem` holds only a product ID, quantity and timestamp. The API version adds the SKU, name and description, which are joined in at read time.
+- A domain `CartItem` holds only a product ID, quantity and timestamp. The API version adds the SKU, name, description, unit price and line total, which are joined in at read time.
 - A domain `Product` knows nothing about stock. The API version adds `available`.
 - The domain `ReservationStatus` is a sealed hierarchy. The API flattens it to one string, using the release reason as the status (`CANCELLED`, `EXPIRED` or `CART_CHANGED`).
 
 ### "Checkout" outside, "Reservation" inside
 
-There is no `Checkout` domain type. The service and API call it a checkout, and the inventory domain calls the same thing a `Reservation`, because to inventory it's only a time-limited hold on stock. A checkout's ID is its reservation's ID.
+There is no `Checkout` domain type. The service and API call it a checkout, and the inventory domain calls the same thing a `Reservation`, because to inventory it's only a time-limited hold on stock. A checkout's ID is its reservation's ID. The reservation also carries the checkout's prices, which inventory never reads ([Prices are fixed when a checkout starts](#prices-are-fixed-when-a-checkout-starts)).
 
 ### Repositories live in the domain package
 
@@ -136,6 +137,14 @@ Domain methods take an `Instant` rather than reading the clock, so they stay pur
 - **Items keep the order they were added**, including when a quantity changes. The UI relies on this.
 - **Checking out leaves the cart reusable.** `CartCheckedOut` empties the cart and keeps its identity and event history, so the same cart can check out again.
 - **The cart knows nothing about checkouts.** The "can't change during checkout" rule lives in `CartService`, which coordinates the two aggregates.
+- **The cart knows nothing about prices.** Its events hold no price, so unit prices, line totals and the total are worked out from the products' current prices each time it's read.
+
+### Money
+
+`Money` holds a `Long` amount in the currency's smallest unit, such as cents, so arithmetic is always exact. Under the [core error rule](#the-core-rule), each of its failures is a bug rather than something a caller can cause:
+
+- A negative amount or adding a different currency throws.
+- Overflow throws, through `Math.addExact` and `Math.multiplyExact`. Quantities are limited by stock, so reaching it would take absurd stock and prices.
 
 ### Validation order
 
@@ -295,9 +304,15 @@ This means correctness never depends on the sweep. Its job is to make the ledger
 1. Find the cart, or return 404.
 2. If the cart already has an active checkout, return it. Repeating a start is safe, including while another request is completing.
 3. Reject an empty cart.
-4. Build a reservation that records the **cart version** it was made from, then reserve.
+4. Build a reservation that records the **cart version** it was made from and each product's **current price**, then reserve.
 
 If another request reserved after step 2, `ActiveReservationExists` carries the winner and is returned as a success, so concurrent starts converge on one checkout.
+
+### Prices are fixed when a checkout starts
+
+The cart always shows current prices, and starting a checkout copies them onto the reservation's lines as `unitPrice`. From then on the shopper pays those prices, even if a product's price changes, and the API reads a checkout's prices from its lines rather than from the product. `Reservation.total` is the amount that payment would charge, and a committed reservation is the record of what was paid.
+
+The prices are on the reservation rather than in a separate store because it's one write. A separate store would need a second write with no shared transaction, so a checkout could exist without prices. Keeping them together also means that concurrent starts and repeated completes need no extra code to agree on prices. The cost is that an inventory type holds a field that inventory doesn't use.
 
 ### Completing
 
@@ -400,6 +415,8 @@ Checkout actions are `POST` sub-resources such as `/complete` and `/cancel`, bec
 
 The API uses Jackson rather than `kotlinx.serialization`. `kotlin.uuid.Uuid` and `kotlin.time.Instant` are registered as string types through `commerceJacksonModule`, and a shared `commerceObjectMapper` is also used for SSE payloads, so both channels produce the same format.
 
+Money is sent as `{"amount":3000,"currency":"USD"}`, with the amount in the currency's smallest unit. An empty cart's `total` is `null`, because it has no items to take a currency from.
+
 ### Server-Sent Events
 
 SSE fits because the data only flows from server to client, and it works over plain HTTP with browser-managed reconnection *(inferred)*.
@@ -424,6 +441,7 @@ The client holds a copy of server state and never predicts changes:
 
 - **Every action reloads.** `runAction` runs the action and then reloads the cart and checkout, and also bumps `productsVersion` to reload products. It does this **whether or not the action worked**, because a failure usually means the page was out of date, for example if the checkout expired or stock ran out.
 - **Mutation responses are ignored.** One reload path keeps the logic simple, at the cost of extra requests.
+- **The server does all the money arithmetic.** It sends every line total and total, and `formatMoney` only displays them.
 - **Business rules are mostly left to the server.** The UI disables what it knows won't work, but the server decides. The expiry timer is the clearest example: when it reaches zero, the client asks the server, because "clocks can differ." It only tells the shopper the checkout expired if the server agrees.
 
 ### State shapes
@@ -449,6 +467,7 @@ Text uses `i18next` with `react-i18next`, and messages are bundled from `fronten
 - **Translations are type-checked.** `i18next.d.ts` derives the keys from `en.json`, so a key that doesn't exist fails `tsc`, and so does a language that's missing one. Plural forms that English doesn't have, such as Spanish `_many`, aren't checked.
 - **The language comes from the switcher in the page header**, which remembers the choice in `localStorage`. Until a language is chosen it comes from the browser. Text without a translation falls back to English, while dates and times still follow the browser's locale.
 - **Errors and notices are translated when they appear**, so one already on screen keeps its language until the next action.
+- **Prices follow the chosen language**, through `Intl.NumberFormat`, so the same price shows as `$45.00` or `45,00 US$`. The currency itself doesn't change.
 - **Product names and descriptions aren't translated.** They come from the server in one language, as do the names inside stock errors.
 - **Event types and release reasons aren't translated**, because they're diagnostic identifiers. The event log's headings and connection status are.
 
@@ -466,6 +485,7 @@ Accessibility is treated as a design requirement, and several decisions exist on
 - **The cart is shown newest first** by reversing server order. `updatedAt` isn't used, "because rows would jump to the top whenever a quantity changed."
 - **The minus button is disabled at quantity 1**, because the server rejects 0. Remove handles the last unit.
 - **The checkout panel is keyed by checkout ID**, so a new checkout gets fresh timer state.
+- **Only one total shows at a time.** The checkout panel's fixed total replaces the cart's total during a checkout.
 - **Stock and cart controls are locked** while any request runs or a checkout is active.
 
 ### Layout and theming
@@ -542,3 +562,11 @@ These came up while writing this document. They're from reading the code: none h
 12. **`kotlin("plugin.serialization")` and the KSP plugin** are applied in `build.gradle.kts`, but nothing in `src/main/kotlin` or the build uses `kotlinx.serialization` or declares a KSP processor. The serialization plugin is also pinned to 2.0.21, while Kotlin is 2.4.20.
 13. **`application.yaml` sets port 8080**, but `main` uses `embeddedServer(Netty, port = 8080)` directly, and no code in `src/main/kotlin` reads the configuration file.
 14. **The `kotlin-multiplatform` plugin alias** in `libs.versions.toml` isn't applied.
+
+### Would matter once products can be changed
+
+Nothing in the running application changes or removes products today, so none of these can happen yet.
+
+15. **Cart rows can disagree with the checkout total.** During a checkout, the cart's rows still show current prices while the panel shows the fixed total. A price change in that window would show rows that don't add up to the total.
+16. **Removing a product breaks carts that hold it.** `GET /cart/{id}` and starting a checkout both treat a missing product as a bug and throw, so the request fails with a 500. Removal would need a recoverable path, or products would need to be retired rather than deleted.
+17. **Price changes leave no record.** `Product` is plain CRUD, so saving a new price overwrites the old one with no event or history. Reservations keep the prices that were paid, but anything that reacts to a price change needs an event published first.

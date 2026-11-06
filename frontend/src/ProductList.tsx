@@ -3,12 +3,14 @@ import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 import { httpError } from "./apiError";
 import i18n from "./i18n";
+import { formatMoney, type Money } from "./money";
 
 type Product = {
   id: string;
   sku: string;
   name: string;
   description: string;
+  price: Money;
   available: number;
 };
 
@@ -71,6 +73,7 @@ export function ProductList({
                 <th scope="col">{t("products.sku")}</th>
                 <th scope="col">{t("products.name")}</th>
                 <th scope="col">{t("products.description")}</th>
+                <th scope="col" className="number">{t("products.price")}</th>
                 <th scope="col" className="number">{t("products.available")}</th>
                 <th scope="col"><span className="visually-hidden">{t("products.actions")}</span></th>
               </tr>
@@ -81,6 +84,7 @@ export function ProductList({
                   <td>{product.sku}</td>
                   <td>{product.name}</td>
                   <td>{product.description}</td>
+                  <td className="number">{formatMoney(product.price)}</td>
                   <td className="number">{product.available}</td>
                   <td className="number">
                     {product.available === 0 ? (

@@ -26,7 +26,10 @@ class CheckoutService(
     suspend fun findActive(cartId: Uuid): Reservation? =
         inventoryRepository.findActiveReservation(cartId, clock())
 
-    /** Holds stock for everything in the cart, or returns the cart's checkout if it has one. */
+    /**
+     * Holds stock for everything in the cart at today's prices, or returns the cart's checkout if
+     * it has one. Those prices stay fixed for as long as the checkout lasts.
+     */
     suspend fun start(cartId: Uuid): Result<Reservation, CheckoutServiceError> {
         val cart = cartRepository.findCart(cartId)
             ?: return Err(CartNotFound(cartId))
@@ -40,11 +43,17 @@ class CheckoutService(
             return Err(CartEmpty(cartId))
         }
 
+        val products = productRepository.findByIds(cart.items.map { it.productId }.toSet())
         val reservation = Reservation(
             Uuid.random(),
             cartId,
             cart.version,
-            cart.items.map { item -> ReservationLine(item.productId, item.quantity) },
+            cart.items.map { item ->
+                // A cart can only hold products that existed when they were added
+                val product = products[item.productId]
+                    ?: throw IllegalStateException("Product not found: ${item.productId}")
+                ReservationLine(item.productId, item.quantity, product.price)
+            },
             at + holdDuration
         )
 
@@ -86,7 +95,8 @@ class CheckoutService(
     private suspend fun finishCompletion(
         reservation: Reservation
     ): Result<Reservation, CheckoutServiceError> {
-        // Payment would be taken here. For now, completing a checkout means that it succeeded.
+        // Payment of reservation.total would be taken here. For now, completing a checkout means
+        // that it succeeded.
 
         // The reservation matches the cart at this version, so a conflict means the cart changed
         val checkedOut = CartCheckedOut(

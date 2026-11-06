@@ -3,6 +3,7 @@ package io.dfox.commerce.service
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.InMemoryInventoryRepository
 import io.dfox.commerce.domain.InventoryRepository
+import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.ReleaseReason
 import io.dfox.commerce.domain.Reservation
 import io.dfox.commerce.domain.ReservationLine
@@ -49,7 +50,7 @@ class ReservationExpiryTest {
             Uuid.random(),
             Uuid.random(),
             1,
-            listOf(ReservationLine(productId, 2)),
+            listOf(ReservationLine(productId, 2, Money.usd(1000))),
             startedAt + 10.minutes
         )
         repository.receive(productId, 5, startedAt).unwrap()

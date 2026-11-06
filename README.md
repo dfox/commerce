@@ -33,6 +33,9 @@ Every stock change is recorded in a ledger of `StockReceived`, `StockReserved`, 
 | `POST /checkout/{id}/complete` | Complete the checkout. Safe to retry. |
 | `POST /checkout/{id}/cancel` | Cancel the checkout. Safe to retry. |
 
+## Pricing
+Every product has a price in USD. The cart always shows current prices, and starting a checkout fixes the prices for as long as that checkout lasts, so a later price change doesn't affect what the shopper pays. Money is sent as an amount in the currency's smallest unit, such as `{"amount":3000,"currency":"USD"}` for $30.00, and the client formats it for the chosen language.
+
 ## Frontend
 The React app lives in `frontend/`. Gradle downloads Node, builds the app and packages it into the server's resources, so it's served at http://localhost:8080/ with no separate step.
 

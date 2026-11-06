@@ -10,19 +10,23 @@ data class CheckoutItem(
     val productId: Uuid,
     val sku: String,
     val name: String,
-    val quantity: Int
+    val quantity: Int,
+    val unitPrice: Money,
+    val lineTotal: Money
 )
 
 /**
  * [status] is one of ACTIVE, COMPLETING or COMMITTED. A checkout that was released has the reason
- * as its status instead: CANCELLED, EXPIRED or CART_CHANGED.
+ * as its status instead: CANCELLED, EXPIRED or CART_CHANGED. Prices are those fixed when the
+ * checkout started, not the products' current ones.
  */
 data class Checkout(
     val id: Uuid,
     val cartId: Uuid,
     val status: String,
     val expiresAt: Instant,
-    val items: List<CheckoutItem>
+    val items: List<CheckoutItem>,
+    val total: Money
 )
 
 fun Reservation.toApi(products: Map<Uuid, Product>): Checkout {
@@ -32,10 +36,12 @@ fun Reservation.toApi(products: Map<Uuid, Product>): Checkout {
             line.productId,
             product?.sku.orEmpty(),
             product?.name.orEmpty(),
-            line.quantity
+            line.quantity,
+            line.unitPrice.toApi(),
+            line.lineTotal.toApi()
         )
     }
-    return Checkout(id, cartId, status.toApi(), expiresAt, apiItems)
+    return Checkout(id, cartId, status.toApi(), expiresAt, apiItems, total.toApi())
 }
 
 private fun ReservationStatus.toApi(): String =

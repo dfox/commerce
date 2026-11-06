@@ -13,6 +13,7 @@ import io.dfox.commerce.domain.CartVersionConflict
 import io.dfox.commerce.domain.InMemoryCartRepository
 import io.dfox.commerce.domain.InMemoryInventoryRepository
 import io.dfox.commerce.domain.InMemoryProductRepository
+import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.Product
 import io.dfox.commerce.domain.ReleaseReason
 import io.dfox.commerce.domain.Reservation
@@ -56,7 +57,7 @@ class CartServiceTest {
     }
 
     private suspend fun saveProduct(id: Uuid, name: String, stock: Int) {
-        productRepository.save(Product(id, "sku-$name", name, "A product"))
+        productRepository.save(Product(id, "sku-$name", name, "A product", Money.usd(1000)))
         inventoryRepository.receive(id, stock, now()).unwrap()
     }
 
@@ -71,7 +72,7 @@ class CartServiceTest {
             Uuid.random(),
             forCart,
             1,
-            listOf(ReservationLine(productId, quantity)),
+            listOf(ReservationLine(productId, quantity, Money.usd(1000))),
             now() + expiresIn
         )
         return inventoryRepository.reserve(reservation, now()).unwrap().id
@@ -137,7 +138,7 @@ class CartServiceTest {
     fun testAddItemReportsProductWithNoStock() = runBlocking {
         saveCart()
         val unstocked = Uuid.random()
-        productRepository.save(Product(unstocked, "sku", "Unstocked", "A product"))
+        productRepository.save(Product(unstocked, "sku", "Unstocked", "A product", Money.usd(1000)))
 
         assertEquals(
             InsufficientStock(listOf(ProductShortage(unstocked, "Unstocked", 1, 0))),

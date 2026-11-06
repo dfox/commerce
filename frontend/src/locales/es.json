@@ -6,6 +6,7 @@
   "cart": {
     "title": "Tu carrito",
     "empty": "Tu carrito está vacío.",
+    "unitPrice": "{{price}} por unidad",
     "updated": "Actualizado {{date}}",
     "decreaseQuantity": "Reducir la cantidad de {{name}}",
     "increaseQuantity": "Aumentar la cantidad de {{name}}",
@@ -13,6 +14,7 @@
     "removeItem": "Eliminar {{name}} del carrito"
   },
   "checkout": {
+    "total": "Total: <strong>{{total}}</strong>",
     "start": "Finalizar compra",
     "reservedFor": "Tus artículos están reservados durante <strong>{{remaining}}</strong>",
     "placeOrder": "Realizar pedido",
@@ -26,6 +28,7 @@
     "sku": "SKU",
     "name": "Nombre",
     "description": "Descripción",
+    "price": "Precio",
     "available": "Disponibles",
     "actions": "Acciones",
     "outOfStock": "Agotado",

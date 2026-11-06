@@ -20,15 +20,19 @@ sealed interface ReservationStatus {
     data class Released(val reason: ReleaseReason) : ReservationStatus
 }
 
-data class ReservationLine(val productId: Uuid, val quantity: Int) {
+/** [unitPrice] is what the shopper pays, whatever happens to the product's price after this. */
+data class ReservationLine(val productId: Uuid, val quantity: Int, val unitPrice: Money) {
     init {
         if (quantity < 1) {
             throw IllegalArgumentException("Invalid quantity: $quantity")
         }
     }
+
+    val lineTotal: Money
+        get() = unitPrice * quantity
 }
 
-/** Stock held for a checkout of the cart at [cartVersion]. */
+/** Stock held, at fixed prices, for a checkout of the cart at [cartVersion]. */
 data class Reservation(
     val id: Uuid,
     val cartId: Uuid,
@@ -45,6 +49,9 @@ data class Reservation(
             throw IllegalArgumentException("Reservation repeats a product: $id")
         }
     }
+
+    val total: Money
+        get() = lines.map { it.lineTotal }.reduce(Money::plus)
 
     fun isExpiredAt(at: Instant): Boolean =
         status == ReservationStatus.Active && at >= expiresAt

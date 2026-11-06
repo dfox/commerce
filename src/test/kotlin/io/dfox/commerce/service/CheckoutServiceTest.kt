@@ -13,8 +13,12 @@ import io.dfox.commerce.domain.CartRepositoryError
 import io.dfox.commerce.domain.InMemoryCartRepository
 import io.dfox.commerce.domain.InMemoryInventoryRepository
 import io.dfox.commerce.domain.InMemoryProductRepository
+import io.dfox.commerce.domain.InventoryError
+import io.dfox.commerce.domain.InventoryRepository
+import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.Product
 import io.dfox.commerce.domain.ReleaseReason
+import io.dfox.commerce.domain.Reservation
 import io.dfox.commerce.domain.ReservationLine
 import io.dfox.commerce.domain.ReservationStatus
 import kotlinx.coroutines.CoroutineStart
@@ -77,7 +81,7 @@ class CheckoutServiceTest {
     }
 
     private suspend fun saveProduct(id: Uuid, name: String, stock: Int) {
-        productRepository.save(Product(id, "sku-$name", name, "A product"))
+        productRepository.save(Product(id, "sku-$name", name, "A product", Money.usd(1000)))
         inventoryRepository.receive(id, stock, time).unwrap()
     }
 
@@ -106,11 +110,78 @@ class CheckoutServiceTest {
         assertEquals(ReservationStatus.Active, checkout.status)
         assertEquals(startedAt + holdDuration, checkout.expiresAt)
         assertEquals(
-            listOf(ReservationLine(productA, 2), ReservationLine(productB, 3)),
+            listOf(ReservationLine(productA, 2, Money.usd(1000)), ReservationLine(productB, 3, Money.usd(1000))),
             checkout.lines
         )
         assertStock(productA, 5, 2)
         assertStock(productB, 5, 3)
+    }
+
+    private suspend fun changePrice(id: Uuid, price: Money) {
+        productRepository.save(assertNotNull(productRepository.findById(id)).copy(price = price))
+    }
+
+    @Test
+    fun testStartFixesTheCurrentPrices() = runBlocking {
+        saveCart()
+        changePrice(productA, Money.usd(1500))
+
+        val checkout = service.start(cartId).unwrap()
+
+        assertEquals(
+            listOf(Money.usd(1500), Money.usd(1000)),
+            checkout.lines.map { it.unitPrice }
+        )
+        assertEquals(Money.usd(6000), checkout.total)
+    }
+
+    @Test
+    fun testPriceChangeDoesNotAffectACheckoutThatHasStarted() = runBlocking {
+        saveCart()
+        val checkout = service.start(cartId).unwrap()
+
+        changePrice(productA, Money.usd(9999))
+
+        assertEquals(checkout, service.start(cartId).unwrap())
+        val completed = service.complete(checkout.id).unwrap()
+        assertEquals(checkout.lines, completed.lines)
+        assertEquals(Money.usd(5000), completed.total)
+        assertEquals(Money.usd(5000), service.complete(checkout.id).unwrap().total)
+    }
+
+    @Test
+    fun testNewCheckoutAfterCancelUsesTheNewPrices() = runBlocking {
+        saveCart()
+        val first = service.start(cartId).unwrap()
+        val _ = service.cancel(first.id).unwrap()
+
+        changePrice(productA, Money.usd(2000))
+
+        assertEquals(Money.usd(7000), service.start(cartId).unwrap().total)
+    }
+
+    @Test
+    fun testStartThatLosesARaceReturnsTheWinnersPrices() = runBlocking {
+        saveCart()
+        val winner = Reservation(
+            Uuid.random(),
+            cartId,
+            2,
+            listOf(ReservationLine(productA, 2, Money.usd(700))),
+            startedAt + holdDuration
+        )
+        val racing = object : InventoryRepository by inventoryRepository {
+            override suspend fun reserve(
+                reservation: Reservation,
+                at: Instant
+            ): Result<Reservation, InventoryError> {
+                val _ = inventoryRepository.reserve(winner, at).unwrap()
+                return inventoryRepository.reserve(reservation, at)
+            }
+        }
+        val racingService = CheckoutService(cartRepository, productRepository, racing, holdDuration) { time }
+
+        assertEquals(Money.usd(1400), racingService.start(cartId).unwrap().total)
     }
 
     @Test
