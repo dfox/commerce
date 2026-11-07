@@ -15,10 +15,10 @@ suspend fun ProductRepository.saveNew(
     description: String = "A product",
     priceMinorUnits: Long = 1000
 ) {
-    save(Product.create(id, sku, name, description, priceMinorUnits, savedAt).unwrap()).unwrap()
+    save(Product.create(id, sku, ProductTranslations.default(name, description), priceMinorUnits, savedAt).unwrap()).unwrap()
 }
 
 suspend fun ProductRepository.changePrice(id: Uuid, priceMinorUnits: Long) {
     val product = assertNotNull(findById(id))
-    save(product.update(product.name, product.description, priceMinorUnits, savedAt).unwrap()).unwrap()
+    save(product.update(product.translations, priceMinorUnits, savedAt).unwrap()).unwrap()
 }

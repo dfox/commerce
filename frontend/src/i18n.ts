@@ -9,6 +9,9 @@ export const LANGUAGES = [
   { code: "es", name: "Español" },
 ];
 
+// The language that every product has text in, on the server
+export const DEFAULT_LANGUAGE = "en";
+
 const LANGUAGE_KEY = "language";
 
 // Storage can be unavailable, for example in a private window, and the choice is only a
@@ -49,5 +52,12 @@ void i18n.use(initReactI18next).init({
   // React already escapes what it renders
   interpolation: { escapeValue: false },
 });
+
+/** A request that asks for product text in the chosen language */
+export function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  headers.set("Accept-Language", i18n.language);
+  return fetch(path, { ...init, headers });
+}
 
 export default i18n;

@@ -25,7 +25,7 @@ This document describes the current design of the application.
 
 The README describes the project as "an e-commerce application which demonstrates DDD and CQRS concepts." It's an example application, and that explains much of what it does and doesn't include.
 
-**Implemented:** a product catalogue with prices, a cart, stock tracking, time-limited stock reservations, a checkout flow, a live event log, a React UI over all of them, and a separate admin page for editing products and stock.
+**Implemented:** a product catalogue with prices and translated text, a cart, stock tracking, time-limited stock reservations, a checkout flow, orders and their history, a live event log, a React UI over all of them, and a separate admin page for editing products and stock.
 
 **Deliberately or currently absent:**
 
@@ -36,7 +36,6 @@ The README describes the project as "an e-commerce application which demonstrate
 | Users and authentication | There is one seeded cart, and its ID is hard-coded in `App.tsx`. Anyone who can reach the server can use `/admin`, which is accepted because this is a demonstration. |
 | Discounts, tax, shipping and other currencies | A checkout's total is its unit prices times its quantities, in USD. |
 | Deleting products | Carts and reservations refer to products, so products stay. Removing all of a product's stock stops new sales, although it stays listed as out of stock. |
-| An order aggregate | A `Committed` reservation plus a `CartCheckedOut` event is the only record of a sale. The reservation holds the prices paid. |
 
 ---
 
@@ -66,6 +65,7 @@ Routes call services and never touch repositories. Services return domain object
 The `api` package has its own `Cart`, `CartItem`, `Product`, `AdminProduct`, `Checkout` and event types, separate from the domain ones. This lets the API differ from the domain model:
 
 - A domain `CartItem` holds only a product ID, quantity and timestamp. The API version adds the SKU, name, description, unit price and line total, which are joined in at read time.
+- A domain `Product` holds text in every language. The API version holds it in the one the client asked for, and only `AdminProduct` has them all, for editing.
 - A domain `Product` knows nothing about stock. The API version adds `available`, and the separate `AdminProduct` adds its version and full stock levels, so the shop's `GET /products` doesn't expose them.
 - The domain `ReservationStatus` is a sealed hierarchy. The API flattens it to one string, using the release reason as the status (`CANCELLED`, `EXPIRED` or `CART_CHANGED`).
 
@@ -106,13 +106,14 @@ There's no separate read store: reads and writes share a repository.
 
 ## 3. Domain model
 
-There are four kinds of domain object, each handled differently according to what it needs. The reasons in this table are *(inferred)*.
+There are five kinds of domain object, each handled differently according to what it needs. The reasons in this table are *(inferred)*.
 
 | Concept | Style | Why |
 |---|---|---|
 | `Cart` | Event-sourced aggregate | Current state is derived entirely from its events. |
 | `InventoryItem` | Current state plus a ledger, updated together | Every stock change must be auditable and also immediately readable. |
 | `Reservation` | Immutable record, replaced in the store when its status changes | It's a process state rather than a history. Its stock effects are recorded on the inventory ledger. |
+| `Order` | Immutable record, created by one event | It's what was bought, as it was at the time, so nothing should change it. |
 | `Product` | Current state plus an event history, updated together | Changes need validating and need to be visible to anything that reacts to them, but nothing needs to rebuild a product by replaying. |
 
 ### Deciding is separate from applying
@@ -159,6 +160,8 @@ Admins type prices, so an invalid one is a caller's mistake rather than a bug. `
 
 - **Validation reports every problem at once**, as `InvalidProduct`, so that a form can mark every wrong field. This is the same reasoning as a shortage listing every short line.
 - **A SKU can't change.** It's an identifier, so `ProductUpdated` doesn't carry one, and uniqueness only has to be checked on creation.
+- **Name and description are translated, and nothing else is.** `translations` is a map from language to text, with one store-wide default language, `en`, that every product must have. Keeping the map on the product means text and price change together, under one version check and one event history. The cost is that editing a translation can conflict with someone changing the price.
+- **The domain has no current language.** `textFor` takes the languages that a caller prefers, and falls back from a region to its language, such as `es-MX` to `es`, and then to the default, so there's always text to show.
 - **Events hold the resulting values rather than what changed**, as quantity events do. Comparing an event with the one before it shows what changed, including the old price.
 - **Products can't be deleted.** See [section 1](#1-purpose-and-scope).
 
@@ -236,6 +239,17 @@ The logger decides how messages become JSON, so the domain needs no serializatio
 Each service publishes every error it returns on an `errors` flow, as well as returning it, so an error reaches the event stream whoever called the service. A service failure is a warning because a caller can cause it, and it has already been reported to that caller. A background failure has no caller to tell, so the log is the only place it appears.
 
 This is separate from the event log in the UI. `/events` sends only domain events, because it's a view of the domain for clients, whereas the event stream is for operating the application. Anything else that needs to see everything can collect the event stream too, and it will get its own subscription.
+
+### Revenue is a read model
+
+`RevenueService` keeps the money made from orders, for the admin page. On starting, it adds up the orders in `OrderRepository`, and after that it adds each `OrderPlaced` from the same repository. A retried checkout saves no second order, so it can't add twice.
+
+- **It subscribes before reading.** `onSubscription` reads the repository after the subscription exists, so an order during the read can't be missed.
+- **Each order is counted once.** An order can be in both the read and the events, including those replayed to a new subscriber, so it remembers each order it has counted.
+- **It listens to one flow rather than `Dependencies.events`.** A merged `Flow` can't say when it has subscribed, which the first point relies on.
+- **Browsers get the whole total, not changes.** `GET /admin/revenue` sends the current total on connecting and each new one after that, through a `StateFlow`. A client that skips a value or reconnects is still correct.
+
+The total can only be as complete as the events: a subscriber more than 1024 events behind would lose a sale until the next restart ([gaps](#12-known-gaps-and-open-questions)).
 
 ### Sequence numbers
 
@@ -368,7 +382,7 @@ If another request reserved after step 2, `ActiveReservationExists` carries the 
 
 ### Prices are fixed when a checkout starts
 
-The cart always shows current prices, and starting a checkout copies them onto the reservation's lines as `unitPrice`. From then on the shopper pays those prices, even if a product's price changes, and the API reads a checkout's prices from its lines rather than from the product. `Reservation.total` is the amount that payment would charge, and a committed reservation is the record of what was paid.
+The cart always shows current prices, and starting a checkout copies them onto the reservation's lines as `unitPrice`. From then on the shopper pays those prices, even if a product's price changes, and the API reads a checkout's prices from its lines rather than from the product. `Reservation.total` is the amount that payment would charge, and completing the checkout copies the prices onto an order.
 
 The prices are on the reservation rather than in a separate store because it's one write. A separate store would need a second write with no shared transaction, so a checkout could exist without prices. Keeping them together also means that concurrent starts and repeated completes need no extra code to agree on prices. The cost is that an inventory type holds a field that inventory doesn't use.
 
@@ -380,11 +394,14 @@ findReservation
        beginCompletion            Active → Completing (expiry can no longer take it)
        [payment would go here]
        save CartCheckedOut        at reservation.cartVersion + 1
-         ├─ ok        → commit    Completing → Committed, stock sold
+         ├─ ok        → save OrderPlaced, the record of the sale
+         │              commit    Completing → Committed, stock sold
          └─ conflict  → release   Released(CART_CHANGED), stock returned, 409
 ```
 
 The order is deliberate: "so that a failure can't lose a sale or strand stock."
+
+**An order is only placed once a sale can't conflict.** It's saved after the cart, so a cart that changed places no order, and before the commit. Its ID is the checkout's, and only one request gets past `beginCompletion`, so retrying can't place a second one. It copies each product's SKU and every translation, because looking them up later would let a rename rewrite past sales, and keeping them all means that it can be shown in any language afterwards. A product that's gone can't lose the sale at this point, so the line keeps what it can.
 
 **The cart version closes the race between the two aggregates.** `CartService` checks for an active checkout and then saves, and these aren't atomic, so a cart change can slip in just after a checkout starts. Rather than try to prevent that, the design detects it: `CartCheckedOut` is built directly at `cartVersion + 1`, so any intervening change makes the save fail. The shopper is never sold something different from what the reservation holds. `testCompleteReleasesStockWhenCartChanged` and the HTTP-level equivalent cover this.
 
@@ -433,7 +450,7 @@ HTTP:     status code + ApiError
 ```
 
 - Names repeat between layers (`CartNotFound`, `InvalidQuantity`, `InsufficientStock`), so services import the domain versions under aliases such as `RepositoryCartNotFound`.
-- Service errors add what the domain doesn't know. `ProductShortage` adds a product name to the domain's `StockShortage`, so the message can name the product.
+- Service errors add what the domain doesn't know. `ProductShortage` adds a product's translations to the domain's `StockShortage`, and the HTTP layer picks the language, so services stay free of it and the message can name the product.
 - Each service's errors are nested in its own sealed interface, as with `ApiError`. An error that more than one service can return, such as `CartNotFound`, has a separate class in each hierarchy, so `CartServiceError.CartNotFound` and `CheckoutServiceError.CartNotFound` aren't equal. Each hierarchy can then change without affecting the others.
 - All three services' hierarchies extend `ServiceError`, and each service publishes the errors it returns on an `errors` flow, for the event stream.
 - Background work has no caller to explain an error to, so a failure is a `ServiceFailure` holding the exception. These are also part of their service's error hierarchy, such as `CheckoutServiceError.ReservationExpiryFailed`, so they're published on its `errors` flow. Routes treat receiving one as a bug, and the logger checks for `ServiceFailure` first so that it stays an ERROR with its cause.
@@ -447,7 +464,7 @@ HTTP:     status code + ApiError
 
 | Method and path | Purpose |
 |---|---|
-| `GET /products` | All products sorted by name, with availability |
+| `GET /products` | All products sorted by name in the language asked for, with availability |
 | `GET /cart/{id}` | The cart with product details |
 | `POST /cart/{id}/items` | Add a product, summing with any existing quantity |
 | `PATCH /cart/{id}/items/{productId}` | Set an absolute quantity |
@@ -456,7 +473,9 @@ HTTP:     status code + ApiError
 | `GET /cart/{id}/checkout` | The active checkout, or 404 |
 | `POST /checkout/{id}/complete` | Complete. Safe to retry. |
 | `POST /checkout/{id}/cancel` | Cancel. Safe to retry. |
-| `GET /events` | SSE stream of cart, stock and product events |
+| `GET /events` | SSE stream of cart, stock, product and order events |
+| `GET /admin/revenue` | SSE stream of the money made from orders |
+| `GET /admin/orders` | All orders, newest first |
 | `GET /admin/products` | All products with their versions and stock levels |
 | `POST /admin/products` | Create a product, with no stock. Returns 201. |
 | `PUT /admin/products/{id}` | Change a product's name, description and price, sending the version that was read |
@@ -477,6 +496,10 @@ Checkout actions are `POST` sub-resources such as `/complete` and `/cancel`, bec
 
 `ApiError` is JSON with a stable `code` and the values a message needs, such as `{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"…","name":"Dutch Oven","available":2}]}`. The client owns the wording, so all translations live in one place. `frontend/src/apiError.ts` mirrors the type and turns it into a message, joining every shortage together. Any other failure shows the client's fallback message with the HTTP status.
 
+### Language
+
+Product text in a response follows the request's `Accept-Language`, tried in order of preference. The API mapping layer resolves it, so services and the domain never see a current language, and `sortedByName` sorts for that language in the same place. The `/events` stream uses the default language, because it's diagnostic and browsers can't set headers on an `EventSource`.
+
 ### Serialization
 
 The API uses Jackson rather than `kotlinx.serialization`. `kotlin.uuid.Uuid` and `kotlin.time.Instant` are registered as string types through `commerceJacksonModule`, and a shared `commerceObjectMapper` is also used for SSE payloads, so both channels produce the same format.
@@ -489,10 +512,10 @@ A number with a fraction is rejected for an integer field, through `ACCEPT_FLOAT
 
 SSE fits because the data only flows from server to client, and it works over plain HTTP with browser-managed reconnection *(inferred)*.
 
-- **Merged streams:** cart, inventory and product flows are merged into one endpoint, so a client gets one view of the system. The merge doesn't guarantee an order across the two flows, which is why the client sorts events itself.
+- **Merged streams:** cart, inventory, product and order flows are merged into one endpoint, so a client gets one view of the system. The merge doesn't guarantee an order across the two flows, which is why the client sorts events itself.
 - **One kind of message:** every event is a default SSE message, with its type in the data. A client therefore gets every event without listing their names, including ones it doesn't know about yet.
 - **A typed payload:** `api.Event` is a sealed class with one case per domain event, holding only that event's fields. It follows the same pattern as `ApiError`: a stable `type` and the values needed, with the client owning how they're shown. The JSON is flat, such as `{"type":"StockReleased","productId":"…","sequenceNumber":2,"createdAt":"…","quantity":3,"reservationId":"…","reason":"EXPIRED"}`. A new domain event fails the exhaustive `when` in `toApi`, so it can't be left out by accident.
-- **Stable IDs:** `{cartId}:{seq}`, `inventory:{productId}:{seq}` and `product:{productId}:{seq}`. The prefixes stop the streams from colliding, and the client uses these IDs to discard duplicates.
+- **Stable IDs:** `{cartId}:{seq}`, `inventory:{productId}:{seq}`, `product:{productId}:{seq}` and `order:{orderId}:{seq}`. The prefixes stop the streams from colliding, and the client uses these IDs to discard duplicates.
 - **Heartbeat:** a comment is sent every 15 seconds, to keep idle connections alive *(inferred)*.
 - **No `Last-Event-ID` resume:** a reconnecting client gets the most recent replay from each flow and removes duplicates. Events beyond that window are missed, which suits a diagnostic log *(inferred)*.
 
@@ -523,8 +546,9 @@ Loading state is a discriminated union (`loading`, `error` or `loaded`), so inva
 
 ### Admin page
 
-The page at `/admin` has a table of products with their stock on the left, and a panel on the right for creating or editing one.
+The page at `/admin` has a table of products with their stock on the left, and a panel on the right for creating or editing one. Above that panel, `RevenuePanel` shows the total money made, updating live over its own `EventSource`. The left column switches between products and the order history, and each new total reloads the orders, so a sale from the shop appears without another connection.
 
+- **The form shows one language at a time**, to leave room for the rest of the panel. Buttons pick the language and mark any with no translation. A failed save moves to a language with the problem and flags it on its button, so a mistake can't be hidden in a language that isn't showing.
 - **Each form remembers the version it was filled from.** Reloading the list doesn't change it, so saving can't overwrite a change made since. When the list shows a newer version, the form says so and offers to load the latest values, without discarding what's been typed.
 - **Rejected fields are marked with `aria-invalid`.** `InvalidProductError` keeps the server's problem codes as well as the message, and the price parser reports through the same error.
 - **Prices accept either decimal separator and no group separators**, because `1,000` could mean 1 or 1000.
@@ -548,7 +572,7 @@ Text uses `i18next` with `react-i18next`, and messages are bundled from `fronten
 - **Each page sets its own title**, which follows the language.
 - **Errors and notices are translated when they appear**, so one already on screen keeps its language until the next action.
 - **Prices follow the chosen language**, through `Intl.NumberFormat`, so the same price shows as `$45.00` or `45,00 US$`. The currency itself doesn't change.
-- **Product names and descriptions aren't translated.** They come from the server in one language, as do the names inside stock errors.
+- **Product text comes from the server in the chosen language.** `apiFetch` sends the language as `Accept-Language` with every request, and a page refetches when the language changes. A product without that translation shows the default language's text.
 - **Event type names aren't translated**, because they're diagnostic identifiers. The event log's headings, connection status and details are, including field names, release reasons and prices. Text that comes from the server, such as a product's name, isn't.
 
 ### Accessibility
@@ -600,8 +624,8 @@ No mocking library is used. Tests run against real in-memory implementations.
 
 | Level | Files | Focus |
 |---|---|---|
-| Domain | `CartTest`, `InventoryItemTest`, `ProductTest`, `MoneyTest` | Decisions, event application, invariants |
-| Repository | `InMemoryCartRepositoryTest`, `InMemoryInventoryRepositoryTest`, `InMemoryProductRepositoryTest` | Conflicts, concurrency, snapshots, publishing, atomicity |
+| Domain | `CartTest`, `InventoryItemTest`, `ProductTest`, `OrderTest`, `MoneyTest` | Decisions, event application, invariants |
+| Repository | `InMemoryCartRepositoryTest`, `InMemoryInventoryRepositoryTest`, `InMemoryProductRepositoryTest`, `InMemoryOrderRepositoryTest` | Conflicts, concurrency, snapshots, publishing, atomicity |
 | Service | `CartServiceTest`, `CheckoutServiceTest`, `AdminServiceTest` | Coordination, ordering, idempotency, cancellation |
 | Background work | `BackgroundWorkTest`, `PeriodicJobTest` | What a run returns and publishes, cancellation, repeating until cancelled |
 | Event stream | `EventsTest`, `EventLoggerTest`, `ServiceErrorsTest` | Every source reaching the stream, no loss in a burst, log levels |
@@ -623,7 +647,7 @@ These came up while writing this document. They're from reading the code: none h
 
 1. **Payment comes before the check that can fail.** The placeholder for payment sits before the `CartCheckedOut` save, so a cart-version conflict would happen after the shopper has paid and would need a refund path. Alternatively, payment could move after a step that can no longer conflict.
 2. **A `Completing` reservation can get stuck.** `NonCancellable` handles caller cancellation only. An exception or a process crash between `beginCompletion` and `commit` would leave the reservation `Completing` forever, because nothing sweeps that state. Retrying `complete` returns `CheckoutInProgress`, so a retry can't recover it either. This can't outlive a restart today because everything is in memory, but it could with a database.
-3. **Cart save and commit aren't atomic.** A crash between them would empty the cart without recording the sale. This is the same recovery problem as item 2.
+3. **Cart save, order save and commit aren't atomic.** A crash between them could empty the cart with no order, or leave an order whose stock is still held. This is the same recovery problem as item 2.
 4. **The inventory lock is global.** All stock operations across all products are serialized, and availability checks scan every open reservation. This is fine for an example, but a database implementation should use narrower locking.
 
 ### Behaviour worth confirming

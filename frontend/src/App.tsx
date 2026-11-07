@@ -4,7 +4,7 @@ import { ActionButton } from "./ActionButton";
 import { httpError, responseError } from "./apiError";
 import { ErrorBands, useErrorBands } from "./ErrorBands";
 import { EventLog } from "./EventLog";
-import i18n from "./i18n";
+import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
 import { PageHeader } from "./PageHeader";
 import { ProductList, useProducts } from "./ProductList";
@@ -52,7 +52,7 @@ function withCheckoutPrices(items: CartItem[], checkout: Checkout | null): CartI
 }
 
 async function fetchCart(id: string, signal?: AbortSignal): Promise<Cart> {
-  const response = await fetch(`/cart/${id}`, { signal });
+  const response = await apiFetch(`/cart/${id}`, { signal });
   if (!response.ok) {
     throw httpError(i18n.t("errors.loadCart"), response);
   }
@@ -60,7 +60,7 @@ async function fetchCart(id: string, signal?: AbortSignal): Promise<Cart> {
 }
 
 async function addCartItem(id: string, productId: string): Promise<void> {
-  const response = await fetch(`/cart/${id}/items`, {
+  const response = await apiFetch(`/cart/${id}/items`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ productId, quantity: 1 }),
@@ -75,7 +75,7 @@ async function setCartItemQuantity(
   productId: string,
   quantity: number,
 ): Promise<void> {
-  const response = await fetch(`/cart/${id}/items/${productId}`, {
+  const response = await apiFetch(`/cart/${id}/items/${productId}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ quantity }),
@@ -86,7 +86,7 @@ async function setCartItemQuantity(
 }
 
 async function removeCartItem(id: string, productId: string): Promise<void> {
-  const response = await fetch(`/cart/${id}/items/${productId}`, {
+  const response = await apiFetch(`/cart/${id}/items/${productId}`, {
     method: "DELETE",
   });
   if (!response.ok) {
@@ -96,7 +96,7 @@ async function removeCartItem(id: string, productId: string): Promise<void> {
 
 /** The cart's active checkout, or null if it doesn't have one */
 async function fetchCheckout(cartId: string, signal?: AbortSignal): Promise<Checkout | null> {
-  const response = await fetch(`/cart/${cartId}/checkout`, { signal });
+  const response = await apiFetch(`/cart/${cartId}/checkout`, { signal });
   if (response.status === 404) {
     return null;
   }
@@ -107,21 +107,21 @@ async function fetchCheckout(cartId: string, signal?: AbortSignal): Promise<Chec
 }
 
 async function startCheckout(cartId: string): Promise<void> {
-  const response = await fetch(`/cart/${cartId}/checkout`, { method: "POST" });
+  const response = await apiFetch(`/cart/${cartId}/checkout`, { method: "POST" });
   if (!response.ok) {
     throw await responseError(response, i18n.t("errors.startCheckout"));
   }
 }
 
 async function completeCheckout(id: string): Promise<void> {
-  const response = await fetch(`/checkout/${id}/complete`, { method: "POST" });
+  const response = await apiFetch(`/checkout/${id}/complete`, { method: "POST" });
   if (!response.ok) {
     throw await responseError(response, i18n.t("errors.placeOrder"));
   }
 }
 
 async function cancelCheckout(id: string): Promise<void> {
-  const response = await fetch(`/checkout/${id}/cancel`, { method: "POST" });
+  const response = await apiFetch(`/checkout/${id}/cancel`, { method: "POST" });
   if (!response.ok) {
     throw await responseError(response, i18n.t("errors.cancelCheckout"));
   }
@@ -160,7 +160,7 @@ export function App() {
       });
 
     return () => controller.abort();
-  }, []);
+  }, [i18n.language]);
 
   /** Brings the page up to date with the server, and returns the active checkout */
   async function reload(): Promise<Checkout | null> {

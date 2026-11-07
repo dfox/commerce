@@ -2,11 +2,15 @@ package io.dfox.commerce
 
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.ProductTranslations
 import io.dfox.commerce.domain.CartCreated
 import io.dfox.commerce.domain.CartRepository
 import io.dfox.commerce.infrastructure.InMemoryCartRepository
 import io.dfox.commerce.infrastructure.InMemoryInventoryRepository
 import io.dfox.commerce.domain.InventoryRepository
+import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.Order
+import io.dfox.commerce.domain.OrderLine
 import io.dfox.commerce.domain.ProductCreated
 import io.dfox.commerce.domain.SnapshotUpdates
 import io.dfox.commerce.domain.StockReceived
@@ -116,6 +120,21 @@ class EventsTest {
         }
 
         assertEquals(1, received.size)
+    }
+
+    @Test
+    fun testCarriesOrderEvents() = runBlocking {
+        val dependencies = Dependencies()
+        val placed = Order.place(
+            Uuid.random(),
+            Uuid.random(),
+            listOf(OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", ""), 1, Money.usd(100))),
+            now()
+        )
+
+        dependencies.orderRepository.save(placed).unwrap()
+
+        val _ = dependencies.events.await { it == placed }
     }
 
     @Test

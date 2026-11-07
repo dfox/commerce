@@ -3,6 +3,7 @@ package io.dfox.commerce.service
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.ProductTranslations
 import io.dfox.commerce.service.CheckoutServiceError.*
 import io.dfox.commerce.domain.Cart
 import io.dfox.commerce.domain.CartCheckedOut
@@ -13,10 +14,13 @@ import io.dfox.commerce.domain.CartRepository
 import io.dfox.commerce.domain.CartRepositoryError
 import io.dfox.commerce.infrastructure.InMemoryCartRepository
 import io.dfox.commerce.infrastructure.InMemoryInventoryRepository
+import io.dfox.commerce.infrastructure.InMemoryOrderRepository
 import io.dfox.commerce.infrastructure.InMemoryProductRepository
 import io.dfox.commerce.domain.InventoryError
 import io.dfox.commerce.domain.InventoryRepository
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.Product
+import io.dfox.commerce.domain.ProductRepository
 import io.dfox.commerce.domain.ReleaseReason
 import io.dfox.commerce.domain.Reservation
 import io.dfox.commerce.domain.ReservationLine
@@ -50,11 +54,13 @@ class CheckoutServiceTest {
 
     private val productRepository = InMemoryProductRepository()
     private val inventoryRepository = InMemoryInventoryRepository()
+    private val orderRepository = InMemoryOrderRepository()
     private val cartRepository = InterleavingCartRepository()
     private val service = CheckoutService(
         cartRepository,
         productRepository,
         inventoryRepository,
+        orderRepository,
         holdDuration
     ) { time }
 
@@ -181,9 +187,81 @@ class CheckoutServiceTest {
                 return inventoryRepository.reserve(reservation, at)
             }
         }
-        val racingService = CheckoutService(cartRepository, productRepository, racing, holdDuration) { time }
+        val racingService = CheckoutService(cartRepository, productRepository, racing, orderRepository, holdDuration) { time }
 
         assertEquals(Money.usd(1400), racingService.start(cartId).unwrap().total)
+    }
+
+    @Test
+    fun testCompletePlacesAnOrderOnceAtItsFixedPrices() = runBlocking {
+        saveCart()
+        val checkout = service.start(cartId).unwrap()
+        changePrice(productA, Money.usd(9999))
+
+        val _ = service.complete(checkout.id).unwrap()
+        val _ = service.complete(checkout.id).unwrap()
+
+        val order = orderRepository.findAll().single()
+        assertEquals(checkout.id, order.id)
+        assertEquals(cartId, order.cartId)
+        assertEquals(startedAt, order.placedAt)
+        assertEquals(Money.usd(5000), order.total)
+        assertEquals(1, orderRepository.events.replayCache.size)
+    }
+
+    @Test
+    fun testOrderKeepsTheProductDetailsItWasPlacedWith() = runBlocking {
+        saveCart()
+        val checkout = service.start(cartId).unwrap()
+        val _ = service.complete(checkout.id).unwrap()
+        val product = assertNotNull(productRepository.findById(productA))
+
+        productRepository.save(product.update(ProductTranslations.default("Renamed", "New"), 1, time).unwrap()).unwrap()
+
+        val line = orderRepository.findAll().single().lines.single { it.productId == productA }
+        assertEquals("Product A", line.translations.defaultText().name)
+        assertEquals(product.sku, line.sku)
+        assertEquals(2, line.quantity)
+        assertEquals(Money.usd(1000), line.unitPrice)
+        assertEquals(Money.usd(2000), line.lineTotal)
+    }
+
+    @Test
+    fun testOrderIsStillPlacedIfAProductIsMissing() = runBlocking {
+        saveCart()
+        val checkout = service.start(cartId).unwrap()
+        val missing = CheckoutService(
+            cartRepository,
+            object : ProductRepository by productRepository {
+                override suspend fun findByIds(ids: Set<Uuid>) = emptyMap<Uuid, Product>()
+            },
+            inventoryRepository,
+            orderRepository,
+            holdDuration
+        ) { time }
+
+        val _ = missing.complete(checkout.id).unwrap()
+
+        val line = orderRepository.findAll().single().lines.single { it.productId == productA }
+        assertEquals(productA.toString(), line.translations.defaultText().name)
+        assertEquals("", line.sku)
+    }
+
+    @Test
+    fun testCheckoutsThatDoNotCompletePlaceNoOrder() = runBlocking {
+        saveCart()
+        val cancelled = service.start(cartId).unwrap()
+        val _ = service.cancel(cancelled.id).unwrap()
+        val _ = service.complete(cancelled.id).getError()
+
+        val changed = service.start(cartId).unwrap()
+        cartRepository.beforeNextSave = {
+            cartRepository.save(CartItemAdded(cartId, 3, time, Uuid.random(), 1)).unwrap()
+        }
+        val _ = service.complete(changed.id).getError()
+
+        assertEquals(emptyList(), orderRepository.findAll())
+        assertEquals(emptyList(), orderRepository.events.replayCache)
     }
 
     @Test
@@ -222,8 +300,8 @@ class CheckoutServiceTest {
         assertEquals(
             InsufficientStock(
                 listOf(
-                    ProductShortage(productA, "Product A", 2, 1),
-                    ProductShortage(productB, "Product B", 3, 2)
+                    ProductShortage(productA, ProductTranslations.default("Product A", "A product"), 2, 1),
+                    ProductShortage(productB, ProductTranslations.default("Product B", "A product"), 3, 2)
                 )
             ),
             service.start(cartId).getError()

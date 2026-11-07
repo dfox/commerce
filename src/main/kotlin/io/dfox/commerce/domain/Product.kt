@@ -12,16 +12,23 @@ data class Product private constructor(
     val id: Uuid,
     val version: Int,
     val sku: String,
-    val name: String,
-    val description: String,
+    val translations: ProductTranslations,
     val price: Money
 ) {
     init {
-        val problems = findProblems(sku, name, description, price.minorUnits)
+        val problems = findProblems(sku, translations, price.minorUnits)
         if (problems.isNotEmpty()) {
             throw IllegalStateException("Invalid product $id: $problems")
         }
     }
+
+    /** In the default language, for whatever isn't showing it to someone */
+    val name: String
+        get() = translations.defaultText().name
+
+    /** In the default language, for whatever isn't showing it to someone */
+    val description: String
+        get() = translations.defaultText().description
 
     companion object {
         const val MAX_SKU_LENGTH = 64
@@ -35,66 +42,68 @@ data class Product private constructor(
 
         private fun findProblems(
             sku: String,
-            name: String,
-            description: String,
+            translations: ProductTranslations,
             priceMinorUnits: Long
         ): List<ProductProblem> =
             listOfNotNull(
                 ProductProblem.INVALID_SKU.takeUnless {
                     sku.length <= MAX_SKU_LENGTH && SKU_FORMAT.matches(sku)
                 }
-            ) + findDetailProblems(name, description, priceMinorUnits)
+            ) + findDetailProblems(translations, priceMinorUnits)
 
         private fun findDetailProblems(
-            name: String,
-            description: String,
+            translations: ProductTranslations,
             priceMinorUnits: Long
-        ): List<ProductProblem> =
-            listOfNotNull(
+        ): List<ProductProblem> {
+            val texts = translations.byLanguage.values
+            return listOfNotNull(
                 ProductProblem.INVALID_NAME.takeUnless {
-                    name.isNotBlank() && name.length <= MAX_NAME_LENGTH
+                    Language.DEFAULT in translations.byLanguage &&
+                        texts.all { it.name.isNotBlank() && it.name.length <= MAX_NAME_LENGTH }
                 },
                 ProductProblem.INVALID_DESCRIPTION.takeUnless {
-                    description.length <= MAX_DESCRIPTION_LENGTH
+                    texts.all { it.description.length <= MAX_DESCRIPTION_LENGTH }
                 },
                 ProductProblem.INVALID_PRICE.takeUnless {
                     priceMinorUnits in 0..MAX_PRICE_MINOR_UNITS
+                },
+                ProductProblem.INVALID_LANGUAGE.takeUnless {
+                    translations.byLanguage.keys.all { it.isValid }
                 }
             )
+        }
 
         fun create(
             id: Uuid,
             sku: String,
-            name: String,
-            description: String,
+            translations: ProductTranslations,
             priceMinorUnits: Long,
             createdAt: Instant
         ): Result<ProductCreated, ProductError> {
-            val problems = findProblems(sku, name, description, priceMinorUnits)
+            val problems = findProblems(sku, translations, priceMinorUnits)
             return if (problems.isNotEmpty()) {
                 Err(InvalidProduct(problems))
             }
             else {
-                Ok(ProductCreated(id, createdAt, sku, name, description, Money.usd(priceMinorUnits)))
+                Ok(ProductCreated(id, createdAt, sku, translations, Money.usd(priceMinorUnits)))
             }
         }
 
         fun applyCreate(event: ProductCreated) =
-            Product(event.productId, 0, event.sku, event.name, event.description, event.price)
+            Product(event.productId, 0, event.sku, event.translations, event.price)
     }
 
     fun update(
-        name: String,
-        description: String,
+        translations: ProductTranslations,
         priceMinorUnits: Long,
         updatedAt: Instant
     ): Result<ProductUpdated, ProductError> {
-        val problems = findDetailProblems(name, description, priceMinorUnits)
+        val problems = findDetailProblems(translations, priceMinorUnits)
         return if (problems.isNotEmpty()) {
             Err(InvalidProduct(problems))
         }
         else {
-            Ok(ProductUpdated(id, version + 1, updatedAt, name, description, Money.usd(priceMinorUnits)))
+            Ok(ProductUpdated(id, version + 1, updatedAt, translations, Money.usd(priceMinorUnits)))
         }
     }
 
@@ -116,8 +125,7 @@ data class Product private constructor(
         return when (event) {
             is ProductUpdated -> copy(
                 version = version + 1,
-                name = event.name,
-                description = event.description,
+                translations = event.translations,
                 price = event.price
             )
             is ProductCreated ->

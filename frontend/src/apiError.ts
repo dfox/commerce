@@ -10,7 +10,8 @@ export type ProductProblem =
   | "INVALID_SKU"
   | "INVALID_NAME"
   | "INVALID_DESCRIPTION"
-  | "INVALID_PRICE";
+  | "INVALID_PRICE"
+  | "INVALID_LANGUAGE";
 
 // Matches ApiError.kt on the server
 type ApiError =
@@ -44,6 +45,8 @@ function problemMessage(problem: ProductProblem): string {
       return i18n.t("errors.invalidDescription");
     case "INVALID_PRICE":
       return i18n.t("errors.invalidPrice");
+    case "INVALID_LANGUAGE":
+      return i18n.t("errors.invalidLanguage");
   }
 }
 

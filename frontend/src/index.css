@@ -86,6 +86,31 @@ h2[tabindex="-1"]:focus {
   outline: none;
 }
 
+/* One line, so that it takes as little as possible from the editor below it */
+.revenue-panel {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 1rem;
+  padding: 0 0.75rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.revenue-total {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: bold;
+}
+
+.revenue-panel .event-log-status {
+  margin: 0 0 0 auto;
+}
+
+button[aria-pressed="true"] {
+  font-weight: bold;
+}
+
 tr.selected {
   background: color-mix(in srgb, currentColor 10%, transparent);
 }
@@ -106,6 +131,21 @@ tr.selected {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+}
+
+.admin-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.75rem;
+}
+
+.admin-actions.admin-languages {
+  justify-content: flex-start;
+}
+
+.admin-language-empty {
+  font-style: italic;
+  opacity: 0.7;
 }
 
 .admin-form input,

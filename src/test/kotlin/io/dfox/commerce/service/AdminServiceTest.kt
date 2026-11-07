@@ -3,8 +3,10 @@ package io.dfox.commerce.service
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.ProductTranslations
 import io.dfox.commerce.service.AdminServiceError.*
 import io.dfox.commerce.infrastructure.InMemoryInventoryRepository
+import io.dfox.commerce.infrastructure.InMemoryOrderRepository
 import io.dfox.commerce.infrastructure.InMemoryProductRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.ProductEvent
@@ -46,7 +48,7 @@ class AdminServiceTest {
 
     private val productRepository = InterleavingProductRepository()
     private val inventoryRepository = InMemoryInventoryRepository()
-    private val service = AdminService(productRepository, inventoryRepository) { time }
+    private val service = AdminService(productRepository, inventoryRepository, InMemoryOrderRepository()) { time }
 
     private suspend fun saveProduct(stock: Int = 10) {
         productRepository.saveNew(id, name = "Lamp")
@@ -95,7 +97,7 @@ class AdminServiceTest {
 
     @Test
     fun testCreateProductSavesIt() = runBlocking {
-        val created = service.createProduct("SKU-1", "Lamp", "A lamp", 1999).unwrap()
+        val created = service.createProduct("SKU-1", ProductTranslations.default("Lamp", "A lamp"), 1999).unwrap()
 
         assertEquals(0, created.product.version)
         assertEquals(Money.usd(1999), created.product.price)
@@ -107,15 +109,15 @@ class AdminServiceTest {
     fun testCreateProductReportsEveryProblem() = runBlocking {
         assertEquals(
             InvalidProduct(listOf(ProductProblem.INVALID_SKU, ProductProblem.INVALID_PRICE)),
-            service.createProduct("", "Lamp", "", -1).getError()
+            service.createProduct("", ProductTranslations.default("Lamp", ""), -1).getError()
         )
     }
 
     @Test
     fun testCreateProductReportsDuplicateSku() = runBlocking {
-        val _ = service.createProduct("SKU-1", "Lamp", "", 1).unwrap()
+        val _ = service.createProduct("SKU-1", ProductTranslations.default("Lamp", ""), 1).unwrap()
 
-        assertEquals(DuplicateSku("SKU-1"), service.createProduct("SKU-1", "Other", "", 1).getError())
+        assertEquals(DuplicateSku("SKU-1"), service.createProduct("SKU-1", ProductTranslations.default("Other", ""), 1).getError())
     }
 
     @Test
@@ -123,7 +125,7 @@ class AdminServiceTest {
         saveProduct()
         reserve(1)
 
-        val updated = service.updateProduct(id, 0, "Desk Lamp", "New", 2500).unwrap()
+        val updated = service.updateProduct(id, 0, ProductTranslations.default("Desk Lamp", "New"), 2500).unwrap()
 
         assertEquals(1, updated.product.version)
         assertEquals("Desk Lamp", updated.product.name)
@@ -133,15 +135,15 @@ class AdminServiceTest {
 
     @Test
     fun testUpdateProductReportsUnknownProduct() = runBlocking {
-        assertEquals(ProductNotFound(id), service.updateProduct(id, 0, "Lamp", "", 1).getError())
+        assertEquals(ProductNotFound(id), service.updateProduct(id, 0, ProductTranslations.default("Lamp", ""), 1).getError())
     }
 
     @Test
     fun testUpdateProductRejectsAStaleVersion() = runBlocking {
         saveProduct()
-        val _ = service.updateProduct(id, 0, "Newer", "", 1).unwrap()
+        val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", ""), 1).unwrap()
 
-        assertEquals(ProductChanged(id), service.updateProduct(id, 0, "Stale", "", 2).getError())
+        assertEquals(ProductChanged(id), service.updateProduct(id, 0, ProductTranslations.default("Stale", ""), 2).getError())
         assertEquals("Newer", productRepository.findById(id)?.name)
     }
 
@@ -149,21 +151,21 @@ class AdminServiceTest {
     fun testUpdateProductReportsAChangeAfterItsCheck() = runBlocking {
         saveProduct()
         productRepository.beforeNextSave = {
-            val _ = service.updateProduct(id, 0, "Newer", "", 1).unwrap()
+            val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", ""), 1).unwrap()
         }
 
-        assertEquals(ProductChanged(id), service.updateProduct(id, 0, "Stale", "", 2).getError())
+        assertEquals(ProductChanged(id), service.updateProduct(id, 0, ProductTranslations.default("Stale", ""), 2).getError())
         assertEquals("Newer", productRepository.findById(id)?.name)
     }
 
     @Test
     fun testUpdateProductReportsInvalidValuesBeforeAStaleVersion() = runBlocking {
         saveProduct()
-        val _ = service.updateProduct(id, 0, "Newer", "", 1).unwrap()
+        val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", ""), 1).unwrap()
 
         assertEquals(
             InvalidProduct(listOf(ProductProblem.INVALID_NAME)),
-            service.updateProduct(id, 0, "", "", 1).getError()
+            service.updateProduct(id, 0, ProductTranslations.default("", ""), 1).getError()
         )
     }
 
@@ -216,7 +218,7 @@ class AdminServiceTest {
         reserve(4)
 
         assertEquals(
-            InsufficientStock(listOf(ProductShortage(id, "Lamp", 7, 6))),
+            InsufficientStock(listOf(ProductShortage(id, ProductTranslations.default("Lamp", "A product"), 7, 6))),
             service.removeStock(id, 7).getError()
         )
         assertEquals(StockLevel(10, 4), stock())
@@ -225,7 +227,7 @@ class AdminServiceTest {
 
     @Test
     fun testPublishesProductEventsFromTheRepository() = runBlocking {
-        val created = service.createProduct("SKU-1", "Lamp", "", 1).unwrap()
+        val created = service.createProduct("SKU-1", ProductTranslations.default("Lamp", ""), 1).unwrap()
 
         assertEquals(created.product.id, assertNotNull(service.events.replayCache.single()).productId)
     }

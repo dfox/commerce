@@ -24,6 +24,7 @@ data class ProductWithStock(val product: Product, val stock: StockLevel)
 class AdminService(
     private val productRepository: ProductRepository,
     private val inventoryRepository: InventoryRepository,
+    private val orderRepository: OrderRepository,
     private val clock: () -> Instant = ::now
 ) {
     val events: SharedFlow<ProductEvent> = productRepository.events
@@ -38,13 +39,15 @@ class AdminService(
         return products.map { product -> ProductWithStock(product, stock.getValue(product.id)) }
     }
 
+    /** Every order, newest first */
+    suspend fun findOrders(): List<Order> = orderRepository.findAll()
+
     suspend fun createProduct(
         sku: String,
-        name: String,
-        description: String,
+        translations: ProductTranslations,
         priceMinorUnits: Long
     ): Result<ProductWithStock, AdminServiceError> =
-        Product.create(Uuid.random(), sku, name, description, priceMinorUnits, clock())
+        Product.create(Uuid.random(), sku, translations, priceMinorUnits, clock())
             .mapError { error -> error.toServiceError() }
             .andThen { event ->
                 productRepository.save(event)
@@ -57,23 +60,21 @@ class AdminService(
     suspend fun updateProduct(
         id: Uuid,
         version: Int,
-        name: String,
-        description: String,
+        translations: ProductTranslations,
         priceMinorUnits: Long
     ): Result<ProductWithStock, AdminServiceError> =
-        tryToUpdateProduct(id, version, name, description, priceMinorUnits).publishError()
+        tryToUpdateProduct(id, version, translations, priceMinorUnits).publishError()
 
     private suspend fun tryToUpdateProduct(
         id: Uuid,
         version: Int,
-        name: String,
-        description: String,
+        translations: ProductTranslations,
         priceMinorUnits: Long
     ): Result<ProductWithStock, AdminServiceError> {
         val product = productRepository.findById(id)
             ?: return Err(ProductNotFound(id))
 
-        return product.update(name, description, priceMinorUnits, clock())
+        return product.update(translations, priceMinorUnits, clock())
             .mapError { error -> error.toServiceError() }
             .andThen { event ->
                 if (version != product.version) {
@@ -138,7 +139,7 @@ class AdminService(
                 shortages.map { shortage ->
                     ProductShortage(
                         shortage.productId,
-                        product.name,
+                        product.translations,
                         shortage.requested,
                         shortage.available
                     )

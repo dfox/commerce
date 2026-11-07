@@ -149,7 +149,7 @@ class CartService(
         val available = findAvailability(setOf(productId)).getValue(productId)
 
         return if (quantity > available) {
-            Err(InsufficientStock(listOf(ProductShortage(productId, product.name, quantity, available))))
+            Err(InsufficientStock(listOf(ProductShortage(productId, product.translations, quantity, available))))
         }
         else {
             Ok(Unit)

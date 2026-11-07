@@ -5,7 +5,10 @@ import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.fasterxml.jackson.databind.JsonNode
+import io.dfox.commerce.domain.ProductTranslations
+import io.dfox.commerce.domain.Language
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.ProductText
 import io.dfox.commerce.domain.ProductUpdated
 import io.dfox.commerce.domain.ReleaseReason
 import io.dfox.commerce.domain.ReservationStatus
@@ -68,11 +71,22 @@ class EventLoggerTest {
 
     @Test
     fun testLogsMoneyInJson() {
-        val logged = logged(ProductUpdated(Uuid.random(), 1, at, "Lamp", "", Money.usd(2500))).single()
+        val logged = logged(ProductUpdated(Uuid.random(), 1, at, ProductTranslations.default("Lamp", ""), Money.usd(2500))).single()
 
         val price = logged.json()["price"]
         assertEquals(2500, price["minorUnits"].asInt())
         assertEquals("USD", price["currency"].asText())
+    }
+
+    @Test
+    fun testLogsTranslationsByLanguage() {
+        val translations = ProductTranslations(
+            mapOf(Language.DEFAULT to ProductText("Lamp", ""), Language.of("es") to ProductText("Lámpara", ""))
+        )
+
+        val logged = logged(ProductUpdated(Uuid.random(), 1, at, translations, Money.usd(1))).single()
+
+        assertEquals("Lámpara", logged.json()["translations"]["byLanguage"]["es"]["name"].asText())
     }
 
     @Test

@@ -1,5 +1,6 @@
 package io.dfox.commerce.service
 
+import io.dfox.commerce.domain.ProductTranslations
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -37,9 +38,10 @@ sealed interface CartServiceError : ServiceError {
     ): ServiceFailure, CartServiceError
 }
 
+/** [translations] is null if the product is gone, which still doesn't stop this being reported. */
 data class ProductShortage(
     val productId: Uuid,
-    val name: String,
+    val translations: ProductTranslations?,
     val requested: Int,
     val available: Int
 )

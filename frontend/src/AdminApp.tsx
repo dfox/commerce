@@ -4,12 +4,22 @@ import { ActionButton } from "./ActionButton";
 import { httpError, InvalidProductError, responseError, type ProductProblem } from "./apiError";
 import { ErrorBands, useErrorBands } from "./ErrorBands";
 import { EventLog } from "./EventLog";
-import i18n from "./i18n";
+import i18n, { apiFetch, DEFAULT_LANGUAGE, LANGUAGES } from "./i18n";
 import { formatMoney, formatMoneyInput, parseMoneyInput, type Money } from "./money";
+import { OrdersTable } from "./OrdersTable";
 import { PageHeader } from "./PageHeader";
+import { RevenuePanel } from "./RevenuePanel";
 
 // What prices are typed in, because the server sets the currency of a new price
 const STORE_CURRENCY = "USD";
+
+// Match Product.kt on the server, for marking which of a product's languages has the problem
+const MAX_NAME_LENGTH = 200;
+const MAX_DESCRIPTION_LENGTH = 2000;
+
+type ProductText = { name: string; description: string };
+
+type Translations = Record<string, ProductText>;
 
 type AdminProduct = {
   id: string;
@@ -17,6 +27,7 @@ type AdminProduct = {
   sku: string;
   name: string;
   description: string;
+  translations: Translations;
   price: Money;
   stock: { onHand: number; reserved: number; available: number };
 };
@@ -31,13 +42,12 @@ type Selection = { kind: "edit"; id: string } | { kind: "new" } | null;
 type RunAction = (action: () => Promise<void>) => Promise<void>;
 
 type ProductFields = {
-  name: string;
-  description: string;
+  translations: Translations;
   priceAmount: number;
 };
 
 async function fetchProducts(signal?: AbortSignal): Promise<AdminProduct[]> {
-  const response = await fetch("/admin/products", { signal });
+  const response = await apiFetch("/admin/products", { signal });
   if (!response.ok) {
     throw httpError(i18n.t("errors.loadProducts"), response);
   }
@@ -50,7 +60,7 @@ async function sendProduct(
   body: unknown,
   fallback: string,
 ): Promise<AdminProduct> {
-  const response = await fetch(path, {
+  const response = await apiFetch(path, {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -87,6 +97,8 @@ export function AdminApp() {
   const { t } = useTranslation();
   const [state, setState] = useState<ProductsState>({ status: "loading" });
   const [selection, setSelection] = useState<Selection>(null);
+  const [view, setView] = useState<"products" | "orders">("products");
+  const [ordersVersion, setOrdersVersion] = useState(0);
   const [updating, setUpdating] = useState(false);
   const { errors, showError, dismissError } = useErrorBands();
 
@@ -107,7 +119,7 @@ export function AdminApp() {
       });
 
     return () => controller.abort();
-  }, []);
+  }, [i18n.language]);
 
   // Reloads whether or not the action worked, because a failure usually means that the page
   // was out of date. For example, a checkout may have reserved the stock being removed.
@@ -142,25 +154,41 @@ export function AdminApp() {
         <div className="columns">
           <section>
             <div className="section-header">
-              <h2>{t("products.title")}</h2>
-              <ActionButton onClick={() => setSelection({ kind: "new" })}>
-                {t("admin.newProduct")}
-              </ActionButton>
+              <h2>{view === "products" ? t("products.title") : t("admin.orders")}</h2>
+              <div className="admin-actions">
+                {view === "products" && (
+                  <ActionButton onClick={() => setSelection({ kind: "new" })}>
+                    {t("admin.newProduct")}
+                  </ActionButton>
+                )}
+                <ActionButton aria-pressed={view === "products"} onClick={() => setView("products")}>
+                  {t("products.title")}
+                </ActionButton>
+                <ActionButton aria-pressed={view === "orders"} onClick={() => setView("orders")}>
+                  {t("admin.orders")}
+                </ActionButton>
+              </div>
             </div>
-            {state.status === "loading" && <p>{t("loading")}</p>}
-            {state.status === "error" && <p>{state.message}</p>}
-            {state.status === "loaded" && state.products.length === 0 && (
-              <p>{t("products.empty")}</p>
-            )}
-            {state.status === "loaded" && state.products.length > 0 && (
-              <ProductTable
-                products={state.products}
-                selectedId={selected?.id}
-                onEdit={(id) => setSelection({ kind: "edit", id })}
-              />
+            {view === "orders" && <OrdersTable version={ordersVersion} onError={showError} />}
+            {view === "products" && (
+              <>
+                {state.status === "loading" && <p>{t("loading")}</p>}
+                {state.status === "error" && <p>{state.message}</p>}
+                {state.status === "loaded" && state.products.length === 0 && (
+                  <p>{t("products.empty")}</p>
+                )}
+                {state.status === "loaded" && state.products.length > 0 && (
+                  <ProductTable
+                    products={state.products}
+                    selectedId={selected?.id}
+                    onEdit={(id) => setSelection({ kind: "edit", id })}
+                  />
+                )}
+              </>
             )}
           </section>
           <section>
+            <RevenuePanel onChange={() => setOrdersVersion((version) => version + 1)} />
             {selection === null && <p>{t("admin.selectProduct")}</p>}
             {selection?.kind === "new" && (
               <ProductPanel
@@ -267,6 +295,43 @@ function ProductPanel({
   );
 }
 
+/** Every language the form offers, as well as any that the product already has */
+function editableTexts(translations: Translations = {}): Translations {
+  const empty = Object.fromEntries(
+    LANGUAGES.map(({ code }) => [code, { name: "", description: "" }]),
+  );
+  return { ...empty, ...translations };
+}
+
+/** Clearing a language removes its translation, but the default language always stays */
+function filledInTexts(texts: Translations): Translations {
+  return Object.fromEntries(
+    Object.entries(texts).filter(
+      ([code, { name, description }]) =>
+        code === DEFAULT_LANGUAGE || name.trim() !== "" || description.trim() !== "",
+    ),
+  );
+}
+
+function isBadName({ name }: ProductText): boolean {
+  return name.trim() === "" || name.length > MAX_NAME_LENGTH;
+}
+
+function isBadDescription({ description }: ProductText): boolean {
+  return description.length > MAX_DESCRIPTION_LENGTH;
+}
+
+/** The languages that the problems are about. A language left empty is removed, so it has none. */
+function languagesWithProblems(texts: Translations, problems: ProductProblem[]): string[] {
+  const included = filledInTexts(texts);
+  return LANGUAGES.map(({ code }) => code).filter(
+    (code) =>
+      code in included &&
+      ((problems.includes("INVALID_NAME") && isBadName(texts[code])) ||
+        (problems.includes("INVALID_DESCRIPTION") && isBadDescription(texts[code]))),
+  );
+}
+
 function ProductForm({
   product,
   disabled,
@@ -280,17 +345,25 @@ function ProductForm({
 }) {
   const { t } = useTranslation();
   const [sku, setSku] = useState(product?.sku ?? "");
-  const [name, setName] = useState(product?.name ?? "");
-  const [description, setDescription] = useState(product?.description ?? "");
+  const [texts, setTexts] = useState(() => editableTexts(product?.translations));
   const [price, setPrice] = useState(product ? formatMoneyInput(product.price) : "");
   const [problems, setProblems] = useState<ProductProblem[]>([]);
+  // One language shows at a time, starting with the one that the page is in
+  const [language, setLanguage] = useState(() =>
+    LANGUAGES.find(({ code }) => code === i18n.resolvedLanguage)?.code ?? DEFAULT_LANGUAGE,
+  );
   // The version that the form's values came from, which reloading the list doesn't change, so
   // that saving can't silently overwrite a change made since
   const [version, setVersion] = useState(product?.version);
 
+  const text = texts[language];
+  const languageName = LANGUAGES.find(({ code }) => code === language)?.name ?? language;
+  const withProblems = languagesWithProblems(texts, problems);
+  const setText = (change: Partial<ProductText>) =>
+    setTexts((current) => ({ ...current, [language]: { ...text, ...change } }));
+
   function load(latest: AdminProduct) {
-    setName(latest.name);
-    setDescription(latest.description);
+    setTexts(editableTexts(latest.translations));
     setPrice(formatMoneyInput(latest.price));
     setVersion(latest.version);
     setProblems([]);
@@ -301,7 +374,7 @@ function ProductForm({
     if (priceAmount === null) {
       throw new InvalidProductError(["INVALID_PRICE"]);
     }
-    const fields = { name, description, priceAmount };
+    const fields = { translations: filledInTexts(texts), priceAmount };
 
     if (product && version !== undefined) {
       load(await updateProduct(product.id, version, fields));
@@ -323,6 +396,11 @@ function ProductForm({
       } catch (error) {
         if (error instanceof InvalidProductError) {
           setProblems(error.problems);
+          // Otherwise the mistake could be in a language that isn't showing
+          const invalid = languagesWithProblems(texts, error.problems);
+          if (invalid.length > 0 && !invalid.includes(language)) {
+            setLanguage(invalid[0]);
+          }
         }
         throw error;
       }
@@ -339,39 +417,65 @@ function ProductForm({
           </ActionButton>
         </div>
       )}
+      <div className="admin-form-row">
+        <label>
+          {t("products.sku")}
+          <input
+            value={sku}
+            readOnly={product !== undefined}
+            aria-invalid={problems.includes("INVALID_SKU")}
+            onChange={(event) => setSku(event.target.value)}
+          />
+        </label>
+        <label>
+          {t("admin.priceIn", { currency: STORE_CURRENCY })}
+          <input
+            inputMode="decimal"
+            value={price}
+            aria-invalid={problems.includes("INVALID_PRICE")}
+            onChange={(event) => setPrice(event.target.value)}
+          />
+        </label>
+      </div>
+      <div className="admin-actions admin-languages" role="group" aria-label={t("admin.language")}>
+        {LANGUAGES.map(({ code, name }) => {
+          const hasProblem = withProblems.includes(code);
+          const isEmpty = !(code in filledInTexts(texts));
+          return (
+            <ActionButton
+              key={code}
+              lang={code}
+              aria-pressed={code === language}
+              className={isEmpty ? "admin-language-empty" : undefined}
+              aria-label={
+                hasProblem
+                  ? t("admin.languageHasProblem", { language: name })
+                  : isEmpty
+                    ? t("admin.languageEmpty", { language: name })
+                    : name
+              }
+              onClick={() => setLanguage(code)}
+            >
+              {hasProblem ? `${name} ⚠` : name}
+            </ActionButton>
+          );
+        })}
+      </div>
       <label>
-        {t("products.sku")}
+        {t("admin.nameIn", { language: languageName })}
         <input
-          value={sku}
-          readOnly={product !== undefined}
-          aria-invalid={problems.includes("INVALID_SKU")}
-          onChange={(event) => setSku(event.target.value)}
+          value={text.name}
+          aria-invalid={withProblems.includes(language) && problems.includes("INVALID_NAME") && isBadName(text)}
+          onChange={(event) => setText({ name: event.target.value })}
         />
       </label>
       <label>
-        {t("products.name")}
-        <input
-          value={name}
-          aria-invalid={problems.includes("INVALID_NAME")}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </label>
-      <label>
-        {t("products.description")}
+        {t("admin.descriptionIn", { language: languageName })}
         <textarea
-          rows={3}
-          value={description}
-          aria-invalid={problems.includes("INVALID_DESCRIPTION")}
-          onChange={(event) => setDescription(event.target.value)}
-        />
-      </label>
-      <label>
-        {t("admin.priceIn", { currency: STORE_CURRENCY })}
-        <input
-          inputMode="decimal"
-          value={price}
-          aria-invalid={problems.includes("INVALID_PRICE")}
-          onChange={(event) => setPrice(event.target.value)}
+          rows={2}
+          value={text.description}
+          aria-invalid={problems.includes("INVALID_DESCRIPTION") && isBadDescription(text)}
+          onChange={(event) => setText({ description: event.target.value })}
         />
       </label>
       <div className="admin-actions">

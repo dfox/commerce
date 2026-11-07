@@ -1,5 +1,6 @@
 package io.dfox.commerce.api
 
+import io.dfox.commerce.domain.Language
 import io.dfox.commerce.domain.Product
 import io.dfox.commerce.domain.Reservation
 import io.dfox.commerce.domain.ReservationStatus
@@ -29,13 +30,13 @@ data class Checkout(
     val total: Money
 )
 
-fun Reservation.toApi(products: Map<Uuid, Product>): Checkout {
+fun Reservation.toApi(products: Map<Uuid, Product>, languages: List<Language>): Checkout {
     val apiItems = lines.map { line ->
         val product = products[line.productId]
         CheckoutItem(
             line.productId,
             product?.sku.orEmpty(),
-            product?.name.orEmpty(),
+            product?.translations?.textFor(languages)?.name.orEmpty(),
             line.quantity,
             line.unitPrice.toApi(),
             line.lineTotal.toApi()

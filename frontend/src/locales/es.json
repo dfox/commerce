@@ -39,6 +39,7 @@
   },
   "admin": {
     "title": "Administración",
+    "revenue": "Ingresos",
     "pageTitle": "Administración",
     "backToShop": "Volver a la tienda",
     "newProduct": "Producto nuevo",
@@ -55,7 +56,19 @@
     "reserved": "Reservadas",
     "quantity": "Cantidad",
     "receive": "Recibir",
-    "remove": "Retirar"
+    "remove": "Retirar",
+    "orders": "Pedidos",
+    "noOrders": "Aún no hay pedidos.",
+    "placedAt": "Fecha",
+    "order": "Pedido",
+    "items": "Artículos",
+    "total": "Total",
+    "orderLine": "{{quantity}} × {{name}}, {{price}} por unidad",
+    "nameIn": "Nombre ({{language}})",
+    "descriptionIn": "Descripción ({{language}})",
+    "language": "Idioma que editar",
+    "languageHasProblem": "{{language}}, que tiene un problema",
+    "languageEmpty": "{{language}}, sin traducir"
   },
   "eventLog": {
     "title": "Registro de eventos",
@@ -73,6 +86,8 @@
       "sku": "SKU",
       "name": "Nombre",
       "price": "Precio",
+      "order": "Pedido",
+      "total": "Total",
       "reasons": {
         "CANCELLED": "cancelada",
         "EXPIRED": "caducada",
@@ -114,11 +129,13 @@
     "updateProduct": "No se pudo guardar el producto",
     "changeStock": "No se pudieron cambiar las existencias",
     "invalidSku": "El SKU debe tener de 1 a 64 caracteres, sin espacios",
-    "invalidName": "El nombre debe tener de 1 a 200 caracteres",
+    "invalidName": "Cada nombre debe tener de 1 a 200 caracteres, y el nombre en inglés es obligatorio",
     "invalidDescription": "La descripción debe tener como máximo 2000 caracteres",
     "invalidPrice": "El precio debe ser un número de 0 a 1000000,00, sin separadores de miles",
     "duplicateSku": "El SKU {{sku}} ya está en uso",
     "productChanged": "Este producto ha cambiado desde que lo abriste, así que tus cambios no se guardaron",
-    "stockLimitExceeded": "Demasiadas existencias: {{onHand}} + {{received}}"
+    "stockLimitExceeded": "Demasiadas existencias: {{onHand}} + {{received}}",
+    "loadOrders": "No se pudieron cargar los pedidos",
+    "invalidLanguage": "Una traducción tiene un idioma no válido"
   }
 }

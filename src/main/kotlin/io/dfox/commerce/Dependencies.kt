@@ -8,9 +8,12 @@ import io.dfox.commerce.infrastructure.InMemoryInventoryRepository
 import io.dfox.commerce.infrastructure.InMemoryProductRepository
 import io.dfox.commerce.domain.InventoryRepository
 import io.dfox.commerce.domain.Product
+import io.dfox.commerce.domain.OrderRepository
 import io.dfox.commerce.domain.ProductRepository
 import io.dfox.commerce.service.now
+import io.dfox.commerce.infrastructure.InMemoryOrderRepository
 import io.dfox.commerce.infrastructure.PeriodicJob
+import io.dfox.commerce.infrastructure.RevenueService
 import io.dfox.commerce.service.AdminService
 import io.dfox.commerce.service.CartService
 import io.dfox.commerce.service.CheckoutService
@@ -25,6 +28,7 @@ open class Dependencies(
     val cartRepository: CartRepository = InMemoryCartRepository(),
     val productRepository: ProductRepository = InMemoryProductRepository(),
     val inventoryRepository: InventoryRepository = InMemoryInventoryRepository(),
+    val orderRepository: OrderRepository = InMemoryOrderRepository(),
     jobInterval: Duration = 5.seconds
 ) {
     val cartService = CartService(
@@ -36,12 +40,14 @@ open class Dependencies(
     val checkoutService = CheckoutService(
         cartRepository,
         productRepository,
-        inventoryRepository
+        inventoryRepository,
+        orderRepository
     )
 
     val adminService = AdminService(
         productRepository,
-        inventoryRepository
+        inventoryRepository,
+        orderRepository
     )
 
     val cartSnapshotUpdates = PeriodicJob(jobInterval) {
@@ -52,11 +58,14 @@ open class Dependencies(
         val _ = checkoutService.expireReservations()
     }
 
+    val revenueService = RevenueService(orderRepository)
+
     /** Every event and error in the application. Each collector gets the recent ones replayed. */
     val events: Flow<Any> = merge(
         cartRepository.events,
         inventoryRepository.events,
         productRepository.events,
+        orderRepository.events,
         cartService.serviceEvents,
         checkoutService.serviceEvents,
         cartService.errors,
@@ -72,8 +81,7 @@ open class Dependencies(
                 val created = Product.create(
                     product.id,
                     product.sku,
-                    product.name,
-                    product.description,
+                    product.translations,
                     product.priceMinorUnits,
                     now()
                 ).unwrap()

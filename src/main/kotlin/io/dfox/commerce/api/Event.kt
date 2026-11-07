@@ -5,6 +5,7 @@ import io.dfox.commerce.domain.CartCreated
 import io.dfox.commerce.domain.CartItemAdded
 import io.dfox.commerce.domain.CartItemQuantityUpdated
 import io.dfox.commerce.domain.CartItemRemoved
+import io.dfox.commerce.domain.OrderPlaced
 import io.dfox.commerce.domain.ProductCreated
 import io.dfox.commerce.domain.ProductUpdated
 import io.dfox.commerce.domain.StockCommitted
@@ -17,7 +18,8 @@ import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.Event as DomainEvent
 
 /**
- * A domain event for clients. A stable [type] says which one it is, and each holds only the values
+ * A domain event for clients, with any product text in the default language, because this is a
+ * diagnostic stream rather than something shown to shoppers. A stable [type] says which one it is, and each holds only the values
  * that it has. The client owns how they're shown, and frontend/src/EventLog.tsx mirrors this.
  */
 sealed class Event(val type: String) {
@@ -100,6 +102,15 @@ sealed class Event(val type: String) {
         val reservationId: Uuid
     ): Event("StockCommitted")
 
+    data class OrderPlaced(
+        val orderId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val cartId: Uuid,
+        val lines: List<OrderLine>,
+        val total: Money
+    ): Event("OrderPlaced")
+
     data class ProductCreated(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -142,8 +153,14 @@ fun DomainEvent.toApi(): Event =
             Event.StockReleased(productId, sequenceNumber, createdAt, quantity, reservationId, reason.name)
         is StockCommitted ->
             Event.StockCommitted(productId, sequenceNumber, createdAt, quantity, reservationId)
+        is OrderPlaced ->
+            Event.OrderPlaced(orderId, sequenceNumber, createdAt, cartId, lines.map { it.toApi(emptyList()) }, total.toApi())
         is ProductCreated ->
-            Event.ProductCreated(productId, sequenceNumber, createdAt, sku, name, description, price.toApi())
+            translations.defaultText().let { text ->
+                Event.ProductCreated(productId, sequenceNumber, createdAt, sku, text.name, text.description, price.toApi())
+            }
         is ProductUpdated ->
-            Event.ProductUpdated(productId, sequenceNumber, createdAt, name, description, price.toApi())
+            translations.defaultText().let { text ->
+                Event.ProductUpdated(productId, sequenceNumber, createdAt, text.name, text.description, price.toApi())
+            }
     }

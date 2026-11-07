@@ -25,10 +25,10 @@ class InMemoryProductRepositoryTest {
     private val repository = InMemoryProductRepository()
 
     private fun created(id: Uuid = this.id, sku: String = "SKU-1", name: String = "Lamp") =
-        Product.create(id, sku, name, "A lamp", 1000, at).unwrap()
+        Product.create(id, sku, ProductTranslations.default(name, "A lamp"), 1000, at).unwrap()
 
     private fun updated(sequenceNumber: Int, name: String = "Lamp") =
-        ProductUpdated(id, sequenceNumber, at, name, "A lamp", Money.usd(2000))
+        ProductUpdated(id, sequenceNumber, at, ProductTranslations.default(name, "A lamp"), Money.usd(2000))
 
     @Test
     fun testFindByIdReturnsNullForUnknownProduct() = runBlocking {
@@ -132,7 +132,7 @@ class InMemoryProductRepositoryTest {
         repository.save(created()).unwrap()
 
         assertFailsWith<IllegalStateException> {
-            repository.save(ProductUpdated(id, 1, at, " ", "", Money.usd(1)))
+            repository.save(ProductUpdated(id, 1, at, ProductTranslations.default(" ", ""), Money.usd(1)))
         }
         assertEquals(0, repository.findById(id)?.version)
     }

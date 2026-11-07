@@ -12,6 +12,9 @@ import io.dfox.commerce.api.UpdateCartItemQuantity
 import io.dfox.commerce.api.toApi
 import io.dfox.commerce.domain.CartEvent
 import io.dfox.commerce.domain.InventoryEvent
+import io.dfox.commerce.domain.Language
+import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.OrderEvent
 import io.dfox.commerce.domain.ProductEvent
 import io.dfox.commerce.domain.ReleaseReason
 import io.dfox.commerce.domain.Reservation
@@ -31,17 +34,33 @@ import io.ktor.server.routing.*
 import io.ktor.server.sse.*
 import io.ktor.server.util.*
 import io.ktor.sse.*
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.merge
+import java.text.Collator
+import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.Cart as DomainCart
 import io.dfox.commerce.domain.Event as DomainEvent
 
 
+/** The languages that the client asked for, most preferred first */
+internal fun RoutingCall.languages(): List<Language> =
+    parseAndSortHeader(request.headers[HttpHeaders.AcceptLanguage])
+        .map { Language.of(it.value) }
+        .filter { it.isValid }
+
+/** Sorted for the language that the names are in, where accented letters have their own rules */
+internal fun <T> List<T>.sortedByName(languages: List<Language>, name: (T) -> String): List<T> {
+    val tag = (languages.firstOrNull() ?: Language.DEFAULT).tag
+    return sortedWith(compareBy(Collator.getInstance(Locale.forLanguageTag(tag)), name))
+}
+
 fun Application.configureRouting(
     cartService: CartService,
     checkoutService: CheckoutService,
-    adminService: AdminService
+    adminService: AdminService,
+    revenue: Flow<Money>
 ) {
     install(SSE)
 
@@ -49,7 +68,7 @@ fun Application.configureRouting(
         staticResources("/", "static")
         staticResources("/admin", "static", index = "admin.html")
 
-        adminRoutes(adminService)
+        adminRoutes(adminService, revenue)
 
         sse("/events") {
             heartbeat {
@@ -57,21 +76,27 @@ fun Application.configureRouting(
                 event = ServerSentEvent(comments = "heartbeat")
             }
 
-            merge<DomainEvent>(cartService.events, checkoutService.events, adminService.events)
+            merge(cartService.events, checkoutService.events, adminService.events, checkoutService.orderEvents)
                 .collect { event -> send(event.toServerSentEvent()) }
         }
 
         get("/cart/{id}") {
             val id = call.pathParameters.getOrFail<Uuid>("id")
 
-            call.respondCart(cartService.findCart(id).map { cartService.toApiCart(it) })
+            call.respondCart(cartService.findCart(id).map { cartService.toApiCart(it, call.languages()) })
         }
 
         get("/products") {
             val products = cartService.findProducts()
             val availability = cartService.findAvailability(products.map { it.id }.toSet())
 
-            call.respond(products.map { it.toApi(availability.getValue(it.id)) })
+            val languages = call.languages()
+
+            call.respond(
+                products
+                    .map { it.toApi(availability.getValue(it.id), languages) }
+                    .sortedByName(languages) { it.name }
+            )
         }
 
         post("/cart/{id}/items") {
@@ -79,7 +104,7 @@ fun Application.configureRouting(
             val id = call.pathParameters.getOrFail<Uuid>("id")
 
             call.respondCart(
-                cartService.addItem(id, item.productId, item.quantity).map { cartService.toApiCart(it) }
+                cartService.addItem(id, item.productId, item.quantity).map { cartService.toApiCart(it, call.languages()) }
             )
         }
 
@@ -89,7 +114,7 @@ fun Application.configureRouting(
             val productId = call.pathParameters.getOrFail<Uuid>("productId")
 
             call.respondCart(
-                cartService.changeItemQuantity(id, productId, quantity).map { cartService.toApiCart(it) }
+                cartService.changeItemQuantity(id, productId, quantity).map { cartService.toApiCart(it, call.languages()) }
             )
         }
 
@@ -97,13 +122,13 @@ fun Application.configureRouting(
             val id = call.pathParameters.getOrFail<Uuid>("id")
             val productId = call.pathParameters.getOrFail<Uuid>("productId")
 
-            call.respondCart(cartService.removeItem(id, productId).map { cartService.toApiCart(it) })
+            call.respondCart(cartService.removeItem(id, productId).map { cartService.toApiCart(it, call.languages()) })
         }
 
         post("/cart/{id}/checkout") {
             val id = call.pathParameters.getOrFail<Uuid>("id")
 
-            call.respondCheckout(checkoutService.start(id).map { checkoutService.toApiCheckout(it) })
+            call.respondCheckout(checkoutService.start(id).map { checkoutService.toApiCheckout(it, call.languages()) })
         }
 
         get("/cart/{id}/checkout") {
@@ -114,20 +139,20 @@ fun Application.configureRouting(
                 call.respond(HttpStatusCode.NotFound)
             }
             else {
-                call.respond(checkoutService.toApiCheckout(checkout))
+                call.respond(checkoutService.toApiCheckout(checkout, call.languages()))
             }
         }
 
         post("/checkout/{id}/complete") {
             val id = call.pathParameters.getOrFail<Uuid>("id")
 
-            call.respondCheckout(checkoutService.complete(id).map { checkoutService.toApiCheckout(it) })
+            call.respondCheckout(checkoutService.complete(id).map { checkoutService.toApiCheckout(it, call.languages()) })
         }
 
         post("/checkout/{id}/cancel") {
             val id = call.pathParameters.getOrFail<Uuid>("id")
 
-            call.respondCheckout(checkoutService.cancel(id).map { checkoutService.toApiCheckout(it) })
+            call.respondCheckout(checkoutService.cancel(id).map { checkoutService.toApiCheckout(it, call.languages()) })
         }
     }
 }
@@ -141,17 +166,18 @@ private fun DomainEvent.toServerSentEvent(): ServerSentEvent =
             is CartEvent -> "$id:$sequenceNumber"
             is InventoryEvent -> "inventory:$productId:$sequenceNumber"
             is ProductEvent -> "product:$productId:$sequenceNumber"
+            is OrderEvent -> "order:$orderId:$sequenceNumber"
         }
     )
 
-private suspend fun CheckoutService.toApiCheckout(checkout: Reservation): Checkout {
+private suspend fun CheckoutService.toApiCheckout(checkout: Reservation, languages: List<Language>): Checkout {
     val productIds = checkout.lines.map { it.productId }.toSet()
-    return checkout.toApi(findProductsByIds(productIds))
+    return checkout.toApi(findProductsByIds(productIds), languages)
 }
 
-private suspend fun CartService.toApiCart(cart: DomainCart): Cart {
+private suspend fun CartService.toApiCart(cart: DomainCart, languages: List<Language>): Cart {
     val productIds = cart.items.map { it.productId }.toSet()
-    return cart.toApi(findProductsByIds(productIds))
+    return cart.toApi(findProductsByIds(productIds), languages)
 }
 
 private suspend fun RoutingCall.respondCart(result: Result<Cart, CartServiceError>) {
@@ -177,7 +203,7 @@ private suspend fun RoutingCall.respondCheckoutServiceError(error: CheckoutServi
         is CheckoutServiceError.CartChanged ->
             respond(HttpStatusCode.Conflict, ApiError.CartChanged)
         is CheckoutServiceError.InsufficientStock ->
-            respond(HttpStatusCode.Conflict, error.shortages.toApiError())
+            respond(HttpStatusCode.Conflict, error.shortages.toApiError(languages()))
         is CheckoutServiceError.CheckoutInProgress ->
             respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
         is CheckoutServiceError.CheckoutClosed ->
@@ -213,7 +239,7 @@ private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError)
         is CartServiceError.CartChanged ->
             respond(HttpStatusCode.Conflict, ApiError.CartChanged)
         is CartServiceError.InsufficientStock ->
-            respond(HttpStatusCode.Conflict, error.shortages.toApiError())
+            respond(HttpStatusCode.Conflict, error.shortages.toApiError(languages()))
         is CartServiceError.CheckoutInProgress ->
             respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
         is CartServiceError.CartSnapshotFailed, is CartServiceError.CartSnapshotUpdatesFailed ->
@@ -221,7 +247,10 @@ private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError)
     }
 }
 
-internal fun List<ProductShortage>.toApiError(): ApiError =
+internal fun List<ProductShortage>.toApiError(languages: List<Language>): ApiError =
     ApiError.InsufficientStock(
-        map { ApiError.Shortage(it.productId, it.name, it.available) }
+        map { shortage ->
+            val name = shortage.translations?.textFor(languages)?.name ?: shortage.productId.toString()
+            ApiError.Shortage(shortage.productId, name, shortage.available)
+        }
     )

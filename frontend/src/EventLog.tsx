@@ -31,6 +31,12 @@ type LogEvent =
     })
   | (StockEvent & { type: "StockCommitted"; reservationId: string })
   | (Common & {
+      type: "OrderPlaced";
+      orderId: string;
+      cartId: string;
+      total: Money;
+    })
+  | (Common & {
       type: "ProductCreated";
       productId: string;
       sku: string;
@@ -46,7 +52,7 @@ type LogEvent =
       price: Money;
     });
 
-type ConnectionStatus = "connecting" | "connected" | "disconnected";
+export type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
 // Newest first. Reconnecting replays recent events, and concurrent saves can arrive out
 // of order, so events are placed by when they happened rather than when they arrived.
@@ -147,6 +153,15 @@ function EventDetails({ event }: { event: LogEvent }) {
           fields={[
             [t("eventLog.details.quantity"), event.quantity],
             [t("eventLog.details.reason"), t(`eventLog.details.reasons.${event.reason}`)],
+          ]}
+        />
+      );
+    case "OrderPlaced":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.order"), event.orderId.slice(0, 8)],
+            [t("eventLog.details.total"), formatMoney(event.total)],
           ]}
         />
       );

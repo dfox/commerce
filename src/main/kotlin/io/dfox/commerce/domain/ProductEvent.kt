@@ -16,18 +16,16 @@ data class ProductCreated private constructor(
     override val sequenceNumber: Int,
     override val createdAt: Instant,
     val sku: String,
-    val name: String,
-    val description: String,
+    val translations: ProductTranslations,
     val price: Money
 ): ProductEvent {
     constructor(
         productId: Uuid,
         createdAt: Instant,
         sku: String,
-        name: String,
-        description: String,
+        translations: ProductTranslations,
         price: Money
-    ): this(productId, 0, createdAt, sku, name, description, price)
+    ): this(productId, 0, createdAt, sku, translations, price)
 }
 
 /** Holds the product's values after the change. A SKU can't change, so it isn't included. */
@@ -35,8 +33,7 @@ data class ProductUpdated(
     override val productId: Uuid,
     override val sequenceNumber: Int,
     override val createdAt: Instant,
-    val name: String,
-    val description: String,
+    val translations: ProductTranslations,
     val price: Money
 ): ProductEvent
 
@@ -46,7 +43,8 @@ enum class ProductProblem {
     INVALID_SKU,
     INVALID_NAME,
     INVALID_DESCRIPTION,
-    INVALID_PRICE
+    INVALID_PRICE,
+    INVALID_LANGUAGE
 }
 
 /** Lists every problem, so that they can all be fixed at once. */

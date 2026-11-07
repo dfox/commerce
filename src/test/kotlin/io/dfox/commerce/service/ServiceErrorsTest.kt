@@ -2,11 +2,13 @@ package io.dfox.commerce.service
 
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.ProductTranslations
 import io.dfox.commerce.domain.Cart
 import io.dfox.commerce.domain.ProductProblem
 import io.dfox.commerce.domain.saveNew
 import io.dfox.commerce.infrastructure.InMemoryCartRepository
 import io.dfox.commerce.infrastructure.InMemoryInventoryRepository
+import io.dfox.commerce.infrastructure.InMemoryOrderRepository
 import io.dfox.commerce.infrastructure.InMemoryProductRepository
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -23,9 +25,10 @@ class ServiceErrorsTest {
     private val cartRepository = InMemoryCartRepository()
     private val productRepository = InMemoryProductRepository()
     private val inventoryRepository = InMemoryInventoryRepository()
+    private val orderRepository = InMemoryOrderRepository()
     private val cartService = CartService(cartRepository, productRepository, inventoryRepository)
-    private val checkoutService = CheckoutService(cartRepository, productRepository, inventoryRepository)
-    private val adminService = AdminService(productRepository, inventoryRepository)
+    private val checkoutService = CheckoutService(cartRepository, productRepository, inventoryRepository, orderRepository)
+    private val adminService = AdminService(productRepository, inventoryRepository, orderRepository)
 
     private suspend fun saveCartWithItem() {
         cartRepository.save(Cart.create(cartId, at)).unwrap()
@@ -68,8 +71,8 @@ class ServiceErrorsTest {
 
     @Test
     fun testAdminServicePublishesWhatItReturns() = runBlocking {
-        val invalid = adminService.createProduct("", "Lamp", "", 1).getError()
-        val notFoundToUpdate = adminService.updateProduct(productId, 0, "Lamp", "", 1).getError()
+        val invalid = adminService.createProduct("", ProductTranslations.default("Lamp", ""), 1).getError()
+        val notFoundToUpdate = adminService.updateProduct(productId, 0, ProductTranslations.default("Lamp", ""), 1).getError()
         val notFoundToReceive = adminService.receiveStock(productId, 1).getError()
         val notFoundToRemove = adminService.removeStock(productId, 1).getError()
 
@@ -86,7 +89,7 @@ class ServiceErrorsTest {
         val checkout = checkoutService.start(cartId).unwrap()
         val _ = checkoutService.complete(checkout.id).unwrap()
         val _ = checkoutService.complete(checkout.id).unwrap()
-        val _ = adminService.createProduct("NEW", "Lamp", "", 1).unwrap()
+        val _ = adminService.createProduct("NEW", ProductTranslations.default("Lamp", ""), 1).unwrap()
         val _ = adminService.receiveStock(productId, 1).unwrap()
 
         assertEquals(emptyList(), cartService.errors.replayCache)

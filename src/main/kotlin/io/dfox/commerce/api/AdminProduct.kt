@@ -1,5 +1,6 @@
 package io.dfox.commerce.api
 
+import io.dfox.commerce.domain.Language
 import io.dfox.commerce.domain.StockLevel
 import io.dfox.commerce.service.ProductWithStock
 import kotlin.uuid.Uuid
@@ -10,30 +11,33 @@ data class Stock(
     val available: Int
 )
 
-/** What an admin sees of a product. [version] is sent back with a change to it. */
+/**
+ * What an admin sees of a product. [name] and [description] are for showing it, in the language
+ * that the client asked for, and [translations] holds the text in every language for editing it.
+ * [version] is sent back with a change to it.
+ */
 data class AdminProduct(
     val id: Uuid,
     val version: Int,
     val sku: String,
     val name: String,
     val description: String,
+    val translations: Map<String, ProductText>,
     val price: Money,
     val stock: Stock
 )
 
-/** [priceAmount] is in the store currency's smallest unit, such as cents. */
+/** [translations] is keyed by language tag. [priceAmount] is in the store currency's smallest unit. */
 data class CreateProduct(
     val sku: String,
-    val name: String,
-    val description: String,
+    val translations: Map<String, ProductText>,
     val priceAmount: Long
 )
 
-/** [version] is the one that was read, and [priceAmount] is as in [CreateProduct]. */
+/** [version] is the one that was read, and the rest are as in [CreateProduct]. */
 data class UpdateProduct(
     val version: Int,
-    val name: String,
-    val description: String,
+    val translations: Map<String, ProductText>,
     val priceAmount: Long
 )
 
@@ -41,13 +45,16 @@ data class ChangeStock(val quantity: Int)
 
 fun StockLevel.toApi(): Stock = Stock(onHand, reserved, available)
 
-fun ProductWithStock.toApi(): AdminProduct =
-    AdminProduct(
+fun ProductWithStock.toApi(languages: List<Language>): AdminProduct {
+    val text = product.translations.textFor(languages)
+    return AdminProduct(
         product.id,
         product.version,
         product.sku,
-        product.name,
-        product.description,
+        text.name,
+        text.description,
+        product.translations.toApi(),
         product.price.toApi(),
         stock.toApi()
     )
+}

@@ -1,7 +1,6 @@
 package io.dfox.commerce.http
 
 import io.dfox.commerce.Dependencies
-import io.dfox.commerce.http.configureRouting
 import io.dfox.commerce.launchEventLogger
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
@@ -18,11 +17,13 @@ fun main(args: Array<String>) {
         val _ = launchEventLogger(dependencies.events)
         val _ = dependencies.cartSnapshotUpdates.launchIn(this)
         val _ = dependencies.reservationExpiry.launchIn(this)
+        val _ = dependencies.revenueService.launchIn(this)
 
         configureRouting(
             dependencies.cartService,
             dependencies.checkoutService,
-            dependencies.adminService
+            dependencies.adminService,
+            dependencies.revenueService.total
         )
 
     }.start(wait = true)

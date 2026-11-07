@@ -39,6 +39,7 @@
   },
   "admin": {
     "title": "Admin",
+    "revenue": "Revenue",
     "pageTitle": "Admin",
     "backToShop": "Back to shop",
     "newProduct": "New product",
@@ -55,7 +56,19 @@
     "reserved": "Reserved",
     "quantity": "Quantity",
     "receive": "Receive",
-    "remove": "Remove"
+    "remove": "Remove",
+    "orders": "Orders",
+    "noOrders": "No orders yet.",
+    "placedAt": "Placed",
+    "order": "Order",
+    "items": "Items",
+    "total": "Total",
+    "orderLine": "{{quantity}} × {{name}}, {{price}} each",
+    "nameIn": "Name ({{language}})",
+    "descriptionIn": "Description ({{language}})",
+    "language": "Language to edit",
+    "languageHasProblem": "{{language}}, which has a problem",
+    "languageEmpty": "{{language}}, not translated"
   },
   "eventLog": {
     "title": "Event log",
@@ -73,6 +86,8 @@
       "sku": "SKU",
       "name": "Name",
       "price": "Price",
+      "order": "Order",
+      "total": "Total",
       "reasons": {
         "CANCELLED": "cancelled",
         "EXPIRED": "expired",
@@ -113,11 +128,13 @@
     "updateProduct": "Could not save the product",
     "changeStock": "Could not change the stock",
     "invalidSku": "SKU must be 1 to 64 characters with no spaces",
-    "invalidName": "Name must be 1 to 200 characters",
+    "invalidName": "Each name must be 1 to 200 characters, and the English name is required",
     "invalidDescription": "Description must be at most 2000 characters",
     "invalidPrice": "Price must be a number from 0 to 1000000.00, with no thousands separators",
     "duplicateSku": "SKU {{sku}} is already in use",
     "productChanged": "This product has changed since you opened it, so your changes weren't saved",
-    "stockLimitExceeded": "Too much stock: {{onHand}} + {{received}}"
+    "stockLimitExceeded": "Too much stock: {{onHand}} + {{received}}",
+    "loadOrders": "Could not load the orders",
+    "invalidLanguage": "A translation has an invalid language"
   }
 }

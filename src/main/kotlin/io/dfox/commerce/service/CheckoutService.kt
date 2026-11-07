@@ -27,10 +27,13 @@ class CheckoutService(
     private val cartRepository: CartRepository,
     private val productRepository: ProductRepository,
     private val inventoryRepository: InventoryRepository,
+    private val orderRepository: OrderRepository,
     private val holdDuration: Duration = 10.minutes,
     private val clock: () -> Instant = ::now
 ) {
     val events: SharedFlow<InventoryEvent> = inventoryRepository.events
+
+    val orderEvents: SharedFlow<OrderEvent> = orderRepository.events
 
     private val _errors = eventFlow<CheckoutServiceError>()
 
@@ -132,7 +135,11 @@ class CheckoutService(
         )
 
         return cartRepository.save(checkedOut).mapBoth(
-            success = { Ok(inventoryRepository.commit(reservation.id, clock()).unwrap()) },
+            success = {
+                // Only this checkout can get here, because beginCompletion lets one request through
+                orderRepository.save(placeOrder(reservation)).unwrap()
+                Ok(inventoryRepository.commit(reservation.id, clock()).unwrap())
+            },
             failure = { error ->
                 when (error) {
                     is CartVersionConflict -> {
@@ -145,6 +152,29 @@ class CheckoutService(
                         throw IllegalStateException("Could not check out cart: $error")
                 }
             }
+        )
+    }
+
+    /**
+     * The order records the product's details as they are now, so that later changes don't alter
+     * it. A missing product must not lose the sale at this point, so the line says what it can.
+     */
+    private suspend fun placeOrder(reservation: Reservation): OrderPlaced {
+        val products = productRepository.findByIds(reservation.lines.map { it.productId }.toSet())
+        return Order.place(
+            reservation.id,
+            reservation.cartId,
+            reservation.lines.map { line ->
+                val product = products[line.productId]
+                OrderLine(
+                    line.productId,
+                    product?.sku.orEmpty(),
+                    product?.translations ?: ProductTranslations.default(line.productId.toString(), ""),
+                    line.quantity,
+                    line.unitPrice
+                )
+            },
+            clock()
         )
     }
 
@@ -195,7 +225,7 @@ class CheckoutService(
             shortages.map { shortage ->
                 ProductShortage(
                     shortage.productId,
-                    products[shortage.productId]?.name ?: shortage.productId.toString(),
+                    products[shortage.productId]?.translations,
                     shortage.requested,
                     shortage.available
                 )

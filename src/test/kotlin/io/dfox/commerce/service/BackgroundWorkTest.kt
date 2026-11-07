@@ -15,6 +15,7 @@ import io.dfox.commerce.domain.ReservationStatus
 import io.dfox.commerce.domain.SnapshotUpdates
 import io.dfox.commerce.infrastructure.InMemoryCartRepository
 import io.dfox.commerce.infrastructure.InMemoryInventoryRepository
+import io.dfox.commerce.infrastructure.InMemoryOrderRepository
 import io.dfox.commerce.infrastructure.InMemoryProductRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -37,7 +38,7 @@ class BackgroundWorkTest {
         CartService(repository, productRepository, inventoryRepository) { startedAt }
 
     private fun checkoutService(repository: InventoryRepository) =
-        CheckoutService(InMemoryCartRepository(), productRepository, repository) { sweptAt }
+        CheckoutService(InMemoryCartRepository(), productRepository, repository, InMemoryOrderRepository()) { sweptAt }
 
     private fun failingCarts(failure: Exception) = object : CartRepository by InMemoryCartRepository() {
         override suspend fun updateSnapshots(): SnapshotUpdates = throw failure

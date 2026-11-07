@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 import { httpError } from "./apiError";
-import i18n from "./i18n";
+import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
 
 type Product = {
@@ -20,7 +20,7 @@ export type ProductsState =
   | { status: "loaded"; products: Product[] };
 
 async function fetchProducts(signal: AbortSignal): Promise<Product[]> {
-  const response = await fetch("/products", { signal });
+  const response = await apiFetch("/products", { signal });
   if (!response.ok) {
     throw httpError(i18n.t("errors.loadProducts"), response);
   }
@@ -44,7 +44,7 @@ export function useProducts(version: number, onError: (message: string) => void)
       });
 
     return () => controller.abort();
-  }, [version]);
+  }, [version, i18n.language]);
 
   return state;
 }
