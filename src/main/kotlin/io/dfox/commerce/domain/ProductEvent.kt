@@ -38,18 +38,6 @@ data class ProductUpdated(
 ): ProductEvent
 
 sealed interface ProductError
-
-enum class ProductProblem {
-    INVALID_SKU,
-    INVALID_NAME,
-    INVALID_DESCRIPTION,
-    INVALID_PRICE,
-    INVALID_LANGUAGE
-}
-
-/** Lists every problem, so that they can all be fixed at once. */
-data class InvalidProduct(val problems: List<ProductProblem>): ProductError
-
 sealed interface ProductRepositoryError : ProductError
 
 data class ProductAlreadyExists(val productId: Uuid): ProductRepositoryError

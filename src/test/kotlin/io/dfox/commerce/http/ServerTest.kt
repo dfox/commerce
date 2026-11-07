@@ -1,12 +1,14 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.domain.toInput
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.Dependencies
+import io.dfox.commerce.domain.cents
+import io.dfox.commerce.domain.Product
 import io.dfox.commerce.domain.ProductTranslations
 import io.dfox.commerce.domain.ProductText
-import io.dfox.commerce.domain.Language
 import io.dfox.commerce.domain.Cart
 import io.dfox.commerce.domain.CartEvent
 import io.dfox.commerce.domain.CartItemQuantityUpdated
@@ -30,6 +32,8 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.take
+import java.util.Locale
+import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -43,6 +47,7 @@ import kotlin.uuid.Uuid
 import io.dfox.commerce.api.AdminProduct as ApiAdminProduct
 import io.dfox.commerce.service.CartServiceError.CartNotFound
 import io.dfox.commerce.service.CheckoutServiceError.CheckoutNotFound
+import io.dfox.commerce.service.AdminServiceError
 import io.dfox.commerce.service.AdminServiceError.ProductNotFound
 import io.dfox.commerce.api.Cart as ApiCart
 import io.dfox.commerce.api.Checkout as ApiCheckout
@@ -142,7 +147,7 @@ class ServerTest {
             Uuid.random(),
             forCart,
             2,
-            listOf(ReservationLine(productId, quantity, Money.usd(1000))),
+            listOf(ReservationLine(productId, quantity, Money.usd(1000).unwrap())),
             now() + 10.minutes
         )
         val _ = inventoryRepository.reserve(reservation, now()).unwrap()
@@ -553,7 +558,7 @@ class ServerTest {
         val names = products.map { it.name }
         assertEquals(names.sorted(), names)
         assertEquals(
-            ApiProduct(product, "sku456", "Gadget", "A handy gadget", ApiMoney(1000, "USD"), 0),
+            ApiProduct(product, "sku456", "Gadget", "A handy gadget", ApiMoney("10.00", "USD"), 0),
             products.single { it.id == product }
         )
     }
@@ -577,7 +582,7 @@ class ServerTest {
             Uuid.random(),
             Uuid.random(),
             1,
-            listOf(ReservationLine(product, 2, Money.usd(1000))),
+            listOf(ReservationLine(product, 2, Money.usd(1000).unwrap())),
             now() - 1.minutes
         )
         val _ = dependencies.inventoryRepository.reserve(reservation, now()).unwrap()
@@ -834,7 +839,7 @@ class ServerTest {
         }
 
         assertEquals(
-            listOf(ApiRevenue(ApiMoney(0, "USD")), ApiRevenue(ApiMoney(3000, "USD"))),
+            listOf(ApiRevenue(ApiMoney("0.00", "USD")), ApiRevenue(ApiMoney("30.00", "USD"))),
             received.map { revenueOf(it) }
         )
     }
@@ -847,12 +852,12 @@ class ServerTest {
 
         createClient { install(SSE) }.sse("/admin/revenue") {
             incoming
-                .filter { it.data != null && revenueOf(it).total.amount > 0 }
+                .filter { it.data != null && revenueOf(it).total.amount != "0.00" }
                 .take(1)
                 .collect { received.add(it) }
         }
 
-        assertEquals(ApiRevenue(ApiMoney(3000, "USD")), revenueOf(received.single()))
+        assertEquals(ApiRevenue(ApiMoney("30.00", "USD")), revenueOf(received.single()))
     }
 
     @Test
@@ -866,12 +871,12 @@ class ServerTest {
 
         createClient { install(SSE) }.sse("/admin/revenue") {
             incoming
-                .filter { it.data != null && revenueOf(it).total.amount > 0 }
+                .filter { it.data != null && revenueOf(it).total.amount != "0.00" }
                 .take(1)
                 .collect { received.add(it) }
         }
 
-        assertEquals(ApiRevenue(ApiMoney(3000, "USD")), revenueOf(received.single()))
+        assertEquals(ApiRevenue(ApiMoney("30.00", "USD")), revenueOf(received.single()))
         assertEquals(1, dependencies.orderRepository.findAll().size)
     }
 
@@ -891,18 +896,18 @@ class ServerTest {
         val _ = sendJson(
             HttpMethod.Put,
             "/admin/products/$productB",
-            """{"version":0,"translations":{"en":{"name":"Renamed","description":""}},"priceAmount":1}"""
+            """{"version":0,"translations":{"en":{"name":"Renamed","description":""}},"price":"0.01"}"""
         )
 
         val order = adminOrders().single()
 
         assertEquals(checkout.id, order.id)
         assertEquals(cartId, order.cartId)
-        assertEquals(ApiMoney(3000, "USD"), order.total)
+        assertEquals(ApiMoney("30.00", "USD"), order.total)
         assertEquals(
             listOf(
-                ApiOrderLine(productA, "sku-$productA", "Product A", 1, ApiMoney(1000, "USD"), ApiMoney(1000, "USD")),
-                ApiOrderLine(productB, "sku-$productB", "Product B", 2, ApiMoney(1000, "USD"), ApiMoney(2000, "USD"))
+                ApiOrderLine(productA, "sku-$productA", "Product A", 1, ApiMoney("10.00", "USD"), ApiMoney("10.00", "USD")),
+                ApiOrderLine(productB, "sku-$productB", "Product B", 2, ApiMoney("10.00", "USD"), ApiMoney("20.00", "USD"))
             ),
             order.lines
         )
@@ -935,7 +940,7 @@ class ServerTest {
         val event = commerceObjectMapper.readValue(received.single().data, ApiEvent.OrderPlaced::class.java)
         assertEquals(checkout.id, event.orderId)
         assertEquals(cartId, event.cartId)
-        assertEquals(ApiMoney(3000, "USD"), event.total)
+        assertEquals(ApiMoney("30.00", "USD"), event.total)
         assertEquals(2, event.lines.size)
     }
 
@@ -947,7 +952,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/$id",
-            """{"version":0,$translatedBody,"priceAmount":1000}"""
+            """{"version":0,$translatedBody,"price":"10.00"}"""
         )
         assertEquals(HttpStatusCode.OK, response.status)
     }
@@ -998,13 +1003,13 @@ class ServerTest {
         listOf("Zapato" to "A", "Árbol" to "B", "Barco" to "C").forEachIndexed { index, (spanish, english) ->
             val _ = dependencies.adminService.createProduct(
                 "SORT-$index",
-                ProductTranslations(
+                ProductTranslations.of(
                     mapOf(
-                        Language.DEFAULT to ProductText(english, ""),
-                        Language.of("es") to ProductText(spanish, "")
+                        ProductTranslations.DEFAULT to ProductText.of(english, "").unwrap(),
+                        Locale.forLanguageTag("es") to ProductText.of(spanish, "").unwrap()
                     )
-                ),
-                1
+                ).unwrap().toInput(),
+                cents(100)
             ).unwrap()
         }
 
@@ -1070,7 +1075,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":1,"translations":{"en":{"name":"Lamp","description":""}},"priceAmount":1000}"""
+            """{"version":1,"translations":{"en":{"name":"Lamp","description":""}},"price":"10.00"}"""
         )
 
         assertEquals(HttpStatusCode.OK, response.status)
@@ -1083,18 +1088,24 @@ class ServerTest {
         val noDefault = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":0,"translations":{"es":{"name":"Lámpara","description":""}},"priceAmount":1}"""
+            """{"version":0,"translations":{"es":{"name":"Lámpara","description":""}},"price":"0.01"}"""
         )
         assertEquals(HttpStatusCode.BadRequest, noDefault.status)
-        assertTrue(noDefault.bodyAsText().contains("INVALID_NAME"), noDefault.bodyAsText())
+        assertEquals(
+            """{"problems":[{"field":"translations","expected":"en","error":"MISSING_KEY"}],"code":"INVALID_PRODUCT"}""",
+            noDefault.bodyAsText()
+        )
 
         val badLanguage = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":0,"translations":{"en":{"name":"Lamp","description":""},"not a language":{"name":"Lamp","description":""}},"priceAmount":1}"""
+            """{"version":0,"translations":{"en":{"name":"Lamp","description":""},"not a language":{"name":"Lamp","description":""}},"price":"0.01"}"""
         )
         assertEquals(HttpStatusCode.BadRequest, badLanguage.status)
-        assertTrue(badLanguage.bodyAsText().contains("INVALID_LANGUAGE"), badLanguage.bodyAsText())
+        assertEquals(
+            """{"problems":[{"field":"translations.not a language","tag":"not a language","error":"MALFORMED_LANGUAGE_TAG"}],"code":"INVALID_PRODUCT"}""",
+            badLanguage.bodyAsText()
+        )
     }
 
     @Test
@@ -1105,7 +1116,7 @@ class ServerTest {
         val _ = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":1,"translations":{"en":{"name":"Renamed","description":""},"es":{"name":"Renombrada","description":""}},"priceAmount":1}"""
+            """{"version":1,"translations":{"en":{"name":"Renamed","description":""},"es":{"name":"Renombrada","description":""}},"price":"0.01"}"""
         )
 
         val orders = client.get("/admin/orders") { header(HttpHeaders.AcceptLanguage, "es") }.bodyAsText()
@@ -1141,6 +1152,75 @@ class ServerTest {
     }
 
     @Test
+    fun `a malformed Accept-Language header falls back to the default rather than failing`() = serverTest {
+        translate(productA)
+
+        val response = client.get("/products") { header(HttpHeaders.AcceptLanguage, "not a range!!") }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("Lamp", response.toProducts().single { it.id == productA }.name)
+    }
+
+    @Test
+    fun `a tag with no language is rejected by the product`() = serverTest {
+        val response = sendJson(
+            HttpMethod.Put,
+            "/admin/products/$productA",
+            """{"version":0,"translations":{"en":{"name":"Lamp","description":""},"und":{"name":"Lamp","description":""}},"price":"1.00"}"""
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(
+            """{"problems":[{"field":"translations.und","actual":"und","error":"NO_LANGUAGE"}],"code":"INVALID_PRODUCT"}""",
+            response.bodyAsText()
+        )
+    }
+
+    @Test
+    fun `a malformed tag on a new product is the service's error, like the product's others`() = serverTest { dependencies ->
+        val response = sendJson(
+            HttpMethod.Post,
+            "/admin/products",
+            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":""},"en_US":{"name":"Lamp","description":""}},"price":"1.00"}"""
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(
+            """{"problems":[{"field":"translations.en_US","tag":"en_US","error":"MALFORMED_LANGUAGE_TAG"}],"code":"INVALID_PRODUCT"}""",
+            response.bodyAsText()
+        )
+        assertTrue(dependencies.adminService.errors.replayCache.single() is AdminServiceError.InvalidProduct)
+    }
+
+    @Test
+    fun `a tag that is only partly well formed is rejected rather than truncated`() = serverTest {
+        val response = sendJson(
+            HttpMethod.Put,
+            "/admin/products/$productA",
+            """{"version":0,"translations":{"en":{"name":"Lamp","description":""},"es-MX-!!":{"name":"Lámpara","description":""}},"price":"1.00"}"""
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(
+            """{"problems":[{"field":"translations.es-MX-!!","tag":"es-MX-!!","error":"MALFORMED_LANGUAGE_TAG"}],"code":"INVALID_PRODUCT"}""",
+            response.bodyAsText()
+        )
+    }
+
+    @Test
+    fun `tags are written in their standard case`() = serverTest {
+        val response = sendJson(
+            HttpMethod.Put,
+            "/admin/products/$productA",
+            """{"version":0,"translations":{"EN":{"name":"Lamp","description":""},"es-mx":{"name":"Lamparita","description":""}},"price":"1.00"}"""
+        )
+
+        assertEquals(setOf("en", "es-MX"), response.toAdminProduct().translations.keys)
+        assertEquals("Lamparita", nameOf(productA, "es-MX"))
+        assertEquals("Lamparita", nameOf(productA, "es-mx"))
+    }
+
+    @Test
     fun `admin serves its own page and assets`() = serverTest {
         listOf("/admin", "/admin/").forEach { path ->
             val response = client.get(path)
@@ -1171,7 +1251,7 @@ class ServerTest {
 
         assertEquals(0, product.version)
         assertEquals("sku-$productA", product.sku)
-        assertEquals(ApiMoney(1000, "USD"), product.price)
+        assertEquals(ApiMoney("10.00", "USD"), product.price)
         assertEquals(ApiStock(Cart.MAX_QUANTITY, 4, Cart.MAX_QUANTITY - 4), product.stock)
     }
 
@@ -1180,13 +1260,13 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Post,
             "/admin/products",
-            """{"sku":"NEW-1","translations":{"en":{"name":"Aardvark","description":"New"}},"priceAmount":1999}"""
+            """{"sku":"NEW-1","translations":{"en":{"name":"Aardvark","description":"New"}},"price":"19.99"}"""
         )
 
         assertEquals(HttpStatusCode.Created, response.status)
         val created = response.toAdminProduct()
         assertEquals(0, created.version)
-        assertEquals(ApiMoney(1999, "USD"), created.price)
+        assertEquals(ApiMoney("19.99", "USD"), created.price)
         assertEquals(ApiStock(0, 0, 0), created.stock)
 
         val _ = sendJson(HttpMethod.Post, "/admin/products/${created.id}/stock/receive", """{"quantity":5}""")
@@ -1198,15 +1278,40 @@ class ServerTest {
 
     @Test
     fun `post admin products reports every problem`() = serverTest {
+        val description = "x".repeat(Product.MAX_DESCRIPTION_LENGTH + 1)
         val response = sendJson(
             HttpMethod.Post,
             "/admin/products",
-            """{"sku":"","translations":{"en":{"name":" ","description":""}},"priceAmount":-1}"""
+            """{"sku":"","translations":{"en":{"name":" ","description":"$description"},"en_US":{"name":"Lamp","description":""}},"price":"-0.01"}"""
         )
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
         assertEquals(
-            """{"problems":["INVALID_SKU","INVALID_NAME","INVALID_PRICE"],"code":"INVALID_PRODUCT"}""",
+            """{"problems":[""" +
+                """{"field":"sku","error":"PATTERN_MISMATCH"},""" +
+                """{"field":"translations.en.name","error":"BLANK"},""" +
+                """{"field":"translations.en.description","expected":2000,"actual":2001,"error":"MAX_LENGTH_EXCEEDED"},""" +
+                """{"field":"translations.en_US","tag":"en_US","error":"MALFORMED_LANGUAGE_TAG"},""" +
+                """{"field":"price","actual":"-0.01","error":"NEGATIVE"}""" +
+                """],"code":"INVALID_PRODUCT"}""",
+            response.bodyAsText()
+        )
+    }
+
+    @Test
+    fun `put admin product reports every problem`() = serverTest {
+        val response = sendJson(
+            HttpMethod.Put,
+            "/admin/products/$productA",
+            """{"version":0,"translations":{"es":{"name":"","description":""}},"price":"19.999"}"""
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(
+            """{"problems":[""" +
+                """{"field":"translations.es.name","error":"BLANK"},""" +
+                """{"field":"price","expected":2,"actual":3,"error":"MAX_DECIMAL_PLACES_EXCEEDED"}""" +
+                """],"code":"INVALID_PRODUCT"}""",
             response.bodyAsText()
         )
     }
@@ -1216,7 +1321,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Post,
             "/admin/products",
-            """{"sku":"sku-$productA","translations":{"en":{"name":"Copy","description":""}},"priceAmount":1}"""
+            """{"sku":"sku-$productA","translations":{"en":{"name":"Copy","description":""}},"price":"0.01"}"""
         )
 
         assertEquals(HttpStatusCode.Conflict, response.status)
@@ -1224,15 +1329,61 @@ class ServerTest {
     }
 
     @Test
-    fun `a fractional price is rejected rather than truncated`() = serverTest {
+    fun `a price in dollars is read exactly`() = serverTest {
         val response = sendJson(
             HttpMethod.Post,
             "/admin/products",
-            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":""}},"priceAmount":19.99}"""
+            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":""}},"price":19.99}"""
+        )
+
+        assertEquals(HttpStatusCode.Created, response.status)
+        assertEquals(ApiMoney("19.99", "USD"), response.toAdminProduct().price)
+    }
+
+    @Test
+    fun `a fraction of a cent is rejected`() = serverTest {
+        val response = sendJson(
+            HttpMethod.Post,
+            "/admin/products",
+            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":""}},"price":"19.999"}"""
         )
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(
+            """{"problems":[{"field":"price","expected":2,"actual":3,"error":"MAX_DECIMAL_PLACES_EXCEEDED"}],"code":"INVALID_PRODUCT"}""",
+            response.bodyAsText()
+        )
         assertTrue(client.get("/products").toProducts().none { it.sku == "NEW-1" })
+    }
+
+    @Test
+    fun `a price that isn't a number is a bad request`() = serverTest {
+        val response = sendJson(
+            HttpMethod.Post,
+            "/admin/products",
+            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":""}},"price":"lots"}"""
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `prices and totals far beyond what a JavaScript number holds stay exact`() = serverTest { dependencies ->
+        val price = "123456789012345678.99"
+        val response = sendJson(
+            HttpMethod.Put,
+            "/admin/products/$productA",
+            """{"version":0,"translations":{"en":{"name":"Product A","description":""}},"price":"$price"}"""
+        )
+        assertEquals(HttpStatusCode.OK, response.status)
+
+        val item = client.get("/cart/$cartId").toCart().items.single { it.productId == productA }
+        val checkout = startCheckout()
+        val _ = client.post("/checkout/${checkout.id}/complete")
+
+        assertEquals(ApiMoney(price, "USD"), item.unitPrice)
+        assertEquals(ApiMoney("123456789012345698.99", "USD"), adminOrders().single().total)
+        assertEquals(1, dependencies.orderRepository.findAll().size)
     }
 
     @Test
@@ -1240,7 +1391,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":0,"translations":{"en":{"name":"Renamed","description":"New"}},"priceAmount":2500}"""
+            """{"version":0,"translations":{"en":{"name":"Renamed","description":"New"}},"price":"25.00"}"""
         )
 
         assertEquals(HttpStatusCode.OK, response.status)
@@ -1251,12 +1402,12 @@ class ServerTest {
 
         val item = client.get("/cart/$cartId").toCart().items.single { it.productId == productA }
         assertEquals("Renamed", item.name)
-        assertEquals(ApiMoney(2500, "USD"), item.unitPrice)
+        assertEquals(ApiMoney("25.00", "USD"), item.unitPrice)
     }
 
     @Test
     fun `put admin product rejects a stale version`() = serverTest {
-        val body = """{"version":0,"translations":{"en":{"name":"Mine","description":""}},"priceAmount":1}"""
+        val body = """{"version":0,"translations":{"en":{"name":"Mine","description":""}},"price":"0.01"}"""
         val _ = sendJson(HttpMethod.Put, "/admin/products/$productA", body)
 
         val response = sendJson(HttpMethod.Put, "/admin/products/$productA", body)
@@ -1271,7 +1422,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/${Uuid.random()}",
-            """{"version":0,"translations":{"en":{"name":"Lamp","description":""}},"priceAmount":1}"""
+            """{"version":0,"translations":{"en":{"name":"Lamp","description":""}},"price":"0.01"}"""
         )
 
         assertEquals(HttpStatusCode.NotFound, response.status)
@@ -1284,11 +1435,11 @@ class ServerTest {
         val _ = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":0,"translations":{"en":{"name":"Product A","description":""}},"priceAmount":5000}"""
+            """{"version":0,"translations":{"en":{"name":"Product A","description":""}},"price":"50.00"}"""
         )
 
         assertEquals(checkout, client.get("/cart/$cartId/checkout").toCheckout())
-        assertEquals(ApiMoney(3000, "USD"), client.post("/checkout/${checkout.id}/complete").toCheckout().total)
+        assertEquals(ApiMoney("30.00", "USD"), client.post("/checkout/${checkout.id}/complete").toCheckout().total)
     }
 
     @Test
@@ -1345,7 +1496,7 @@ class ServerTest {
         val _ = sendJson(
             HttpMethod.Put,
             "/admin/products/$product",
-            """{"version":0,"translations":{"en":{"name":"Desk Lamp","description":"New"}},"priceAmount":2500}"""
+            """{"version":0,"translations":{"en":{"name":"Desk Lamp","description":"New"}},"price":"25.00"}"""
         )
         val _ = sendJson(HttpMethod.Post, "/admin/products/$product/stock/remove", """{"quantity":4}""")
         val received = mutableListOf<ServerSentEvent>()
@@ -1362,7 +1513,7 @@ class ServerTest {
         val event = commerceObjectMapper.readValue(updated.data, ApiEvent.ProductUpdated::class.java)
         assertEquals(product, event.productId)
         assertEquals("Desk Lamp", event.name)
-        assertEquals(ApiMoney(2500, "USD"), event.price)
+        assertEquals(ApiMoney("25.00", "USD"), event.price)
 
         val removed = received.single { it.eventType == "StockRemoved" }
         assertEquals("inventory:$product:2", removed.id)
@@ -1381,8 +1532,8 @@ class ServerTest {
         assertTrue(checkout.expiresAt > now())
         assertEquals(
             listOf(
-                ApiCheckoutItem(productA, "sku-$productA", "Product A", 1, ApiMoney(1000, "USD"), ApiMoney(1000, "USD")),
-                ApiCheckoutItem(productB, "sku-$productB", "Product B", 2, ApiMoney(1000, "USD"), ApiMoney(2000, "USD"))
+                ApiCheckoutItem(productA, "sku-$productA", "Product A", 1, ApiMoney("10.00", "USD"), ApiMoney("10.00", "USD")),
+                ApiCheckoutItem(productB, "sku-$productB", "Product B", 2, ApiMoney("10.00", "USD"), ApiMoney("20.00", "USD"))
             ),
             checkout.items
         )
@@ -1401,9 +1552,9 @@ class ServerTest {
         val cart = client.get("/cart/$cartId").toCart()
 
         val item = cart.items.single { it.productId == productB }
-        assertEquals(ApiMoney(250, "USD"), item.unitPrice)
-        assertEquals(ApiMoney(500, "USD"), item.lineTotal)
-        assertEquals(ApiMoney(1500, "USD"), cart.total)
+        assertEquals(ApiMoney("2.50", "USD"), item.unitPrice)
+        assertEquals(ApiMoney("5.00", "USD"), item.lineTotal)
+        assertEquals(ApiMoney("15.00", "USD"), cart.total)
     }
 
     @Test
@@ -1418,31 +1569,31 @@ class ServerTest {
     fun `money is sent as an amount in minor units and a currency code`() = serverTest {
         val body = client.get("/cart/$cartId").bodyAsText()
 
-        assertTrue(body.contains(""""total":{"amount":3000,"currency":"USD"}"""), body)
+        assertTrue(body.contains(""""total":{"amount":"30.00","currency":"USD"}"""), body)
     }
 
     @Test
     fun `seeded products all have a price in dollars`() = seededServerTest {
         val prices = client.get("/products").toProducts().map { it.price }
 
-        assertTrue(prices.all { it.amount > 0 && it.currency == "USD" })
+        assertTrue(prices.all { BigDecimal(it.amount) > BigDecimal.ZERO && it.currency == "USD" })
     }
 
     @Test
     fun `a checkout keeps its prices when a product's price changes`() = serverTest { dependencies ->
         val checkout = startCheckout()
-        assertEquals(ApiMoney(3000, "USD"), checkout.total)
+        assertEquals(ApiMoney("30.00", "USD"), checkout.total)
 
         dependencies.changePrice(productA, 5000)
 
         // The cart shows what a new checkout would cost, and the one in progress is unaffected
-        assertEquals(ApiMoney(7000, "USD"), client.get("/cart/$cartId").toCart().total)
+        assertEquals(ApiMoney("70.00", "USD"), client.get("/cart/$cartId").toCart().total)
         assertEquals(checkout, client.get("/cart/$cartId/checkout").toCheckout())
 
         val completed = client.post("/checkout/${checkout.id}/complete").toCheckout()
         assertEquals("COMMITTED", completed.status)
         assertEquals(checkout.items, completed.items)
-        assertEquals(ApiMoney(3000, "USD"), completed.total)
+        assertEquals(ApiMoney("30.00", "USD"), completed.total)
     }
 
     @Test
@@ -1586,7 +1737,7 @@ class ServerTest {
             Uuid.random(),
             cartId,
             2,
-            listOf(ReservationLine(productA, 1, Money.usd(1000))),
+            listOf(ReservationLine(productA, 1, Money.usd(1000).unwrap())),
             now() - 1.minutes
         )
         val _ = dependencies.inventoryRepository.reserve(reservation, now()).unwrap()

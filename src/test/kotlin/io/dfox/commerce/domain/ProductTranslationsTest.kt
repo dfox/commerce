@@ -1,34 +1,41 @@
 package io.dfox.commerce.domain
 
+import io.dfox.commerce.validation.FieldInvalid
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.validation.Blank
+import io.dfox.commerce.validation.MalformedLanguageTag
+import io.dfox.commerce.validation.MaxLengthExceeded
+import io.dfox.commerce.validation.MissingKey
+import io.dfox.commerce.validation.NoLanguage
+import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class ProductTranslationsTest {
 
-    private val english = ProductText("Lamp", "A lamp")
-    private val spanish = ProductText("Lámpara", "Una lámpara")
-    private val mexican = ProductText("Lamparita", "Una lamparita")
-    private val translations = ProductTranslations(
+    private val english = ProductText.of("Lamp", "A lamp").unwrap()
+    private val spanish = ProductText.of("Lámpara", "Una lámpara").unwrap()
+    private val mexican = ProductText.of("Lamparita", "Una lamparita").unwrap()
+    private val translations = ProductTranslations.of(
         mapOf(
-            Language.DEFAULT to english,
-            Language.of("es") to spanish,
-            Language.of("es-MX") to mexican
+            ProductTranslations.DEFAULT to english,
+            Locale.forLanguageTag("es") to spanish,
+            Locale.forLanguageTag("es-MX") to mexican
         )
-    )
+    ).unwrap()
 
-    private fun textFor(vararg tags: String) = translations.textFor(tags.map { Language.of(it) })
+    private fun textFor(header: String) = translations.textFor(Locale.LanguageRange.parse(header))
 
     @Test
-    fun testFindsTheExactLanguage() {
+    fun testFindsTheExactLocale() {
         assertEquals(spanish, textFor("es"))
         assertEquals(mexican, textFor("es-MX"))
     }
 
     @Test
-    fun testLanguageTagsIgnoreCase() {
-        assertEquals(Language.of("es-mx"), Language.of("ES-MX"))
+    fun testTagsIgnoreCase() {
+        assertEquals(Locale.forLanguageTag("es-MX"), Locale.forLanguageTag("ES-mx"))
         assertEquals(mexican, textFor("ES-mx"))
     }
 
@@ -40,26 +47,75 @@ class ProductTranslationsTest {
     @Test
     fun testFallsBackToTheDefaultLanguage() {
         assertEquals(english, textFor("fr"))
-        assertEquals(english, textFor())
+        assertEquals(english, textFor("*"))
+        assertEquals(english, translations.textFor(emptyList()))
     }
 
     @Test
-    fun testUsesTheFirstPreferenceThatHasText() {
-        assertEquals(spanish, textFor("fr", "es", "en"))
-        assertEquals(english, textFor("en", "es"))
+    fun testUsesTheMostPreferredMatch() {
+        assertEquals(spanish, textFor("fr, es;q=0.8, en;q=0.5"))
+        assertEquals(english, textFor("es;q=0.5, en;q=0.9"))
     }
 
     @Test
-    fun testKnowsWhichTagsAreValid() {
-        listOf("en", "es-MX", "zh-Hant", "fil").forEach { assertTrue(Language.of(it).isValid, it) }
-        listOf("", "e", "*", "en_US", "not a language", "toolong").forEach {
-            assertFalse(Language.of(it).isValid, it)
-        }
+    fun testANameCannotBeBlankOrTooLong() {
+        val tooLong = "x".repeat(Product.MAX_NAME_LENGTH + 1)
+
+        assertEquals(listOf(FieldInvalid("name", Blank)), ProductText.of(" ", "").getError())
+        assertEquals(
+            listOf(FieldInvalid("name", MaxLengthExceeded(Product.MAX_NAME_LENGTH, tooLong.length))),
+            ProductText.of(tooLong, "").getError()
+        )
     }
 
     @Test
-    fun testATagIsItsOwnTextForJson() {
-        assertEquals("es-mx", Language.of("es-MX").toString())
-        assertEquals(Language.of("es"), Language.of("es-MX").base)
+    fun testReportsTheNameAndDescriptionTogether() {
+        val tooLong = "x".repeat(Product.MAX_DESCRIPTION_LENGTH + 1)
+
+        assertEquals(
+            listOf(
+                FieldInvalid("name", Blank),
+                FieldInvalid("description", MaxLengthExceeded(Product.MAX_DESCRIPTION_LENGTH, tooLong.length))
+            ),
+            ProductText.of(" ", tooLong).getError()
+        )
+    }
+
+    @Test
+    fun testTheDefaultLanguageIsRequired() {
+        assertEquals(
+            listOf(MissingKey(ProductTranslations.DEFAULT)),
+            ProductTranslations.of(mapOf(Locale.forLanguageTag("es") to spanish)).getError()
+        )
+    }
+
+    @Test
+    fun testRejectsALocaleWithNoLanguage() {
+        assertEquals(
+            listOf(FieldInvalid("und", NoLanguage(Locale.ROOT))),
+            ProductTranslations.of(mapOf(ProductTranslations.DEFAULT to english, Locale.ROOT to english)).getError()
+        )
+    }
+
+    @Test
+    fun testParsesTagsAsGivenIntoLocales() {
+        val parsed = ProductTranslations.parse(
+            mapOf("en" to ProductTextInput("Lamp", ""), "ES-mx" to ProductTextInput("Lamparita", ""))
+        ).unwrap()
+
+        assertEquals(setOf(Locale.ENGLISH, Locale.forLanguageTag("es-MX")), parsed.byLocale.keys)
+    }
+
+    @Test
+    fun testParseReportsATagAndItsTextTogetherUnderTheTagAsGiven() {
+        assertEquals(
+            listOf(
+                FieldInvalid("en_US", MalformedLanguageTag("en_US")),
+                FieldInvalid("en_US", FieldInvalid("name", Blank))
+            ),
+            ProductTranslations.parse(
+                mapOf("en" to ProductTextInput("Lamp", ""), "en_US" to ProductTextInput(" ", ""))
+            ).getError()
+        )
     }
 }

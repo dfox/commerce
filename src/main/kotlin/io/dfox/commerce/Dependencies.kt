@@ -17,6 +17,7 @@ import io.dfox.commerce.infrastructure.RevenueService
 import io.dfox.commerce.service.AdminService
 import io.dfox.commerce.service.CartService
 import io.dfox.commerce.service.CheckoutService
+import java.math.BigDecimal
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.runBlocking
@@ -81,8 +82,8 @@ open class Dependencies(
                 val created = Product.create(
                     product.id,
                     product.sku,
-                    product.translations,
-                    product.priceMinorUnits,
+                    product.texts,
+                    BigDecimal.valueOf(product.priceMinorUnits, 2),
                     now()
                 ).unwrap()
                 productRepository.save(created).unwrap()

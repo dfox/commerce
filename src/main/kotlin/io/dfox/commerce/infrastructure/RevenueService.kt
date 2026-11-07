@@ -3,6 +3,7 @@ package io.dfox.commerce.infrastructure
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.OrderPlaced
 import io.dfox.commerce.domain.OrderRepository
+import com.github.michaelbull.result.unwrap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,7 +32,7 @@ class RevenueService(
      */
     fun launchIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.Default) {
         val counted = mutableSetOf<Uuid>()
-        var total = Money.usd(0)
+        var total = Money.usd(0).unwrap()
 
         orderRepository.events
             .onSubscription {

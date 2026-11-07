@@ -1,8 +1,7 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.Language
+import io.dfox.commerce.domain.ProductTextInput
 import io.dfox.commerce.domain.ProductTranslations
-import io.dfox.commerce.domain.ProductText as DomainProductText
 
 data class ProductText(
     val name: String,
@@ -10,13 +9,10 @@ data class ProductText(
 )
 
 fun ProductTranslations.toApi(): Map<String, ProductText> =
-    byLanguage.entries.associate { (language, text) ->
-        language.tag to ProductText(text.name, text.description)
+    byLocale.entries.associate { (locale, text) ->
+        locale.toLanguageTag() to ProductText(text.name, text.description)
     }
 
-fun Map<String, ProductText>.toDomain(): ProductTranslations =
-    ProductTranslations(
-        entries.associate { (tag, text) ->
-            Language.of(tag) to DomainProductText(text.name, text.description)
-        }
-    )
+/** Keyed by the tags as the client sent them, which the product checks along with the text */
+fun Map<String, ProductText>.toInput(): Map<String, ProductTextInput> =
+    mapValues { (_, text) -> ProductTextInput(text.name, text.description) }

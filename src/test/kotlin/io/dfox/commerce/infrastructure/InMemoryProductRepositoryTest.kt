@@ -25,10 +25,10 @@ class InMemoryProductRepositoryTest {
     private val repository = InMemoryProductRepository()
 
     private fun created(id: Uuid = this.id, sku: String = "SKU-1", name: String = "Lamp") =
-        Product.create(id, sku, ProductTranslations.default(name, "A lamp"), 1000, at).unwrap()
+        Product.create(id, sku, ProductTranslations.default(name, "A lamp").unwrap().toInput(), cents(1000), at).unwrap()
 
     private fun updated(sequenceNumber: Int, name: String = "Lamp") =
-        ProductUpdated(id, sequenceNumber, at, ProductTranslations.default(name, "A lamp"), Money.usd(2000))
+        ProductUpdated(id, sequenceNumber, at, ProductTranslations.default(name, "A lamp").unwrap(), Money.usd(2000).unwrap())
 
     @Test
     fun testFindByIdReturnsNullForUnknownProduct() = runBlocking {
@@ -43,7 +43,7 @@ class InMemoryProductRepositoryTest {
         val product = assertNotNull(repository.findById(id))
         assertEquals(1, product.version)
         assertEquals("Desk Lamp", product.name)
-        assertEquals(Money.usd(2000), product.price)
+        assertEquals(Money.usd(2000).unwrap(), product.price)
         assertEquals(product, repository.findByIds(setOf(id, Uuid.random())).getValue(id))
     }
 
@@ -129,12 +129,13 @@ class InMemoryProductRepositoryTest {
 
     @Test
     fun testInvalidEventIsRejected() = runBlocking {
-        repository.save(created()).unwrap()
+        val translations = ProductTranslations.default("Lamp", "").unwrap()
 
+        // Only a SKU can be invalid, since translations and money are checked when they're made
         assertFailsWith<IllegalStateException> {
-            repository.save(ProductUpdated(id, 1, at, ProductTranslations.default(" ", ""), Money.usd(1)))
+            repository.save(ProductCreated(id, at, "has space", translations, Money.usd(1).unwrap()))
         }
-        assertEquals(0, repository.findById(id)?.version)
+        assertNull(repository.findById(id))
     }
 
     @Test

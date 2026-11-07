@@ -11,11 +11,11 @@ import io.dfox.commerce.service.AdminServiceError.StockLimitExceeded
 import io.dfox.commerce.domain.*
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import java.math.BigDecimal
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.DuplicateSku as RepositoryDuplicateSku
 import io.dfox.commerce.domain.InsufficientStock as RepositoryInsufficientStock
-import io.dfox.commerce.domain.InvalidProduct as DomainInvalidProduct
 import io.dfox.commerce.domain.ProductNotFound as RepositoryProductNotFound
 import io.dfox.commerce.domain.StockLimitExceeded as RepositoryStockLimitExceeded
 
@@ -44,11 +44,11 @@ class AdminService(
 
     suspend fun createProduct(
         sku: String,
-        translations: ProductTranslations,
-        priceMinorUnits: Long
+        texts: Map<String, ProductTextInput>,
+        price: BigDecimal
     ): Result<ProductWithStock, AdminServiceError> =
-        Product.create(Uuid.random(), sku, translations, priceMinorUnits, clock())
-            .mapError { error -> error.toServiceError() }
+        Product.create(Uuid.random(), sku, texts, price, clock())
+            .mapError { errors -> InvalidProduct(errors) }
             .andThen { event ->
                 productRepository.save(event)
                     .map { withStock(Product.applyCreate(event)) }
@@ -60,22 +60,22 @@ class AdminService(
     suspend fun updateProduct(
         id: Uuid,
         version: Int,
-        translations: ProductTranslations,
-        priceMinorUnits: Long
+        texts: Map<String, ProductTextInput>,
+        price: BigDecimal
     ): Result<ProductWithStock, AdminServiceError> =
-        tryToUpdateProduct(id, version, translations, priceMinorUnits).publishError()
+        tryToUpdateProduct(id, version, texts, price).publishError()
 
     private suspend fun tryToUpdateProduct(
         id: Uuid,
         version: Int,
-        translations: ProductTranslations,
-        priceMinorUnits: Long
+        texts: Map<String, ProductTextInput>,
+        price: BigDecimal
     ): Result<ProductWithStock, AdminServiceError> {
         val product = productRepository.findById(id)
             ?: return Err(ProductNotFound(id))
 
-        return product.update(translations, priceMinorUnits, clock())
-            .mapError { error -> error.toServiceError() }
+        return product.update(texts, price, clock())
+            .mapError { errors -> InvalidProduct(errors) }
             .andThen { event ->
                 if (version != product.version) {
                     Err(ProductChanged(id))
@@ -123,7 +123,6 @@ class AdminService(
 
     private fun ProductError.toServiceError(): AdminServiceError =
         when (this) {
-            is DomainInvalidProduct -> InvalidProduct(problems)
             is RepositoryDuplicateSku -> DuplicateSku(sku)
             is RepositoryProductNotFound -> ProductNotFound(productId)
             is ProductVersionConflict -> ProductChanged(productId)

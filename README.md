@@ -91,7 +91,7 @@ Every stock change is recorded in a ledger of `StockReceived`, `StockReserved`, 
 
 ### Pricing
 
-Every product has a price in USD. The cart always shows current prices, and starting a checkout fixes the prices for as long as that checkout lasts, so a later price change doesn't affect what the shopper pays. Money is sent as an amount in the currency's smallest unit, such as `{"amount":3000,"currency":"USD"}` for $30.00, and the client formats it for the chosen language.
+Every product has a price in USD. The cart always shows current prices, and starting a checkout fixes the prices for as long as that checkout lasts, so a later price change doesn't affect what the shopper pays. Money is sent as a decimal string in dollars, such as `{"amount":"30.00","currency":"USD"}`, and the client formats it for the chosen language. Prices have no upper limit.
 
 ### Admin
 
@@ -220,19 +220,19 @@ Domain methods take an `Instant` rather than reading the clock, so they stay pur
 
 ### Money
 
-`Money` holds a `Long` amount in the currency's smallest unit, such as cents, so arithmetic is always exact. Under the [core error rule](#the-core-rule), each of its failures is a bug rather than something a caller can cause:
+`Money` holds a `BigDecimal` amount in the currency's main unit, such as dollars, so arithmetic is exact and nothing can overflow, which means prices need no upper limit. It's always held to the currency's number of decimal places, because `BigDecimal` alone treats `19.9` and `19.90` as unequal. Under the [core error rule](#the-core-rule), each of its failures is a bug rather than something a caller can cause:
 
-- A negative amount or adding a different currency throws.
-- Overflow throws, through `Math.addExact` and `Math.multiplyExact`. `Product` caps prices at $1,000,000.00, so even one line at the largest price and quantity fits. A total could only overflow with 43 or more such lines ([gaps](#known-gaps-and-open-questions)).
+- A negative amount, a fraction of a cent, or adding a different currency throws.
 
-Admins type prices, so an invalid one is a caller's mistake rather than a bug. `Product` therefore takes the amount as a `Long` and validates it before building a `Money`, and a request sends only an amount, so it can't introduce a second currency.
+Admins type prices, so an invalid one is a caller's mistake rather than a bug. `Money.of` therefore returns a `Result` with the first `ValidationError` it finds, which `Product` tags as the `price` field, and a request sends only an amount, so it can't introduce a second currency. The one limit is 30 digits before the decimal point. That isn't a limit on prices, which is about 10³⁰ dollars: it stops a short input such as `1e1000000000` from taking a huge amount of memory to make exact.
 
 ### Product decisions
 
-- **Validation reports every problem at once**, as `InvalidProduct`, so that a form can mark every wrong field. This is the same reasoning as a shortage listing every short line.
+- **Validation reports every problem at once**, so that a form can mark every wrong field. This is the same reasoning as a shortage listing every short line. Each rule is a function in the `validation` package, such as `maxLength` or `notBlank`, which returns a `Result` with a `ValidationError` describing what was wrong. `collect` runs several checks and keeps every error, and `forField` wraps an error in `FieldInvalid` to say which field it's about. A field inside another is wrapped at each level, so the Spanish name's error is under `translations`, then `es`, then `name`. `Product.create` and `update` take the text as it was given, keyed by language tag, just as they take a raw SKU and price, so one `collect` checks the SKU, every tag and text, and the price, and a request gets every problem at once. A check that reports several errors, such as the translations, is passed to `collect` as one `ValidationErrors`, which `collect` reports one by one.
+- **The API sends each problem with its field and values**, such as `{"field":"translations.es.name","error":"MAX_LENGTH_EXCEEDED","expected":200,"actual":201}`, in an `INVALID_PRODUCT` error. The client owns the wording, as with every other error, so it can say exactly what's wrong, and mark the one field it's about. A regular expression isn't sent, since the client explains it for each field.
 - **A SKU can't change.** It's an identifier, so `ProductUpdated` doesn't carry one, and uniqueness only has to be checked on creation.
 - **Name and description are translated, and nothing else is.** `translations` is a map from language to text, with one store-wide default language, `en`, that every product must have. Keeping the map on the product means text and price change together, under one version check and one event history. The cost is that editing a translation can conflict with someone changing the price.
-- **The domain has no current language.** `textFor` takes the languages that a caller prefers, and falls back from a region to its language, such as `es-MX` to `es`, and then to the default, so there's always text to show.
+- **The domain has no current language.** Locales are `java.util.Locale`, and `textFor` takes the language ranges that a caller prefers and uses `Locale.lookup` to find the best match. A region falls back to its language, such as `es-MX` to `es`, and then to the default, so there's always text to show.
 - **Events hold the resulting values rather than what changed**, as quantity events do. Comparing an event with the one before it shows what changed, including the old price.
 - **Products can't be deleted.** See [Purpose and scope](#purpose-and-scope).
 
@@ -569,15 +569,17 @@ Checkout actions are `POST` sub-resources such as `/complete` and `/cancel`, bec
 
 ### Language
 
-Product text in a response follows the request's `Accept-Language`, tried in order of preference. The API mapping layer resolves it, so services and the domain never see a current language, and `sortedByName` sorts for that language in the same place. The `/events` stream uses the default language, because it's diagnostic and browsers can't set headers on an `EventSource`.
+Product text in a response follows the request's `Accept-Language`, which `Locale.LanguageRange.parse` reads with its weights. A header that can't be read is treated as asking for nothing, so it gets the default language rather than an error. The API mapping layer resolves it, so services and the domain never see a current language, and `sortedByName` sorts for that language in the same place. The `/events` stream uses the default language, because it's diagnostic and browsers can't set headers on an `EventSource`.
+
+A translation's language tag is checked by `languageTag` in the `validation` package, which reads it strictly with `Locale.Builder`. `Locale.forLanguageTag` would quietly drop what it can't read, turning `es-MX-!!` into `es-MX`. `ProductTranslations.parse` reads every tag this way when a product is created or updated, so a tag that isn't well formed is one of the product's problems, reported with the rest under the tag as it was sent, such as `translations.es-MX-!!`. Its text is still checked, so both can be fixed at once. `und` is well formed but has no language, so `ProductTranslations` rejects it. Tags are written in their standard case, such as `es-MX`, in responses and in the logs.
 
 ### Serialization
 
 The API uses Jackson rather than `kotlinx.serialization`. `kotlin.uuid.Uuid` and `kotlin.time.Instant` are registered as string types through `commerceJacksonModule`, and a shared `commerceObjectMapper` is also used for SSE payloads, so both channels produce the same format.
 
-Money is sent as `{"amount":3000,"currency":"USD"}`, with the amount in the currency's smallest unit. An empty cart's `total` is `null`, because it has no items to take a currency from.
+Money is sent as `{"amount":"30.00","currency":"USD"}`, with the amount as a decimal string in the currency's main unit. It's a string because a browser holds a JSON number as a float, which loses precision above about 9 × 10¹⁵. An empty cart's `total` is `null`, because it has no items to take a currency from. A request's `price` can be a string or a number, and either is read exactly.
 
-A number with a fraction is rejected for an integer field, through `ACCEPT_FLOAT_AS_INT`. Jackson would otherwise read a price of `19.99` as 19 cents.
+A number with a fraction is rejected for an integer field such as a quantity, through `ACCEPT_FLOAT_AS_INT`. Jackson would otherwise read `1.5` as 1.
 
 ### Server-Sent Events
 
@@ -604,7 +606,7 @@ The client holds a copy of server state and never predicts changes:
 
 - **Every action reloads.** `runAction` runs the action and then reloads the cart and checkout, and also bumps `productsVersion` to reload products. It does this **whether or not the action worked**, because a failure usually means the page was out of date, for example if the checkout expired or stock ran out.
 - **Mutation responses are ignored.** One reload path keeps the logic simple, at the cost of extra requests.
-- **The server does all the money arithmetic.** It sends every line total and total, and `formatMoney` only displays them. The one exception is `parseMoneyInput`, which reads a typed price using its digits, because floats can't hold every price exactly.
+- **The server does all the money arithmetic.** It sends every line total and total, and `formatMoney` only displays them. The one exception is `parseMoneyInput`, which turns a typed price into a decimal string using its digits, so any amount stays exact. `formatMoney` passes that string straight to `Intl.NumberFormat`, which formats it without converting it to a float.
 - **Business rules are mostly left to the server.** The UI disables what it knows won't work, but the server decides. The expiry timer is the clearest example: when it reaches zero, the client asks the server, because "clocks can differ." It only tells the shopper the checkout expired if the server agrees.
 
 ### State shapes
@@ -621,7 +623,7 @@ The page at `/admin` has a table of products with their stock on the left, and a
 
 - **The form shows one language at a time**, to leave room for the rest of the panel. Buttons pick the language and mark any with no translation. A failed save moves to a language with the problem and flags it on its button, so a mistake can't be hidden in a language that isn't showing.
 - **Each form remembers the version it was filled from.** Reloading the list doesn't change it, so saving can't overwrite a change made since. When the list shows a newer version, the form says so and offers to load the latest values, without discarding what's been typed.
-- **Rejected fields are marked with `aria-invalid`.** `InvalidProductError` keeps the server's problem codes as well as the message, and the price parser reports through the same error.
+- **Rejected fields are marked with `aria-invalid`.** `InvalidProductError` keeps the server's problems as well as the message, and each problem's field path says which input to mark, and which language to switch to. Changing a field clears its mark. The price parser reports through the same error, as `NOT_AN_AMOUNT`.
 - **Prices accept either decimal separator and no group separators**, because `1,000` could mean 1 or 1000.
 - **Stock is reloaded after your own actions**, as in the shop, so reserved counts can lag. That's safe because the server decides what can be removed.
 
@@ -728,13 +730,12 @@ These came up while writing the design notes in this document. They're from read
 
 14. **`/admin` has no authentication.** Anyone who can reach the server can change prices and stock, and it listens on all interfaces. This is accepted for a demonstration. `adminRoutes` keeps every such route in one place for when that changes.
 15. **Deleting a product would break carts that hold it.** `GET /cart/{id}` and starting a checkout both treat a missing product as a bug and throw, so the request fails with a 500. Nothing can delete a product, so this can't happen today, but adding deletion would need a recoverable path or a way to retire products.
-16. **A total can still overflow in theory.** It would take 43 or more cart lines, each with about 2 billion units at the largest price, and the request would fail with a 500. JavaScript would also lose precision on any amount above about $90 trillion.
-17. **Saving without changing anything still records a `ProductUpdated`**, which a future subscriber would need to allow for.
-18. **The two pages each bundle their own copy of React**, because esbuild's code splitting isn't enabled. That keeps the build simple, at the cost of about 300 KB per page.
+16. **Saving without changing anything still records a `ProductUpdated`**, which a future subscriber would need to allow for.
+17. **The two pages each bundle their own copy of React**, because esbuild's code splitting isn't enabled. That keeps the build simple, at the cost of about 300 KB per page.
 
 ### Limits of the event stream
 
-19. **Failures outside the services aren't on the event stream, by design.** The stream covers the application's own state and actions, so Ktor's errors stay with Ktor's logger. A malformed ID or body gets its 400 before any service runs, and nothing is logged for it. An unexpected exception, which indicates a bug, is logged by Ktor.
-20. **Most seed data isn't logged.** `Dependencies` seeds its data before anything can collect the event stream, so the logger only gets the replay of the last 5 events from each flow at startup.
-21. **The event stream has no overall order.** Each flow stays in order, but merging them means that events from different flows can appear in either order, such as a product's `StockReceived` before its `ProductCreated`. Each event's `createdAt` shows when it happened, and the log's own timestamp doesn't.
-22. **The log can still miss events.** A subscriber that falls more than 1024 events behind a flow loses the oldest, because publishing never waits for it. The log could also lose whatever is still buffered when the process stops.
+18. **Failures outside the services aren't on the event stream, by design.** The stream covers the application's own state and actions, so Ktor's errors stay with Ktor's logger. A malformed ID or body gets its 400 before any service runs, and nothing is logged for it. An unexpected exception, which indicates a bug, is logged by Ktor.
+19. **Most seed data isn't logged.** `Dependencies` seeds its data before anything can collect the event stream, so the logger only gets the replay of the last 5 events from each flow at startup.
+20. **The event stream has no overall order.** Each flow stays in order, but merging them means that events from different flows can appear in either order, such as a product's `StockReceived` before its `ProductCreated`. Each event's `createdAt` shows when it happened, and the log's own timestamp doesn't.
+21. **The log can still miss events.** A subscriber that falls more than 1024 events behind a flow loses the oldest, because publishing never waits for it. The log could also lose whatever is still buffered when the process stops.

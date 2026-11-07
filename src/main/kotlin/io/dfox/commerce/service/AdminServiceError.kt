@@ -1,10 +1,11 @@
 package io.dfox.commerce.service
 
-import io.dfox.commerce.domain.ProductProblem
+import io.dfox.commerce.validation.ValidationError
 import kotlin.uuid.Uuid
 
 sealed interface AdminServiceError : ServiceError {
-    data class InvalidProduct(val problems: List<ProductProblem>): AdminServiceError
+    /** Lists every problem, each tagged with its field, so that they can all be fixed at once. */
+    data class InvalidProduct(val errors: List<ValidationError>): AdminServiceError
 
     data class DuplicateSku(val sku: String): AdminServiceError
 

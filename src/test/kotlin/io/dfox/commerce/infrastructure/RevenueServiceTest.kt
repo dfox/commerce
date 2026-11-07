@@ -30,12 +30,12 @@ class RevenueServiceTest {
         Order.place(
             Uuid.random(),
             Uuid.random(),
-            listOf(OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", ""), quantity, Money.usd(price))),
+            listOf(OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", "").unwrap(), quantity, Money.usd(price).unwrap())),
             at
         )
 
     private suspend fun RevenueService.awaitTotal(minorUnits: Long) {
-        val _ = withTimeout(10.seconds) { total.first { it == Money.usd(minorUnits) } }
+        val _ = withTimeout(10.seconds) { total.first { it == Money.usd(minorUnits).unwrap() } }
     }
 
     @Test
@@ -120,7 +120,7 @@ class RevenueServiceTest {
         yield()
         repository.save(placed(1, 50)).unwrap()
 
-        assertEquals(listOf(Money.usd(100), Money.usd(150)), withTimeout(10.seconds) { received.await() })
+        assertEquals(listOf(Money.usd(100).unwrap(), Money.usd(150).unwrap()), withTimeout(10.seconds) { received.await() })
         job.cancel()
     }
 }

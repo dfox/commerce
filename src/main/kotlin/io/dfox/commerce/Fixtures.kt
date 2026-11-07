@@ -1,8 +1,6 @@
 package io.dfox.commerce
 
-import io.dfox.commerce.domain.Language
-import io.dfox.commerce.domain.ProductText
-import io.dfox.commerce.domain.ProductTranslations
+import io.dfox.commerce.domain.ProductTextInput
 import kotlin.uuid.Uuid
 
 /** A product to seed. Its ID is random per JVM. */
@@ -15,12 +13,10 @@ class FixtureProduct(
     val priceMinorUnits: Long,
     val id: Uuid = Uuid.random()
 ) {
-    val translations: ProductTranslations
-        get() = ProductTranslations(
-            mapOf(
-                Language.DEFAULT to ProductText(name, description),
-                Language.of("es") to ProductText(spanishName, spanishDescription)
-            )
+    val texts: Map<String, ProductTextInput>
+        get() = mapOf(
+            "en" to ProductTextInput(name, description),
+            "es" to ProductTextInput(spanishName, spanishDescription)
         )
 }
 

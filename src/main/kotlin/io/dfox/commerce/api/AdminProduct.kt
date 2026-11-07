@@ -1,6 +1,7 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.Language
+import java.util.Locale
+import java.math.BigDecimal
 import io.dfox.commerce.domain.StockLevel
 import io.dfox.commerce.service.ProductWithStock
 import kotlin.uuid.Uuid
@@ -27,25 +28,28 @@ data class AdminProduct(
     val stock: Stock
 )
 
-/** [translations] is keyed by language tag. [priceAmount] is in the store currency's smallest unit. */
+/**
+ * [translations] is keyed by language tag. [price] is in the store currency's main unit, such as
+ * `"19.99"`, and a JSON number is read exactly too.
+ */
 data class CreateProduct(
     val sku: String,
     val translations: Map<String, ProductText>,
-    val priceAmount: Long
+    val price: BigDecimal
 )
 
 /** [version] is the one that was read, and the rest are as in [CreateProduct]. */
 data class UpdateProduct(
     val version: Int,
     val translations: Map<String, ProductText>,
-    val priceAmount: Long
+    val price: BigDecimal
 )
 
 data class ChangeStock(val quantity: Int)
 
 fun StockLevel.toApi(): Stock = Stock(onHand, reserved, available)
 
-fun ProductWithStock.toApi(languages: List<Language>): AdminProduct {
+fun ProductWithStock.toApi(languages: List<Locale.LanguageRange>): AdminProduct {
     val text = product.translations.textFor(languages)
     return AdminProduct(
         product.id,

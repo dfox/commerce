@@ -8,7 +8,7 @@ import io.dfox.commerce.api.CreateProduct
 import io.dfox.commerce.api.Revenue
 import io.dfox.commerce.api.UpdateProduct
 import io.dfox.commerce.api.toApi
-import io.dfox.commerce.api.toDomain
+import io.dfox.commerce.api.toInput
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.service.AdminService
 import io.dfox.commerce.service.AdminServiceError
@@ -58,8 +58,8 @@ fun Route.adminRoutes(
             call.respondProduct(
                 adminService.createProduct(
                     product.sku,
-                    product.translations.toDomain(),
-                    product.priceAmount
+                    product.translations.toInput(),
+                    product.price
                 ),
                 HttpStatusCode.Created
             )
@@ -73,8 +73,8 @@ fun Route.adminRoutes(
                 adminService.updateProduct(
                     id,
                     product.version,
-                    product.translations.toDomain(),
-                    product.priceAmount
+                    product.translations.toInput(),
+                    product.price
                 )
             )
         }
@@ -110,7 +110,7 @@ private suspend fun RoutingCall.respondAdminServiceError(error: AdminServiceErro
         is AdminServiceError.ProductNotFound ->
             respond(HttpStatusCode.NotFound)
         is AdminServiceError.InvalidProduct ->
-            respond(HttpStatusCode.BadRequest, ApiError.InvalidProduct(error.problems.map { it.name }))
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidProduct(error.errors.toApi()))
         is AdminServiceError.InvalidQuantity ->
             respond(HttpStatusCode.BadRequest, ApiError.InvalidQuantity(error.quantity))
         is AdminServiceError.StockLimitExceeded ->

@@ -74,7 +74,7 @@ class CartServiceTest {
             Uuid.random(),
             forCart,
             1,
-            listOf(ReservationLine(productId, quantity, Money.usd(1000))),
+            listOf(ReservationLine(productId, quantity, Money.usd(1000).unwrap())),
             now() + expiresIn
         )
         return inventoryRepository.reserve(reservation, now()).unwrap().id
@@ -130,7 +130,7 @@ class CartServiceTest {
         saveCart()
 
         assertEquals(
-            InsufficientStock(listOf(ProductShortage(productB, ProductTranslations.default("Product B", "A product"), 11, 10))),
+            InsufficientStock(listOf(ProductShortage(productB, ProductTranslations.default("Product B", "A product").unwrap(), 11, 10))),
             service.addItem(cartId, productB, 11).getError()
         )
         assertEquals(1, cartRepository.findCart(cartId)?.version)
@@ -143,7 +143,7 @@ class CartServiceTest {
         productRepository.saveNew(unstocked, "Unstocked")
 
         assertEquals(
-            InsufficientStock(listOf(ProductShortage(unstocked, ProductTranslations.default("Unstocked", "A product"), 1, 0))),
+            InsufficientStock(listOf(ProductShortage(unstocked, ProductTranslations.default("Unstocked", "A product").unwrap(), 1, 0))),
             service.addItem(cartId, unstocked, 1).getError()
         )
     }
@@ -153,7 +153,7 @@ class CartServiceTest {
         saveCart()
 
         assertEquals(
-            InsufficientStock(listOf(ProductShortage(productA, ProductTranslations.default("Product A", "A product"), 11, 10))),
+            InsufficientStock(listOf(ProductShortage(productA, ProductTranslations.default("Product A", "A product").unwrap(), 11, 10))),
             service.addItem(cartId, productA, 10).getError()
         )
         assertEquals(1, storedQuantity(productA))
@@ -173,7 +173,7 @@ class CartServiceTest {
         val _ = reserve(Uuid.random(), productB, 4)
 
         assertEquals(
-            InsufficientStock(listOf(ProductShortage(productB, ProductTranslations.default("Product B", "A product"), 7, 6))),
+            InsufficientStock(listOf(ProductShortage(productB, ProductTranslations.default("Product B", "A product").unwrap(), 7, 6))),
             service.addItem(cartId, productB, 7).getError()
         )
     }
@@ -193,7 +193,7 @@ class CartServiceTest {
         saveCart()
 
         assertEquals(
-            InsufficientStock(listOf(ProductShortage(productA, ProductTranslations.default("Product A", "A product"), 11, 10))),
+            InsufficientStock(listOf(ProductShortage(productA, ProductTranslations.default("Product A", "A product").unwrap(), 11, 10))),
             service.changeItemQuantity(cartId, productA, 11).getError()
         )
         assertEquals(1, storedQuantity(productA))
@@ -206,7 +206,7 @@ class CartServiceTest {
         val _ = reserve(Uuid.random(), productA, 8)
 
         assertEquals(
-            InsufficientStock(listOf(ProductShortage(productA, ProductTranslations.default("Product A", "A product"), 6, 2))),
+            InsufficientStock(listOf(ProductShortage(productA, ProductTranslations.default("Product A", "A product").unwrap(), 6, 2))),
             service.changeItemQuantity(cartId, productA, 6).getError()
         )
         assertEquals(5, service.changeItemQuantity(cartId, productA, 5).unwrap().findItemByProductId(productA)?.quantity)

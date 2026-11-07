@@ -28,8 +28,7 @@ sealed class ApiError(val code: String) {
 
     data object CheckoutExpired: ApiError("CHECKOUT_EXPIRED")
 
-    /** Each of [problems] is the name of a domain ProductProblem. */
-    data class InvalidProduct(val problems: List<String>): ApiError("INVALID_PRODUCT")
+    data class InvalidProduct(val problems: List<FieldProblem>): ApiError("INVALID_PRODUCT")
 
     data class DuplicateSku(val sku: String): ApiError("DUPLICATE_SKU")
 

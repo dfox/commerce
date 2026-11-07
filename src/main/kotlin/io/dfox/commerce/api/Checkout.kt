@@ -1,9 +1,9 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.Language
 import io.dfox.commerce.domain.Product
 import io.dfox.commerce.domain.Reservation
 import io.dfox.commerce.domain.ReservationStatus
+import java.util.Locale
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -30,7 +30,7 @@ data class Checkout(
     val total: Money
 )
 
-fun Reservation.toApi(products: Map<Uuid, Product>, languages: List<Language>): Checkout {
+fun Reservation.toApi(products: Map<Uuid, Product>, languages: List<Locale.LanguageRange>): Checkout {
     val apiItems = lines.map { line ->
         val product = products[line.productId]
         CheckoutItem(

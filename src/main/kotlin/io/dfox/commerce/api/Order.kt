@@ -1,6 +1,6 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.Language
+import java.util.Locale
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.Order as DomainOrder
@@ -23,8 +23,8 @@ data class Order(
     val total: Money
 )
 
-fun DomainOrderLine.toApi(languages: List<Language>): OrderLine =
+fun DomainOrderLine.toApi(languages: List<Locale.LanguageRange>): OrderLine =
     OrderLine(productId, sku, translations.textFor(languages).name, quantity, unitPrice.toApi(), lineTotal.toApi())
 
-fun DomainOrder.toApi(languages: List<Language>): Order =
+fun DomainOrder.toApi(languages: List<Locale.LanguageRange>): Order =
     Order(id, cartId, placedAt, lines.map { it.toApi(languages) }, total.toApi())

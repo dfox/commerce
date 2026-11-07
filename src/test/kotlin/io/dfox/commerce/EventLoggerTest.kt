@@ -1,12 +1,12 @@
 package io.dfox.commerce
 
+import com.github.michaelbull.result.unwrap
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.fasterxml.jackson.databind.JsonNode
 import io.dfox.commerce.domain.ProductTranslations
-import io.dfox.commerce.domain.Language
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.ProductText
 import io.dfox.commerce.domain.ProductUpdated
@@ -15,13 +15,19 @@ import io.dfox.commerce.domain.ReservationStatus
 import io.dfox.commerce.domain.StockReceived
 import io.dfox.commerce.http.commerceObjectMapper
 import io.dfox.commerce.service.CartServiceError.CartNotFound
+import io.dfox.commerce.service.AdminServiceError.InvalidProduct
 import io.dfox.commerce.service.CartSnapshotsUpdated
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.CheckoutServiceError.CheckoutClosed
 import io.dfox.commerce.service.CheckoutServiceError.ReservationExpiryFailed
+import io.dfox.commerce.validation.Blank
+import io.dfox.commerce.validation.FieldInvalid
+import io.dfox.commerce.validation.MissingKey
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
+import java.util.Locale
+import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -71,22 +77,33 @@ class EventLoggerTest {
 
     @Test
     fun testLogsMoneyInJson() {
-        val logged = logged(ProductUpdated(Uuid.random(), 1, at, ProductTranslations.default("Lamp", ""), Money.usd(2500))).single()
+        val logged = logged(ProductUpdated(Uuid.random(), 1, at, ProductTranslations.default("Lamp", "").unwrap(), Money.usd(2500).unwrap())).single()
 
         val price = logged.json()["price"]
-        assertEquals(2500, price["minorUnits"].asInt())
+        assertEquals(0, BigDecimal("25.00").compareTo(price["amount"].decimalValue()))
         assertEquals("USD", price["currency"].asText())
     }
 
     @Test
     fun testLogsTranslationsByLanguage() {
-        val translations = ProductTranslations(
-            mapOf(Language.DEFAULT to ProductText("Lamp", ""), Language.of("es") to ProductText("Lámpara", ""))
-        )
+        val translations = ProductTranslations.of(
+            mapOf(ProductTranslations.DEFAULT to ProductText.of("Lamp", "").unwrap(), Locale.forLanguageTag("es") to ProductText.of("Lámpara", "").unwrap())
+        ).unwrap()
 
-        val logged = logged(ProductUpdated(Uuid.random(), 1, at, translations, Money.usd(1))).single()
+        val logged = logged(ProductUpdated(Uuid.random(), 1, at, translations, Money.usd(1).unwrap())).single()
 
-        assertEquals("Lámpara", logged.json()["translations"]["byLanguage"]["es"]["name"].asText())
+        assertEquals("Lámpara", logged.json()["translations"]["byLocale"]["es"]["name"].asText())
+    }
+
+    @Test
+    fun testLogsALocaleAsItsTag() {
+        val translations = ProductTranslations.of(
+            mapOf(ProductTranslations.DEFAULT to ProductText.of("Lamp", "").unwrap(), Locale.forLanguageTag("es-MX") to ProductText.of("Lamparita", "").unwrap())
+        ).unwrap()
+
+        val logged = logged(ProductUpdated(Uuid.random(), 1, at, translations, Money.usd(1).unwrap())).single()
+
+        assertEquals("Lamparita", logged.json()["translations"]["byLocale"]["es-MX"]["name"].asText())
     }
 
     @Test
@@ -99,6 +116,25 @@ class EventLoggerTest {
         assertEquals("CartNotFound", logged.json()["type"].asText())
         assertEquals(cartId.toString(), logged.json()["cartId"].asText())
         assertNull(logged.throwableProxy)
+    }
+
+    @Test
+    fun testLogsWhichValidationErrorsAProductHad() {
+        val logged = logged(
+            InvalidProduct(
+                listOf(
+                    FieldInvalid("translations", FieldInvalid("es", FieldInvalid("name", Blank))),
+                    FieldInvalid("translations", MissingKey(Locale.forLanguageTag("es-MX")))
+                )
+            )
+        ).single()
+
+        val errors = logged.json()["errors"]
+        assertEquals(Level.WARN, logged.level)
+        assertEquals("FieldInvalid", errors[0]["type"].asText())
+        assertEquals("Blank", errors[0]["error"]["error"]["error"]["type"].asText())
+        assertEquals("MissingKey", errors[1]["error"]["type"].asText())
+        assertEquals("es-MX", errors[1]["error"]["expected"].asText())
     }
 
     @Test

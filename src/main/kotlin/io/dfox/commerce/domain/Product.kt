@@ -1,8 +1,11 @@
 package io.dfox.commerce.domain
 
-import com.github.michaelbull.result.Err
-import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.andThen
+import com.github.michaelbull.result.onErr
+import io.dfox.commerce.domain.Money.Companion.USD
+import io.dfox.commerce.validation.*
+import java.math.BigDecimal
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -15,10 +18,10 @@ data class Product private constructor(
     val translations: ProductTranslations,
     val price: Money
 ) {
+    // Translations and money are checked when they're made, so only the SKU can be invalid here
     init {
-        val problems = findProblems(sku, translations, price.minorUnits)
-        if (problems.isNotEmpty()) {
-            throw IllegalStateException("Invalid product $id: $problems")
+        skuChecks(sku).onErr { error ->
+            throw IllegalStateException("Invalid product $id: $error")
         }
     }
 
@@ -35,79 +38,43 @@ data class Product private constructor(
         const val MAX_NAME_LENGTH = 200
         const val MAX_DESCRIPTION_LENGTH = 2000
 
-        /** $1,000,000.00, which keeps a line total within range even at the largest quantity */
-        const val MAX_PRICE_MINOR_UNITS = 100_000_000L
-
         private val SKU_FORMAT = Regex("\\S+")
 
-        private fun findProblems(
-            sku: String,
-            translations: ProductTranslations,
-            priceMinorUnits: Long
-        ): List<ProductProblem> =
-            listOfNotNull(
-                ProductProblem.INVALID_SKU.takeUnless {
-                    sku.length <= MAX_SKU_LENGTH && SKU_FORMAT.matches(sku)
-                }
-            ) + findDetailProblems(translations, priceMinorUnits)
-
-        private fun findDetailProblems(
-            translations: ProductTranslations,
-            priceMinorUnits: Long
-        ): List<ProductProblem> {
-            val texts = translations.byLanguage.values
-            return listOfNotNull(
-                ProductProblem.INVALID_NAME.takeUnless {
-                    Language.DEFAULT in translations.byLanguage &&
-                        texts.all { it.name.isNotBlank() && it.name.length <= MAX_NAME_LENGTH }
-                },
-                ProductProblem.INVALID_DESCRIPTION.takeUnless {
-                    texts.all { it.description.length <= MAX_DESCRIPTION_LENGTH }
-                },
-                ProductProblem.INVALID_PRICE.takeUnless {
-                    priceMinorUnits in 0..MAX_PRICE_MINOR_UNITS
-                },
-                ProductProblem.INVALID_LANGUAGE.takeUnless {
-                    translations.byLanguage.keys.all { it.isValid }
-                }
-            )
-        }
+        private fun skuChecks(sku: String): Result<String, ValidationError> =
+            maxLength(sku, MAX_SKU_LENGTH).andThen { matches(sku, SKU_FORMAT) }
 
         fun create(
             id: Uuid,
             sku: String,
-            translations: ProductTranslations,
-            priceMinorUnits: Long,
+            texts: Map<String, ProductTextInput>,
+            price: BigDecimal,
             createdAt: Instant
-        ): Result<ProductCreated, ProductError> {
-            val problems = findProblems(sku, translations, priceMinorUnits)
-            return if (problems.isNotEmpty()) {
-                Err(InvalidProduct(problems))
+        ): Result<ProductCreated, List<ValidationError>> =
+            collect(
+                skuChecks(sku).forField("sku"),
+                ProductTranslations.parse(texts).forField("translations"),
+                Money.of(price, USD).forField("price")
+            ) { validSku, translations, money ->
+                ProductCreated(id, createdAt, validSku, translations, money)
             }
-            else {
-                Ok(ProductCreated(id, createdAt, sku, translations, Money.usd(priceMinorUnits)))
-            }
-        }
 
         fun applyCreate(event: ProductCreated) =
             Product(event.productId, 0, event.sku, event.translations, event.price)
     }
 
     fun update(
-        translations: ProductTranslations,
-        priceMinorUnits: Long,
+        texts: Map<String, ProductTextInput>,
+        price: BigDecimal,
         updatedAt: Instant
-    ): Result<ProductUpdated, ProductError> {
-        val problems = findDetailProblems(translations, priceMinorUnits)
-        return if (problems.isNotEmpty()) {
-            Err(InvalidProduct(problems))
+    ): Result<ProductUpdated, List<ValidationError>> =
+        collect(
+            ProductTranslations.parse(texts).forField("translations"),
+            Money.of(price, USD).forField("price")
+        ) { translations, money ->
+            ProductUpdated(id, version + 1, updatedAt, translations, money)
         }
-        else {
-            Ok(ProductUpdated(id, version + 1, updatedAt, translations, Money.usd(priceMinorUnits)))
-        }
-    }
 
-    fun applyEvent(event: ProductEvent): Product {
+    fun applyEvent(event: ProductEvent): Product =
         if (event.productId != id) {
             throw IllegalStateException(
                 "Event belongs to another product: " +
@@ -115,21 +82,22 @@ data class Product private constructor(
                 "Event product: ${event.productId}"
             )
         }
-        if (event.sequenceNumber != version + 1) {
+        else if (event.sequenceNumber != version + 1) {
             throw IllegalStateException(
                 "Invalid sequence number: " +
                 "Version: $version, " +
                 "SequenceNumber: ${event.sequenceNumber}"
             )
         }
-        return when (event) {
-            is ProductUpdated -> copy(
-                version = version + 1,
-                translations = event.translations,
-                price = event.price
-            )
-            is ProductCreated ->
-                throw IllegalStateException("Cannot apply ProductCreated to existing product")
+        else {
+            when (event) {
+                is ProductUpdated -> copy(
+                    version = version + 1,
+                    translations = event.translations,
+                    price = event.price
+                )
+                is ProductCreated ->
+                    throw IllegalStateException("Cannot apply ProductCreated to existing product")
+            }
         }
-    }
 }

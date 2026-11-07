@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain
 
+import com.github.michaelbull.result.unwrap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -13,7 +14,7 @@ class OrderTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
     private fun line(quantity: Int, price: Long) =
-        OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", ""), quantity, Money.usd(price))
+        OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", "").unwrap(), quantity, Money.usd(price).unwrap())
 
     @Test
     fun testPlacingStartsAtSequenceZero() {
@@ -31,9 +32,9 @@ class OrderTest {
         assertEquals(cartId, order.cartId)
         assertEquals(at, order.placedAt)
         assertEquals(lines, order.lines)
-        assertEquals(Money.usd(2000), order.lines[0].lineTotal)
-        assertEquals(Money.usd(2750), order.total)
-        assertEquals(Money.usd(2750), placed.total)
+        assertEquals(Money.usd(2000).unwrap(), order.lines[0].lineTotal)
+        assertEquals(Money.usd(2750).unwrap(), order.total)
+        assertEquals(Money.usd(2750).unwrap(), placed.total)
     }
 
     @Test

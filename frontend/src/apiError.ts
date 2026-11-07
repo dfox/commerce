@@ -1,4 +1,4 @@
-import i18n from "./i18n";
+import i18n, { LANGUAGES } from "./i18n";
 
 type Shortage = {
   productId: string;
@@ -6,16 +6,26 @@ type Shortage = {
   available: number;
 };
 
-export type ProductProblem =
-  | "INVALID_SKU"
-  | "INVALID_NAME"
-  | "INVALID_DESCRIPTION"
-  | "INVALID_PRICE"
-  | "INVALID_LANGUAGE";
+/**
+ * Matches FieldProblem.kt on the server. The field is a path such as "translations.es.name".
+ * NOT_AN_AMOUNT comes from the form instead, when it can't read the price that was typed.
+ */
+export type FieldProblem = { field: string } & (
+  | { error: "BLANK" }
+  | { error: "MAX_LENGTH_EXCEEDED"; expected: number; actual: number }
+  | { error: "PATTERN_MISMATCH" }
+  | { error: "NEGATIVE"; actual: string }
+  | { error: "MAX_DECIMAL_PLACES_EXCEEDED"; expected: number; actual: number }
+  | { error: "MAX_WHOLE_DIGITS_EXCEEDED"; expected: number; actual: number }
+  | { error: "MISSING_KEY"; expected: string }
+  | { error: "NO_LANGUAGE"; actual: string }
+  | { error: "MALFORMED_LANGUAGE_TAG"; tag: string }
+  | { error: "NOT_AN_AMOUNT" }
+);
 
 // Matches ApiError.kt on the server
 type ApiError =
-  | { code: "INVALID_PRODUCT"; problems: ProductProblem[] }
+  | { code: "INVALID_PRODUCT"; problems: FieldProblem[] }
   | { code: "DUPLICATE_SKU"; sku: string }
   | { code: "PRODUCT_CHANGED" }
   | { code: "STOCK_LIMIT_EXCEEDED"; onHand: number; received: number }
@@ -35,26 +45,60 @@ function shortageMessage({ name, available }: Shortage): string {
     : i18n.t("errors.itemLowStock", { name, count: available });
 }
 
-function problemMessage(problem: ProductProblem): string {
-  switch (problem) {
-    case "INVALID_SKU":
-      return i18n.t("errors.invalidSku");
-    case "INVALID_NAME":
-      return i18n.t("errors.invalidName");
-    case "INVALID_DESCRIPTION":
-      return i18n.t("errors.invalidDescription");
-    case "INVALID_PRICE":
-      return i18n.t("errors.invalidPrice");
-    case "INVALID_LANGUAGE":
-      return i18n.t("errors.invalidLanguage");
+function languageName(tag: string): string {
+  return LANGUAGES.find(({ code }) => code === tag)?.name ?? tag;
+}
+
+/** What the form calls the field, such as "Name (Español)" for "translations.es.name" */
+function fieldLabel(field: string): string {
+  const [first, language, part] = field.split(".");
+  if (first === "translations" && part === "name") {
+    return i18n.t("admin.nameIn", { language: languageName(language) });
+  }
+  if (first === "translations" && part === "description") {
+    return i18n.t("admin.descriptionIn", { language: languageName(language) });
+  }
+  if (first === "sku") {
+    return i18n.t("products.sku");
+  }
+  if (first === "price") {
+    return i18n.t("products.price");
+  }
+  return field;
+}
+
+function problemMessage(problem: FieldProblem): string {
+  const field = fieldLabel(problem.field);
+  switch (problem.error) {
+    case "BLANK":
+      return i18n.t("errors.blank", { field });
+    case "MAX_LENGTH_EXCEEDED":
+      return i18n.t("errors.maxLengthExceeded", { field, expected: problem.expected, actual: problem.actual });
+    case "PATTERN_MISMATCH":
+      // The SKU's is the only pattern, so it can say what's wrong
+      return problem.field === "sku" ? i18n.t("errors.skuPattern") : i18n.t("errors.patternMismatch", { field });
+    case "NEGATIVE":
+      return i18n.t("errors.negative", { field });
+    case "MAX_DECIMAL_PLACES_EXCEEDED":
+      return i18n.t("errors.maxDecimalPlacesExceeded", { field, count: problem.expected });
+    case "MAX_WHOLE_DIGITS_EXCEEDED":
+      return i18n.t("errors.maxWholeDigitsExceeded", { field, count: problem.expected });
+    case "MISSING_KEY":
+      return i18n.t("errors.missingTranslation", { language: languageName(problem.expected) });
+    case "NO_LANGUAGE":
+      return i18n.t("errors.invalidLanguage", { tag: problem.actual });
+    case "MALFORMED_LANGUAGE_TAG":
+      return i18n.t("errors.invalidLanguage", { tag: problem.tag });
+    case "NOT_AN_AMOUNT":
+      return i18n.t("errors.notAnAmount", { field });
   }
 }
 
 /** Keeps the problems as well as the message, so that a form can mark the fields they're about */
 export class InvalidProductError extends Error {
-  problems: ProductProblem[];
+  problems: FieldProblem[];
 
-  constructor(problems: ProductProblem[]) {
+  constructor(problems: FieldProblem[]) {
     super(problems.map(problemMessage).join(i18n.t("errors.shortageSeparator")));
     this.problems = problems;
   }

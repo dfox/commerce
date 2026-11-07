@@ -1,8 +1,19 @@
 package io.dfox.commerce.domain
 
+import io.dfox.commerce.validation.FieldInvalid
+import io.dfox.commerce.validation.MissingKey
+import io.dfox.commerce.validation.MalformedLanguageTag
+import io.dfox.commerce.validation.Blank
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.validation.MaxDecimalPlacesExceeded
+import io.dfox.commerce.validation.MaxLengthExceeded
+import io.dfox.commerce.validation.Negative
+import io.dfox.commerce.validation.PatternMismatch
+import io.dfox.commerce.validation.ValidationError
+import java.util.Locale
+import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -14,12 +25,13 @@ class ProductTest {
     private val id = Uuid.random()
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
-    private fun created() = Product.create(id, "SKU-1", ProductTranslations.default("Lamp", "A lamp"), 1999, at).unwrap()
+    private val lamp = ProductTranslations.default("Lamp", "A lamp").unwrap()
+
+    private fun created() = Product.create(id, "SKU-1", lamp.toInput(), cents(1999), at).unwrap()
 
     private fun product() = Product.applyCreate(created())
 
-    private fun problems(result: Result<*, ProductError>) =
-        (result.getError() as InvalidProduct).problems
+    private fun problems(result: Result<*, List<ValidationError>>) = result.getError()
 
     @Test
     fun testCreateStartsAtVersionZero() {
@@ -30,89 +42,97 @@ class ProductTest {
         assertEquals("SKU-1", product.sku)
         assertEquals("Lamp", product.name)
         assertEquals("A lamp", product.description)
-        assertEquals(Money.usd(1999), product.price)
+        assertEquals(Money.usd(1999).unwrap(), product.price)
     }
 
     @Test
     fun testCreateReportsEveryProblem() {
         assertEquals(
-            listOf(
-                ProductProblem.INVALID_SKU,
-                ProductProblem.INVALID_NAME,
-                ProductProblem.INVALID_DESCRIPTION,
-                ProductProblem.INVALID_PRICE
-            ),
-            problems(Product.create(id, "", ProductTranslations.default(" ", "x".repeat(2001)), -1, at))
+            listOf(FieldInvalid("sku", PatternMismatch("\\S+", "")), FieldInvalid("price", Negative(BigDecimal("-0.01")))),
+            problems(Product.create(id, "", lamp.toInput(), cents(-1), at))
         )
     }
 
     @Test
     fun testSkuCannotContainSpacesOrBeTooLong() {
-        listOf("has space", "x".repeat(Product.MAX_SKU_LENGTH + 1)).forEach { sku ->
-            assertEquals(
-                listOf(ProductProblem.INVALID_SKU),
-                problems(Product.create(id, sku, ProductTranslations.default("Lamp", ""), 1, at))
-            )
-        }
-    }
+        val tooLong = "x".repeat(Product.MAX_SKU_LENGTH + 1)
 
-    @Test
-    fun testNameCannotBeTooLong() {
+        assertEquals(listOf(FieldInvalid("sku", PatternMismatch("\\S+", "has space"))), problems(Product.create(id, "has space", lamp.toInput(), cents(1), at)))
         assertEquals(
-            listOf(ProductProblem.INVALID_NAME),
-            problems(Product.create(id, "SKU", ProductTranslations.default("x".repeat(Product.MAX_NAME_LENGTH + 1), ""), 1, at))
+            listOf(FieldInvalid("sku", MaxLengthExceeded(Product.MAX_SKU_LENGTH, tooLong.length))),
+            problems(Product.create(id, tooLong, lamp.toInput(), cents(1), at))
         )
     }
 
     @Test
-    fun testPriceLimits() {
-        val _ = Product.create(id, "SKU", ProductTranslations.default("Free", ""), 0, at).unwrap()
-        val _ = Product.create(id, "SKU", ProductTranslations.default("Dear", ""), Product.MAX_PRICE_MINOR_UNITS, at).unwrap()
+    fun testPriceRules() {
+        val _ = Product.create(id, "SKU", lamp.toInput(), cents(0), at).unwrap()
+        val dear = Product.create(id, "SKU", lamp.toInput(), BigDecimal("98765432109876543210.99"), at).unwrap()
 
-        assertEquals(
-            listOf(ProductProblem.INVALID_PRICE),
-            problems(Product.create(id, "SKU", ProductTranslations.default("Lamp", ""), Product.MAX_PRICE_MINOR_UNITS + 1, at))
-        )
-    }
-
-    @Test
-    fun testLargestPriceAtLargestQuantityDoesNotOverflow() {
-        val lineTotal = Money.usd(Product.MAX_PRICE_MINOR_UNITS) * Cart.MAX_QUANTITY
-
-        assertEquals(Product.MAX_PRICE_MINOR_UNITS * Cart.MAX_QUANTITY, lineTotal.minorUnits)
+        assertEquals(BigDecimal("98765432109876543210.99"), dear.price.amount)
+        assertEquals(listOf(FieldInvalid("price", Negative(BigDecimal("-0.01")))), problems(Product.create(id, "SKU", lamp.toInput(), BigDecimal("-0.01"), at)))
+        assertEquals(listOf(FieldInvalid("price", MaxDecimalPlacesExceeded(2, 3))), problems(Product.create(id, "SKU", lamp.toInput(), BigDecimal("19.999"), at)))
     }
 
     @Test
     fun testUpdateAppliesTheNewValuesAndKeepsTheSku() {
         val product = product()
 
-        val updated = product.applyEvent(product.update(ProductTranslations.default("Desk Lamp", "New"), 2500, at).unwrap())
+        val updated = product.applyEvent(product.update(ProductTranslations.default("Desk Lamp", "New").unwrap().toInput(), cents(2500), at).unwrap())
 
         assertEquals(1, updated.version)
         assertEquals("SKU-1", updated.sku)
         assertEquals("Desk Lamp", updated.name)
         assertEquals("New", updated.description)
-        assertEquals(Money.usd(2500), updated.price)
+        assertEquals(Money.usd(2500).unwrap(), updated.price)
     }
 
     @Test
-    fun testUpdateReportsEveryProblem() {
+    fun testUpdateRejectsAnInvalidPrice() {
+        assertEquals(listOf(FieldInvalid("price", Negative(BigDecimal("-0.01")))), problems(product().update(lamp.toInput(), cents(-1), at)))
+    }
+
+    @Test
+    fun testCreateReportsTheTranslationsWithTheSkuAndPrice() {
+        val texts = mapOf("en" to ProductTextInput(" ", ""), "en_US" to ProductTextInput("Lamp", ""))
+
         assertEquals(
-            listOf(ProductProblem.INVALID_NAME, ProductProblem.INVALID_PRICE),
-            problems(product().update(ProductTranslations.default("", ""), -1, at))
+            listOf(
+                FieldInvalid("sku", PatternMismatch("\\S+", "")),
+                FieldInvalid("translations", FieldInvalid("en", FieldInvalid("name", Blank))),
+                FieldInvalid("translations", FieldInvalid("en_US", MalformedLanguageTag("en_US"))),
+                FieldInvalid("price", Negative(BigDecimal("-0.01")))
+            ),
+            problems(Product.create(id, "", texts, cents(-1), at))
         )
     }
 
-    private val spanish = Language.of("es")
+    @Test
+    fun testUpdateReportsTheTranslationsWithThePrice() {
+        val texts = mapOf("es" to ProductTextInput("Lámpara", ""))
+
+        assertEquals(
+            listOf(
+                FieldInvalid("translations", MissingKey(ProductTranslations.DEFAULT)),
+                FieldInvalid("price", Negative(BigDecimal("-0.01")))
+            ),
+            problems(product().update(texts, cents(-1), at))
+        )
+    }
+
+    private val spanish = Locale.forLanguageTag("es")
 
     @Test
     fun testKeepsTheTranslationsItIsGiven() {
-        val translations = ProductTranslations(
-            mapOf(Language.DEFAULT to ProductText("Lamp", "A lamp"), spanish to ProductText("Lámpara", "Una lámpara"))
-        )
+        val translations = ProductTranslations.of(
+            mapOf(
+                ProductTranslations.DEFAULT to ProductText.of("Lamp", "A lamp").unwrap(),
+                spanish to ProductText.of("Lámpara", "Una lámpara").unwrap()
+            )
+        ).unwrap()
 
-        val created = Product.applyCreate(Product.create(id, "SKU", translations, 1, at).unwrap())
-        val updated = product().applyEvent(product().update(translations, 1, at).unwrap())
+        val created = Product.applyCreate(Product.create(id, "SKU", translations.toInput(), cents(1), at).unwrap())
+        val updated = product().applyEvent(product().update(translations.toInput(), cents(1), at).unwrap())
 
         assertEquals(translations, created.translations)
         assertEquals(translations, updated.translations)
@@ -121,55 +141,23 @@ class ProductTest {
     }
 
     @Test
-    fun testTheDefaultLanguageIsRequired() {
-        val translations = ProductTranslations(mapOf(spanish to ProductText("Lámpara", "")))
-
-        assertEquals(listOf(ProductProblem.INVALID_NAME), problems(Product.create(id, "SKU", translations, 1, at)))
-        assertEquals(listOf(ProductProblem.INVALID_NAME), problems(product().update(translations, 1, at)))
-    }
-
-    @Test
-    fun testEveryTranslationIsValidated() {
-        val translations = ProductTranslations(
-            mapOf(
-                Language.DEFAULT to ProductText("Lamp", ""),
-                spanish to ProductText(" ", "x".repeat(Product.MAX_DESCRIPTION_LENGTH + 1))
-            )
-        )
-
-        assertEquals(
-            listOf(ProductProblem.INVALID_NAME, ProductProblem.INVALID_DESCRIPTION),
-            problems(product().update(translations, 1, at))
-        )
-    }
-
-    @Test
-    fun testRejectsAnInvalidLanguage() {
-        val translations = ProductTranslations(
-            mapOf(Language.DEFAULT to ProductText("Lamp", ""), Language.of("not a language") to ProductText("Lamp", ""))
-        )
-
-        assertEquals(listOf(ProductProblem.INVALID_LANGUAGE), problems(product().update(translations, 1, at)))
-    }
-
-    @Test
     fun testRejectsEventWithWrongSequenceNumber() {
         assertFailsWith<IllegalStateException> {
-            product().applyEvent(ProductUpdated(id, 2, at, ProductTranslations.default("Lamp", ""), Money.usd(1)))
+            product().applyEvent(ProductUpdated(id, 2, at, lamp, Money.usd(1).unwrap()))
         }
     }
 
     @Test
     fun testRejectsEventForAnotherProduct() {
         assertFailsWith<IllegalStateException> {
-            product().applyEvent(ProductUpdated(Uuid.random(), 1, at, ProductTranslations.default("Lamp", ""), Money.usd(1)))
+            product().applyEvent(ProductUpdated(Uuid.random(), 1, at, lamp, Money.usd(1).unwrap()))
         }
     }
 
     @Test
     fun testRejectsInvalidValuesInAnEvent() {
         assertFailsWith<IllegalStateException> {
-            product().applyEvent(ProductUpdated(id, 1, at, ProductTranslations.default(" ", ""), Money.usd(1)))
+            Product.applyCreate(ProductCreated(id, at, "has space", lamp, Money.usd(1).unwrap()))
         }
     }
 

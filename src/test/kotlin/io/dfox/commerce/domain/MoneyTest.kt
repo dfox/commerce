@@ -1,5 +1,11 @@
 package io.dfox.commerce.domain
 
+import com.github.michaelbull.result.unwrap
+import com.github.michaelbull.result.getError
+import io.dfox.commerce.validation.MaxDecimalPlacesExceeded
+import io.dfox.commerce.validation.MaxWholeDigitsExceeded
+import io.dfox.commerce.validation.Negative
+import java.math.BigDecimal
 import java.util.Currency
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -9,41 +15,82 @@ import kotlin.uuid.Uuid
 
 class MoneyTest {
 
+    private fun dollars(amount: String) = Money.usd(BigDecimal(amount)).unwrap()
+
     @Test
     fun testAddsAmounts() {
-        assertEquals(Money.usd(350), Money.usd(100) + Money.usd(250))
+        assertEquals(Money.usd(350).unwrap(), Money.usd(100).unwrap() + Money.usd(250).unwrap())
     }
 
     @Test
     fun testMultipliesByAQuantity() {
-        assertEquals(Money.usd(1999 * 3), Money.usd(1999) * 3)
+        assertEquals(Money.usd(1999 * 3).unwrap(), Money.usd(1999).unwrap() * 3)
     }
 
     @Test
     fun testZeroIsAllowed() {
-        assertEquals(Money.usd(0), Money.usd(0) * 5)
+        assertEquals(Money.usd(0).unwrap(), Money.usd(0).unwrap() * 5)
+    }
+
+    @Test
+    fun testCentsAndDollarsMeanTheSame() {
+        assertEquals(dollars("19.99"), Money.usd(1999).unwrap())
+        assertEquals("19.99", Money.usd(1999).unwrap().amount.toPlainString())
+    }
+
+    @Test
+    fun testEqualAmountsAreEqualWhateverTheyWereWrittenAs() {
+        assertEquals(dollars("19.9"), dollars("19.90"))
+        assertEquals(dollars("20"), dollars("2E+1"))
+        assertEquals(dollars("19.9").hashCode(), dollars("19.90").hashCode())
     }
 
     @Test
     fun testRejectsANegativeAmount() {
-        assertFailsWith<IllegalArgumentException> { Money.usd(-1) }
+        assertEquals(Negative(BigDecimal("-0.01")), Money.usd(-1).getError())
+        assertEquals(Negative(BigDecimal("-0.01")), Money.of(BigDecimal("-0.01"), Money.USD).getError())
+    }
+
+    @Test
+    fun testRejectsAFractionOfACent() {
+        assertEquals(MaxDecimalPlacesExceeded(2, 3), Money.usd(BigDecimal("19.999")).getError())
+        assertEquals(dollars("19.99"), Money.usd(BigDecimal("19.990")).unwrap())
+    }
+
+    @Test
+    fun testUsesTheCurrencysOwnDecimalPlaces() {
+        val yen = Currency.getInstance("JPY")
+
+        assertEquals("1500", Money.of(BigDecimal("1500"), yen).unwrap().amount.toPlainString())
+        assertEquals(MaxDecimalPlacesExceeded(0, 1), Money.of(BigDecimal("1500.5"), yen).getError())
+    }
+
+    @Test
+    fun testRejectsADigitCountThatWouldBeCostlyToMakeExact() {
+        val _ = Money.usd(BigDecimal("9".repeat(30))).unwrap()
+        assertEquals(MaxWholeDigitsExceeded(30, 31), Money.usd(BigDecimal("9".repeat(31))).getError())
+        assertEquals(MaxWholeDigitsExceeded(30, 1_000_000_001), Money.usd(BigDecimal("1E+1000000000")).getError())
+    }
+
+    @Test
+    fun testReportsOnlyTheFirstProblem() {
+        assertEquals(Negative(BigDecimal("-1.001")), Money.usd(BigDecimal("-1.001")).getError())
     }
 
     @Test
     fun testRejectsAddingADifferentCurrency() {
-        val euros = Money(100, Currency.getInstance("EUR"))
+        val euros = Money.of(BigDecimal("1.00"), Currency.getInstance("EUR")).unwrap()
 
-        assertFailsWith<IllegalArgumentException> { Money.usd(100) + euros }
+        assertFailsWith<IllegalArgumentException> { Money.usd(100).unwrap() + euros }
     }
 
     @Test
-    fun testAddingFailsRatherThanOverflows() {
-        assertFailsWith<ArithmeticException> { Money.usd(Long.MAX_VALUE) + Money.usd(1) }
-    }
+    fun testAmountsBeyondALongDoNotOverflow() {
+        val price = dollars("92233720368547758.07")
 
-    @Test
-    fun testMultiplyingFailsRatherThanOverflows() {
-        assertFailsWith<ArithmeticException> { Money.usd(Long.MAX_VALUE) * 2 }
+        val total = price * Int.MAX_VALUE + price
+
+        assertEquals(BigDecimal("198070406285660843962385039.36"), total.amount)
     }
 
     @Test
@@ -53,13 +100,13 @@ class MoneyTest {
             Uuid.random(),
             1,
             listOf(
-                ReservationLine(Uuid.random(), 2, Money.usd(1000)),
-                ReservationLine(Uuid.random(), 3, Money.usd(250))
+                ReservationLine(Uuid.random(), 2, Money.usd(1000).unwrap()),
+                ReservationLine(Uuid.random(), 3, Money.usd(250).unwrap())
             ),
             Instant.parse("2026-01-01T12:00:00Z")
         )
 
-        assertEquals(Money.usd(2000), reservation.lines[0].lineTotal)
-        assertEquals(Money.usd(2750), reservation.total)
+        assertEquals(Money.usd(2000).unwrap(), reservation.lines[0].lineTotal)
+        assertEquals(Money.usd(2750).unwrap(), reservation.total)
     }
 }

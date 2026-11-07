@@ -37,7 +37,7 @@ class InMemoryInventoryRepositoryTest {
         Uuid.random(),
         cartId,
         1,
-        lines.map { (productId, quantity) -> ReservationLine(productId, quantity, Money.usd(1000)) },
+        lines.map { (productId, quantity) -> ReservationLine(productId, quantity, Money.usd(1000).unwrap()) },
         expiresAt
     )
 

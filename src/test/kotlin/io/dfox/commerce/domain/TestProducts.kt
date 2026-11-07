@@ -1,6 +1,7 @@
 package io.dfox.commerce.domain
 
 import com.github.michaelbull.result.unwrap
+import java.math.BigDecimal
 import kotlin.test.assertNotNull
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -15,10 +16,19 @@ suspend fun ProductRepository.saveNew(
     description: String = "A product",
     priceMinorUnits: Long = 1000
 ) {
-    save(Product.create(id, sku, ProductTranslations.default(name, description), priceMinorUnits, savedAt).unwrap()).unwrap()
+    save(Product.create(id, sku, ProductTranslations.default(name, description).unwrap().toInput(), cents(priceMinorUnits), savedAt).unwrap()).unwrap()
 }
 
 suspend fun ProductRepository.changePrice(id: Uuid, priceMinorUnits: Long) {
     val product = assertNotNull(findById(id))
-    save(product.update(product.translations, priceMinorUnits, savedAt).unwrap()).unwrap()
+    save(product.update(product.translations.toInput(), cents(priceMinorUnits), savedAt).unwrap()).unwrap()
 }
+
+/** The text as a client would give it, for a product to check again */
+fun ProductTranslations.toInput(): Map<String, ProductTextInput> =
+    byLocale.entries.associate { (locale, text) ->
+        locale.toLanguageTag() to ProductTextInput(text.name, text.description)
+    }
+
+/** A price in dollars, written in cents so that tests can use whole numbers */
+fun cents(cents: Long): BigDecimal = BigDecimal.valueOf(cents, 2)

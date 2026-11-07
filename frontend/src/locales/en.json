@@ -127,14 +127,21 @@
     "createProduct": "Could not create the product",
     "updateProduct": "Could not save the product",
     "changeStock": "Could not change the stock",
-    "invalidSku": "SKU must be 1 to 64 characters with no spaces",
-    "invalidName": "Each name must be 1 to 200 characters, and the English name is required",
-    "invalidDescription": "Description must be at most 2000 characters",
-    "invalidPrice": "Price must be a number from 0 to 1000000.00, with no thousands separators",
+    "blank": "{{field}} is required",
+    "maxLengthExceeded": "{{field}} can be at most {{expected}} characters, not {{actual}}",
+    "skuPattern": "SKU can't contain spaces",
+    "patternMismatch": "{{field}} isn't in the right format",
+    "negative": "{{field}} can't be negative",
+    "maxDecimalPlacesExceeded_one": "{{field}} can have at most {{count}} decimal place",
+    "maxDecimalPlacesExceeded_other": "{{field}} can have at most {{count}} decimal places",
+    "maxWholeDigitsExceeded_one": "{{field}} can have at most {{count}} digit before the decimal point",
+    "maxWholeDigitsExceeded_other": "{{field}} can have at most {{count}} digits before the decimal point",
+    "missingTranslation": "The {{language}} translation is required",
+    "notAnAmount": "{{field}} must be a number, with no thousands separators and no fractions of a cent",
     "duplicateSku": "SKU {{sku}} is already in use",
     "productChanged": "This product has changed since you opened it, so your changes weren't saved",
     "stockLimitExceeded": "Too much stock: {{onHand}} + {{received}}",
     "loadOrders": "Could not load the orders",
-    "invalidLanguage": "A translation has an invalid language"
+    "invalidLanguage": "\"{{tag}}\" isn't a valid language"
   }
 }

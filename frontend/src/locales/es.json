@@ -128,14 +128,23 @@
     "createProduct": "No se pudo crear el producto",
     "updateProduct": "No se pudo guardar el producto",
     "changeStock": "No se pudieron cambiar las existencias",
-    "invalidSku": "El SKU debe tener de 1 a 64 caracteres, sin espacios",
-    "invalidName": "Cada nombre debe tener de 1 a 200 caracteres, y el nombre en inglés es obligatorio",
-    "invalidDescription": "La descripción debe tener como máximo 2000 caracteres",
-    "invalidPrice": "El precio debe ser un número de 0 a 1000000,00, sin separadores de miles",
+    "blank": "{{field}}: este campo es obligatorio",
+    "maxLengthExceeded": "{{field}}: como máximo {{expected}} caracteres, no {{actual}}",
+    "skuPattern": "El SKU no puede contener espacios",
+    "patternMismatch": "{{field}}: el formato no es válido",
+    "negative": "{{field}}: no puede ser un número negativo",
+    "maxDecimalPlacesExceeded_one": "{{field}}: como máximo {{count}} decimal",
+    "maxDecimalPlacesExceeded_many": "{{field}}: como máximo {{count}} decimales",
+    "maxDecimalPlacesExceeded_other": "{{field}}: como máximo {{count}} decimales",
+    "maxWholeDigitsExceeded_one": "{{field}}: como máximo {{count}} dígito antes del separador decimal",
+    "maxWholeDigitsExceeded_many": "{{field}}: como máximo {{count}} dígitos antes del separador decimal",
+    "maxWholeDigitsExceeded_other": "{{field}}: como máximo {{count}} dígitos antes del separador decimal",
+    "missingTranslation": "Falta la traducción en {{language}}",
+    "notAnAmount": "{{field}}: debe ser un número, sin separadores de miles ni fracciones de céntimo",
     "duplicateSku": "El SKU {{sku}} ya está en uso",
     "productChanged": "Este producto ha cambiado desde que lo abriste, así que tus cambios no se guardaron",
     "stockLimitExceeded": "Demasiadas existencias: {{onHand}} + {{received}}",
     "loadOrders": "No se pudieron cargar los pedidos",
-    "invalidLanguage": "Una traducción tiene un idioma no válido"
+    "invalidLanguage": "«{{tag}}» no es un idioma válido"
   }
 }

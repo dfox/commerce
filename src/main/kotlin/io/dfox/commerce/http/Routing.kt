@@ -12,7 +12,7 @@ import io.dfox.commerce.api.UpdateCartItemQuantity
 import io.dfox.commerce.api.toApi
 import io.dfox.commerce.domain.CartEvent
 import io.dfox.commerce.domain.InventoryEvent
-import io.dfox.commerce.domain.Language
+import io.dfox.commerce.domain.ProductTranslations
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.OrderEvent
 import io.dfox.commerce.domain.ProductEvent
@@ -44,16 +44,20 @@ import io.dfox.commerce.domain.Cart as DomainCart
 import io.dfox.commerce.domain.Event as DomainEvent
 
 
-/** The languages that the client asked for, most preferred first */
-internal fun RoutingCall.languages(): List<Language> =
-    parseAndSortHeader(request.headers[HttpHeaders.AcceptLanguage])
-        .map { Language.of(it.value) }
-        .filter { it.isValid }
+/** The languages that the client asked for. A header that can't be read asks for nothing. */
+internal fun RoutingCall.languages(): List<Locale.LanguageRange> {
+    val header = request.headers[HttpHeaders.AcceptLanguage] ?: return emptyList()
+    return try {
+        Locale.LanguageRange.parse(header)
+    } catch (_: IllegalArgumentException) {
+        emptyList()
+    }
+}
 
 /** Sorted for the language that the names are in, where accented letters have their own rules */
-internal fun <T> List<T>.sortedByName(languages: List<Language>, name: (T) -> String): List<T> {
-    val tag = (languages.firstOrNull() ?: Language.DEFAULT).tag
-    return sortedWith(compareBy(Collator.getInstance(Locale.forLanguageTag(tag)), name))
+internal fun <T> List<T>.sortedByName(languages: List<Locale.LanguageRange>, name: (T) -> String): List<T> {
+    val locale = languages.firstOrNull()?.let { Locale.forLanguageTag(it.range) } ?: ProductTranslations.DEFAULT
+    return sortedWith(compareBy(Collator.getInstance(locale), name))
 }
 
 fun Application.configureRouting(
@@ -170,12 +174,12 @@ private fun DomainEvent.toServerSentEvent(): ServerSentEvent =
         }
     )
 
-private suspend fun CheckoutService.toApiCheckout(checkout: Reservation, languages: List<Language>): Checkout {
+private suspend fun CheckoutService.toApiCheckout(checkout: Reservation, languages: List<Locale.LanguageRange>): Checkout {
     val productIds = checkout.lines.map { it.productId }.toSet()
     return checkout.toApi(findProductsByIds(productIds), languages)
 }
 
-private suspend fun CartService.toApiCart(cart: DomainCart, languages: List<Language>): Cart {
+private suspend fun CartService.toApiCart(cart: DomainCart, languages: List<Locale.LanguageRange>): Cart {
     val productIds = cart.items.map { it.productId }.toSet()
     return cart.toApi(findProductsByIds(productIds), languages)
 }
@@ -247,7 +251,7 @@ private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError)
     }
 }
 
-internal fun List<ProductShortage>.toApiError(languages: List<Language>): ApiError =
+internal fun List<ProductShortage>.toApiError(languages: List<Locale.LanguageRange>): ApiError =
     ApiError.InsufficientStock(
         map { shortage ->
             val name = shortage.translations?.textFor(languages)?.name ?: shortage.productId.toString()

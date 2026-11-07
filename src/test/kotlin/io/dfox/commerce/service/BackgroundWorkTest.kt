@@ -142,7 +142,7 @@ class BackgroundWorkTest {
             Uuid.random(),
             Uuid.random(),
             1,
-            listOf(ReservationLine(productId, 2, Money.usd(1000))),
+            listOf(ReservationLine(productId, 2, Money.usd(1000).unwrap())),
             startedAt + 10.minutes
         )
         inventoryRepository.receive(productId, 5, startedAt).unwrap()

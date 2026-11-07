@@ -1,6 +1,6 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.Language
+import java.util.Locale
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.Product as DomainProduct
 
@@ -14,7 +14,7 @@ data class Product(
     val available: Int
 )
 
-fun DomainProduct.toApi(available: Int, languages: List<Language>): Product {
+fun DomainProduct.toApi(available: Int, languages: List<Locale.LanguageRange>): Product {
     val text = translations.textFor(languages)
     return Product(id, sku, text.name, text.description, price.toApi(), available)
 }

@@ -23,7 +23,7 @@ fun Application.configureSerialization() {
     install(ContentNegotiation) {
         jackson {
             registerModule(commerceJacksonModule)
-            // Otherwise a price of 19.99 would silently be read as 19 cents
+            // Otherwise a quantity of 1.5 would silently be read as 1
             disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
         }
     }

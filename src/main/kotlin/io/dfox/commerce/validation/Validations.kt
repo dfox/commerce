@@ -1,0 +1,130 @@
+package io.dfox.commerce.validation
+
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
+import com.github.michaelbull.result.Result
+import java.math.BigDecimal
+import java.util.IllformedLocaleException
+import java.util.Locale
+
+data class MaxLengthExceeded(
+    val expected: Int,
+    val actual: Int
+): ValidationError
+
+fun maxLength(string: String, length: Int): Result<String, MaxLengthExceeded> =
+    if (string.length > length) {
+        Err(MaxLengthExceeded(length, string.length))
+    }
+    else {
+        Ok(string)
+    }
+
+data object Blank : ValidationError
+
+fun notBlank(string: String): Result<String, Blank> =
+    if (string.isBlank()) {
+        Err(Blank)
+    }
+    else {
+        Ok(string)
+    }
+
+data class PatternMismatch(
+    val expected: String,
+    val actual: String
+): ValidationError
+
+fun matches(string: String, pattern: Regex): Result<String, PatternMismatch> =
+    if (!pattern.matches(string)) {
+        Err(PatternMismatch(pattern.pattern, string))
+    }
+    else {
+        Ok(string)
+    }
+
+data class Negative(
+    val actual: BigDecimal
+): ValidationError
+
+fun notNegative(number: BigDecimal): Result<BigDecimal, Negative> =
+    if (number.signum() < 0) {
+        Err(Negative(number))
+    }
+    else {
+        Ok(number)
+    }
+
+data class MaxDecimalPlacesExceeded(
+    val expected: Int,
+    val actual: Int
+): ValidationError
+
+/** Trailing zeros don't count, so `19.990` has two decimal places */
+fun maxDecimalPlaces(number: BigDecimal, places: Int): Result<BigDecimal, MaxDecimalPlacesExceeded> {
+    val actual = number.stripTrailingZeros().scale()
+    return if (actual > places) {
+        Err(MaxDecimalPlacesExceeded(places, actual))
+    }
+    else {
+        Ok(number)
+    }
+}
+
+data class MaxWholeDigitsExceeded(
+    val expected: Int,
+    val actual: Int
+): ValidationError
+
+/** The digits before the decimal point, so `1E+3` has four */
+fun maxWholeDigits(number: BigDecimal, digits: Int): Result<BigDecimal, MaxWholeDigitsExceeded> {
+    val actual = number.precision() - number.scale()
+    return if (actual > digits) {
+        Err(MaxWholeDigitsExceeded(digits, actual))
+    }
+    else {
+        Ok(number)
+    }
+}
+
+data class MissingKey<K>(
+    val expected: K
+): ValidationError
+
+fun <K, V> containsKey(map: Map<K, V>, key: K): Result<Map<K, V>, MissingKey<K>> =
+    if (key !in map) {
+        Err(MissingKey(key))
+    }
+    else {
+        Ok(map)
+    }
+
+data class NoLanguage(
+    val actual: Locale
+): ValidationError
+
+/** [Locale.ROOT], which `und` reads as, is the locale with no language */
+fun hasLanguage(locale: Locale): Result<Locale, NoLanguage> =
+    if (locale.language.isEmpty()) {
+        Err(NoLanguage(locale))
+    }
+    else {
+        Ok(locale)
+    }
+
+data class MalformedLanguageTag(
+    val tag: String
+): ValidationError
+
+/**
+ * Reads [tag] strictly. Locale.forLanguageTag would quietly drop whatever it can't read, turning
+ * `es-MX-!!` into `es-MX`, so this rejects a tag that isn't well formed instead. Extensions such as
+ * a calendar are dropped, because text depends only on the language and region.
+ */
+fun languageTag(tag: String): Result<Locale, ValidationError> =
+    try {
+        Ok(Locale.Builder().setLanguageTag(tag).build().stripExtensions())
+    }
+    catch (_: IllformedLocaleException) {
+        Err(MalformedLanguageTag(tag))
+    }

@@ -1,8 +1,11 @@
 import i18n from "./i18n";
 
-/** The amount is in the currency's smallest unit, such as cents */
+/**
+ * The amount is a decimal string in the currency's main unit, such as "19.99" for dollars. It's a
+ * string because a number can't hold every amount exactly.
+ */
 export type Money = {
-  amount: number;
+  amount: string;
   currency: string;
 };
 
@@ -12,9 +15,14 @@ function fractionDigits(currency: string): number {
   return format.resolvedOptions().maximumFractionDigits ?? 0;
 }
 
+// Formatting a decimal string, rather than a number, keeps every digit
+function formatDecimal(format: Intl.NumberFormat, amount: string): string {
+  return format.format(amount as Intl.StringNumericLiteral);
+}
+
 export function formatMoney({ amount, currency }: Money): string {
   const format = new Intl.NumberFormat(i18n.language, { style: "currency", currency });
-  return format.format(amount / 10 ** fractionDigits(currency));
+  return formatDecimal(format, amount);
 }
 
 /** The amount as someone would type it, in the chosen language and without a currency */
@@ -26,20 +34,19 @@ export function formatMoneyInput({ amount, currency }: Money): string {
     useGrouping: false,
     numberingSystem: "latn",
   });
-  return format.format(amount / 10 ** digits);
+  return formatDecimal(format, amount);
 }
 
 /**
- * The amount in the currency's smallest unit, or null if the text isn't one. Either decimal
+ * The amount as a decimal string for the server, or null if the text isn't one. Either decimal
  * separator is fine, whatever the language. Group separators aren't, because "1,000" could mean
- * either 1 or 1000. This works on the digits because floats can't hold every price exactly.
+ * either 1 or 1000. This works on the digits, so any amount stays exact.
  */
-export function parseMoneyInput(text: string, currency: string): number | null {
+export function parseMoneyInput(text: string, currency: string): string | null {
   const digits = fractionDigits(currency);
   const match = /^(\d+)(?:[.,](\d+))?$/.exec(text.trim());
   if (!match || (match[2] ?? "").length > digits) {
     return null;
   }
-  const amount = Number(match[1] + (match[2] ?? "").padEnd(digits, "0"));
-  return Number.isSafeInteger(amount) ? amount : null;
+  return digits === 0 ? match[1] : `${match[1]}.${(match[2] ?? "").padEnd(digits, "0")}`;
 }

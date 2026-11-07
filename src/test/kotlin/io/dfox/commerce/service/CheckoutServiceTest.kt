@@ -1,8 +1,10 @@
 package io.dfox.commerce.service
 
+import io.dfox.commerce.domain.toInput
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.cents
 import io.dfox.commerce.domain.ProductTranslations
 import io.dfox.commerce.service.CheckoutServiceError.*
 import io.dfox.commerce.domain.Cart
@@ -118,7 +120,7 @@ class CheckoutServiceTest {
         assertEquals(ReservationStatus.Active, checkout.status)
         assertEquals(startedAt + holdDuration, checkout.expiresAt)
         assertEquals(
-            listOf(ReservationLine(productA, 2, Money.usd(1000)), ReservationLine(productB, 3, Money.usd(1000))),
+            listOf(ReservationLine(productA, 2, Money.usd(1000).unwrap()), ReservationLine(productB, 3, Money.usd(1000).unwrap())),
             checkout.lines
         )
         assertStock(productA, 5, 2)
@@ -126,21 +128,21 @@ class CheckoutServiceTest {
     }
 
     private suspend fun changePrice(id: Uuid, price: Money) {
-        productRepository.changePrice(id, price.minorUnits)
+        productRepository.changePrice(id, price.amount.movePointRight(2).longValueExact())
     }
 
     @Test
     fun testStartFixesTheCurrentPrices() = runBlocking {
         saveCart()
-        changePrice(productA, Money.usd(1500))
+        changePrice(productA, Money.usd(1500).unwrap())
 
         val checkout = service.start(cartId).unwrap()
 
         assertEquals(
-            listOf(Money.usd(1500), Money.usd(1000)),
+            listOf(Money.usd(1500).unwrap(), Money.usd(1000).unwrap()),
             checkout.lines.map { it.unitPrice }
         )
-        assertEquals(Money.usd(6000), checkout.total)
+        assertEquals(Money.usd(6000).unwrap(), checkout.total)
     }
 
     @Test
@@ -148,13 +150,13 @@ class CheckoutServiceTest {
         saveCart()
         val checkout = service.start(cartId).unwrap()
 
-        changePrice(productA, Money.usd(9999))
+        changePrice(productA, Money.usd(9999).unwrap())
 
         assertEquals(checkout, service.start(cartId).unwrap())
         val completed = service.complete(checkout.id).unwrap()
         assertEquals(checkout.lines, completed.lines)
-        assertEquals(Money.usd(5000), completed.total)
-        assertEquals(Money.usd(5000), service.complete(checkout.id).unwrap().total)
+        assertEquals(Money.usd(5000).unwrap(), completed.total)
+        assertEquals(Money.usd(5000).unwrap(), service.complete(checkout.id).unwrap().total)
     }
 
     @Test
@@ -163,9 +165,9 @@ class CheckoutServiceTest {
         val first = service.start(cartId).unwrap()
         val _ = service.cancel(first.id).unwrap()
 
-        changePrice(productA, Money.usd(2000))
+        changePrice(productA, Money.usd(2000).unwrap())
 
-        assertEquals(Money.usd(7000), service.start(cartId).unwrap().total)
+        assertEquals(Money.usd(7000).unwrap(), service.start(cartId).unwrap().total)
     }
 
     @Test
@@ -175,7 +177,7 @@ class CheckoutServiceTest {
             Uuid.random(),
             cartId,
             2,
-            listOf(ReservationLine(productA, 2, Money.usd(700))),
+            listOf(ReservationLine(productA, 2, Money.usd(700).unwrap())),
             startedAt + holdDuration
         )
         val racing = object : InventoryRepository by inventoryRepository {
@@ -189,14 +191,14 @@ class CheckoutServiceTest {
         }
         val racingService = CheckoutService(cartRepository, productRepository, racing, orderRepository, holdDuration) { time }
 
-        assertEquals(Money.usd(1400), racingService.start(cartId).unwrap().total)
+        assertEquals(Money.usd(1400).unwrap(), racingService.start(cartId).unwrap().total)
     }
 
     @Test
     fun testCompletePlacesAnOrderOnceAtItsFixedPrices() = runBlocking {
         saveCart()
         val checkout = service.start(cartId).unwrap()
-        changePrice(productA, Money.usd(9999))
+        changePrice(productA, Money.usd(9999).unwrap())
 
         val _ = service.complete(checkout.id).unwrap()
         val _ = service.complete(checkout.id).unwrap()
@@ -205,7 +207,7 @@ class CheckoutServiceTest {
         assertEquals(checkout.id, order.id)
         assertEquals(cartId, order.cartId)
         assertEquals(startedAt, order.placedAt)
-        assertEquals(Money.usd(5000), order.total)
+        assertEquals(Money.usd(5000).unwrap(), order.total)
         assertEquals(1, orderRepository.events.replayCache.size)
     }
 
@@ -216,14 +218,14 @@ class CheckoutServiceTest {
         val _ = service.complete(checkout.id).unwrap()
         val product = assertNotNull(productRepository.findById(productA))
 
-        productRepository.save(product.update(ProductTranslations.default("Renamed", "New"), 1, time).unwrap()).unwrap()
+        productRepository.save(product.update(ProductTranslations.default("Renamed", "New").unwrap().toInput(), cents(1), time).unwrap()).unwrap()
 
         val line = orderRepository.findAll().single().lines.single { it.productId == productA }
         assertEquals("Product A", line.translations.defaultText().name)
         assertEquals(product.sku, line.sku)
         assertEquals(2, line.quantity)
-        assertEquals(Money.usd(1000), line.unitPrice)
-        assertEquals(Money.usd(2000), line.lineTotal)
+        assertEquals(Money.usd(1000).unwrap(), line.unitPrice)
+        assertEquals(Money.usd(2000).unwrap(), line.lineTotal)
     }
 
     @Test
@@ -300,8 +302,8 @@ class CheckoutServiceTest {
         assertEquals(
             InsufficientStock(
                 listOf(
-                    ProductShortage(productA, ProductTranslations.default("Product A", "A product"), 2, 1),
-                    ProductShortage(productB, ProductTranslations.default("Product B", "A product"), 3, 2)
+                    ProductShortage(productA, ProductTranslations.default("Product A", "A product").unwrap(), 2, 1),
+                    ProductShortage(productB, ProductTranslations.default("Product B", "A product").unwrap(), 3, 2)
                 )
             ),
             service.start(cartId).getError()

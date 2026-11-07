@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
-import { httpError, InvalidProductError, responseError, type ProductProblem } from "./apiError";
+import { httpError, InvalidProductError, responseError, type FieldProblem } from "./apiError";
 import { ErrorBands, useErrorBands } from "./ErrorBands";
 import { EventLog } from "./EventLog";
 import i18n, { apiFetch, DEFAULT_LANGUAGE, LANGUAGES } from "./i18n";
@@ -12,10 +12,6 @@ import { RevenuePanel } from "./RevenuePanel";
 
 // What prices are typed in, because the server sets the currency of a new price
 const STORE_CURRENCY = "USD";
-
-// Match Product.kt on the server, for marking which of a product's languages has the problem
-const MAX_NAME_LENGTH = 200;
-const MAX_DESCRIPTION_LENGTH = 2000;
 
 type ProductText = { name: string; description: string };
 
@@ -43,7 +39,8 @@ type RunAction = (action: () => Promise<void>) => Promise<void>;
 
 type ProductFields = {
   translations: Translations;
-  priceAmount: number;
+  // A decimal string, such as "19.99"
+  price: string;
 };
 
 async function fetchProducts(signal?: AbortSignal): Promise<AdminProduct[]> {
@@ -313,22 +310,19 @@ function filledInTexts(texts: Translations): Translations {
   );
 }
 
-function isBadName({ name }: ProductText): boolean {
-  return name.trim() === "" || name.length > MAX_NAME_LENGTH;
+function isInvalid(problems: FieldProblem[], field: string): boolean {
+  return problems.some((problem) => problem.field === field);
 }
 
-function isBadDescription({ description }: ProductText): boolean {
-  return description.length > MAX_DESCRIPTION_LENGTH;
-}
-
-/** The languages that the problems are about. A language left empty is removed, so it has none. */
-function languagesWithProblems(texts: Translations, problems: ProductProblem[]): string[] {
-  const included = filledInTexts(texts);
-  return LANGUAGES.map(({ code }) => code).filter(
-    (code) =>
-      code in included &&
-      ((problems.includes("INVALID_NAME") && isBadName(texts[code])) ||
-        (problems.includes("INVALID_DESCRIPTION") && isBadDescription(texts[code]))),
+/** The languages that the problems are about, including one whose translation is missing */
+function languagesWithProblems(problems: FieldProblem[]): string[] {
+  return LANGUAGES.map(({ code }) => code).filter((code) =>
+    problems.some(
+      (problem) =>
+        problem.field === `translations.${code}` ||
+        problem.field.startsWith(`translations.${code}.`) ||
+        (problem.error === "MISSING_KEY" && problem.expected === code),
+    ),
   );
 }
 
@@ -347,7 +341,7 @@ function ProductForm({
   const [sku, setSku] = useState(product?.sku ?? "");
   const [texts, setTexts] = useState(() => editableTexts(product?.translations));
   const [price, setPrice] = useState(product ? formatMoneyInput(product.price) : "");
-  const [problems, setProblems] = useState<ProductProblem[]>([]);
+  const [problems, setProblems] = useState<FieldProblem[]>([]);
   // One language shows at a time, starting with the one that the page is in
   const [language, setLanguage] = useState(() =>
     LANGUAGES.find(({ code }) => code === i18n.resolvedLanguage)?.code ?? DEFAULT_LANGUAGE,
@@ -358,9 +352,14 @@ function ProductForm({
 
   const text = texts[language];
   const languageName = LANGUAGES.find(({ code }) => code === language)?.name ?? language;
-  const withProblems = languagesWithProblems(texts, problems);
+  const withProblems = languagesWithProblems(problems);
+  // Changing a field clears its problems, which the next save checks again
+  const clearProblems = (field: string) =>
+    setProblems((current) => current.filter((problem) => problem.field !== field));
   const setText = (change: Partial<ProductText>) =>
     setTexts((current) => ({ ...current, [language]: { ...text, ...change } }));
+  const nameField = `translations.${language}.name`;
+  const descriptionField = `translations.${language}.description`;
 
   function load(latest: AdminProduct) {
     setTexts(editableTexts(latest.translations));
@@ -370,11 +369,11 @@ function ProductForm({
   }
 
   async function save() {
-    const priceAmount = parseMoneyInput(price, STORE_CURRENCY);
-    if (priceAmount === null) {
-      throw new InvalidProductError(["INVALID_PRICE"]);
+    const parsedPrice = parseMoneyInput(price, STORE_CURRENCY);
+    if (parsedPrice === null) {
+      throw new InvalidProductError([{ field: "price", error: "NOT_AN_AMOUNT" }]);
     }
-    const fields = { translations: filledInTexts(texts), priceAmount };
+    const fields = { translations: filledInTexts(texts), price: parsedPrice };
 
     if (product && version !== undefined) {
       load(await updateProduct(product.id, version, fields));
@@ -397,7 +396,7 @@ function ProductForm({
         if (error instanceof InvalidProductError) {
           setProblems(error.problems);
           // Otherwise the mistake could be in a language that isn't showing
-          const invalid = languagesWithProblems(texts, error.problems);
+          const invalid = languagesWithProblems(error.problems);
           if (invalid.length > 0 && !invalid.includes(language)) {
             setLanguage(invalid[0]);
           }
@@ -423,8 +422,11 @@ function ProductForm({
           <input
             value={sku}
             readOnly={product !== undefined}
-            aria-invalid={problems.includes("INVALID_SKU")}
-            onChange={(event) => setSku(event.target.value)}
+            aria-invalid={isInvalid(problems, "sku")}
+            onChange={(event) => {
+              setSku(event.target.value);
+              clearProblems("sku");
+            }}
           />
         </label>
         <label>
@@ -432,8 +434,11 @@ function ProductForm({
           <input
             inputMode="decimal"
             value={price}
-            aria-invalid={problems.includes("INVALID_PRICE")}
-            onChange={(event) => setPrice(event.target.value)}
+            aria-invalid={isInvalid(problems, "price")}
+            onChange={(event) => {
+              setPrice(event.target.value);
+              clearProblems("price");
+            }}
           />
         </label>
       </div>
@@ -465,8 +470,11 @@ function ProductForm({
         {t("admin.nameIn", { language: languageName })}
         <input
           value={text.name}
-          aria-invalid={withProblems.includes(language) && problems.includes("INVALID_NAME") && isBadName(text)}
-          onChange={(event) => setText({ name: event.target.value })}
+          aria-invalid={isInvalid(problems, nameField)}
+          onChange={(event) => {
+            setText({ name: event.target.value });
+            clearProblems(nameField);
+          }}
         />
       </label>
       <label>
@@ -474,8 +482,11 @@ function ProductForm({
         <textarea
           rows={2}
           value={text.description}
-          aria-invalid={problems.includes("INVALID_DESCRIPTION") && isBadDescription(text)}
-          onChange={(event) => setText({ description: event.target.value })}
+          aria-invalid={isInvalid(problems, descriptionField)}
+          onChange={(event) => {
+            setText({ description: event.target.value });
+            clearProblems(descriptionField);
+          }}
         />
       </label>
       <div className="admin-actions">
