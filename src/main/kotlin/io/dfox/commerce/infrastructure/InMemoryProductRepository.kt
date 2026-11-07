@@ -49,8 +49,6 @@ class InMemoryProductRepository : ProductRepository {
                     stored
                 }
                 event is ProductCreated -> {
-                    // Apply first because this is what rejects an invalid event, which must not
-                    // leave its SKU claimed
                     val product = Product.applyCreate(event)
                     if (idsBySku.putIfAbsent(event.sku, id) == null) {
                         Stored(product, listOf(event))

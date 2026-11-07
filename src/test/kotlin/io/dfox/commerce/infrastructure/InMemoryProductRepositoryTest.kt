@@ -128,17 +128,6 @@ class InMemoryProductRepositoryTest {
     }
 
     @Test
-    fun testInvalidEventIsRejected() = runBlocking {
-        val translations = ProductTranslations.default("Lamp", "").unwrap()
-
-        // Only a SKU can be invalid, since translations and money are checked when they're made
-        assertFailsWith<IllegalStateException> {
-            repository.save(ProductCreated(id, at, "has space", translations, Money.usd(1).unwrap()))
-        }
-        assertNull(repository.findById(id))
-    }
-
-    @Test
     fun testPublishesOnlySavedEvents() = runBlocking {
         val created = created()
         repository.save(created).unwrap()

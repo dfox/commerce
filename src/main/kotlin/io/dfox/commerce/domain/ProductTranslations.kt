@@ -65,9 +65,8 @@ data class ProductTranslations private constructor(
                         locale to validText
                     }.forField(tag)
                 }
-            ) { byLocale ->
-                byLocale.toMap()
-            }.andThen { byLocale -> of(byLocale) }
+            ) { byLocale -> byLocale.toMap() }
+                .andThen { byLocale -> of(byLocale) }
 
         fun of(byLocale: Map<Locale, ProductText>): Result<ProductTranslations, List<ValidationError>> {
             val errors = mutableListOf<ValidationError>()

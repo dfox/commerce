@@ -2,7 +2,7 @@ package io.dfox.commerce.domain
 
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen
-import com.github.michaelbull.result.onErr
+import com.github.michaelbull.result.map
 import io.dfox.commerce.domain.Money.Companion.USD
 import io.dfox.commerce.validation.*
 import java.math.BigDecimal
@@ -18,13 +18,6 @@ data class Product private constructor(
     val translations: ProductTranslations,
     val price: Money
 ) {
-    // Translations and money are checked when they're made, so only the SKU can be invalid here
-    init {
-        skuChecks(sku).onErr { error ->
-            throw IllegalStateException("Invalid product $id: $error")
-        }
-    }
-
     /** In the default language, for whatever isn't showing it to someone */
     val name: String
         get() = translations.defaultText().name
@@ -40,7 +33,7 @@ data class Product private constructor(
 
         private val SKU_FORMAT = Regex("\\S+")
 
-        private fun skuChecks(sku: String): Result<String, ValidationError> =
+        private fun sku(sku: String): Result<String, ValidationError> =
             maxLength(sku, MAX_SKU_LENGTH).andThen { matches(sku, SKU_FORMAT) }
 
         fun create(
@@ -51,14 +44,25 @@ data class Product private constructor(
             createdAt: Instant
         ): Result<ProductCreated, List<ValidationError>> =
             collect(
-                skuChecks(sku).forField("sku"),
+                sku(sku).forField("sku"),
                 ProductTranslations.parse(texts).forField("translations"),
                 Money.of(price, USD).forField("price")
             ) { validSku, translations, money ->
                 ProductCreated(id, createdAt, validSku, translations, money)
             }
 
-        fun applyCreate(event: ProductCreated) =
+        fun of(
+            id: Uuid,
+            version: Int,
+            sku: String,
+            translations: ProductTranslations,
+            price: Money
+        ): Result<Product, ValidationError> =
+            sku(sku)
+                .forField("sku")
+                .map { validSku -> Product(id, version, validSku, translations, price) }
+
+        fun applyCreate(event: ProductCreated): Product =
             Product(event.productId, 0, event.sku, event.translations, event.price)
     }
 

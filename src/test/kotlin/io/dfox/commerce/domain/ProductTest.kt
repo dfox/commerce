@@ -155,10 +155,14 @@ class ProductTest {
     }
 
     @Test
-    fun testRejectsInvalidValuesInAnEvent() {
-        assertFailsWith<IllegalStateException> {
-            Product.applyCreate(ProductCreated(id, at, "has space", lamp, Money.usd(1).unwrap()))
-        }
+    fun testOfChecksTheSku() {
+        val price = Money.usd(1).unwrap()
+
+        assertEquals("SKU-1", Product.of(id, 0, "SKU-1", lamp, price).unwrap().sku)
+        assertEquals(
+            FieldInvalid("sku", PatternMismatch("\\S+", "has space")),
+            Product.of(id, 0, "has space", lamp, price).getError()
+        )
     }
 
     @Test
