@@ -253,11 +253,11 @@ The order in which errors are reported is deliberate, and tests pin it:
 
 `InMemoryCartRepository` stores an append-only list of events per cart. `findCart` rebuilds a cart by replaying events on top of the latest snapshot.
 
-### Snapshots are an optimisation only
+### Snapshots are an optimization only
 
 - Saving a cart doesn't touch its snapshot. A background job calls `updateSnapshots` every 5 seconds.
 - The interface documents that `findCart` "is correct however far behind they are, but has more events to replay."
-- **Read order matters:** `findCart` reads the snapshot first, then the events. Snapshots are built only from saved events, so the events read afterwards can never be behind the snapshot.
+- **Read order matters:** `findCart` reads the snapshot first, then the events. Snapshots are built only from saved events, so the events read afterward can never be behind the snapshot.
 - **One bad cart doesn't stop the others.** `updateSnapshots` returns a `SnapshotUpdates` with a per-cart failure map, and the job publishes a `CartSnapshotFailed` for each failure.
 
 ### A save trusts the sequence number

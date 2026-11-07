@@ -56,7 +56,7 @@ internal fun RoutingCall.languages(): List<Locale.LanguageRange> {
 
 /** Sorted for the language that the names are in, where accented letters have their own rules */
 internal fun <T> List<T>.sortedByName(languages: List<Locale.LanguageRange>, name: (T) -> String): List<T> {
-    val locale = languages.firstOrNull()?.let { Locale.forLanguageTag(it.range) } ?: ProductTranslations.DEFAULT
+    val locale = languages.firstOrNull()?.let { Locale.forLanguageTag(it.range) } ?: ProductTranslations.DEFAULT_LOCALE
     return sortedWith(compareBy(Collator.getInstance(locale), name))
 }
 

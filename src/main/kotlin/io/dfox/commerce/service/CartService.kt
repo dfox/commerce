@@ -109,23 +109,25 @@ class CartService(
     private suspend fun tryToChangeCart(
         cartId: Uuid,
         change: (cart: Cart) -> Result<CartEvent, CartError>
-    ): Result<Cart, CartServiceError> {
-        val cart = cartRepository.findCart(cartId)
-            ?: return Err(CartNotFound(cartId))
+    ): Result<Cart, CartServiceError> =
 
         if (inventoryRepository.findActiveReservation(cartId, clock()) != null) {
             return Err(CheckoutInProgress(cartId))
         }
-
-        return change(cart)
-            .mapError { error -> error.toServiceError(cartId) }
-            .andThen { event -> checkStock(cart, event).map { event } }
-            .andThen { event ->
-                cartRepository.save(event)
-                    .map { cart.applyEvent(event) }
-                    .mapError { error -> error.toServiceError(cartId) }
-            }
-    }
+        else {
+            cartRepository.findCart(cartId)
+                .toResultOr { CartNotFound(cartId) }
+                .andThen { cart ->
+                    change(cart)
+                        .mapError { error -> error.toServiceError(cartId) }
+                        .andThen { event -> checkStock(cart, event).map { event } }
+                        .andThen { event ->
+                            cartRepository.save(event)
+                                .map { cart.applyEvent(event) }
+                                .mapError { error -> error.toServiceError(cartId) }
+                        }
+                }
+        }
 
     /**
      * Checks that stock covers any increase in quantity. This is advisory because nothing is held:

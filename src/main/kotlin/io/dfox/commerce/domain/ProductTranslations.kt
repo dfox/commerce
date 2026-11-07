@@ -1,11 +1,6 @@
 package io.dfox.commerce.domain
 
-import com.github.michaelbull.result.Err
-import com.github.michaelbull.result.Ok
-import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.andThen
-import com.github.michaelbull.result.map
-import com.github.michaelbull.result.onErr
+import com.github.michaelbull.result.*
 import io.dfox.commerce.domain.Product.Companion.MAX_DESCRIPTION_LENGTH
 import io.dfox.commerce.domain.Product.Companion.MAX_NAME_LENGTH
 import io.dfox.commerce.validation.*
@@ -25,16 +20,15 @@ data class ProductText private constructor(
     companion object {
         fun of(name: String, description: String): Result<ProductText, List<ValidationError>> =
             collect(
-                notBlank(name).andThen { maxLength(name, MAX_NAME_LENGTH) }.forField("name"),
-                maxLength(description, MAX_DESCRIPTION_LENGTH).forField("description")
-            ) { validName, validDescription ->
-                ProductText(validName, validDescription)
-            }
+                field("name", notBlank(name).andThen { maxLength(name, MAX_NAME_LENGTH) }),
+                field("description", maxLength(description, MAX_DESCRIPTION_LENGTH)),
+                ::ProductText
+            )
     }
 }
 
 /**
- * A product's text in each locale. A valid product always has text in [DEFAULT], and every locale
+ * A product's text in each locale. A valid product always has text in [DEFAULT_LOCALE], and every locale
  * has a language, so [Locale.ROOT] isn't one. `und` is a well-formed tag for exactly that, so this
  * is still checked after a tag has been validated.
  */
@@ -43,12 +37,11 @@ data class ProductTranslations private constructor(
     val byLocale: Map<Locale, ProductText>
 ) {
     companion object {
-        /** The store's language, which every product has text in */
-        val DEFAULT: Locale = Locale.ENGLISH
+        val DEFAULT_LOCALE: Locale = Locale.ENGLISH
 
         fun default(name: String, description: String): Result<ProductTranslations, List<ValidationError>> =
             ProductText.of(name, description)
-                .map { text -> ProductTranslations(mapOf(DEFAULT to text)) }
+                .map { text -> ProductTranslations(mapOf(DEFAULT_LOCALE to text)) }
 
         /**
          * Reads each tag strictly, as [languageTag] explains, and checks its text. Every problem is
@@ -71,7 +64,7 @@ data class ProductTranslations private constructor(
         fun of(byLocale: Map<Locale, ProductText>): Result<ProductTranslations, List<ValidationError>> {
             val errors = mutableListOf<ValidationError>()
 
-            containsKey(byLocale, DEFAULT).onErr(errors::add)
+            containsKey(byLocale, DEFAULT_LOCALE).onErr(errors::add)
             byLocale.keys.forEach { hasLanguage(it).forField(it.toLanguageTag()).onErr(errors::add) }
 
             return if (errors.isEmpty()) {
@@ -83,7 +76,7 @@ data class ProductTranslations private constructor(
         }
     }
 
-    fun defaultText(): ProductText = byLocale.getValue(DEFAULT)
+    fun defaultText(): ProductText = byLocale.getValue(DEFAULT_LOCALE)
 
     /**
      * The text for the best match to [preferences], or else in the default language. A region falls

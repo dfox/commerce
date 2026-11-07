@@ -113,7 +113,7 @@ class ProductTest {
 
         assertEquals(
             listOf(
-                FieldInvalid("translations", MissingKey(ProductTranslations.DEFAULT)),
+                FieldInvalid("translations", MissingKey(ProductTranslations.DEFAULT_LOCALE)),
                 FieldInvalid("price", Negative(BigDecimal("-0.01")))
             ),
             problems(product().update(texts, cents(-1), at))
@@ -126,7 +126,7 @@ class ProductTest {
     fun testKeepsTheTranslationsItIsGiven() {
         val translations = ProductTranslations.of(
             mapOf(
-                ProductTranslations.DEFAULT to ProductText.of("Lamp", "A lamp").unwrap(),
+                ProductTranslations.DEFAULT_LOCALE to ProductText.of("Lamp", "A lamp").unwrap(),
                 spanish to ProductText.of("Lámpara", "Una lámpara").unwrap()
             )
         ).unwrap()

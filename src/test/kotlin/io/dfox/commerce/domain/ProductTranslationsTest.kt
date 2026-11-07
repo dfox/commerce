@@ -19,7 +19,7 @@ class ProductTranslationsTest {
     private val mexican = ProductText.of("Lamparita", "Una lamparita").unwrap()
     private val translations = ProductTranslations.of(
         mapOf(
-            ProductTranslations.DEFAULT to english,
+            ProductTranslations.DEFAULT_LOCALE to english,
             Locale.forLanguageTag("es") to spanish,
             Locale.forLanguageTag("es-MX") to mexican
         )
@@ -84,7 +84,7 @@ class ProductTranslationsTest {
     @Test
     fun testTheDefaultLanguageIsRequired() {
         assertEquals(
-            listOf(MissingKey(ProductTranslations.DEFAULT)),
+            listOf(MissingKey(ProductTranslations.DEFAULT_LOCALE)),
             ProductTranslations.of(mapOf(Locale.forLanguageTag("es") to spanish)).getError()
         )
     }
@@ -93,7 +93,7 @@ class ProductTranslationsTest {
     fun testRejectsALocaleWithNoLanguage() {
         assertEquals(
             listOf(FieldInvalid("und", NoLanguage(Locale.ROOT))),
-            ProductTranslations.of(mapOf(ProductTranslations.DEFAULT to english, Locale.ROOT to english)).getError()
+            ProductTranslations.of(mapOf(ProductTranslations.DEFAULT_LOCALE to english, Locale.ROOT to english)).getError()
         )
     }
 

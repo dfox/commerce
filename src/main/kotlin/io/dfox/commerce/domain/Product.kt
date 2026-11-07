@@ -1,8 +1,11 @@
 package io.dfox.commerce.domain
 
+import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.map
+import com.github.michaelbull.result.mapError
+import com.sun.tools.javac.code.TypeAnnotationPosition.field
 import io.dfox.commerce.domain.Money.Companion.USD
 import io.dfox.commerce.validation.*
 import java.math.BigDecimal
@@ -44,9 +47,9 @@ data class Product private constructor(
             createdAt: Instant
         ): Result<ProductCreated, List<ValidationError>> =
             collect(
-                sku(sku).forField("sku"),
-                ProductTranslations.parse(texts).forField("translations"),
-                Money.of(price, USD).forField("price")
+                field("sku", sku(sku)),
+                field("translations", ProductTranslations.parse(texts).asOneError()),
+                field("price", Money.of(price, USD))
             ) { validSku, translations, money ->
                 ProductCreated(id, createdAt, validSku, translations, money)
             }
@@ -58,8 +61,7 @@ data class Product private constructor(
             translations: ProductTranslations,
             price: Money
         ): Result<Product, ValidationError> =
-            sku(sku)
-                .forField("sku")
+            field("sku", sku(sku))
                 .map { validSku -> Product(id, version, validSku, translations, price) }
 
         fun applyCreate(event: ProductCreated): Product =
@@ -72,8 +74,8 @@ data class Product private constructor(
         updatedAt: Instant
     ): Result<ProductUpdated, List<ValidationError>> =
         collect(
-            ProductTranslations.parse(texts).forField("translations"),
-            Money.of(price, USD).forField("price")
+            field("translations", ProductTranslations.parse(texts).asOneError()),
+            field("price", Money.of(price, USD))
         ) { translations, money ->
             ProductUpdated(id, version + 1, updatedAt, translations, money)
         }

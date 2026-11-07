@@ -1005,7 +1005,7 @@ class ServerTest {
                 "SORT-$index",
                 ProductTranslations.of(
                     mapOf(
-                        ProductTranslations.DEFAULT to ProductText.of(english, "").unwrap(),
+                        ProductTranslations.DEFAULT_LOCALE to ProductText.of(english, "").unwrap(),
                         Locale.forLanguageTag("es") to ProductText.of(spanish, "").unwrap()
                     )
                 ).unwrap().toInput(),

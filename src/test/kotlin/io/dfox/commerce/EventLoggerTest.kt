@@ -87,7 +87,7 @@ class EventLoggerTest {
     @Test
     fun testLogsTranslationsByLanguage() {
         val translations = ProductTranslations.of(
-            mapOf(ProductTranslations.DEFAULT to ProductText.of("Lamp", "").unwrap(), Locale.forLanguageTag("es") to ProductText.of("Lámpara", "").unwrap())
+            mapOf(ProductTranslations.DEFAULT_LOCALE to ProductText.of("Lamp", "").unwrap(), Locale.forLanguageTag("es") to ProductText.of("Lámpara", "").unwrap())
         ).unwrap()
 
         val logged = logged(ProductUpdated(Uuid.random(), 1, at, translations, Money.usd(1).unwrap())).single()
@@ -98,7 +98,7 @@ class EventLoggerTest {
     @Test
     fun testLogsALocaleAsItsTag() {
         val translations = ProductTranslations.of(
-            mapOf(ProductTranslations.DEFAULT to ProductText.of("Lamp", "").unwrap(), Locale.forLanguageTag("es-MX") to ProductText.of("Lamparita", "").unwrap())
+            mapOf(ProductTranslations.DEFAULT_LOCALE to ProductText.of("Lamp", "").unwrap(), Locale.forLanguageTag("es-MX") to ProductText.of("Lamparita", "").unwrap())
         ).unwrap()
 
         val logged = logged(ProductUpdated(Uuid.random(), 1, at, translations, Money.usd(1).unwrap())).single()

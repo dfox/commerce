@@ -3,9 +3,13 @@ package io.dfox.commerce.validation
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.mapError
 import java.math.BigDecimal
 import java.util.IllformedLocaleException
 import java.util.Locale
+
+fun <T> field(field: String, result: Result<T, ValidationError>): Result<T, ValidationError> =
+    result.mapError { error -> FieldInvalid(field, error) }
 
 data class MaxLengthExceeded(
     val expected: Int,
