@@ -24,7 +24,7 @@ class InMemoryOrderRepositoryTest {
         Order.place(
             id,
             Uuid.random(),
-            listOf(OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", "").unwrap(), 2, Money.usd(1000).unwrap())),
+            listOf(OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), 2, Money.usd(1000).unwrap())),
             placedAt
         )
 

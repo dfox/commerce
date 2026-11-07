@@ -128,7 +128,7 @@ class EventsTest {
         val placed = Order.place(
             Uuid.random(),
             Uuid.random(),
-            listOf(OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", "").unwrap(), 1, Money.usd(100).unwrap())),
+            listOf(OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), 1, Money.usd(100).unwrap())),
             now()
         )
 

@@ -34,6 +34,18 @@ fun notBlank(string: String): Result<String, Blank> =
         Ok(string)
     }
 
+data object Required : ValidationError
+
+fun required(string: String): Result<String, Required> =
+    string.trim().let { trimmed ->
+        if (trimmed.isEmpty()) {
+            Err(Required)
+        }
+        else {
+            Ok(trimmed)
+        }
+    }
+
 data class PatternMismatch(
     val expected: String,
     val actual: String

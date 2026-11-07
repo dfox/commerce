@@ -74,8 +74,8 @@ class ServiceErrorsTest {
 
     @Test
     fun testAdminServicePublishesWhatItReturns() = runBlocking {
-        val invalid = adminService.createProduct("", ProductTranslations.default("Lamp", "").unwrap().toInput(), cents(1)).getError()
-        val notFoundToUpdate = adminService.updateProduct(productId, 0, ProductTranslations.default("Lamp", "").unwrap().toInput(), cents(1)).getError()
+        val invalid = adminService.createProduct("", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).getError()
+        val notFoundToUpdate = adminService.updateProduct(productId, 0, ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).getError()
         val notFoundToReceive = adminService.receiveStock(productId, 1).getError()
         val notFoundToRemove = adminService.removeStock(productId, 1).getError()
 
@@ -92,7 +92,7 @@ class ServiceErrorsTest {
         val checkout = checkoutService.start(cartId).unwrap()
         val _ = checkoutService.complete(checkout.id).unwrap()
         val _ = checkoutService.complete(checkout.id).unwrap()
-        val _ = adminService.createProduct("NEW", ProductTranslations.default("Lamp", "").unwrap().toInput(), cents(1)).unwrap()
+        val _ = adminService.createProduct("NEW", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).unwrap()
         val _ = adminService.receiveStock(productId, 1).unwrap()
 
         assertEquals(emptyList(), cartService.errors.replayCache)

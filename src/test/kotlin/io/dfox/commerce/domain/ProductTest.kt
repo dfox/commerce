@@ -3,7 +3,7 @@ package io.dfox.commerce.domain
 import io.dfox.commerce.validation.FieldInvalid
 import io.dfox.commerce.validation.MissingKey
 import io.dfox.commerce.validation.MalformedLanguageTag
-import io.dfox.commerce.validation.Blank
+import io.dfox.commerce.validation.Required
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
@@ -12,6 +12,7 @@ import io.dfox.commerce.validation.MaxLengthExceeded
 import io.dfox.commerce.validation.Negative
 import io.dfox.commerce.validation.PatternMismatch
 import io.dfox.commerce.validation.ValidationError
+import io.dfox.commerce.validation.ValidationErrors
 import java.util.Locale
 import java.math.BigDecimal
 import kotlin.test.Test
@@ -94,13 +95,20 @@ class ProductTest {
 
     @Test
     fun testCreateReportsTheTranslationsWithTheSkuAndPrice() {
-        val texts = mapOf("en" to ProductTextInput(" ", ""), "en_US" to ProductTextInput("Lamp", ""))
+        val texts = mapOf("en" to ProductTextInput(" ", "A description"), "en_US" to ProductTextInput("Lamp", "A description"))
 
         assertEquals(
             listOf(
                 FieldInvalid("sku", PatternMismatch("\\S+", "")),
-                FieldInvalid("translations", FieldInvalid("en", FieldInvalid("name", Blank))),
-                FieldInvalid("translations", FieldInvalid("en_US", MalformedLanguageTag("en_US"))),
+                FieldInvalid(
+                    "translations",
+                    ValidationErrors(
+                        listOf(
+                            FieldInvalid("en", FieldInvalid("name", Required)),
+                            FieldInvalid("en_US", MalformedLanguageTag("en_US"))
+                        )
+                    )
+                ),
                 FieldInvalid("price", Negative(BigDecimal("-0.01")))
             ),
             problems(Product.create(id, "", texts, cents(-1), at))
@@ -109,11 +117,11 @@ class ProductTest {
 
     @Test
     fun testUpdateReportsTheTranslationsWithThePrice() {
-        val texts = mapOf("es" to ProductTextInput("Lámpara", ""))
+        val texts = mapOf("es" to ProductTextInput("Lámpara", "A description"))
 
         assertEquals(
             listOf(
-                FieldInvalid("translations", MissingKey(ProductTranslations.DEFAULT_LOCALE)),
+                FieldInvalid("translations", ValidationErrors(listOf(MissingKey(ProductTranslations.DEFAULT_LOCALE)))),
                 FieldInvalid("price", Negative(BigDecimal("-0.01")))
             ),
             problems(product().update(texts, cents(-1), at))

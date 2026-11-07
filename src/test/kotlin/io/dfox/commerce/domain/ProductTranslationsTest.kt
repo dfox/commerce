@@ -3,7 +3,7 @@ package io.dfox.commerce.domain
 import io.dfox.commerce.validation.FieldInvalid
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
-import io.dfox.commerce.validation.Blank
+import io.dfox.commerce.validation.Required
 import io.dfox.commerce.validation.MalformedLanguageTag
 import io.dfox.commerce.validation.MaxLengthExceeded
 import io.dfox.commerce.validation.MissingKey
@@ -61,10 +61,10 @@ class ProductTranslationsTest {
     fun testANameCannotBeBlankOrTooLong() {
         val tooLong = "x".repeat(Product.MAX_NAME_LENGTH + 1)
 
-        assertEquals(listOf(FieldInvalid("name", Blank)), ProductText.of(" ", "").getError())
+        assertEquals(listOf(FieldInvalid("name", Required)), ProductText.of(" ", "A description").getError())
         assertEquals(
             listOf(FieldInvalid("name", MaxLengthExceeded(Product.MAX_NAME_LENGTH, tooLong.length))),
-            ProductText.of(tooLong, "").getError()
+            ProductText.of(tooLong, "A description").getError()
         )
     }
 
@@ -74,7 +74,7 @@ class ProductTranslationsTest {
 
         assertEquals(
             listOf(
-                FieldInvalid("name", Blank),
+                FieldInvalid("name", Required),
                 FieldInvalid("description", MaxLengthExceeded(Product.MAX_DESCRIPTION_LENGTH, tooLong.length))
             ),
             ProductText.of(" ", tooLong).getError()
@@ -100,7 +100,7 @@ class ProductTranslationsTest {
     @Test
     fun testParsesTagsAsGivenIntoLocales() {
         val parsed = ProductTranslations.parse(
-            mapOf("en" to ProductTextInput("Lamp", ""), "ES-mx" to ProductTextInput("Lamparita", ""))
+            mapOf("en" to ProductTextInput("Lamp", "A description"), "ES-mx" to ProductTextInput("Lamparita", "A description"))
         ).unwrap()
 
         assertEquals(setOf(Locale.ENGLISH, Locale.forLanguageTag("es-MX")), parsed.byLocale.keys)
@@ -111,10 +111,10 @@ class ProductTranslationsTest {
         assertEquals(
             listOf(
                 FieldInvalid("en_US", MalformedLanguageTag("en_US")),
-                FieldInvalid("en_US", FieldInvalid("name", Blank))
+                FieldInvalid("en_US", FieldInvalid("name", Required))
             ),
             ProductTranslations.parse(
-                mapOf("en" to ProductTextInput("Lamp", ""), "en_US" to ProductTextInput(" ", ""))
+                mapOf("en" to ProductTextInput("Lamp", "A description"), "en_US" to ProductTextInput(" ", "A description"))
             ).getError()
         )
     }

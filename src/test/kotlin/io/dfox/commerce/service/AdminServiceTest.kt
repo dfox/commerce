@@ -114,15 +114,15 @@ class AdminServiceTest {
     fun testCreateProductReportsEveryProblem() = runBlocking {
         assertEquals(
             InvalidProduct(listOf(FieldInvalid("sku", PatternMismatch("\\S+", "")), FieldInvalid("price", Negative(BigDecimal("-0.01"))))),
-            service.createProduct("", ProductTranslations.default("Lamp", "").unwrap().toInput(), cents(-1)).getError()
+            service.createProduct("", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(-1)).getError()
         )
     }
 
     @Test
     fun testCreateProductReportsDuplicateSku() = runBlocking {
-        val _ = service.createProduct("SKU-1", ProductTranslations.default("Lamp", "").unwrap().toInput(), cents(1)).unwrap()
+        val _ = service.createProduct("SKU-1", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).unwrap()
 
-        assertEquals(DuplicateSku("SKU-1"), service.createProduct("SKU-1", ProductTranslations.default("Other", "").unwrap().toInput(), cents(1)).getError())
+        assertEquals(DuplicateSku("SKU-1"), service.createProduct("SKU-1", ProductTranslations.default("Other", "A description").unwrap().toInput(), cents(1)).getError())
     }
 
     @Test
@@ -140,15 +140,15 @@ class AdminServiceTest {
 
     @Test
     fun testUpdateProductReportsUnknownProduct() = runBlocking {
-        assertEquals(ProductNotFound(id), service.updateProduct(id, 0, ProductTranslations.default("Lamp", "").unwrap().toInput(), cents(1)).getError())
+        assertEquals(ProductNotFound(id), service.updateProduct(id, 0, ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).getError())
     }
 
     @Test
     fun testUpdateProductRejectsAStaleVersion() = runBlocking {
         saveProduct()
-        val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", "").unwrap().toInput(), cents(1)).unwrap()
+        val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", "A description").unwrap().toInput(), cents(1)).unwrap()
 
-        assertEquals(ProductChanged(id), service.updateProduct(id, 0, ProductTranslations.default("Stale", "").unwrap().toInput(), cents(2)).getError())
+        assertEquals(ProductChanged(id), service.updateProduct(id, 0, ProductTranslations.default("Stale", "A description").unwrap().toInput(), cents(2)).getError())
         assertEquals("Newer", productRepository.findById(id)?.name)
     }
 
@@ -156,21 +156,21 @@ class AdminServiceTest {
     fun testUpdateProductReportsAChangeAfterItsCheck() = runBlocking {
         saveProduct()
         productRepository.beforeNextSave = {
-            val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", "").unwrap().toInput(), cents(1)).unwrap()
+            val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", "A description").unwrap().toInput(), cents(1)).unwrap()
         }
 
-        assertEquals(ProductChanged(id), service.updateProduct(id, 0, ProductTranslations.default("Stale", "").unwrap().toInput(), cents(2)).getError())
+        assertEquals(ProductChanged(id), service.updateProduct(id, 0, ProductTranslations.default("Stale", "A description").unwrap().toInput(), cents(2)).getError())
         assertEquals("Newer", productRepository.findById(id)?.name)
     }
 
     @Test
     fun testUpdateProductReportsInvalidValuesBeforeAStaleVersion() = runBlocking {
         saveProduct()
-        val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", "").unwrap().toInput(), cents(1)).unwrap()
+        val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", "A description").unwrap().toInput(), cents(1)).unwrap()
 
         assertEquals(
             InvalidProduct(listOf(FieldInvalid("price", Negative(BigDecimal("-0.01"))))),
-            service.updateProduct(id, 0, ProductTranslations.default("Newest", "").unwrap().toInput(), cents(-1)).getError()
+            service.updateProduct(id, 0, ProductTranslations.default("Newest", "A description").unwrap().toInput(), cents(-1)).getError()
         )
     }
 
@@ -232,7 +232,7 @@ class AdminServiceTest {
 
     @Test
     fun testPublishesProductEventsFromTheRepository() = runBlocking {
-        val created = service.createProduct("SKU-1", ProductTranslations.default("Lamp", "").unwrap().toInput(), cents(1)).unwrap()
+        val created = service.createProduct("SKU-1", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).unwrap()
 
         assertEquals(created.product.id, assertNotNull(service.events.replayCache.single()).productId)
     }

@@ -169,9 +169,9 @@ class CheckoutService(
                 OrderLine(
                     line.productId,
                     product?.sku.orEmpty(),
-                    // An ID is always a valid name, so this can't fail
+                    // An ID is always a valid name and description, so this can't fail
                     product?.translations
-                        ?: ProductTranslations.default(line.productId.toString(), "").unwrap(),
+                        ?: ProductTranslations.default(line.productId.toString(), line.productId.toString()).unwrap(),
                     line.quantity,
                     line.unitPrice
                 )

@@ -30,7 +30,7 @@ class RevenueServiceTest {
         Order.place(
             Uuid.random(),
             Uuid.random(),
-            listOf(OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", "").unwrap(), quantity, Money.usd(price).unwrap())),
+            listOf(OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), quantity, Money.usd(price).unwrap())),
             at
         )
 

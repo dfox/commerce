@@ -1,7 +1,9 @@
 package io.dfox.commerce.api
 
+import io.dfox.commerce.api.FieldProblem.*
 import io.dfox.commerce.validation.Blank as DomainBlank
 import io.dfox.commerce.validation.FieldInvalid
+import io.dfox.commerce.validation.Required
 import io.dfox.commerce.validation.MalformedLanguageTag as DomainMalformedLanguageTag
 import io.dfox.commerce.validation.MaxDecimalPlacesExceeded as DomainMaxDecimalPlacesExceeded
 import io.dfox.commerce.validation.MaxLengthExceeded as DomainMaxLengthExceeded
@@ -10,8 +12,10 @@ import io.dfox.commerce.validation.MissingKey as DomainMissingKey
 import io.dfox.commerce.validation.Negative as DomainNegative
 import io.dfox.commerce.validation.NoLanguage as DomainNoLanguage
 import io.dfox.commerce.validation.PatternMismatch as DomainPatternMismatch
+import io.dfox.commerce.validation.Required as DomainRequired
 import io.dfox.commerce.validation.ValidationError
 import io.dfox.commerce.validation.ValidationErrors
+
 import java.util.Locale
 
 /**
@@ -23,6 +27,8 @@ sealed class FieldProblem(val error: String) {
     abstract val field: String
 
     data class Blank(override val field: String): FieldProblem("BLANK")
+
+    data class Required(override val field: String): FieldProblem("REQUIRED")
 
     data class MaxLengthExceeded(
         override val field: String,
@@ -65,15 +71,16 @@ private fun ValidationError.toApi(path: List<String>): List<FieldProblem> {
     return when (this) {
         is FieldInvalid -> error.toApi(path + this.field)
         is ValidationErrors -> errors.flatMap { error -> error.toApi(path) }
-        is DomainBlank -> listOf(FieldProblem.Blank(field))
-        is DomainMaxLengthExceeded -> listOf(FieldProblem.MaxLengthExceeded(field, expected, actual))
-        is DomainPatternMismatch -> listOf(FieldProblem.PatternMismatch(field))
-        is DomainNegative -> listOf(FieldProblem.Negative(field, actual.toPlainString()))
-        is DomainMaxDecimalPlacesExceeded -> listOf(FieldProblem.MaxDecimalPlacesExceeded(field, expected, actual))
-        is DomainMaxWholeDigitsExceeded -> listOf(FieldProblem.MaxWholeDigitsExceeded(field, expected, actual))
-        is DomainMissingKey<*> -> listOf(FieldProblem.MissingKey(field, expected.toApiKey()))
-        is DomainNoLanguage -> listOf(FieldProblem.NoLanguage(field, actual.toLanguageTag()))
-        is DomainMalformedLanguageTag -> listOf(FieldProblem.MalformedLanguageTag(field, tag))
+        is DomainBlank -> listOf(Blank(field))
+        is DomainMaxLengthExceeded -> listOf(MaxLengthExceeded(field, expected, actual))
+        is DomainPatternMismatch -> listOf(PatternMismatch(field))
+        is DomainNegative -> listOf(Negative(field, actual.toPlainString()))
+        is DomainMaxDecimalPlacesExceeded -> listOf(MaxDecimalPlacesExceeded(field, expected, actual))
+        is DomainMaxWholeDigitsExceeded -> listOf(MaxWholeDigitsExceeded(field, expected, actual))
+        is DomainMissingKey<*> -> listOf(MissingKey(field, expected.toApiKey()))
+        is DomainNoLanguage -> listOf(NoLanguage(field, actual.toLanguageTag()))
+        is DomainMalformedLanguageTag -> listOf(MalformedLanguageTag(field, tag))
+        is DomainRequired -> listOf(Required(field))
     }
 }
 

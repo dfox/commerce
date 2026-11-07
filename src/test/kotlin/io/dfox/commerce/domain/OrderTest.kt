@@ -14,7 +14,7 @@ class OrderTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
     private fun line(quantity: Int, price: Long) =
-        OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", "").unwrap(), quantity, Money.usd(price).unwrap())
+        OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), quantity, Money.usd(price).unwrap())
 
     @Test
     fun testPlacingStartsAtSequenceZero() {
