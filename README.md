@@ -25,7 +25,11 @@ It's an example application, and that explains much of what it does and doesn't 
 
 ## Purpose and scope
 
-**Implemented:** a product catalogue with prices and translated text, a cart, stock tracking, time-limited stock reservations, a checkout flow, orders and their history, a live event log, a React UI over all of them, and a separate admin page for editing products and stock.
+This application is designed to demonstrate multiple programming concepts in a concrete, and easily understood way. The codebase is relatively small. There are no infrastructure dependencies like databases or message busses. Rather, there are a number of simple, in memory implementations of the various components which allow the developer to see how a production-ready version could be implemented. 
+
+The core of the application follows Domain Driven Design principles. There are aggregates and entities and value objects which hold the data and implement the business logic. A service layer provides the main API and sequences the necessary side effects such as loading entities, saving events, and other tasks. Importantly, the core contains no dependencies on any infrastructure. All access to things like databases and message busses are done via interfaces in the language of the domain. This allows the core to easily gain 100% test coverage. When infrastructure is added, it goes in its own package, `infrastructure`, which depends on the core and never the other way round.
+
+Another core aspect of this application's design is that it is event driven from the bottom up. Entities are immutable in this application. In fact, wherever possible, immutable data structures are used throughout. When entities are changed, they do not immediately return a new version of themselves. Instead, they return an event which describes the change which occurred. That event can be applied to the entity to calculate the new state. The advantage of such a design is that every change is recorded as it happened. A cart's state is calculated completely from the history of its changes, and the other objects record their changes as events alongside their current state.
 
 **Deliberately or currently absent:**
 
@@ -57,7 +61,7 @@ If the server starts successfully, you'll see the following output:
 
 ### How the build works
 
-The React app lives in `frontend/`, with the shop and the admin page as separate bundles. Gradle downloads Node, builds the app and packages it into the server's resources, so they're served at http://localhost:8080/ and http://localhost:8080/admin with no separate step.
+The React app lives in `frontend/`, with the shop and the admin page as separate bundles. Gradle downloads Node, builds the app and packages it into the server's resources, so they're served at http://localhost:8080/ and http://localhost:8080/admin.
 
 Gradle owns the whole build, so there's no separate frontend step:
 
@@ -102,7 +106,7 @@ The admin page at http://localhost:8080/admin creates and edits products and cha
 
 ### Languages
 
-A product's name and description are translated, and responses follow the request's `Accept-Language`. `es-MX` falls back to `es`, and then to the default language, `en`, which every product must have. The admin page edits each language, and leaving a language empty removes its translation. Orders keep every translation as it was when they were placed.
+A product's name and description are translated, and responses follow the request's `Accept-Language`. `es-MX` falls back to `es`, and then to the default language, `en`, which every product must have. The admin page edits each language, and leaving a language empty removes its translation. Each translation needs both a name and a description. Orders keep every translation as it was when they were placed.
 
 ### Logging
 
@@ -117,14 +121,15 @@ The domain and service layers don't log. Repositories and services publish event
 ```
 frontend (React)
     │  JSON over HTTP, Server-Sent Events
-http      Routing.kt, Serialization.kt, main.kt
+http        Routing.kt, AdminRouting.kt, Serialization.kt, main.kt
     │
-api       Wire DTOs and domain-to-DTO mapping
-service   CartService, CheckoutService, AdminService
+api         Wire DTOs and domain-to-DTO mapping
+service     CartService, CheckoutService, AdminService
     │
-domain    Aggregates, events, errors and repository interfaces
+domain      Aggregates, events, errors and repository interfaces
+validation  Validation functions and their errors, used by the domain
 
-infrastructure   In-memory repositories, periodic jobs
+infrastructure   In-memory repositories, periodic jobs, the revenue projection
 ```
 
 `domain` and `service` hold the application's logic, and don't schedule work, log or use any framework. Infrastructure depends on them and never the other way round. They do use coroutines, because their functions suspend, repository interfaces expose their events as a `SharedFlow`, and services publish their own events and errors on flows.
@@ -133,20 +138,7 @@ Routes call services and never touch repositories. Services return domain object
 
 ### Separate wire types
 
-The `api` package has its own `Cart`, `CartItem`, `Product`, `AdminProduct`, `Checkout` and event types, separate from the domain ones. This lets the API differ from the domain model:
-
-- A domain `CartItem` holds only a product ID, quantity and timestamp. The API version adds the SKU, name, description, unit price and line total, which are joined in at read time.
-- A domain `Product` holds text in every language. The API version holds it in the one the client asked for, and only `AdminProduct` has them all, for editing.
-- A domain `Product` knows nothing about stock. The API version adds `available`, and the separate `AdminProduct` adds its version and full stock levels, so the shop's `GET /products` doesn't expose them.
-- The domain `ReservationStatus` is a sealed hierarchy. The API flattens it to one string, using the release reason as the status (`CANCELLED`, `EXPIRED` or `CART_CHANGED`).
-
-### "Checkout" outside, "Reservation" inside
-
-There is no `Checkout` domain type. The service and API call it a checkout, and the inventory domain calls the same thing a `Reservation`, because to inventory it's only a time-limited hold on stock. A checkout's ID is its reservation's ID. The reservation also carries the checkout's prices, which inventory never reads ([Prices are fixed when a checkout starts](#prices-are-fixed-when-a-checkout-starts)).
-
-### Repository interfaces and implementations are separate
-
-The interfaces are in `domain`, and the in-memory implementations are in `infrastructure`, with their locks, concurrent maps and publishing. Only `Dependencies` and tests refer to the implementations. The interfaces are written for a real database: they're `suspend`, and `InventoryRepository` documents that each stock-changing method "maps to one database transaction."
+The `api` package has its own `Cart`, `CartItem`, `Product`, `AdminProduct`, `ProductText`, `Checkout`, `Order`, `Money`, `FieldProblem` and event types, separate from the domain ones. This lets the API differ from the domain model.
 
 ### Manual dependency injection
 
@@ -159,13 +151,10 @@ The work itself is an ordinary service method, `CartService.updateSnapshots` or 
 `PeriodicJob` in `infrastructure` provides only the timer. `Dependencies` builds one for each method, and `main` starts them with `launchIn` on the Ktor `Application`, so they stop with the server.
 
 - They run on `Dispatchers.Default` with a default interval of 5 seconds.
-- A run with nothing to do reports nothing.
-- The service methods rethrow `CancellationException`, and report any other exception as a `ServiceFailure`. Continuing is safe because neither is needed for correct reads: snapshots only speed up reads, and expiry is also checked when a reservation is used.
-- They're started in `main`, not in `configureRouting`, so HTTP tests don't run them. Those tests trigger the work directly and stay deterministic.
 
 ### How far CQRS goes
 
-The separation of commands and queries is real but lightweight:
+Separation of commands and queries is lightweight:
 
 - **Commands** go through an aggregate that decides what happened, producing an event that's then saved.
 - **Queries** read from the repositories and compose read models, such as cart plus product details or product plus availability.
@@ -177,19 +166,19 @@ There's no separate read store: reads and writes share a repository.
 
 ## Domain model
 
-There are five kinds of domain object, each handled differently according to what it needs. The reasons in this table are *(inferred)*.
+There are five kinds of domain object:
 
-| Concept | Style | Why |
-|---|---|---|
-| `Cart` | Event-sourced aggregate | Current state is derived entirely from its events. |
-| `InventoryItem` | Current state plus a ledger, updated together | Every stock change must be auditable and also immediately readable. |
-| `Reservation` | Immutable record, replaced in the store when its status changes | It's a process state rather than a history. Its stock effects are recorded on the inventory ledger. |
-| `Order` | Immutable record, created by one event | It's what was bought, as it was at the time, so nothing should change it. |
-| `Product` | Current state plus an event history, updated together | Changes need validating and need to be visible to anything that reacts to them, but nothing needs to rebuild a product by replaying. |
+| Concept | What it models |
+|---|---|
+| `Cart` | A shopper's basket: the products they've chosen and how many of each, before they check out. |
+| `InventoryItem` | The stock of one product: how many are on hand, how many are held for checkouts, and every change to those counts. |
+| `Reservation` | A checkout in progress: the stock held for a cart at the prices it was offered, until the purchase is completed, cancelled or expires. |
+| `Order` | A completed purchase: what was bought, how many, and at what price, as it was at the time. |
+| `Product` | Something the store sells: its SKU, its name and description in each language, and its price. |
 
 ### Deciding is separate from applying
 
-All three aggregates split a change into two steps:
+`Cart`, `InventoryItem`, `Product` and `Order` split a change into two steps:
 
 - **Decide:** `Cart.addItem`, `InventoryItem.receive` and `Product.update` validate the request and return `Result<Event, Error>`. They don't change anything.
 - **Apply:** `applyEvent` takes an event and returns a new immutable aggregate.
@@ -201,51 +190,12 @@ The aggregate's state therefore only ever changes through events, and replaying 
 - `Cart`, `InventoryItem` and `Product` have private constructors, so they can only be created through their factories and events.
 - `CartItem`'s factory is `internal`.
 - `CartCreated` has a private primary constructor that fixes its sequence number at 0. `ProductCreated` does the same. `@ConsistentCopyVisibility` stops `copy` from getting around this, and `InventoryItem` and `Product` use the same annotation.
+- `Money`, `ProductText` and `ProductTranslations` have private constructors and a validating `of` that returns a `Result`, so a value that exists is valid. `Product.of` checks the SKU in the same way.
 - `init` blocks enforce constructor invariants, including `reserved in 0..onHand` and a non-empty `Reservation` with no repeated product.
 
 ### Time is passed in
 
 Domain methods take an `Instant` rather than reading the clock, so they stay pure and testable. `now()` in `service/Clock.kt` is the only place that reads the system clock, and services take it as an injected `clock`.
-
-### Cart decisions
-
-- **Adding an existing product produces `CartItemQuantityUpdated`.** `CartItemAdded` means a new line, and applying it to an existing line is treated as a bug.
-- **Quantity events carry the resulting total, not a delta.** Each event states the line's quantity after the change.
-- **A quantity of 0 is invalid.** Removing a line is its own operation and its own event, `CartItemRemoved`.
-- **Overflow is checked by subtraction.** `quantity > MAX_QUANTITY - existingQuantity` can't overflow, unlike adding the two together. Inventory does the same with `Int.MAX_VALUE - onHand`.
-- **Items keep the order they were added**, including when a quantity changes. The UI relies on this.
-- **Checking out leaves the cart reusable.** `CartCheckedOut` empties the cart and keeps its identity and event history, so the same cart can check out again.
-- **The cart knows nothing about checkouts.** The "can't change during checkout" rule lives in `CartService`, which coordinates the two aggregates.
-- **The cart knows nothing about prices.** Its events hold no price, so unit prices, line totals and the total are worked out from the products' current prices each time it's read.
-
-### Money
-
-`Money` holds a `BigDecimal` amount in the currency's main unit, such as dollars, so arithmetic is exact and nothing can overflow, which means prices need no upper limit. It's always held to the currency's number of decimal places, because `BigDecimal` alone treats `19.9` and `19.90` as unequal. Under the [core error rule](#the-core-rule), each of its failures is a bug rather than something a caller can cause:
-
-- A negative amount, a fraction of a cent, or adding a different currency throws.
-
-Admins type prices, so an invalid one is a caller's mistake rather than a bug. `Money.of` therefore returns a `Result` with the first `ValidationError` it finds, which `Product` tags as the `price` field, and a request sends only an amount, so it can't introduce a second currency. The one limit is 30 digits before the decimal point. That isn't a limit on prices, which is about 10³⁰ dollars: it stops a short input such as `1e1000000000` from taking a huge amount of memory to make exact.
-
-### Product decisions
-
-- **Validation reports every problem at once**, so that a form can mark every wrong field. This is the same reasoning as a shortage listing every short line. Each rule is a function in the `validation` package, such as `maxLength` or `notBlank`, which returns a `Result` with a `ValidationError` describing what was wrong. `collect` runs several checks and keeps every error, and `forField` wraps an error in `FieldInvalid` to say which field it's about. A field inside another is wrapped at each level, so the Spanish name's error is under `translations`, then `es`, then `name`. `Product.create` and `update` take the text as it was given, keyed by language tag, just as they take a raw SKU and price, so one `collect` checks the SKU, every tag and text, and the price, and a request gets every problem at once. A check that reports several errors, such as the translations, is passed to `collect` as one `ValidationErrors`, which `collect` reports one by one.
-- **The API sends each problem with its field and values**, such as `{"field":"translations.es.name","error":"MAX_LENGTH_EXCEEDED","expected":200,"actual":201}`, in an `INVALID_PRODUCT` error. The client owns the wording, as with every other error, so it can say exactly what's wrong, and mark the one field it's about. A regular expression isn't sent, since the client explains it for each field.
-- **A SKU can't change.** It's an identifier, so `ProductUpdated` doesn't carry one, and uniqueness only has to be checked on creation.
-- **Name and description are translated, and nothing else is.** `translations` is a map from language to text, with one store-wide default language, `en`, that every product must have. Keeping the map on the product means text and price change together, under one version check and one event history. The cost is that editing a translation can conflict with someone changing the price.
-- **The domain has no current language.** Locales are `java.util.Locale`, and `textFor` takes the language ranges that a caller prefers and uses `Locale.lookup` to find the best match. A region falls back to its language, such as `es-MX` to `es`, and then to the default, so there's always text to show.
-- **Events hold the resulting values rather than what changed**, as quantity events do. Comparing an event with the one before it shows what changed, including the old price.
-- **Products can't be deleted.** See [Purpose and scope](#purpose-and-scope).
-
-### Validation order
-
-The order in which errors are reported is deliberate, and tests pin it:
-
-1. A checkout in progress is reported before any other validation (`testCheckoutInProgressReportedBeforeOtherValidation`).
-2. For a quantity update, a missing item is reported before an invalid quantity.
-3. For an add, an invalid quantity is reported before an unknown product.
-4. For a product update, invalid values are reported before a stale version, because reloading wouldn't fix them.
-
----
 
 ## Event sourcing and persistence
 
@@ -253,39 +203,17 @@ The order in which errors are reported is deliberate, and tests pin it:
 
 `InMemoryCartRepository` stores an append-only list of events per cart. `findCart` rebuilds a cart by replaying events on top of the latest snapshot.
 
-### Snapshots are an optimization only
-
-- Saving a cart doesn't touch its snapshot. A background job calls `updateSnapshots` every 5 seconds.
-- The interface documents that `findCart` "is correct however far behind they are, but has more events to replay."
-- **Read order matters:** `findCart` reads the snapshot first, then the events. Snapshots are built only from saved events, so the events read afterward can never be behind the snapshot.
-- **One bad cart doesn't stop the others.** `updateSnapshots` returns a `SnapshotUpdates` with a per-cart failure map, and the job publishes a `CartSnapshotFailed` for each failure.
-
-### A save trusts the sequence number
-
-`save` doesn't load the cart and replay the event against it. `Cart.checkEvent` checks only what it can without the cart (the quantity), and a matching sequence number is taken as evidence that the event came from a cart at the previous version. Saving therefore stays cheap. The cost is that a wrongly constructed event with a correct sequence number would be stored and only fail when replayed. Isolating snapshot failures per cart limits the damage from that *(inferred)*.
-
 ### Publishing happens at the repository
 
-Each repository owns a `SharedFlow` of its events, and services simply expose it, as in `cartRepository.events`. This puts publishing in the one place that knows an event was really saved *(inferred)*. Tests confirm that only saved events are published.
+Each repository owns a `SharedFlow` of its events, and services simply expose it, as in `cartRepository.events`. This puts publishing in the one place that knows an event was really saved. 
 
 ### Event flow configuration
 
 Every flow of events or errors comes from `eventFlow` in `service`, whether it carries a repository's events or a service's own events or errors:
 
-```kotlin
-MutableSharedFlow(
-    replay = EVENT_REPLAY_SIZE,
-    extraBufferCapacity = EVENT_BUFFER_SIZE,
-    onBufferOverflow = BufferOverflow.DROP_OLDEST
-)
-```
-
-- **`DROP_OLDEST`** means `tryEmit` never fails, and a slow subscriber misses events rather than holding up a save. Publishing favours write availability over complete delivery, and tests cover both slow and failing subscribers.
-- **Replay of 5** gives a new subscriber some recent history.
-- **A buffer of 1024** lets a subscriber fall behind during a burst without missing anything, which the log depends on. A checkout alone publishes one stock event per line, all at once.
-- **Events are emitted outside the lock**, so subscribers never run while holding it.
-
-The flow is a notification channel, so it isn't a reliable source of the full history. `findEvents` is.
+- **Replay of 5**, so a new subscriber gets the most recent events.
+- **A buffer of 1024**, so a burst doesn't make publishers wait.
+- **`DROP_OLDEST`**, so publishing never suspends. A subscriber more than 1024 events behind loses the oldest.
 
 ### The event stream and logging
 
@@ -305,32 +233,17 @@ The logger decides how messages become JSON, so the domain needs no serializatio
 - **It adds `type`**, the class name, because most messages don't say what they are.
 - **An exception is its text.** A failure's stack trace goes to logback as usual, rather than into its JSON.
 - **A `ReservationStatus` is its text**, because some statuses have no fields for JSON to show.
+- **A validation error says which one it is**, with its own `type`, because several have the same fields.
+- **A locale is its tag**, such as `es-MX`, as a key or a value.
 - **A message that can't be converted is logged as text**, so that it can't stop everything after it from being logged.
 
-Each service publishes every error it returns on an `errors` flow, as well as returning it, so an error reaches the event stream whoever called the service. A service failure is a warning because a caller can cause it, and it has already been reported to that caller. A background failure has no caller to tell, so the log is the only place it appears.
+Each service publishes every error it returns on an `errors` flow, as well as returning it, so an error reaches the event stream whoever called the service. A service error is a warning because a caller can cause it, and it has already been reported to that caller. A background failure has no caller to tell, so the log is the only place it appears.
 
 This is separate from the event log in the UI. `/events` sends only domain events, because it's a view of the domain for clients, whereas the event stream is for operating the application. Anything else that needs to see everything can collect the event stream too, and it will get its own subscription.
 
-### Revenue is a read model
+### Revenue
 
-`RevenueService` keeps the money made from orders, for the admin page. On starting, it adds up the orders in `OrderRepository`, and after that it adds each `OrderPlaced` from the same repository. A retried checkout saves no second order, so it can't add twice.
-
-- **It subscribes before reading.** `onSubscription` reads the repository after the subscription exists, so an order during the read can't be missed.
-- **Each order is counted once.** An order can be in both the read and the events, including those replayed to a new subscriber, so it remembers each order it has counted.
-- **It listens to one flow rather than `Dependencies.events`.** A merged `Flow` can't say when it has subscribed, which the first point relies on.
-- **Browsers get the whole total, not changes.** `GET /admin/revenue` sends the current total on connecting and each new one after that, through a `StateFlow`. A client that skips a value or reconnects is still correct.
-
-The total can only be as complete as the events: a subscriber more than 1024 events behind would lose a sale until the next restart ([gaps](#known-gaps-and-open-questions)).
-
-### Sequence numbers
-
-| Stream | First sequence number | `version` |
-|---|---|---|
-| Cart | 0 (`CartCreated`) | Sequence number of the latest event |
-| Inventory | 1 | Sequence number of the latest event, or 0 if none |
-| Product | 0 (`ProductCreated`) | Sequence number of the latest event |
-
-The difference follows from the models: carts and products have an explicit creation event, while an inventory item springs into existence the first time stock is received.
+The `RevenueService` demonstrates how an event stream can be used to project data from across the system. The service tracks completed orders and keeps that up to date with historic sales so the application can provide live revenue updates to the admin page as users buy products.
 
 ### Seed data
 
@@ -513,10 +426,10 @@ Results use `kotlin-result` (`com.michael-bull.kotlin-result`). The compiler fla
 Errors are sealed hierarchies, so every `when` is exhaustive and a new error forces each mapping to be updated.
 
 ```
-Domain:   CartError ◀── CartRepositoryError      InventoryError
-                │                                     │
-Service:  CartServiceError                   CheckoutServiceError
-                │                                     │
+Domain:   CartError ◀── CartRepositoryError   InventoryError   ProductError   ValidationError
+              │                                  │                  │              │
+Service:  CartServiceError              CheckoutServiceError   AdminServiceError ◀─┘
+              │                                  │                  │
 HTTP:     status code + ApiError
 ```
 
@@ -526,6 +439,12 @@ HTTP:     status code + ApiError
 - All three services' hierarchies extend `ServiceError`, and each service publishes the errors it returns on an `errors` flow, for the event stream.
 - Background work has no caller to explain an error to, so a failure is a `ServiceFailure` holding the exception. These are also part of their service's error hierarchy, such as `CheckoutServiceError.ReservationExpiryFailed`, so they're published on its `errors` flow. Routes treat receiving one as a bug, and the logger checks for `ServiceFailure` first so that it stays an ERROR with its cause.
 - Mappings throw for impossible cases, such as `CartAlreadyExists` when changing an existing cart. The type system allows those cases, but reaching one indicates a bug.
+
+### Validation
+
+Each rule is a function in the `validation` package, such as `maxLength` or `required`, that returns a `Result` with a `ValidationError`. `collect` runs several checks and reports every error, so a form can mark every wrong field at once. `field` wraps an error in `FieldInvalid` to say which field it's about, at each level, so the Spanish name's error is under `translations`, then `es`, then `name`. A check with several errors, such as the translations, is passed to `collect` as one `ValidationErrors`.
+
+`Product.create` and `update` take the raw SKU, text keyed by language tag, and price, and check them in one `collect`, so a request gets every problem in one response. The API sends each one as a `FieldProblem` with a path, a code and its values, such as `{"field":"translations.es.name","error":"MAX_LENGTH_EXCEEDED","expected":200,"actual":201}`.
 
 ---
 
@@ -549,7 +468,7 @@ HTTP:     status code + ApiError
 | `GET /admin/orders` | All orders, newest first |
 | `GET /admin/products` | All products with their versions and stock levels |
 | `POST /admin/products` | Create a product, with no stock. Returns 201. |
-| `PUT /admin/products/{id}` | Change a product's name, description and price, sending the version that was read |
+| `PUT /admin/products/{id}` | Change a product's translations and price, sending the version that was read |
 | `POST /admin/products/{id}/stock/receive` | Add stock |
 | `POST /admin/products/{id}/stock/remove` | Remove stock that isn't reserved |
 | `GET /` | The shop, from static resources |
@@ -585,7 +504,7 @@ A number with a fraction is rejected for an integer field such as a quantity, th
 
 SSE fits because the data only flows from server to client, and it works over plain HTTP with browser-managed reconnection *(inferred)*.
 
-- **Merged streams:** cart, inventory, product and order flows are merged into one endpoint, so a client gets one view of the system. The merge doesn't guarantee an order across the two flows, which is why the client sorts events itself.
+- **Merged streams:** cart, inventory, product and order flows are merged into one endpoint, so a client gets one view of the system. The merge doesn't guarantee an order across the four flows, which is why the client sorts events itself.
 - **One kind of message:** every event is a default SSE message, with its type in the data. A client therefore gets every event without listing their names, including ones it doesn't know about yet.
 - **A typed payload:** `api.Event` is a sealed class with one case per domain event, holding only that event's fields. It follows the same pattern as `ApiError`: a stable `type` and the values needed, with the client owning how they're shown. The JSON is flat, such as `{"type":"StockReleased","productId":"…","sequenceNumber":2,"createdAt":"…","quantity":3,"reservationId":"…","reason":"EXPIRED"}`. A new domain event fails the exhaustive `when` in `toApi`, so it can't be left out by accident.
 - **Stable IDs:** `{cartId}:{seq}`, `inventory:{productId}:{seq}`, `product:{productId}:{seq}` and `order:{orderId}:{seq}`. The prefixes stop the streams from colliding, and the client uses these IDs to discard duplicates.
@@ -621,7 +540,7 @@ Loading state is a discriminated union (`loading`, `error` or `loaded`), so inva
 
 The page at `/admin` has a table of products with their stock on the left, and a panel on the right for creating or editing one. Above that panel, `RevenuePanel` shows the total money made, updating live over its own `EventSource`. The left column switches between products and the order history, and each new total reloads the orders, so a sale from the shop appears without another connection.
 
-- **The form shows one language at a time**, to leave room for the rest of the panel. Buttons pick the language and mark any with no translation. A failed save moves to a language with the problem and flags it on its button, so a mistake can't be hidden in a language that isn't showing.
+- **The form shows one language at a time**, to leave room for the rest of the panel. Buttons pick the language and mark any with no translation. If the language showing has no problem, a failed save switches to one that does, and flags each language with a problem on its button, so a mistake can't be hidden in a language that isn't showing.
 - **Each form remembers the version it was filled from.** Reloading the list doesn't change it, so saving can't overwrite a change made since. When the list shows a newer version, the form says so and offers to load the latest values, without discarding what's been typed.
 - **Rejected fields are marked with `aria-invalid`.** `InvalidProductError` keeps the server's problems as well as the message, and each problem's field path says which input to mark, and which language to switch to. Changing a field clears its mark. The price parser reports through the same error, as `NOT_AN_AMOUNT`.
 - **Prices accept either decimal separator and no group separators**, because `1,000` could mean 1 or 1000.
@@ -680,9 +599,10 @@ No mocking library is used. Tests run against real in-memory implementations.
 
 | Level | Files | Focus |
 |---|---|---|
-| Domain | `CartTest`, `InventoryItemTest`, `ProductTest`, `OrderTest`, `MoneyTest` | Decisions, event application, invariants |
+| Domain | `CartTest`, `InventoryItemTest`, `ProductTest`, `ProductTranslationsTest`, `OrderTest`, `MoneyTest` | Decisions, event application, invariants |
+| Validation | `ValidationsTest` | Each rule, and collecting their errors |
 | Repository | `InMemoryCartRepositoryTest`, `InMemoryInventoryRepositoryTest`, `InMemoryProductRepositoryTest`, `InMemoryOrderRepositoryTest` | Conflicts, concurrency, snapshots, publishing, atomicity |
-| Service | `CartServiceTest`, `CheckoutServiceTest`, `AdminServiceTest` | Coordination, ordering, idempotency, cancellation |
+| Service | `CartServiceTest`, `CheckoutServiceTest`, `AdminServiceTest`, `RevenueServiceTest` | Coordination, ordering, idempotency, cancellation, the revenue total |
 | Background work | `BackgroundWorkTest`, `PeriodicJobTest` | What a run returns and publishes, cancellation, repeating until cancelled |
 | Event stream | `EventsTest`, `EventLoggerTest`, `ServiceErrorsTest` | Every source reaching the stream, no loss in a burst, log levels |
 | HTTP | `ServerTest` | Status codes, messages, SSE, the seeded app, static assets |
@@ -692,8 +612,6 @@ No mocking library is used. Tests run against real in-memory implementations.
 **Time is injected.** All three services take a `clock`, and the inventory repository takes `at` arguments, so expiry tests don't have to wait.
 
 The frontend has no automated tests beyond `ServerTest` checking that the app and its assets are served.
-
----
 
 ---
 
@@ -717,7 +635,7 @@ These came up while writing the design notes in this document. They're from read
 
 ### Inconsistencies
 
-9. **A client can receive up to 15 replayed events on connect**, 5 from each of the three domain flows, in no particular order across them.
+9. **A client can receive up to 20 replayed events on connect**, 5 from each of the four domain flows, in no particular order across them.
 10. **`api.Event` and `LogEvent` are kept in step by hand.** Each side's compiler catches a missing case on its own side, but nothing checks that the two match, so a field renamed on the server would still compile on the client. The same is true of `ApiError` and `apiError.ts`.
 
 ### Apparently unused configuration
@@ -732,10 +650,11 @@ These came up while writing the design notes in this document. They're from read
 15. **Deleting a product would break carts that hold it.** `GET /cart/{id}` and starting a checkout both treat a missing product as a bug and throw, so the request fails with a 500. Nothing can delete a product, so this can't happen today, but adding deletion would need a recoverable path or a way to retire products.
 16. **Saving without changing anything still records a `ProductUpdated`**, which a future subscriber would need to allow for.
 17. **The two pages each bundle their own copy of React**, because esbuild's code splitting isn't enabled. That keeps the build simple, at the cost of about 300 KB per page.
+18. **The admin page doesn't explain `REQUIRED` yet.** The server reports a missing name or description as `REQUIRED`, but `apiError.ts` has no case for it, so the message shows as "undefined". The field is still marked.
 
 ### Limits of the event stream
 
-18. **Failures outside the services aren't on the event stream, by design.** The stream covers the application's own state and actions, so Ktor's errors stay with Ktor's logger. A malformed ID or body gets its 400 before any service runs, and nothing is logged for it. An unexpected exception, which indicates a bug, is logged by Ktor.
-19. **Most seed data isn't logged.** `Dependencies` seeds its data before anything can collect the event stream, so the logger only gets the replay of the last 5 events from each flow at startup.
-20. **The event stream has no overall order.** Each flow stays in order, but merging them means that events from different flows can appear in either order, such as a product's `StockReceived` before its `ProductCreated`. Each event's `createdAt` shows when it happened, and the log's own timestamp doesn't.
-21. **The log can still miss events.** A subscriber that falls more than 1024 events behind a flow loses the oldest, because publishing never waits for it. The log could also lose whatever is still buffered when the process stops.
+19. **Failures outside the services aren't on the event stream, by design.** The stream covers the application's own state and actions, so Ktor's errors stay with Ktor's logger. A malformed ID or body gets its 400 before any service runs, and nothing is logged for it. An unexpected exception, which indicates a bug, is logged by Ktor.
+20. **Most seed data isn't logged.** `Dependencies` seeds its data before anything can collect the event stream, so the logger only gets the replay of the last 5 events from each flow at startup.
+21. **The event stream has no overall order.** Each flow stays in order, but merging them means that events from different flows can appear in either order, such as a product's `StockReceived` before its `ProductCreated`. Each event's `createdAt` shows when it happened, and the log's own timestamp doesn't.
+22. **The log can still miss events.** A subscriber that falls more than 1024 events behind a flow loses the oldest, because publishing never waits for it. The log could also lose whatever is still buffered when the process stops.
