@@ -1,9 +1,10 @@
 package io.dfox.commerce.domain.inventory
 
+import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.domain.product.ProductId
 
 
-sealed interface InventoryError
+sealed interface InventoryError : DomainError
 
 data class StockShortage(
     val productId: ProductId,

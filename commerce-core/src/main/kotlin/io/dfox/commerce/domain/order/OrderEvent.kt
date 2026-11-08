@@ -2,11 +2,11 @@ package io.dfox.commerce.domain.order
 
 import io.dfox.commerce.domain.cart.CartId
 import kotlin.time.Instant
-import io.dfox.commerce.domain.Event
+import io.dfox.commerce.domain.DomainEvent
 import io.dfox.commerce.domain.Money
 
 /** A change to one order. An order's sequence numbers start at 0, with [OrderPlaced]. */
-sealed interface OrderEvent : Event {
+sealed interface OrderEvent : DomainEvent {
     val orderId: OrderId
     val sequenceNumber: Int
     val createdAt: Instant

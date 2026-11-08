@@ -1,5 +1,7 @@
 package io.dfox.commerce.domain.payment
 
+import io.dfox.commerce.domain.DomainError
+
 /** Why the card's issuer refused a payment, which the shopper can act on by using another card */
 enum class DeclineReason {
     CARD_DECLINED,
@@ -8,7 +10,7 @@ enum class DeclineReason {
     PROCESSING_ERROR
 }
 
-sealed interface PaymentError
+sealed interface PaymentError : DomainError
 
 data class PaymentDeclined(val reason: DeclineReason): PaymentError
 

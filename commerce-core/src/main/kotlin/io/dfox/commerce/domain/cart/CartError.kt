@@ -1,10 +1,11 @@
 package io.dfox.commerce.domain.cart
 
+import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.inventory.ReservationId
 
 
-sealed interface CartError
+sealed interface CartError : DomainError
 
 data class InvalidQuantity(val quantity: Int): CartError
 

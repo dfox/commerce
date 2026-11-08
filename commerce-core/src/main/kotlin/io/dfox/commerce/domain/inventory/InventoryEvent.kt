@@ -2,10 +2,10 @@ package io.dfox.commerce.domain.inventory
 
 import io.dfox.commerce.domain.product.ProductId
 import kotlin.time.Instant
-import io.dfox.commerce.domain.Event
+import io.dfox.commerce.domain.DomainEvent
 
 /** A change to one product's stock. A product's sequence numbers start at 1. */
-sealed interface InventoryEvent : Event {
+sealed interface InventoryEvent : DomainEvent {
     val productId: ProductId
     val sequenceNumber: Int
     val createdAt: Instant

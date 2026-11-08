@@ -221,9 +221,9 @@ Within `domain`, `service` and `infrastructure`, each part of the business has i
 | `admin` | | `AdminService` | |
 | `revenue` | | | `RevenueService` |
 
-What several of them share stays at the layer's root: `Money` and `Event` in `domain`; `now()`, `eventFlow()`, `ServiceError`, `ServiceEvent` and `ProductShortage` in `service`; and `PeriodicJob` in `infrastructure`.
+What several of them share stays at the layer's root: `Money`, `DomainEvent` and `DomainError` in `domain`; `now()`, `eventFlow()`, `ServiceError`, `ServiceEvent` and `ProductShortage` in `service`; and `PeriodicJob` in `infrastructure`.
 
-A sealed type's subtypes must share its package, so each family is sealed on its own, such as `CartEvent` or `CartServiceError`, while `Event`, `ServiceError` and `ServiceEvent` are only markers. Nothing needs to match those exhaustively: `/events` converts each flow with its own family's mapping before merging them, and the logger only checks a message's type.
+A sealed type's subtypes must share its package, so each family is sealed on its own, such as `CartEvent`, `CartError` or `CartServiceError`, while `DomainEvent`, `DomainError`, `ServiceError` and `ServiceEvent` are only markers. Nothing needs to match those exhaustively: `/events` converts each flow with its own family's mapping before merging them, and the logger only checks a message's type.
 
 ### Separate wire types
 
@@ -551,7 +551,7 @@ HTTP:     status code + ApiError
 - All three services' hierarchies extend `ServiceError`, and each service publishes the errors it returns on an `errors` flow, for the event stream.
 - Background work has no caller to explain an error to, so a failure is a `ServiceFailure` holding the exception. These are also part of their service's error hierarchy, such as `CheckoutServiceError.ReservationExpiryFailed`, so they're published on its `errors` flow. Routes treat receiving one as a bug, and the logger checks for `ServiceFailure` first so that it stays an ERROR with its cause.
 - **Impossible cases throw.** A wrapped domain error can be one that the operation can't produce, such as `CartAlreadyExists` when changing an existing cart, or `AuthorizationClosed` when a checkout captures the authorization it has just made. The type system allows those cases, so the routes have them, but reaching one indicates a bug. Where a service handles a result itself, such as what `reserve` refused, it throws for those cases instead.
-- **The logger tags a wrapped error with its type,** such as `{"type":"CartRefused","error":{"type":"CartVersionConflict",…}}`, because several domain errors have the same fields.
+- **The logger tags a wrapped error with its type,** which it does for every `DomainError` and `ValidationError`, such as `{"type":"CartRefused","error":{"type":"CartVersionConflict",…}}`, because several domain errors have the same fields.
 
 ### Validation
 

@@ -1,11 +1,11 @@
 package io.dfox.commerce.domain.product
 
 import kotlin.time.Instant
-import io.dfox.commerce.domain.Event
+import io.dfox.commerce.domain.DomainEvent
 import io.dfox.commerce.domain.Money
 
 /** A change to one product. A product's sequence numbers start at 0, with [ProductCreated]. */
-sealed interface ProductEvent : Event {
+sealed interface ProductEvent : DomainEvent {
     val productId: ProductId
     val sequenceNumber: Int
     val createdAt: Instant

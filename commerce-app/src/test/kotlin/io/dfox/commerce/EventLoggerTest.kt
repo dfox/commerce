@@ -1,5 +1,7 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.product.ProductVersionConflict
+import io.dfox.commerce.service.admin.AdminServiceError.ProductRefused
 import io.dfox.commerce.domain.inventory.ReservationClosed
 import io.dfox.commerce.domain.cart.CartNotFound as DomainCartNotFound
 import io.dfox.commerce.domain.product.toInput
@@ -170,6 +172,17 @@ class EventLoggerTest {
         val logged = logged(PaymentFailed(1, at, "checkout-1", null, PaymentUnavailable)).single()
 
         assertEquals("PaymentUnavailable", logged.json()["error"]["type"].asText())
+    }
+
+    @Test
+    fun testLogsWhichDomainErrorAServicePassedOn() {
+        val productId = ProductId.random()
+
+        val logged = logged(ProductRefused(ProductVersionConflict(productId, 2, 2))).single()
+
+        assertEquals("ProductRefused", logged.json()["type"].asText())
+        assertEquals("ProductVersionConflict", logged.json()["error"]["type"].asText())
+        assertEquals(productId.toString(), logged.json()["error"]["productId"].asText())
     }
 
     @Test

@@ -3,9 +3,9 @@ package io.dfox.commerce.domain.cart
 import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.inventory.ReservationId
 import kotlin.time.Instant
-import io.dfox.commerce.domain.Event
+import io.dfox.commerce.domain.DomainEvent
 
-sealed interface CartEvent : Event {
+sealed interface CartEvent : DomainEvent {
     val id: CartId
     val createdAt: Instant
     val sequenceNumber: Int

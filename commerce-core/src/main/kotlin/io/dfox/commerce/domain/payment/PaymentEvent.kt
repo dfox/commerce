@@ -1,6 +1,6 @@
 package io.dfox.commerce.domain.payment
 
-import io.dfox.commerce.domain.Event
+import io.dfox.commerce.domain.DomainEvent
 import io.dfox.commerce.domain.Money
 import kotlin.time.Instant
 
@@ -8,7 +8,7 @@ import kotlin.time.Instant
  * What the processor did, as a vendor's event feed or webhooks report it. [sequenceNumber] counts
  * the processor's events in order, and [reference] is the caller's name for the payment.
  */
-sealed interface PaymentEvent : Event {
+sealed interface PaymentEvent : DomainEvent {
     val sequenceNumber: Int
     val createdAt: Instant
     val reference: String?
