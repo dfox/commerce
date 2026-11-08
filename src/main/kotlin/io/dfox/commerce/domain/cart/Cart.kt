@@ -283,21 +283,31 @@ class Cart private constructor(
             Ok(CartCheckoutStarted(id, version + 1, at, reservationId))
         }
 
-    /** Lets the cart change again after its checkout ended without a sale */
-    fun endCheckout(reservationId: Uuid, at: Instant): Result<CartEvent, CartError> =
-        if (checkoutId != reservationId) {
-            Err(NotCheckingOut(reservationId))
-        }
-        else {
-            Ok(CartCheckoutEnded(id, version + 1, at, reservationId))
-        }
+    /** The cart as the checkout holding it sees it, if one is */
+    val heldCheckout: HeldCart?
+        get() = checkoutId?.let { Held(it) }
 
-    /** Empties the cart, because its checkout bought its items */
-    fun checkOut(reservationId: Uuid, at: Instant): Result<CartEvent, CartError> =
-        if (checkoutId != reservationId) {
-            Err(NotCheckingOut(reservationId))
-        }
-        else {
-            Ok(CartCheckedOut(id, version + 1, at, reservationId))
-        }
+    /** The cart as the checkout under [reservationId] sees it, or null if that checkout doesn't hold it */
+    fun heldBy(reservationId: Uuid): HeldCart? =
+        if (checkoutId == reservationId) Held(reservationId) else null
+
+    /**
+     * A cart that a checkout holds. Only that checkout can end the hold or buy the cart, and only
+     * it can get one of these, so neither can fail.
+     */
+    sealed interface HeldCart {
+        val reservationId: Uuid
+
+        /** Lets the cart change again after its checkout ended without a sale */
+        fun endCheckout(at: Instant): CartEvent
+
+        /** Empties the cart, because its checkout bought its items */
+        fun checkOut(at: Instant): CartEvent
+    }
+
+    private inner class Held(override val reservationId: Uuid) : HeldCart {
+        override fun endCheckout(at: Instant): CartEvent = CartCheckoutEnded(id, version + 1, at, reservationId)
+
+        override fun checkOut(at: Instant): CartEvent = CartCheckedOut(id, version + 1, at, reservationId)
+    }
 }

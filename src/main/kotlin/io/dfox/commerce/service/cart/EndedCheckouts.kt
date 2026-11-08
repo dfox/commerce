@@ -3,7 +3,6 @@ package io.dfox.commerce.service.cart
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.map
-import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.cart.Cart
 import io.dfox.commerce.domain.cart.CartRepository
 import io.dfox.commerce.domain.cart.CartRepositoryError
@@ -20,11 +19,10 @@ internal suspend fun releaseEndedCheckout(
     inventoryRepository: InventoryRepository,
     at: Instant
 ): Result<Cart, CartRepositoryError> {
-    val checkoutId = cart.checkoutId
-    if (checkoutId == null || inventoryRepository.findActiveReservation(cart.id, at) != null) {
+    val held = cart.heldCheckout
+    if (held == null || inventoryRepository.findActiveReservation(cart.id, at) != null) {
         return Ok(cart)
     }
-    // The checkout holds the cart, so ending it can't fail
-    val ended = cart.endCheckout(checkoutId, at).unwrap()
+    val ended = held.endCheckout(at)
     return cartRepository.save(ended).map { cart.applyEvent(ended) }
 }

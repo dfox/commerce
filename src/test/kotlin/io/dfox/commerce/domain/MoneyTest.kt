@@ -30,6 +30,12 @@ class MoneyTest {
     }
 
     @Test
+    fun testZeroHasTheCurrencysDecimalPlaces() {
+        assertEquals(Money.usd(0).unwrap(), Money.zero(Money.USD))
+        assertEquals("0", Money.zero(Currency.getInstance("JPY")).amount.toPlainString())
+    }
+
+    @Test
     fun testZeroIsAllowed() {
         assertEquals(Money.usd(0).unwrap(), Money.usd(0).unwrap() * 5)
     }

@@ -176,8 +176,6 @@ class CartService(
             )
             is RepositoryItemNotInCart -> ItemNotInCart(cartId, productId)
             is CartCheckoutInProgress -> CheckoutInProgress(cartId)
-            is NotCheckingOut ->
-                throw IllegalStateException("Cart $cartId isn't checking out: $reservationId")
             is RepositoryCartNotFound -> CartNotFound(cartId)
             is CartVersionConflict -> CartChanged(cartId)
             is CartAlreadyExists ->

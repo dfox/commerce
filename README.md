@@ -419,7 +419,7 @@ The order is deliberate: "so that a failure can't lose a sale, strand stock or t
 
 **`NonCancellable` makes completion finish.** If the caller disconnects partway through, stopping "would leave the reservation completing forever, holding its stock and blocking its cart." `testCompleteFinishesEvenIfTheCallerIsCancelled` covers this.
 
-**Failures after the payment use `unwrap`.** Once the money is taken, a failing cart save, order save or commit is a bug rather than a business outcome, so it throws.
+**Failures after the payment are bugs.** Once the money is taken, a failing cart save, order save or commit is a bug rather than a business outcome, so each throws an `IllegalStateException` saying which guarantee it relied on, such as that only the checkout can change a cart it holds.
 
 ### Payment
 
@@ -458,6 +458,8 @@ Recoverable failures are error classes returned through `Result`, and exceptions
 | Internal misuse | Exception | Reserving a non-new reservation, committing without `beginCompletion` |
 
 Results use `kotlin-result` (`com.michael-bull.kotlin-result`). The compiler flag `-Xreturn-value-checker=full` reports ignored return values, so a `Result` can't be dropped by accident, and a deliberate discard has to be written as `val _ = …`.
+
+**`unwrap` is only for tests.** Unwrapping a result means the caller knows it can't be an error, and that knowledge belongs with the type. So a value that's always valid comes from a factory that can't fail, such as `Money.zero` or `ProductTranslations.forMissingProduct`. A cart that a checkout holds is reached through `Cart.heldBy`, whose `HeldCart` ends or buys it without a `Result`. A failure that only a bug could cause is handled explicitly with an `IllegalStateException` that says why. `SourceRulesTest` fails the build if `unwrap(` appears in the main code, except in `Dependencies`, whose seed data is allowed it for now.
 
 ### Each layer has its own error types
 

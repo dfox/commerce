@@ -44,6 +44,10 @@ data class Money private constructor(val amount: BigDecimal, val currency: Curre
                     Ok(Money(validAmount.setScale(currency.defaultFractionDigits), currency))
                 }
 
+        /** Zero is always a valid amount, in any currency */
+        fun zero(currency: Currency): Money =
+            Money(BigDecimal.ZERO.setScale(currency.defaultFractionDigits), currency)
+
         fun usd(amount: BigDecimal) = of(amount, USD)
 
         fun usd(cents: Long) = of(BigDecimal.valueOf(cents, USD.defaultFractionDigits), USD)

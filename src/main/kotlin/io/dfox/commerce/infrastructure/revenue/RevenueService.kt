@@ -32,7 +32,7 @@ class RevenueService(
      */
     fun launchIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.Default) {
         val counted = mutableSetOf<Uuid>()
-        var total = Money.usd(0).unwrap()
+        var total = Money.zero(Money.USD)
 
         orderRepository.events
             .onSubscription {

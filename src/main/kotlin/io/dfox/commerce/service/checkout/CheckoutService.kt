@@ -27,6 +27,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.cart.CartNotFound as RepositoryCartNotFound
+import io.dfox.commerce.domain.cart.CheckoutInProgress as CartCheckoutInProgress
 import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsufficientStock
 import io.dfox.commerce.domain.payment.InvalidPaymentMethod as ProcessorInvalidPaymentMethod
 import io.dfox.commerce.domain.payment.PaymentDeclined as ProcessorPaymentDeclined
@@ -125,15 +126,18 @@ class CheckoutService(
         reservation: Reservation,
         at: Instant
     ): Result<Reservation, CheckoutServiceError> {
-        // No checkout holds the cart, or the reservation would have been refused
-        val started = cart.startCheckout(reservation.id, at).unwrap()
-        return cartRepository.save(started).mapBoth(
-            success = { Ok(reservation) },
-            failure = { error ->
-                val _ = inventoryRepository.release(reservation.id, ReleaseReason.CART_CHANGED, at).unwrap()
-                Err(error.toServiceError(cart.id))
-            }
-        )
+        return cart.startCheckout(reservation.id, at)
+            .andThen { started -> cartRepository.save(started) }
+            .map { reservation }
+            .onErr { releaseOwnReservation(reservation.id, at) }
+            .mapError { error -> error.toServiceError(cart.id) }
+    }
+
+    /** This request made the reservation and nothing else has seen it, so nothing can have closed it */
+    private suspend fun releaseOwnReservation(id: Uuid, at: Instant) {
+        val _ = inventoryRepository.release(id, ReleaseReason.CART_CHANGED, at).getOrElse { error ->
+            throw IllegalStateException("Could not release reservation $id, which this request made: $error")
+        }
     }
 
     /**
@@ -196,7 +200,10 @@ class CheckoutService(
         reservation: Reservation,
         error: PaymentError
     ): Result<Reservation, CheckoutServiceError> {
-        val _ = inventoryRepository.abandonCompletion(reservation.id).unwrap()
+        // Only this request got past beginCompletion, so the reservation is still completing
+        val _ = inventoryRepository.abandonCompletion(reservation.id).getOrElse { inventoryError ->
+            throw IllegalStateException("Could not abandon completing reservation ${reservation.id}: $inventoryError")
+        }
         return Err(error.toServiceError(reservation.id))
     }
 
@@ -208,9 +215,17 @@ class CheckoutService(
     private suspend fun finishCompletion(reservation: Reservation): Reservation {
         val cart = cartRepository.findCart(reservation.cartId)
             ?: throw IllegalStateException("Cart not found: ${reservation.cartId}")
-        cartRepository.save(cart.checkOut(reservation.id, clock()).unwrap()).unwrap()
-        orderRepository.save(placeOrder(reservation)).unwrap()
-        return inventoryRepository.commit(reservation.id, clock()).unwrap()
+        val held = cart.heldBy(reservation.id)
+            ?: throw IllegalStateException("Checkout ${reservation.id} doesn't hold cart ${cart.id}")
+        cartRepository.save(held.checkOut(clock())).getOrElse { error ->
+            throw IllegalStateException("Could not check out cart ${cart.id}, which only its checkout can change: $error")
+        }
+        orderRepository.save(placeOrder(reservation)).getOrElse { error ->
+            throw IllegalStateException("Could not place order ${reservation.id}, whose ID only this checkout uses: $error")
+        }
+        return inventoryRepository.commit(reservation.id, clock()).getOrElse { error ->
+            throw IllegalStateException("Could not commit reservation ${reservation.id}, which is completing: $error")
+        }
     }
 
     /**
@@ -227,9 +242,7 @@ class CheckoutService(
                 OrderLine(
                     line.productId,
                     product?.sku.orEmpty(),
-                    // An ID is always a valid name and description, so this can't fail
-                    product?.translations
-                        ?: ProductTranslations.default(line.productId.toString(), line.productId.toString()).unwrap(),
+                    product?.translations ?: ProductTranslations.forMissingProduct(line.productId),
                     line.quantity,
                     line.unitPrice
                 )
@@ -256,12 +269,9 @@ class CheckoutService(
      * such as a cart change after the checkout expired, there's nothing left to do.
      */
     private suspend fun endCartCheckout(reservation: Reservation) {
-        val cart = cartRepository.findCart(reservation.cartId) ?: return
-        if (cart.checkoutId != reservation.id) {
-            return
-        }
+        val held = cartRepository.findCart(reservation.cartId)?.heldBy(reservation.id) ?: return
         // Only another ending can change a held cart, so a conflict means that it has already ended
-        val _ = cartRepository.save(cart.endCheckout(reservation.id, clock()).unwrap())
+        val _ = cartRepository.save(held.endCheckout(clock()))
     }
 
     /**
@@ -307,11 +317,13 @@ class CheckoutService(
         )
     }
 
-    private fun CartRepositoryError.toServiceError(cartId: Uuid): CheckoutServiceError =
+    private fun CartError.toServiceError(cartId: Uuid): CheckoutServiceError =
         when (this) {
+            is CartCheckoutInProgress -> CheckoutInProgress(cartId)
             is CartVersionConflict -> CartChanged(cartId)
             is RepositoryCartNotFound -> CartNotFound(cartId)
-            is CartAlreadyExists -> throw IllegalStateException("Cart already exists: $cartId")
+            is CartAlreadyExists, is InvalidQuantity, is QuantityLimitExceeded, is ItemNotInCart ->
+                throw IllegalStateException("Unexpected error for cart $cartId: $this")
         }
 
     private fun PaymentError.toServiceError(checkoutId: Uuid): CheckoutServiceError =
