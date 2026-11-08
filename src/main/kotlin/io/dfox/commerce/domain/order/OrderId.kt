@@ -1,19 +1,11 @@
 package io.dfox.commerce.domain.order
 
-import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.map
-import io.dfox.commerce.validation.InvalidUuid
-import io.dfox.commerce.validation.uuid
+import io.dfox.commerce.domain.IdFactory
 import kotlin.uuid.Uuid
 
 @JvmInline
 value class OrderId(val value: Uuid) {
     override fun toString() = value.toString()
 
-    companion object {
-        fun random() = OrderId(Uuid.random())
-
-        fun of(string: String): Result<OrderId, InvalidUuid> =
-            uuid(string).map(::OrderId)
-    }
+    companion object : IdFactory<OrderId>(::OrderId)
 }
