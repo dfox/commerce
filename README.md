@@ -184,6 +184,7 @@ The application is split into Gradle modules, so that each layer can only use wh
 - **`commerce-app` puts everything together.** It's the only module that knows every other one, which is why `main` lives there rather than in `commerce-http`: it builds `Dependencies`, which needs the infrastructure.
 - **`api` is for what a module's public types expose,** such as `commerce-core`'s `Result` and `SharedFlow`, and `implementation` is for what it only uses inside. A module above sees an `api` dependency without declaring it.
 - **Every module applies `commerce.kotlin`,** a convention plugin in `build-logic`, which sets the JVM toolchain, the compiler's return-value check, warnings as errors, JaCoCo and `kotlin.test`. Versions are in `gradle/libs.versions.toml`, and Ktor's in its own catalog.
+- **`gradle.properties` turns on parallel builds, the build cache and the configuration cache,** so an unchanged `./gradlew check` takes a second or two. The npm tasks declare their inputs and outputs, so they're skipped and cached like the Kotlin ones. `commerce-app`'s tests stay in one JVM: splitting them between several was slower, because each JVM repeats the slow start of Konsist, Ktor and Jackson.
 
 ### Layers
 
@@ -692,7 +693,7 @@ Accessibility is treated as a design requirement, and several decisions exist on
 - **`SourceRulesTest` checks the design rules that the compiler can't.** It uses [Konsist](https://docs.konsist.lemonappdev.com/) to read every module's code as Kotlin declarations, and fails if main code unwraps a `Result`, anything in `commerce-core` but `now()` reads the clock, `commerce-http` imports a repository, a domain object has a `var` or mutable collection, a string-wrapping value class or an aggregate has a public constructor, an event or error family doesn't extend its marker, or a package doesn't match its directory. Each failure names the line and says what to do instead.
 - **The frontend's tests** use Node's built-in test runner (`node:test` and `node:assert`), through the `testFrontend` task, so they need no test library. Node can't load the app's JSX or JSON imports itself, so esbuild bundles each test first, into `commerce-http/build/frontend-test`. There's no DOM, which is why `i18n.ts` only sets the page's language when there is a `document`, and web storage is turned off so the saved language is simply unavailable. They cover the logic that doesn't need a browser, such as reading typed prices, ordering the event log and explaining API errors.
 
-GitHub Actions runs `./gradlew check` on every push to `main` and every pull request, from `.github/workflows/check.yml`.
+GitHub Actions runs `./gradlew check` on every push to `main` and every pull request, from `.github/workflows/check.yml`. It caches Gradle's caches through `setup-gradle`, and Node and `node_modules` separately, because Gradle downloads Node into the project.
 
 `./gradlew testCodeCoverageReport` runs the server's tests and writes one coverage report across every module to `commerce-app/build/reports/jacoco/testCodeCoverageReport/html`. It's one report because the services are tested from `commerce-app`, so a module's own report would show them uncovered. The `collect` overloads in `CollectOverloads.kt` are left out, because each only passes its results on to the `collect` that takes a list, which is tested.
 
@@ -731,3 +732,7 @@ GitHub Actions runs `./gradlew check` on every push to `main` and every pull req
 17. **Most seed data isn't logged.** `Dependencies` seeds its data before anything can collect the event stream, so the logger only gets the replay of the last 5 events from each flow at startup.
 18. **The event stream has no overall order.** Each flow stays in order, but merging them means that events from different flows can appear in either order, such as a product's `StockReceived` before its `ProductCreated`. Each event's `createdAt` shows when it happened, and the log's own timestamp doesn't.
 19. **The log can still miss events.** A subscriber that falls more than 1024 events behind a flow loses the oldest, because publishing never waits for it. The log could also lose whatever is still buffered when the process stops.
+
+### Build
+
+20. **Gradle warns that the Kotlin Gradle plugin was loaded multiple times.** The warning appears whenever the projects are configured, and was there before the configuration cache was turned on. It may be because `commerce-app` applies the Ktor plugin and `commerce-http` the Node plugin, so each subproject gets its own plugin classpath *(inferred)*. Nothing has broken from it so far.

@@ -29,6 +29,11 @@ import kotlin.test.assertSame
 
 class InMemoryCartRepositoryTest {
 
+    private companion object {
+        // Enough saves for the readers to overlap many of them, while keeping the tests quick
+        const val SAVES = 1000
+    }
+
     @Test
     fun testFindCartReturnsNullForUnknownCart() = runBlocking {
         val repository = InMemoryCartRepository()
@@ -187,7 +192,7 @@ class InMemoryCartRepositoryTest {
 
         var cart = Cart.applyCreate(created)
         try {
-            repeat(5000) {
+            repeat(SAVES) {
                 val event = cart.addItem(ProductId.random(), 1, now()).unwrap()
                 repository.save(event).unwrap()
                 cart = cart.applyEvent(event)
@@ -197,7 +202,7 @@ class InMemoryCartRepositoryTest {
         }
 
         readers.awaitAll()
-        assertEquals(5000, repository.findCart(cartId)?.version)
+        assertEquals(SAVES, repository.findCart(cartId)?.version)
     }
 
     @Test
@@ -225,7 +230,7 @@ class InMemoryCartRepositoryTest {
 
         var cart = Cart.applyCreate(created)
         try {
-            repeat(5000) {
+            repeat(SAVES) {
                 val event = cart.addItem(ProductId.random(), 1, now()).unwrap()
                 repository.save(event).unwrap()
                 cart = cart.applyEvent(event)
@@ -236,7 +241,7 @@ class InMemoryCartRepositoryTest {
 
         readers.awaitAll()
         updater.await()
-        assertEquals(5000, repository.findCart(cartId)?.version)
+        assertEquals(SAVES, repository.findCart(cartId)?.version)
     }
 
     @Test

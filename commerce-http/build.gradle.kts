@@ -44,6 +44,8 @@ val buildFrontend = tasks.register<NpmTask>("buildFrontend") {
     )
     // package.json builds into this module, whose resources serve it
     outputs.dir(layout.buildDirectory.dir("frontend"))
+    // npm tasks aren't cacheable by default, but this one's inputs and outputs are all declared
+    outputs.cacheIf { true }
 }
 
 val testFrontend = tasks.register<NpmTask>("testFrontend") {
@@ -56,6 +58,13 @@ val testFrontend = tasks.register<NpmTask>("testFrontend") {
         frontend.file("package-lock.json"),
         frontend.file("tsconfig.json")
     )
+    // The test script bundles the tests here. As an output, it lets Gradle skip the tests when
+    // nothing they depend on has changed.
+    val bundles = layout.buildDirectory.dir("frontend-test")
+    outputs.dir(bundles)
+    outputs.cacheIf { true }
+    // Otherwise a deleted test's bundle would still run
+    doFirst { bundles.get().asFile.deleteRecursively() }
 }
 
 tasks.test {

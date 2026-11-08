@@ -16,5 +16,12 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v5
+      # Gradle downloads Node into the project, where setup-gradle doesn't cache it
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .gradle/nodejs
+            frontend/node_modules
+          key: node-${{ hashFiles('commerce-http/build.gradle.kts', 'frontend/package-lock.json') }}
       # Gradle downloads Node and builds the frontend itself
       - run: ./gradlew check
