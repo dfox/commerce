@@ -19,6 +19,8 @@ dependencies {
 
     testImplementation(testFixtures(project(":commerce-core")))
     testImplementation(ktorLibs.server.testHost)
+    // SourceRulesTest reads every module's code as Kotlin declarations
+    testImplementation(libs.konsist)
 }
 
 tasks.named<JavaExec>("run") {

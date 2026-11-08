@@ -76,11 +76,11 @@ fun create(
     }
 ```
 
-The `collect()` function merges `Result`s using a collector. If any of the results are `Err`, their error values are aggregated into the returned `List<ValidationError>`. Otherwise, the collector will return the valid instance. The `field()` function can take a `KProperty` to use as the field name. This reduces magic strings and also allows refactoring of the field names. 
+The `collect()` function merges `Result`s using a collector. If any of the results are `Err`, their error values are aggregated into a `List<ValidationError>` and returned. Otherwise, the collector returns the valid instance. The `field()` function can take a `KProperty` to use as the field name. This reduces magic strings and also allows refactoring of the field names. 
 
 ### Event driven
 
-The application is event driven from the bottom up. Entities are immutable in this application. In fact, wherever possible, immutable data structures are used throughout. When entities are changed, they do not immediately return a new version of themselves. Instead, they return an event which describes the change which occurred. That event can be applied to the entity to calculate its new state. The advantage of such a design is that every change is recorded as it happened. A cart's state is calculated completely from the history of its changes, and the other objects record their changes as events alongside their current state. This has a profound effect on the architecture and allows for very sophisticated features which are difficult to achieve with structural models. 
+The application is event-driven. Entities are immutable in this application. Wherever possible, immutable data structures are used throughout. When entities are changed, they do not immediately return a new version of themselves. Instead, they return an event which describes the change which occurred. That event can be applied to the entity to calculate its new state. The advantage of such a design is that every change is recorded as it happened. A cart's state is calculated completely from the history of its changes, and the other objects record their changes as events alongside their current state. This has a profound effect on the architecture and allows for very sophisticated features which are difficult to achieve with structural models. 
 
 **Deliberately or currently absent:**
 
@@ -183,7 +183,7 @@ The application is split into Gradle modules, so that each layer can only use wh
 - **`commerce-http` doesn't know about infrastructure.** It's given the services and never sees the repositories they're built from.
 - **`commerce-app` puts everything together.** It's the only module that knows every other one, which is why `main` lives there rather than in `commerce-http`: it builds `Dependencies`, which needs the infrastructure.
 - **`api` is for what a module's public types expose,** such as `commerce-core`'s `Result` and `SharedFlow`, and `implementation` is for what it only uses inside. A module above sees an `api` dependency without declaring it.
-- **Every module applies `commerce.kotlin`,** a convention plugin in `build-logic`, which sets the JVM toolchain, the compiler's return-value check, JaCoCo and `kotlin.test`. Versions are in `gradle/libs.versions.toml`, and Ktor's in its own catalog.
+- **Every module applies `commerce.kotlin`,** a convention plugin in `build-logic`, which sets the JVM toolchain, the compiler's return-value check, warnings as errors, JaCoCo and `kotlin.test`. Versions are in `gradle/libs.versions.toml`, and Ktor's in its own catalog.
 
 ### Layers
 
@@ -529,9 +529,9 @@ Recoverable failures are error classes returned through `Result`, and exceptions
 | Corrupted state or a broken invariant | Exception | Bad sequence number in `applyEvent`, `reserved > onHand` |
 | Internal misuse | Exception | Reserving a non-new reservation, committing without `beginCompletion` |
 
-Results use `kotlin-result` (`com.michael-bull.kotlin-result`). The compiler flag `-Xreturn-value-checker=full` reports ignored return values, so a `Result` can't be dropped by accident, and a deliberate discard has to be written as `val _ = …`.
+Results use `kotlin-result` (`com.michael-bull.kotlin-result`). The compiler flag `-Xreturn-value-checker=full` reports ignored return values, and every warning fails the build, so a `Result` can't be dropped by accident. A deliberate discard has to be written as `val _ = …`.
 
-**`unwrap` is only for tests.** Unwrapping a result means the caller knows it can't be an error, and that knowledge belongs with the type. So a value that's always valid comes from a factory that can't fail, such as `Money.zero` or `ProductTranslations.forMissingProduct`. A cart that a checkout holds is reached through `Cart.heldBy`, whose `HeldCart` ends or buys it without a `Result`. A failure that only a bug could cause is handled explicitly with an `IllegalStateException` that says why. `SourceRulesTest` fails the build if `unwrap(` appears in the main code, except in `Dependencies`, whose seed data is allowed it for now.
+**`unwrap` is only for tests.** Unwrapping a result means the caller knows it can't be an error, and that knowledge belongs with the type. So a value that's always valid comes from a factory that can't fail, such as `Money.zero` or `ProductTranslations.forMissingProduct`. A cart that a checkout holds is reached through `Cart.heldBy`, whose `HeldCart` ends or buys it without a `Result`. A failure that only a bug could cause is handled explicitly with an `IllegalStateException` that says why. `SourceRulesTest` fails the build if main code imports `unwrap`, or the other accessors that throw for an error such as `expect` and `getOrThrow`, except in `Dependencies`, whose seed data is allowed it for now.
 
 ### Each layer has its own error types
 
@@ -689,7 +689,10 @@ Accessibility is treated as a design requirement, and several decisions exist on
 
 - **The server's tests** use `kotlin.test`. Domain and service tests call the code directly with in-memory repositories and an injected clock, so expiry and races can be set up exactly, and `ServerTest` drives the HTTP API through Ktor's test host.
 - **Each test lives in the lowest module that has what it needs.** Domain and validation tests are beside their code. The service tests, the infrastructure's and `ServerTest` use the in-memory repositories and `Dependencies`, so they're in `commerce-app`. Test helpers for products are `commerce-core`'s test fixtures, so both modules' tests can use them.
+- **`SourceRulesTest` checks the design rules that the compiler can't.** It uses [Konsist](https://docs.konsist.lemonappdev.com/) to read every module's code as Kotlin declarations, and fails if main code unwraps a `Result`, anything in `commerce-core` but `now()` reads the clock, `commerce-http` imports a repository, a domain object has a `var` or mutable collection, a string-wrapping value class or an aggregate has a public constructor, an event or error family doesn't extend its marker, or a package doesn't match its directory. Each failure names the line and says what to do instead.
 - **The frontend's tests** use Vitest with jsdom, through the `testFrontend` task. They cover the logic that doesn't need a browser, such as reading typed prices, ordering the event log and explaining API errors.
+
+GitHub Actions runs `./gradlew check` on every push to `main` and every pull request, from `.github/workflows/check.yml`.
 
 `./gradlew testCodeCoverageReport` runs the server's tests and writes one coverage report across every module to `commerce-app/build/reports/jacoco/testCodeCoverageReport/html`. It's one report because the services are tested from `commerce-app`, so a module's own report would show them uncovered. The `collect` overloads in `CollectOverloads.kt` are left out, because each only passes its results on to the `collect` that takes a list, which is tested.
 

@@ -12,6 +12,8 @@ version = "1.0.0-SNAPSHOT"
 kotlin {
     jvmToolchain(21)
     compilerOptions {
+        // The return-value checker only warns, so a dropped Result would otherwise still build
+        allWarningsAsErrors = true
         freeCompilerArgs.add("-Xreturn-value-checker=full")
     }
 }
