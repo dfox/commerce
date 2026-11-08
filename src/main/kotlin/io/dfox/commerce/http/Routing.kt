@@ -1,6 +1,5 @@
 package io.dfox.commerce.http
 
-
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.map
 import com.github.michaelbull.result.mapBoth
@@ -9,24 +8,24 @@ import io.dfox.commerce.api.ApiError
 import io.dfox.commerce.api.Cart
 import io.dfox.commerce.api.Checkout
 import io.dfox.commerce.api.CompleteCheckout
-import io.dfox.commerce.domain.PaymentMethod
+import io.dfox.commerce.domain.payment.PaymentMethod
 import io.dfox.commerce.api.UpdateCartItemQuantity
 import io.dfox.commerce.api.toApi
-import io.dfox.commerce.domain.CartEvent
-import io.dfox.commerce.domain.InventoryEvent
-import io.dfox.commerce.domain.ProductTranslations
+import io.dfox.commerce.domain.cart.CartEvent
+import io.dfox.commerce.domain.inventory.InventoryEvent
+import io.dfox.commerce.domain.product.ProductTranslations
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.OrderEvent
-import io.dfox.commerce.domain.PaymentEvent
-import io.dfox.commerce.domain.ProductEvent
-import io.dfox.commerce.domain.ReleaseReason
-import io.dfox.commerce.domain.Reservation
-import io.dfox.commerce.domain.ReservationStatus
-import io.dfox.commerce.service.AdminService
-import io.dfox.commerce.service.CartService
-import io.dfox.commerce.service.CartServiceError
-import io.dfox.commerce.service.CheckoutService
-import io.dfox.commerce.service.CheckoutServiceError
+import io.dfox.commerce.domain.order.OrderEvent
+import io.dfox.commerce.domain.payment.PaymentEvent
+import io.dfox.commerce.domain.product.ProductEvent
+import io.dfox.commerce.domain.inventory.ReleaseReason
+import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationStatus
+import io.dfox.commerce.service.admin.AdminService
+import io.dfox.commerce.service.cart.CartService
+import io.dfox.commerce.service.cart.CartServiceError
+import io.dfox.commerce.service.checkout.CheckoutService
+import io.dfox.commerce.service.checkout.CheckoutServiceError
 import io.dfox.commerce.service.ProductShortage
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -39,12 +38,13 @@ import io.ktor.server.util.*
 import io.ktor.sse.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.map
 import java.text.Collator
 import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
-import io.dfox.commerce.domain.Cart as DomainCart
-import io.dfox.commerce.domain.Event as DomainEvent
+import io.dfox.commerce.domain.cart.Cart as DomainCart
+import io.dfox.commerce.api.Event as ApiEvent
 
 
 /** The languages that the client asked for. A header that can't be read asks for nothing. */
@@ -83,15 +83,16 @@ fun Application.configureRouting(
                 event = ServerSentEvent(comments = "heartbeat")
             }
 
+            // Each flow is converted before the merge, by its own family's exhaustive mapping
             merge(
-                cartService.events,
-                checkoutService.events,
-                adminService.events,
-                checkoutService.orderEvents,
-                checkoutService.paymentEvents,
-                checkoutService.paymentErrors
+                cartService.events.map { it.toServerSentEvent() },
+                checkoutService.events.map { it.toServerSentEvent() },
+                adminService.events.map { it.toServerSentEvent() },
+                checkoutService.orderEvents.map { it.toServerSentEvent() },
+                checkoutService.paymentEvents.map { it.toServerSentEvent() },
+                checkoutService.paymentErrors.map { it.toServerSentEvent() }
             )
-                .collect { event -> send(event.toServerSentEvent()) }
+                .collect { event -> send(event) }
         }
 
         get("/cart/{id}") {
@@ -176,17 +177,18 @@ fun Application.configureRouting(
 
 // The ID's prefix stops the streams from colliding. The type is in the data rather than the SSE
 // event field, so that a client gets every event without having to list their names.
-private fun DomainEvent.toServerSentEvent(): ServerSentEvent =
-    ServerSentEvent(
-        data = commerceObjectMapper.writeValueAsString(toApi()),
-        id = when (this) {
-            is CartEvent -> "$id:$sequenceNumber"
-            is InventoryEvent -> "inventory:$productId:$sequenceNumber"
-            is ProductEvent -> "product:$productId:$sequenceNumber"
-            is OrderEvent -> "order:$orderId:$sequenceNumber"
-            is PaymentEvent -> "payment:$sequenceNumber"
-        }
-    )
+private fun CartEvent.toServerSentEvent() = serverSentEvent(toApi(), "$id:$sequenceNumber")
+
+private fun InventoryEvent.toServerSentEvent() = serverSentEvent(toApi(), "inventory:$productId:$sequenceNumber")
+
+private fun ProductEvent.toServerSentEvent() = serverSentEvent(toApi(), "product:$productId:$sequenceNumber")
+
+private fun OrderEvent.toServerSentEvent() = serverSentEvent(toApi(), "order:$orderId:$sequenceNumber")
+
+private fun PaymentEvent.toServerSentEvent() = serverSentEvent(toApi(), "payment:$sequenceNumber")
+
+private fun serverSentEvent(event: ApiEvent, id: String): ServerSentEvent =
+    ServerSentEvent(data = commerceObjectMapper.writeValueAsString(event), id = id)
 
 private suspend fun CheckoutService.toApiCheckout(checkout: Reservation, languages: List<Locale.LanguageRange>): Checkout {
     val productIds = checkout.lines.map { it.productId }.toSet()

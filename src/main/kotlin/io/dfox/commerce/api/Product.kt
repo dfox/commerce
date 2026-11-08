@@ -2,7 +2,7 @@ package io.dfox.commerce.api
 
 import java.util.Locale
 import kotlin.uuid.Uuid
-import io.dfox.commerce.domain.Product as DomainProduct
+import io.dfox.commerce.domain.product.Product as DomainProduct
 
 /** [name] and [description] are in the language that the client asked for, if the product has it. */
 data class Product(

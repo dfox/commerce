@@ -1,0 +1,51 @@
+package io.dfox.commerce.domain.payment
+
+import io.dfox.commerce.domain.Event
+import io.dfox.commerce.domain.Money
+import kotlin.time.Instant
+
+/**
+ * What the processor did, as a vendor's event feed or webhooks report it. [sequenceNumber] counts
+ * the processor's events in order, and [reference] is the caller's name for the payment.
+ */
+sealed interface PaymentEvent : Event {
+    val sequenceNumber: Int
+    val createdAt: Instant
+    val reference: String?
+}
+
+data class PaymentAuthorized(
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    override val reference: String,
+    val authorizationId: String,
+    val amount: Money
+): PaymentEvent
+
+data class PaymentCaptured(
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    override val reference: String,
+    val authorizationId: String,
+    val captureId: String,
+    val amount: Money
+): PaymentEvent
+
+data class PaymentVoided(
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    override val reference: String,
+    val authorizationId: String
+): PaymentEvent
+
+/**
+ * A call that the processor refused or couldn't complete. Its [reference] and [authorizationId]
+ * are only known if the call named an authorization that exists, or was an authorization.
+ */
+data class PaymentFailed(
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    override val reference: String?,
+    val authorizationId: String?,
+    val error: PaymentError
+): PaymentEvent

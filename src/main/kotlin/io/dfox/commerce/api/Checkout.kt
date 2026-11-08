@@ -1,8 +1,8 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.Product
-import io.dfox.commerce.domain.Reservation
-import io.dfox.commerce.domain.ReservationStatus
+import io.dfox.commerce.domain.product.Product
+import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationStatus
 import java.util.Locale
 import kotlin.time.Instant
 import kotlin.uuid.Uuid

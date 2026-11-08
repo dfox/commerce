@@ -1,10 +1,10 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.Product
+import io.dfox.commerce.domain.product.Product
 import java.util.Locale
 import kotlin.uuid.Uuid
 import io.dfox.commerce.api.CartItem as ApiCartItem
-import io.dfox.commerce.domain.Cart as DomainCart
+import io.dfox.commerce.domain.cart.Cart as DomainCart
 import io.dfox.commerce.domain.Money as DomainMoney
 
 /** [total] is at current prices, and is null for an empty cart because it has no currency. */

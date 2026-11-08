@@ -8,9 +8,9 @@ import com.fasterxml.jackson.databind.SerializerProvider
 import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer
-import io.dfox.commerce.domain.PaymentError
-import io.dfox.commerce.domain.PaymentFailed
-import io.dfox.commerce.domain.ReservationStatus
+import io.dfox.commerce.domain.payment.PaymentError
+import io.dfox.commerce.domain.payment.PaymentFailed
+import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.http.commerceObjectMapper
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceFailure

@@ -1,23 +1,23 @@
 package io.dfox.commerce.service
 
-import io.dfox.commerce.infrastructure.FakePaymentProcessor
+import io.dfox.commerce.infrastructure.payment.FakePaymentProcessor
 import com.github.michaelbull.result.unwrap
-import io.dfox.commerce.service.CartServiceError.CartSnapshotFailed
-import io.dfox.commerce.service.CartServiceError.CartSnapshotUpdatesFailed
-import io.dfox.commerce.service.CheckoutServiceError.ReservationExpiryFailed
-import io.dfox.commerce.domain.Cart
-import io.dfox.commerce.domain.CartRepository
-import io.dfox.commerce.domain.InventoryRepository
+import io.dfox.commerce.service.cart.CartServiceError.CartSnapshotFailed
+import io.dfox.commerce.service.cart.CartServiceError.CartSnapshotUpdatesFailed
+import io.dfox.commerce.service.checkout.CheckoutServiceError.ReservationExpiryFailed
+import io.dfox.commerce.domain.cart.Cart
+import io.dfox.commerce.domain.cart.CartRepository
+import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.ReleaseReason
-import io.dfox.commerce.domain.Reservation
-import io.dfox.commerce.domain.ReservationLine
-import io.dfox.commerce.domain.ReservationStatus
-import io.dfox.commerce.domain.SnapshotUpdates
-import io.dfox.commerce.infrastructure.InMemoryCartRepository
-import io.dfox.commerce.infrastructure.InMemoryInventoryRepository
-import io.dfox.commerce.infrastructure.InMemoryOrderRepository
-import io.dfox.commerce.infrastructure.InMemoryProductRepository
+import io.dfox.commerce.domain.inventory.ReleaseReason
+import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationLine
+import io.dfox.commerce.domain.inventory.ReservationStatus
+import io.dfox.commerce.domain.cart.SnapshotUpdates
+import io.dfox.commerce.infrastructure.cart.InMemoryCartRepository
+import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
+import io.dfox.commerce.infrastructure.order.InMemoryOrderRepository
+import io.dfox.commerce.infrastructure.product.InMemoryProductRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -26,6 +26,14 @@ import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
+import io.dfox.commerce.service.cart.CartService
+import io.dfox.commerce.service.cart.CartServiceError
+import io.dfox.commerce.service.cart.CartServiceEvent
+import io.dfox.commerce.service.cart.CartSnapshotsUpdated
+import io.dfox.commerce.service.checkout.CheckoutService
+import io.dfox.commerce.service.checkout.CheckoutServiceError
+import io.dfox.commerce.service.checkout.CheckoutServiceEvent
+import io.dfox.commerce.service.checkout.ReservationsExpired
 
 class BackgroundWorkTest {
 

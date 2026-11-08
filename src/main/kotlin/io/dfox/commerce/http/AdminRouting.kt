@@ -10,9 +10,9 @@ import io.dfox.commerce.api.UpdateProduct
 import io.dfox.commerce.api.toApi
 import io.dfox.commerce.api.toInput
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.service.AdminService
-import io.dfox.commerce.service.AdminServiceError
-import io.dfox.commerce.service.ProductWithStock
+import io.dfox.commerce.service.admin.AdminService
+import io.dfox.commerce.service.admin.AdminServiceError
+import io.dfox.commerce.service.admin.ProductWithStock
 import io.ktor.http.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*

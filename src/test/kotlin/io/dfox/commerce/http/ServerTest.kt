@@ -1,28 +1,28 @@
 package io.dfox.commerce.http
 
-import io.dfox.commerce.infrastructure.FakePaymentProcessor
-import io.dfox.commerce.domain.toInput
+import io.dfox.commerce.infrastructure.payment.FakePaymentProcessor
+import io.dfox.commerce.domain.product.toInput
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.Dependencies
-import io.dfox.commerce.domain.cents
-import io.dfox.commerce.domain.Product
-import io.dfox.commerce.domain.ProductTranslations
-import io.dfox.commerce.domain.ProductText
-import io.dfox.commerce.domain.Cart
-import io.dfox.commerce.domain.CartEvent
-import io.dfox.commerce.domain.CartItemQuantityUpdated
-import io.dfox.commerce.domain.CartRepository
-import io.dfox.commerce.domain.CartRepositoryError
-import io.dfox.commerce.infrastructure.InMemoryCartRepository
+import io.dfox.commerce.domain.product.cents
+import io.dfox.commerce.domain.product.Product
+import io.dfox.commerce.domain.product.ProductTranslations
+import io.dfox.commerce.domain.product.ProductText
+import io.dfox.commerce.domain.cart.Cart
+import io.dfox.commerce.domain.cart.CartEvent
+import io.dfox.commerce.domain.cart.CartItemQuantityUpdated
+import io.dfox.commerce.domain.cart.CartRepository
+import io.dfox.commerce.domain.cart.CartRepositoryError
+import io.dfox.commerce.infrastructure.cart.InMemoryCartRepository
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.Reservation
-import io.dfox.commerce.domain.ReservationLine
-import io.dfox.commerce.domain.ReservationStatus
-import io.dfox.commerce.domain.changePrice
+import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationLine
+import io.dfox.commerce.domain.inventory.ReservationStatus
+import io.dfox.commerce.domain.product.changePrice
 import io.dfox.commerce.service.now
-import io.dfox.commerce.domain.saveNew
+import io.dfox.commerce.domain.product.saveNew
 import io.ktor.client.plugins.sse.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -46,10 +46,10 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.api.AdminProduct as ApiAdminProduct
-import io.dfox.commerce.service.CartServiceError.CartNotFound
-import io.dfox.commerce.service.CheckoutServiceError.CheckoutNotFound
-import io.dfox.commerce.service.AdminServiceError
-import io.dfox.commerce.service.AdminServiceError.ProductNotFound
+import io.dfox.commerce.service.cart.CartServiceError.CartNotFound
+import io.dfox.commerce.service.checkout.CheckoutServiceError.CheckoutNotFound
+import io.dfox.commerce.service.admin.AdminServiceError
+import io.dfox.commerce.service.admin.AdminServiceError.ProductNotFound
 import io.dfox.commerce.api.Cart as ApiCart
 import io.dfox.commerce.api.Checkout as ApiCheckout
 import io.dfox.commerce.api.CheckoutItem as ApiCheckoutItem

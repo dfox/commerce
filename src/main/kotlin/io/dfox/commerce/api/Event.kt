@@ -1,33 +1,37 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.CartCheckedOut
-import io.dfox.commerce.domain.CartCheckoutEnded
-import io.dfox.commerce.domain.CartCheckoutStarted
-import io.dfox.commerce.domain.CartCreated
-import io.dfox.commerce.domain.CartItemAdded
-import io.dfox.commerce.domain.CartItemQuantityUpdated
-import io.dfox.commerce.domain.CartItemRemoved
-import io.dfox.commerce.domain.AuthorizationClosed
-import io.dfox.commerce.domain.AuthorizationNotFound
-import io.dfox.commerce.domain.InvalidPaymentMethod
-import io.dfox.commerce.domain.OrderPlaced
-import io.dfox.commerce.domain.PaymentAuthorized
-import io.dfox.commerce.domain.PaymentCaptured
-import io.dfox.commerce.domain.PaymentDeclined
-import io.dfox.commerce.domain.PaymentError
-import io.dfox.commerce.domain.PaymentFailed
-import io.dfox.commerce.domain.PaymentUnavailable
-import io.dfox.commerce.domain.PaymentVoided
-import io.dfox.commerce.domain.ProductCreated
-import io.dfox.commerce.domain.ProductUpdated
-import io.dfox.commerce.domain.StockCommitted
-import io.dfox.commerce.domain.StockReceived
-import io.dfox.commerce.domain.StockReleased
-import io.dfox.commerce.domain.StockRemoved
-import io.dfox.commerce.domain.StockReserved
+import io.dfox.commerce.domain.payment.PaymentEvent
+import io.dfox.commerce.domain.order.OrderEvent
+import io.dfox.commerce.domain.product.ProductEvent
+import io.dfox.commerce.domain.inventory.InventoryEvent
+import io.dfox.commerce.domain.cart.CartEvent
+import io.dfox.commerce.domain.cart.CartCheckedOut
+import io.dfox.commerce.domain.cart.CartCheckoutEnded
+import io.dfox.commerce.domain.cart.CartCheckoutStarted
+import io.dfox.commerce.domain.cart.CartCreated
+import io.dfox.commerce.domain.cart.CartItemAdded
+import io.dfox.commerce.domain.cart.CartItemQuantityUpdated
+import io.dfox.commerce.domain.cart.CartItemRemoved
+import io.dfox.commerce.domain.payment.AuthorizationClosed
+import io.dfox.commerce.domain.payment.AuthorizationNotFound
+import io.dfox.commerce.domain.payment.InvalidPaymentMethod
+import io.dfox.commerce.domain.order.OrderPlaced
+import io.dfox.commerce.domain.payment.PaymentAuthorized
+import io.dfox.commerce.domain.payment.PaymentCaptured
+import io.dfox.commerce.domain.payment.PaymentDeclined
+import io.dfox.commerce.domain.payment.PaymentError
+import io.dfox.commerce.domain.payment.PaymentFailed
+import io.dfox.commerce.domain.payment.PaymentUnavailable
+import io.dfox.commerce.domain.payment.PaymentVoided
+import io.dfox.commerce.domain.product.ProductCreated
+import io.dfox.commerce.domain.product.ProductUpdated
+import io.dfox.commerce.domain.inventory.StockCommitted
+import io.dfox.commerce.domain.inventory.StockReceived
+import io.dfox.commerce.domain.inventory.StockReleased
+import io.dfox.commerce.domain.inventory.StockRemoved
+import io.dfox.commerce.domain.inventory.StockReserved
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
-import io.dfox.commerce.domain.Event as DomainEvent
 
 /**
  * A domain event for clients, with any product text in the default language, because this is a
@@ -192,7 +196,9 @@ sealed class Event(val type: String) {
     ): Event("ProductUpdated")
 }
 
-fun DomainEvent.toApi(): Event =
+// Each family is mapped on its own, which keeps every mapping exhaustive, because only each
+// family is sealed
+fun CartEvent.toApi(): Event =
     when (this) {
         is CartCreated ->
             Event.CartCreated(id, sequenceNumber, createdAt)
@@ -208,6 +214,10 @@ fun DomainEvent.toApi(): Event =
             Event.CartCheckoutEnded(id, sequenceNumber, createdAt, reservationId)
         is CartCheckedOut ->
             Event.CartCheckedOut(id, sequenceNumber, createdAt, reservationId)
+    }
+
+fun InventoryEvent.toApi(): Event =
+    when (this) {
         is StockReceived ->
             Event.StockReceived(productId, sequenceNumber, createdAt, quantity)
         is StockRemoved ->
@@ -218,16 +228,10 @@ fun DomainEvent.toApi(): Event =
             Event.StockReleased(productId, sequenceNumber, createdAt, quantity, reservationId, reason.name)
         is StockCommitted ->
             Event.StockCommitted(productId, sequenceNumber, createdAt, quantity, reservationId)
-        is PaymentAuthorized ->
-            Event.PaymentAuthorized(sequenceNumber, createdAt, reference, authorizationId, amount.toApi())
-        is PaymentCaptured ->
-            Event.PaymentCaptured(sequenceNumber, createdAt, reference, authorizationId, captureId, amount.toApi())
-        is PaymentVoided ->
-            Event.PaymentVoided(sequenceNumber, createdAt, reference, authorizationId)
-        is PaymentFailed ->
-            Event.PaymentFailed(sequenceNumber, createdAt, reference, authorizationId, error.code(), (error as? PaymentDeclined)?.reason?.name)
-        is OrderPlaced ->
-            Event.OrderPlaced(orderId, sequenceNumber, createdAt, cartId, lines.map { it.toApi(emptyList()) }, total.toApi())
+    }
+
+fun ProductEvent.toApi(): Event =
+    when (this) {
         is ProductCreated ->
             translations.defaultText().let { text ->
                 Event.ProductCreated(productId, sequenceNumber, createdAt, sku, text.name, text.description, price.toApi())
@@ -236,6 +240,24 @@ fun DomainEvent.toApi(): Event =
             translations.defaultText().let { text ->
                 Event.ProductUpdated(productId, sequenceNumber, createdAt, text.name, text.description, price.toApi())
             }
+    }
+
+fun OrderEvent.toApi(): Event =
+    when (this) {
+        is OrderPlaced ->
+            Event.OrderPlaced(orderId, sequenceNumber, createdAt, cartId, lines.map { it.toApi(emptyList()) }, total.toApi())
+    }
+
+fun PaymentEvent.toApi(): Event =
+    when (this) {
+        is PaymentAuthorized ->
+            Event.PaymentAuthorized(sequenceNumber, createdAt, reference, authorizationId, amount.toApi())
+        is PaymentCaptured ->
+            Event.PaymentCaptured(sequenceNumber, createdAt, reference, authorizationId, captureId, amount.toApi())
+        is PaymentVoided ->
+            Event.PaymentVoided(sequenceNumber, createdAt, reference, authorizationId)
+        is PaymentFailed ->
+            Event.PaymentFailed(sequenceNumber, createdAt, reference, authorizationId, error.code(), (error as? PaymentDeclined)?.reason?.name)
     }
 
 private fun PaymentError.code(): String =

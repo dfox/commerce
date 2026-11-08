@@ -2,8 +2,8 @@ package io.dfox.commerce.api
 
 import java.util.Locale
 import java.math.BigDecimal
-import io.dfox.commerce.domain.StockLevel
-import io.dfox.commerce.service.ProductWithStock
+import io.dfox.commerce.domain.inventory.StockLevel
+import io.dfox.commerce.service.admin.ProductWithStock
 import kotlin.uuid.Uuid
 
 data class Stock(

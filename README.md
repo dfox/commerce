@@ -137,6 +137,25 @@ infrastructure   In-memory repositories, the fake payment processor, periodic jo
 
 Routes call services and never touch repositories. Services return domain objects, and routes convert them to DTOs with `toApi`.
 
+### Packages follow the domain
+
+Within `domain`, `service` and `infrastructure`, each part of the business has its own package, so everything about carts is in `domain.cart`, `service.cart` and `infrastructure.cart`.
+
+| Package | `domain` | `service` | `infrastructure` |
+|---|---|---|---|
+| `cart` | `Cart`, its events, errors and repository | `CartService` | `InMemoryCartRepository` |
+| `product` | `Product`, its translations, events and repository | | `InMemoryProductRepository` |
+| `inventory` | `InventoryItem`, `Reservation`, their events, errors and repository | | `InMemoryInventoryRepository` |
+| `order` | `Order`, its events and repository | | `InMemoryOrderRepository` |
+| `payment` | `PaymentProcessor` and its events and errors | | `FakePaymentProcessor` |
+| `checkout` | | `CheckoutService` | |
+| `admin` | | `AdminService` | |
+| `revenue` | | | `RevenueService` |
+
+What several of them share stays at the layer's root: `Money` and `Event` in `domain`; `now()`, `eventFlow()`, `ServiceError`, `ServiceEvent` and `ProductShortage` in `service`; and `PeriodicJob` in `infrastructure`.
+
+A sealed type's subtypes must share its package, so each family is sealed on its own, such as `CartEvent` or `CartServiceError`, while `Event`, `ServiceError` and `ServiceEvent` are only markers. Nothing needs to match those exhaustively: `/events` converts each flow with its own family's mapping before merging them, and the logger only checks a message's type.
+
 ### Separate wire types
 
 The `api` package has its own `Cart`, `CartItem`, `Product`, `AdminProduct`, `ProductText`, `Checkout`, `Order`, `Money`, `FieldProblem` and event types, separate from the domain ones. This lets the API differ from the domain model.
@@ -519,7 +538,7 @@ SSE fits because the data only flows from server to client, and it works over pl
 
 - **Merged streams:** cart, inventory, product and order flows, and the payment processor's events and failures, are merged into one endpoint, so a client gets one view of the system. The merge doesn't guarantee an order across the six flows, which is why the client sorts events itself.
 - **One kind of message:** every event is a default SSE message, with its type in the data. A client therefore gets every event without listing their names, including ones it doesn't know about yet.
-- **A typed payload:** `api.Event` is a sealed class with one case per domain event, holding only that event's fields. It follows the same pattern as `ApiError`: a stable `type` and the values needed, with the client owning how they're shown. The JSON is flat, such as `{"type":"StockReleased","productId":"…","sequenceNumber":2,"createdAt":"…","quantity":3,"reservationId":"…","reason":"EXPIRED"}`. A new domain event fails the exhaustive `when` in `toApi`, so it can't be left out by accident.
+- **A typed payload:** `api.Event` is a sealed class with one case per domain event, holding only that event's fields. It follows the same pattern as `ApiError`: a stable `type` and the values needed, with the client owning how they're shown. The JSON is flat, such as `{"type":"StockReleased","productId":"…","sequenceNumber":2,"createdAt":"…","quantity":3,"reservationId":"…","reason":"EXPIRED"}`. A new domain event fails the exhaustive `when` in its family's `toApi`, such as `CartEvent.toApi()`, so it can't be left out by accident.
 - **Stable IDs:** `{cartId}:{seq}`, `inventory:{productId}:{seq}`, `product:{productId}:{seq}`, `order:{orderId}:{seq}` and `payment:{seq}`, where a payment's sequence number counts all of the processor's events. The prefixes stop the streams from colliding, and the client uses these IDs to discard duplicates.
 - **Heartbeat:** a comment is sent every 15 seconds, to keep idle connections alive *(inferred)*.
 - **No `Last-Event-ID` resume:** a reconnecting client gets the most recent replay from each flow and removes duplicates. Events beyond that window are missed, which suits a diagnostic log *(inferred)*.

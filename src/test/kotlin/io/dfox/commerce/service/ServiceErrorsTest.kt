@@ -1,25 +1,31 @@
 package io.dfox.commerce.service
 
-import io.dfox.commerce.infrastructure.succeedingCard
-import io.dfox.commerce.infrastructure.FakePaymentProcessor
-import io.dfox.commerce.domain.toInput
+import io.dfox.commerce.infrastructure.payment.succeedingCard
+import io.dfox.commerce.infrastructure.payment.FakePaymentProcessor
+import io.dfox.commerce.domain.product.toInput
 import io.dfox.commerce.validation.PatternMismatch
 import io.dfox.commerce.validation.FieldInvalid
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
-import io.dfox.commerce.domain.cents
-import io.dfox.commerce.domain.ProductTranslations
-import io.dfox.commerce.domain.Cart
-import io.dfox.commerce.domain.saveNew
-import io.dfox.commerce.infrastructure.InMemoryCartRepository
-import io.dfox.commerce.infrastructure.InMemoryInventoryRepository
-import io.dfox.commerce.infrastructure.InMemoryOrderRepository
-import io.dfox.commerce.infrastructure.InMemoryProductRepository
+import io.dfox.commerce.domain.product.cents
+import io.dfox.commerce.domain.product.ProductTranslations
+import io.dfox.commerce.domain.cart.Cart
+import io.dfox.commerce.domain.product.saveNew
+import io.dfox.commerce.infrastructure.cart.InMemoryCartRepository
+import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
+import io.dfox.commerce.infrastructure.order.InMemoryOrderRepository
+import io.dfox.commerce.infrastructure.product.InMemoryProductRepository
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
+import io.dfox.commerce.service.admin.AdminService
+import io.dfox.commerce.service.admin.AdminServiceError
+import io.dfox.commerce.service.cart.CartService
+import io.dfox.commerce.service.cart.CartServiceError
+import io.dfox.commerce.service.checkout.CheckoutService
+import io.dfox.commerce.service.checkout.CheckoutServiceError
 
 class ServiceErrorsTest {
 

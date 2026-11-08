@@ -1,0 +1,148 @@
+package io.dfox.commerce.infrastructure.payment
+
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.payment.AuthorizationClosed
+import io.dfox.commerce.domain.payment.AuthorizationNotFound
+import io.dfox.commerce.domain.payment.DeclineReason
+import io.dfox.commerce.domain.payment.InvalidPaymentMethod
+import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.payment.PaymentDeclined
+import io.dfox.commerce.domain.payment.PaymentMethod
+import io.dfox.commerce.domain.payment.PaymentAuthorized
+import io.dfox.commerce.domain.payment.PaymentCaptured
+import io.dfox.commerce.domain.payment.PaymentFailed
+import io.dfox.commerce.domain.payment.PaymentVoided
+import kotlin.test.assertIs
+import kotlin.time.Instant
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+
+class FakePaymentProcessorTest {
+
+    private val at = Instant.parse("2026-01-01T12:00:00Z")
+    private val processor = FakePaymentProcessor { at }
+    private val amount = Money.usd(1999).unwrap()
+
+    private companion object {
+        const val REFERENCE = "checkout-1"
+    }
+
+    private suspend fun authorized() = processor.authorize(amount, succeedingCard, REFERENCE, "authorize").unwrap()
+
+    @Test
+    fun testAuthorizesTheSucceedingCardThenCapturesIt() = runBlocking {
+        val authorization = authorized()
+
+        assertEquals(amount, authorization.amount)
+        assertEquals(FakePaymentProcessor.Status.AUTHORIZED, processor.findStatus(authorization.id))
+
+        val capture = processor.capture(authorization.id, "capture").unwrap()
+
+        assertEquals(authorization.id, capture.authorizationId)
+        assertEquals(amount, capture.amount)
+        assertEquals(FakePaymentProcessor.Status.CAPTURED, processor.findStatus(authorization.id))
+    }
+
+    @Test
+    fun testDeclinesEachTestCardForItsReason() = runBlocking {
+        mapOf(
+            "pm_card_chargeDeclined" to DeclineReason.CARD_DECLINED,
+            "pm_card_chargeDeclinedInsufficientFunds" to DeclineReason.INSUFFICIENT_FUNDS,
+            "pm_card_chargeDeclinedExpiredCard" to DeclineReason.EXPIRED_CARD,
+            "pm_card_chargeDeclinedProcessingError" to DeclineReason.PROCESSING_ERROR
+        ).forEach { (token, reason) ->
+            assertEquals(
+                PaymentDeclined(reason),
+                processor.authorize(amount, PaymentMethod(token), REFERENCE, "authorize $token").getError(),
+                token
+            )
+        }
+    }
+
+    @Test
+    fun testRejectsATokenItDoesNotKnow() = runBlocking {
+        assertEquals(
+            InvalidPaymentMethod("pm_card_unknown"),
+            processor.authorize(amount, PaymentMethod("pm_card_unknown"), REFERENCE, "authorize").getError()
+        )
+    }
+
+    @Test
+    fun testTheSameKeyReturnsTheFirstResultRatherThanHoldingAgain() = runBlocking {
+        val first = authorized()
+
+        assertEquals(first, authorized())
+        assertNotEquals(first, processor.authorize(amount, succeedingCard, REFERENCE, "another attempt").unwrap())
+
+        val capture = processor.capture(first.id, "capture").unwrap()
+        assertEquals(capture, processor.capture(first.id, "capture").unwrap())
+    }
+
+    @Test
+    fun testAHoldCanOnlyBeClosedOnce() = runBlocking {
+        val authorization = authorized()
+
+        processor.void(authorization.id, "void").unwrap()
+
+        assertEquals(FakePaymentProcessor.Status.VOIDED, processor.findStatus(authorization.id))
+        assertEquals(AuthorizationClosed(authorization.id), processor.capture(authorization.id, "capture").getError())
+        assertEquals(AuthorizationClosed(authorization.id), processor.void(authorization.id, "void again").getError())
+    }
+
+    @Test
+    fun testAnUnknownAuthorizationIsNotFound() = runBlocking {
+        assertEquals(AuthorizationNotFound("auth_unknown"), processor.capture("auth_unknown", "capture").getError())
+        assertEquals(AuthorizationNotFound("auth_unknown"), processor.void("auth_unknown", "void").getError())
+        assertNull(processor.findStatus("auth_unknown"))
+    }
+
+    @Test
+    fun testPublishesWhatItDidUnderTheCallersReference() = runBlocking {
+        val authorization = authorized()
+        val capture = processor.capture(authorization.id, "capture").unwrap()
+
+        assertEquals(
+            listOf(
+                PaymentAuthorized(1, at, REFERENCE, authorization.id, amount),
+                PaymentCaptured(2, at, REFERENCE, authorization.id, capture.id, amount)
+            ),
+            processor.events.replayCache
+        )
+        assertEquals(REFERENCE, authorization.reference)
+    }
+
+    @Test
+    fun testARepeatedCallPublishesNothing() = runBlocking {
+        val authorization = authorized()
+        val _ = authorized()
+        processor.void(authorization.id, "void").unwrap()
+        processor.void(authorization.id, "void").unwrap()
+
+        assertEquals(listOf(1, 2), processor.events.replayCache.map { it.sequenceNumber })
+        assertIs<PaymentVoided>(processor.events.replayCache.last())
+        Unit
+    }
+
+    @Test
+    fun testPublishesEachFailureAsAnError() = runBlocking {
+        val authorization = authorized()
+        processor.void(authorization.id, "void").unwrap()
+
+        val _ = processor.authorize(amount, PaymentMethod("pm_card_chargeDeclined"), REFERENCE, "declined").getError()
+        val _ = processor.capture(authorization.id, "capture after void").getError()
+        val _ = processor.capture("auth_unknown", "unknown").getError()
+
+        assertEquals(
+            listOf(
+                PaymentFailed(3, at, REFERENCE, null, PaymentDeclined(DeclineReason.CARD_DECLINED)),
+                PaymentFailed(4, at, REFERENCE, authorization.id, AuthorizationClosed(authorization.id)),
+                PaymentFailed(5, at, null, "auth_unknown", AuthorizationNotFound("auth_unknown"))
+            ),
+            processor.errors.replayCache
+        )
+    }
+}

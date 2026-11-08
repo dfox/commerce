@@ -1,0 +1,479 @@
+package io.dfox.commerce.service.cart
+
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.product.ProductTranslations
+import io.dfox.commerce.service.cart.CartServiceError.*
+import io.dfox.commerce.domain.cart.Cart
+import io.dfox.commerce.domain.cart.CartEvent
+import io.dfox.commerce.domain.cart.CartItemAdded
+import io.dfox.commerce.domain.cart.CartRepository
+import io.dfox.commerce.domain.cart.CartRepositoryError
+import io.dfox.commerce.domain.cart.CartVersionConflict
+import io.dfox.commerce.infrastructure.cart.InMemoryCartRepository
+import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
+import io.dfox.commerce.infrastructure.product.InMemoryProductRepository
+import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.inventory.ReleaseReason
+import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationLine
+import io.dfox.commerce.service.now
+import io.dfox.commerce.domain.product.saveNew
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertIs
+import io.dfox.commerce.domain.cart.CartCheckoutEnded
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.uuid.Uuid
+import io.dfox.commerce.service.EVENT_REPLAY_SIZE
+import io.dfox.commerce.service.ProductShortage
+
+class CartServiceTest {
+
+    private val cartId = Uuid.random()
+    private val productA = Uuid.random()
+    private val productB = Uuid.random()
+    private val cartRepository = InMemoryCartRepository()
+    private val productRepository = InMemoryProductRepository()
+    private val inventoryRepository = InMemoryInventoryRepository()
+    private val service = CartService(cartRepository, productRepository, inventoryRepository)
+
+    /** Rejects every save, as if another writer always got in after the service's read */
+    private class ConflictingCartRepository(
+        private val delegate: CartRepository
+    ) : CartRepository by delegate {
+
+        override suspend fun save(event: CartEvent): Result<Unit, CartRepositoryError> =
+            Err(CartVersionConflict(event.id, event.sequenceNumber, event.sequenceNumber))
+    }
+
+    // Version 1, holding 1 of productA, with 10 of productA and productB in stock
+    private suspend fun saveCart() {
+        cartRepository.save(Cart.create(cartId, now())).unwrap()
+        cartRepository.save(CartItemAdded(cartId, 1, now(), productA, 1)).unwrap()
+        saveProduct(productA, "Product A", 10)
+        saveProduct(productB, "Product B", 10)
+    }
+
+    private suspend fun saveProduct(id: Uuid, name: String, stock: Int) {
+        productRepository.saveNew(id, name)
+        inventoryRepository.receive(id, stock, now()).unwrap()
+    }
+
+    /** Holds stock of [productId], and returns the reservation's ID */
+    private suspend fun reserve(
+        forCart: Uuid,
+        productId: Uuid,
+        quantity: Int,
+        expiresIn: Duration = 10.minutes
+    ): Uuid {
+        val reservation = Reservation(
+            Uuid.random(),
+            forCart,
+            1,
+            listOf(ReservationLine(productId, quantity, Money.usd(1000).unwrap())),
+            now() + expiresIn
+        )
+        val reserved = inventoryRepository.reserve(reservation, now()).unwrap()
+        // As starting a checkout does, so that the cart itself refuses changes
+        cartRepository.findCart(forCart)?.let { cart ->
+            cartRepository.save(cart.startCheckout(reserved.id, now()).unwrap()).unwrap()
+        }
+        return reserved.id
+    }
+
+    private suspend fun storedQuantity(productId: Uuid) =
+        cartRepository.findCart(cartId)?.findItemByProductId(productId)?.quantity
+
+    @Test
+    fun testFindAvailabilitySubtractsReservedStock() = runBlocking {
+        saveCart()
+        val unstocked = Uuid.random()
+        val _ = reserve(Uuid.random(), productA, 4)
+
+        assertEquals(
+            mapOf(productA to 6, productB to 10, unstocked to 0),
+            service.findAvailability(setOf(productA, productB, unstocked))
+        )
+    }
+
+    @Test
+    fun testFindAvailabilityCountsExpiredStockWithoutReleasingIt() = runBlocking {
+        saveCart()
+        val _ = reserve(Uuid.random(), productA, 4, expiresIn = (-1).minutes)
+
+        assertEquals(mapOf(productA to 10), service.findAvailability(setOf(productA)))
+        assertEquals(4, inventoryRepository.findItem(productA)?.reserved)
+    }
+
+    @Test
+    fun testAddItemDoesNotWaitForTheSweepToReleaseExpiredStock() = runBlocking {
+        saveCart()
+        val _ = reserve(Uuid.random(), productB, 10, expiresIn = (-1).minutes)
+
+        assertEquals(3, service.addItem(cartId, productB, 3).unwrap().findItemByProductId(productB)?.quantity)
+        assertEquals(10, inventoryRepository.findItem(productB)?.reserved)
+    }
+
+    @Test
+    fun testAddItemReportsUnknownProductWithoutStoring() = runBlocking {
+        saveCart()
+        val unknownProduct = Uuid.random()
+
+        assertEquals(
+            ProductNotFound(unknownProduct),
+            service.addItem(cartId, unknownProduct, 1).getError()
+        )
+        assertEquals(1, cartRepository.findCart(cartId)?.version)
+    }
+
+    @Test
+    fun testAddItemReportsInsufficientStockWithoutStoring() = runBlocking {
+        saveCart()
+
+        assertEquals(
+            InsufficientStock(listOf(ProductShortage(productB, ProductTranslations.default("Product B", "A product").unwrap(), 11, 10))),
+            service.addItem(cartId, productB, 11).getError()
+        )
+        assertEquals(1, cartRepository.findCart(cartId)?.version)
+    }
+
+    @Test
+    fun testAddItemReportsProductWithNoStock() = runBlocking {
+        saveCart()
+        val unstocked = Uuid.random()
+        productRepository.saveNew(unstocked, "Unstocked")
+
+        assertEquals(
+            InsufficientStock(listOf(ProductShortage(unstocked, ProductTranslations.default("Unstocked", "A product").unwrap(), 1, 0))),
+            service.addItem(cartId, unstocked, 1).getError()
+        )
+    }
+
+    @Test
+    fun testAddItemCountsQuantityAlreadyInCart() = runBlocking {
+        saveCart()
+
+        assertEquals(
+            InsufficientStock(listOf(ProductShortage(productA, ProductTranslations.default("Product A", "A product").unwrap(), 11, 10))),
+            service.addItem(cartId, productA, 10).getError()
+        )
+        assertEquals(1, storedQuantity(productA))
+    }
+
+    @Test
+    fun testAddItemAcceptsEverythingAvailable() = runBlocking {
+        saveCart()
+        val _ = reserve(Uuid.random(), productB, 4)
+
+        assertEquals(6, service.addItem(cartId, productB, 6).unwrap().findItemByProductId(productB)?.quantity)
+    }
+
+    @Test
+    fun testAddItemExcludesStockReservedByOtherCarts() = runBlocking {
+        saveCart()
+        val _ = reserve(Uuid.random(), productB, 4)
+
+        assertEquals(
+            InsufficientStock(listOf(ProductShortage(productB, ProductTranslations.default("Product B", "A product").unwrap(), 7, 6))),
+            service.addItem(cartId, productB, 7).getError()
+        )
+    }
+
+    @Test
+    fun testAddItemReportsInvalidQuantityBeforeUnknownProduct() = runBlocking {
+        saveCart()
+
+        assertEquals(
+            InvalidQuantity(0),
+            service.addItem(cartId, Uuid.random(), 0).getError()
+        )
+    }
+
+    @Test
+    fun testChangeItemQuantityReportsInsufficientStockOnIncrease() = runBlocking {
+        saveCart()
+
+        assertEquals(
+            InsufficientStock(listOf(ProductShortage(productA, ProductTranslations.default("Product A", "A product").unwrap(), 11, 10))),
+            service.changeItemQuantity(cartId, productA, 11).getError()
+        )
+        assertEquals(1, storedQuantity(productA))
+    }
+
+    @Test
+    fun testOversubscribedCartCanDecreaseOrKeepQuantityButNotIncrease() = runBlocking {
+        saveCart()
+        assertEquals(2, service.changeItemQuantity(cartId, productA, 5).unwrap().version)
+        val _ = reserve(Uuid.random(), productA, 8)
+
+        assertEquals(
+            InsufficientStock(listOf(ProductShortage(productA, ProductTranslations.default("Product A", "A product").unwrap(), 6, 2))),
+            service.changeItemQuantity(cartId, productA, 6).getError()
+        )
+        assertEquals(5, service.changeItemQuantity(cartId, productA, 5).unwrap().findItemByProductId(productA)?.quantity)
+        assertEquals(3, service.changeItemQuantity(cartId, productA, 3).unwrap().findItemByProductId(productA)?.quantity)
+    }
+
+    @Test
+    fun testRemoveItemAllowedWithNoStockLeft() = runBlocking {
+        saveCart()
+        val _ = reserve(Uuid.random(), productA, 10)
+
+        assertNull(service.removeItem(cartId, productA).unwrap().findItemByProductId(productA))
+    }
+
+    @Test
+    fun testChangesRejectedDuringCheckout() = runBlocking {
+        saveCart()
+        val _ = reserve(cartId, productA, 1)
+        val expected = CheckoutInProgress(cartId)
+
+        assertEquals(expected, service.addItem(cartId, productB, 1).getError())
+        assertEquals(expected, service.changeItemQuantity(cartId, productA, 2).getError())
+        assertEquals(expected, service.removeItem(cartId, productA).getError())
+        // Version 2 is the checkout holding the cart
+        assertEquals(2, cartRepository.findCart(cartId)?.version)
+    }
+
+    @Test
+    fun testCheckoutInProgressReportedBeforeOtherValidation() = runBlocking {
+        saveCart()
+        val _ = reserve(cartId, productA, 1)
+
+        assertEquals(CheckoutInProgress(cartId), service.addItem(cartId, productB, 0).getError())
+    }
+
+    @Test
+    fun testChangesAllowedOnceCheckoutIsReleased() = runBlocking {
+        saveCart()
+        val reservationId = reserve(cartId, productA, 1)
+        val _ = inventoryRepository.release(reservationId, ReleaseReason.CANCELLED, now()).unwrap()
+
+        // The cart hears that its checkout ended at version 3, then changes
+        assertEquals(4, service.addItem(cartId, productB, 1).unwrap().version)
+    }
+
+    @Test
+    fun testChangesAllowedOnceCheckoutHasExpired() = runBlocking {
+        saveCart()
+        val reservationId = reserve(cartId, productA, 1, expiresIn = (-1).minutes)
+
+        val changed = service.addItem(cartId, productB, 1).unwrap()
+
+        assertEquals(4, changed.version)
+        assertNull(changed.checkoutId)
+        val ended = assertIs<CartCheckoutEnded>(cartRepository.findEvents(cartId, 3).first())
+        assertEquals(reservationId, ended.reservationId)
+    }
+
+    @Test
+    fun testOtherCartsCheckoutDoesNotBlockChanges() = runBlocking {
+        saveCart()
+        val _ = reserve(Uuid.random(), productA, 1)
+
+        assertEquals(2, service.addItem(cartId, productB, 1).unwrap().version)
+    }
+
+    @Test
+    fun testFindCartReturnsCart() = runBlocking {
+        saveCart()
+
+        val cart = service.findCart(cartId).unwrap()
+
+        assertEquals(cartId, cart.id)
+        assertEquals(1, cart.version)
+    }
+
+    @Test
+    fun testFindCartReportsUnknownCart() = runBlocking {
+        assertEquals(
+            CartNotFound(cartId),
+            service.findCart(cartId).getError()
+        )
+    }
+
+    @Test
+    fun testAddItemStoresNewItem() = runBlocking {
+        saveCart()
+
+        val cart = service.addItem(cartId, productB, 3).unwrap()
+
+        assertEquals(2, cart.version)
+        assertEquals(3, cart.findItemByProductId(productB)?.quantity)
+        assertEquals(3, cartRepository.findCart(cartId)?.findItemByProductId(productB)?.quantity)
+    }
+
+    @Test
+    fun testAddItemSumsQuantityOfExistingItem() = runBlocking {
+        saveCart()
+
+        val cart = service.addItem(cartId, productA, 3).unwrap()
+
+        assertEquals(4, cart.findItemByProductId(productA)?.quantity)
+        assertEquals(4, cartRepository.findCart(cartId)?.findItemByProductId(productA)?.quantity)
+    }
+
+    @Test
+    fun testAddItemReportsUnknownCart() = runBlocking {
+        assertEquals(
+            CartNotFound(cartId),
+            service.addItem(cartId, productA, 1).getError()
+        )
+    }
+
+    @Test
+    fun testAddItemReportsInvalidQuantityWithoutStoring() = runBlocking {
+        saveCart()
+
+        assertEquals(
+            InvalidQuantity(0),
+            service.addItem(cartId, productB, 0).getError()
+        )
+        assertEquals(1, cartRepository.findCart(cartId)?.version)
+    }
+
+    @Test
+    fun testAddItemReportsQuantityLimitExceeded() = runBlocking {
+        saveCart()
+
+        assertEquals(
+            QuantityLimitExceeded(cartId, productA, 1, Cart.MAX_QUANTITY),
+            service.addItem(cartId, productA, Cart.MAX_QUANTITY).getError()
+        )
+        assertEquals(1, cartRepository.findCart(cartId)?.version)
+    }
+
+    @Test
+    fun testChangeItemQuantityStoresQuantity() = runBlocking {
+        saveCart()
+
+        val cart = service.changeItemQuantity(cartId, productA, 5).unwrap()
+
+        assertEquals(2, cart.version)
+        assertEquals(5, cart.findItemByProductId(productA)?.quantity)
+        assertEquals(5, cartRepository.findCart(cartId)?.findItemByProductId(productA)?.quantity)
+    }
+
+    @Test
+    fun testChangeItemQuantityReportsUnknownCart() = runBlocking {
+        assertEquals(
+            CartNotFound(cartId),
+            service.changeItemQuantity(cartId, productA, 5).getError()
+        )
+    }
+
+    @Test
+    fun testChangeItemQuantityReportsMissingItem() = runBlocking {
+        saveCart()
+
+        assertEquals(
+            ItemNotInCart(cartId, productB),
+            service.changeItemQuantity(cartId, productB, 5).getError()
+        )
+    }
+
+    @Test
+    fun testChangeItemQuantityReportsInvalidQuantityWithoutStoring() = runBlocking {
+        saveCart()
+
+        assertEquals(
+            InvalidQuantity(0),
+            service.changeItemQuantity(cartId, productA, 0).getError()
+        )
+        assertEquals(1, cartRepository.findCart(cartId)?.findItemByProductId(productA)?.quantity)
+    }
+
+    @Test
+    fun testChangeItemQuantityReportsMissingItemBeforeInvalidQuantity() = runBlocking {
+        saveCart()
+
+        assertEquals(
+            ItemNotInCart(cartId, productB),
+            service.changeItemQuantity(cartId, productB, 0).getError()
+        )
+    }
+
+    @Test
+    fun testRemoveItemStoresRemoval() = runBlocking {
+        saveCart()
+
+        val cart = service.removeItem(cartId, productA).unwrap()
+
+        assertEquals(2, cart.version)
+        assertNull(cart.findItemByProductId(productA))
+        assertNull(cartRepository.findCart(cartId)?.findItemByProductId(productA))
+    }
+
+    @Test
+    fun testRemoveItemReportsUnknownCart() = runBlocking {
+        assertEquals(
+            CartNotFound(cartId),
+            service.removeItem(cartId, productA).getError()
+        )
+    }
+
+    @Test
+    fun testRemoveItemReportsMissingItem() = runBlocking {
+        saveCart()
+
+        assertEquals(
+            ItemNotInCart(cartId, productB),
+            service.removeItem(cartId, productB).getError()
+        )
+    }
+
+    @Test
+    fun testChangesReportCartChangedWhenSaveConflicts() = runBlocking {
+        saveCart()
+        val conflicted = CartService(
+            ConflictingCartRepository(cartRepository),
+            productRepository,
+            inventoryRepository
+        )
+        val expected = CartChanged(cartId)
+
+        assertEquals(expected, conflicted.addItem(cartId, productB, 1).getError())
+        assertEquals(expected, conflicted.changeItemQuantity(cartId, productA, 5).getError())
+        assertEquals(expected, conflicted.removeItem(cartId, productA).getError())
+    }
+
+    @Test
+    fun testEventsPublishesSavedEvents() = runBlocking {
+        saveCart()
+
+        val missingProduct = Uuid.random()
+
+        assertEquals(2, service.addItem(cartId, productB, 2).unwrap().version)
+        assertEquals(
+            ItemNotInCart(cartId, missingProduct),
+            service.removeItem(cartId, missingProduct).getError()
+        )
+
+        val events = service.events.take(3).toList()
+        assertEquals(listOf(0, 1, 2), events.map { it.sequenceNumber })
+        assertEquals(3, service.events.replayCache.size)
+    }
+
+    @Test
+    fun testEventsKeepsOnlyRecentEventsForNewSubscribers() = runBlocking {
+        val created = Cart.create(cartId, now())
+        cartRepository.save(created).unwrap()
+        (1..EVENT_REPLAY_SIZE).forEach { sequenceNumber ->
+            cartRepository.save(CartItemAdded(cartId, sequenceNumber, now(), Uuid.random(), 1)).unwrap()
+        }
+
+        val replayed = service.events.replayCache
+
+        assertEquals(EVENT_REPLAY_SIZE, replayed.size)
+        assertEquals(1, replayed.first().sequenceNumber)
+        assertEquals(EVENT_REPLAY_SIZE, replayed.last().sequenceNumber)
+    }
+}

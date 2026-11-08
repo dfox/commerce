@@ -3,8 +3,8 @@ package io.dfox.commerce.api
 import java.util.Locale
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
-import io.dfox.commerce.domain.Order as DomainOrder
-import io.dfox.commerce.domain.OrderLine as DomainOrderLine
+import io.dfox.commerce.domain.order.Order as DomainOrder
+import io.dfox.commerce.domain.order.OrderLine as DomainOrderLine
 
 data class OrderLine(
     val productId: Uuid,

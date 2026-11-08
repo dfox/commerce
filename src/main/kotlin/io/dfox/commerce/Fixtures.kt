@@ -1,6 +1,6 @@
 package io.dfox.commerce
 
-import io.dfox.commerce.domain.ProductTextInput
+import io.dfox.commerce.domain.product.ProductTextInput
 import kotlin.uuid.Uuid
 
 /** A product to seed. Its ID is random per JVM. */
