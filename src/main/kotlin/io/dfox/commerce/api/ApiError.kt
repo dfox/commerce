@@ -28,6 +28,13 @@ sealed class ApiError(val code: String) {
 
     data object CheckoutExpired: ApiError("CHECKOUT_EXPIRED")
 
+    /** [reason] is the name of a domain DeclineReason */
+    data class PaymentDeclined(val reason: String): ApiError("PAYMENT_DECLINED")
+
+    data object InvalidPaymentMethod: ApiError("INVALID_PAYMENT_METHOD")
+
+    data object PaymentUnavailable: ApiError("PAYMENT_UNAVAILABLE")
+
     data class InvalidProduct(val problems: List<FieldProblem>): ApiError("INVALID_PRODUCT")
 
     data class DuplicateSku(val sku: String): ApiError("DUPLICATE_SKU")

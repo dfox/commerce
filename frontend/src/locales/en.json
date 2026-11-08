@@ -18,6 +18,14 @@
     "start": "Checkout",
     "reservedFor": "Your items are reserved for <strong>{{remaining}}</strong>",
     "placeOrder": "Place order",
+    "card": "Test card",
+    "cards": {
+      "succeeds": "Succeeds",
+      "declined": "Declined",
+      "insufficientFunds": "Insufficient funds",
+      "expiredCard": "Expired card",
+      "processingError": "Processing error"
+    },
     "cancel": "Cancel",
     "expired": "Your checkout expired, so the items are no longer reserved.",
     "orderPlaced": "Thank you! Your order has been placed."
@@ -88,6 +96,22 @@
       "price": "Price",
       "order": "Order",
       "total": "Total",
+      "amount": "Amount",
+      "authorization": "Authorization",
+      "error": "Error",
+      "paymentErrors": {
+        "DECLINED": "declined",
+        "INVALID_PAYMENT_METHOD": "invalid payment method",
+        "UNAVAILABLE": "unavailable",
+        "AUTHORIZATION_NOT_FOUND": "authorization not found",
+        "AUTHORIZATION_CLOSED": "authorization already closed"
+      },
+      "declineReasons": {
+        "CARD_DECLINED": "card declined",
+        "INSUFFICIENT_FUNDS": "insufficient funds",
+        "EXPIRED_CARD": "expired card",
+        "PROCESSING_ERROR": "processing error"
+      },
       "reasons": {
         "CANCELLED": "cancelled",
         "EXPIRED": "expired",
@@ -124,6 +148,12 @@
     "checkoutCompleted": "Checkout has already completed",
     "checkoutCancelled": "Checkout was cancelled",
     "checkoutExpired": "Checkout has expired",
+    "cardDeclined": "Your card was declined. Try another card.",
+    "insufficientFunds": "Your card has insufficient funds. Try another card.",
+    "expiredCard": "Your card has expired. Try another card.",
+    "processingError": "Your card couldn't be processed. Try again or use another card.",
+    "invalidPaymentMethod": "That payment method isn't valid",
+    "paymentUnavailable": "Payments aren't available right now. Try again shortly.",
     "createProduct": "Could not create the product",
     "updateProduct": "Could not save the product",
     "changeStock": "Could not change the stock",

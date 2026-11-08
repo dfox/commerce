@@ -18,6 +18,14 @@
     "start": "Finalizar compra",
     "reservedFor": "Tus artículos están reservados durante <strong>{{remaining}}</strong>",
     "placeOrder": "Realizar pedido",
+    "card": "Tarjeta de prueba",
+    "cards": {
+      "succeeds": "Se acepta",
+      "declined": "Rechazada",
+      "insufficientFunds": "Fondos insuficientes",
+      "expiredCard": "Tarjeta caducada",
+      "processingError": "Error de procesamiento"
+    },
     "cancel": "Cancelar",
     "expired": "Tu compra caducó, por lo que los artículos ya no están reservados.",
     "orderPlaced": "¡Gracias! Se ha realizado tu pedido."
@@ -88,6 +96,22 @@
       "price": "Precio",
       "order": "Pedido",
       "total": "Total",
+      "amount": "Importe",
+      "authorization": "Autorización",
+      "error": "Error",
+      "paymentErrors": {
+        "DECLINED": "rechazado",
+        "INVALID_PAYMENT_METHOD": "método de pago no válido",
+        "UNAVAILABLE": "no disponible",
+        "AUTHORIZATION_NOT_FOUND": "autorización no encontrada",
+        "AUTHORIZATION_CLOSED": "autorización ya cerrada"
+      },
+      "declineReasons": {
+        "CARD_DECLINED": "tarjeta rechazada",
+        "INSUFFICIENT_FUNDS": "fondos insuficientes",
+        "EXPIRED_CARD": "tarjeta caducada",
+        "PROCESSING_ERROR": "error de procesamiento"
+      },
       "reasons": {
         "CANCELLED": "cancelada",
         "EXPIRED": "caducada",
@@ -125,6 +149,12 @@
     "checkoutCompleted": "La compra ya se completó",
     "checkoutCancelled": "La compra se canceló",
     "checkoutExpired": "La compra caducó",
+    "cardDeclined": "Se rechazó tu tarjeta. Prueba con otra.",
+    "insufficientFunds": "Tu tarjeta no tiene fondos suficientes. Prueba con otra.",
+    "expiredCard": "Tu tarjeta ha caducado. Prueba con otra.",
+    "processingError": "No se pudo procesar tu tarjeta. Vuelve a intentarlo o usa otra.",
+    "invalidPaymentMethod": "Ese método de pago no es válido",
+    "paymentUnavailable": "Los pagos no están disponibles ahora mismo. Vuelve a intentarlo en un momento.",
     "createProduct": "No se pudo crear el producto",
     "updateProduct": "No se pudo guardar el producto",
     "changeStock": "No se pudieron cambiar las existencias",

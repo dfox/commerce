@@ -35,7 +35,7 @@ Another core aspect of this application's design is that it is event driven from
 
 | Absent | How the application behaves instead |
 |---|---|
-| Payment | `CheckoutService.finishCompletion` marks where it would go. Completing a checkout means it succeeded. |
+| Real payment | `FakePaymentProcessor` stands in for a card processor, deciding each payment from a test card's token. No money moves. |
 | Persistence | Every repository is in-memory, so a restart resets everything. |
 | Users and authentication | There is one seeded cart, and its ID is hard-coded in `App.tsx`. Anyone who can reach the server can use `/admin`, which is accepted because this is a demonstration. |
 | Discounts, tax, shipping and other currencies | A checkout's total is its unit prices times its quantities, in USD. |
@@ -89,8 +89,8 @@ An overview of what the application does. The sections after this explain how an
 Every stock change is recorded in a ledger of `StockReceived`, `StockReserved`, `StockReleased` and `StockCommitted` events. A product's available stock is what's on hand minus what's reserved.
 
 1. **Adding to a cart** checks availability but holds nothing, so two carts can both add the last unit.
-2. **Starting a checkout** reserves everything in the cart for 10 minutes, or nothing if any item is short. The cart can't be changed until the checkout ends.
-3. **Completing a checkout** empties the cart, places an order that keeps what was bought and its prices, and turns the reservation into a sale. Payment isn't implemented, so completing a checkout means that it succeeded.
+2. **Starting a checkout** reserves everything in the cart for 10 minutes, or nothing if any item is short, and the checkout holds the cart, so its items can't change until the checkout ends.
+3. **Completing a checkout** takes payment with the chosen test card first. Nothing after that can fail, because the checkout holds the cart. It then empties the cart, places an order that keeps what was bought and its prices, and turns the reservation into a sale. A declined card leaves the checkout open, still holding its stock, so the shopper can try another.
 4. **Cancelling or expiring** returns the stock. An expired reservation's stock counts as available straight away, and a sweep releases the reservation within 5 seconds.
 
 ### Pricing
@@ -126,10 +126,11 @@ http        Routing.kt, AdminRouting.kt, Serialization.kt, main.kt
 api         Wire DTOs and domain-to-DTO mapping
 service     CartService, CheckoutService, AdminService
     │
-domain      Aggregates, events, errors and repository interfaces
+domain      Aggregates, events, errors, and repository and payment interfaces
 validation  Validation functions and their errors, used by the domain
 
-infrastructure   In-memory repositories, periodic jobs, the revenue projection
+infrastructure   In-memory repositories, the fake payment processor, periodic jobs,
+                 the revenue projection
 ```
 
 `domain` and `service` hold the application's logic, and don't schedule work, log or use any framework. Infrastructure depends on them and never the other way round. They do use coroutines, because their functions suspend, repository interfaces expose their events as a `SharedFlow`, and services publish their own events and errors on flows.
@@ -222,6 +223,8 @@ Application code doesn't log. Its state and actions are all published, so `Depen
 | Message | Published by | Level |
 |---|---|---|
 | Domain events | Repositories | INFO |
+| `PaymentEvent`, on the processor's `events` flow | The payment processor | INFO |
+| `PaymentFailed`, on the processor's `errors` flow | The payment processor | WARN |
 | `ServiceEvent`, on a service's `serviceEvents` flow | Services | INFO |
 | `ServiceError` | Services, for every error they return | WARN |
 | `ServiceFailure`, on a service's `errors` flow | Services | ERROR, with the cause |
@@ -239,7 +242,7 @@ The logger decides how messages become JSON, so the domain needs no serializatio
 
 Each service publishes every error it returns on an `errors` flow, as well as returning it, so an error reaches the event stream whoever called the service. A service error is a warning because a caller can cause it, and it has already been reported to that caller. A background failure has no caller to tell, so the log is the only place it appears.
 
-This is separate from the event log in the UI. `/events` sends only domain events, because it's a view of the domain for clients, whereas the event stream is for operating the application. Anything else that needs to see everything can collect the event stream too, and it will get its own subscription.
+This is separate from the event log in the UI. `/events` sends only domain events, including what the payment processor did and refused, because it's a view of the domain for clients, whereas the event stream is for operating the application. Anything else that needs to see everything can collect the event stream too, and it will get its own subscription.
 
 ### Revenue
 
@@ -329,21 +332,25 @@ This means correctness never depends on the sweep. Its job is to make the ledger
 ```
              beginCompletion                commit
   Active ───────────────────▶ Completing ───────────▶ Committed
-    │                             │
-    │ cancel, or expiry           │ cart changed
-    ▼                             ▼
-  Released(CANCELLED | EXPIRED)   Released(CART_CHANGED)
+    │  ◀───────────────────
+    │    abandonCompletion,
+    │    payment failed
+    │ cancel, expiry, or the cart changed before the checkout held it
+    ▼
+  Released(CANCELLED | EXPIRED | CART_CHANGED)
 ```
 
-| Status | `beginCompletion` | `commit` | `release` | Sweep |
-|---|---|---|---|---|
-| `Active`, not due | → `Completing` | Throws (bug) | → `Released(reason)` | No change |
-| `Active`, due | → `Released(EXPIRED)`, returns `ReservationClosed` | Throws (bug) | → `Released(reason)` | → `Released(EXPIRED)` |
-| `Completing` | `ReservationInProgress` | → `Committed` | `CART_CHANGED` allowed, otherwise `ReservationInProgress` | No change |
-| `Committed` | `ReservationClosed` | No-op, success | `ReservationClosed` | No change |
-| `Released` | `ReservationClosed` | `ReservationClosed` | No-op, keeps original reason | No change |
+| Status | `beginCompletion` | `abandonCompletion` | `commit` | `release` | Sweep |
+|---|---|---|---|---|---|
+| `Active`, not due | → `Completing` | Throws (bug) | Throws (bug) | → `Released(reason)` | No change |
+| `Active`, due | → `Released(EXPIRED)`, returns `ReservationClosed` | Throws (bug) | Throws (bug) | → `Released(reason)` | → `Released(EXPIRED)` |
+| `Completing` | `ReservationInProgress` | → `Active` | → `Committed` | `CART_CHANGED` allowed, otherwise `ReservationInProgress` | No change |
+| `Committed` | `ReservationClosed` | `ReservationClosed` | No-op, success | `ReservationClosed` | No change |
+| `Released` | `ReservationClosed` | `ReservationClosed` | `ReservationClosed` | No-op, keeps original reason | No change |
 
-**`Completing` exists** so that a reservation can't expire or be cancelled while payment and the cart update are happening. `CART_CHANGED` is the one permitted release, because it's the one failure that can occur during completion.
+**`Completing` exists** so that a reservation can't expire or be cancelled while payment and the cart update are happening. The repository still allows a completing reservation to be released for `CART_CHANGED`, although nothing does that now that a checkout holds its cart.
+
+**A payment that doesn't go through makes the reservation active again**, still holding its stock, so the shopper can try another card in the same checkout. If it's past its expiry time by then, it expires as usual.
 
 **Releasing is idempotent and keeps the first reason.** A checkout that expired and is then cancelled still reports `EXPIRED`.
 
@@ -359,8 +366,10 @@ This means correctness never depends on the sweep. Its job is to make the ledger
 
 1. Find the cart, or return 404.
 2. If the cart already has an active checkout, return it. Repeating a start is safe, including while another request is completing.
-3. Reject an empty cart.
-4. Build a reservation that records the **cart version** it was made from and each product's **current price**, then reserve.
+3. If a checkout that has ended, such as one that expired, still holds the cart, end it.
+4. Reject an empty cart.
+5. Build a reservation that records the **cart version** it was made from and each product's **current price**, then reserve.
+6. Hold the cart with `CartCheckoutStarted` at its next version, so that its items can't change. If the cart changed since step 1, the save fails, the reservation is released as `CART_CHANGED`, and the start returns 409, before any money is involved.
 
 If another request reserved after step 2, `ActiveReservationExists` carries the winner and is returned as a success, so concurrent starts converge on one checkout.
 
@@ -376,29 +385,39 @@ The prices are on the reservation rather than in a separate store because it's o
 findReservation
   └─ NonCancellable:
        beginCompletion            Active → Completing (expiry can no longer take it)
-       [payment would go here]
-       save CartCheckedOut        at reservation.cartVersion + 1
-         ├─ ok        → save OrderPlaced, the record of the sale
-         │              commit    Completing → Committed, stock sold
-         └─ conflict  → release   Released(CART_CHANGED), stock returned, 409
+       authorize, then capture    take reservation.total from the card
+         └─ fails     → abandonCompletion   Completing → Active, 402, 400 or 503
+       save CartCheckedOut        the checkout holds the cart, so this can't conflict
+       save OrderPlaced           the record of the sale
+       commit                     Completing → Committed, stock sold
 ```
 
-The order is deliberate: "so that a failure can't lose a sale or strand stock."
+The order is deliberate: "so that a failure can't lose a sale, strand stock or take money for nothing."
 
-**An order is only placed once a sale can't conflict.** It's saved after the cart, so a cart that changed places no order, and before the commit. Its ID is the checkout's, and only one request gets past `beginCompletion`, so retrying can't place a second one. It copies each product's SKU and every translation, because looking them up later would let a rename rewrite past sales, and keeping them all means that it can be shown in any language afterwards. A product that's gone can't lose the sale at this point, so the line keeps what it can.
+**An order is placed once the money is taken.** It's saved after the cart and before the commit. Its ID is the checkout's, and only one request gets past `beginCompletion`, so retrying can't place a second one. It copies each product's SKU and every translation, because looking them up later would let a rename rewrite past sales, and keeping them all means that it can be shown in any language afterwards. A product that's gone can't lose the sale at this point, so the line keeps what it can.
 
-**The cart version closes the race between the two aggregates.** `CartService` checks for an active checkout and then saves, and these aren't atomic, so a cart change can slip in just after a checkout starts. Rather than try to prevent that, the design detects it: `CartCheckedOut` is built directly at `cartVersion + 1`, so any intervening change makes the save fail. The shopper is never sold something different from what the reservation holds. `testCompleteReleasesStockWhenCartChanged` and the HTTP-level equivalent cover this.
+**The checkout holds the cart, so the two aggregates can't disagree.** `CartCheckoutStarted` puts the cart in a checking-out state at its next version, and the `Cart` itself refuses item changes in that state, so the version check makes the hold atomic. A change that slips in between reading the cart and holding it makes the hold's save fail, before any payment, and the stock goes back. Completion then can't meet a changed cart, so nothing after the payment can fail for a business reason, and no payment needs undoing. The shopper is never sold something different from what the reservation holds. Cancelling ends the hold with `CartCheckoutEnded`. An expired checkout needs no timer: `releaseEndedCheckout` ends its hold the next time the cart is changed or checked out. `testStartReleasesTheStockWhenTheCartChangesBeforeItIsHeld` and the HTTP-level equivalent cover the race.
 
 **`NonCancellable` makes completion finish.** If the caller disconnects partway through, stopping "would leave the reservation completing forever, holding its stock and blocking its cart." `testCompleteFinishesEvenIfTheCallerIsCancelled` covers this.
 
-**Failures after `beginCompletion` that shouldn't occur use `unwrap`.** After a successful cart save, a failing `commit` is a bug rather than a business outcome, so it throws.
+**Failures after the payment use `unwrap`.** Once the money is taken, a failing cart save, order save or commit is a bug rather than a business outcome, so it throws.
+
+### Payment
+
+`PaymentProcessor` is a domain interface modelled on card processors' APIs, such as Stripe's manual capture, Adyen's authorise and capture, and Braintree's authorize and settle. Authorizing holds money on the card, capturing takes it and voiding releases the hold. Checkout captures straight after authorizing, because the checkout holds its cart, so nothing after the payment can conflict and no payment needs undoing. `void` is part of the interface because every vendor has one, but checkout doesn't need it.
+
+- **Every call takes an idempotency key**, and repeating a call with the same key returns its first result, so a timed-out call can be retried. Capture and void are keyed by the authorization, so neither can happen twice. Each attempt to complete gets its own authorization key, so that after a decline the same checkout can try another card.
+- **The shopper's card is a token**, as a vendor's client library would make in the browser, so card details never reach the server. `FakePaymentProcessor` decides each payment from tokens named after Stripe's test payment methods, such as `pm_card_visa`, which succeeds, and `pm_card_chargeDeclinedInsufficientFunds`. The shop offers these as test cards.
+- **A decline is the shopper's to fix**, so it's a 402 with the reason, as Stripe answers card errors. An unknown token is a 400, and an unavailable processor is a 503. Each leaves the checkout active.
+- **The processor publishes what it did**, as a vendor's event feed or webhooks do, on its own `events` flow: `PaymentAuthorized`, `PaymentCaptured` and `PaymentVoided`. Each call it refuses or can't complete is a `PaymentFailed` on its `errors` flow, as well as being returned. Authorizing takes a `reference`, as Adyen's merchant reference or Stripe's metadata do, and checkout passes its ID, so every event names its checkout. A repeated call publishes nothing, because nothing happened again. Both flows reach the event log in the UI and the logged event stream, where a failure is a warning.
 
 ### Idempotency
 
 | Repeated call | Result |
 |---|---|
 | `start` with an active checkout | Returns the same checkout |
-| `complete` after success | Returns the same result, with no changes |
+| `complete` after success | Returns the same result, with no changes and no more money taken |
+| `complete` after a decline | Tries again with the card it's given |
 | `cancel` after cancel or expiry | Returns its status, with no changes |
 | `complete` or `cancel` while completing | 409 `CheckoutInProgress` |
 | `complete` after a release, or `cancel` after commit | 409 `CheckoutClosed` |
@@ -426,9 +445,9 @@ Results use `kotlin-result` (`com.michael-bull.kotlin-result`). The compiler fla
 Errors are sealed hierarchies, so every `when` is exhaustive and a new error forces each mapping to be updated.
 
 ```
-Domain:   CartError ◀── CartRepositoryError   InventoryError   ProductError   ValidationError
-              │                                  │                  │              │
-Service:  CartServiceError              CheckoutServiceError   AdminServiceError ◀─┘
+Domain:   CartError ◀── CartRepositoryError   InventoryError, PaymentError   ProductError   ValidationError
+              │                                  │                           │              │
+Service:  CartServiceError              CheckoutServiceError            AdminServiceError ◀─┘
               │                                  │                  │
 HTTP:     status code + ApiError
 ```
@@ -461,9 +480,9 @@ Each rule is a function in the `validation` package, such as `maxLength` or `req
 | `DELETE /cart/{id}/items/{productId}` | Remove a line. Repeating it returns 404. |
 | `POST /cart/{id}/checkout` | Start a checkout, or return the active one |
 | `GET /cart/{id}/checkout` | The active checkout, or 404 |
-| `POST /checkout/{id}/complete` | Complete. Safe to retry. |
+| `POST /checkout/{id}/complete` | Complete, paying with the `paymentMethod` token in the body. Safe to retry. |
 | `POST /checkout/{id}/cancel` | Cancel. Safe to retry. |
-| `GET /events` | SSE stream of cart, stock, product and order events |
+| `GET /events` | SSE stream of cart, stock, product, order and payment events, and payment failures |
 | `GET /admin/revenue` | SSE stream of the money made from orders |
 | `GET /admin/orders` | All orders, newest first |
 | `GET /admin/products` | All products with their versions and stock levels |
@@ -480,9 +499,11 @@ Checkout actions are `POST` sub-resources such as `/complete` and `/cancel`, bec
 
 | Status | Meaning | Body |
 |---|---|---|
-| 400 | Invalid quantity, quantity or stock over the limit, invalid product, malformed ID or body | `ApiError`, except for a malformed ID or body |
+| 400 | Invalid quantity, quantity or stock over the limit, invalid product, unknown payment method, malformed ID or body | `ApiError`, except for a malformed ID or body |
+| 402 | The card was declined | `ApiError` with the reason |
 | 404 | Unknown cart, checkout, product or cart item | Empty |
 | 409 | Valid request that conflicts with current state: cart or product changed, insufficient stock, checkout in progress or closed, empty cart, duplicate SKU | `ApiError` |
+| 503 | The payment processor is unavailable | `ApiError` |
 
 `ApiError` is JSON with a stable `code` and the values a message needs, such as `{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"…","name":"Dutch Oven","available":2}]}`. The client owns the wording, so all translations live in one place. `frontend/src/apiError.ts` mirrors the type and turns it into a message, joining every shortage together. Any other failure shows the client's fallback message with the HTTP status.
 
@@ -492,22 +513,14 @@ Product text in a response follows the request's `Accept-Language`, which `Local
 
 A translation's language tag is checked by `languageTag` in the `validation` package, which reads it strictly with `Locale.Builder`. `Locale.forLanguageTag` would quietly drop what it can't read, turning `es-MX-!!` into `es-MX`. `ProductTranslations.parse` reads every tag this way when a product is created or updated, so a tag that isn't well formed is one of the product's problems, reported with the rest under the tag as it was sent, such as `translations.es-MX-!!`. Its text is still checked, so both can be fixed at once. `und` is well formed but has no language, so `ProductTranslations` rejects it. Tags are written in their standard case, such as `es-MX`, in responses and in the logs.
 
-### Serialization
-
-The API uses Jackson rather than `kotlinx.serialization`. `kotlin.uuid.Uuid` and `kotlin.time.Instant` are registered as string types through `commerceJacksonModule`, and a shared `commerceObjectMapper` is also used for SSE payloads, so both channels produce the same format.
-
-Money is sent as `{"amount":"30.00","currency":"USD"}`, with the amount as a decimal string in the currency's main unit. It's a string because a browser holds a JSON number as a float, which loses precision above about 9 × 10¹⁵. An empty cart's `total` is `null`, because it has no items to take a currency from. A request's `price` can be a string or a number, and either is read exactly.
-
-A number with a fraction is rejected for an integer field such as a quantity, through `ACCEPT_FLOAT_AS_INT`. Jackson would otherwise read `1.5` as 1.
-
 ### Server-Sent Events
 
 SSE fits because the data only flows from server to client, and it works over plain HTTP with browser-managed reconnection *(inferred)*.
 
-- **Merged streams:** cart, inventory, product and order flows are merged into one endpoint, so a client gets one view of the system. The merge doesn't guarantee an order across the four flows, which is why the client sorts events itself.
+- **Merged streams:** cart, inventory, product and order flows, and the payment processor's events and failures, are merged into one endpoint, so a client gets one view of the system. The merge doesn't guarantee an order across the six flows, which is why the client sorts events itself.
 - **One kind of message:** every event is a default SSE message, with its type in the data. A client therefore gets every event without listing their names, including ones it doesn't know about yet.
 - **A typed payload:** `api.Event` is a sealed class with one case per domain event, holding only that event's fields. It follows the same pattern as `ApiError`: a stable `type` and the values needed, with the client owning how they're shown. The JSON is flat, such as `{"type":"StockReleased","productId":"…","sequenceNumber":2,"createdAt":"…","quantity":3,"reservationId":"…","reason":"EXPIRED"}`. A new domain event fails the exhaustive `when` in `toApi`, so it can't be left out by accident.
-- **Stable IDs:** `{cartId}:{seq}`, `inventory:{productId}:{seq}`, `product:{productId}:{seq}` and `order:{orderId}:{seq}`. The prefixes stop the streams from colliding, and the client uses these IDs to discard duplicates.
+- **Stable IDs:** `{cartId}:{seq}`, `inventory:{productId}:{seq}`, `product:{productId}:{seq}`, `order:{orderId}:{seq}` and `payment:{seq}`, where a payment's sequence number counts all of the processor's events. The prefixes stop the streams from colliding, and the client uses these IDs to discard duplicates.
 - **Heartbeat:** a comment is sent every 15 seconds, to keep idle connections alive *(inferred)*.
 - **No `Last-Event-ID` resume:** a reconnecting client gets the most recent replay from each flow and removes duplicates. Events beyond that window are missed, which suits a diagnostic log *(inferred)*.
 
@@ -576,53 +589,12 @@ Accessibility is treated as a design requirement, and several decisions exist on
 - **Live regions:** errors use `role="alert"`, notices and connection status use `role="status"`, and the event log uses `role="log"`.
 - **Labels:** icon-like buttons have specific labels such as "Decrease quantity of …", and the actions column has a visually hidden header.
 
-### Display decisions
-
-- **The product list shows what's in the cart beside what's available.** Adding to a cart reserves nothing, so `available` doesn't change until a checkout starts. Subtracting the cart's quantity would count it twice during a checkout, when that stock is already reserved, and would misstate stock that other carts can still buy. The add button and the cart's increase button are disabled once the cart holds everything available, although the server still decides. `App` loads the products through `useProducts`, so the list and the cart read the same availability.
-- **The cart is shown newest first** by reversing server order. `updatedAt` isn't used, "because rows would jump to the top whenever a quantity changed."
-- **The minus button is disabled at quantity 1**, because the server rejects 0. Remove handles the last unit.
-- **The checkout panel is keyed by checkout ID**, so a new checkout gets fresh timer state.
-- **Only one total shows at a time.** The checkout panel's fixed total replaces the cart's total during a checkout, and the cart's rows show the prices that checkout fixed, so they always add up to it.
-- **Stock and cart controls are locked** while any request runs or a checkout is active.
-
-### Layout and theming
-
-- On large windows (at least `64rem` wide and `40rem` tall) the page fills the viewport, the lists scroll individually, and the event log has a fixed height of a header plus 5 rows. Smaller windows fall back to a normal scrolling page.
-- The cart column is never narrower than its content, so nothing in it gets cut off.
-- `color-scheme: light dark`, the `Canvas` system color and `currentColor`-based borders provide dark mode without a separate theme.
-
----
-
-## Testing
-
-No mocking library is used. Tests run against real in-memory implementations.
-
-| Level | Files | Focus |
-|---|---|---|
-| Domain | `CartTest`, `InventoryItemTest`, `ProductTest`, `ProductTranslationsTest`, `OrderTest`, `MoneyTest` | Decisions, event application, invariants |
-| Validation | `ValidationsTest` | Each rule, and collecting their errors |
-| Repository | `InMemoryCartRepositoryTest`, `InMemoryInventoryRepositoryTest`, `InMemoryProductRepositoryTest`, `InMemoryOrderRepositoryTest` | Conflicts, concurrency, snapshots, publishing, atomicity |
-| Service | `CartServiceTest`, `CheckoutServiceTest`, `AdminServiceTest`, `RevenueServiceTest` | Coordination, ordering, idempotency, cancellation, the revenue total |
-| Background work | `BackgroundWorkTest`, `PeriodicJobTest` | What a run returns and publishes, cancellation, repeating until cancelled |
-| Event stream | `EventsTest`, `EventLoggerTest`, `ServiceErrorsTest` | Every source reaching the stream, no loss in a burst, log levels |
-| HTTP | `ServerTest` | Status codes, messages, SSE, the seeded app, static assets |
-
-**Races are tested deterministically.** `InterleavingCartRepository` wraps the real repository using Kotlin delegation and runs an action just before the next save, "as if another writer got in after the caller's read." This reproduces a specific interleaving on every run, instead of hoping a stress test hits it. Stress tests cover the cases where the property matters more than the specific order, such as never overselling.
-
-**Time is injected.** All three services take a `clock`, and the inventory repository takes `at` arguments, so expiry tests don't have to wait.
-
-The frontend has no automated tests beyond `ServerTest` checking that the app and its assets are served.
-
----
-
 ## Known gaps and open questions
 
-These came up while writing the design notes in this document. They're from reading the code: none has been reproduced by running the application. They're listed for review, and some may be acceptable for an example project.
+### When real payment or persistence is added
 
-### Would matter once real payment or persistence is added
-
-1. **Payment comes before the check that can fail.** The placeholder for payment sits before the `CartCheckedOut` save, so a cart-version conflict would happen after the shopper has paid and would need a refund path. Alternatively, payment could move after a step that can no longer conflict.
-2. **A `Completing` reservation can get stuck.** `NonCancellable` handles caller cancellation only. An exception or a process crash between `beginCompletion` and `commit` would leave the reservation `Completing` forever, because nothing sweeps that state. Retrying `complete` returns `CheckoutInProgress`, so a retry can't recover it either. This can't outlive a restart today because everything is in memory, but it could with a database.
+1. **A hold can be left on the card.** If capturing fails after authorizing, or an authorization timed out but went through, the hold stays until the card's issuer drops it, because nothing voids it, and the next attempt has a new key.
+2. **A `Completing` reservation can get stuck.** `NonCancellable` handles caller cancellation only. An exception or a process crash between `beginCompletion` and `commit` would leave the reservation `Completing` forever, and could leave money held or taken with no order, because nothing sweeps that state. Retrying `complete` returns `CheckoutInProgress`, so a retry can't recover it either. This can't outlive a restart today because everything is in memory, but it could with a database.
 3. **Cart save, order save and commit aren't atomic.** A crash between them could empty the cart with no order, or leave an order whose stock is still held. This is the same recovery problem as item 2.
 4. **The inventory lock is global.** All stock operations across all products are serialized, and availability checks scan every open reservation. This is fine for an example, but a database implementation should use narrower locking.
 
@@ -635,7 +607,7 @@ These came up while writing the design notes in this document. They're from read
 
 ### Inconsistencies
 
-9. **A client can receive up to 20 replayed events on connect**, 5 from each of the four domain flows, in no particular order across them.
+9. **A client can receive up to 30 replayed events on connect**, 5 from each of the six flows, in no particular order across them.
 10. **`api.Event` and `LogEvent` are kept in step by hand.** Each side's compiler catches a missing case on its own side, but nothing checks that the two match, so a field renamed on the server would still compile on the client. The same is true of `ApiError` and `apiError.ts`.
 
 ### Apparently unused configuration

@@ -113,8 +113,22 @@ async function startCheckout(cartId: string): Promise<void> {
   }
 }
 
-async function completeCheckout(id: string): Promise<void> {
-  const response = await apiFetch(`/checkout/${id}/complete`, { method: "POST" });
+// The fake processor's test cards, named after Stripe's test payment methods. A real shop would get
+// a token from the vendor's own form instead, so that card details never reach the server.
+const TEST_CARDS = [
+  { token: "pm_card_visa", label: "checkout.cards.succeeds" },
+  { token: "pm_card_chargeDeclined", label: "checkout.cards.declined" },
+  { token: "pm_card_chargeDeclinedInsufficientFunds", label: "checkout.cards.insufficientFunds" },
+  { token: "pm_card_chargeDeclinedExpiredCard", label: "checkout.cards.expiredCard" },
+  { token: "pm_card_chargeDeclinedProcessingError", label: "checkout.cards.processingError" },
+] as const;
+
+async function completeCheckout(id: string, paymentMethod: string): Promise<void> {
+  const response = await apiFetch(`/checkout/${id}/complete`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ paymentMethod }),
+  });
   if (!response.ok) {
     throw await responseError(response, i18n.t("errors.placeOrder"));
   }
@@ -267,9 +281,9 @@ export function App() {
                 checkout={checkout}
                 disabled={updating}
                 onExpired={onExpired}
-                onPlaceOrder={() =>
+                onPlaceOrder={(paymentMethod) =>
                   runAction(async () => {
-                    await completeCheckout(checkout.id);
+                    await completeCheckout(checkout.id, paymentMethod);
                     setNotice(t("checkout.orderPlaced"));
                   })
                 }
@@ -312,11 +326,13 @@ function CheckoutPanel({
   checkout: Checkout;
   disabled: boolean;
   onExpired: () => void;
-  onPlaceOrder: () => void;
+  onPlaceOrder: (paymentMethod: string) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
   const [now, setNow] = useState(Date.now);
+  // A declined card leaves the checkout open, so the shopper can pick another and try again
+  const [card, setCard] = useState<string>(TEST_CARDS[0].token);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -342,7 +358,17 @@ function CheckoutPanel({
           components={{ strong: <strong /> }}
         />
       </p>
-      <ActionButton disabled={disabled} onClick={onPlaceOrder}>
+      <label className="checkout-card">
+        {t("checkout.card")}
+        <select value={card} onChange={(event) => setCard(event.target.value)}>
+          {TEST_CARDS.map(({ token, label }) => (
+            <option key={token} value={token}>
+              {t(label)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ActionButton disabled={disabled} onClick={() => onPlaceOrder(card)}>
         {t("checkout.placeOrder")}
       </ActionButton>
       <ActionButton disabled={disabled} onClick={onCancel}>

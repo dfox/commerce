@@ -8,6 +8,9 @@ import io.dfox.commerce.service.CheckoutServiceError.CheckoutClosed
 import io.dfox.commerce.service.CheckoutServiceError.CheckoutInProgress
 import io.dfox.commerce.service.CheckoutServiceError.CheckoutNotFound
 import io.dfox.commerce.service.CheckoutServiceError.InsufficientStock
+import io.dfox.commerce.service.CheckoutServiceError.InvalidPaymentMethod
+import io.dfox.commerce.service.CheckoutServiceError.PaymentDeclined
+import io.dfox.commerce.service.CheckoutServiceError.PaymentUnavailable
 import io.dfox.commerce.service.CheckoutServiceError.ReservationExpiryFailed
 import io.dfox.commerce.domain.*
 import kotlinx.coroutines.CancellationException
@@ -21,6 +24,9 @@ import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.CartNotFound as RepositoryCartNotFound
 import io.dfox.commerce.domain.InsufficientStock as RepositoryInsufficientStock
+import io.dfox.commerce.domain.InvalidPaymentMethod as ProcessorInvalidPaymentMethod
+import io.dfox.commerce.domain.PaymentDeclined as ProcessorPaymentDeclined
+import io.dfox.commerce.domain.PaymentUnavailable as ProcessorPaymentUnavailable
 import io.dfox.commerce.domain.StockLimitExceeded as RepositoryStockLimitExceeded
 
 class CheckoutService(
@@ -28,12 +34,17 @@ class CheckoutService(
     private val productRepository: ProductRepository,
     private val inventoryRepository: InventoryRepository,
     private val orderRepository: OrderRepository,
+    private val paymentProcessor: PaymentProcessor,
     private val holdDuration: Duration = 10.minutes,
     private val clock: () -> Instant = ::now
 ) {
     val events: SharedFlow<InventoryEvent> = inventoryRepository.events
 
     val orderEvents: SharedFlow<OrderEvent> = orderRepository.events
+
+    val paymentEvents: SharedFlow<PaymentEvent> = paymentProcessor.events
+
+    val paymentErrors: SharedFlow<PaymentFailed> = paymentProcessor.errors
 
     private val _errors = eventFlow<CheckoutServiceError>()
 
@@ -56,7 +67,7 @@ class CheckoutService(
         tryToStart(cartId).publishError()
 
     private suspend fun tryToStart(cartId: Uuid): Result<Reservation, CheckoutServiceError> {
-        val cart = cartRepository.findCart(cartId)
+        val found = cartRepository.findCart(cartId)
             ?: return Err(CartNotFound(cartId))
 
         val at = clock()
@@ -64,6 +75,8 @@ class CheckoutService(
         if (active != null) {
             return Ok(active)
         }
+        val cart = releaseEndedCheckout(found, cartRepository, inventoryRepository, at)
+            .getOrElse { error -> return Err(error.toServiceError(cartId)) }
         if (cart.items.isEmpty()) {
             return Err(CartEmpty(cartId))
         }
@@ -82,24 +95,48 @@ class CheckoutService(
             at + holdDuration
         )
 
-        return inventoryRepository.reserve(reservation, at).orElse { error ->
-            when (error) {
+        val reserved = inventoryRepository.reserve(reservation, at).getOrElse { error ->
+            return when (error) {
                 // Another request started a checkout after the check above
                 is ActiveReservationExists -> Ok(error.existing)
                 is RepositoryInsufficientStock -> Err(error.toServiceError())
                 else -> Err(error.toServiceError(cartId))
             }
         }
+        return holdCart(cart, reserved, at)
     }
 
     /**
-     * Buys the checkout's items. The steps run in this order so that a failure can't lose a sale
-     * or strand stock. Completing again after success returns the same result.
+     * Holds the cart for the checkout, at the version the reservation was made from, so that its
+     * items can't change until the checkout ends. If the cart changed in the meantime, the stock
+     * goes back before any money is involved.
      */
-    suspend fun complete(id: Uuid): Result<Reservation, CheckoutServiceError> =
-        tryToComplete(id).publishError()
+    private suspend fun holdCart(
+        cart: Cart,
+        reservation: Reservation,
+        at: Instant
+    ): Result<Reservation, CheckoutServiceError> {
+        // No checkout holds the cart, or the reservation would have been refused
+        val started = cart.startCheckout(reservation.id, at).unwrap()
+        return cartRepository.save(started).mapBoth(
+            success = { Ok(reservation) },
+            failure = { error ->
+                val _ = inventoryRepository.release(reservation.id, ReleaseReason.CART_CHANGED, at).unwrap()
+                Err(error.toServiceError(cart.id))
+            }
+        )
+    }
 
-    private suspend fun tryToComplete(id: Uuid): Result<Reservation, CheckoutServiceError> {
+    /**
+     * Buys the checkout's items with [method]. The steps run in this order so that a failure can't
+     * lose a sale, strand stock or take money for nothing. Completing again after success returns
+     * the same result, and takes no more money. A payment that doesn't go through leaves the
+     * checkout active, so the shopper can try again.
+     */
+    suspend fun complete(id: Uuid, method: PaymentMethod): Result<Reservation, CheckoutServiceError> =
+        tryToComplete(id, method).publishError()
+
+    private suspend fun tryToComplete(id: Uuid, method: PaymentMethod): Result<Reservation, CheckoutServiceError> {
         val existing = inventoryRepository.findReservation(id)
             ?: return Err(CheckoutNotFound(id))
 
@@ -107,7 +144,7 @@ class CheckoutService(
         // reservation completing forever, holding its stock and blocking its cart.
         return withContext(NonCancellable) {
             inventoryRepository.beginCompletion(id, clock()).mapBoth(
-                success = { reservation -> finishCompletion(reservation) },
+                success = { reservation -> pay(reservation, method) },
                 failure = { error ->
                     if (error == ReservationClosed(ReservationStatus.Committed)) {
                         Ok(existing.copy(status = ReservationStatus.Committed))
@@ -120,39 +157,51 @@ class CheckoutService(
         }
     }
 
-    private suspend fun finishCompletion(
-        reservation: Reservation
+    /**
+     * Takes the money before anything else changes. The checkout holds the cart, so nothing after
+     * the payment can fail for a reason the shopper could cause, and no payment needs undoing.
+     * Each attempt has its own key, so that after a decline the checkout can be completed with
+     * another card, whereas capturing is keyed by the authorization, so it can't happen twice.
+     */
+    private suspend fun pay(
+        reservation: Reservation,
+        method: PaymentMethod
     ): Result<Reservation, CheckoutServiceError> {
-        // Payment of reservation.total would be taken here. For now, completing a checkout means
-        // that it succeeded.
+        // The processor publishes what it did, under the checkout's ID as the payment's reference
+        val authorization = paymentProcessor
+            .authorize(reservation.total, method, reservation.id.toString(), "${reservation.id}:authorize:${Uuid.random()}")
+            .getOrElse { error -> return paymentFailed(reservation, error) }
 
-        // The reservation matches the cart at this version, so a conflict means the cart changed
-        val checkedOut = CartCheckedOut(
-            reservation.cartId,
-            reservation.cartVersion + 1,
-            clock(),
-            reservation.id
-        )
+        val _ = paymentProcessor
+            .capture(authorization.id, "${authorization.id}:capture")
+            .getOrElse { error -> return paymentFailed(reservation, error) }
 
-        return cartRepository.save(checkedOut).mapBoth(
-            success = {
-                // Only this checkout can get here, because beginCompletion lets one request through
-                orderRepository.save(placeOrder(reservation)).unwrap()
-                Ok(inventoryRepository.commit(reservation.id, clock()).unwrap())
-            },
-            failure = { error ->
-                when (error) {
-                    is CartVersionConflict -> {
-                        val _ = inventoryRepository
-                            .release(reservation.id, ReleaseReason.CART_CHANGED, clock())
-                            .unwrap()
-                        Err(CartChanged(reservation.cartId))
-                    }
-                    is RepositoryCartNotFound, is CartAlreadyExists ->
-                        throw IllegalStateException("Could not check out cart: $error")
-                }
-            }
-        )
+        return Ok(finishCompletion(reservation))
+    }
+
+    /**
+     * Nothing was taken, so the checkout carries on, still holding its stock and its cart. A hold
+     * left by a failed capture is dropped by the card's issuer when it lapses.
+     */
+    private suspend fun paymentFailed(
+        reservation: Reservation,
+        error: PaymentError
+    ): Result<Reservation, CheckoutServiceError> {
+        val _ = inventoryRepository.abandonCompletion(reservation.id).unwrap()
+        return Err(error.toServiceError(reservation.id))
+    }
+
+    /**
+     * Records the sale. The checkout holds the cart, so nothing here can fail for a reason the
+     * shopper could cause, and a failure is a bug. Only this checkout can get here, because
+     * beginCompletion lets one request through.
+     */
+    private suspend fun finishCompletion(reservation: Reservation): Reservation {
+        val cart = cartRepository.findCart(reservation.cartId)
+            ?: throw IllegalStateException("Cart not found: ${reservation.cartId}")
+        cartRepository.save(cart.checkOut(reservation.id, clock()).unwrap()).unwrap()
+        orderRepository.save(placeOrder(reservation)).unwrap()
+        return inventoryRepository.commit(reservation.id, clock()).unwrap()
     }
 
     /**
@@ -190,6 +239,20 @@ class CheckoutService(
 
         return inventoryRepository.release(id, ReleaseReason.CANCELLED, clock())
             .mapError { error -> error.toServiceError(existing.cartId) }
+            .onOk { released -> endCartCheckout(released) }
+    }
+
+    /**
+     * Lets the cart change again now that its checkout is over. If something else ended it first,
+     * such as a cart change after the checkout expired, there's nothing left to do.
+     */
+    private suspend fun endCartCheckout(reservation: Reservation) {
+        val cart = cartRepository.findCart(reservation.cartId) ?: return
+        if (cart.checkoutId != reservation.id) {
+            return
+        }
+        // Only another ending can change a held cart, so a conflict means that it has already ended
+        val _ = cartRepository.save(cart.endCheckout(reservation.id, clock()).unwrap())
     }
 
     /**
@@ -234,6 +297,22 @@ class CheckoutService(
             }
         )
     }
+
+    private fun CartRepositoryError.toServiceError(cartId: Uuid): CheckoutServiceError =
+        when (this) {
+            is CartVersionConflict -> CartChanged(cartId)
+            is RepositoryCartNotFound -> CartNotFound(cartId)
+            is CartAlreadyExists -> throw IllegalStateException("Cart already exists: $cartId")
+        }
+
+    private fun PaymentError.toServiceError(checkoutId: Uuid): CheckoutServiceError =
+        when (this) {
+            is ProcessorPaymentDeclined -> PaymentDeclined(checkoutId, reason)
+            is ProcessorInvalidPaymentMethod -> InvalidPaymentMethod(checkoutId, token)
+            ProcessorPaymentUnavailable -> PaymentUnavailable(checkoutId)
+            is AuthorizationNotFound, is AuthorizationClosed ->
+                throw IllegalStateException("Unexpected payment error for checkout $checkoutId: $this")
+        }
 
     private fun InventoryError.toServiceError(cartId: Uuid): CheckoutServiceError =
         when (this) {

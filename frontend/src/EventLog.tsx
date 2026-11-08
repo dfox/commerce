@@ -12,6 +12,9 @@ type Common = {
 };
 
 type CartEvent = Common & { cartId: string };
+
+// The reference is the checkout that the payment is for
+type PaymentEvent = Common & { reference: string; authorizationId: string };
 type StockEvent = Common & { productId: string; quantity: number };
 
 // Matches Event.kt on the server
@@ -20,6 +23,8 @@ type LogEvent =
   | (CartEvent & { type: "CartItemAdded"; productId: string; quantity: number })
   | (CartEvent & { type: "CartItemQuantityUpdated"; productId: string; quantity: number })
   | (CartEvent & { type: "CartItemRemoved"; productId: string })
+  | (CartEvent & { type: "CartCheckoutStarted"; reservationId: string })
+  | (CartEvent & { type: "CartCheckoutEnded"; reservationId: string })
   | (CartEvent & { type: "CartCheckedOut"; reservationId: string })
   | (StockEvent & { type: "StockReceived" })
   | (StockEvent & { type: "StockRemoved" })
@@ -30,6 +35,21 @@ type LogEvent =
       reason: "CANCELLED" | "EXPIRED" | "CART_CHANGED";
     })
   | (StockEvent & { type: "StockCommitted"; reservationId: string })
+  | (PaymentEvent & { type: "PaymentAuthorized"; amount: Money })
+  | (PaymentEvent & { type: "PaymentCaptured"; captureId: string; amount: Money })
+  | (PaymentEvent & { type: "PaymentVoided" })
+  | (Common & {
+      type: "PaymentFailed";
+      reference: string | null;
+      authorizationId: string | null;
+      error:
+        | "DECLINED"
+        | "INVALID_PAYMENT_METHOD"
+        | "UNAVAILABLE"
+        | "AUTHORIZATION_NOT_FOUND"
+        | "AUTHORIZATION_CLOSED";
+      reason: "CARD_DECLINED" | "INSUFFICIENT_FUNDS" | "EXPIRED_CARD" | "PROCESSING_ERROR" | null;
+    })
   | (Common & {
       type: "OrderPlaced";
       orderId: string;
@@ -143,6 +163,8 @@ function EventDetails({ event }: { event: LogEvent }) {
     case "StockReserved":
     case "StockCommitted":
       return <EventFields fields={[[t("eventLog.details.quantity"), event.quantity]]} />;
+    case "CartCheckoutStarted":
+    case "CartCheckoutEnded":
     case "CartCheckedOut":
       return (
         <EventFields fields={[[t("eventLog.details.checkout"), event.reservationId.slice(0, 8)]]} />
@@ -156,6 +178,37 @@ function EventDetails({ event }: { event: LogEvent }) {
           ]}
         />
       );
+    case "PaymentAuthorized":
+    case "PaymentCaptured":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.checkout"), event.reference.slice(0, 8)],
+            [t("eventLog.details.amount"), formatMoney(event.amount)],
+          ]}
+        />
+      );
+    case "PaymentVoided":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.checkout"), event.reference.slice(0, 8)],
+            [t("eventLog.details.authorization"), event.authorizationId.slice(0, 13)],
+          ]}
+        />
+      );
+    case "PaymentFailed": {
+      // A failure only knows its checkout if it was for one, and its reason if a card was declined
+      const fields: [string, string][] = [];
+      if (event.reference !== null) {
+        fields.push([t("eventLog.details.checkout"), event.reference.slice(0, 8)]);
+      }
+      fields.push([t("eventLog.details.error"), t(`eventLog.details.paymentErrors.${event.error}`)]);
+      if (event.reason !== null) {
+        fields.push([t("eventLog.details.reason"), t(`eventLog.details.declineReasons.${event.reason}`)]);
+      }
+      return <EventFields fields={fields} />;
+    }
     case "OrderPlaced":
       return (
         <EventFields

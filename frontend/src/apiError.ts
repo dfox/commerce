@@ -23,6 +23,22 @@ export type FieldProblem = { field: string } & (
   | { error: "NOT_AN_AMOUNT" }
 );
 
+// Matches DeclineReason in PaymentProcessor.kt on the server
+type DeclineReason = "CARD_DECLINED" | "INSUFFICIENT_FUNDS" | "EXPIRED_CARD" | "PROCESSING_ERROR";
+
+function declineMessage(reason: DeclineReason): string {
+  switch (reason) {
+    case "CARD_DECLINED":
+      return i18n.t("errors.cardDeclined");
+    case "INSUFFICIENT_FUNDS":
+      return i18n.t("errors.insufficientFunds");
+    case "EXPIRED_CARD":
+      return i18n.t("errors.expiredCard");
+    case "PROCESSING_ERROR":
+      return i18n.t("errors.processingError");
+  }
+}
+
 // Matches ApiError.kt on the server
 type ApiError =
   | { code: "INVALID_PRODUCT"; problems: FieldProblem[] }
@@ -37,7 +53,10 @@ type ApiError =
   | { code: "CHECKOUT_IN_PROGRESS" }
   | { code: "CHECKOUT_COMPLETED" }
   | { code: "CHECKOUT_CANCELLED" }
-  | { code: "CHECKOUT_EXPIRED" };
+  | { code: "CHECKOUT_EXPIRED" }
+  | { code: "PAYMENT_DECLINED"; reason: DeclineReason }
+  | { code: "INVALID_PAYMENT_METHOD" }
+  | { code: "PAYMENT_UNAVAILABLE" };
 
 function shortageMessage({ name, available }: Shortage): string {
   return available === 0
@@ -133,6 +152,12 @@ function apiErrorMessage(error: Exclude<ApiError, { code: "INVALID_PRODUCT" }>):
       return i18n.t("errors.checkoutCancelled");
     case "CHECKOUT_EXPIRED":
       return i18n.t("errors.checkoutExpired");
+    case "PAYMENT_DECLINED":
+      return declineMessage(error.reason);
+    case "INVALID_PAYMENT_METHOD":
+      return i18n.t("errors.invalidPaymentMethod");
+    case "PAYMENT_UNAVAILABLE":
+      return i18n.t("errors.paymentUnavailable");
   }
 }
 

@@ -1,5 +1,6 @@
 package io.dfox.commerce.service
 
+import io.dfox.commerce.infrastructure.FakePaymentProcessor
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.service.CartServiceError.CartSnapshotFailed
 import io.dfox.commerce.service.CartServiceError.CartSnapshotUpdatesFailed
@@ -38,7 +39,7 @@ class BackgroundWorkTest {
         CartService(repository, productRepository, inventoryRepository) { startedAt }
 
     private fun checkoutService(repository: InventoryRepository) =
-        CheckoutService(InMemoryCartRepository(), productRepository, repository, InMemoryOrderRepository()) { sweptAt }
+        CheckoutService(InMemoryCartRepository(), productRepository, repository, InMemoryOrderRepository(), FakePaymentProcessor()) { sweptAt }
 
     private fun failingCarts(failure: Exception) = object : CartRepository by InMemoryCartRepository() {
         override suspend fun updateSnapshots(): SnapshotUpdates = throw failure

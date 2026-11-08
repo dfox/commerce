@@ -12,7 +12,10 @@ enum class ReleaseReason {
 sealed interface ReservationStatus {
     data object Active : ReservationStatus
 
-    /** Payment and the cart update are in progress, so the reservation can't expire. */
+    /**
+     * Payment and the cart update are in progress, so the reservation can't expire. A payment that
+     * doesn't go through makes it active again.
+     */
     data object Completing : ReservationStatus
 
     data object Committed : ReservationStatus

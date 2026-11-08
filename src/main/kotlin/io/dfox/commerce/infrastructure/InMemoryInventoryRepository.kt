@@ -146,6 +146,19 @@ class InMemoryInventoryRepository : InventoryRepository {
             }
         }
 
+    override suspend fun abandonCompletion(id: Uuid): Result<Reservation, InventoryError> =
+        change {
+            val reservation = reservations[id]
+            when (reservation?.status) {
+                null -> Err(ReservationNotFound(id))
+                ReservationStatus.Active ->
+                    throw IllegalStateException("Reservation isn't completing: $id")
+                ReservationStatus.Completing -> Ok(updateStatus(reservation, ReservationStatus.Active))
+                ReservationStatus.Committed, is ReservationStatus.Released ->
+                    Err(ReservationClosed(reservation.status))
+            }
+        }
+
     override suspend fun commit(id: Uuid, at: Instant): Result<Reservation, InventoryError> =
         change {
             val reservation = reservations[id]

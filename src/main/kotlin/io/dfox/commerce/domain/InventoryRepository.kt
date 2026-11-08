@@ -55,6 +55,15 @@ interface InventoryRepository {
     suspend fun beginCompletion(id: Uuid, at: Instant): Result<Reservation, InventoryError>
 
     /**
+     * Makes a completing reservation active again, still holding its stock, so that it can be
+     * completed again or expire. This is for a payment that didn't go through.
+     *
+     * @throws IllegalStateException if the reservation is active, which indicates a bug because
+     * [beginCompletion] must succeed first
+     */
+    suspend fun abandonCompletion(id: Uuid): Result<Reservation, InventoryError>
+
+    /**
      * Turns a completing reservation's hold into a sale. Does nothing if it's already committed.
      *
      * @throws IllegalStateException if the reservation is active, which indicates a bug because

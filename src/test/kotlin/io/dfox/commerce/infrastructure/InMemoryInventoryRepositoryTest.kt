@@ -327,6 +327,51 @@ class InMemoryInventoryRepositoryTest {
     }
 
     @Test
+    fun testAbandoningCompletionMakesItActiveAgainStillHoldingItsStock() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val reservation = completing(reservationOf(productA to 2))
+
+        assertEquals(ReservationStatus.Active, repository.abandonCompletion(reservation.id).unwrap().status)
+        assertStock(productA, 10, 2)
+        assertEquals(ReservationStatus.Completing, repository.beginCompletion(reservation.id, at).unwrap().status)
+    }
+
+    @Test
+    fun testAbandonedCompletionCanExpire() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val reservation = completing(reservationOf(productA to 2))
+
+        repository.abandonCompletion(reservation.id).assertOk()
+
+        assertEquals(1, repository.expireReservations(expiresAt))
+        assertStock(productA, 10, 0)
+    }
+
+    @Test
+    fun testAbandoningCompletionOfAClosedOrUnknownReservationFails() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val reservation = completing(reservationOf(productA to 2))
+        repository.commit(reservation.id, at).assertOk()
+        val unknown = Uuid.random()
+
+        assertInventoryError(
+            ReservationClosed(ReservationStatus.Committed),
+            repository.abandonCompletion(reservation.id)
+        )
+        assertInventoryError(ReservationNotFound(unknown), repository.abandonCompletion(unknown))
+    }
+
+    @Test
+    fun testAbandoningCompletionOfAnActiveReservationIsABug() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val reservation = reservationOf(productA to 2)
+        repository.reserve(reservation, at).assertOk()
+
+        assertFailsWith<IllegalStateException> { repository.abandonCompletion(reservation.id) }
+        Unit
+    }
+
+    @Test
     fun testBeginCompletionAfterExpiryReleasesStock() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val reservation = reservationOf(productA to 2)

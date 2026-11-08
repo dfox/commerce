@@ -352,6 +352,12 @@ button[aria-disabled="true"] {
   margin: 0;
 }
 
+.checkout-card {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;

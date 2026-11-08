@@ -9,8 +9,10 @@ import io.dfox.commerce.infrastructure.InMemoryProductRepository
 import io.dfox.commerce.domain.InventoryRepository
 import io.dfox.commerce.domain.Product
 import io.dfox.commerce.domain.OrderRepository
+import io.dfox.commerce.domain.PaymentProcessor
 import io.dfox.commerce.domain.ProductRepository
 import io.dfox.commerce.service.now
+import io.dfox.commerce.infrastructure.FakePaymentProcessor
 import io.dfox.commerce.infrastructure.InMemoryOrderRepository
 import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.infrastructure.RevenueService
@@ -30,6 +32,7 @@ open class Dependencies(
     val productRepository: ProductRepository = InMemoryProductRepository(),
     val inventoryRepository: InventoryRepository = InMemoryInventoryRepository(),
     val orderRepository: OrderRepository = InMemoryOrderRepository(),
+    val paymentProcessor: PaymentProcessor = FakePaymentProcessor(),
     jobInterval: Duration = 5.seconds
 ) {
     val cartService = CartService(
@@ -42,7 +45,8 @@ open class Dependencies(
         cartRepository,
         productRepository,
         inventoryRepository,
-        orderRepository
+        orderRepository,
+        paymentProcessor
     )
 
     val adminService = AdminService(
@@ -67,6 +71,8 @@ open class Dependencies(
         inventoryRepository.events,
         productRepository.events,
         orderRepository.events,
+        paymentProcessor.events,
+        paymentProcessor.errors,
         cartService.serviceEvents,
         checkoutService.serviceEvents,
         cartService.errors,

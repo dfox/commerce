@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.CartNotFound as RepositoryCartNotFound
+import io.dfox.commerce.domain.CheckoutInProgress as CartCheckoutInProgress
 import io.dfox.commerce.domain.InvalidQuantity as RepositoryInvalidQuantity
 import io.dfox.commerce.domain.ItemNotInCart as RepositoryItemNotInCart
 import io.dfox.commerce.domain.QuantityLimitExceeded as RepositoryQuantityLimitExceeded
@@ -106,28 +107,27 @@ class CartService(
     private fun <T> Result<T, CartServiceError>.publishError(): Result<T, CartServiceError> =
         onErr { error -> _errors.tryEmit(error) }
 
+    /** The cart itself refuses a change while a checkout holds it, and its version makes that atomic */
     private suspend fun tryToChangeCart(
         cartId: Uuid,
         change: (cart: Cart) -> Result<CartEvent, CartError>
     ): Result<Cart, CartServiceError> =
-
-        if (inventoryRepository.findActiveReservation(cartId, clock()) != null) {
-            return Err(CheckoutInProgress(cartId))
-        }
-        else {
-            cartRepository.findCart(cartId)
-                .toResultOr { CartNotFound(cartId) }
-                .andThen { cart ->
-                    change(cart)
-                        .mapError { error -> error.toServiceError(cartId) }
-                        .andThen { event -> checkStock(cart, event).map { event } }
-                        .andThen { event ->
-                            cartRepository.save(event)
-                                .map { cart.applyEvent(event) }
-                                .mapError { error -> error.toServiceError(cartId) }
-                        }
-                }
-        }
+        cartRepository.findCart(cartId)
+            .toResultOr { CartNotFound(cartId) }
+            .andThen { found ->
+                releaseEndedCheckout(found, cartRepository, inventoryRepository, clock())
+                    .mapError { error -> error.toServiceError(cartId) }
+            }
+            .andThen { cart ->
+                change(cart)
+                    .mapError { error -> error.toServiceError(cartId) }
+                    .andThen { event -> checkStock(cart, event).map { event } }
+                    .andThen { event ->
+                        cartRepository.save(event)
+                            .map { cart.applyEvent(event) }
+                            .mapError { error -> error.toServiceError(cartId) }
+                    }
+            }
 
     /**
      * Checks that stock covers any increase in quantity. This is advisory because nothing is held:
@@ -137,7 +137,8 @@ class CartService(
         val (productId, quantity) = when (event) {
             is CartItemAdded -> event.productId to event.quantity
             is CartItemQuantityUpdated -> event.productId to event.quantity
-            is CartCreated, is CartItemRemoved, is CartCheckedOut -> return Ok(Unit)
+            is CartCreated, is CartItemRemoved, is CartCheckoutStarted, is CartCheckoutEnded,
+            is CartCheckedOut -> return Ok(Unit)
         }
 
         // A decrease is always allowed, even if the cart holds more than is now available
@@ -168,6 +169,9 @@ class CartService(
                 requestedQuantity
             )
             is RepositoryItemNotInCart -> ItemNotInCart(cartId, productId)
+            is CartCheckoutInProgress -> CheckoutInProgress(cartId)
+            is NotCheckingOut ->
+                throw IllegalStateException("Cart $cartId isn't checking out: $reservationId")
             is RepositoryCartNotFound -> CartNotFound(cartId)
             is CartVersionConflict -> CartChanged(cartId)
             is CartAlreadyExists ->

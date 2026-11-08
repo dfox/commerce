@@ -27,6 +27,8 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertIs
+import io.dfox.commerce.domain.CartCheckoutEnded
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.uuid.Uuid
@@ -77,7 +79,12 @@ class CartServiceTest {
             listOf(ReservationLine(productId, quantity, Money.usd(1000).unwrap())),
             now() + expiresIn
         )
-        return inventoryRepository.reserve(reservation, now()).unwrap().id
+        val reserved = inventoryRepository.reserve(reservation, now()).unwrap()
+        // As starting a checkout does, so that the cart itself refuses changes
+        cartRepository.findCart(forCart)?.let { cart ->
+            cartRepository.save(cart.startCheckout(reserved.id, now()).unwrap()).unwrap()
+        }
+        return reserved.id
     }
 
     private suspend fun storedQuantity(productId: Uuid) =
@@ -230,7 +237,8 @@ class CartServiceTest {
         assertEquals(expected, service.addItem(cartId, productB, 1).getError())
         assertEquals(expected, service.changeItemQuantity(cartId, productA, 2).getError())
         assertEquals(expected, service.removeItem(cartId, productA).getError())
-        assertEquals(1, cartRepository.findCart(cartId)?.version)
+        // Version 2 is the checkout holding the cart
+        assertEquals(2, cartRepository.findCart(cartId)?.version)
     }
 
     @Test
@@ -247,15 +255,21 @@ class CartServiceTest {
         val reservationId = reserve(cartId, productA, 1)
         val _ = inventoryRepository.release(reservationId, ReleaseReason.CANCELLED, now()).unwrap()
 
-        assertEquals(2, service.addItem(cartId, productB, 1).unwrap().version)
+        // The cart hears that its checkout ended at version 3, then changes
+        assertEquals(4, service.addItem(cartId, productB, 1).unwrap().version)
     }
 
     @Test
     fun testChangesAllowedOnceCheckoutHasExpired() = runBlocking {
         saveCart()
-        val _ = reserve(cartId, productA, 1, expiresIn = (-1).minutes)
+        val reservationId = reserve(cartId, productA, 1, expiresIn = (-1).minutes)
 
-        assertEquals(2, service.addItem(cartId, productB, 1).unwrap().version)
+        val changed = service.addItem(cartId, productB, 1).unwrap()
+
+        assertEquals(4, changed.version)
+        assertNull(changed.checkoutId)
+        val ended = assertIs<CartCheckoutEnded>(cartRepository.findEvents(cartId, 3).first())
+        assertEquals(reservationId, ended.reservationId)
     }
 
     @Test

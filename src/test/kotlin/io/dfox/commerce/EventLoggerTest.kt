@@ -8,6 +8,10 @@ import ch.qos.logback.core.read.ListAppender
 import com.fasterxml.jackson.databind.JsonNode
 import io.dfox.commerce.domain.ProductTranslations
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.PaymentUnavailable
+import io.dfox.commerce.domain.PaymentFailed
+import io.dfox.commerce.domain.PaymentDeclined
+import io.dfox.commerce.domain.DeclineReason
 import io.dfox.commerce.domain.ProductText
 import io.dfox.commerce.domain.ProductUpdated
 import io.dfox.commerce.domain.ReleaseReason
@@ -135,6 +139,23 @@ class EventLoggerTest {
         assertEquals("Blank", errors[0]["error"]["error"]["error"]["type"].asText())
         assertEquals("MissingKey", errors[1]["error"]["type"].asText())
         assertEquals("es-MX", errors[1]["error"]["expected"].asText())
+    }
+
+    @Test
+    fun testLogsAPaymentFailureAsAWarningSayingWhichError() {
+        val logged = logged(PaymentFailed(1, at, "checkout-1", null, PaymentDeclined(DeclineReason.INSUFFICIENT_FUNDS))).single()
+
+        assertEquals(Level.WARN, logged.level)
+        assertEquals("PaymentFailed", logged.json()["type"].asText())
+        assertEquals("PaymentDeclined", logged.json()["error"]["type"].asText())
+        assertEquals("INSUFFICIENT_FUNDS", logged.json()["error"]["reason"].asText())
+    }
+
+    @Test
+    fun testLogsAnErrorWithNoFieldsByItsType() {
+        val logged = logged(PaymentFailed(1, at, "checkout-1", null, PaymentUnavailable)).single()
+
+        assertEquals("PaymentUnavailable", logged.json()["error"]["type"].asText())
     }
 
     @Test

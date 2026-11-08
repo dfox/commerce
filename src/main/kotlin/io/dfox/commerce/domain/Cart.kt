@@ -6,10 +6,12 @@ import com.github.michaelbull.result.Result
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
+/** [checkoutId] is the reservation of the checkout holding the cart, if one is, which stops its items changing. */
 class Cart private constructor(
     val id: Uuid,
     val version: Int,
-    val items: List<CartItem>
+    val items: List<CartItem>,
+    val checkoutId: Uuid? = null
 ) {
     companion object {
         const val MAX_QUANTITY = Int.MAX_VALUE
@@ -30,7 +32,8 @@ class Cart private constructor(
             when (event) {
                 is CartItemAdded -> checkEventQuantity(event.quantity)
                 is CartItemQuantityUpdated -> checkEventQuantity(event.quantity)
-                is CartCreated, is CartItemRemoved, is CartCheckedOut -> Unit
+                is CartCreated, is CartItemRemoved, is CartCheckoutStarted, is CartCheckoutEnded,
+                is CartCheckedOut -> Unit
             }
         }
 
@@ -67,9 +70,28 @@ class Cart private constructor(
             is CartItemAdded -> applyCartItemAdded(event)
             is CartItemRemoved -> applyCartItemRemoved(event)
             is CartItemQuantityUpdated -> applyCartItemQuantityUpdated(event)
-            is CartCheckedOut -> Cart(id, version + 1, emptyList())
+            is CartCheckoutStarted -> {
+                if (checkoutId != null) {
+                    throw IllegalStateException("Cart is already checking out: $id")
+                }
+                Cart(id, version + 1, items, event.reservationId)
+            }
+            is CartCheckoutEnded -> {
+                checkEventCheckout(event.reservationId)
+                Cart(id, version + 1, items)
+            }
+            is CartCheckedOut -> {
+                checkEventCheckout(event.reservationId)
+                Cart(id, version + 1, emptyList())
+            }
             is CartCreated ->
                 throw IllegalStateException("Cannot apply CartCreated to existing cart")
+        }
+    }
+
+    private fun checkEventCheckout(reservationId: Uuid) {
+        if (checkoutId != reservationId) {
+            throw IllegalStateException("Cart isn't checking out under $reservationId: $id")
         }
     }
 
@@ -91,7 +113,8 @@ class Cart private constructor(
                 event.productId,
                 event.quantity,
                 event.createdAt
-            )
+            ),
+            checkoutId
         )
     }
 
@@ -102,7 +125,8 @@ class Cart private constructor(
             version + 1,
             items.filterNot { item ->
                 item.productId == event.productId
-            }
+            },
+            checkoutId
         )
     }
 
@@ -122,7 +146,8 @@ class Cart private constructor(
                 } else {
                     item
                 }
-            }
+            },
+            checkoutId
         )
     }
 
@@ -159,6 +184,9 @@ class Cart private constructor(
         quantity: Int,
         updatedAt: Instant
     ): Result<CartEvent, CartError> {
+        if (checkoutId != null) {
+            return Err(CheckoutInProgress(checkoutId))
+        }
         if (!isValidQuantity(quantity)) {
             return Err(InvalidQuantity(quantity))
         }
@@ -204,7 +232,10 @@ class Cart private constructor(
         quantity: Int,
         updatedAt: Instant
     ): Result<CartEvent, CartError> =
-        if (findItemByProductId(productId) == null) {
+        if (checkoutId != null) {
+            Err(CheckoutInProgress(checkoutId))
+        }
+        else if (findItemByProductId(productId) == null) {
             Err(ItemNotInCart(productId))
         }
         else if (!isValidQuantity(quantity)) {
@@ -226,7 +257,10 @@ class Cart private constructor(
         productId: Uuid,
         updatedAt: Instant
     ): Result<CartEvent, CartError> =
-        if (findItemByProductId(productId) == null) {
+        if (checkoutId != null) {
+            Err(CheckoutInProgress(checkoutId))
+        }
+        else if (findItemByProductId(productId) == null) {
             Err(ItemNotInCart(productId))
         }
         else {
@@ -239,4 +273,31 @@ class Cart private constructor(
                 )
         )
     }
+
+    /** Holds the cart for the checkout under [reservationId], so that its items can't change */
+    fun startCheckout(reservationId: Uuid, at: Instant): Result<CartEvent, CartError> =
+        if (checkoutId != null) {
+            Err(CheckoutInProgress(checkoutId))
+        }
+        else {
+            Ok(CartCheckoutStarted(id, version + 1, at, reservationId))
+        }
+
+    /** Lets the cart change again after its checkout ended without a sale */
+    fun endCheckout(reservationId: Uuid, at: Instant): Result<CartEvent, CartError> =
+        if (checkoutId != reservationId) {
+            Err(NotCheckingOut(reservationId))
+        }
+        else {
+            Ok(CartCheckoutEnded(id, version + 1, at, reservationId))
+        }
+
+    /** Empties the cart, because its checkout bought its items */
+    fun checkOut(reservationId: Uuid, at: Instant): Result<CartEvent, CartError> =
+        if (checkoutId != reservationId) {
+            Err(NotCheckingOut(reservationId))
+        }
+        else {
+            Ok(CartCheckedOut(id, version + 1, at, reservationId))
+        }
 }

@@ -8,6 +8,8 @@ import io.dfox.commerce.api.AddCartItem
 import io.dfox.commerce.api.ApiError
 import io.dfox.commerce.api.Cart
 import io.dfox.commerce.api.Checkout
+import io.dfox.commerce.api.CompleteCheckout
+import io.dfox.commerce.domain.PaymentMethod
 import io.dfox.commerce.api.UpdateCartItemQuantity
 import io.dfox.commerce.api.toApi
 import io.dfox.commerce.domain.CartEvent
@@ -15,6 +17,7 @@ import io.dfox.commerce.domain.InventoryEvent
 import io.dfox.commerce.domain.ProductTranslations
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.OrderEvent
+import io.dfox.commerce.domain.PaymentEvent
 import io.dfox.commerce.domain.ProductEvent
 import io.dfox.commerce.domain.ReleaseReason
 import io.dfox.commerce.domain.Reservation
@@ -80,7 +83,14 @@ fun Application.configureRouting(
                 event = ServerSentEvent(comments = "heartbeat")
             }
 
-            merge(cartService.events, checkoutService.events, adminService.events, checkoutService.orderEvents)
+            merge(
+                cartService.events,
+                checkoutService.events,
+                adminService.events,
+                checkoutService.orderEvents,
+                checkoutService.paymentEvents,
+                checkoutService.paymentErrors
+            )
                 .collect { event -> send(event.toServerSentEvent()) }
         }
 
@@ -149,8 +159,11 @@ fun Application.configureRouting(
 
         post("/checkout/{id}/complete") {
             val id = call.pathParameters.getOrFail<Uuid>("id")
+            val method = PaymentMethod(call.receive<CompleteCheckout>().paymentMethod)
 
-            call.respondCheckout(checkoutService.complete(id).map { checkoutService.toApiCheckout(it, call.languages()) })
+            call.respondCheckout(
+                checkoutService.complete(id, method).map { checkoutService.toApiCheckout(it, call.languages()) }
+            )
         }
 
         post("/checkout/{id}/cancel") {
@@ -171,6 +184,7 @@ private fun DomainEvent.toServerSentEvent(): ServerSentEvent =
             is InventoryEvent -> "inventory:$productId:$sequenceNumber"
             is ProductEvent -> "product:$productId:$sequenceNumber"
             is OrderEvent -> "order:$orderId:$sequenceNumber"
+            is PaymentEvent -> "payment:$sequenceNumber"
         }
     )
 
@@ -212,6 +226,14 @@ private suspend fun RoutingCall.respondCheckoutServiceError(error: CheckoutServi
             respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
         is CheckoutServiceError.CheckoutClosed ->
             respond(HttpStatusCode.Conflict, error.status.toClosedError())
+        // A decline is the shopper's to fix with another card, as card processors such as Stripe
+        // answer with 402
+        is CheckoutServiceError.PaymentDeclined ->
+            respond(HttpStatusCode.PaymentRequired, ApiError.PaymentDeclined(error.reason.name))
+        is CheckoutServiceError.InvalidPaymentMethod ->
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidPaymentMethod)
+        is CheckoutServiceError.PaymentUnavailable ->
+            respond(HttpStatusCode.ServiceUnavailable, ApiError.PaymentUnavailable)
         is CheckoutServiceError.ReservationExpiryFailed ->
             throw IllegalStateException("Background failure returned to a request: $error")
     }

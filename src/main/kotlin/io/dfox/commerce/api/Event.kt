@@ -1,11 +1,23 @@
 package io.dfox.commerce.api
 
 import io.dfox.commerce.domain.CartCheckedOut
+import io.dfox.commerce.domain.CartCheckoutEnded
+import io.dfox.commerce.domain.CartCheckoutStarted
 import io.dfox.commerce.domain.CartCreated
 import io.dfox.commerce.domain.CartItemAdded
 import io.dfox.commerce.domain.CartItemQuantityUpdated
 import io.dfox.commerce.domain.CartItemRemoved
+import io.dfox.commerce.domain.AuthorizationClosed
+import io.dfox.commerce.domain.AuthorizationNotFound
+import io.dfox.commerce.domain.InvalidPaymentMethod
 import io.dfox.commerce.domain.OrderPlaced
+import io.dfox.commerce.domain.PaymentAuthorized
+import io.dfox.commerce.domain.PaymentCaptured
+import io.dfox.commerce.domain.PaymentDeclined
+import io.dfox.commerce.domain.PaymentError
+import io.dfox.commerce.domain.PaymentFailed
+import io.dfox.commerce.domain.PaymentUnavailable
+import io.dfox.commerce.domain.PaymentVoided
 import io.dfox.commerce.domain.ProductCreated
 import io.dfox.commerce.domain.ProductUpdated
 import io.dfox.commerce.domain.StockCommitted
@@ -54,6 +66,20 @@ sealed class Event(val type: String) {
         override val createdAt: Instant,
         val productId: Uuid
     ): Event("CartItemRemoved")
+
+    data class CartCheckoutStarted(
+        val cartId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val reservationId: Uuid
+    ): Event("CartCheckoutStarted")
+
+    data class CartCheckoutEnded(
+        val cartId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val reservationId: Uuid
+    ): Event("CartCheckoutEnded")
 
     data class CartCheckedOut(
         val cartId: Uuid,
@@ -111,6 +137,41 @@ sealed class Event(val type: String) {
         val total: Money
     ): Event("OrderPlaced")
 
+    /** [reference] is the checkout that the payment is for */
+    data class PaymentAuthorized(
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val reference: String,
+        val authorizationId: String,
+        val amount: Money
+    ): Event("PaymentAuthorized")
+
+    data class PaymentCaptured(
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val reference: String,
+        val authorizationId: String,
+        val captureId: String,
+        val amount: Money
+    ): Event("PaymentCaptured")
+
+    data class PaymentVoided(
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val reference: String,
+        val authorizationId: String
+    ): Event("PaymentVoided")
+
+    /** [error] is a stable code, and [reason] is a domain DeclineReason when a card was declined */
+    data class PaymentFailed(
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val reference: String?,
+        val authorizationId: String?,
+        val error: String,
+        val reason: String?
+    ): Event("PaymentFailed")
+
     data class ProductCreated(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -141,6 +202,10 @@ fun DomainEvent.toApi(): Event =
             Event.CartItemQuantityUpdated(id, sequenceNumber, createdAt, productId, quantity)
         is CartItemRemoved ->
             Event.CartItemRemoved(id, sequenceNumber, createdAt, productId)
+        is CartCheckoutStarted ->
+            Event.CartCheckoutStarted(id, sequenceNumber, createdAt, reservationId)
+        is CartCheckoutEnded ->
+            Event.CartCheckoutEnded(id, sequenceNumber, createdAt, reservationId)
         is CartCheckedOut ->
             Event.CartCheckedOut(id, sequenceNumber, createdAt, reservationId)
         is StockReceived ->
@@ -153,6 +218,14 @@ fun DomainEvent.toApi(): Event =
             Event.StockReleased(productId, sequenceNumber, createdAt, quantity, reservationId, reason.name)
         is StockCommitted ->
             Event.StockCommitted(productId, sequenceNumber, createdAt, quantity, reservationId)
+        is PaymentAuthorized ->
+            Event.PaymentAuthorized(sequenceNumber, createdAt, reference, authorizationId, amount.toApi())
+        is PaymentCaptured ->
+            Event.PaymentCaptured(sequenceNumber, createdAt, reference, authorizationId, captureId, amount.toApi())
+        is PaymentVoided ->
+            Event.PaymentVoided(sequenceNumber, createdAt, reference, authorizationId)
+        is PaymentFailed ->
+            Event.PaymentFailed(sequenceNumber, createdAt, reference, authorizationId, error.code(), (error as? PaymentDeclined)?.reason?.name)
         is OrderPlaced ->
             Event.OrderPlaced(orderId, sequenceNumber, createdAt, cartId, lines.map { it.toApi(emptyList()) }, total.toApi())
         is ProductCreated ->
@@ -163,4 +236,13 @@ fun DomainEvent.toApi(): Event =
             translations.defaultText().let { text ->
                 Event.ProductUpdated(productId, sequenceNumber, createdAt, text.name, text.description, price.toApi())
             }
+    }
+
+private fun PaymentError.code(): String =
+    when (this) {
+        is PaymentDeclined -> "DECLINED"
+        is InvalidPaymentMethod -> "INVALID_PAYMENT_METHOD"
+        PaymentUnavailable -> "UNAVAILABLE"
+        is AuthorizationNotFound -> "AUTHORIZATION_NOT_FOUND"
+        is AuthorizationClosed -> "AUTHORIZATION_CLOSED"
     }

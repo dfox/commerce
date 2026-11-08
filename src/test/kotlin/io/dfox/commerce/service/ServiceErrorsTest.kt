@@ -1,5 +1,7 @@
 package io.dfox.commerce.service
 
+import io.dfox.commerce.infrastructure.succeedingCard
+import io.dfox.commerce.infrastructure.FakePaymentProcessor
 import io.dfox.commerce.domain.toInput
 import io.dfox.commerce.validation.PatternMismatch
 import io.dfox.commerce.validation.FieldInvalid
@@ -30,7 +32,7 @@ class ServiceErrorsTest {
     private val inventoryRepository = InMemoryInventoryRepository()
     private val orderRepository = InMemoryOrderRepository()
     private val cartService = CartService(cartRepository, productRepository, inventoryRepository)
-    private val checkoutService = CheckoutService(cartRepository, productRepository, inventoryRepository, orderRepository)
+    private val checkoutService = CheckoutService(cartRepository, productRepository, inventoryRepository, orderRepository, FakePaymentProcessor())
     private val adminService = AdminService(productRepository, inventoryRepository, orderRepository)
 
     private suspend fun saveCartWithItem() {
@@ -62,7 +64,7 @@ class ServiceErrorsTest {
         val unknown = Uuid.random()
 
         val cartNotFound = checkoutService.start(cartId).getError()
-        val notFoundToComplete = checkoutService.complete(unknown).getError()
+        val notFoundToComplete = checkoutService.complete(unknown, succeedingCard).getError()
         val notFoundToCancel = checkoutService.cancel(unknown).getError()
 
         assertEquals(
@@ -90,8 +92,8 @@ class ServiceErrorsTest {
     fun testSuccessPublishesNoError() = runBlocking {
         saveCartWithItem()
         val checkout = checkoutService.start(cartId).unwrap()
-        val _ = checkoutService.complete(checkout.id).unwrap()
-        val _ = checkoutService.complete(checkout.id).unwrap()
+        val _ = checkoutService.complete(checkout.id, succeedingCard).unwrap()
+        val _ = checkoutService.complete(checkout.id, succeedingCard).unwrap()
         val _ = adminService.createProduct("NEW", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).unwrap()
         val _ = adminService.receiveStock(productId, 1).unwrap()
 

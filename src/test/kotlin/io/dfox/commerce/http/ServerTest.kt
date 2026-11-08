@@ -1,5 +1,6 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.infrastructure.FakePaymentProcessor
 import io.dfox.commerce.domain.toInput
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.github.michaelbull.result.Result
@@ -151,6 +152,10 @@ class ServerTest {
             now() + 10.minutes
         )
         val _ = inventoryRepository.reserve(reservation, now()).unwrap()
+        // As starting a checkout does, so that the cart itself refuses changes
+        cartRepository.findCart(forCart)?.let { cart ->
+            cartRepository.save(cart.startCheckout(reservation.id, now()).unwrap()).unwrap()
+        }
     }
 
     private suspend fun HttpResponse.toCheckout(): ApiCheckout =
@@ -161,6 +166,15 @@ class ServerTest {
         assertEquals(HttpStatusCode.OK, response.status)
         return response.toCheckout()
     }
+
+    private suspend fun ApplicationTestBuilder.completeCheckout(
+        id: Uuid,
+        paymentMethod: String = FakePaymentProcessor.SUCCEEDS
+    ): HttpResponse =
+        sendJson(HttpMethod.Post, "/checkout/$id/complete", """{"paymentMethod":"$paymentMethod"}""")
+
+    /** Cancelling ignores a body, so the same request can complete or cancel */
+    private val succeedingCardBody = """{"paymentMethod":"${FakePaymentProcessor.SUCCEEDS}"}"""
 
     private suspend fun HttpResponse.toProducts(): List<ApiProduct> =
         commerceObjectMapper.readValue(bodyAsText(), Array<ApiProduct>::class.java).toList()
@@ -436,7 +450,8 @@ class ServerTest {
             assertErrorBody("""{"code":"CHECKOUT_IN_PROGRESS"}""", response)
         }
 
-        assertEquals(2, dependencies.cartRepository.findCart(cartId)?.version)
+        // Version 3 is the checkout holding the cart
+        assertEquals(3, dependencies.cartRepository.findCart(cartId)?.version)
     }
 
     @Test
@@ -730,19 +745,45 @@ class ServerTest {
     @Test
     fun `events reports the cart being checked out`() = serverTest {
         val checkout = startCheckout()
-        val _ = client.post("/checkout/${checkout.id}/complete")
+        val _ = completeCheckout(checkout.id)
         val received = mutableListOf<ServerSentEvent>()
 
         createClient { install(SSE) }.sse("/events") {
             incoming.filter { it.eventType == "CartCheckedOut" }.take(1).collect { received.add(it) }
         }
 
-        assertEquals("$cartId:3", received.single().id)
+        // Version 3 is the checkout holding the cart
+        assertEquals("$cartId:4", received.single().id)
 
         val event = commerceObjectMapper.readValue(received.single().data, ApiEvent.CartCheckedOut::class.java)
         assertEquals("CartCheckedOut", event.type)
         assertEquals(cartId, event.cartId)
         assertEquals(checkout.id, event.reservationId)
+    }
+
+    @Test
+    fun `events reports payments and their failures`() = serverTest {
+        val checkout = startCheckout()
+        val _ = completeCheckout(checkout.id, "pm_card_chargeDeclined")
+        val _ = completeCheckout(checkout.id)
+        val received = mutableListOf<ServerSentEvent>()
+
+        createClient { install(SSE) }.sse("/events") {
+            incoming.filter { it.eventType?.startsWith("Payment") == true }.take(3).collect { received.add(it) }
+        }
+
+        // Failures and successes are separate flows, so they can arrive in either order
+        assertEquals<Map<String?, String?>>(
+            mapOf("payment:1" to "PaymentFailed", "payment:2" to "PaymentAuthorized", "payment:3" to "PaymentCaptured"),
+            received.associate { it.id to it.eventType }
+        )
+        val failed = commerceObjectMapper.readValue(
+            received.single { it.eventType == "PaymentFailed" }.data,
+            ApiEvent.PaymentFailed::class.java
+        )
+        assertEquals(checkout.id.toString(), failed.reference)
+        assertEquals("DECLINED", failed.error)
+        assertEquals("CARD_DECLINED", failed.reason)
     }
 
     /** Events carry their type in the data, so a heartbeat, which has no data, has none */
@@ -833,7 +874,7 @@ class ServerTest {
                     received.add(event)
                     if (received.size == 1) {
                         val checkout = startCheckout()
-                        val _ = client.post("/checkout/${checkout.id}/complete")
+                        val _ = completeCheckout(checkout.id)
                     }
                 }
         }
@@ -847,7 +888,7 @@ class ServerTest {
     @Test
     fun `admin revenue gives a new client the total so far`() = serverTest {
         val checkout = startCheckout()
-        val _ = client.post("/checkout/${checkout.id}/complete")
+        val _ = completeCheckout(checkout.id)
         val received = mutableListOf<ServerSentEvent>()
 
         createClient { install(SSE) }.sse("/admin/revenue") {
@@ -864,8 +905,8 @@ class ServerTest {
     fun `admin revenue uses the prices fixed at checkout, and retrying or cancelling adds nothing`() = serverTest { dependencies ->
         val checkout = startCheckout()
         dependencies.changePrice(productA, 9999)
-        val _ = client.post("/checkout/${checkout.id}/complete")
-        val _ = client.post("/checkout/${checkout.id}/complete")
+        val _ = completeCheckout(checkout.id)
+        val _ = completeCheckout(checkout.id)
         val _ = client.post("/checkout/${checkout.id}/cancel")
         val received = mutableListOf<ServerSentEvent>()
 
@@ -892,7 +933,7 @@ class ServerTest {
     fun `completing a checkout places an order that keeps what was bought`() = serverTest { dependencies ->
         val checkout = startCheckout()
         dependencies.changePrice(productA, 9999)
-        val _ = client.post("/checkout/${checkout.id}/complete")
+        val _ = completeCheckout(checkout.id)
         val _ = sendJson(
             HttpMethod.Put,
             "/admin/products/$productB",
@@ -920,8 +961,8 @@ class ServerTest {
         assertEquals(emptyList(), adminOrders())
 
         val completed = startCheckout()
-        val _ = client.post("/checkout/${completed.id}/complete")
-        val _ = client.post("/checkout/${completed.id}/complete")
+        val _ = completeCheckout(completed.id)
+        val _ = completeCheckout(completed.id)
 
         assertEquals(listOf(completed.id), adminOrders().map { it.id })
     }
@@ -929,7 +970,7 @@ class ServerTest {
     @Test
     fun `events reports an order being placed`() = serverTest {
         val checkout = startCheckout()
-        val _ = client.post("/checkout/${checkout.id}/complete")
+        val _ = completeCheckout(checkout.id)
         val received = mutableListOf<ServerSentEvent>()
 
         createClient { install(SSE) }.sse("/events") {
@@ -1112,7 +1153,7 @@ class ServerTest {
     fun `an order keeps every translation as it was`() = serverTest {
         translate(productA)
         val checkout = startCheckout()
-        val _ = client.post("/checkout/${checkout.id}/complete")
+        val _ = completeCheckout(checkout.id)
         val _ = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
@@ -1379,7 +1420,7 @@ class ServerTest {
 
         val item = client.get("/cart/$cartId").toCart().items.single { it.productId == productA }
         val checkout = startCheckout()
-        val _ = client.post("/checkout/${checkout.id}/complete")
+        val _ = completeCheckout(checkout.id)
 
         assertEquals(ApiMoney(price, "USD"), item.unitPrice)
         assertEquals(ApiMoney("123456789012345698.99", "USD"), adminOrders().single().total)
@@ -1439,7 +1480,7 @@ class ServerTest {
         )
 
         assertEquals(checkout, client.get("/cart/$cartId/checkout").toCheckout())
-        assertEquals(ApiMoney("30.00", "USD"), client.post("/checkout/${checkout.id}/complete").toCheckout().total)
+        assertEquals(ApiMoney("30.00", "USD"), completeCheckout(checkout.id).toCheckout().total)
     }
 
     @Test
@@ -1590,7 +1631,7 @@ class ServerTest {
         assertEquals(ApiMoney("70.00", "USD"), client.get("/cart/$cartId").toCart().total)
         assertEquals(checkout, client.get("/cart/$cartId/checkout").toCheckout())
 
-        val completed = client.post("/checkout/${checkout.id}/complete").toCheckout()
+        val completed = completeCheckout(checkout.id).toCheckout()
         assertEquals("COMMITTED", completed.status)
         assertEquals(checkout.items, completed.items)
         assertEquals(ApiMoney("30.00", "USD"), completed.total)
@@ -1680,7 +1721,7 @@ class ServerTest {
     fun `complete buys the items and empties the cart`() = serverTest { dependencies ->
         val checkout = startCheckout()
 
-        val response = client.post("/checkout/${checkout.id}/complete")
+        val response = completeCheckout(checkout.id)
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals("COMMITTED", response.toCheckout().status)
@@ -1694,9 +1735,9 @@ class ServerTest {
     @Test
     fun `complete returns the same result when repeated`() = serverTest { dependencies ->
         val checkout = startCheckout()
-        val first = client.post("/checkout/${checkout.id}/complete").toCheckout()
+        val first = completeCheckout(checkout.id).toCheckout()
 
-        val response = client.post("/checkout/${checkout.id}/complete")
+        val response = completeCheckout(checkout.id)
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals(first, response.toCheckout())
@@ -1708,7 +1749,7 @@ class ServerTest {
         listOf("complete", "cancel").forEach { action ->
             assertEquals(
                 HttpStatusCode.NotFound,
-                client.post("/checkout/${Uuid.random()}/$action").status
+                sendJson(HttpMethod.Post, "/checkout/${Uuid.random()}/$action", succeedingCardBody).status
             )
         }
     }
@@ -1721,11 +1762,42 @@ class ServerTest {
     }
 
     @Test
+    fun `a declined card is 402 and the checkout can be completed with another card`() = serverTest {
+        val checkout = startCheckout()
+
+        val declined = completeCheckout(checkout.id, "pm_card_chargeDeclinedInsufficientFunds")
+
+        assertEquals(HttpStatusCode.PaymentRequired, declined.status)
+        assertErrorBody("""{"code":"PAYMENT_DECLINED","reason":"INSUFFICIENT_FUNDS"}""", declined)
+        assertEquals("ACTIVE", client.get("/cart/$cartId/checkout").toCheckout().status)
+
+        assertEquals("COMMITTED", completeCheckout(checkout.id).toCheckout().status)
+    }
+
+    @Test
+    fun `an unknown payment method is a bad request`() = serverTest {
+        val checkout = startCheckout()
+
+        val response = completeCheckout(checkout.id, "pm_card_unknown")
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertErrorBody("""{"code":"INVALID_PAYMENT_METHOD"}""", response)
+    }
+
+    @Test
+    fun `completing without a payment method is a bad request`() = serverTest {
+        val checkout = startCheckout()
+
+        assertEquals(HttpStatusCode.BadRequest, sendJson(HttpMethod.Post, "/checkout/${checkout.id}/complete", "{}").status)
+        assertEquals("ACTIVE", client.get("/cart/$cartId/checkout").toCheckout().status)
+    }
+
+    @Test
     fun `complete returns conflict after cancelling`() = serverTest {
         val checkout = startCheckout()
         val _ = client.post("/checkout/${checkout.id}/cancel")
 
-        val response = client.post("/checkout/${checkout.id}/complete")
+        val response = completeCheckout(checkout.id)
 
         assertEquals(HttpStatusCode.Conflict, response.status)
         assertErrorBody("""{"code":"CHECKOUT_CANCELLED"}""", response)
@@ -1744,7 +1816,7 @@ class ServerTest {
 
         assertEquals(HttpStatusCode.NotFound, client.get("/cart/$cartId/checkout").status)
 
-        val response = client.post("/checkout/${reservation.id}/complete")
+        val response = completeCheckout(reservation.id)
 
         assertEquals(HttpStatusCode.Conflict, response.status)
         assertErrorBody("""{"code":"CHECKOUT_EXPIRED"}""", response)
@@ -1753,26 +1825,23 @@ class ServerTest {
     }
 
     @Test
-    fun `complete returns conflict when the cart changed and releases the stock`() {
+    fun `starting a checkout returns conflict when the cart changes before it is held`() {
         val repository = InterleavingCartRepository()
 
         serverTest(repository) { dependencies ->
-            val checkout = startCheckout()
             repository.beforeNextSave = {
                 repository.save(CartItemQuantityUpdated(cartId, 3, addedAt, productA, 3)).unwrap()
             }
 
-            val response = client.post("/checkout/${checkout.id}/complete")
+            val response = client.post("/cart/$cartId/checkout")
 
             assertEquals(HttpStatusCode.Conflict, response.status)
             assertErrorBody("""{"code":"CART_CHANGED"}""", response)
             assertEquals(0, dependencies.inventoryRepository.findItem(productA)?.reserved)
             assertEquals(HttpStatusCode.NotFound, client.get("/cart/$cartId/checkout").status)
 
-            val repeated = client.post("/checkout/${checkout.id}/complete")
-
-            assertEquals(HttpStatusCode.Conflict, repeated.status)
-            assertErrorBody("""{"code":"CART_CHANGED"}""", repeated)
+            // Nothing holds the cart, so the shopper can start again with what it now holds
+            assertEquals(3, startCheckout().items.single { it.productId == productA }.quantity)
         }
     }
 
@@ -1784,7 +1853,7 @@ class ServerTest {
             val checkout = startCheckout()
             repository.beforeNextSave = {
                 listOf("complete", "cancel").forEach { action ->
-                    val response = client.post("/checkout/${checkout.id}/$action")
+                    val response = sendJson(HttpMethod.Post, "/checkout/${checkout.id}/$action", succeedingCardBody)
 
                     assertEquals(HttpStatusCode.Conflict, response.status)
                     assertErrorBody("""{"code":"CHECKOUT_IN_PROGRESS"}""", response)
@@ -1793,7 +1862,7 @@ class ServerTest {
 
             assertEquals(
                 "COMMITTED",
-                client.post("/checkout/${checkout.id}/complete").toCheckout().status
+                completeCheckout(checkout.id).toCheckout().status
             )
         }
     }
@@ -1824,7 +1893,7 @@ class ServerTest {
     @Test
     fun `cancel returns conflict after completing`() = serverTest {
         val checkout = startCheckout()
-        val _ = client.post("/checkout/${checkout.id}/complete")
+        val _ = completeCheckout(checkout.id)
 
         val response = client.post("/checkout/${checkout.id}/cancel")
 
@@ -1834,7 +1903,7 @@ class ServerTest {
 
     @Test
     fun `the cart can be used again after completing`() = serverTest {
-        val _ = client.post("/checkout/${startCheckout().id}/complete")
+        val _ = completeCheckout(startCheckout().id)
 
         val response = postItem(body = """{"productId":"$productA","quantity":2}""")
 
