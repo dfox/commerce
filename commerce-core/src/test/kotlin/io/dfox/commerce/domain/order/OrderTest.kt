@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain.order
 
+import io.dfox.commerce.domain.product.sku
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
 import com.github.michaelbull.result.unwrap
@@ -17,7 +18,7 @@ class OrderTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
     private fun line(quantity: Int, price: Long) =
-        OrderLine(ProductId.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), quantity, Money.usd(price).unwrap())
+        OrderLine(ProductId.random(), sku("SKU"), ProductTranslations.default("Lamp", "A description").unwrap(), quantity, Money.usd(price).unwrap())
 
     @Test
     fun testPlacingStartsAtSequenceZero() {

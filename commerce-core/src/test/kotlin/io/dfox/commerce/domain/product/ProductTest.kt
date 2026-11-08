@@ -40,7 +40,7 @@ class ProductTest {
 
         assertEquals(0, created().sequenceNumber)
         assertEquals(0, product.version)
-        assertEquals("SKU-1", product.sku)
+        assertEquals(sku("SKU-1"), product.sku)
         assertEquals("Lamp", product.name)
         assertEquals("A lamp", product.description)
         assertEquals(Money.usd(1999).unwrap(), product.price)
@@ -56,11 +56,11 @@ class ProductTest {
 
     @Test
     fun testSkuCannotContainSpacesOrBeTooLong() {
-        val tooLong = "x".repeat(Product.MAX_SKU_LENGTH + 1)
+        val tooLong = "x".repeat(Sku.MAX_LENGTH + 1)
 
         assertEquals(listOf(FieldInvalid("sku", PatternMismatch("\\S+", "has space"))), problems(Product.create(id, "has space", lamp.toInput(), cents(1), at)))
         assertEquals(
-            listOf(FieldInvalid("sku", MaxLengthExceeded(Product.MAX_SKU_LENGTH, tooLong.length))),
+            listOf(FieldInvalid("sku", MaxLengthExceeded(Sku.MAX_LENGTH, tooLong.length))),
             problems(Product.create(id, tooLong, lamp.toInput(), cents(1), at))
         )
     }
@@ -82,7 +82,7 @@ class ProductTest {
         val updated = product.applyEvent(product.update(ProductTranslations.default("Desk Lamp", "New").unwrap().toInput(), cents(2500), at).unwrap())
 
         assertEquals(1, updated.version)
-        assertEquals("SKU-1", updated.sku)
+        assertEquals(sku("SKU-1"), updated.sku)
         assertEquals("Desk Lamp", updated.name)
         assertEquals("New", updated.description)
         assertEquals(Money.usd(2500).unwrap(), updated.price)

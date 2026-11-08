@@ -5,14 +5,16 @@ import io.dfox.commerce.domain.product.ProductId
 import kotlin.time.Instant
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.product.ProductTranslations
+import io.dfox.commerce.domain.product.Sku
 
 /**
  * What was bought, as it was at the time, so that later changes to the product don't alter it. It
- * keeps every translation, so that it can be shown in any language afterwards.
+ * keeps every translation, so that it can be shown in any language afterwards. [sku] is null if the
+ * product was already gone when the order was placed.
  */
 data class OrderLine(
     val productId: ProductId,
-    val sku: String,
+    val sku: Sku?,
     val translations: ProductTranslations,
     val quantity: Int,
     val unitPrice: Money

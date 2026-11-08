@@ -8,7 +8,7 @@ data class ProductAlreadyExists(val productId: ProductId): ProductRepositoryErro
 
 data class ProductNotFound(val productId: ProductId): ProductRepositoryError
 
-data class DuplicateSku(val sku: String): ProductRepositoryError
+data class DuplicateSku(val sku: Sku): ProductRepositoryError
 
 data class ProductVersionConflict(
     val productId: ProductId,

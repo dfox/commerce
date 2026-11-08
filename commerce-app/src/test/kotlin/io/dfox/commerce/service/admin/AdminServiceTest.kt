@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.admin
 
+import io.dfox.commerce.domain.product.sku
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.inventory.ReservationId
@@ -125,7 +126,7 @@ class AdminServiceTest {
     fun testCreateProductReportsDuplicateSku() = runBlocking {
         val _ = service.createProduct("SKU-1", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).unwrap()
 
-        assertEquals(DuplicateSku("SKU-1"), service.createProduct("SKU-1", ProductTranslations.default("Other", "A description").unwrap().toInput(), cents(1)).getError())
+        assertEquals(DuplicateSku(sku("SKU-1")), service.createProduct("SKU-1", ProductTranslations.default("Other", "A description").unwrap().toInput(), cents(1)).getError())
     }
 
     @Test

@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.order
 
+import io.dfox.commerce.domain.product.sku
 import io.dfox.commerce.domain.cart.CartId
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
@@ -26,7 +27,7 @@ class InMemoryOrderRepositoryTest {
         Order.place(
             id,
             CartId.random(),
-            listOf(OrderLine(ProductId.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), 2, Money.usd(1000).unwrap())),
+            listOf(OrderLine(ProductId.random(), sku("SKU"), ProductTranslations.default("Lamp", "A description").unwrap(), 2, Money.usd(1000).unwrap())),
             placedAt
         )
 

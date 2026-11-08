@@ -7,10 +7,14 @@ import com.github.michaelbull.result.mapError
 import java.math.BigDecimal
 import java.util.IllformedLocaleException
 import java.util.Locale
+import kotlin.reflect.KProperty
 import kotlin.uuid.Uuid
 
 fun <T> field(field: String, result: Result<T, ValidationError>): Result<T, ValidationError> =
     result.mapError { error -> FieldInvalid(field, error) }
+
+fun <T> field(property: KProperty<T>, result: Result<T, ValidationError>): Result<T, ValidationError> =
+    result.mapError { error -> FieldInvalid(property.name, error) }
 
 data class MaxLengthExceeded(
     val expected: Int,

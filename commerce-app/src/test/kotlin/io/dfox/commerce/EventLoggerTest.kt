@@ -1,5 +1,8 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.product.toInput
+import io.dfox.commerce.domain.product.cents
+import io.dfox.commerce.domain.product.Product
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
 import com.github.michaelbull.result.unwrap
@@ -71,6 +74,13 @@ class EventLoggerTest {
         assertEquals(1, json["sequenceNumber"].asInt())
         assertEquals("2026-01-01T12:00:00Z", json["createdAt"].asText())
         assertEquals(3, json["quantity"].asInt())
+    }
+
+    @Test
+    fun testLogsASkuAsItsText() {
+        val created = Product.create(ProductId.random(), "KIT-1001", ProductTranslations.default("Lamp", "A lamp").unwrap().toInput(), cents(100), at).unwrap()
+
+        assertEquals("KIT-1001", logged(created).single().json()["sku"].asText())
     }
 
     @Test

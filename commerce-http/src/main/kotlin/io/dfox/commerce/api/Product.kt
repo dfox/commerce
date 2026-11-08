@@ -16,5 +16,5 @@ data class Product(
 
 fun DomainProduct.toApi(available: Int, languages: List<Locale.LanguageRange>): Product {
     val text = translations.textFor(languages)
-    return Product(id.value, sku, text.name, text.description, price.toApi(), available)
+    return Product(id.value, sku.value, text.name, text.description, price.toApi(), available)
 }

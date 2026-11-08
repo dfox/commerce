@@ -36,7 +36,7 @@ fun Reservation.toApi(products: Map<ProductId, Product>, languages: List<Locale.
         val product = products[line.productId]
         CheckoutItem(
             line.productId.value,
-            product?.sku.orEmpty(),
+            product?.sku?.value.orEmpty(),
             product?.translations?.textFor(languages)?.name.orEmpty(),
             line.quantity,
             line.unitPrice.toApi(),

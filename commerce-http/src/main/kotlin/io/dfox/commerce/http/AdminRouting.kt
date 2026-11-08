@@ -117,7 +117,7 @@ private suspend fun RoutingCall.respondAdminServiceError(error: AdminServiceErro
         is AdminServiceError.StockLimitExceeded ->
             respond(HttpStatusCode.BadRequest, ApiError.StockLimitExceeded(error.onHand, error.received))
         is AdminServiceError.DuplicateSku ->
-            respond(HttpStatusCode.Conflict, ApiError.DuplicateSku(error.sku))
+            respond(HttpStatusCode.Conflict, ApiError.DuplicateSku(error.sku.value))
         is AdminServiceError.ProductChanged ->
             respond(HttpStatusCode.Conflict, ApiError.ProductChanged)
         is AdminServiceError.InsufficientStock ->

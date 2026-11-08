@@ -244,7 +244,7 @@ class CheckoutService(
                 val product = products[line.productId]
                 OrderLine(
                     line.productId,
-                    product?.sku.orEmpty(),
+                    product?.sku,
                     product?.translations ?: ProductTranslations.forMissingProduct(line.productId),
                     line.quantity,
                     line.unitPrice

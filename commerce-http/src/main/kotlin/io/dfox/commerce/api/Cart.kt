@@ -22,7 +22,7 @@ fun DomainCart.toApi(products: Map<ProductId, Product>, languages: List<Locale.L
         val text = product.translations.textFor(languages)
         ApiCartItem(
             item.productId.value,
-            product.sku,
+            product.sku.value,
             text.name,
             text.description,
             item.quantity,

@@ -15,7 +15,7 @@ class InMemoryProductRepository : ProductRepository {
     private class Stored(val product: Product, val events: List<ProductEvent>)
 
     private val storedById = ConcurrentHashMap<ProductId, Stored>()
-    private val idsBySku = ConcurrentHashMap<String, ProductId>()
+    private val idsBySku = ConcurrentHashMap<Sku, ProductId>()
 
     private val _events = eventFlow<ProductEvent>()
 

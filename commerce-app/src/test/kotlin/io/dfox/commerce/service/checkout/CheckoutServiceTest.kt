@@ -277,7 +277,7 @@ class CheckoutServiceTest {
 
         val line = orderRepository.findAll().single().lines.single { it.productId == productA }
         assertEquals(productA.toString(), line.translations.defaultText().name)
-        assertEquals("", line.sku)
+        assertNull(line.sku)
     }
 
     @Test

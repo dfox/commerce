@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.revenue
 
+import io.dfox.commerce.domain.product.sku
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.order.OrderId
@@ -33,7 +34,7 @@ class RevenueServiceTest {
         Order.place(
             OrderId.random(),
             CartId.random(),
-            listOf(OrderLine(ProductId.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), quantity, Money.usd(price).unwrap())),
+            listOf(OrderLine(ProductId.random(), sku("SKU"), ProductTranslations.default("Lamp", "A description").unwrap(), quantity, Money.usd(price).unwrap())),
             at
         )
 

@@ -16,14 +16,14 @@ data class ProductCreated private constructor(
     override val productId: ProductId,
     override val sequenceNumber: Int,
     override val createdAt: Instant,
-    val sku: String,
+    val sku: Sku,
     val translations: ProductTranslations,
     val price: Money
 ): ProductEvent {
     constructor(
         productId: ProductId,
         createdAt: Instant,
-        sku: String,
+        sku: Sku,
         translations: ProductTranslations,
         price: Money
     ): this(productId, 0, createdAt, sku, translations, price)

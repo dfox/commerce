@@ -1,19 +1,19 @@
 package io.dfox.commerce.domain.product
 
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.andThen
 import io.dfox.commerce.domain.Money.Companion.USD
 import io.dfox.commerce.validation.*
 import java.math.BigDecimal
 import kotlin.time.Instant
 import io.dfox.commerce.domain.Money
+import kotlin.reflect.KProperty1
 
 /** A product's current state. [version] is the sequence number of its latest event. */
 @ConsistentCopyVisibility
 data class Product private constructor(
     val id: ProductId,
     val version: Int,
-    val sku: String,
+    val sku: Sku,
     val translations: ProductTranslations,
     val price: Money
 ) {
@@ -26,14 +26,8 @@ data class Product private constructor(
         get() = translations.defaultText().description
 
     companion object {
-        const val MAX_SKU_LENGTH = 64
         const val MAX_NAME_LENGTH = 200
         const val MAX_DESCRIPTION_LENGTH = 2000
-
-        private val SKU_FORMAT = Regex("\\S+")
-
-        private fun sku(sku: String): Result<String, ValidationError> =
-            maxLength(sku, MAX_SKU_LENGTH).andThen { matches(sku, SKU_FORMAT) }
 
         fun create(
             id: ProductId,
@@ -43,9 +37,9 @@ data class Product private constructor(
             createdAt: Instant
         ): Result<ProductCreated, List<ValidationError>> =
             collect(
-                field("sku", sku(sku)),
-                field("translations", ProductTranslations.parse(texts).asOneError()),
-                field("price", Money.of(price, USD))
+                field(Product::sku, Sku.of(sku)),
+                field(Product::translations, ProductTranslations.parse(texts).asOneError()),
+                field(Product::price, Money.of(price, USD))
             ) { validSku, translations, money ->
                 ProductCreated(id, createdAt, validSku, translations, money)
             }
@@ -60,8 +54,8 @@ data class Product private constructor(
         updatedAt: Instant
     ): Result<ProductUpdated, List<ValidationError>> =
         collect(
-            field("translations", ProductTranslations.parse(texts).asOneError()),
-            field("price", Money.of(price, USD))
+            field(Product::translations, ProductTranslations.parse(texts).asOneError()),
+            field(Product::price, Money.of(price, USD))
         ) { translations, money ->
             ProductUpdated(id, version + 1, updatedAt, translations, money)
         }

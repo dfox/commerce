@@ -234,7 +234,7 @@ fun ProductEvent.toApi(): Event =
     when (this) {
         is ProductCreated ->
             translations.defaultText().let { text ->
-                Event.ProductCreated(productId.value, sequenceNumber, createdAt, sku, text.name, text.description, price.toApi())
+                Event.ProductCreated(productId.value, sequenceNumber, createdAt, sku.value, text.name, text.description, price.toApi())
             }
         is ProductUpdated ->
             translations.defaultText().let { text ->

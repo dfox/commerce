@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.product
 
+import io.dfox.commerce.domain.product.sku
 import io.dfox.commerce.domain.*
 import io.dfox.commerce.domain.product.*
 import com.github.michaelbull.result.getError
@@ -100,7 +101,7 @@ class InMemoryProductRepositoryTest {
         repository.save(created()).unwrap()
         val other = ProductId.random()
 
-        assertEquals(DuplicateSku("SKU-1"), repository.save(created(other)).getError())
+        assertEquals(DuplicateSku(sku("SKU-1")), repository.save(created(other)).getError())
         assertNull(repository.findById(other))
         assertEquals(emptyList(), repository.findEvents(other, 0))
     }

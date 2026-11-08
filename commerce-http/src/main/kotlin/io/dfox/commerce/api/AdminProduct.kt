@@ -54,7 +54,7 @@ fun ProductWithStock.toApi(languages: List<Locale.LanguageRange>): AdminProduct 
     return AdminProduct(
         product.id.value,
         product.version,
-        product.sku,
+        product.sku.value,
         text.name,
         text.description,
         product.translations.toApi(),

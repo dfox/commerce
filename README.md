@@ -29,11 +29,58 @@ This application is designed to demonstrate multiple programming concepts in a c
 
 ### Domain Driven Design
 
-The application follows Domain Driven Design principles. There are aggregates and entities and value objects which hold the data and implement the business logic. A service layer provides the main API and sequences the necessary side effects such as loading entities, saving events, and other tasks. Importantly, the core contains no dependencies on any infrastructure. All access to things like databases and message busses are done via interfaces in the language of the domain. This allows the core to easily gain 100% test coverage. When infrastructure is added, it goes in its own package, `infrastructure`, which depends on the core and never the other way round.
+The application follows Domain Driven Design principles. Aggregates, entities and value objects hold the data and implement the business logic. A service layer provides the main API and sequences the necessary side effects such as loading entities, saving events, and other tasks. Importantly, the core contains no dependencies on any infrastructure. All access to things like databases and message busses are done via interfaces in the language of the domain. This allows the core to easily gain 100% test coverage. When infrastructure is added, it goes in its own package, `infrastructure`, which depends on the core and never the other way round.
 
-Another core aspect of this application's design is that it is event driven from the bottom up. Entities are immutable in this application. In fact, wherever possible, immutable data structures are used throughout. When entities are changed, they do not immediately return a new version of themselves. Instead, they return an event which describes the change which occurred. That event can be applied to the entity to calculate the new state. The advantage of such a design is that every change is recorded as it happened. A cart's state is calculated completely from the history of its changes, and the other objects record their changes as events alongside their current state.
+### Always valid objects aka parse don't validate
 
+None of the domain objects in the application can be created in an invalid state, or made invalid by calling any of their methods. This drastically simplifies code throughout the application because functions can assume that if they are provided an object, the invariants of that object are held. 
 
+To help make this easier, there is a small library of validation functions which validate simple values. For more complex objects, a collector can compose them into an easily readable set. Field errors are marked with the field being validated so they can be surfaced to the API layer.
+
+An example of a small value object is `Sku`. A `Sku` has a string value which must match a regular expression pattern. Code must provide a valid string value to create a `Sku`. It cannot be created any other way. Other parts of the application do not need to be aware of what the `Sku` format is, but can assume that if an instance of `Sku` exists, it is valid.
+
+```kotlin
+@JvmInline
+value class Sku private constructor(val value: String) {
+    override fun toString() = value
+
+    companion object {
+        const val MAX_LENGTH = 64
+
+        private val FORMAT = Regex("\\S+")
+
+        fun of(value: String): Result<Sku, ValidationError> =
+            maxLength(value, MAX_LENGTH)
+                .andThen { matches(value, FORMAT) }
+                .map(::Sku)
+    }
+}
+```
+
+An example of a more complex object is `Product` which has a `create` method:
+
+```kotlin
+fun create(
+    id: ProductId,
+    sku: String,
+    texts: Map<String, ProductTextInput>,
+    price: BigDecimal,
+    createdAt: Instant
+): Result<ProductCreated, List<ValidationError>> =
+    collect(
+        field(Product::sku, Sku.of(sku)),
+        field(Product::translations, ProductTranslations.parse(texts).asOneError()),
+        field(Product::price, Money.of(price, USD))
+    ) { validSku, translations, money ->
+        ProductCreated(id, createdAt, validSku, translations, money)
+    }
+```
+
+The `collect()` function merges `Result`s using a collector. If any of the results are `Err`, their error values are aggregated into the returned `List<ValidationError>`. Otherwise, the collector will return the valid instance. The `field()` function can take a `KProperty` to use as the field name. This reduces magic strings and also allows refactoring of the field names. 
+
+### Event driven
+
+The application is event driven from the bottom up. Entities are immutable in this application. In fact, wherever possible, immutable data structures are used throughout. When entities are changed, they do not immediately return a new version of themselves. Instead, they return an event which describes the change which occurred. That event can be applied to the entity to calculate its new state. The advantage of such a design is that every change is recorded as it happened. A cart's state is calculated completely from the history of its changes, and the other objects record their changes as events alongside their current state. This has a profound effect on the architecture and allows for very sophisticated features which are difficult to achieve with structural models. 
 
 **Deliberately or currently absent:**
 
@@ -232,7 +279,7 @@ The aggregate's state therefore only ever changes through events, and replaying 
 - `Cart`, `InventoryItem` and `Product` have private constructors, so they can only be created through their factories and events.
 - `CartItem`'s factory is `internal`.
 - `CartCreated` has a private primary constructor that fixes its sequence number at 0. `ProductCreated` does the same. `@ConsistentCopyVisibility` stops `copy` from getting around this, and `InventoryItem` and `Product` use the same annotation.
-- `Money`, `ProductText` and `ProductTranslations` have private constructors and a validating `of` that returns a `Result`, so a value that exists is valid. `Product.of` checks the SKU in the same way.
+- `Money`, `Sku`, `ProductText` and `ProductTranslations` have private constructors and a validating `of` that returns a `Result`, so a value that exists is valid.
 - `init` blocks enforce constructor invariants, including `reserved in 0..onHand` and a non-empty `Reservation` with no repeated product.
 
 ### Time is passed in

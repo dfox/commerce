@@ -31,3 +31,6 @@ fun ProductTranslations.toInput(): Map<String, ProductTextInput> =
 
 /** A price in dollars, written in cents so that tests can use whole numbers */
 fun cents(cents: Long): BigDecimal = BigDecimal.valueOf(cents, 2)
+
+/** A SKU that the test knows is valid */
+fun sku(value: String): Sku = Sku.of(value).unwrap()

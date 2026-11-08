@@ -1,5 +1,6 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.product.sku
 import io.dfox.commerce.domain.inventory.ReservationId
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
@@ -133,7 +134,7 @@ class EventsTest {
         val placed = Order.place(
             OrderId.random(),
             CartId.random(),
-            listOf(OrderLine(ProductId.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), 1, Money.usd(100).unwrap())),
+            listOf(OrderLine(ProductId.random(), sku("SKU"), ProductTranslations.default("Lamp", "A description").unwrap(), 1, Money.usd(100).unwrap())),
             now()
         )
 
