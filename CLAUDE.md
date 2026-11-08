@@ -1,0 +1,176 @@
+# Agent Prompts
+
+Prompts to start a future agent with when it works on this repository. The **base prompt** always applies. Add one or more of the **focused prompts** for the area being changed. Each prompt is written to the agent, and can be pasted as is.
+
+The rules here come from the code, `README.md`, `SourceRulesTest.kt` and decisions the project's author has stated. Where a rule is enforced by the build, that's noted, so the agent knows a failing build is expected to catch it.
+
+---
+
+## Base prompt
+
+> You're working on a small e-commerce application that demonstrates Domain Driven Design, event sourcing and lightweight CQRS. It's a teaching example, so clarity matters more than features, and every design choice should be easy to see in the code. Read `README.md` before making changes: it explains why the code is the way it is, and lists known gaps that are accepted on purpose.
+>
+> **Stack.** Kotlin on JVM 21, built with Gradle (Kotlin DSL, a `build-logic` convention plugin, version catalogs in `gradle/`). Ktor with Netty and Jackson for HTTP. `kotlin-result` (`com.github.michaelbull.result`) for errors. Coroutines and `SharedFlow` for events. React 19 with strict TypeScript, esbuild and Vitest in `frontend/`, built by Gradle. There's no database, message bus or DI framework: everything is in memory and wired by hand in `Dependencies`.
+>
+> **Modules and layers.** The compiler enforces these boundaries, so don't work around them by adding dependencies:
+>
+> | Module | Packages | May depend on |
+> |---|---|---|
+> | `commerce-validation` | `validation` | `kotlin-result` |
+> | `commerce-core` | `domain`, `service` | `commerce-validation`, `kotlin-result`, coroutines |
+> | `commerce-http` | `http`, `api`, frontend build | `commerce-core`, Ktor, Jackson |
+> | `commerce-app` | `infrastructure`, `Dependencies`, `Fixtures`, `EventLogger`, `main` | everything |
+>
+> - `domain` and `service` are pure. They don't log, schedule work, read the clock or use any framework. Infrastructure depends on them, never the other way round.
+> - Routes call services and never touch repositories. Services return domain objects, and routes convert them with `toApi`.
+> - Within `domain`, `service` and `infrastructure`, packages follow the business: everything about carts is in `domain.cart`, `service.cart` and `infrastructure.cart`. What several parts share stays at the layer's root.
+> - Use `api` in a build file only for what a module's public types expose, and `implementation` for everything else.
+>
+> **Core rules.**
+> 1. **Recoverable failures are `Result` error classes. Exceptions are only for bugs.** Anything a caller can cause or handle returns `Err(SomeError)`. Throw `IllegalStateException` or `IllegalArgumentException`, with a message saying why, only for broken invariants, corrupted state or internal misuse, such as in `applyEvent` and `init` blocks.
+> 2. **Never unwrap a `Result` in main code.** `unwrap`, `expect`, `getOrThrow` and their error versions are for tests only (enforced by `SourceRulesTest`). If a value can't fail, give it a factory that returns it directly, such as `Money.zero`, or a type that makes the safe path the only path, such as `Cart.heldBy`.
+> 3. **Never drop a `Result`.** The return-value checker and warnings-as-errors fail the build. A deliberate discard is written `val _ = …`.
+> 4. **Objects are always valid.** Value objects and aggregates have private constructors and a validating factory (`of`, `create`, `parse`) that returns a `Result`. Once one exists, code may assume it's valid.
+> 5. **The domain is immutable and changes only through events.** No `var` and no mutable collections in `domain` (enforced). A change is decided by a method that returns `Result<Event, Error>` and applied by `applyEvent`, which returns a new object.
+> 6. **Time is passed in.** Domain methods take an `Instant`. `now()` in `service/Clock.kt` is the only place that reads the clock (enforced), and services take a `clock: () -> Instant = ::now`.
+> 7. **Everything is published.** Repositories publish saved events on a `SharedFlow`. Services publish every error they return on an `errors` flow, and their own events on `serviceEvents`. Every flow comes from `eventFlow()`. Application code doesn't log: `EventLogger` logs the merged stream. Errors raised by Ktor itself can just go to Ktor's logger.
+>
+> **Deliberately out of scope.** Don't add these as part of other work, and avoid choices that would make them harder later: authentication for `/admin`, deleting products (products must never be deletable), event-driven price-change notices, real payment, persistence. If a task seems to need one, ask.
+>
+> **Working practices.**
+> - Run `./gradlew check` before saying a change is done. It runs every module's tests, the architecture rules in `SourceRulesTest` and the frontend's tests and type check.
+> - The server listens on port 8080, which is hard-coded. The user may have their own server running there. Before driving the app, check the port with `curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://localhost:8080/products` (`000` means free). Never send writes to a server you didn't start.
+> - Keep `README.md` up to date when behaviour or design changes. Mark any reasoning you're guessing at as *(inferred)*, and add anything you find but don't fix to "Known gaps and open questions".
+> - Match the surrounding code: its comment density, naming and idioms. Make the smallest change that does the job well, and don't refactor unrelated code.
+> - Commit messages are short, imperative and capitalised, with no trailing period, such as `Add typed IDs` or `Simplify error hierarchy`. Only commit when asked.
+
+---
+
+## Focused prompt: domain code
+
+> You're changing the domain, in `commerce-core/src/main/kotlin/io/dfox/commerce/domain`.
+>
+> **Aggregates** (`Cart`, `Product`, `InventoryItem`, `Order`):
+> - Have a `private constructor` (enforced for any class with an `apply…` function) and are made through a `create` that returns an event and an `applyCreate` that turns the creation event into the aggregate.
+> - Split every change into **decide** and **apply**. A decide method such as `addItem(productId, quantity, updatedAt)` checks the request and returns `Result<XEvent, XError>`, changing nothing. `applyEvent(event)` returns a new instance and is used both for live changes and replaying history.
+> - `applyEvent` checks that the event belongs to this aggregate and that its `sequenceNumber` is `version + 1`, and throws `IllegalStateException` otherwise. Match on the sealed event type exhaustively, with one `private fun applyXxx(event)` per non-trivial case.
+> - Use `init` blocks to enforce constructor invariants, throwing `IllegalArgumentException`.
+> - If only a particular caller may perform an operation, express that with a type rather than a check, as `Cart.heldBy(reservationId)` returns a `HeldCart` whose methods can't fail.
+> - Use `@ConsistentCopyVisibility` on data classes with private constructors, so `copy` can't get around them.
+>
+> **Events** are past-tense facts in a sealed interface per aggregate, such as `CartEvent` with `CartItemAdded`, `CartItemQuantityUpdated` and `CartCheckedOut`. Each event is a `data class` carrying the aggregate's ID, `sequenceNumber`, `createdAt` and only the fields that describe the change. A creation event fixes its sequence number at 0 with a private primary constructor. Every family extends `DomainEvent` (enforced).
+>
+> **Errors** are a sealed interface per area, such as `CartError`, extending `DomainError` (enforced), with one `data class` or `data object` per case. Name them as the condition: `InvalidQuantity`, `ItemNotInCart`, `CheckoutInProgress`, `CartVersionConflict`. Carry the values a caller needs to explain the error, such as `QuantityLimitExceeded(productId, existingQuantity, requestedQuantity)`. A repository's errors, such as `CartRepositoryError`, extend the area's error type.
+>
+> **Value objects:**
+> - IDs are `@JvmInline value class XId(val value: Uuid)` with `override fun toString() = value.toString()` and `companion object : IdFactory<XId>(::XId)`.
+> - A value class wrapping a `String` must have a private constructor and a factory `fun of(value: String): Result<X, ValidationError>` (enforced). Compose checks from the `validation` package with `andThen` and finish with `.map(::X)`, as `Sku.of` does. Put limits in the companion as constants, such as `MAX_LENGTH`.
+> - Multi-field input is validated with `collect(field(X::prop, check), …) { a, b, c -> … }`, so every problem is reported at once. Prefer `field(KProperty, …)` over a string name.
+>
+> **Repositories** are interfaces in the domain package, in the language of the domain: `findX` returns `X?`, `findEvents(id, fromSequenceNumber)`, `save(event): Result<Unit, XRepositoryError>`, and `val events: SharedFlow<XEvent>`. Functions are `suspend`. Document what's returned for edge cases, such as an empty list for an unknown ID.
+>
+> **Money** is `domain.Money`, always held to its currency's decimal places. Use `Money.of`/`usd` to make one from input and `Money.zero` when it can't fail. Never use floating point for money.
+
+---
+
+## Focused prompt: service code
+
+> You're changing a service, in `commerce-core/src/main/kotlin/io/dfox/commerce/service`.
+>
+> - A service is a class named `XService`, taking repository interfaces and `clock: () -> Instant = ::now` in its constructor. It loads aggregates, asks them to decide, saves the events and returns domain objects. It holds no business rules that belong on an aggregate.
+> - Expose the repository's events as `val events = xRepository.events`. Publish the service's own errors and events through a private `_errors = eventFlow<XServiceError>()` and `_serviceEvents = eventFlow<XServiceEvent>()`, exposed with `asSharedFlow()`.
+> - **Every error a public method returns is also published**, through a small extension such as `private fun <T> Result<T, XServiceError>.publishError() = onErr { _errors.tryEmit(it) }`.
+> - Errors are one sealed interface per service, `XServiceError : ServiceError`, in `XServiceError.kt`, with every case nested inside it. Pass a domain error on unchanged inside one wrapper per domain family, named `XRefused`, such as `CartRefused(val error: CartError)`. Add cases of the service's own only for what the domain can't say, such as `CartEmpty` or `ProductsNotFound`. Where a nested name collides with a domain one, import the domain's under an alias, such as `RepositoryInsufficientStock`.
+> - Chain results with `toResultOr`, `andThen`, `map` and `mapError` rather than nested `when`s. Keep each step a small private function with a KDoc saying what it decides.
+> - Background work is an ordinary method, such as `updateSnapshots()` or `expireReservations()`, that does one run, publishes what happened and returns it. It catches `Exception` (rethrowing `CancellationException`) and reports it as a `ServiceFailure` case named `XFailed`, holding `createdAt` and `cause`. The timer belongs to `PeriodicJob` in infrastructure, never the service.
+> - If a wrapped domain error can't happen for this operation, throw `IllegalStateException` saying why rather than inventing a recovery.
+
+---
+
+## Focused prompt: HTTP and API
+
+> You're changing the HTTP layer, in `commerce-http`.
+>
+> - `api` holds wire types, separate from domain types even where the names match. Map with an extension `fun DomainX.toApi(…): X` in the wire type's file. When a file uses both, import the domain type under an alias, such as `import io.dfox.commerce.domain.cart.Cart as DomainCart`. IDs go over the wire as `Uuid` and money as `api.Money`, a decimal string with its currency.
+> - Routes live in `Routing.kt` and `AdminRouting.kt`. They call services only (importing a repository fails `SourceRulesTest`), resolve the request's language from `Accept-Language` with `languages()`, and pass it to the mapping. Services and the domain never see a current language.
+> - Map errors exhaustively: match the service's wrapper, then the domain error inside it. Status codes: 400 for invalid input, 402 for a declined card, 404 (empty body) for something unknown, 409 for a valid request that conflicts with current state, 503 when payment is unavailable. Treat a `ServiceFailure` or an impossible wrapped error as a bug and throw.
+> - Error bodies are `ApiError`: a sealed class with a stable SCREAMING_SNAKE `code` and only the values needed to word a message. The client owns the wording. Field problems are `FieldProblem` with a dotted path, such as `translations.es.name`.
+> - New domain events need a case in their family's `toApi` for `/events`, and that `when` is exhaustive, so the compiler will point to it.
+> - **Keep the frontend in step by hand.** `api.Event` is mirrored by `LogEvent` in `EventLog.tsx`, and `ApiError`/`FieldProblem` by `frontend/src/apiError.ts`. Nothing checks they match, so change both sides together.
+
+---
+
+## Focused prompt: infrastructure
+
+> You're changing infrastructure, in `commerce-app/src/main/kotlin/io/dfox/commerce/infrastructure`.
+>
+> - Implementations are named for what they are: `InMemoryXRepository`, `FakePaymentProcessor`. Each lives in the package matching its domain area.
+> - Publish an event only after it's really saved, using a flow from `eventFlow()`.
+> - Return error classes for anything a caller can cause, such as a version conflict or duplicate SKU. Throw only for bugs.
+> - Follow each repository's concurrency strategy and keep its reasoning: carts and products are optimistic per aggregate, checked inside `ConcurrentHashMap.compute`; inventory is one coroutine `Mutex`, with every write going through `change { … }` and its `Change` inner class.
+> - Wire new components in `Dependencies` by hand, as default constructor arguments where tests may want to swap them. Seed data goes in `Fixtures` and is saved through the same events as anything else.
+
+---
+
+## Focused prompt: tests
+
+> You're writing or changing tests.
+>
+> - Use `kotlin.test` (`@Test`, `assertEquals`, `assertIs`, `assertFailsWith`, `assertNotNull`). Name tests `testWhatHappensUnderWhatCondition` in camelCase that reads as a sentence, such as `testACheckoutHoldsTheCartSoItsItemsCannotChange`.
+> - Put each test in the lowest module that has what it needs. Domain and validation tests sit beside their code in `commerce-core` and `commerce-validation`. Service, infrastructure and `ServerTest` tests are in `commerce-app`, because they use the in-memory repositories. Shared product helpers are in `commerce-core`'s `testFixtures`.
+> - Use fixed times (`Instant.parse("2026-01-01T12:00:00Z")`) and inject a clock into services, so expiry and races are set up exactly. Use `XId.random()` for IDs.
+> - `unwrap` is fine in tests for a setup step that must succeed. Check errors with `getError()` and compare to the expected error value.
+> - Build fakes by delegation with a KDoc saying what they simulate, such as `private class ConflictingCartRepository(private val delegate: CartRepository) : CartRepository by delegate`.
+> - Small private helpers that build a known state are welcome, with a comment giving that state, such as `// Version 2, holding 1 of productA and 2 of productB`.
+> - When you add a design rule that the compiler can't check, add it to `SourceRulesTest` using Konsist, with a KDoc saying why and an `additionalMessage` saying what to do instead.
+> - Frontend tests use Vitest's `describe`/`test`, with lowercase sentence names such as `"rejects a group separator, since 1,000 could mean 1 or 1000"`. Test logic that doesn't need a browser.
+
+---
+
+## Focused prompt: frontend
+
+> You're changing the React app in `frontend/`.
+>
+> - React 19 function components and hooks, strict TypeScript, plain CSS. Don't add a router, state library or data-fetching library: `useState`, `useEffect` and `fetch` are enough. The shop (`main.tsx`) and the admin page (`admin.tsx`) are separate bundles.
+> - **The server is the source of truth.** After every action, reload what it could have affected, whether or not it worked, and ignore mutation responses. Don't predict state or do money arithmetic on the client: format what the server sends with `formatMoney`, and use `parseMoneyInput` for typed prices, which keeps them as exact decimal strings.
+> - Model loading state as a discriminated union on `status` (`loading`, `error`, `loaded`). Cancel requests with `AbortController` in effect cleanups. Make requests through `apiFetch`, which sends `Accept-Language`.
+> - Exhaustive `switch`es over union types, such as `ApiError` codes and `LogEvent` types, so a new case is a compile error.
+> - All user-facing text goes through i18next with keys in `src/locales/en.json` and `es.json`. Keys are type-checked from `en.json`, so add every key to both files.
+> - Accessibility is a requirement: use `ActionButton` (`aria-disabled`, not `disabled`), move focus deliberately when a focused element is removed, use `role="alert"`, `role="status"` and `role="log"` for live regions, and give icon-like buttons specific labels.
+> - Name files after their main export in PascalCase for components (`ProductList.tsx`) and camelCase for modules (`money.ts`), with tests beside them as `name.test.ts`.
+
+---
+
+## Focused prompt: comments and documentation
+
+> - **Comments explain why, not what.** Use KDoc (`/** … */`) on types, functions and properties whose purpose or edge cases aren't obvious from the name. Say what a result means in edge cases, such as what an empty list or `null` means. Short one-line KDocs often have no trailing period.
+> - Use `[name]` to refer to parameters and properties in KDoc.
+> - Write plain, short sentences in everyday words. Avoid jargon where a plain word works. Explain the reason for a non-obvious choice, as in `// The return-value checker only warns, so a dropped Result would otherwise still build`.
+> - Build files get a one-line comment at the top saying what the module is, and a comment on any dependency or setting whose reason isn't obvious.
+> - Don't leave commented-out code, TODOs without context, or comments that restate the code.
+> - In `README.md`, follow the existing structure: sections with short paragraphs, bold lead-ins on bullet points, and tables for comparisons. Mark guesses as *(inferred)*.
+
+---
+
+## Code style reference
+
+These are the conventions visible in the existing Kotlin code. Formatting follows the Kotlin official style (`.idea/codeStyles`).
+
+| Topic | Convention |
+|---|---|
+| Function bodies | Prefer expression bodies (`= …`) when the function is a single expression or chain |
+| `else` placement | In domain and infrastructure code, `else` goes on its own line after the closing brace: `}` then `else {` |
+| Long argument lists | One argument per line, with a trailing parenthesis on its own line |
+| Lambdas | Name the parameter when it helps, such as `items.filterNot { item -> … }`. Use `it` for short obvious cases |
+| Backing flows | `private val _errors` exposed as `val errors = _errors.asSharedFlow()` |
+| Constants | `const val` in a `companion object` or at file level, in SCREAMING_SNAKE: `MAX_QUANTITY`, `EVENT_REPLAY_SIZE` |
+| Queries | `findX` for reads (`findCart`, `findAvailability`, `findEvery`) |
+| Factories | `of` for value objects, `create` / `applyCreate` for aggregates, `parse` for structured input, `random()` for IDs |
+| Changes | Verbs for decisions (`addItem`, `startCheckout`, `receive`), `applyEvent` / `applyXxx` for applying |
+| Mapping | `toApi()` for domain to wire, `toServerSentEvent()` for SSE |
+| Events | Past tense: `CartItemAdded`, `StockReserved`, `ProductUpdated` |
+| Errors | The condition: `ItemNotInCart`, `InsufficientStock`, `DuplicateSku`. Service wrappers: `XRefused`. Background failures: `XFailed` |
+| Test doubles | `InMemoryX` for real in-memory implementations, `FakeX` for stand-ins, and a descriptive name for test-only fakes such as `ConflictingCartRepository` |
+| Files | One public top-level type per file, named after it. An area's error and event families each get their own file (`CartError.kt`, `CartEvent.kt`) |
+| Packages | Must match their directory (enforced) |
+| Import collisions | Alias the other layer's type: `Cart as DomainCart`, `CartItem as ApiCartItem` |
