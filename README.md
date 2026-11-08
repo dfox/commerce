@@ -642,22 +642,16 @@ Accessibility is treated as a design requirement, and several decisions exist on
 10. **A client can receive up to 30 replayed events on connect**, 5 from each of the six flows, in no particular order across them.
 11. **`api.Event` and `LogEvent` are kept in step by hand.** Each side's compiler catches a missing case on its own side, but nothing checks that the two match, so a field renamed on the server would still compile on the client. The same is true of `ApiError` and `apiError.ts`.
 
-### Apparently unused configuration
-
-12. **`kotlin("plugin.serialization")` and the KSP plugin** are applied in `build.gradle.kts`, but nothing in `src/main/kotlin` or the build uses `kotlinx.serialization` or declares a KSP processor. The serialization plugin is also pinned to 2.0.21, while Kotlin is 2.4.20.
-13. **`application.yaml` sets port 8080**, but `main` uses `embeddedServer(Netty, port = 8080)` directly, and no code in `src/main/kotlin` reads the configuration file.
-14. **The `kotlin-multiplatform` plugin alias** in `libs.versions.toml` isn't applied.
-
 ### Follow from the admin page
 
-15. **`/admin` has no authentication.** Anyone who can reach the server can change prices and stock, and it listens on all interfaces. This is accepted for a demonstration. `adminRoutes` keeps every such route in one place for when that changes.
-16. **Deleting a product would break carts that hold it.** `GET /cart/{id}` and starting a checkout both treat a missing product as a bug and throw, so the request fails with a 500. Nothing can delete a product, so this can't happen today, but adding deletion would need a recoverable path or a way to retire products.
-17. **Saving without changing anything still records a `ProductUpdated`**, which a future subscriber would need to allow for.
-18. **The two pages each bundle their own copy of React**, because esbuild's code splitting isn't enabled. That keeps the build simple, at the cost of about 300 KB per page.
+12. **`/admin` has no authentication.** Anyone who can reach the server can change prices and stock, and it listens on all interfaces. This is accepted for a demonstration. `adminRoutes` keeps every such route in one place for when that changes.
+13. **Deleting a product would break carts that hold it.** `GET /cart/{id}` and starting a checkout both treat a missing product as a bug and throw, so the request fails with a 500. Nothing can delete a product, so this can't happen today, but adding deletion would need a recoverable path or a way to retire products.
+14. **Saving without changing anything still records a `ProductUpdated`**, which a future subscriber would need to allow for.
+15. **The two pages each bundle their own copy of React**, because esbuild's code splitting isn't enabled. That keeps the build simple, at the cost of about 300 KB per page.
 
 ### Limits of the event stream
 
-19. **Failures outside the services aren't on the event stream, by design.** The stream covers the application's own state and actions, so Ktor's errors stay with Ktor's logger. A malformed ID or body gets its 400 before any service runs, and nothing is logged for it. An unexpected exception, which indicates a bug, is logged by Ktor.
-20. **Most seed data isn't logged.** `Dependencies` seeds its data before anything can collect the event stream, so the logger only gets the replay of the last 5 events from each flow at startup.
-21. **The event stream has no overall order.** Each flow stays in order, but merging them means that events from different flows can appear in either order, such as a product's `StockReceived` before its `ProductCreated`. Each event's `createdAt` shows when it happened, and the log's own timestamp doesn't.
-22. **The log can still miss events.** A subscriber that falls more than 1024 events behind a flow loses the oldest, because publishing never waits for it. The log could also lose whatever is still buffered when the process stops.
+16. **Failures outside the services aren't on the event stream, by design.** The stream covers the application's own state and actions, so Ktor's errors stay with Ktor's logger. A malformed ID or body gets its 400 before any service runs, and nothing is logged for it. An unexpected exception, which indicates a bug, is logged by Ktor.
+17. **Most seed data isn't logged.** `Dependencies` seeds its data before anything can collect the event stream, so the logger only gets the replay of the last 5 events from each flow at startup.
+18. **The event stream has no overall order.** Each flow stays in order, but merging them means that events from different flows can appear in either order, such as a product's `StockReceived` before its `ProductCreated`. Each event's `createdAt` shows when it happened, and the log's own timestamp doesn't.
+19. **The log can still miss events.** A subscriber that falls more than 1024 events behind a flow loses the oldest, because publishing never waits for it. The log could also lose whatever is still buffered when the process stops.

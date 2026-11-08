@@ -4,8 +4,6 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(ktorLibs.plugins.ktor)
 
-    kotlin("plugin.serialization") version "2.0.21"
-    id("com.google.devtools.ksp") version "2.3.4"
     id("com.github.node-gradle.node") version "7.1.0"
     jacoco
 }
@@ -90,7 +88,6 @@ tasks.jacocoTestReport {
 }
 
 dependencies {
-    implementation(ktorLibs.server.config.yaml)
     implementation(ktorLibs.server.core)
     implementation(ktorLibs.server.netty)
     implementation(libs.logback.classic)
