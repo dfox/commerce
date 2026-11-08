@@ -2,8 +2,9 @@ package io.dfox.commerce.service.checkout
 
 import com.github.michaelbull.result.*
 import io.dfox.commerce.service.checkout.CheckoutServiceError.CartEmpty
-import io.dfox.commerce.service.checkout.CheckoutServiceError.CartNotFound
-import io.dfox.commerce.service.checkout.CheckoutServiceError.CheckoutNotFound
+import io.dfox.commerce.service.checkout.CheckoutServiceError.CartRefused
+import io.dfox.commerce.service.checkout.CheckoutServiceError.InventoryRefused
+import io.dfox.commerce.service.checkout.CheckoutServiceError.PaymentRefused
 import io.dfox.commerce.service.checkout.CheckoutServiceError.ProductsNotFound
 import io.dfox.commerce.service.checkout.CheckoutServiceError.ReservationExpiryFailed
 import io.dfox.commerce.domain.cart.*
@@ -68,7 +69,7 @@ class CheckoutService(
     /** Repeating a start returns the checkout that it started */
     private suspend fun tryToStart(cartId: CartId): Result<Reservation, CheckoutServiceError> =
         cartRepository.findCart(cartId)
-            .toResultOr { CartNotFound(cartId) }
+            .toResultOr { CartRefused(CartNotFound(cartId)) }
             .andThen { cart ->
                 val at = clock()
                 val active = inventoryRepository.findActiveReservation(cartId, at)
@@ -83,7 +84,7 @@ class CheckoutService(
     /** Reserves the cart's items and then holds the cart, which has no checkout of its own yet */
     private suspend fun startNew(found: Cart, at: Instant): Result<Reservation, CheckoutServiceError> =
         releaseEndedCheckout(found, cartRepository, inventoryRepository, at)
-            .mapError { error -> error.toServiceError(found.id) }
+            .mapError(::CartRefused)
             .toErrorIf({ cart -> cart.items.isEmpty() }) { cart -> CartEmpty(cart.id) }
             .andThen { cart ->
                 // Before anything is reserved, so that a missing product leaves nothing to undo
@@ -144,7 +145,7 @@ class CheckoutService(
             .andThen { started -> cartRepository.save(started) }
             .map { reservation }
             .onErr { releaseOwnReservation(reservation.id, at) }
-            .mapError { error -> error.toServiceError(cart.id) }
+            .mapError(::CartRefused)
 
     /** This request made the reservation and nothing else has seen it, so nothing can have closed it */
     private suspend fun releaseOwnReservation(id: ReservationId, at: Instant) {
@@ -167,7 +168,7 @@ class CheckoutService(
         method: PaymentMethod
     ): Result<Reservation, CheckoutServiceError> =
         inventoryRepository.findReservation(id)
-            .toResultOr { CheckoutNotFound(id) }
+            .toResultOr { InventoryRefused(ReservationNotFound(id)) }
             .andThen { existing ->
                 // If the caller goes away part way through, finish anyway. Stopping would leave the
                 // reservation completing forever, holding its stock and blocking its cart.
@@ -203,7 +204,7 @@ class CheckoutService(
             Ok(existing.copy(status = ReservationStatus.Committed))
         }
         else {
-            Err(error.toServiceError(existing.cartId))
+            Err(InventoryRefused(error))
         }
 
     /**
@@ -242,7 +243,7 @@ class CheckoutService(
             }
             .mapBoth (
                 success = { Ok(finishCompletion(reservation, products)) },
-                failure = { error -> abandon(reservation, error.toServiceError(reservation.id)) }
+                failure = { error -> abandon(reservation, PaymentRefused(error)) }
             )
 
     /**
@@ -308,13 +309,9 @@ class CheckoutService(
         tryToCancel(id).publishError()
 
     private suspend fun tryToCancel(id: ReservationId): Result<Reservation, CheckoutServiceError> =
-        inventoryRepository.findReservation(id)
-            .toResultOr { CheckoutNotFound(id) }
-            .andThen { existing ->
-                inventoryRepository.release(id, ReleaseReason.CANCELLED, clock())
-                    .mapError { error -> error.toServiceError(existing.cartId) }
-                    .onOk { released -> endCartCheckout(released) }
-            }
+        inventoryRepository.release(id, ReleaseReason.CANCELLED, clock())
+            .mapError(::InventoryRefused)
+            .onOk { released -> endCartCheckout(released) }
 
     /**
      * Lets the cart change again now that its checkout is over. If something else ended it first,

@@ -1,13 +1,10 @@
 package io.dfox.commerce.service.admin
 
 import com.github.michaelbull.result.*
-import io.dfox.commerce.service.admin.AdminServiceError.DuplicateSku
 import io.dfox.commerce.service.admin.AdminServiceError.InsufficientStock
 import io.dfox.commerce.service.admin.AdminServiceError.InvalidProduct
-import io.dfox.commerce.service.admin.AdminServiceError.InvalidQuantity
-import io.dfox.commerce.service.admin.AdminServiceError.ProductChanged
-import io.dfox.commerce.service.admin.AdminServiceError.ProductNotFound
-import io.dfox.commerce.service.admin.AdminServiceError.StockLimitExceeded
+import io.dfox.commerce.service.admin.AdminServiceError.InventoryRefused
+import io.dfox.commerce.service.admin.AdminServiceError.ProductRefused
 import io.dfox.commerce.domain.cart.*
 import io.dfox.commerce.domain.inventory.*
 import io.dfox.commerce.domain.order.*
@@ -16,10 +13,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import java.math.BigDecimal
 import kotlin.time.Instant
-import io.dfox.commerce.domain.product.DuplicateSku as RepositoryDuplicateSku
 import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsufficientStock
-import io.dfox.commerce.domain.product.ProductNotFound as RepositoryProductNotFound
-import io.dfox.commerce.domain.inventory.StockLimitExceeded as RepositoryStockLimitExceeded
 import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.eventFlow
 import io.dfox.commerce.service.now
@@ -57,7 +51,7 @@ class AdminService(
             .andThen { event ->
                 productRepository.save(event)
                     .map { withStock(Product.applyCreate(event)) }
-                    .mapError { error -> error.toServiceError() }
+                    .mapError(::ProductRefused)
             }
             .publishError()
 
@@ -75,22 +69,24 @@ class AdminService(
         version: Int,
         texts: Map<String, ProductTextInput>,
         price: BigDecimal
-    ): Result<ProductWithStock, AdminServiceError> {
-        val product = productRepository.findById(id)
-            ?: return Err(ProductNotFound(id))
-        // Checked first, so that fixing a stale form's mistakes doesn't then find it out of date
-        if (version != product.version) {
-            return Err(ProductChanged(id))
-        }
-
-        return product.update(texts, price, clock())
-            .mapError { errors -> InvalidProduct(errors) }
-            .andThen { event ->
-                productRepository.save(event)
-                    .map { withStock(product.applyEvent(event)) }
-                    .mapError { error -> error.toServiceError() }
+    ): Result<ProductWithStock, AdminServiceError> =
+        findProduct(id)
+            // Checked first, so that fixing a stale form's mistakes doesn't then find it out of date.
+            // It's the conflict that saving would find, since the change was made from [version].
+            .toErrorIf({ product -> product.version != version }) { product ->
+                ProductRefused(ProductVersionConflict(id, product.version, version + 1))
             }
-    }
+            .andThen { product ->
+                product.update(texts, price, clock())
+                    .mapError(::InvalidProduct)
+                    .andThen { event -> saveUpdate(product, event) }
+            }
+
+    /** Saves the change to [product], unless something else changed it since it was read */
+    private suspend fun saveUpdate(product: Product, event: ProductUpdated): Result<ProductWithStock, AdminServiceError> =
+        productRepository.save(event)
+            .mapError(::ProductRefused)
+            .map { withStock(product.applyEvent(event)) }
 
     suspend fun receiveStock(id: ProductId, quantity: Int): Result<ProductWithStock, AdminServiceError> =
         changeStock(id) { inventoryRepository.receive(id, quantity, clock()) }
@@ -110,48 +106,31 @@ class AdminService(
     private suspend fun tryToChangeStock(
         id: ProductId,
         change: suspend () -> Result<Unit, InventoryError>
-    ): Result<ProductWithStock, AdminServiceError> {
+    ): Result<ProductWithStock, AdminServiceError> =
         // Inventory accepts any ID, because it knows nothing about products
-        val product = productRepository.findById(id)
-            ?: return Err(ProductNotFound(id))
+        findProduct(id).andThen { product ->
+            change()
+                .mapError { error -> stockRefused(product, error) }
+                .map { withStock(product) }
+        }
 
-        return change()
-            .map { withStock(product) }
-            .mapError { error -> error.toServiceError(product) }
-    }
+    private suspend fun findProduct(id: ProductId): Result<Product, AdminServiceError> =
+        productRepository.findById(id).toResultOr { ProductRefused(ProductNotFound(id)) }
 
     private suspend fun withStock(product: Product): ProductWithStock {
         val stock = inventoryRepository.findStock(setOf(product.id), clock())
         return ProductWithStock(product, stock.getValue(product.id))
     }
 
-    private fun ProductError.toServiceError(): AdminServiceError =
-        when (this) {
-            is RepositoryDuplicateSku -> DuplicateSku(sku)
-            is RepositoryProductNotFound -> ProductNotFound(productId)
-            is ProductVersionConflict -> ProductChanged(productId)
-            is ProductAlreadyExists ->
-                throw IllegalStateException("Product already exists: $productId")
-        }
-
-    private fun InventoryError.toServiceError(product: Product): AdminServiceError =
-        when (this) {
-            is InvalidStockQuantity -> InvalidQuantity(quantity)
-            is RepositoryStockLimitExceeded -> StockLimitExceeded(onHand, received)
+    /** A shortage names the product, so that the message can say which it is */
+    private fun stockRefused(product: Product, error: InventoryError): AdminServiceError =
+        when (error) {
             is RepositoryInsufficientStock -> InsufficientStock(
-                shortages.map { shortage ->
-                    ProductShortage(
-                        shortage.productId,
-                        product.translations,
-                        shortage.requested,
-                        shortage.available
-                    )
+                error.shortages.map { shortage ->
+                    ProductShortage(shortage.productId, product.translations, shortage.requested, shortage.available)
                 }
             )
-            is ActiveReservationExists,
-            is ReservationClosed,
-            is ReservationInProgress,
-            is ReservationNotFound ->
-                throw IllegalStateException("Unexpected error for product ${product.id}: $this")
+            else -> InventoryRefused(error)
         }
+
 }

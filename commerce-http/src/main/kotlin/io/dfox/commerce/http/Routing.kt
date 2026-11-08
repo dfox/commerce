@@ -1,8 +1,30 @@
 package io.dfox.commerce.http
 
 import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.cart.CartAlreadyExists
+import io.dfox.commerce.domain.cart.CartError
+import io.dfox.commerce.domain.cart.CartNotFound
+import io.dfox.commerce.domain.cart.CartVersionConflict
+import io.dfox.commerce.domain.cart.CheckoutInProgress
+import io.dfox.commerce.domain.cart.InvalidQuantity
+import io.dfox.commerce.domain.cart.ItemNotInCart
+import io.dfox.commerce.domain.cart.QuantityLimitExceeded
 import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.inventory.ReservationId
+import io.dfox.commerce.domain.inventory.ActiveReservationExists
+import io.dfox.commerce.domain.inventory.InsufficientStock
+import io.dfox.commerce.domain.inventory.InvalidStockQuantity
+import io.dfox.commerce.domain.inventory.InventoryError
+import io.dfox.commerce.domain.inventory.ReservationClosed
+import io.dfox.commerce.domain.inventory.ReservationInProgress
+import io.dfox.commerce.domain.inventory.ReservationNotFound
+import io.dfox.commerce.domain.inventory.StockLimitExceeded
+import io.dfox.commerce.domain.payment.AuthorizationClosed
+import io.dfox.commerce.domain.payment.AuthorizationNotFound
+import io.dfox.commerce.domain.payment.InvalidPaymentMethod
+import io.dfox.commerce.domain.payment.PaymentDeclined
+import io.dfox.commerce.domain.payment.PaymentError
+import io.dfox.commerce.domain.payment.PaymentUnavailable
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.map
@@ -216,31 +238,55 @@ private suspend fun RoutingCall.respondCheckout(result: Result<Checkout, Checkou
 
 private suspend fun RoutingCall.respondCheckoutServiceError(error: CheckoutServiceError) {
     when (error) {
-        is CheckoutServiceError.CartNotFound, is CheckoutServiceError.CheckoutNotFound ->
-            respond(HttpStatusCode.NotFound)
+        is CheckoutServiceError.CartRefused ->
+            respondCartError(error.error)
+        is CheckoutServiceError.InventoryRefused ->
+            respondInventoryError(error.error)
+        is CheckoutServiceError.PaymentRefused ->
+            respondPaymentError(error.error)
         is CheckoutServiceError.CartEmpty ->
             respond(HttpStatusCode.Conflict, ApiError.CartEmpty)
-        is CheckoutServiceError.CartChanged ->
-            respond(HttpStatusCode.Conflict, ApiError.CartChanged)
         is CheckoutServiceError.InsufficientStock ->
             respond(HttpStatusCode.Conflict, error.shortages.toApiError(languages()))
-        is CheckoutServiceError.CheckoutInProgress ->
-            respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
-        is CheckoutServiceError.CheckoutClosed ->
-            respond(HttpStatusCode.Conflict, error.status.toClosedError())
-        // A decline is the shopper's to fix with another card, as card processors such as Stripe
-        // answer with 402
-        is CheckoutServiceError.PaymentDeclined ->
-            respond(HttpStatusCode.PaymentRequired, ApiError.PaymentDeclined(error.reason.name))
-        is CheckoutServiceError.InvalidPaymentMethod ->
-            respond(HttpStatusCode.BadRequest, ApiError.InvalidPaymentMethod)
-        is CheckoutServiceError.PaymentUnavailable ->
-            respond(HttpStatusCode.ServiceUnavailable, ApiError.PaymentUnavailable)
         // The checkout exists, but completing it conflicts with what's now in the catalogue
         is CheckoutServiceError.ProductsNotFound ->
             respond(HttpStatusCode.Conflict, ApiError.ProductsNotFound(error.productIds.map { it.value }))
         is CheckoutServiceError.ReservationExpiryFailed ->
             throw IllegalStateException("Background failure returned to a request: $error")
+    }
+}
+
+/** A checkout is its reservation, so these are about the checkout */
+private suspend fun RoutingCall.respondInventoryError(error: InventoryError) {
+    when (error) {
+        is ReservationNotFound ->
+            respond(HttpStatusCode.NotFound)
+        is ReservationInProgress ->
+            respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
+        is ReservationClosed ->
+            respond(HttpStatusCode.Conflict, error.status.toClosedError())
+        // The checkout service reports a shortage with its products' names, and turns a checkout
+        // that another request started into a success, so neither of these reaches a route
+        is InsufficientStock, is ActiveReservationExists,
+        // Only changing stock can refuse a quantity, and no checkout does that
+        is InvalidStockQuantity, is StockLimitExceeded ->
+            throw IllegalStateException("A checkout can't be refused this way: $error")
+    }
+}
+
+private suspend fun RoutingCall.respondPaymentError(error: PaymentError) {
+    when (error) {
+        // A decline is the shopper's to fix with another card, as card processors such as Stripe
+        // answer with 402
+        is PaymentDeclined ->
+            respond(HttpStatusCode.PaymentRequired, ApiError.PaymentDeclined(error.reason.name))
+        is InvalidPaymentMethod ->
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidPaymentMethod)
+        PaymentUnavailable ->
+            respond(HttpStatusCode.ServiceUnavailable, ApiError.PaymentUnavailable)
+        // The checkout captures the authorization that it has just made, once
+        is AuthorizationNotFound, is AuthorizationClosed ->
+            throw IllegalStateException("A checkout's payment can't be refused this way: $error")
     }
 }
 
@@ -258,25 +304,37 @@ private fun ReservationStatus.toClosedError(): ApiError =
 
 private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError) {
     when (error) {
-        is CartServiceError.InvalidQuantity ->
-            respond(HttpStatusCode.BadRequest, ApiError.InvalidQuantity(error.quantity))
-        is CartServiceError.QuantityLimitExceeded ->
-            respond(
-                HttpStatusCode.BadRequest,
-                ApiError.QuantityLimitExceeded(error.existingQuantity, error.requestedQuantity)
-            )
-        is CartServiceError.CartNotFound, is CartServiceError.ItemNotInCart, is CartServiceError.ProductNotFound ->
+        is CartServiceError.CartRefused ->
+            respondCartError(error.error)
+        is CartServiceError.ProductNotFound ->
             respond(HttpStatusCode.NotFound)
-        is CartServiceError.CartChanged ->
-            respond(HttpStatusCode.Conflict, ApiError.CartChanged)
         is CartServiceError.InsufficientStock ->
             respond(HttpStatusCode.Conflict, error.shortages.toApiError(languages()))
-        is CartServiceError.CheckoutInProgress ->
-            respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
         is CartServiceError.ProductsNotFound ->
             respond(HttpStatusCode.Conflict, ApiError.ProductsNotFound(error.productIds.map { it.value }))
         is CartServiceError.CartSnapshotFailed, is CartServiceError.CartSnapshotUpdatesFailed ->
             throw IllegalStateException("Background failure returned to a request: $error")
+    }
+}
+
+private suspend fun RoutingCall.respondCartError(error: CartError) {
+    when (error) {
+        is InvalidQuantity ->
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidQuantity(error.quantity))
+        is QuantityLimitExceeded ->
+            respond(
+                HttpStatusCode.BadRequest,
+                ApiError.QuantityLimitExceeded(error.existingQuantity, error.requestedQuantity)
+            )
+        is CartNotFound, is ItemNotInCart ->
+            respond(HttpStatusCode.NotFound)
+        is CartVersionConflict ->
+            respond(HttpStatusCode.Conflict, ApiError.CartChanged)
+        is CheckoutInProgress ->
+            respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
+        // A route only changes a cart that already exists, which the service didn't need to know
+        is CartAlreadyExists ->
+            throw IllegalStateException("A cart change can't create a cart: $error")
     }
 }
 

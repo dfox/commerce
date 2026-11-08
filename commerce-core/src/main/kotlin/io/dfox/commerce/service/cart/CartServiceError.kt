@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.cart
 
+import io.dfox.commerce.domain.cart.CartError
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
 import kotlin.time.Instant
@@ -7,21 +8,13 @@ import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceFailure
 
+/**
+ * What the cart service can't do. What the cart itself refused is passed on as it was, and the
+ * rest are what only the service knows, such as whether there's enough stock.
+ */
 sealed interface CartServiceError : ServiceError {
-    data class CartNotFound(val cartId: CartId): CartServiceError
-
-    data class ItemNotInCart(val cartId: CartId, val productId: ProductId): CartServiceError
-
-    data class InvalidQuantity(val quantity: Int): CartServiceError
-
-    data class QuantityLimitExceeded(
-        val cartId: CartId,
-        val productId: ProductId,
-        val existingQuantity: Int,
-        val requestedQuantity: Int
-    ): CartServiceError
-
-    data class CartChanged(val cartId: CartId): CartServiceError
+    /** The cart refused the change, or wasn't found, as the domain reports it */
+    data class CartRefused(val error: CartError): CartServiceError
 
     data class ProductNotFound(val productId: ProductId): CartServiceError
 
@@ -29,8 +22,6 @@ sealed interface CartServiceError : ServiceError {
 
     /** Products that the cart holds are gone, unlike [ProductNotFound], which is one being added */
     data class ProductsNotFound(val cartId: CartId, val productIds: Set<ProductId>): CartServiceError
-
-    data class CheckoutInProgress(val cartId: CartId): CartServiceError
 
     data class CartSnapshotFailed(
         override val createdAt: Instant,

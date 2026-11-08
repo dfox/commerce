@@ -1,5 +1,7 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.inventory.ReservationClosed
+import io.dfox.commerce.domain.cart.CartNotFound as DomainCartNotFound
 import io.dfox.commerce.domain.product.toInput
 import io.dfox.commerce.domain.product.cents
 import io.dfox.commerce.domain.product.Product
@@ -23,11 +25,11 @@ import io.dfox.commerce.domain.inventory.ReleaseReason
 import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.domain.inventory.StockReceived
 import io.dfox.commerce.http.commerceObjectMapper
-import io.dfox.commerce.service.cart.CartServiceError.CartNotFound
+import io.dfox.commerce.service.cart.CartServiceError.CartRefused
 import io.dfox.commerce.service.admin.AdminServiceError.InvalidProduct
 import io.dfox.commerce.service.cart.CartSnapshotsUpdated
 import io.dfox.commerce.service.ServiceError
-import io.dfox.commerce.service.checkout.CheckoutServiceError.CheckoutClosed
+import io.dfox.commerce.service.checkout.CheckoutServiceError.InventoryRefused
 import io.dfox.commerce.service.checkout.CheckoutServiceError.ReservationExpiryFailed
 import io.dfox.commerce.validation.Required
 import io.dfox.commerce.validation.FieldInvalid
@@ -125,11 +127,12 @@ class EventLoggerTest {
     fun testLogsServiceErrorsAsWarnings() {
         val cartId = CartId.random()
 
-        val logged = logged(CartNotFound(cartId)).single()
+        val logged = logged(CartRefused(DomainCartNotFound(cartId))).single()
 
         assertEquals(Level.WARN, logged.level)
-        assertEquals("CartNotFound", logged.json()["type"].asText())
-        assertEquals(cartId.toString(), logged.json()["cartId"].asText())
+        assertEquals("CartRefused", logged.json()["type"].asText())
+        assertEquals("CartNotFound", logged.json()["error"]["type"].asText())
+        assertEquals(cartId.toString(), logged.json()["error"]["cartId"].asText())
         assertNull(logged.throwableProxy)
     }
 
@@ -172,12 +175,13 @@ class EventLoggerTest {
     @Test
     fun testLogsReservationStatusesThatHaveNoFields() {
         val logged = logged(
-            CheckoutClosed(ReservationStatus.Committed),
-            CheckoutClosed(ReservationStatus.Released(ReleaseReason.EXPIRED))
+            InventoryRefused(ReservationClosed(ReservationStatus.Committed)),
+            InventoryRefused(ReservationClosed(ReservationStatus.Released(ReleaseReason.EXPIRED)))
         )
 
-        assertEquals("Committed", logged[0].json()["status"].asText())
-        assertEquals("Released(reason=EXPIRED)", logged[1].json()["status"].asText())
+        assertEquals("ReservationClosed", logged[0].json()["error"]["type"].asText())
+        assertEquals("Committed", logged[0].json()["error"]["status"].asText())
+        assertEquals("Released(reason=EXPIRED)", logged[1].json()["error"]["status"].asText())
     }
 
     @Test

@@ -1,17 +1,12 @@
 package io.dfox.commerce.service.cart
 
 import com.github.michaelbull.result.*
-import io.dfox.commerce.service.cart.CartServiceError.CartChanged
-import io.dfox.commerce.service.cart.CartServiceError.CartNotFound
+import io.dfox.commerce.service.cart.CartServiceError.CartRefused
 import io.dfox.commerce.service.cart.CartServiceError.CartSnapshotFailed
 import io.dfox.commerce.service.cart.CartServiceError.CartSnapshotUpdatesFailed
-import io.dfox.commerce.service.cart.CartServiceError.CheckoutInProgress
 import io.dfox.commerce.service.cart.CartServiceError.InsufficientStock
-import io.dfox.commerce.service.cart.CartServiceError.InvalidQuantity
-import io.dfox.commerce.service.cart.CartServiceError.ItemNotInCart
 import io.dfox.commerce.service.cart.CartServiceError.ProductNotFound
 import io.dfox.commerce.service.cart.CartServiceError.ProductsNotFound
-import io.dfox.commerce.service.cart.CartServiceError.QuantityLimitExceeded
 import io.dfox.commerce.domain.cart.*
 import io.dfox.commerce.domain.inventory.*
 import io.dfox.commerce.domain.product.*
@@ -19,11 +14,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlin.time.Instant
-import io.dfox.commerce.domain.cart.CartNotFound as RepositoryCartNotFound
-import io.dfox.commerce.domain.cart.CheckoutInProgress as CartCheckoutInProgress
-import io.dfox.commerce.domain.cart.InvalidQuantity as RepositoryInvalidQuantity
-import io.dfox.commerce.domain.cart.ItemNotInCart as RepositoryItemNotInCart
-import io.dfox.commerce.domain.cart.QuantityLimitExceeded as RepositoryQuantityLimitExceeded
 import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.ServiceEvent
 import io.dfox.commerce.service.eventFlow
@@ -58,7 +48,7 @@ class CartService(
             .publishError()
 
     suspend fun findCart(cartId: CartId): Result<Cart, CartServiceError> =
-        cartRepository.findCart(cartId).toResultOr { CartNotFound(cartId) }.publishError()
+        cartRepository.findCart(cartId).toResultOr { CartRefused(CartNotFound(cartId)) }.publishError()
 
     suspend fun addItem(
         cartId: CartId,
@@ -122,19 +112,19 @@ class CartService(
         change: (cart: Cart) -> Result<CartEvent, CartError>
     ): Result<Cart, CartServiceError> =
         cartRepository.findCart(cartId)
-            .toResultOr { CartNotFound(cartId) }
+            .toResultOr { CartRefused(CartNotFound(cartId)) }
             .andThen { found ->
                 releaseEndedCheckout(found, cartRepository, inventoryRepository, clock())
-                    .mapError { error -> error.toServiceError(cartId) }
+                    .mapError(::CartRefused)
             }
             .andThen { cart ->
                 change(cart)
-                    .mapError { error -> error.toServiceError(cartId) }
+                    .mapError(::CartRefused)
                     .andThen { event -> checkStock(cart, event).map { event } }
                     .andThen { event ->
                         cartRepository.save(event)
                             .map { cart.applyEvent(event) }
-                            .mapError { error -> error.toServiceError(cartId) }
+                            .mapError(::CartRefused)
                     }
             }
 
@@ -142,47 +132,36 @@ class CartService(
      * Checks that stock covers any increase in quantity. This is advisory because nothing is held:
      * two carts can both pass, and checkout makes the final decision.
      */
-    private suspend fun checkStock(cart: Cart, event: CartEvent): Result<Unit, CartServiceError> {
-        val (productId, quantity) = when (event) {
+    private suspend fun checkStock(cart: Cart, event: CartEvent): Result<Unit, CartServiceError> =
+        increaseIn(cart, event)
+            ?.let { (productId, quantity) -> checkAvailable(productId, quantity) }
+            ?: Ok(Unit)
+
+    /**
+     * The product that [event] raises the quantity of, and that quantity, or null if it raises none.
+     * A decrease is always allowed, even if the cart holds more than is now available.
+     */
+    private fun increaseIn(cart: Cart, event: CartEvent): Pair<ProductId, Int>? =
+        when (event) {
             is CartItemAdded -> event.productId to event.quantity
             is CartItemQuantityUpdated -> event.productId to event.quantity
             is CartCreated, is CartItemRemoved, is CartCheckoutStarted, is CartCheckoutEnded,
-            is CartCheckedOut -> return Ok(Unit)
+            is CartCheckedOut -> null
         }
+            ?.takeIf { (productId, quantity) -> quantity > (cart.findItemByProductId(productId)?.quantity ?: 0) }
 
-        // A decrease is always allowed, even if the cart holds more than is now available
-        val existingQuantity = cart.findItemByProductId(productId)?.quantity ?: 0
-        if (quantity <= existingQuantity) {
-            return Ok(Unit)
-        }
-
-        val product = productRepository.findById(productId)
-            ?: return Err(ProductNotFound(productId))
-        val available = findAvailability(setOf(productId)).getValue(productId)
-
-        return if (quantity > available) {
-            Err(InsufficientStock(listOf(ProductShortage(productId, product.translations, quantity, available))))
-        }
-        else {
-            Ok(Unit)
-        }
-    }
-
-    private fun CartError.toServiceError(cartId: CartId): CartServiceError =
-        when (this) {
-            is RepositoryInvalidQuantity -> InvalidQuantity(quantity)
-            is RepositoryQuantityLimitExceeded -> QuantityLimitExceeded(
-                cartId,
-                productId,
-                existingQuantity,
-                requestedQuantity
-            )
-            is RepositoryItemNotInCart -> ItemNotInCart(cartId, productId)
-            is CartCheckoutInProgress -> CheckoutInProgress(cartId)
-            is RepositoryCartNotFound -> CartNotFound(cartId)
-            is CartVersionConflict -> CartChanged(cartId)
-            is CartAlreadyExists ->
-                throw IllegalStateException("Cart already exists: $cartId")
-        }
+    /** Whether [quantity] of the product is available, which it can't be if there's no such product */
+    private suspend fun checkAvailable(productId: ProductId, quantity: Int): Result<Unit, CartServiceError> =
+        productRepository.findById(productId)
+            .toResultOr { ProductNotFound(productId) }
+            .andThen { product ->
+                val available = findAvailability(setOf(productId)).getValue(productId)
+                if (quantity > available) {
+                    Err(InsufficientStock(listOf(ProductShortage(productId, product.translations, quantity, available))))
+                }
+                else {
+                    Ok(Unit)
+                }
+            }
 }
 

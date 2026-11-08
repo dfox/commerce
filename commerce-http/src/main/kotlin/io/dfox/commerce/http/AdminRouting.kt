@@ -1,6 +1,19 @@
 package io.dfox.commerce.http
 
 import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.inventory.ActiveReservationExists
+import io.dfox.commerce.domain.inventory.InsufficientStock
+import io.dfox.commerce.domain.inventory.InvalidStockQuantity
+import io.dfox.commerce.domain.inventory.InventoryError
+import io.dfox.commerce.domain.inventory.ReservationClosed
+import io.dfox.commerce.domain.inventory.ReservationInProgress
+import io.dfox.commerce.domain.inventory.ReservationNotFound
+import io.dfox.commerce.domain.inventory.StockLimitExceeded
+import io.dfox.commerce.domain.product.DuplicateSku
+import io.dfox.commerce.domain.product.ProductAlreadyExists
+import io.dfox.commerce.domain.product.ProductError
+import io.dfox.commerce.domain.product.ProductNotFound
+import io.dfox.commerce.domain.product.ProductVersionConflict
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.api.ApiError
@@ -108,19 +121,41 @@ private suspend fun RoutingCall.respondProduct(
 
 private suspend fun RoutingCall.respondAdminServiceError(error: AdminServiceError) {
     when (error) {
-        is AdminServiceError.ProductNotFound ->
-            respond(HttpStatusCode.NotFound)
+        is AdminServiceError.ProductRefused ->
+            respondProductError(error.error)
+        is AdminServiceError.InventoryRefused ->
+            respondStockChangeError(error.error)
         is AdminServiceError.InvalidProduct ->
             respond(HttpStatusCode.BadRequest, ApiError.InvalidProduct(error.errors.toApi()))
-        is AdminServiceError.InvalidQuantity ->
-            respond(HttpStatusCode.BadRequest, ApiError.InvalidQuantity(error.quantity))
-        is AdminServiceError.StockLimitExceeded ->
-            respond(HttpStatusCode.BadRequest, ApiError.StockLimitExceeded(error.onHand, error.received))
-        is AdminServiceError.DuplicateSku ->
-            respond(HttpStatusCode.Conflict, ApiError.DuplicateSku(error.sku.value))
-        is AdminServiceError.ProductChanged ->
-            respond(HttpStatusCode.Conflict, ApiError.ProductChanged)
         is AdminServiceError.InsufficientStock ->
             respond(HttpStatusCode.Conflict, error.shortages.toApiError(languages()))
+    }
+}
+
+private suspend fun RoutingCall.respondProductError(error: ProductError) {
+    when (error) {
+        is ProductNotFound ->
+            respond(HttpStatusCode.NotFound)
+        is DuplicateSku ->
+            respond(HttpStatusCode.Conflict, ApiError.DuplicateSku(error.sku.value))
+        is ProductVersionConflict ->
+            respond(HttpStatusCode.Conflict, ApiError.ProductChanged)
+        // A new product gets a new random ID, so it can't already exist
+        is ProductAlreadyExists ->
+            throw IllegalStateException("A product can't be created twice: $error")
+    }
+}
+
+private suspend fun RoutingCall.respondStockChangeError(error: InventoryError) {
+    when (error) {
+        is InvalidStockQuantity ->
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidQuantity(error.quantity))
+        is StockLimitExceeded ->
+            respond(HttpStatusCode.BadRequest, ApiError.StockLimitExceeded(error.onHand, error.received))
+        // The admin service reports a shortage with the product's name, and changing stock doesn't
+        // involve a reservation
+        is InsufficientStock, is ActiveReservationExists, is ReservationClosed, is ReservationInProgress,
+        is ReservationNotFound ->
+            throw IllegalStateException("Changing stock can't be refused this way: $error")
     }
 }

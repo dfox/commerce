@@ -1,5 +1,11 @@
 package io.dfox.commerce.service.checkout
 
+import io.dfox.commerce.domain.payment.InvalidPaymentMethod as ProcessorInvalidPaymentMethod
+import io.dfox.commerce.domain.inventory.ReservationNotFound
+import io.dfox.commerce.domain.inventory.ReservationInProgress
+import io.dfox.commerce.domain.inventory.ReservationClosed
+import io.dfox.commerce.domain.cart.CartVersionConflict
+import io.dfox.commerce.domain.cart.CartNotFound
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.inventory.ReservationId
@@ -138,6 +144,12 @@ class CheckoutServiceTest {
     }
 
     private suspend fun status(id: ReservationId) = inventoryRepository.findReservation(id)?.status
+
+    /** The cart changed after the service read it, which the version check found */
+    private fun assertCartChanged(error: CheckoutServiceError?) {
+        val refused = assertIs<CartRefused>(error)
+        assertEquals(cartId, assertIs<CartVersionConflict>(refused.error).cartId)
+    }
 
     @Test
     fun testStartHoldsStockForEverythingInTheCart() = runBlocking {
@@ -332,7 +344,7 @@ class CheckoutServiceTest {
         val _ = service.complete(cancelled.id, succeedingCard).getError()
 
         changeCartBeforeNextSave()
-        assertEquals(CartChanged(cartId), service.start(cartId).getError())
+        assertCartChanged(service.start(cartId).getError())
 
         assertEquals(emptyList(), orderRepository.findAll())
         assertEquals(emptyList(), orderRepository.events.replayCache)
@@ -350,7 +362,7 @@ class CheckoutServiceTest {
 
     @Test
     fun testStartReportsUnknownCart() = runBlocking {
-        assertEquals(CartNotFound(cartId), service.start(cartId).getError())
+        assertEquals(CartRefused(CartNotFound(cartId)), service.start(cartId).getError())
     }
 
     @Test
@@ -497,7 +509,7 @@ class CheckoutServiceTest {
     fun testCompleteReportsUnknownCheckout() = runBlocking {
         val id = ReservationId.random()
 
-        assertEquals(CheckoutNotFound(id), service.complete(id, succeedingCard).getError())
+        assertEquals(InventoryRefused(ReservationNotFound(id)), service.complete(id, succeedingCard).getError())
     }
 
     @Test
@@ -507,7 +519,7 @@ class CheckoutServiceTest {
         time = afterExpiry
 
         assertEquals(
-            CheckoutClosed(ReservationStatus.Released(ReleaseReason.EXPIRED)),
+            InventoryRefused(ReservationClosed(ReservationStatus.Released(ReleaseReason.EXPIRED))),
             service.complete(checkout.id, succeedingCard).getError()
         )
         assertStock(productA, 5, 0)
@@ -529,7 +541,7 @@ class CheckoutServiceTest {
         time = checkout.expiresAt - 1.milliseconds
 
         assertEquals(
-            CheckoutClosed(ReservationStatus.Released(ReleaseReason.EXPIRED)),
+            InventoryRefused(ReservationClosed(ReservationStatus.Released(ReleaseReason.EXPIRED))),
             service.complete(checkout.id, succeedingCard).getError()
         )
         assertEquals(emptyList(), paymentProcessor.events.replayCache)
@@ -563,7 +575,7 @@ class CheckoutServiceTest {
         }
 
         assertEquals(
-            CartServiceError.CheckoutInProgress(cartId),
+            CartServiceError.CartRefused(io.dfox.commerce.domain.cart.CheckoutInProgress(checkout.id)),
             cartService(inventory, checkout.expiresAt).changeItemQuantity(cartId, productA, 1).getError()
         )
         assertEquals(checkout.id, cartRepository.findCart(cartId)?.checkoutId)
@@ -578,7 +590,7 @@ class CheckoutServiceTest {
         val _ = service.cancel(checkout.id).unwrap()
 
         assertEquals(
-            CheckoutClosed(ReservationStatus.Released(ReleaseReason.CANCELLED)),
+            InventoryRefused(ReservationClosed(ReservationStatus.Released(ReleaseReason.CANCELLED))),
             service.complete(checkout.id, succeedingCard).getError()
         )
         assertCartUntouched()
@@ -589,7 +601,7 @@ class CheckoutServiceTest {
         saveCart()
         changeCartBeforeNextSave()
 
-        assertEquals(CartChanged(cartId), service.start(cartId).getError())
+        assertCartChanged(service.start(cartId).getError())
 
         assertNull(service.findActive(cartId))
         assertStock(productA, 5, 0)
@@ -655,7 +667,7 @@ class CheckoutServiceTest {
     fun testCheckoutCannotBeCompletedCancelledOrExpiredWhileCompleting() = runBlocking {
         saveCart()
         val checkout = service.start(cartId).unwrap()
-        val inProgress = CheckoutInProgress(cartId)
+        val inProgress = InventoryRefused(ReservationInProgress(checkout.id))
         cartRepository.beforeNextSave = {
             assertEquals(inProgress, service.complete(checkout.id, succeedingCard).getError())
             assertEquals(inProgress, service.cancel(checkout.id).getError())
@@ -732,7 +744,7 @@ class CheckoutServiceTest {
     fun testCancelReportsUnknownCheckout() = runBlocking {
         val id = ReservationId.random()
 
-        assertEquals(CheckoutNotFound(id), service.cancel(id).getError())
+        assertEquals(InventoryRefused(ReservationNotFound(id)), service.cancel(id).getError())
     }
 
     @Test
@@ -741,7 +753,7 @@ class CheckoutServiceTest {
         val checkout = service.start(cartId).unwrap()
         val _ = service.complete(checkout.id, succeedingCard).unwrap()
 
-        assertIs<CheckoutClosed>(service.cancel(checkout.id).getError())
+        assertIs<ReservationClosed>(assertIs<InventoryRefused>(service.cancel(checkout.id).getError()).error)
         assertStock(productA, 3, 0)
     }
 
@@ -781,7 +793,7 @@ class CheckoutServiceTest {
         val checkout = service.start(cartId).unwrap()
 
         assertEquals(
-            PaymentDeclined(checkout.id, DeclineReason.INSUFFICIENT_FUNDS),
+            PaymentRefused(ProcessorPaymentDeclined(DeclineReason.INSUFFICIENT_FUNDS)),
             service.complete(checkout.id, PaymentMethod("pm_card_chargeDeclinedInsufficientFunds")).getError()
         )
 
@@ -804,7 +816,7 @@ class CheckoutServiceTest {
         val checkout = service.start(cartId).unwrap()
 
         assertEquals(
-            InvalidPaymentMethod(checkout.id, "pm_card_unknown"),
+            PaymentRefused(ProcessorInvalidPaymentMethod("pm_card_unknown")),
             service.complete(checkout.id, PaymentMethod("pm_card_unknown")).getError()
         )
         assertEquals(ReservationStatus.Active, status(checkout.id))
@@ -820,7 +832,7 @@ class CheckoutServiceTest {
         val down = CheckoutService(cartRepository, productRepository, inventoryRepository, orderRepository, unavailable, holdDuration) { time }
         val checkout = down.start(cartId).unwrap()
 
-        assertEquals(PaymentUnavailable(checkout.id), down.complete(checkout.id, succeedingCard).getError())
+        assertEquals(PaymentRefused(ProcessorPaymentUnavailable), down.complete(checkout.id, succeedingCard).getError())
         assertEquals(ReservationStatus.Active, status(checkout.id))
         assertCartUntouched()
     }

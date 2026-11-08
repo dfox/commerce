@@ -1,5 +1,8 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.product.ProductNotFound as DomainProductNotFound
+import io.dfox.commerce.domain.inventory.ReservationNotFound
+import io.dfox.commerce.domain.cart.CartNotFound as DomainCartNotFound
 import io.dfox.commerce.domain.product.sku
 import io.dfox.commerce.domain.inventory.ReservationId
 import io.dfox.commerce.domain.cart.CartId
@@ -20,11 +23,11 @@ import io.dfox.commerce.domain.product.ProductCreated
 import io.dfox.commerce.domain.cart.SnapshotUpdates
 import io.dfox.commerce.domain.inventory.StockReceived
 import io.dfox.commerce.service.now
-import io.dfox.commerce.service.cart.CartServiceError.CartNotFound
+import io.dfox.commerce.service.cart.CartServiceError.CartRefused
 import io.dfox.commerce.service.cart.CartSnapshotsUpdated
 import io.dfox.commerce.service.cart.CartServiceError.CartSnapshotUpdatesFailed
-import io.dfox.commerce.service.checkout.CheckoutServiceError.CheckoutNotFound
-import io.dfox.commerce.service.admin.AdminServiceError.ProductNotFound
+import io.dfox.commerce.service.checkout.CheckoutServiceError.InventoryRefused
+import io.dfox.commerce.service.admin.AdminServiceError.ProductRefused
 import io.dfox.commerce.service.checkout.CheckoutServiceError.ReservationExpiryFailed
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -68,9 +71,9 @@ class EventsTest {
         val checkoutError = dependencies.checkoutService.cancel(unknownCheckout).getError()
         val adminError = dependencies.adminService.receiveStock(unknownProduct, 1).getError()
 
-        assertEquals(CartNotFound(unknownCart), cartError)
-        assertEquals(CheckoutNotFound(unknownCheckout), checkoutError)
-        assertEquals(ProductNotFound(unknownProduct), adminError)
+        assertEquals(CartRefused(DomainCartNotFound(unknownCart)), cartError)
+        assertEquals(InventoryRefused(ReservationNotFound(unknownCheckout)), checkoutError)
+        assertEquals(ProductRefused(DomainProductNotFound(unknownProduct)), adminError)
         listOf(cartError, checkoutError, adminError).forEach { error ->
             val _ = dependencies.events.await { it == error }
         }
@@ -120,8 +123,9 @@ class EventsTest {
 
         val received = withTimeout(10.seconds) {
             // The later message shows that everything published before it has been seen
-            val marker = CartNotFound(CartId.random())
-            val _ = dependencies.cartService.findCart(marker.cartId).getError()
+            val unknownCart = CartId.random()
+            val marker = CartRefused(DomainCartNotFound(unknownCart))
+            val _ = dependencies.cartService.findCart(unknownCart).getError()
             dependencies.events.takeWhile { it != marker }.filter { it is CartSnapshotUpdatesFailed }.toList()
         }
 

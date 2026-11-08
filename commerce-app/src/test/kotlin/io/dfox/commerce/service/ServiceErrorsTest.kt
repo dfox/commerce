@@ -1,5 +1,8 @@
 package io.dfox.commerce.service
 
+import io.dfox.commerce.domain.inventory.ReservationNotFound
+import io.dfox.commerce.domain.cart.InvalidQuantity
+import io.dfox.commerce.domain.cart.CartNotFound
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.inventory.ReservationId
@@ -63,8 +66,8 @@ class ServiceErrorsTest {
             listOf(notFound, notFoundToChange, invalid, notInCart, notInCartToChange),
             cartService.errors.replayCache
         )
-        assertEquals(CartServiceError.CartNotFound(cartId), notFound)
-        assertEquals(CartServiceError.InvalidQuantity(0), invalid)
+        assertEquals(CartServiceError.CartRefused(CartNotFound(cartId)), notFound)
+        assertEquals(CartServiceError.CartRefused(InvalidQuantity(0)), invalid)
     }
 
     @Test
@@ -79,7 +82,7 @@ class ServiceErrorsTest {
             listOf(cartNotFound, notFoundToComplete, notFoundToCancel),
             checkoutService.errors.replayCache
         )
-        assertEquals(CheckoutServiceError.CheckoutNotFound(unknown), notFoundToCancel)
+        assertEquals(CheckoutServiceError.InventoryRefused(ReservationNotFound(unknown)), notFoundToCancel)
     }
 
     @Test

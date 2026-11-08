@@ -510,8 +510,8 @@ The order is deliberate: "so that a failure can't lose a sale, strand stock or t
 | `complete` after success | Returns the same result, with no changes and no more money taken |
 | `complete` after a decline | Tries again with the card it's given |
 | `cancel` after cancel or expiry | Returns its status, with no changes |
-| `complete` or `cancel` while completing | 409 `CheckoutInProgress` |
-| `complete` after a release, or `cancel` after commit | 409 `CheckoutClosed` |
+| `complete` or `cancel` while completing | 409 `CHECKOUT_IN_PROGRESS` |
+| `complete` after a release, or `cancel` after commit | 409 saying how it closed, such as `CHECKOUT_CANCELLED` or `CHECKOUT_COMPLETED` |
 
 Retry safety matters here because the caller of a completion can lose the response without knowing whether it succeeded *(inferred)*.
 
@@ -545,12 +545,13 @@ Service:  CartServiceError              CheckoutServiceError            AdminSer
 HTTP:     status code + ApiError
 ```
 
-- Names repeat between layers (`CartNotFound`, `InvalidQuantity`, `InsufficientStock`), so services import the domain versions under aliases such as `RepositoryCartNotFound`.
-- Service errors add what the domain doesn't know. `ProductShortage` adds a product's translations to the domain's `StockShortage`, and the HTTP layer picks the language, so services stay free of it and the message can name the product.
-- Each service's errors are nested in its own sealed interface, as with `ApiError`. An error that more than one service can return, such as `CartNotFound`, has a separate class in each hierarchy, so `CartServiceError.CartNotFound` and `CheckoutServiceError.CartNotFound` aren't equal. Each hierarchy can then change without affecting the others.
+- **A domain error is passed on as it was, wrapped.** Each service returns what the domain refused inside one case per domain hierarchy, such as `CartServiceError.CartRefused`, `CheckoutServiceError.PaymentRefused` or `AdminServiceError.ProductRefused`, rather than copying each error into a class of its own. Routes match the wrapper and then the domain error inside it, so both levels are exhaustive.
+- **A service's own errors are what the domain can't say,** such as `CartEmpty`, `ProductsNotFound`, every problem with a product's values, or a shortage that names its products. Service errors add what the domain doesn't know. `ProductShortage` adds a product's translations to the domain's `StockShortage`, and the HTTP layer picks the language, so services stay free of it and the message can name the product.
+- Each service's errors are nested in its own sealed interface, as with `ApiError`, so an error such as `InsufficientStock` can have a version in each layer. A file that uses both imports the domain's under an alias, such as `RepositoryInsufficientStock`.
 - All three services' hierarchies extend `ServiceError`, and each service publishes the errors it returns on an `errors` flow, for the event stream.
 - Background work has no caller to explain an error to, so a failure is a `ServiceFailure` holding the exception. These are also part of their service's error hierarchy, such as `CheckoutServiceError.ReservationExpiryFailed`, so they're published on its `errors` flow. Routes treat receiving one as a bug, and the logger checks for `ServiceFailure` first so that it stays an ERROR with its cause.
-- Mappings throw for impossible cases, such as `CartAlreadyExists` when changing an existing cart. The type system allows those cases, but reaching one indicates a bug.
+- **Impossible cases throw.** A wrapped domain error can be one that the operation can't produce, such as `CartAlreadyExists` when changing an existing cart, or `AuthorizationClosed` when a checkout captures the authorization it has just made. The type system allows those cases, so the routes have them, but reaching one indicates a bug. Where a service handles a result itself, such as what `reserve` refused, it throws for those cases instead.
+- **The logger tags a wrapped error with its type,** such as `{"type":"CartRefused","error":{"type":"CartVersionConflict",…}}`, because several domain errors have the same fields.
 
 ### Validation
 

@@ -1,5 +1,8 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.domain.product.ProductNotFound as DomainProductNotFound
+import io.dfox.commerce.domain.inventory.ReservationNotFound
+import io.dfox.commerce.domain.cart.CartNotFound as DomainCartNotFound
 import io.dfox.commerce.infrastructure.product.InMemoryProductRepository
 import io.dfox.commerce.domain.product.ProductRepository
 import io.dfox.commerce.domain.cart.CartId
@@ -57,10 +60,10 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.api.AdminProduct as ApiAdminProduct
-import io.dfox.commerce.service.cart.CartServiceError.CartNotFound
-import io.dfox.commerce.service.checkout.CheckoutServiceError.CheckoutNotFound
+import io.dfox.commerce.service.cart.CartServiceError.CartRefused
+import io.dfox.commerce.service.checkout.CheckoutServiceError.InventoryRefused
 import io.dfox.commerce.service.admin.AdminServiceError
-import io.dfox.commerce.service.admin.AdminServiceError.ProductNotFound
+import io.dfox.commerce.service.admin.AdminServiceError.ProductRefused
 import io.dfox.commerce.api.Cart as ApiCart
 import io.dfox.commerce.api.Checkout as ApiCheckout
 import io.dfox.commerce.api.CheckoutItem as ApiCheckoutItem
@@ -877,7 +880,7 @@ class ServerTest {
         val _ = client.post("/checkout/$unknown/cancel")
         val _ = sendJson(HttpMethod.Post, "/admin/products/$unknown/stock/receive", """{"quantity":1}""")
 
-        val errors = listOf(CartNotFound(CartId(unknown)), CheckoutNotFound(ReservationId(unknown)), ProductNotFound(ProductId(unknown)))
+        val errors = listOf(CartRefused(DomainCartNotFound(CartId(unknown))), InventoryRefused(ReservationNotFound(ReservationId(unknown))), ProductRefused(DomainProductNotFound(ProductId(unknown))))
         errors.forEach { error ->
             val _ = withTimeout(10.seconds) { dependencies.events.first { it == error } }
         }

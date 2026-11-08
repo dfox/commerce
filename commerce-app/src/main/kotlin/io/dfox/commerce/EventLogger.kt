@@ -8,7 +8,10 @@ import com.fasterxml.jackson.databind.SerializerProvider
 import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer
+import io.dfox.commerce.domain.cart.CartError
+import io.dfox.commerce.domain.inventory.InventoryError
 import io.dfox.commerce.domain.payment.PaymentError
+import io.dfox.commerce.domain.product.ProductError
 import io.dfox.commerce.domain.payment.PaymentFailed
 import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.http.commerceObjectMapper
@@ -48,6 +51,9 @@ private val eventMapper = commerceObjectMapper.copy().registerModule(
         })
         setMixInAnnotation(ValidationError::class.java, TypedError::class.java)
         setMixInAnnotation(PaymentError::class.java, TypedError::class.java)
+        setMixInAnnotation(CartError::class.java, TypedError::class.java)
+        setMixInAnnotation(InventoryError::class.java, TypedError::class.java)
+        setMixInAnnotation(ProductError::class.java, TypedError::class.java)
     }
 )
 

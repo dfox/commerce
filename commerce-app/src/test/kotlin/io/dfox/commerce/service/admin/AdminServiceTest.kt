@@ -1,5 +1,10 @@
 package io.dfox.commerce.service.admin
 
+import io.dfox.commerce.domain.inventory.StockLimitExceeded
+import io.dfox.commerce.domain.inventory.InvalidStockQuantity
+import io.dfox.commerce.domain.product.ProductVersionConflict
+import io.dfox.commerce.domain.product.ProductNotFound
+import io.dfox.commerce.domain.product.DuplicateSku
 import io.dfox.commerce.domain.product.sku
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
@@ -126,7 +131,7 @@ class AdminServiceTest {
     fun testCreateProductReportsDuplicateSku() = runBlocking {
         val _ = service.createProduct("SKU-1", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).unwrap()
 
-        assertEquals(DuplicateSku(sku("SKU-1")), service.createProduct("SKU-1", ProductTranslations.default("Other", "A description").unwrap().toInput(), cents(1)).getError())
+        assertEquals(ProductRefused(DuplicateSku(sku("SKU-1"))), service.createProduct("SKU-1", ProductTranslations.default("Other", "A description").unwrap().toInput(), cents(1)).getError())
     }
 
     @Test
@@ -144,7 +149,7 @@ class AdminServiceTest {
 
     @Test
     fun testUpdateProductReportsUnknownProduct() = runBlocking {
-        assertEquals(ProductNotFound(id), service.updateProduct(id, 0, ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).getError())
+        assertEquals(ProductRefused(ProductNotFound(id)), service.updateProduct(id, 0, ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).getError())
     }
 
     @Test
@@ -152,7 +157,7 @@ class AdminServiceTest {
         saveProduct()
         val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", "A description").unwrap().toInput(), cents(1)).unwrap()
 
-        assertEquals(ProductChanged(id), service.updateProduct(id, 0, ProductTranslations.default("Stale", "A description").unwrap().toInput(), cents(2)).getError())
+        assertEquals(ProductRefused(ProductVersionConflict(id, 1, 1)), service.updateProduct(id, 0, ProductTranslations.default("Stale", "A description").unwrap().toInput(), cents(2)).getError())
         assertEquals("Newer", productRepository.findById(id)?.name)
     }
 
@@ -163,7 +168,7 @@ class AdminServiceTest {
             val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", "A description").unwrap().toInput(), cents(1)).unwrap()
         }
 
-        assertEquals(ProductChanged(id), service.updateProduct(id, 0, ProductTranslations.default("Stale", "A description").unwrap().toInput(), cents(2)).getError())
+        assertEquals(ProductRefused(ProductVersionConflict(id, 1, 1)), service.updateProduct(id, 0, ProductTranslations.default("Stale", "A description").unwrap().toInput(), cents(2)).getError())
         assertEquals("Newer", productRepository.findById(id)?.name)
     }
 
@@ -173,7 +178,7 @@ class AdminServiceTest {
         val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", "A description").unwrap().toInput(), cents(1)).unwrap()
 
         assertEquals(
-            ProductChanged(id),
+            ProductRefused(ProductVersionConflict(id, 1, 1)),
             service.updateProduct(id, 0, ProductTranslations.default("Newest", "A description").unwrap().toInput(), cents(-1)).getError()
         )
     }
@@ -194,8 +199,8 @@ class AdminServiceTest {
 
     @Test
     fun testStockChangesReportUnknownProductAndChangeNothing() = runBlocking {
-        assertEquals(ProductNotFound(id), service.receiveStock(id, 5).getError())
-        assertEquals(ProductNotFound(id), service.removeStock(id, 5).getError())
+        assertEquals(ProductRefused(ProductNotFound(id)), service.receiveStock(id, 5).getError())
+        assertEquals(ProductRefused(ProductNotFound(id)), service.removeStock(id, 5).getError())
         assertEquals(null, inventoryRepository.findItem(id))
     }
 
@@ -203,15 +208,15 @@ class AdminServiceTest {
     fun testStockChangesReportInvalidQuantity() = runBlocking {
         saveProduct()
 
-        assertEquals(InvalidQuantity(0), service.receiveStock(id, 0).getError())
-        assertEquals(InvalidQuantity(-1), service.removeStock(id, -1).getError())
+        assertEquals(InventoryRefused(InvalidStockQuantity(0)), service.receiveStock(id, 0).getError())
+        assertEquals(InventoryRefused(InvalidStockQuantity(-1)), service.removeStock(id, -1).getError())
     }
 
     @Test
     fun testReceiveStockReportsGoingOverTheLimit() = runBlocking {
         saveProduct(stock = Int.MAX_VALUE)
 
-        assertEquals(StockLimitExceeded(Int.MAX_VALUE, 1), service.receiveStock(id, 1).getError())
+        assertEquals(InventoryRefused(StockLimitExceeded(id, Int.MAX_VALUE, 1)), service.receiveStock(id, 1).getError())
     }
 
     @Test
