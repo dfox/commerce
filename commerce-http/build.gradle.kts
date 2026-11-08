@@ -1,0 +1,70 @@
+import com.github.gradle.node.npm.task.NpmTask
+
+// The HTTP API, its wire types and the React app it serves
+plugins {
+    id("commerce.kotlin")
+    alias(libs.plugins.node)
+}
+
+dependencies {
+    // Routes are configured with the services, on a Ktor Application
+    api(project(":commerce-core"))
+    api(ktorLibs.server.core)
+    // commerceObjectMapper is shared with whatever else writes the API's types as JSON
+    api(ktorLibs.serialization.jackson)
+    implementation(ktorLibs.server.contentNegotiation)
+    implementation(ktorLibs.server.sse)
+}
+
+val frontend: Directory = rootProject.layout.projectDirectory.dir("frontend")
+
+node {
+    version = "26.13.0"
+    download = true
+    // The Node repository is declared in settings.gradle.kts. If the plugin added it to this
+    // project, it would take precedence over the repositories declared there.
+    distBaseUrl = null
+    nodeProjectDir = frontend
+    // Shared with the root, so that Node is downloaded once
+    workDir = rootProject.layout.projectDirectory.dir(".gradle/nodejs")
+    npmWorkDir = rootProject.layout.projectDirectory.dir(".gradle/npm")
+}
+
+val buildFrontend = tasks.register<NpmTask>("buildFrontend") {
+    description = "Builds the React app."
+    dependsOn(tasks.npmInstall)
+    args = listOf("run", "build")
+    inputs.dir(frontend.dir("src"))
+    inputs.files(
+        frontend.file("index.html"),
+        frontend.file("admin.html"),
+        frontend.file("package.json"),
+        frontend.file("package-lock.json"),
+        frontend.file("tsconfig.json")
+    )
+    // package.json builds into this module, whose resources serve it
+    outputs.dir(layout.buildDirectory.dir("frontend"))
+}
+
+val testFrontend = tasks.register<NpmTask>("testFrontend") {
+    description = "Runs the React app's tests."
+    dependsOn(tasks.npmInstall)
+    args = listOf("test")
+    inputs.dir(frontend.dir("src"))
+    inputs.files(
+        frontend.file("package.json"),
+        frontend.file("package-lock.json"),
+        frontend.file("tsconfig.json"),
+        frontend.file("vitest.config.ts")
+    )
+}
+
+tasks.test {
+    dependsOn(testFrontend)
+}
+
+tasks.processResources {
+    from(buildFrontend) {
+        into("static")
+    }
+}

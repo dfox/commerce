@@ -1,4 +1,6 @@
 pluginManagement {
+    // The convention that every module applies
+    includeBuild("build-logic")
     repositories {
         gradlePluginPortal()
     }
@@ -31,4 +33,12 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "commerce"
+
+// Each module can only use the modules it declares, so these are the layers, lowest first
+include(
+    "commerce-validation",
+    "commerce-core",
+    "commerce-http",
+    "commerce-app"
+)
 

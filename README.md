@@ -27,9 +27,13 @@ It's an example application, and that explains much of what it does and doesn't 
 
 This application is designed to demonstrate multiple programming concepts in a concrete, and easily understood way. The codebase is relatively small. There are no infrastructure dependencies like databases or message busses. Rather, there are a number of simple, in memory implementations of the various components which allow the developer to see how a production-ready version could be implemented. 
 
-The core of the application follows Domain Driven Design principles. There are aggregates and entities and value objects which hold the data and implement the business logic. A service layer provides the main API and sequences the necessary side effects such as loading entities, saving events, and other tasks. Importantly, the core contains no dependencies on any infrastructure. All access to things like databases and message busses are done via interfaces in the language of the domain. This allows the core to easily gain 100% test coverage. When infrastructure is added, it goes in its own package, `infrastructure`, which depends on the core and never the other way round.
+### Domain Driven Design
+
+The application follows Domain Driven Design principles. There are aggregates and entities and value objects which hold the data and implement the business logic. A service layer provides the main API and sequences the necessary side effects such as loading entities, saving events, and other tasks. Importantly, the core contains no dependencies on any infrastructure. All access to things like databases and message busses are done via interfaces in the language of the domain. This allows the core to easily gain 100% test coverage. When infrastructure is added, it goes in its own package, `infrastructure`, which depends on the core and never the other way round.
 
 Another core aspect of this application's design is that it is event driven from the bottom up. Entities are immutable in this application. In fact, wherever possible, immutable data structures are used throughout. When entities are changed, they do not immediately return a new version of themselves. Instead, they return an event which describes the change which occurred. That event can be applied to the entity to calculate the new state. The advantage of such a design is that every change is recorded as it happened. A cart's state is calculated completely from the history of its changes, and the other objects record their changes as events alongside their current state.
+
+
 
 **Deliberately or currently absent:**
 
@@ -67,14 +71,15 @@ Gradle owns the whole build, so there's no separate frontend step:
 
 - The `node-gradle` plugin downloads a pinned Node version, so developers don't need Node installed.
 - `buildFrontend` runs `tsc --noEmit` followed by esbuild, which builds the shop and the admin page as separate bundles, with declared inputs and outputs so Gradle can skip it when nothing changed.
-- `processResources` copies the output into `static`, and Ktor serves it from the classpath.
+- The frontend tasks belong to `commerce-http`, whose routes serve the app. Its `processResources` copies the output into `static`, and Ktor serves it from the classpath.
+- `testFrontend` runs the frontend's tests as part of `commerce-http`'s `test`.
 - The Node repository is declared in `settings.gradle.kts`, with `distBaseUrl = null`, because a repository added by the plugin at project level would take precedence over those in settings.
 
 Serving the frontend from the backend means the same origin in development and production, so no CORS or proxy configuration is needed.
 
 ### Working on the frontend
 
-To work on the frontend, run `./gradlew run` in one terminal and `./gradlew -t processResources` in another. Gradle rebuilds the app whenever a frontend file changes, without restarting the server, and you refresh the browser to see the result.
+To work on the frontend, run `./gradlew run` in one terminal and `./gradlew -t :commerce-http:processResources` in another. Gradle rebuilds the app whenever a frontend file changes, without restarting the server, and you refresh the browser to see the result. That works because `run` puts `commerce-http`'s resources directory ahead of its jar on the classpath.
 
 There's no dev server or proxy, so the trade-off is no hot reloading in exchange for fewer tools and a single development path *(inferred)*.
 
@@ -116,12 +121,29 @@ The domain and service layers don't log. Repositories and services publish event
 
 ## Architecture
 
+### Modules
+
+The application is split into Gradle modules, so that each layer can only use what its build file declares. A module can't see anything above it, so these rules are enforced by the compiler rather than by convention:
+
+| Module | Packages | Depends on |
+|---|---|---|
+| `commerce-validation` | `validation` | `kotlin-result` |
+| `commerce-core` | `domain`, `service` | `commerce-validation`, `kotlin-result`, coroutines |
+| `commerce-http` | `http`, `api`, and the frontend build | `commerce-core`, Ktor, Jackson |
+| `commerce-app` | `infrastructure`, `Dependencies`, `Fixtures`, `EventLogger`, `main` | All of the above, Netty, logback |
+
+- **`commerce-core` has no framework or infrastructure.** Its only libraries are `kotlin-result` and coroutines, so the domain and services can't log, use Ktor or reach a repository's implementation.
+- **`commerce-http` doesn't know about infrastructure.** It's given the services and never sees the repositories they're built from.
+- **`commerce-app` puts everything together.** It's the only module that knows every other one, which is why `main` lives there rather than in `commerce-http`: it builds `Dependencies`, which needs the infrastructure.
+- **`api` is for what a module's public types expose,** such as `commerce-core`'s `Result` and `SharedFlow`, and `implementation` is for what it only uses inside. A module above sees an `api` dependency without declaring it.
+- **Every module applies `commerce.kotlin`,** a convention plugin in `build-logic`, which sets the JVM toolchain, the compiler's return-value check, JaCoCo and `kotlin.test`. Versions are in `gradle/libs.versions.toml`, and Ktor's in its own catalog.
+
 ### Layers
 
 ```
 frontend (React)
     │  JSON over HTTP, Server-Sent Events
-http        Routing.kt, AdminRouting.kt, Serialization.kt, main.kt
+http        Routing.kt, AdminRouting.kt, Serialization.kt
     │
 api         Wire DTOs and domain-to-DTO mapping
 service     CartService, CheckoutService, AdminService
@@ -613,12 +635,13 @@ Accessibility is treated as a design requirement, and several decisions exist on
 
 ## Testing
 
-`./gradlew test` runs both suites:
+`./gradlew test` runs every module's tests, and the frontend's:
 
 - **The server's tests** use `kotlin.test`. Domain and service tests call the code directly with in-memory repositories and an injected clock, so expiry and races can be set up exactly, and `ServerTest` drives the HTTP API through Ktor's test host.
+- **Each test lives in the lowest module that has what it needs.** Domain and validation tests are beside their code. The service tests, the infrastructure's and `ServerTest` use the in-memory repositories and `Dependencies`, so they're in `commerce-app`. Test helpers for products are `commerce-core`'s test fixtures, so both modules' tests can use them.
 - **The frontend's tests** use Vitest with jsdom, through the `testFrontend` task. They cover the logic that doesn't need a browser, such as reading typed prices, ordering the event log and explaining API errors.
 
-`./gradlew jacocoTestReport` runs the server's tests and writes a coverage report to `build/reports/jacoco/test/html`. The `collect` overloads in `CollectOverloads.kt` are left out, because each only passes its results on to the `collect` that takes a list, which is tested.
+`./gradlew testCodeCoverageReport` runs the server's tests and writes one coverage report across every module to `commerce-app/build/reports/jacoco/testCodeCoverageReport/html`. It's one report because the services are tested from `commerce-app`, so a module's own report would show them uncovered. The `collect` overloads in `CollectOverloads.kt` are left out, because each only passes its results on to the `collect` that takes a list, which is tested.
 
 ## Known gaps and open questions
 

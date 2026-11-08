@@ -1,0 +1,42 @@
+// The application: the infrastructure, and what puts it together with the services and routes
+plugins {
+    id("commerce.kotlin")
+    alias(ktorLibs.plugins.ktor)
+    `jacoco-report-aggregation`
+}
+
+application {
+    mainClass = "io.dfox.commerce.MainKt"
+}
+
+dependencies {
+    implementation(project(":commerce-validation"))
+    implementation(project(":commerce-core"))
+    implementation(project(":commerce-http"))
+    implementation(ktorLibs.server.netty)
+    implementation(ktorLibs.server.autoHeadResponse)
+    implementation(libs.logback.classic)
+
+    testImplementation(testFixtures(project(":commerce-core")))
+    testImplementation(ktorLibs.server.testHost)
+}
+
+tasks.named<JavaExec>("run") {
+    // Ahead of its jar, so that ./gradlew -t :commerce-http:processResources shows a frontend
+    // change without restarting the server
+    classpath = files(project(":commerce-http").layout.buildDirectory.dir("resources/main")) + classpath
+}
+
+tasks.test {
+    // SourceRulesTest checks every module's code
+    systemProperty("commerce.rootDir", rootDir.path)
+}
+
+// One report across every module, since the services are tested here with the infrastructure
+tasks.named<JacocoReport>("testCodeCoverageReport") {
+    val classes = classDirectories.from.toList()
+    // The collect overloads only pass their results on to the list version, which has the tests
+    classDirectories.setFrom(
+        files(classes).asFileTree.matching { exclude("io/dfox/commerce/validation/CollectOverloadsKt*") }
+    )
+}
