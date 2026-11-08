@@ -74,8 +74,8 @@ interface InventoryRepository {
 
     /**
      * Returns the reservation's stock. Does nothing if it's already released, so the result keeps
-     * the original reason. A completing reservation can only be released for
-     * [ReleaseReason.CART_CHANGED], the one failure that can happen while it's completing.
+     * the original reason. A completing reservation can't be released, because its payment may
+     * already have been taken.
      */
     suspend fun release(id: ReservationId, reason: ReleaseReason, at: Instant): Result<Reservation, InventoryError>
 

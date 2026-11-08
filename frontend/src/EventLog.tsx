@@ -18,7 +18,7 @@ type PaymentEvent = Common & { reference: string; authorizationId: string };
 type StockEvent = Common & { productId: string; quantity: number };
 
 // Matches Event.kt on the server
-type LogEvent =
+export type LogEvent =
   | (CartEvent & { type: "CartCreated" })
   | (CartEvent & { type: "CartItemAdded"; productId: string; quantity: number })
   | (CartEvent & { type: "CartItemQuantityUpdated"; productId: string; quantity: number })
@@ -83,7 +83,7 @@ function compareEvents(a: LogEvent, b: LogEvent): number {
   );
 }
 
-function addEvent(events: LogEvent[], event: LogEvent): LogEvent[] {
+export function addEvent(events: LogEvent[], event: LogEvent): LogEvent[] {
   if (events.some((existing) => existing.id === event.id)) {
     return events;
   }

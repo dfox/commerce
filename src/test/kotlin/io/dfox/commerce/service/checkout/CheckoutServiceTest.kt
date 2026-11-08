@@ -55,9 +55,12 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import io.dfox.commerce.service.ProductShortage
+import io.dfox.commerce.service.cart.CartService
+import io.dfox.commerce.service.cart.CartServiceError
 
 class CheckoutServiceTest {
 
@@ -440,6 +443,62 @@ class CheckoutServiceTest {
         assertStock(productA, 5, 0)
         assertStock(productB, 5, 0)
         assertCartUntouched()
+    }
+
+    /** Changes the cart as another request would, with its own clock */
+    private fun cartService(inventory: InventoryRepository = inventoryRepository, at: Instant) =
+        CartService(cartRepository, productRepository, inventory) { at }
+
+    @Test
+    fun testCompleteFailsAfterACartChangeLetGoOfTheExpiredCheckout() = runBlocking {
+        saveCart()
+        val checkout = service.start(cartId).unwrap()
+        val _ = cartService(at = checkout.expiresAt).changeItemQuantity(cartId, productA, 1).unwrap()
+
+        // As if completing read the clock just before expiry, then waited for the lock
+        time = checkout.expiresAt - 1.milliseconds
+
+        assertEquals(
+            CheckoutClosed(ReservationStatus.Released(ReleaseReason.EXPIRED)),
+            service.complete(checkout.id, succeedingCard).getError()
+        )
+        assertEquals(emptyList(), paymentProcessor.events.replayCache)
+        assertEquals(emptyList(), orderRepository.findAll())
+        assertStock(productA, 5, 0)
+        assertStock(productB, 5, 0)
+    }
+
+    /** Begins completing the checkout just before the next release, as a request could */
+    private class InterleavingInventoryRepository(
+        private val delegate: InventoryRepository
+    ) : InventoryRepository by delegate {
+
+        var beforeNextRelease: (suspend () -> Unit)? = null
+
+        override suspend fun release(id: ReservationId, reason: ReleaseReason, at: Instant): Result<Reservation, InventoryError> {
+            val action = beforeNextRelease
+            beforeNextRelease = null
+            action?.invoke()
+            return delegate.release(id, reason, at)
+        }
+    }
+
+    @Test
+    fun testACartChangeKeepsTheHoldIfCompletingBeganFirst() = runBlocking {
+        saveCart()
+        val checkout = service.start(cartId).unwrap()
+        val inventory = InterleavingInventoryRepository(inventoryRepository)
+        inventory.beforeNextRelease = {
+            val _ = inventoryRepository.beginCompletion(checkout.id, checkout.expiresAt - 1.milliseconds).unwrap()
+        }
+
+        assertEquals(
+            CartServiceError.CheckoutInProgress(cartId),
+            cartService(inventory, checkout.expiresAt).changeItemQuantity(cartId, productA, 1).getError()
+        )
+        assertEquals(checkout.id, cartRepository.findCart(cartId)?.checkoutId)
+        assertCartUntouched()
+        assertEquals(ReservationStatus.Completing, status(checkout.id))
     }
 
     @Test

@@ -4,7 +4,6 @@ import io.dfox.commerce.domain.order.OrderId
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.order.OrderPlaced
 import io.dfox.commerce.domain.order.OrderRepository
-import com.github.michaelbull.result.unwrap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,10 +35,10 @@ class RevenueService(
 
         orderRepository.events
             .onSubscription {
+                // Nothing has been counted yet, and the repository holds each order once
                 orderRepository.findAll().forEach { order ->
-                    if (counted.add(order.id)) {
-                        total += order.total
-                    }
+                    counted += order.id
+                    total += order.total
                 }
                 _total.value = total
             }

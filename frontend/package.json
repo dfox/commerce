@@ -4,7 +4,8 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && esbuild src/main.tsx src/admin.tsx index.html admin.html --bundle --minify --target=es2022 --format=esm --loader:.html=copy --entry-names=[name] --outdir=../build/frontend"
+    "build": "tsc --noEmit && esbuild src/main.tsx src/admin.tsx index.html admin.html --bundle --minify --target=es2022 --format=esm --loader:.html=copy --entry-names=[name] --outdir=../build/frontend",
+    "test": "vitest run"
   },
   "dependencies": {
     "i18next": "^26.7.2",
@@ -16,6 +17,8 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
-    "typescript": "^7.0.2"
+    "jsdom": "^31.0.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
   }
 }

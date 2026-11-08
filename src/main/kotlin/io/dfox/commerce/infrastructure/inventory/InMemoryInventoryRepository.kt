@@ -191,13 +191,7 @@ class InMemoryInventoryRepository : InventoryRepository {
             when (reservation?.status) {
                 null -> Err(ReservationNotFound(id))
                 ReservationStatus.Active -> Ok(applyRelease(reservation, reason, at))
-                ReservationStatus.Completing ->
-                    if (reason == ReleaseReason.CART_CHANGED) {
-                        Ok(applyRelease(reservation, reason, at))
-                    }
-                    else {
-                        Err(ReservationInProgress(id))
-                    }
+                ReservationStatus.Completing -> Err(ReservationInProgress(id))
                 ReservationStatus.Committed -> Err(ReservationClosed(reservation.status))
                 is ReservationStatus.Released -> Ok(reservation)
             }
@@ -206,7 +200,10 @@ class InMemoryInventoryRepository : InventoryRepository {
     override suspend fun expireReservations(at: Instant): Int =
         change { expireDueReservations(at) }
 
-    /** Runs a change under the lock, then emits its events. */
+    /**
+     * Runs a change under the lock, then emits its events. A block only throws for a bug, and
+     * whatever it wrote before throwing stays written, which a database transaction would undo.
+     */
     private suspend fun <T> change(block: Change.() -> T): T {
         val change = Change()
         val result = mutex.withLock { change.block() }

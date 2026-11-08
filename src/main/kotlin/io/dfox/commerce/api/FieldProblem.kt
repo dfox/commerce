@@ -1,9 +1,8 @@
 package io.dfox.commerce.api
 
 import io.dfox.commerce.api.FieldProblem.*
-import io.dfox.commerce.validation.Blank as DomainBlank
+import io.dfox.commerce.validation.DuplicateKey as DomainDuplicateKey
 import io.dfox.commerce.validation.FieldInvalid
-import io.dfox.commerce.validation.Required
 import io.dfox.commerce.validation.InvalidUuid as DomainInvalidUuid
 import io.dfox.commerce.validation.MalformedLanguageTag as DomainMalformedLanguageTag
 import io.dfox.commerce.validation.MaxDecimalPlacesExceeded as DomainMaxDecimalPlacesExceeded
@@ -26,8 +25,6 @@ import java.util.Locale
  */
 sealed class FieldProblem(val error: String) {
     abstract val field: String
-
-    data class Blank(override val field: String): FieldProblem("BLANK")
 
     data class Required(override val field: String): FieldProblem("REQUIRED")
 
@@ -56,6 +53,8 @@ sealed class FieldProblem(val error: String) {
 
     data class MissingKey(override val field: String, val expected: String): FieldProblem("MISSING_KEY")
 
+    data class DuplicateKey(override val field: String, val actual: String): FieldProblem("DUPLICATE_KEY")
+
     data class NoLanguage(override val field: String, val actual: String): FieldProblem("NO_LANGUAGE")
 
     data class MalformedLanguageTag(
@@ -74,13 +73,13 @@ private fun ValidationError.toApi(path: List<String>): List<FieldProblem> {
     return when (this) {
         is FieldInvalid -> error.toApi(path + this.field)
         is ValidationErrors -> errors.flatMap { error -> error.toApi(path) }
-        is DomainBlank -> listOf(Blank(field))
         is DomainMaxLengthExceeded -> listOf(MaxLengthExceeded(field, expected, actual))
         is DomainPatternMismatch -> listOf(PatternMismatch(field))
         is DomainNegative -> listOf(Negative(field, actual.toPlainString()))
         is DomainMaxDecimalPlacesExceeded -> listOf(MaxDecimalPlacesExceeded(field, expected, actual))
         is DomainMaxWholeDigitsExceeded -> listOf(MaxWholeDigitsExceeded(field, expected, actual))
         is DomainMissingKey<*> -> listOf(MissingKey(field, expected.toApiKey()))
+        is DomainDuplicateKey<*> -> listOf(DuplicateKey(field, actual.toApiKey()))
         is DomainNoLanguage -> listOf(NoLanguage(field, actual.toLanguageTag()))
         is DomainMalformedLanguageTag -> listOf(MalformedLanguageTag(field, tag))
         is DomainRequired -> listOf(Required(field))

@@ -4,6 +4,12 @@ import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.inventory.ReservationId
 import io.dfox.commerce.infrastructure.payment.FakePaymentProcessor
+import com.github.michaelbull.result.Err
+import io.dfox.commerce.domain.inventory.ReleaseReason
+import io.dfox.commerce.domain.inventory.StockReleased
+import io.dfox.commerce.domain.payment.PaymentUnavailable
+import io.dfox.commerce.domain.payment.PaymentMethod
+import io.dfox.commerce.domain.payment.PaymentProcessor
 import io.dfox.commerce.domain.product.toInput
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.github.michaelbull.result.Result
@@ -90,9 +96,10 @@ class ServerTest {
 
     private fun serverTest(
         repository: CartRepository = InMemoryCartRepository(),
+        paymentProcessor: PaymentProcessor = FakePaymentProcessor(),
         block: suspend ApplicationTestBuilder.(Dependencies) -> Unit
     ) = testApplication {
-        val dependencies = Dependencies(repository)
+        val dependencies = Dependencies(repository, paymentProcessor = paymentProcessor)
 
         application {
             configureSerialization()
@@ -1401,6 +1408,53 @@ class ServerTest {
     }
 
     @Test
+    fun `a price with too many digits is rejected`() = serverTest {
+        val response = sendJson(
+            HttpMethod.Post,
+            "/admin/products",
+            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":"A description"}},"price":"1e30"}"""
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(
+            """{"problems":[{"field":"price","expected":30,"actual":31,"error":"MAX_WHOLE_DIGITS_EXCEEDED"}],"code":"INVALID_PRODUCT"}""",
+            response.bodyAsText()
+        )
+    }
+
+    @Test
+    fun `tags for the same language are each rejected rather than one replacing another`() = serverTest {
+        val response = sendJson(
+            HttpMethod.Post,
+            "/admin/products",
+            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":"A description"},"es-MX":{"name":"A","description":"A"},"es-mx":{"name":"B","description":"B"}},"price":"1"}"""
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(
+            """{"problems":[""" +
+                """{"field":"translations.es-MX","actual":"es-MX","error":"DUPLICATE_KEY"},""" +
+                """{"field":"translations.es-mx","actual":"es-MX","error":"DUPLICATE_KEY"}""" +
+                """],"code":"INVALID_PRODUCT"}""",
+            response.bodyAsText()
+        )
+    }
+
+    @Test
+    fun `names and descriptions are saved without surrounding spaces`() = serverTest {
+        val response = sendJson(
+            HttpMethod.Post,
+            "/admin/products",
+            """{"sku":"NEW-1","translations":{"en":{"name":"  Lamp ","description":" A description  "}},"price":"1"}"""
+        )
+
+        assertEquals(HttpStatusCode.Created, response.status)
+        val product = client.get("/products").toProducts().single { it.sku == "NEW-1" }
+        assertEquals("Lamp", product.name)
+        assertEquals("A description", product.description)
+    }
+
+    @Test
     fun `a price that isn't a number is a bad request`() = serverTest {
         val response = sendJson(
             HttpMethod.Post,
@@ -1785,6 +1839,45 @@ class ServerTest {
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
         assertErrorBody("""{"code":"INVALID_PAYMENT_METHOD"}""", response)
+    }
+
+    @Test
+    fun `an unavailable payment processor is 503 and the checkout stays active`() {
+        val processor = FakePaymentProcessor()
+        val unavailable = object : PaymentProcessor by processor {
+            override suspend fun authorize(amount: Money, method: PaymentMethod, reference: String, idempotencyKey: String) =
+                Err(PaymentUnavailable)
+        }
+
+        serverTest(paymentProcessor = unavailable) {
+            val checkout = startCheckout()
+
+            val response = completeCheckout(checkout.id)
+
+            assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
+            assertErrorBody("""{"code":"PAYMENT_UNAVAILABLE"}""", response)
+            assertEquals("ACTIVE", client.get("/cart/$cartId/checkout").toCheckout().status)
+        }
+    }
+
+    @Test
+    fun `completing a checkout released because the cart changed is a conflict saying so`() {
+        val repository = InterleavingCartRepository()
+
+        serverTest(repository) { dependencies ->
+            repository.beforeNextSave = {
+                repository.save(CartItemQuantityUpdated(cartId, 3, addedAt, productA, 3)).unwrap()
+            }
+            assertEquals(HttpStatusCode.Conflict, client.post("/cart/$cartId/checkout").status)
+            val released = dependencies.inventoryRepository.events.replayCache
+                .filterIsInstance<StockReleased>()
+                .single { it.reason == ReleaseReason.CART_CHANGED && it.productId == productA }
+
+            val response = completeCheckout(released.reservationId.value)
+
+            assertEquals(HttpStatusCode.Conflict, response.status)
+            assertErrorBody("""{"code":"CART_CHANGED"}""", response)
+        }
     }
 
     @Test

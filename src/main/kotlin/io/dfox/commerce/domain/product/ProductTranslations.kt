@@ -20,8 +20,8 @@ data class ProductText private constructor(
     companion object {
         fun of(name: String, description: String): Result<ProductText, List<ValidationError>> =
             collect(
-                field("name", required(name).andThen { maxLength(name, MAX_NAME_LENGTH) }),
-                field("description", required(description).andThen { maxLength(description, MAX_DESCRIPTION_LENGTH) }),
+                field("name", required(name).andThen { trimmed -> maxLength(trimmed, MAX_NAME_LENGTH) }),
+                field("description", required(description).andThen { trimmed -> maxLength(trimmed, MAX_DESCRIPTION_LENGTH) }),
                 ::ProductText
             )
 
@@ -54,13 +54,15 @@ data class ProductTranslations private constructor(
         /**
          * Reads each tag strictly, as [languageTag] explains, and checks its text. Every problem is
          * reported under its tag as it was given, such as `es.name`, so that whoever gave it can
-         * find the text it's about.
+         * find the text it's about. Tags that differ only in case, such as `es-MX` and `es-mx`, are
+         * the same locale, so each of them is reported rather than one quietly replacing another.
          */
-        fun parse(texts: Map<String, ProductTextInput>): Result<ProductTranslations, List<ValidationError>> =
-            collect(
+        fun parse(texts: Map<String, ProductTextInput>): Result<ProductTranslations, List<ValidationError>> {
+            val locales = texts.keys.mapNotNull { tag -> languageTag(tag).get() }
+            return collect(
                 texts.map { (tag, text) ->
                     collect(
-                        languageTag(tag),
+                        languageTag(tag).andThen { locale -> uniqueKey(locale, locales) },
                         ProductText.of(text.name, text.description).asOneError()
                     ) { locale, validText ->
                         locale to validText
@@ -68,6 +70,7 @@ data class ProductTranslations private constructor(
                 }
             ) { byLocale -> byLocale.toMap() }
                 .andThen { byLocale -> of(byLocale) }
+        }
 
         fun of(byLocale: Map<Locale, ProductText>): Result<ProductTranslations, List<ValidationError>> {
             val errors = mutableListOf<ValidationError>()

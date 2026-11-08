@@ -336,6 +336,7 @@ A reservation expires at `expiresAt`, 10 minutes after it starts. No timer has t
 |---|---|
 | `findAvailability` | Counts due reservations' stock as available **without changing anything** |
 | `findActiveReservation` | Treats an expired reservation as absent, so the cart can change immediately |
+| Changing or checking out the cart | Releases its expired checkout's reservation before letting go of the cart, so a completion that read the clock just before expiry fails rather than taking money |
 | `reserve` | Releases due reservations first, so their stock and carts are free |
 | `remove` | Releases due reservations first, so their stock can be removed |
 | `findStock` | Counts due reservations' stock as available **without changing anything**, as `findAvailability` does |
@@ -363,11 +364,11 @@ This means correctness never depends on the sweep. Its job is to make the ledger
 |---|---|---|---|---|---|
 | `Active`, not due | → `Completing` | Throws (bug) | Throws (bug) | → `Released(reason)` | No change |
 | `Active`, due | → `Released(EXPIRED)`, returns `ReservationClosed` | Throws (bug) | Throws (bug) | → `Released(reason)` | → `Released(EXPIRED)` |
-| `Completing` | `ReservationInProgress` | → `Active` | → `Committed` | `CART_CHANGED` allowed, otherwise `ReservationInProgress` | No change |
+| `Completing` | `ReservationInProgress` | → `Active` | → `Committed` | `ReservationInProgress` | No change |
 | `Committed` | `ReservationClosed` | `ReservationClosed` | No-op, success | `ReservationClosed` | No change |
 | `Released` | `ReservationClosed` | `ReservationClosed` | `ReservationClosed` | No-op, keeps original reason | No change |
 
-**`Completing` exists** so that a reservation can't expire or be cancelled while payment and the cart update are happening. The repository still allows a completing reservation to be released for `CART_CHANGED`, although nothing does that now that a checkout holds its cart.
+**`Completing` exists** so that a reservation can't expire or be cancelled while payment and the cart update are happening. Nothing can release it, because its payment may already have been taken.
 
 **A payment that doesn't go through makes the reservation active again**, still holding its stock, so the shopper can try another card in the same checkout. If it's past its expiry time by then, it expires as usual.
 
@@ -415,7 +416,7 @@ The order is deliberate: "so that a failure can't lose a sale, strand stock or t
 
 **An order is placed once the money is taken.** It's saved after the cart and before the commit. Its ID is the checkout's, and only one request gets past `beginCompletion`, so retrying can't place a second one. It copies each product's SKU and every translation, because looking them up later would let a rename rewrite past sales, and keeping them all means that it can be shown in any language afterwards. A product that's gone can't lose the sale at this point, so the line keeps what it can.
 
-**The checkout holds the cart, so the two aggregates can't disagree.** `CartCheckoutStarted` puts the cart in a checking-out state at its next version, and the `Cart` itself refuses item changes in that state, so the version check makes the hold atomic. A change that slips in between reading the cart and holding it makes the hold's save fail, before any payment, and the stock goes back. Completion then can't meet a changed cart, so nothing after the payment can fail for a business reason, and no payment needs undoing. The shopper is never sold something different from what the reservation holds. Cancelling ends the hold with `CartCheckoutEnded`. An expired checkout needs no timer: `releaseEndedCheckout` ends its hold the next time the cart is changed or checked out. `testStartReleasesTheStockWhenTheCartChangesBeforeItIsHeld` and the HTTP-level equivalent cover the race.
+**The checkout holds the cart, so the two aggregates can't disagree.** `CartCheckoutStarted` puts the cart in a checking-out state at its next version, and the `Cart` itself refuses item changes in that state, so the version check makes the hold atomic. A change that slips in between reading the cart and holding it makes the hold's save fail, before any payment, and the stock goes back. Completion then can't meet a changed cart, so nothing after the payment can fail for a business reason, and no payment needs undoing. The shopper is never sold something different from what the reservation holds. Cancelling ends the hold with `CartCheckoutEnded`. An expired checkout needs no timer: `releaseEndedCheckout` ends its hold the next time the cart is changed or checked out. It releases the reservation first, because until then expiry is only a reading of the clock, and a completion that read its clock just before expiry could still begin. If that completion got in first, the cart stays held and the change is refused with `CheckoutInProgress`. `testCompleteFailsAfterACartChangeLetGoOfTheExpiredCheckout` and `testACartChangeKeepsTheHoldIfCompletingBeganFirst` cover both orders. `testStartReleasesTheStockWhenTheCartChangesBeforeItIsHeld` and the HTTP-level equivalent cover the race.
 
 **`NonCancellable` makes completion finish.** If the caller disconnects partway through, stopping "would leave the reservation completing forever, holding its stock and blocking its cart." `testCompleteFinishesEvenIfTheCallerIsCancelled` covers this.
 
@@ -532,7 +533,7 @@ Checkout actions are `POST` sub-resources such as `/complete` and `/cancel`, bec
 
 Product text in a response follows the request's `Accept-Language`, which `Locale.LanguageRange.parse` reads with its weights. A header that can't be read is treated as asking for nothing, so it gets the default language rather than an error. The API mapping layer resolves it, so services and the domain never see a current language, and `sortedByName` sorts for that language in the same place. The `/events` stream uses the default language, because it's diagnostic and browsers can't set headers on an `EventSource`.
 
-A translation's language tag is checked by `languageTag` in the `validation` package, which reads it strictly with `Locale.Builder`. `Locale.forLanguageTag` would quietly drop what it can't read, turning `es-MX-!!` into `es-MX`. `ProductTranslations.parse` reads every tag this way when a product is created or updated, so a tag that isn't well formed is one of the product's problems, reported with the rest under the tag as it was sent, such as `translations.es-MX-!!`. Its text is still checked, so both can be fixed at once. `und` is well formed but has no language, so `ProductTranslations` rejects it. Tags are written in their standard case, such as `es-MX`, in responses and in the logs.
+A translation's language tag is checked by `languageTag` in the `validation` package, which reads it strictly with `Locale.Builder`. `Locale.forLanguageTag` would quietly drop what it can't read, turning `es-MX-!!` into `es-MX`. `ProductTranslations.parse` reads every tag this way when a product is created or updated, so a tag that isn't well formed is one of the product's problems, reported with the rest under the tag as it was sent, such as `translations.es-MX-!!`. Its text is still checked, so both can be fixed at once. `und` is well formed but has no language, so `ProductTranslations` rejects it. Tags that read as the same locale, such as `es-MX` and `es-mx`, are each reported as `DUPLICATE_KEY`, rather than one quietly replacing the other. Tags are written in their standard case, such as `es-MX`, in responses and in the logs.
 
 ### Server-Sent Events
 
@@ -610,6 +611,15 @@ Accessibility is treated as a design requirement, and several decisions exist on
 - **Live regions:** errors use `role="alert"`, notices and connection status use `role="status"`, and the event log uses `role="log"`.
 - **Labels:** icon-like buttons have specific labels such as "Decrease quantity of …", and the actions column has a visually hidden header.
 
+## Testing
+
+`./gradlew test` runs both suites:
+
+- **The server's tests** use `kotlin.test`. Domain and service tests call the code directly with in-memory repositories and an injected clock, so expiry and races can be set up exactly, and `ServerTest` drives the HTTP API through Ktor's test host.
+- **The frontend's tests** use Vitest with jsdom, through the `testFrontend` task. They cover the logic that doesn't need a browser, such as reading typed prices, ordering the event log and explaining API errors.
+
+`./gradlew jacocoTestReport` runs the server's tests and writes a coverage report to `build/reports/jacoco/test/html`. The `collect` overloads in `CollectOverloads.kt` are left out, because each only passes its results on to the `collect` that takes a list, which is tested.
+
 ## Known gaps and open questions
 
 ### When real payment or persistence is added
@@ -618,32 +628,32 @@ Accessibility is treated as a design requirement, and several decisions exist on
 2. **A `Completing` reservation can get stuck.** `NonCancellable` handles caller cancellation only. An exception or a process crash between `beginCompletion` and `commit` would leave the reservation `Completing` forever, and could leave money held or taken with no order, because nothing sweeps that state. Retrying `complete` returns `CheckoutInProgress`, so a retry can't recover it either. This can't outlive a restart today because everything is in memory, but it could with a database.
 3. **Cart save, order save and commit aren't atomic.** A crash between them could empty the cart with no order, or leave an order whose stock is still held. This is the same recovery problem as item 2.
 4. **The inventory lock is global.** All stock operations across all products are serialized, and availability checks scan every open reservation. This is fine for an example, but a database implementation should use narrower locking.
+5. **A bug part way through an inventory change leaves what it had written.** `change { … }` only throws for a bug, but whatever the block wrote before throwing stays, and its events aren't published, whereas a database transaction would roll back. Nothing reachable through the repository can throw part way today.
 
 ### Behaviour worth confirming
 
-5. **Cancelling after the expiry time but before the sweep records `CANCELLED`, not `EXPIRED`.** `release` doesn't check `isExpiredAt`. `testCancelAfterExpiryKeepsTheExpiredStatus` only covers a cancel after the sweep has run. The stock outcome is the same either way.
-6. **The frontend can stop checking for expiry when its clock is ahead of the server's.** The effect in `CheckoutPanel` runs only when `expired` changes. If the first check finds the checkout still active, the timer stays at 0:00 and nothing checks again until the user acts.
-7. **The UI doesn't react to other clients' changes.** The cart and availability only refresh after the user's own actions or on page load, even though the SSE stream carries the information needed. This also means stock can look stale.
-8. **`GET /cart/{id}/checkout` returns 404 for both an unknown cart and a cart with no checkout**, so a client can't tell them apart. The frontend treats both as no checkout.
+6. **Cancelling after the expiry time but before the sweep records `CANCELLED`, not `EXPIRED`.** `release` doesn't check `isExpiredAt`. `testCancelAfterExpiryKeepsTheExpiredStatus` only covers a cancel after the sweep has run. The stock outcome is the same either way.
+7. **The frontend can stop checking for expiry when its clock is ahead of the server's.** The effect in `CheckoutPanel` runs only when `expired` changes. If the first check finds the checkout still active, the timer stays at 0:00 and nothing checks again until the user acts.
+8. **The UI doesn't react to other clients' changes.** The cart and availability only refresh after the user's own actions or on page load, even though the SSE stream carries the information needed. This also means stock can look stale.
+9. **`GET /cart/{id}/checkout` returns 404 for both an unknown cart and a cart with no checkout**, so a client can't tell them apart. The frontend treats both as no checkout.
 
 ### Inconsistencies
 
-9. **A client can receive up to 30 replayed events on connect**, 5 from each of the six flows, in no particular order across them.
-10. **`api.Event` and `LogEvent` are kept in step by hand.** Each side's compiler catches a missing case on its own side, but nothing checks that the two match, so a field renamed on the server would still compile on the client. The same is true of `ApiError` and `apiError.ts`.
+10. **A client can receive up to 30 replayed events on connect**, 5 from each of the six flows, in no particular order across them.
+11. **`api.Event` and `LogEvent` are kept in step by hand.** Each side's compiler catches a missing case on its own side, but nothing checks that the two match, so a field renamed on the server would still compile on the client. The same is true of `ApiError` and `apiError.ts`.
 
 ### Apparently unused configuration
 
-11. **`kotlin("plugin.serialization")` and the KSP plugin** are applied in `build.gradle.kts`, but nothing in `src/main/kotlin` or the build uses `kotlinx.serialization` or declares a KSP processor. The serialization plugin is also pinned to 2.0.21, while Kotlin is 2.4.20.
-12. **`application.yaml` sets port 8080**, but `main` uses `embeddedServer(Netty, port = 8080)` directly, and no code in `src/main/kotlin` reads the configuration file.
-13. **The `kotlin-multiplatform` plugin alias** in `libs.versions.toml` isn't applied.
+12. **`kotlin("plugin.serialization")` and the KSP plugin** are applied in `build.gradle.kts`, but nothing in `src/main/kotlin` or the build uses `kotlinx.serialization` or declares a KSP processor. The serialization plugin is also pinned to 2.0.21, while Kotlin is 2.4.20.
+13. **`application.yaml` sets port 8080**, but `main` uses `embeddedServer(Netty, port = 8080)` directly, and no code in `src/main/kotlin` reads the configuration file.
+14. **The `kotlin-multiplatform` plugin alias** in `libs.versions.toml` isn't applied.
 
 ### Follow from the admin page
 
-14. **`/admin` has no authentication.** Anyone who can reach the server can change prices and stock, and it listens on all interfaces. This is accepted for a demonstration. `adminRoutes` keeps every such route in one place for when that changes.
-15. **Deleting a product would break carts that hold it.** `GET /cart/{id}` and starting a checkout both treat a missing product as a bug and throw, so the request fails with a 500. Nothing can delete a product, so this can't happen today, but adding deletion would need a recoverable path or a way to retire products.
-16. **Saving without changing anything still records a `ProductUpdated`**, which a future subscriber would need to allow for.
-17. **The two pages each bundle their own copy of React**, because esbuild's code splitting isn't enabled. That keeps the build simple, at the cost of about 300 KB per page.
-18. **The admin page doesn't explain `REQUIRED` yet.** The server reports a missing name or description as `REQUIRED`, but `apiError.ts` has no case for it, so the message shows as "undefined". The field is still marked.
+15. **`/admin` has no authentication.** Anyone who can reach the server can change prices and stock, and it listens on all interfaces. This is accepted for a demonstration. `adminRoutes` keeps every such route in one place for when that changes.
+16. **Deleting a product would break carts that hold it.** `GET /cart/{id}` and starting a checkout both treat a missing product as a bug and throw, so the request fails with a 500. Nothing can delete a product, so this can't happen today, but adding deletion would need a recoverable path or a way to retire products.
+17. **Saving without changing anything still records a `ProductUpdated`**, which a future subscriber would need to allow for.
+18. **The two pages each bundle their own copy of React**, because esbuild's code splitting isn't enabled. That keeps the build simple, at the cost of about 300 KB per page.
 
 ### Limits of the event stream
 

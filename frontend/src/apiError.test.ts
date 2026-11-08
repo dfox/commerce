@@ -1,0 +1,68 @@
+import { describe, expect, test } from "vitest";
+import { httpError, InvalidProductError, responseError } from "./apiError";
+
+function jsonResponse(body: unknown, status = 409): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json; charset=UTF-8" },
+  });
+}
+
+describe("responseError", () => {
+  test("explains every shortage together", async () => {
+    const error = await responseError(
+      jsonResponse({
+        code: "INSUFFICIENT_STOCK",
+        shortages: [
+          { productId: "a", name: "Lamp", available: 0 },
+          { productId: "b", name: "Dutch Oven", available: 2 },
+        ],
+      }),
+      "Could not add the item",
+    );
+
+    expect(error.message).toBe("Lamp is out of stock; Only 2 of Dutch Oven available");
+  });
+
+  test("explains a declined card by its reason", async () => {
+    const error = await responseError(
+      jsonResponse({ code: "PAYMENT_DECLINED", reason: "INSUFFICIENT_FUNDS" }, 402),
+      "Could not place the order",
+    );
+
+    expect(error.message).toBe("Your card has insufficient funds. Try another card.");
+  });
+
+  test("keeps an invalid product's problems, labelled by field", async () => {
+    const problems = [
+      { field: "sku", error: "PATTERN_MISMATCH" },
+      { field: "translations.es.name", error: "REQUIRED" },
+      { field: "translations.en.description", error: "MAX_LENGTH_EXCEEDED", expected: 2000, actual: 2001 },
+      { field: "translations", error: "MISSING_KEY", expected: "en" },
+      { field: "translations.es-mx", error: "DUPLICATE_KEY", actual: "es-MX" },
+      { field: "price", error: "MAX_WHOLE_DIGITS_EXCEEDED", expected: 30, actual: 31 },
+    ];
+
+    const error = await responseError(jsonResponse({ code: "INVALID_PRODUCT", problems }, 400), "Could not save");
+
+    expect(error).toBeInstanceOf(InvalidProductError);
+    expect((error as InvalidProductError).problems).toEqual(problems);
+    expect(error.message.split("; ")).toEqual([
+      "SKU can't contain spaces",
+      "Name (Español) is required",
+      "Description (English) can be at most 2000 characters, not 2001",
+      "The English translation is required",
+      '"es-mx" is the same language as another translation',
+      "Price can have at most 30 digits before the decimal point",
+    ]);
+  });
+
+  test("falls back to the status for a failure the server doesn't explain", async () => {
+    const response = new Response("", { status: 500 });
+
+    const error = await responseError(response, "Could not save");
+
+    expect(error.message).toBe(httpError("Could not save", response).message);
+    expect(error.message).toContain("500");
+  });
+});

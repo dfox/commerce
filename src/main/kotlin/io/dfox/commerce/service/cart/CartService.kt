@@ -51,8 +51,6 @@ class CartService(
 
     suspend fun findProductsByIds(ids: Set<ProductId>) = productRepository.findByIds(ids)
 
-    suspend fun findProductById(id: ProductId) = productRepository.findById(id)
-
     suspend fun findCart(cartId: CartId): Result<Cart, CartServiceError> =
         cartRepository.findCart(cartId).toResultOr { CartNotFound(cartId) }.publishError()
 

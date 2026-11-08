@@ -293,7 +293,7 @@ function ProductPanel({
 }
 
 /** Every language the form offers, as well as any that the product already has */
-function editableTexts(translations: Translations = {}): Translations {
+export function editableTexts(translations: Translations = {}): Translations {
   const empty = Object.fromEntries(
     LANGUAGES.map(({ code }) => [code, { name: "", description: "" }]),
   );
@@ -301,7 +301,7 @@ function editableTexts(translations: Translations = {}): Translations {
 }
 
 /** Clearing a language removes its translation, but the default language always stays */
-function filledInTexts(texts: Translations): Translations {
+export function filledInTexts(texts: Translations): Translations {
   return Object.fromEntries(
     Object.entries(texts).filter(
       ([code, { name, description }]) =>
@@ -315,7 +315,7 @@ function isInvalid(problems: FieldProblem[], field: string): boolean {
 }
 
 /** The languages that the problems are about, including one whose translation is missing */
-function languagesWithProblems(problems: FieldProblem[]): string[] {
+export function languagesWithProblems(problems: FieldProblem[]): string[] {
   return LANGUAGES.map(({ code }) => code).filter((code) =>
     problems.some(
       (problem) =>

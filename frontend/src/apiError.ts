@@ -11,13 +11,14 @@ type Shortage = {
  * NOT_AN_AMOUNT comes from the form instead, when it can't read the price that was typed.
  */
 export type FieldProblem = { field: string } & (
-  | { error: "BLANK" }
+  | { error: "REQUIRED" }
   | { error: "MAX_LENGTH_EXCEEDED"; expected: number; actual: number }
   | { error: "PATTERN_MISMATCH" }
   | { error: "NEGATIVE"; actual: string }
   | { error: "MAX_DECIMAL_PLACES_EXCEEDED"; expected: number; actual: number }
   | { error: "MAX_WHOLE_DIGITS_EXCEEDED"; expected: number; actual: number }
   | { error: "MISSING_KEY"; expected: string }
+  | { error: "DUPLICATE_KEY"; actual: string }
   | { error: "NO_LANGUAGE"; actual: string }
   | { error: "MALFORMED_LANGUAGE_TAG"; tag: string }
   | { error: "NOT_AN_AMOUNT" }
@@ -89,8 +90,8 @@ function fieldLabel(field: string): string {
 function problemMessage(problem: FieldProblem): string {
   const field = fieldLabel(problem.field);
   switch (problem.error) {
-    case "BLANK":
-      return i18n.t("errors.blank", { field });
+    case "REQUIRED":
+      return i18n.t("errors.required", { field });
     case "MAX_LENGTH_EXCEEDED":
       return i18n.t("errors.maxLengthExceeded", { field, expected: problem.expected, actual: problem.actual });
     case "PATTERN_MISMATCH":
@@ -104,6 +105,9 @@ function problemMessage(problem: FieldProblem): string {
       return i18n.t("errors.maxWholeDigitsExceeded", { field, count: problem.expected });
     case "MISSING_KEY":
       return i18n.t("errors.missingTranslation", { language: languageName(problem.expected) });
+    case "DUPLICATE_KEY":
+      // The tag as it was sent, which is what tells the two apart
+      return i18n.t("errors.duplicateLanguage", { tag: problem.field.slice("translations.".length) });
     case "NO_LANGUAGE":
       return i18n.t("errors.invalidLanguage", { tag: problem.actual });
     case "MALFORMED_LANGUAGE_TAG":

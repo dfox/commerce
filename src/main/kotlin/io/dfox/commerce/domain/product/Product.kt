@@ -1,11 +1,7 @@
 package io.dfox.commerce.domain.product
 
-import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen
-import com.github.michaelbull.result.map
-import com.github.michaelbull.result.mapError
-import com.sun.tools.javac.code.TypeAnnotationPosition.field
 import io.dfox.commerce.domain.Money.Companion.USD
 import io.dfox.commerce.validation.*
 import java.math.BigDecimal
@@ -53,16 +49,6 @@ data class Product private constructor(
             ) { validSku, translations, money ->
                 ProductCreated(id, createdAt, validSku, translations, money)
             }
-
-        fun of(
-            id: ProductId,
-            version: Int,
-            sku: String,
-            translations: ProductTranslations,
-            price: Money
-        ): Result<Product, ValidationError> =
-            field("sku", sku(sku))
-                .map { validSku -> Product(id, version, validSku, translations, price) }
 
         fun applyCreate(event: ProductCreated): Product =
             Product(event.productId, 0, event.sku, event.translations, event.price)

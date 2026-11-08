@@ -25,16 +25,6 @@ fun maxLength(string: String, length: Int): Result<String, MaxLengthExceeded> =
         Ok(string)
     }
 
-data object Blank : ValidationError
-
-fun notBlank(string: String): Result<String, Blank> =
-    if (string.isBlank()) {
-        Err(Blank)
-    }
-    else {
-        Ok(string)
-    }
-
 data object Required : ValidationError
 
 fun required(string: String): Result<String, Required> =
@@ -114,6 +104,19 @@ fun <K, V> containsKey(map: Map<K, V>, key: K): Result<Map<K, V>, MissingKey<K>>
     }
     else {
         Ok(map)
+    }
+
+data class DuplicateKey<K>(
+    val actual: K
+): ValidationError
+
+/** [key] appears only once in [keys], which can repeat one, such as two tags read as the same locale */
+fun <K> uniqueKey(key: K, keys: Collection<K>): Result<K, DuplicateKey<K>> =
+    if (keys.count { it == key } > 1) {
+        Err(DuplicateKey(key))
+    }
+    else {
+        Ok(key)
     }
 
 data class NoLanguage(

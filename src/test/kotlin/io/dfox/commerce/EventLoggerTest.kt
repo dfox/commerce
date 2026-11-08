@@ -26,7 +26,7 @@ import io.dfox.commerce.service.cart.CartSnapshotsUpdated
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.checkout.CheckoutServiceError.CheckoutClosed
 import io.dfox.commerce.service.checkout.CheckoutServiceError.ReservationExpiryFailed
-import io.dfox.commerce.validation.Blank
+import io.dfox.commerce.validation.Required
 import io.dfox.commerce.validation.FieldInvalid
 import io.dfox.commerce.validation.MissingKey
 import kotlinx.coroutines.flow.flowOf
@@ -128,7 +128,7 @@ class EventLoggerTest {
         val logged = logged(
             InvalidProduct(
                 listOf(
-                    FieldInvalid("translations", FieldInvalid("es", FieldInvalid("name", Blank))),
+                    FieldInvalid("translations", FieldInvalid("es", FieldInvalid("name", Required))),
                     FieldInvalid("translations", MissingKey(Locale.forLanguageTag("es-MX")))
                 )
             )
@@ -137,7 +137,7 @@ class EventLoggerTest {
         val errors = logged.json()["errors"]
         assertEquals(Level.WARN, logged.level)
         assertEquals("FieldInvalid", errors[0]["type"].asText())
-        assertEquals("Blank", errors[0]["error"]["error"]["error"]["type"].asText())
+        assertEquals("Required", errors[0]["error"]["error"]["error"]["type"].asText())
         assertEquals("MissingKey", errors[1]["error"]["type"].asText())
         assertEquals("es-MX", errors[1]["error"]["expected"].asText())
     }

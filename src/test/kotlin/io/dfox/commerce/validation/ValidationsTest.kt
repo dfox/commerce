@@ -17,9 +17,17 @@ class ValidationsTest {
     }
 
     @Test
-    fun testNotBlank() {
-        assertEquals(" a ", notBlank(" a ").unwrap())
-        listOf("", " ", "\t\n").forEach { assertEquals(Blank, notBlank(it).getError(), it) }
+    fun testRequiredTrims() {
+        assertEquals("a", required(" a ").unwrap())
+        listOf("", " ", "\t\n").forEach { assertEquals(Required, required(it).getError(), it) }
+    }
+
+    @Test
+    fun testUniqueKey() {
+        val keys = listOf("en", "es", "es")
+
+        assertEquals("en", uniqueKey("en", keys).unwrap())
+        assertEquals(DuplicateKey("es"), uniqueKey("es", keys).getError())
     }
 
     @Test

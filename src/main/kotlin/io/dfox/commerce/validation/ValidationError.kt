@@ -8,7 +8,7 @@ sealed interface ValidationError
 
 /**
  * Says which field [error] is about. A field inside another is tagged at each level, so
- * `FieldInvalid("translations", FieldInvalid("es", FieldInvalid("name", Blank)))` is the Spanish
+ * `FieldInvalid("translations", FieldInvalid("es", FieldInvalid("name", Required)))` is the Spanish
  * name.
  */
 data class FieldInvalid(

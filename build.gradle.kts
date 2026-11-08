@@ -7,6 +7,7 @@ plugins {
     kotlin("plugin.serialization") version "2.0.21"
     id("com.google.devtools.ksp") version "2.3.4"
     id("com.github.node-gradle.node") version "7.1.0"
+    jacoco
 }
 
 group = "io.dfox.commerce"
@@ -47,10 +48,45 @@ val buildFrontend = tasks.register<NpmTask>("buildFrontend") {
     outputs.dir(layout.buildDirectory.dir("frontend"))
 }
 
+val testFrontend = tasks.register<NpmTask>("testFrontend") {
+    description = "Runs the React app's tests."
+    dependsOn(tasks.npmInstall)
+    args = listOf("test")
+    inputs.dir("frontend/src")
+    inputs.files(
+        "frontend/package.json",
+        "frontend/package-lock.json",
+        "frontend/tsconfig.json",
+        "frontend/vitest.config.ts"
+    )
+}
+
+tasks.test {
+    dependsOn(testFrontend)
+}
+
 tasks.processResources {
     from(buildFrontend) {
         into("static")
     }
+}
+
+jacoco {
+    toolVersion = "0.8.14"
+}
+
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports {
+        xml.required = true
+        html.required = true
+    }
+    // The collect overloads only pass their results on to the list version, which has the tests
+    classDirectories.setFrom(
+        files(classDirectories.files.map { dir ->
+            fileTree(dir) { exclude("io/dfox/commerce/validation/CollectOverloadsKt*") }
+        })
+    )
 }
 
 dependencies {

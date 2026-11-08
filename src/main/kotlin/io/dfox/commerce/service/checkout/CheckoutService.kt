@@ -110,7 +110,10 @@ class CheckoutService(
                 // Another request started a checkout after the check above
                 is ActiveReservationExists -> Ok(error.existing)
                 is RepositoryInsufficientStock -> Err(error.toServiceError())
-                else -> Err(error.toServiceError(cartId))
+                // Reserving only refuses for those two reasons
+                is ReservationNotFound, is ReservationClosed, is ReservationInProgress, is InvalidStockQuantity,
+                is RepositoryStockLimitExceeded ->
+                    throw IllegalStateException("Unexpected error reserving for cart $cartId: $error")
             }
         }
         return holdCart(cart, reserved, at)

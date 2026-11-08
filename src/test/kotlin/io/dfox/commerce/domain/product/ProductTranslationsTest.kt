@@ -4,6 +4,7 @@ import io.dfox.commerce.validation.FieldInvalid
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.validation.Required
+import io.dfox.commerce.validation.DuplicateKey
 import io.dfox.commerce.validation.MalformedLanguageTag
 import io.dfox.commerce.validation.MaxLengthExceeded
 import io.dfox.commerce.validation.MissingKey
@@ -69,6 +70,17 @@ class ProductTranslationsTest {
     }
 
     @Test
+    fun testTextIsTrimmedBeforeItsLengthIsChecked() {
+        val longest = "x".repeat(Product.MAX_NAME_LENGTH)
+
+        val text = ProductText.of("  Lamp  ", " $longest ").unwrap()
+
+        assertEquals("Lamp", text.name)
+        assertEquals(longest, text.description)
+        assertEquals(longest, ProductText.of(" $longest ", "A description").unwrap().name)
+    }
+
+    @Test
     fun testReportsTheNameAndDescriptionTogether() {
         val tooLong = "x".repeat(Product.MAX_DESCRIPTION_LENGTH + 1)
 
@@ -115,6 +127,27 @@ class ProductTranslationsTest {
             ),
             ProductTranslations.parse(
                 mapOf("en" to ProductTextInput("Lamp", "A description"), "en_US" to ProductTextInput(" ", "A description"))
+            ).getError()
+        )
+    }
+
+    @Test
+    fun testParseReportsEveryTagForTheSameLocale() {
+        val mexico = Locale.forLanguageTag("es-MX")
+
+        assertEquals(
+            listOf(
+                FieldInvalid("es-MX", DuplicateKey(mexico)),
+                FieldInvalid("es-mx", DuplicateKey(mexico)),
+                FieldInvalid("es-MX-u-ca-gregory", DuplicateKey(mexico))
+            ),
+            ProductTranslations.parse(
+                mapOf(
+                    "en" to ProductTextInput("Lamp", "A description"),
+                    "es-MX" to ProductTextInput("Lamparita", "A description"),
+                    "es-mx" to ProductTextInput("Lámpara", "A description"),
+                    "es-MX-u-ca-gregory" to ProductTextInput("Lámpara", "A description")
+                )
             ).getError()
         )
     }

@@ -78,18 +78,17 @@ class AdminService(
     ): Result<ProductWithStock, AdminServiceError> {
         val product = productRepository.findById(id)
             ?: return Err(ProductNotFound(id))
+        // Checked first, so that fixing a stale form's mistakes doesn't then find it out of date
+        if (version != product.version) {
+            return Err(ProductChanged(id))
+        }
 
         return product.update(texts, price, clock())
             .mapError { errors -> InvalidProduct(errors) }
             .andThen { event ->
-                if (version != product.version) {
-                    Err(ProductChanged(id))
-                }
-                else {
-                    productRepository.save(event)
-                        .map { withStock(product.applyEvent(event)) }
-                        .mapError { error -> error.toServiceError() }
-                }
+                productRepository.save(event)
+                    .map { withStock(product.applyEvent(event)) }
+                    .mapError { error -> error.toServiceError() }
             }
     }
 

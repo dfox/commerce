@@ -167,12 +167,12 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testUpdateProductReportsInvalidValuesBeforeAStaleVersion() = runBlocking {
+    fun testUpdateProductReportsAStaleVersionBeforeInvalidValues() = runBlocking {
         saveProduct()
         val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", "A description").unwrap().toInput(), cents(1)).unwrap()
 
         assertEquals(
-            InvalidProduct(listOf(FieldInvalid("price", Negative(BigDecimal("-0.01"))))),
+            ProductChanged(id),
             service.updateProduct(id, 0, ProductTranslations.default("Newest", "A description").unwrap().toInput(), cents(-1)).getError()
         )
     }

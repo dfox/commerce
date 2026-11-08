@@ -484,20 +484,15 @@ class InMemoryInventoryRepositoryTest {
     }
 
     @Test
-    fun testReleaseOfCompletingReservationOnlyAllowedWhenCartChanged() = runBlocking {
+    fun testCompletingReservationCannotBeReleasedForAnyReason() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val reservation = completing(reservationOf(productA to 2))
 
-        assertInventoryError(
-            ReservationInProgress(reservation.id),
-            repository.release(reservation.id, ReleaseReason.CANCELLED, at)
-        )
+        ReleaseReason.entries.forEach { reason ->
+            assertInventoryError(ReservationInProgress(reservation.id), repository.release(reservation.id, reason, at))
+        }
+        assertEquals(ReservationStatus.Completing, repository.findReservation(reservation.id)?.status)
         assertStock(productA, 10, 2)
-
-        val released = repository.release(reservation.id, ReleaseReason.CART_CHANGED, at).unwrap()
-
-        assertEquals(ReservationStatus.Released(ReleaseReason.CART_CHANGED), released.status)
-        assertStock(productA, 10, 0)
     }
 
     @Test
