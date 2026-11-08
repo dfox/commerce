@@ -9,14 +9,13 @@ import io.dfox.commerce.service.eventFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.uuid.Uuid
 
 class InMemoryProductRepository : ProductRepository {
 
     private class Stored(val product: Product, val events: List<ProductEvent>)
 
-    private val storedById = ConcurrentHashMap<Uuid, Stored>()
-    private val idsBySku = ConcurrentHashMap<String, Uuid>()
+    private val storedById = ConcurrentHashMap<ProductId, Stored>()
+    private val idsBySku = ConcurrentHashMap<String, ProductId>()
 
     private val _events = eventFlow<ProductEvent>()
 
@@ -25,10 +24,10 @@ class InMemoryProductRepository : ProductRepository {
     override suspend fun findAll(): List<Product> =
         storedById.values.map { it.product }.sortedBy { it.name }
 
-    override suspend fun findById(id: Uuid): Product? = storedById[id]?.product
+    override suspend fun findById(id: ProductId): Product? = storedById[id]?.product
 
-    override suspend fun findByIds(ids: Set<Uuid>): Map<Uuid, Product> =
-        ids.fold(mutableMapOf<Uuid, Product>()) { acc, id ->
+    override suspend fun findByIds(ids: Set<ProductId>): Map<ProductId, Product> =
+        ids.fold(mutableMapOf<ProductId, Product>()) { acc, id ->
             val product = findById(id)
             if (product != null) {
                 acc[id] = product
@@ -36,7 +35,7 @@ class InMemoryProductRepository : ProductRepository {
             acc
         }.toMap()
 
-    override suspend fun findEvents(productId: Uuid, fromSequenceNumber: Int): List<ProductEvent> =
+    override suspend fun findEvents(productId: ProductId, fromSequenceNumber: Int): List<ProductEvent> =
         storedById[productId]?.events?.drop(fromSequenceNumber).orEmpty()
 
     override suspend fun save(event: ProductEvent): Result<Unit, ProductRepositoryError> {

@@ -1,5 +1,8 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.inventory.ReservationId
 import io.dfox.commerce.infrastructure.payment.FakePaymentProcessor
 import io.dfox.commerce.domain.product.toInput
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
@@ -64,9 +67,9 @@ import io.dfox.commerce.api.Stock as ApiStock
 
 class ServerTest {
 
-    private val cartId = Uuid.random()
-    private val productA = Uuid.random()
-    private val productB = Uuid.random()
+    private val cartId = CartId.random()
+    private val productA = ProductId.random()
+    private val productB = ProductId.random()
     private val createdAt = Instant.parse("2026-01-01T12:00:00Z")
     private val addedAt = Instant.parse("2026-01-02T12:00:00Z")
 
@@ -135,7 +138,7 @@ class ServerTest {
         block()
     }
 
-    private suspend fun Dependencies.saveProduct(id: Uuid, name: String = "Product $id", stock: Int = 100) {
+    private suspend fun Dependencies.saveProduct(id: ProductId, name: String = "Product $id", stock: Int = 100) {
         productRepository.saveNew(id, name)
         if (stock > 0) {
             inventoryRepository.receive(id, stock, createdAt).unwrap()
@@ -143,9 +146,9 @@ class ServerTest {
     }
 
     /** Starts a checkout of [forCart], holding [quantity] of [productId] */
-    private suspend fun Dependencies.reserve(forCart: Uuid, productId: Uuid, quantity: Int) {
+    private suspend fun Dependencies.reserve(forCart: CartId, productId: ProductId, quantity: Int) {
         val reservation = Reservation(
-            Uuid.random(),
+            ReservationId.random(),
             forCart,
             2,
             listOf(ReservationLine(productId, quantity, Money.usd(1000).unwrap())),
@@ -246,13 +249,13 @@ class ServerTest {
 
     @Test
     fun `post adds new item and stores it`() = serverTest { dependencies ->
-        val newProduct = Uuid.random()
+        val newProduct = ProductId.random()
         dependencies.saveProduct(newProduct)
 
         val response = postItem(body = """{"productId":"$newProduct","quantity":3}""")
 
         assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals(3, response.toCart().items.first { it.productId == newProduct }.quantity)
+        assertEquals(3, response.toCart().items.first { it.productId == newProduct.value }.quantity)
 
         val stored = dependencies.cartRepository.findCart(cartId)
         assertEquals(3, stored?.version)
@@ -264,18 +267,18 @@ class ServerTest {
         val response = postItem(body = """{"productId":"$productA","quantity":3}""")
 
         assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals(4, response.toCart().items.first { it.productId == productA }.quantity)
+        assertEquals(4, response.toCart().items.first { it.productId == productA.value }.quantity)
     }
 
     @Test
     fun `items stay in the order they were added when quantities change`() = serverTest { dependencies ->
-        val newProduct = Uuid.random()
+        val newProduct = ProductId.random()
         dependencies.saveProduct(newProduct)
         val _ = postItem(body = """{"productId":"$newProduct","quantity":1}""")
 
         val response = patchQuantity(body = """{"quantity":5}""")
 
-        assertEquals(listOf(productA, productB, newProduct), response.toCart().items.map { it.productId })
+        assertEquals(listOf(productA.value, productB.value, newProduct.value), response.toCart().items.map { it.productId })
     }
 
     @Test
@@ -314,7 +317,7 @@ class ServerTest {
 
     @Test
     fun `post returns conflict naming a product with too little stock`() = serverTest { dependencies ->
-        val product = Uuid.random()
+        val product = ProductId.random()
         dependencies.saveProduct(product, "Limited Lamp", 2)
 
         val response = postItem(body = """{"productId":"$product","quantity":3}""")
@@ -329,7 +332,7 @@ class ServerTest {
 
     @Test
     fun `post returns conflict naming a product that is out of stock`() = serverTest { dependencies ->
-        val product = Uuid.random()
+        val product = ProductId.random()
         dependencies.saveProduct(product, "Missing Mug", 0)
 
         val response = postItem(body = """{"productId":"$product","quantity":1}""")
@@ -395,7 +398,7 @@ class ServerTest {
         val response = patchQuantity(body = """{"quantity":5}""")
 
         assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals(5, response.toCart().items.first { it.productId == productA }.quantity)
+        assertEquals(5, response.toCart().items.first { it.productId == productA.value }.quantity)
 
         val stored = dependencies.cartRepository.findCart(cartId)
         assertEquals(3, stored?.version)
@@ -411,7 +414,7 @@ class ServerTest {
 
     @Test
     fun `patch returns conflict when increasing beyond the stock`() = serverTest { dependencies ->
-        val product = Uuid.random()
+        val product = ProductId.random()
         dependencies.saveProduct(product, "Limited Lamp", 2)
         val _ = postItem(body = """{"productId":"$product","quantity":1}""")
 
@@ -426,15 +429,15 @@ class ServerTest {
 
     @Test
     fun `patch can decrease when more is in the cart than is available`() = serverTest { dependencies ->
-        val product = Uuid.random()
+        val product = ProductId.random()
         dependencies.saveProduct(product, "Limited Lamp", 5)
         val _ = postItem(body = """{"productId":"$product","quantity":4}""")
-        dependencies.reserve(Uuid.random(), product, 4)
+        dependencies.reserve(CartId.random(), product, 4)
 
         val response = patchQuantity("/cart/$cartId/items/$product", """{"quantity":2}""")
 
         assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals(2, response.toCart().items.first { it.productId == product }.quantity)
+        assertEquals(2, response.toCart().items.first { it.productId == product.value }.quantity)
     }
 
     @Test
@@ -530,7 +533,7 @@ class ServerTest {
         val response = client.delete("/cart/$cartId/items/$productA")
 
         assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals(listOf(productB), response.toCart().items.map { it.productId })
+        assertEquals(listOf(productB.value), response.toCart().items.map { it.productId })
 
         val stored = dependencies.cartRepository.findCart(cartId)
         assertEquals(3, stored?.version)
@@ -562,7 +565,7 @@ class ServerTest {
 
     @Test
     fun `get products returns all products sorted by name`() = serverTest { dependencies ->
-        val product = Uuid.random()
+        val product = ProductId.random()
         dependencies.productRepository.saveNew(product, "Gadget", "sku456", "A handy gadget")
 
         val response = client.get("/products")
@@ -573,29 +576,29 @@ class ServerTest {
         val names = products.map { it.name }
         assertEquals(names.sorted(), names)
         assertEquals(
-            ApiProduct(product, "sku456", "Gadget", "A handy gadget", ApiMoney("10.00", "USD"), 0),
-            products.single { it.id == product }
+            ApiProduct(product.value, "sku456", "Gadget", "A handy gadget", ApiMoney("10.00", "USD"), 0),
+            products.single { it.id == product.value }
         )
     }
 
     @Test
     fun `get products subtracts reserved stock from what is available`() = serverTest { dependencies ->
-        val product = Uuid.random()
+        val product = ProductId.random()
         dependencies.saveProduct(product, "Limited Lamp", 7)
-        dependencies.reserve(Uuid.random(), product, 2)
+        dependencies.reserve(CartId.random(), product, 2)
 
         val products = client.get("/products").toProducts()
 
-        assertEquals(5, products.single { it.id == product }.available)
+        assertEquals(5, products.single { it.id == product.value }.available)
     }
 
     @Test
     fun `get products counts expired stock as available without releasing it`() = serverTest { dependencies ->
-        val product = Uuid.random()
+        val product = ProductId.random()
         dependencies.saveProduct(product, "Limited Lamp", 7)
         val reservation = Reservation(
-            Uuid.random(),
-            Uuid.random(),
+            ReservationId.random(),
+            CartId.random(),
             1,
             listOf(ReservationLine(product, 2, Money.usd(1000).unwrap())),
             now() - 1.minutes
@@ -604,7 +607,7 @@ class ServerTest {
 
         val products = client.get("/products").toProducts()
 
-        assertEquals(7, products.single { it.id == product }.available)
+        assertEquals(7, products.single { it.id == product.value }.available)
         assertEquals(2, dependencies.inventoryRepository.findItem(product)?.reserved)
         assertEquals(
             ReservationStatus.Active,
@@ -631,7 +634,7 @@ class ServerTest {
 
     @Test
     fun `cart changes return product details for every item`() = serverTest { dependencies ->
-        val newProduct = Uuid.random()
+        val newProduct = ProductId.random()
         dependencies.saveProduct(newProduct, "Product C")
 
         val added = postItem(body = """{"productId":"$newProduct","quantity":1}""").toCart()
@@ -646,7 +649,7 @@ class ServerTest {
 
     @Test
     fun `events replays recent events and streams new ones`() = serverTest { dependencies ->
-        val newProduct = Uuid.random()
+        val newProduct = ProductId.random()
         dependencies.saveProduct(newProduct)
         val received = mutableListOf<ServerSentEvent>()
         val sseClient = createClient { install(SSE) }
@@ -679,9 +682,9 @@ class ServerTest {
 
         val event = commerceObjectMapper.readValue(added.data, ApiEvent.CartItemAdded::class.java)
         assertEquals("CartItemAdded", event.type)
-        assertEquals(cartId, event.cartId)
+        assertEquals(cartId.value, event.cartId)
         assertEquals(3, event.sequenceNumber)
-        assertEquals(newProduct, event.productId)
+        assertEquals(newProduct.value, event.productId)
         assertEquals(3, event.quantity)
     }
 
@@ -719,10 +722,10 @@ class ServerTest {
 
         val event = commerceObjectMapper.readValue(reserved.last().data, ApiEvent.StockReserved::class.java)
         assertEquals("StockReserved", event.type)
-        assertEquals(productB, event.productId)
+        assertEquals(productB.value, event.productId)
         assertEquals(2, event.sequenceNumber)
         assertEquals(2, event.quantity)
-        assertEquals(checkout?.id, event.reservationId)
+        assertEquals(checkout?.id?.value, event.reservationId)
     }
 
     @Test
@@ -736,7 +739,7 @@ class ServerTest {
         }
 
         val event = commerceObjectMapper.readValue(received.first().data, ApiEvent.StockReleased::class.java)
-        assertEquals(productA, event.productId)
+        assertEquals(productA.value, event.productId)
         assertEquals(1, event.quantity)
         assertEquals(checkout.id, event.reservationId)
         assertEquals("CANCELLED", event.reason)
@@ -757,7 +760,7 @@ class ServerTest {
 
         val event = commerceObjectMapper.readValue(received.single().data, ApiEvent.CartCheckedOut::class.java)
         assertEquals("CartCheckedOut", event.type)
-        assertEquals(cartId, event.cartId)
+        assertEquals(cartId.value, event.cartId)
         assertEquals(checkout.id, event.reservationId)
     }
 
@@ -808,7 +811,7 @@ class ServerTest {
 
     @Test
     fun `an event holds only the fields that its type has`() = serverTest { dependencies ->
-        val product = Uuid.random()
+        val product = ProductId.random()
         dependencies.saveProduct(product, "Lamp", 0)
         val received = mutableListOf<ServerSentEvent>()
 
@@ -840,10 +843,10 @@ class ServerTest {
             setBody(body)
         }
 
-    private suspend fun ApplicationTestBuilder.adminProduct(id: Uuid): ApiAdminProduct =
+    private suspend fun ApplicationTestBuilder.adminProduct(id: ProductId): ApiAdminProduct =
         commerceObjectMapper
             .readValue(client.get("/admin/products").bodyAsText(), Array<ApiAdminProduct>::class.java)
-            .single { it.id == id }
+            .single { it.id == id.value }
 
     @Test
     fun `failed requests reach the event stream`() = serverTest { dependencies ->
@@ -853,7 +856,7 @@ class ServerTest {
         val _ = client.post("/checkout/$unknown/cancel")
         val _ = sendJson(HttpMethod.Post, "/admin/products/$unknown/stock/receive", """{"quantity":1}""")
 
-        val errors = listOf(CartNotFound(unknown), CheckoutNotFound(unknown), ProductNotFound(unknown))
+        val errors = listOf(CartNotFound(CartId(unknown)), CheckoutNotFound(ReservationId(unknown)), ProductNotFound(ProductId(unknown)))
         errors.forEach { error ->
             val _ = withTimeout(10.seconds) { dependencies.events.first { it == error } }
         }
@@ -943,12 +946,12 @@ class ServerTest {
         val order = adminOrders().single()
 
         assertEquals(checkout.id, order.id)
-        assertEquals(cartId, order.cartId)
+        assertEquals(cartId.value, order.cartId)
         assertEquals(ApiMoney("30.00", "USD"), order.total)
         assertEquals(
             listOf(
-                ApiOrderLine(productA, "sku-$productA", "Product A", 1, ApiMoney("10.00", "USD"), ApiMoney("10.00", "USD")),
-                ApiOrderLine(productB, "sku-$productB", "Product B", 2, ApiMoney("10.00", "USD"), ApiMoney("20.00", "USD"))
+                ApiOrderLine(productA.value, "sku-$productA", "Product A", 1, ApiMoney("10.00", "USD"), ApiMoney("10.00", "USD")),
+                ApiOrderLine(productB.value, "sku-$productB", "Product B", 2, ApiMoney("10.00", "USD"), ApiMoney("20.00", "USD"))
             ),
             order.lines
         )
@@ -980,7 +983,7 @@ class ServerTest {
         assertEquals("order:${checkout.id}:0", received.single().id)
         val event = commerceObjectMapper.readValue(received.single().data, ApiEvent.OrderPlaced::class.java)
         assertEquals(checkout.id, event.orderId)
-        assertEquals(cartId, event.cartId)
+        assertEquals(cartId.value, event.cartId)
         assertEquals(ApiMoney("30.00", "USD"), event.total)
         assertEquals(2, event.lines.size)
     }
@@ -989,7 +992,7 @@ class ServerTest {
         """"translations":{"en":{"name":"Lamp","description":"A lamp"},"es":{"name":"Lámpara","description":"Una lámpara"}}"""
 
     /** Saves [id] with English and Spanish text */
-    private suspend fun ApplicationTestBuilder.translate(id: Uuid) {
+    private suspend fun ApplicationTestBuilder.translate(id: ProductId) {
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/$id",
@@ -998,11 +1001,11 @@ class ServerTest {
         assertEquals(HttpStatusCode.OK, response.status)
     }
 
-    private suspend fun ApplicationTestBuilder.nameOf(id: Uuid, acceptLanguage: String?): String {
+    private suspend fun ApplicationTestBuilder.nameOf(id: ProductId, acceptLanguage: String?): String {
         val response = client.get("/products") {
             acceptLanguage?.let { header(HttpHeaders.AcceptLanguage, it) }
         }
-        return response.toProducts().single { it.id == id }.name
+        return response.toProducts().single { it.id == id.value }.name
     }
 
     @Test
@@ -1010,7 +1013,7 @@ class ServerTest {
         translate(productA)
 
         val response = client.get("/products") { header(HttpHeaders.AcceptLanguage, "es") }
-        val product = response.toProducts().single { it.id == productA }
+        val product = response.toProducts().single { it.id == productA.value }
 
         assertEquals("Lámpara", product.name)
         assertEquals("Una lámpara", product.description)
@@ -1068,16 +1071,16 @@ class ServerTest {
         translate(productA)
 
         val cart = client.get("/cart/$cartId") { header(HttpHeaders.AcceptLanguage, "es") }.toCart()
-        assertEquals("Lámpara", cart.items.single { it.productId == productA }.name)
-        assertEquals("Una lámpara", cart.items.single { it.productId == productA }.description)
+        assertEquals("Lámpara", cart.items.single { it.productId == productA.value }.name)
+        assertEquals("Una lámpara", cart.items.single { it.productId == productA.value }.description)
 
         val checkout = client.post("/cart/$cartId/checkout") { header(HttpHeaders.AcceptLanguage, "es") }.toCheckout()
-        assertEquals("Lámpara", checkout.items.single { it.productId == productA }.name)
+        assertEquals("Lámpara", checkout.items.single { it.productId == productA.value }.name)
     }
 
     @Test
     fun `stock errors name the product in the language asked for`() = serverTest { dependencies ->
-        val product = Uuid.random()
+        val product = ProductId.random()
         dependencies.saveProduct(product, "Lamp", 1)
         translate(product)
 
@@ -1097,7 +1100,7 @@ class ServerTest {
 
         val response = client.get("/admin/products") { header(HttpHeaders.AcceptLanguage, "es") }
         val product = commerceObjectMapper.readValue(response.bodyAsText(), Array<ApiAdminProduct>::class.java)
-            .single { it.id == productA }
+            .single { it.id == productA.value }
 
         assertEquals("Lámpara", product.name)
         assertEquals(
@@ -1161,7 +1164,7 @@ class ServerTest {
         )
 
         val orders = client.get("/admin/orders") { header(HttpHeaders.AcceptLanguage, "es") }.bodyAsText()
-        val english = adminOrders().single().lines.single { it.productId == productA }
+        val english = adminOrders().single().lines.single { it.productId == productA.value }
 
         assertTrue(orders.contains("Lámpara"), orders)
         assertEquals("Lamp", english.name)
@@ -1199,7 +1202,7 @@ class ServerTest {
         val response = client.get("/products") { header(HttpHeaders.AcceptLanguage, "not a range!!") }
 
         assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals("Lamp", response.toProducts().single { it.id == productA }.name)
+        assertEquals("Lamp", response.toProducts().single { it.id == productA.value }.name)
     }
 
     @Test
@@ -1286,7 +1289,7 @@ class ServerTest {
 
     @Test
     fun `get admin products returns versions and stock levels`() = serverTest { dependencies ->
-        dependencies.reserve(Uuid.random(), productA, 4)
+        dependencies.reserve(CartId.random(), productA, 4)
 
         val product = adminProduct(productA)
 
@@ -1418,7 +1421,7 @@ class ServerTest {
         )
         assertEquals(HttpStatusCode.OK, response.status)
 
-        val item = client.get("/cart/$cartId").toCart().items.single { it.productId == productA }
+        val item = client.get("/cart/$cartId").toCart().items.single { it.productId == productA.value }
         val checkout = startCheckout()
         val _ = completeCheckout(checkout.id)
 
@@ -1441,7 +1444,7 @@ class ServerTest {
         assertEquals("sku-$productA", updated.sku)
         assertEquals("Renamed", updated.name)
 
-        val item = client.get("/cart/$cartId").toCart().items.single { it.productId == productA }
+        val item = client.get("/cart/$cartId").toCart().items.single { it.productId == productA.value }
         assertEquals("Renamed", item.name)
         assertEquals(ApiMoney("25.00", "USD"), item.unitPrice)
     }
@@ -1485,7 +1488,7 @@ class ServerTest {
 
     @Test
     fun `receive and remove change stock`() = serverTest { dependencies ->
-        val product = Uuid.random()
+        val product = ProductId.random()
         dependencies.saveProduct(product, stock = 10)
 
         val received = sendJson(HttpMethod.Post, "/admin/products/$product/stock/receive", """{"quantity":5}""")
@@ -1499,9 +1502,9 @@ class ServerTest {
 
     @Test
     fun `remove cannot take stock that a checkout holds`() = serverTest { dependencies ->
-        val product = Uuid.random()
+        val product = ProductId.random()
         dependencies.saveProduct(product, "Lamp", 10)
-        dependencies.reserve(Uuid.random(), product, 8)
+        dependencies.reserve(CartId.random(), product, 8)
 
         val response = sendJson(HttpMethod.Post, "/admin/products/$product/stock/remove", """{"quantity":3}""")
 
@@ -1532,7 +1535,7 @@ class ServerTest {
 
     @Test
     fun `events reports product changes and removed stock`() = serverTest { dependencies ->
-        val product = Uuid.random()
+        val product = ProductId.random()
         dependencies.saveProduct(product, "Lamp", 10)
         val _ = sendJson(
             HttpMethod.Put,
@@ -1552,7 +1555,7 @@ class ServerTest {
         val updated = received.single { it.eventType == "ProductUpdated" }
         assertEquals("product:$product:1", updated.id)
         val event = commerceObjectMapper.readValue(updated.data, ApiEvent.ProductUpdated::class.java)
-        assertEquals(product, event.productId)
+        assertEquals(product.value, event.productId)
         assertEquals("Desk Lamp", event.name)
         assertEquals(ApiMoney("25.00", "USD"), event.price)
 
@@ -1568,13 +1571,13 @@ class ServerTest {
         assertEquals(HttpStatusCode.OK, response.status)
 
         val checkout = response.toCheckout()
-        assertEquals(cartId, checkout.cartId)
+        assertEquals(cartId.value, checkout.cartId)
         assertEquals("ACTIVE", checkout.status)
         assertTrue(checkout.expiresAt > now())
         assertEquals(
             listOf(
-                ApiCheckoutItem(productA, "sku-$productA", "Product A", 1, ApiMoney("10.00", "USD"), ApiMoney("10.00", "USD")),
-                ApiCheckoutItem(productB, "sku-$productB", "Product B", 2, ApiMoney("10.00", "USD"), ApiMoney("20.00", "USD"))
+                ApiCheckoutItem(productA.value, "sku-$productA", "Product A", 1, ApiMoney("10.00", "USD"), ApiMoney("10.00", "USD")),
+                ApiCheckoutItem(productB.value, "sku-$productB", "Product B", 2, ApiMoney("10.00", "USD"), ApiMoney("20.00", "USD"))
             ),
             checkout.items
         )
@@ -1582,7 +1585,7 @@ class ServerTest {
         assertEquals(2, dependencies.inventoryRepository.findItem(productB)?.reserved)
     }
 
-    private suspend fun Dependencies.changePrice(id: Uuid, cents: Long) {
+    private suspend fun Dependencies.changePrice(id: ProductId, cents: Long) {
         productRepository.changePrice(id, cents)
     }
 
@@ -1592,7 +1595,7 @@ class ServerTest {
 
         val cart = client.get("/cart/$cartId").toCart()
 
-        val item = cart.items.single { it.productId == productB }
+        val item = cart.items.single { it.productId == productB.value }
         assertEquals(ApiMoney("2.50", "USD"), item.unitPrice)
         assertEquals(ApiMoney("5.00", "USD"), item.lineTotal)
         assertEquals(ApiMoney("15.00", "USD"), cart.total)
@@ -1657,7 +1660,7 @@ class ServerTest {
 
     @Test
     fun `post checkout returns conflict for an empty cart`() = serverTest { dependencies ->
-        val emptyCart = Uuid.random()
+        val emptyCart = CartId.random()
         dependencies.cartRepository.save(Cart.create(emptyCart, createdAt)).unwrap()
 
         val response = client.post("/cart/$emptyCart/checkout")
@@ -1668,14 +1671,14 @@ class ServerTest {
 
     @Test
     fun `post checkout returns conflict naming every short item`() = serverTest { dependencies ->
-        val lamp = Uuid.random()
-        val mug = Uuid.random()
+        val lamp = ProductId.random()
+        val mug = ProductId.random()
         dependencies.saveProduct(lamp, "Limited Lamp", 2)
         dependencies.saveProduct(mug, "Missing Mug", 1)
         val _ = postItem(body = """{"productId":"$lamp","quantity":2}""")
         val _ = postItem(body = """{"productId":"$mug","quantity":1}""")
-        dependencies.reserve(Uuid.random(), lamp, 1)
-        dependencies.reserve(Uuid.random(), mug, 1)
+        dependencies.reserve(CartId.random(), lamp, 1)
+        dependencies.reserve(CartId.random(), mug, 1)
 
         val response = client.post("/cart/$cartId/checkout")
 
@@ -1806,7 +1809,7 @@ class ServerTest {
     @Test
     fun `complete returns conflict after expiry and returns the stock`() = serverTest { dependencies ->
         val reservation = Reservation(
-            Uuid.random(),
+            ReservationId.random(),
             cartId,
             2,
             listOf(ReservationLine(productA, 1, Money.usd(1000).unwrap())),
@@ -1816,7 +1819,7 @@ class ServerTest {
 
         assertEquals(HttpStatusCode.NotFound, client.get("/cart/$cartId/checkout").status)
 
-        val response = completeCheckout(reservation.id)
+        val response = completeCheckout(reservation.id.value)
 
         assertEquals(HttpStatusCode.Conflict, response.status)
         assertErrorBody("""{"code":"CHECKOUT_EXPIRED"}""", response)
@@ -1841,7 +1844,7 @@ class ServerTest {
             assertEquals(HttpStatusCode.NotFound, client.get("/cart/$cartId/checkout").status)
 
             // Nothing holds the cart, so the shopper can start again with what it now holds
-            assertEquals(3, startCheckout().items.single { it.productId == productA }.quantity)
+            assertEquals(3, startCheckout().items.single { it.productId == productA.value }.quantity)
         }
     }
 
@@ -1908,7 +1911,7 @@ class ServerTest {
         val response = postItem(body = """{"productId":"$productA","quantity":2}""")
 
         assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals(listOf(productA), response.toCart().items.map { it.productId })
+        assertEquals(listOf(productA.value), response.toCart().items.map { it.productId })
         assertEquals(1, startCheckout().items.size)
     }
 }

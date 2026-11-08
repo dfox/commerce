@@ -1,7 +1,8 @@
 package io.dfox.commerce.domain.order
 
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.product.ProductId
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.product.ProductTranslations
 
@@ -10,7 +11,7 @@ import io.dfox.commerce.domain.product.ProductTranslations
  * keeps every translation, so that it can be shown in any language afterwards.
  */
 data class OrderLine(
-    val productId: Uuid,
+    val productId: ProductId,
     val sku: String,
     val translations: ProductTranslations,
     val quantity: Int,
@@ -29,8 +30,8 @@ data class OrderLine(
 /** A completed purchase. An order's ID is the ID of the checkout that it came from. */
 @ConsistentCopyVisibility
 data class Order private constructor(
-    val id: Uuid,
-    val cartId: Uuid,
+    val id: OrderId,
+    val cartId: CartId,
     val placedAt: Instant,
     val lines: List<OrderLine>
 ) {
@@ -44,7 +45,7 @@ data class Order private constructor(
         get() = lines.map { it.lineTotal }.reduce(Money::plus)
 
     companion object {
-        fun place(id: Uuid, cartId: Uuid, lines: List<OrderLine>, placedAt: Instant) =
+        fun place(id: OrderId, cartId: CartId, lines: List<OrderLine>, placedAt: Instant) =
             OrderPlaced(id, placedAt, cartId, lines)
 
         fun applyPlaced(event: OrderPlaced) =

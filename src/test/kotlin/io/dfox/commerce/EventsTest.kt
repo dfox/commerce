@@ -1,5 +1,9 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.inventory.ReservationId
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.order.OrderId
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.product.ProductTranslations
@@ -37,7 +41,6 @@ import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 class EventsTest {
 
@@ -56,15 +59,17 @@ class EventsTest {
     @Test
     fun testCarriesErrorsFromEveryService() = runBlocking {
         val dependencies = Dependencies()
-        val unknown = Uuid.random()
+        val unknownCart = CartId.random()
+        val unknownCheckout = ReservationId.random()
+        val unknownProduct = ProductId.random()
 
-        val cartError = dependencies.cartService.findCart(unknown).getError()
-        val checkoutError = dependencies.checkoutService.cancel(unknown).getError()
-        val adminError = dependencies.adminService.receiveStock(unknown, 1).getError()
+        val cartError = dependencies.cartService.findCart(unknownCart).getError()
+        val checkoutError = dependencies.checkoutService.cancel(unknownCheckout).getError()
+        val adminError = dependencies.adminService.receiveStock(unknownProduct, 1).getError()
 
-        assertEquals(CartNotFound(unknown), cartError)
-        assertEquals(CheckoutNotFound(unknown), checkoutError)
-        assertEquals(ProductNotFound(unknown), adminError)
+        assertEquals(CartNotFound(unknownCart), cartError)
+        assertEquals(CheckoutNotFound(unknownCheckout), checkoutError)
+        assertEquals(ProductNotFound(unknownProduct), adminError)
         listOf(cartError, checkoutError, adminError).forEach { error ->
             val _ = dependencies.events.await { it == error }
         }
@@ -114,7 +119,7 @@ class EventsTest {
 
         val received = withTimeout(10.seconds) {
             // The later message shows that everything published before it has been seen
-            val marker = CartNotFound(Uuid.random())
+            val marker = CartNotFound(CartId.random())
             val _ = dependencies.cartService.findCart(marker.cartId).getError()
             dependencies.events.takeWhile { it != marker }.filter { it is CartSnapshotUpdatesFailed }.toList()
         }
@@ -126,9 +131,9 @@ class EventsTest {
     fun testCarriesOrderEvents() = runBlocking {
         val dependencies = Dependencies()
         val placed = Order.place(
-            Uuid.random(),
-            Uuid.random(),
-            listOf(OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), 1, Money.usd(100).unwrap())),
+            OrderId.random(),
+            CartId.random(),
+            listOf(OrderLine(ProductId.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), 1, Money.usd(100).unwrap())),
             now()
         )
 
@@ -140,7 +145,7 @@ class EventsTest {
     @Test
     fun testBurstOfEventsIsNotLost() = runBlocking {
         val dependencies = Dependencies()
-        val productId = Uuid.random()
+        val productId = ProductId.random()
         val burst = 1000
         val subscribed = CompletableDeferred<Unit>()
 

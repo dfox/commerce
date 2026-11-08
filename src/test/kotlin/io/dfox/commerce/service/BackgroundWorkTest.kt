@@ -1,5 +1,8 @@
 package io.dfox.commerce.service
 
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.inventory.ReservationId
 import io.dfox.commerce.infrastructure.payment.FakePaymentProcessor
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.service.cart.CartServiceError.CartSnapshotFailed
@@ -25,7 +28,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 import io.dfox.commerce.service.cart.CartService
 import io.dfox.commerce.service.cart.CartServiceError
 import io.dfox.commerce.service.cart.CartServiceEvent
@@ -60,8 +62,8 @@ class BackgroundWorkTest {
     @Test
     fun testUpdateSnapshotsReportsHowMany() = runBlocking {
         val repository = InMemoryCartRepository()
-        repository.save(Cart.create(Uuid.random(), startedAt)).unwrap()
-        repository.save(Cart.create(Uuid.random(), startedAt)).unwrap()
+        repository.save(Cart.create(CartId.random(), startedAt)).unwrap()
+        repository.save(Cart.create(CartId.random(), startedAt)).unwrap()
         val service = cartService(repository)
 
         assertEquals(listOf<ServiceEvent>(CartSnapshotsUpdated(startedAt, 2)), service.updateSnapshots())
@@ -70,7 +72,7 @@ class BackgroundWorkTest {
 
     @Test
     fun testUpdateSnapshotsReportsEachCartThatFailed() = runBlocking {
-        val cartId = Uuid.random()
+        val cartId = CartId.random()
         val repository = object : CartRepository by InMemoryCartRepository() {
             override suspend fun updateSnapshots() = SnapshotUpdates(1, mapOf(cartId to cause))
         }
@@ -91,7 +93,7 @@ class BackgroundWorkTest {
 
     @Test
     fun testUpdateSnapshotsPublishesEachOnOneFlowOnly() = runBlocking {
-        val cartId = Uuid.random()
+        val cartId = CartId.random()
         val repository = object : CartRepository by InMemoryCartRepository() {
             override suspend fun updateSnapshots() = SnapshotUpdates(1, mapOf(cartId to cause))
         }
@@ -146,10 +148,10 @@ class BackgroundWorkTest {
 
     @Test
     fun testExpireReservationsReleasesThemAndReportsHowMany() = runBlocking {
-        val productId = Uuid.random()
+        val productId = ProductId.random()
         val reservation = Reservation(
-            Uuid.random(),
-            Uuid.random(),
+            ReservationId.random(),
+            CartId.random(),
             1,
             listOf(ReservationLine(productId, 2, Money.usd(1000).unwrap())),
             startedAt + 10.minutes

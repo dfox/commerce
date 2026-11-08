@@ -1,5 +1,8 @@
 package io.dfox.commerce.infrastructure.revenue
 
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.order.OrderId
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.product.ProductTranslations
 import io.dfox.commerce.domain.Money
@@ -19,7 +22,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 import io.dfox.commerce.infrastructure.order.InMemoryOrderRepository
 
 class RevenueServiceTest {
@@ -29,9 +31,9 @@ class RevenueServiceTest {
 
     private fun placed(quantity: Int, price: Long): OrderPlaced =
         Order.place(
-            Uuid.random(),
-            Uuid.random(),
-            listOf(OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), quantity, Money.usd(price).unwrap())),
+            OrderId.random(),
+            CartId.random(),
+            listOf(OrderLine(ProductId.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), quantity, Money.usd(price).unwrap())),
             at
         )
 

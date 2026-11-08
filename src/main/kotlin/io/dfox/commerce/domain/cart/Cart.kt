@@ -1,17 +1,18 @@
 package io.dfox.commerce.domain.cart
 
+import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.inventory.ReservationId
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 /** [checkoutId] is the reservation of the checkout holding the cart, if one is, which stops its items changing. */
 class Cart private constructor(
-    val id: Uuid,
+    val id: CartId,
     val version: Int,
     val items: List<CartItem>,
-    val checkoutId: Uuid? = null
+    val checkoutId: ReservationId? = null
 ) {
     companion object {
         const val MAX_QUANTITY = Int.MAX_VALUE
@@ -37,13 +38,13 @@ class Cart private constructor(
             }
         }
 
-        fun create(id: Uuid, createdAt: Instant) =
+        fun create(id: CartId, createdAt: Instant) =
             CartCreated(id, createdAt)
 
         fun applyCreate(event: CartCreated) =
             Cart(event.id, 0, emptyList())
 
-        fun applyCreate(id: Uuid, createdAt: Instant): Cart =
+        fun applyCreate(id: CartId, createdAt: Instant): Cart =
             applyCreate(create(id, createdAt))
     }
 
@@ -89,13 +90,13 @@ class Cart private constructor(
         }
     }
 
-    private fun checkEventCheckout(reservationId: Uuid) {
+    private fun checkEventCheckout(reservationId: ReservationId) {
         if (checkoutId != reservationId) {
             throw IllegalStateException("Cart isn't checking out under $reservationId: $id")
         }
     }
 
-    private fun checkEventItemExists(productId: Uuid) {
+    private fun checkEventItemExists(productId: ProductId) {
         if (findItemByProductId(productId) == null) {
             throw IllegalStateException("Item not in cart: $productId")
         }
@@ -152,7 +153,7 @@ class Cart private constructor(
     }
 
     class CartItem private constructor(
-        val productId: Uuid,
+        val productId: ProductId,
         val quantity: Int,
         val updatedAt: Instant
     ) {
@@ -165,7 +166,7 @@ class Cart private constructor(
         companion object {
             // Factory method accessible only where allowed
             internal fun create(
-                productId: Uuid,
+                productId: ProductId,
                 quantity: Int,
                 updatedAt: Instant
             ): CartItem {
@@ -174,13 +175,13 @@ class Cart private constructor(
         }
     }
 
-    fun findItemByProductId(productId: Uuid): CartItem? =
+    fun findItemByProductId(productId: ProductId): CartItem? =
         items.find { item -> item.productId == productId }
 
     fun size(): Int = items.size
 
     fun addItem(
-        productId: Uuid,
+        productId: ProductId,
         quantity: Int,
         updatedAt: Instant
     ): Result<CartEvent, CartError> {
@@ -228,7 +229,7 @@ class Cart private constructor(
     }
 
     fun updateQuantity(
-        productId: Uuid,
+        productId: ProductId,
         quantity: Int,
         updatedAt: Instant
     ): Result<CartEvent, CartError> =
@@ -254,7 +255,7 @@ class Cart private constructor(
         }
 
     fun removeItem(
-        productId: Uuid,
+        productId: ProductId,
         updatedAt: Instant
     ): Result<CartEvent, CartError> =
         if (checkoutId != null) {
@@ -275,7 +276,7 @@ class Cart private constructor(
     }
 
     /** Holds the cart for the checkout under [reservationId], so that its items can't change */
-    fun startCheckout(reservationId: Uuid, at: Instant): Result<CartEvent, CartError> =
+    fun startCheckout(reservationId: ReservationId, at: Instant): Result<CartEvent, CartError> =
         if (checkoutId != null) {
             Err(CheckoutInProgress(checkoutId))
         }
@@ -288,7 +289,7 @@ class Cart private constructor(
         get() = checkoutId?.let { Held(it) }
 
     /** The cart as the checkout under [reservationId] sees it, or null if that checkout doesn't hold it */
-    fun heldBy(reservationId: Uuid): HeldCart? =
+    fun heldBy(reservationId: ReservationId): HeldCart? =
         if (checkoutId == reservationId) Held(reservationId) else null
 
     /**
@@ -296,7 +297,7 @@ class Cart private constructor(
      * it can get one of these, so neither can fail.
      */
     sealed interface HeldCart {
-        val reservationId: Uuid
+        val reservationId: ReservationId
 
         /** Lets the cart change again after its checkout ended without a sale */
         fun endCheckout(at: Instant): CartEvent
@@ -305,7 +306,7 @@ class Cart private constructor(
         fun checkOut(at: Instant): CartEvent
     }
 
-    private inner class Held(override val reservationId: Uuid) : HeldCart {
+    private inner class Held(override val reservationId: ReservationId) : HeldCart {
         override fun endCheckout(at: Instant): CartEvent = CartCheckoutEnded(id, version + 1, at, reservationId)
 
         override fun checkOut(at: Instant): CartEvent = CartCheckedOut(id, version + 1, at, reservationId)

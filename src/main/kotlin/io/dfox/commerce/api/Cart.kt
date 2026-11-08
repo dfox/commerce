@@ -1,5 +1,6 @@
 package io.dfox.commerce.api
 
+import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.product.Product
 import java.util.Locale
 import kotlin.uuid.Uuid
@@ -14,13 +15,13 @@ data class Cart(
     val total: Money?
 )
 
-fun DomainCart.toApi(products: Map<Uuid, Product>, languages: List<Locale.LanguageRange>): Cart {
+fun DomainCart.toApi(products: Map<ProductId, Product>, languages: List<Locale.LanguageRange>): Cart {
     val lineTotals = items.map { item -> products.getValue(item.productId).price * item.quantity }
     val apiItems = items.zip(lineTotals) { item, lineTotal ->
         val product = products.getValue(item.productId)
         val text = product.translations.textFor(languages)
         ApiCartItem(
-            item.productId,
+            item.productId.value,
             product.sku,
             text.name,
             text.description,
@@ -30,5 +31,5 @@ fun DomainCart.toApi(products: Map<Uuid, Product>, languages: List<Locale.Langua
             item.updatedAt
         )
     }
-    return Cart(id, apiItems, lineTotals.reduceOrNull(DomainMoney::plus)?.toApi())
+    return Cart(id.value, apiItems, lineTotals.reduceOrNull(DomainMoney::plus)?.toApi())
 }

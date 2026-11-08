@@ -1,5 +1,8 @@
 package io.dfox.commerce.service.admin
 
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.inventory.ReservationId
 import io.dfox.commerce.domain.product.toInput
 import java.math.BigDecimal
 import io.dfox.commerce.validation.PatternMismatch
@@ -28,12 +31,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 import io.dfox.commerce.service.ProductShortage
 
 class AdminServiceTest {
 
-    private val id = Uuid.random()
+    private val id = ProductId.random()
     private val startedAt = Instant.parse("2026-01-01T12:00:00Z")
     private var time = startedAt
 
@@ -63,8 +65,8 @@ class AdminServiceTest {
 
     private suspend fun reserve(quantity: Int) {
         val reservation = Reservation(
-            Uuid.random(),
-            Uuid.random(),
+            ReservationId.random(),
+            CartId.random(),
             1,
             listOf(ReservationLine(id, quantity, Money.usd(1000).unwrap())),
             startedAt + 10.minutes
@@ -79,7 +81,7 @@ class AdminServiceTest {
     fun testFindProductsIncludesStockAndZeroForNoStock() = runBlocking {
         saveProduct()
         reserve(3)
-        val unstocked = Uuid.random()
+        val unstocked = ProductId.random()
         productRepository.saveNew(unstocked, name = "Unstocked")
 
         val products = service.findProducts()

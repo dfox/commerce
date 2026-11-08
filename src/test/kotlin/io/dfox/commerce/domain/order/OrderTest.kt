@@ -1,22 +1,23 @@
 package io.dfox.commerce.domain.order
 
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.product.ProductId
 import com.github.michaelbull.result.unwrap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.product.ProductTranslations
 
 class OrderTest {
 
-    private val id = Uuid.random()
-    private val cartId = Uuid.random()
+    private val id = OrderId.random()
+    private val cartId = CartId.random()
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
     private fun line(quantity: Int, price: Long) =
-        OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), quantity, Money.usd(price).unwrap())
+        OrderLine(ProductId.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), quantity, Money.usd(price).unwrap())
 
     @Test
     fun testPlacingStartsAtSequenceZero() {

@@ -1,5 +1,8 @@
 package io.dfox.commerce.domain
 
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.inventory.ReservationId
 import com.github.michaelbull.result.unwrap
 import com.github.michaelbull.result.getError
 import io.dfox.commerce.validation.MaxDecimalPlacesExceeded
@@ -11,7 +14,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.inventory.Reservation
 import io.dfox.commerce.domain.inventory.ReservationLine
 
@@ -104,12 +106,12 @@ class MoneyTest {
     @Test
     fun testReservationTotalAddsItsLines() {
         val reservation = Reservation(
-            Uuid.random(),
-            Uuid.random(),
+            ReservationId.random(),
+            CartId.random(),
             1,
             listOf(
-                ReservationLine(Uuid.random(), 2, Money.usd(1000).unwrap()),
-                ReservationLine(Uuid.random(), 3, Money.usd(250).unwrap())
+                ReservationLine(ProductId.random(), 2, Money.usd(1000).unwrap()),
+                ReservationLine(ProductId.random(), 3, Money.usd(250).unwrap())
             ),
             Instant.parse("2026-01-01T12:00:00Z")
         )

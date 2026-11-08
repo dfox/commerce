@@ -1,7 +1,7 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.product.ProductTextInput
-import kotlin.uuid.Uuid
 
 /** A product to seed. Its ID is random per JVM. */
 class FixtureProduct(
@@ -11,7 +11,7 @@ class FixtureProduct(
     val spanishName: String,
     val spanishDescription: String,
     val priceMinorUnits: Long,
-    val id: Uuid = Uuid.random()
+    val id: ProductId = ProductId.random()
 ) {
     val texts: Map<String, ProductTextInput>
         get() = mapOf(

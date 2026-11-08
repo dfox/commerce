@@ -1,7 +1,7 @@
 package io.dfox.commerce.service.admin
 
+import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.validation.ValidationError
-import kotlin.uuid.Uuid
 import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.ServiceError
 
@@ -11,9 +11,9 @@ sealed interface AdminServiceError : ServiceError {
 
     data class DuplicateSku(val sku: String): AdminServiceError
 
-    data class ProductChanged(val productId: Uuid): AdminServiceError
+    data class ProductChanged(val productId: ProductId): AdminServiceError
 
-    data class ProductNotFound(val productId: Uuid): AdminServiceError
+    data class ProductNotFound(val productId: ProductId): AdminServiceError
 
     data class InvalidQuantity(val quantity: Int): AdminServiceError
 

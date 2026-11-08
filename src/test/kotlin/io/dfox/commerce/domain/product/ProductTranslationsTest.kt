@@ -9,7 +9,6 @@ import io.dfox.commerce.validation.MaxLengthExceeded
 import io.dfox.commerce.validation.MissingKey
 import io.dfox.commerce.validation.NoLanguage
 import java.util.Locale
-import kotlin.uuid.Uuid
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -122,7 +121,7 @@ class ProductTranslationsTest {
 
     @Test
     fun testAMissingProductIsNamedByItsId() {
-        val productId = Uuid.random()
+        val productId = ProductId.random()
 
         val text = ProductTranslations.forMissingProduct(productId).defaultText()
 

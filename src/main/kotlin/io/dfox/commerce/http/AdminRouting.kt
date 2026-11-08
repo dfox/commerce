@@ -1,5 +1,6 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.domain.product.ProductId
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.api.ApiError
@@ -67,7 +68,7 @@ fun Route.adminRoutes(
 
         put("/{id}") {
             val product = call.receive<UpdateProduct>()
-            val id = call.pathParameters.getOrFail<Uuid>("id")
+            val id = ProductId(call.pathParameters.getOrFail<Uuid>("id"))
 
             call.respondProduct(
                 adminService.updateProduct(
@@ -81,14 +82,14 @@ fun Route.adminRoutes(
 
         post("/{id}/stock/receive") {
             val quantity = call.receive<ChangeStock>().quantity
-            val id = call.pathParameters.getOrFail<Uuid>("id")
+            val id = ProductId(call.pathParameters.getOrFail<Uuid>("id"))
 
             call.respondProduct(adminService.receiveStock(id, quantity))
         }
 
         post("/{id}/stock/remove") {
             val quantity = call.receive<ChangeStock>().quantity
-            val id = call.pathParameters.getOrFail<Uuid>("id")
+            val id = ProductId(call.pathParameters.getOrFail<Uuid>("id"))
 
             call.respondProduct(adminService.removeStock(id, quantity))
         }

@@ -4,13 +4,12 @@ import com.github.michaelbull.result.unwrap
 import java.math.BigDecimal
 import kotlin.test.assertNotNull
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 private val savedAt = Instant.parse("2026-01-01T12:00:00Z")
 
 /** Saves a new product at $10.00, unless the test cares about something else */
 suspend fun ProductRepository.saveNew(
-    id: Uuid,
+    id: ProductId,
     name: String = "Product $id",
     sku: String = "sku-$id",
     description: String = "A product",
@@ -19,7 +18,7 @@ suspend fun ProductRepository.saveNew(
     save(Product.create(id, sku, ProductTranslations.default(name, description).unwrap().toInput(), cents(priceMinorUnits), savedAt).unwrap()).unwrap()
 }
 
-suspend fun ProductRepository.changePrice(id: Uuid, priceMinorUnits: Long) {
+suspend fun ProductRepository.changePrice(id: ProductId, priceMinorUnits: Long) {
     val product = assertNotNull(findById(id))
     save(product.update(product.translations.toInput(), cents(priceMinorUnits), savedAt).unwrap()).unwrap()
 }

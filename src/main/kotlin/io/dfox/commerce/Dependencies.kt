@@ -1,5 +1,6 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.cart.CartId
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.cart.Cart
 import io.dfox.commerce.domain.cart.CartRepository
@@ -81,7 +82,7 @@ open class Dependencies(
     )
 
     init {
-        val cartId = Uuid.parse("9044d7c4-7bea-4370-b9a5-cb6461b67ca2")
+        val cartId = CartId(Uuid.parse("9044d7c4-7bea-4370-b9a5-cb6461b67ca2"))
 
         runBlocking {
             Fixtures.products.forEach { product ->

@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import java.math.BigDecimal
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.product.DuplicateSku as RepositoryDuplicateSku
 import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsufficientStock
 import io.dfox.commerce.domain.product.ProductNotFound as RepositoryProductNotFound
@@ -53,7 +52,7 @@ class AdminService(
         texts: Map<String, ProductTextInput>,
         price: BigDecimal
     ): Result<ProductWithStock, AdminServiceError> =
-        Product.create(Uuid.random(), sku, texts, price, clock())
+        Product.create(ProductId.random(), sku, texts, price, clock())
             .mapError { errors -> InvalidProduct(errors) }
             .andThen { event ->
                 productRepository.save(event)
@@ -64,7 +63,7 @@ class AdminService(
 
     /** [version] is the one that the caller read, so that a stale change can't undo a newer one. */
     suspend fun updateProduct(
-        id: Uuid,
+        id: ProductId,
         version: Int,
         texts: Map<String, ProductTextInput>,
         price: BigDecimal
@@ -72,7 +71,7 @@ class AdminService(
         tryToUpdateProduct(id, version, texts, price).publishError()
 
     private suspend fun tryToUpdateProduct(
-        id: Uuid,
+        id: ProductId,
         version: Int,
         texts: Map<String, ProductTextInput>,
         price: BigDecimal
@@ -94,14 +93,14 @@ class AdminService(
             }
     }
 
-    suspend fun receiveStock(id: Uuid, quantity: Int): Result<ProductWithStock, AdminServiceError> =
+    suspend fun receiveStock(id: ProductId, quantity: Int): Result<ProductWithStock, AdminServiceError> =
         changeStock(id) { inventoryRepository.receive(id, quantity, clock()) }
 
-    suspend fun removeStock(id: Uuid, quantity: Int): Result<ProductWithStock, AdminServiceError> =
+    suspend fun removeStock(id: ProductId, quantity: Int): Result<ProductWithStock, AdminServiceError> =
         changeStock(id) { inventoryRepository.remove(id, quantity, clock()) }
 
     private suspend fun changeStock(
-        id: Uuid,
+        id: ProductId,
         change: suspend () -> Result<Unit, InventoryError>
     ): Result<ProductWithStock, AdminServiceError> =
         tryToChangeStock(id, change).publishError()
@@ -110,7 +109,7 @@ class AdminService(
         onErr { error -> _errors.tryEmit(error) }
 
     private suspend fun tryToChangeStock(
-        id: Uuid,
+        id: ProductId,
         change: suspend () -> Result<Unit, InventoryError>
     ): Result<ProductWithStock, AdminServiceError> {
         // Inventory accepts any ID, because it knows nothing about products

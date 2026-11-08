@@ -8,11 +8,10 @@ import io.dfox.commerce.service.eventFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.uuid.Uuid
 
 class InMemoryOrderRepository : OrderRepository {
 
-    private val ordersById = ConcurrentHashMap<Uuid, Order>()
+    private val ordersById = ConcurrentHashMap<OrderId, Order>()
 
     private val _events = eventFlow<OrderEvent>()
 
@@ -21,7 +20,7 @@ class InMemoryOrderRepository : OrderRepository {
     override suspend fun findAll(): List<Order> =
         ordersById.values.sortedByDescending { it.placedAt }
 
-    override suspend fun findById(id: Uuid): Order? = ordersById[id]
+    override suspend fun findById(id: OrderId): Order? = ordersById[id]
 
     override suspend fun save(event: OrderEvent): Result<Unit, OrderRepositoryError> =
         when (event) {

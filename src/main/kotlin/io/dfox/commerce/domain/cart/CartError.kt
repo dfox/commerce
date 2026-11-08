@@ -1,18 +1,20 @@
 package io.dfox.commerce.domain.cart
 
-import kotlin.uuid.Uuid
+import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.inventory.ReservationId
+
 
 sealed interface CartError
 
 data class InvalidQuantity(val quantity: Int): CartError
 
 data class QuantityLimitExceeded(
-    val productId: Uuid,
+    val productId: ProductId,
     val existingQuantity: Int,
     val requestedQuantity: Int
 ): CartError
 
-data class ItemNotInCart(val productId: Uuid): CartError
+data class ItemNotInCart(val productId: ProductId): CartError
 
 /** A checkout holds the cart, so its items can't change until that checkout ends */
-data class CheckoutInProgress(val reservationId: Uuid): CartError
+data class CheckoutInProgress(val reservationId: ReservationId): CartError

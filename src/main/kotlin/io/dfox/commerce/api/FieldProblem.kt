@@ -4,6 +4,7 @@ import io.dfox.commerce.api.FieldProblem.*
 import io.dfox.commerce.validation.Blank as DomainBlank
 import io.dfox.commerce.validation.FieldInvalid
 import io.dfox.commerce.validation.Required
+import io.dfox.commerce.validation.InvalidUuid as DomainInvalidUuid
 import io.dfox.commerce.validation.MalformedLanguageTag as DomainMalformedLanguageTag
 import io.dfox.commerce.validation.MaxDecimalPlacesExceeded as DomainMaxDecimalPlacesExceeded
 import io.dfox.commerce.validation.MaxLengthExceeded as DomainMaxLengthExceeded
@@ -61,6 +62,8 @@ sealed class FieldProblem(val error: String) {
         override val field: String,
         val tag: String
     ): FieldProblem("MALFORMED_LANGUAGE_TAG")
+
+    data class InvalidUuid(override val field: String, val actual: String): FieldProblem("INVALID_UUID")
 }
 
 fun List<ValidationError>.toApi(): List<FieldProblem> = flatMap { error -> error.toApi(emptyList()) }
@@ -81,6 +84,7 @@ private fun ValidationError.toApi(path: List<String>): List<FieldProblem> {
         is DomainNoLanguage -> listOf(NoLanguage(field, actual.toLanguageTag()))
         is DomainMalformedLanguageTag -> listOf(MalformedLanguageTag(field, tag))
         is DomainRequired -> listOf(Required(field))
+        is DomainInvalidUuid -> listOf(InvalidUuid(field, actual))
     }
 }
 

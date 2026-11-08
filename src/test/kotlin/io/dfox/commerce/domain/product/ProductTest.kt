@@ -19,12 +19,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.Money
 
 class ProductTest {
 
-    private val id = Uuid.random()
+    private val id = ProductId.random()
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
     private val lamp = ProductTranslations.default("Lamp", "A lamp").unwrap()
@@ -159,7 +158,7 @@ class ProductTest {
     @Test
     fun testRejectsEventForAnotherProduct() {
         assertFailsWith<IllegalStateException> {
-            product().applyEvent(ProductUpdated(Uuid.random(), 1, at, lamp, Money.usd(1).unwrap()))
+            product().applyEvent(ProductUpdated(ProductId.random(), 1, at, lamp, Money.usd(1).unwrap()))
         }
     }
 

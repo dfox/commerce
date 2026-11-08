@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.order
 
+import io.dfox.commerce.domain.cart.CartId
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.*
@@ -15,24 +16,23 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 class InMemoryOrderRepositoryTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val repository = InMemoryOrderRepository()
 
-    private fun placed(id: Uuid = Uuid.random(), placedAt: Instant = at) =
+    private fun placed(id: OrderId = OrderId.random(), placedAt: Instant = at) =
         Order.place(
             id,
-            Uuid.random(),
-            listOf(OrderLine(Uuid.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), 2, Money.usd(1000).unwrap())),
+            CartId.random(),
+            listOf(OrderLine(ProductId.random(), "SKU", ProductTranslations.default("Lamp", "A description").unwrap(), 2, Money.usd(1000).unwrap())),
             placedAt
         )
 
     @Test
     fun testFindByIdReturnsNullForUnknownOrder() = runBlocking {
-        assertNull(repository.findById(Uuid.random()))
+        assertNull(repository.findById(OrderId.random()))
     }
 
     @Test
@@ -59,7 +59,7 @@ class InMemoryOrderRepositoryTest {
 
     @Test
     fun testSavingAnOrderTwiceFailsAndKeepsTheFirst() = runBlocking {
-        val id = Uuid.random()
+        val id = OrderId.random()
         val first = placed(id)
         repository.save(first).unwrap()
 
@@ -69,7 +69,7 @@ class InMemoryOrderRepositoryTest {
 
     @Test
     fun testOnlyOneOfManyConcurrentSavesWins() = runBlocking {
-        val id = Uuid.random()
+        val id = OrderId.random()
 
         val results = (1..50).map {
             async(Dispatchers.Default) { repository.save(placed(id)) }
@@ -81,7 +81,7 @@ class InMemoryOrderRepositoryTest {
 
     @Test
     fun testPublishesOnlySavedEvents() = runBlocking {
-        val id = Uuid.random()
+        val id = OrderId.random()
         val first = placed(id)
         repository.save(first).unwrap()
         val _ = repository.save(placed(id)).getError()

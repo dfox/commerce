@@ -13,18 +13,17 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.uuid.Uuid
 
 class InMemoryCartRepository : CartRepository {
 
-    private val snapshots = ConcurrentHashMap<Uuid, Cart>()
-    private val eventsByCart = ConcurrentHashMap<Uuid, CopyOnWriteArrayList<CartEvent>>()
+    private val snapshots = ConcurrentHashMap<CartId, Cart>()
+    private val eventsByCart = ConcurrentHashMap<CartId, CopyOnWriteArrayList<CartEvent>>()
 
     private val _events = eventFlow<CartEvent>()
 
     override val events: SharedFlow<CartEvent> = _events.asSharedFlow()
 
-    override suspend fun findCart(id: Uuid): Cart? {
+    override suspend fun findCart(id: CartId): Cart? {
         // Read the snapshot first: snapshots are only built from saved events, so
         // the events read here are never behind this snapshot.
 
@@ -35,7 +34,7 @@ class InMemoryCartRepository : CartRepository {
 
     // Copy through a Sequence because its single iterator sees a fixed view
     // of the list, whereas List.drop can re-read the list as it grows.
-    override suspend fun findEvents(cartId: Uuid, fromSequenceNumber: Int): List<CartEvent> =
+    override suspend fun findEvents(cartId: CartId, fromSequenceNumber: Int): List<CartEvent> =
         eventsByCart[cartId]
             ?.asSequence()
             ?.drop(fromSequenceNumber)
@@ -93,7 +92,7 @@ class InMemoryCartRepository : CartRepository {
     }
 
     /** The cart's new snapshot, or null if its current one is up to date */
-    private suspend fun buildUpdatedSnapshot(id: Uuid): Result<Cart?, Exception> =
+    private suspend fun buildUpdatedSnapshot(id: CartId): Result<Cart?, Exception> =
         try {
             val snapshot = snapshots[id]
             Ok(
@@ -107,7 +106,7 @@ class InMemoryCartRepository : CartRepository {
             Err(e)
         }
 
-    private suspend fun findEventsAfter(id: Uuid, snapshot: Cart?): List<CartEvent> =
+    private suspend fun findEventsAfter(id: CartId, snapshot: Cart?): List<CartEvent> =
         findEvents(id, if (snapshot == null) 0 else snapshot.version + 1)
 
     private fun replay(snapshot: Cart?, newEvents: List<CartEvent>): Cart =

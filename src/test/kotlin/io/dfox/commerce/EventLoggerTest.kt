@@ -1,5 +1,7 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.product.ProductId
 import com.github.michaelbull.result.unwrap
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
@@ -37,7 +39,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 class EventLoggerTest {
 
@@ -59,7 +60,7 @@ class EventLoggerTest {
 
     @Test
     fun testLogsEventsAsInfoInJsonWithTheirType() {
-        val productId = Uuid.random()
+        val productId = ProductId.random()
 
         val logged = logged(StockReceived(productId, 1, at, 3)).single()
 
@@ -81,7 +82,7 @@ class EventLoggerTest {
 
     @Test
     fun testLogsMoneyInJson() {
-        val logged = logged(ProductUpdated(Uuid.random(), 1, at, ProductTranslations.default("Lamp", "A description").unwrap(), Money.usd(2500).unwrap())).single()
+        val logged = logged(ProductUpdated(ProductId.random(), 1, at, ProductTranslations.default("Lamp", "A description").unwrap(), Money.usd(2500).unwrap())).single()
 
         val price = logged.json()["price"]
         assertEquals(0, BigDecimal("25.00").compareTo(price["amount"].decimalValue()))
@@ -94,7 +95,7 @@ class EventLoggerTest {
             mapOf(ProductTranslations.DEFAULT_LOCALE to ProductText.of("Lamp", "A description").unwrap(), Locale.forLanguageTag("es") to ProductText.of("Lámpara", "A description").unwrap())
         ).unwrap()
 
-        val logged = logged(ProductUpdated(Uuid.random(), 1, at, translations, Money.usd(1).unwrap())).single()
+        val logged = logged(ProductUpdated(ProductId.random(), 1, at, translations, Money.usd(1).unwrap())).single()
 
         assertEquals("Lámpara", logged.json()["translations"]["byLocale"]["es"]["name"].asText())
     }
@@ -105,14 +106,14 @@ class EventLoggerTest {
             mapOf(ProductTranslations.DEFAULT_LOCALE to ProductText.of("Lamp", "A description").unwrap(), Locale.forLanguageTag("es-MX") to ProductText.of("Lamparita", "A description").unwrap())
         ).unwrap()
 
-        val logged = logged(ProductUpdated(Uuid.random(), 1, at, translations, Money.usd(1).unwrap())).single()
+        val logged = logged(ProductUpdated(ProductId.random(), 1, at, translations, Money.usd(1).unwrap())).single()
 
         assertEquals("Lamparita", logged.json()["translations"]["byLocale"]["es-MX"]["name"].asText())
     }
 
     @Test
     fun testLogsServiceErrorsAsWarnings() {
-        val cartId = Uuid.random()
+        val cartId = CartId.random()
 
         val logged = logged(CartNotFound(cartId)).single()
 

@@ -201,51 +201,51 @@ sealed class Event(val type: String) {
 fun CartEvent.toApi(): Event =
     when (this) {
         is CartCreated ->
-            Event.CartCreated(id, sequenceNumber, createdAt)
+            Event.CartCreated(id.value, sequenceNumber, createdAt)
         is CartItemAdded ->
-            Event.CartItemAdded(id, sequenceNumber, createdAt, productId, quantity)
+            Event.CartItemAdded(id.value, sequenceNumber, createdAt, productId.value, quantity)
         is CartItemQuantityUpdated ->
-            Event.CartItemQuantityUpdated(id, sequenceNumber, createdAt, productId, quantity)
+            Event.CartItemQuantityUpdated(id.value, sequenceNumber, createdAt, productId.value, quantity)
         is CartItemRemoved ->
-            Event.CartItemRemoved(id, sequenceNumber, createdAt, productId)
+            Event.CartItemRemoved(id.value, sequenceNumber, createdAt, productId.value)
         is CartCheckoutStarted ->
-            Event.CartCheckoutStarted(id, sequenceNumber, createdAt, reservationId)
+            Event.CartCheckoutStarted(id.value, sequenceNumber, createdAt, reservationId.value)
         is CartCheckoutEnded ->
-            Event.CartCheckoutEnded(id, sequenceNumber, createdAt, reservationId)
+            Event.CartCheckoutEnded(id.value, sequenceNumber, createdAt, reservationId.value)
         is CartCheckedOut ->
-            Event.CartCheckedOut(id, sequenceNumber, createdAt, reservationId)
+            Event.CartCheckedOut(id.value, sequenceNumber, createdAt, reservationId.value)
     }
 
 fun InventoryEvent.toApi(): Event =
     when (this) {
         is StockReceived ->
-            Event.StockReceived(productId, sequenceNumber, createdAt, quantity)
+            Event.StockReceived(productId.value, sequenceNumber, createdAt, quantity)
         is StockRemoved ->
-            Event.StockRemoved(productId, sequenceNumber, createdAt, quantity)
+            Event.StockRemoved(productId.value, sequenceNumber, createdAt, quantity)
         is StockReserved ->
-            Event.StockReserved(productId, sequenceNumber, createdAt, quantity, reservationId)
+            Event.StockReserved(productId.value, sequenceNumber, createdAt, quantity, reservationId.value)
         is StockReleased ->
-            Event.StockReleased(productId, sequenceNumber, createdAt, quantity, reservationId, reason.name)
+            Event.StockReleased(productId.value, sequenceNumber, createdAt, quantity, reservationId.value, reason.name)
         is StockCommitted ->
-            Event.StockCommitted(productId, sequenceNumber, createdAt, quantity, reservationId)
+            Event.StockCommitted(productId.value, sequenceNumber, createdAt, quantity, reservationId.value)
     }
 
 fun ProductEvent.toApi(): Event =
     when (this) {
         is ProductCreated ->
             translations.defaultText().let { text ->
-                Event.ProductCreated(productId, sequenceNumber, createdAt, sku, text.name, text.description, price.toApi())
+                Event.ProductCreated(productId.value, sequenceNumber, createdAt, sku, text.name, text.description, price.toApi())
             }
         is ProductUpdated ->
             translations.defaultText().let { text ->
-                Event.ProductUpdated(productId, sequenceNumber, createdAt, text.name, text.description, price.toApi())
+                Event.ProductUpdated(productId.value, sequenceNumber, createdAt, text.name, text.description, price.toApi())
             }
     }
 
 fun OrderEvent.toApi(): Event =
     when (this) {
         is OrderPlaced ->
-            Event.OrderPlaced(orderId, sequenceNumber, createdAt, cartId, lines.map { it.toApi(emptyList()) }, total.toApi())
+            Event.OrderPlaced(orderId.value, sequenceNumber, createdAt, cartId.value, lines.map { it.toApi(emptyList()) }, total.toApi())
     }
 
 fun PaymentEvent.toApi(): Event =

@@ -1,10 +1,10 @@
 package io.dfox.commerce.domain.inventory
 
+import io.dfox.commerce.domain.product.ProductId
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 /** A product's stock at a moment in time, with reservations that are due to expire released. */
 data class StockLevel(val onHand: Int, val reserved: Int) {
@@ -15,7 +15,7 @@ data class StockLevel(val onHand: Int, val reserved: Int) {
 /** One product's stock. [version] is the sequence number of its latest event, or 0 if none. */
 @ConsistentCopyVisibility
 data class InventoryItem private constructor(
-    val productId: Uuid,
+    val productId: ProductId,
     val version: Int,
     val onHand: Int,
     val reserved: Int
@@ -30,7 +30,7 @@ data class InventoryItem private constructor(
     }
 
     companion object {
-        fun create(productId: Uuid) = InventoryItem(productId, 0, 0, 0)
+        fun create(productId: ProductId) = InventoryItem(productId, 0, 0, 0)
     }
 
     fun receive(quantity: Int, at: Instant): Result<StockReceived, InventoryError> =

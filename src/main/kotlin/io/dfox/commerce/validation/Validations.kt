@@ -7,6 +7,7 @@ import com.github.michaelbull.result.mapError
 import java.math.BigDecimal
 import java.util.IllformedLocaleException
 import java.util.Locale
+import kotlin.uuid.Uuid
 
 fun <T> field(field: String, result: Result<T, ValidationError>): Result<T, ValidationError> =
     result.mapError { error -> FieldInvalid(field, error) }
@@ -144,3 +145,10 @@ fun languageTag(tag: String): Result<Locale, ValidationError> =
     catch (_: IllformedLocaleException) {
         Err(MalformedLanguageTag(tag))
     }
+
+data class InvalidUuid(
+    val actual: String
+): ValidationError
+
+fun uuid(string: String): Result<Uuid, InvalidUuid> =
+    Uuid.parseOrNull(string)?.let { Ok(it) } ?: Err(InvalidUuid(string))

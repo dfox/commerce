@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.revenue
 
+import io.dfox.commerce.domain.order.OrderId
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.order.OrderPlaced
 import io.dfox.commerce.domain.order.OrderRepository
@@ -13,7 +14,6 @@ import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
-import kotlin.uuid.Uuid
 
 /** The money made from orders: what the repository holds, then kept up to date. */
 class RevenueService(
@@ -31,7 +31,7 @@ class RevenueService(
      * once.
      */
     fun launchIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.Default) {
-        val counted = mutableSetOf<Uuid>()
+        val counted = mutableSetOf<OrderId>()
         var total = Money.zero(Money.USD)
 
         orderRepository.events

@@ -5,7 +5,6 @@ import io.dfox.commerce.domain.product.Product.Companion.MAX_DESCRIPTION_LENGTH
 import io.dfox.commerce.domain.product.Product.Companion.MAX_NAME_LENGTH
 import io.dfox.commerce.validation.*
 import java.util.*
-import kotlin.uuid.Uuid
 
 /** A product's text as it was given, before it has been checked */
 data class ProductTextInput(
@@ -27,7 +26,7 @@ data class ProductText private constructor(
             )
 
         /** Names a product that's gone by its ID, which is always a valid name and description */
-        fun forMissingProduct(productId: Uuid): ProductText =
+        fun forMissingProduct(productId: ProductId): ProductText =
             ProductText(productId.toString(), productId.toString())
     }
 }
@@ -45,7 +44,7 @@ data class ProductTranslations private constructor(
         val DEFAULT_LOCALE: Locale = Locale.ENGLISH
 
         /** For a product that's gone, which is all that can still be said about it */
-        fun forMissingProduct(productId: Uuid): ProductTranslations =
+        fun forMissingProduct(productId: ProductId): ProductTranslations =
             ProductTranslations(mapOf(DEFAULT_LOCALE to ProductText.forMissingProduct(productId)))
 
         fun default(name: String, description: String): Result<ProductTranslations, List<ValidationError>> =

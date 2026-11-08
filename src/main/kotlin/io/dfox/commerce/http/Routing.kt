@@ -1,5 +1,8 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.inventory.ReservationId
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.map
 import com.github.michaelbull.result.mapBoth
@@ -96,7 +99,7 @@ fun Application.configureRouting(
         }
 
         get("/cart/{id}") {
-            val id = call.pathParameters.getOrFail<Uuid>("id")
+            val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
 
             call.respondCart(cartService.findCart(id).map { cartService.toApiCart(it, call.languages()) })
         }
@@ -116,17 +119,17 @@ fun Application.configureRouting(
 
         post("/cart/{id}/items") {
             val item = call.receive<AddCartItem>()
-            val id = call.pathParameters.getOrFail<Uuid>("id")
+            val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
 
             call.respondCart(
-                cartService.addItem(id, item.productId, item.quantity).map { cartService.toApiCart(it, call.languages()) }
+                cartService.addItem(id, ProductId(item.productId), item.quantity).map { cartService.toApiCart(it, call.languages()) }
             )
         }
 
         patch("/cart/{id}/items/{productId}") {
             val quantity = call.receive<UpdateCartItemQuantity>().quantity
-            val id = call.pathParameters.getOrFail<Uuid>("id")
-            val productId = call.pathParameters.getOrFail<Uuid>("productId")
+            val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
+            val productId = ProductId(call.pathParameters.getOrFail<Uuid>("productId"))
 
             call.respondCart(
                 cartService.changeItemQuantity(id, productId, quantity).map { cartService.toApiCart(it, call.languages()) }
@@ -134,20 +137,20 @@ fun Application.configureRouting(
         }
 
         delete("/cart/{id}/items/{productId}") {
-            val id = call.pathParameters.getOrFail<Uuid>("id")
-            val productId = call.pathParameters.getOrFail<Uuid>("productId")
+            val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
+            val productId = ProductId(call.pathParameters.getOrFail<Uuid>("productId"))
 
             call.respondCart(cartService.removeItem(id, productId).map { cartService.toApiCart(it, call.languages()) })
         }
 
         post("/cart/{id}/checkout") {
-            val id = call.pathParameters.getOrFail<Uuid>("id")
+            val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
 
             call.respondCheckout(checkoutService.start(id).map { checkoutService.toApiCheckout(it, call.languages()) })
         }
 
         get("/cart/{id}/checkout") {
-            val id = call.pathParameters.getOrFail<Uuid>("id")
+            val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
             val checkout = checkoutService.findActive(id)
 
             if (checkout == null) {
@@ -159,7 +162,7 @@ fun Application.configureRouting(
         }
 
         post("/checkout/{id}/complete") {
-            val id = call.pathParameters.getOrFail<Uuid>("id")
+            val id = ReservationId(call.pathParameters.getOrFail<Uuid>("id"))
             val method = PaymentMethod(call.receive<CompleteCheckout>().paymentMethod)
 
             call.respondCheckout(
@@ -168,7 +171,7 @@ fun Application.configureRouting(
         }
 
         post("/checkout/{id}/cancel") {
-            val id = call.pathParameters.getOrFail<Uuid>("id")
+            val id = ReservationId(call.pathParameters.getOrFail<Uuid>("id"))
 
             call.respondCheckout(checkoutService.cancel(id).map { checkoutService.toApiCheckout(it, call.languages()) })
         }
@@ -279,6 +282,6 @@ internal fun List<ProductShortage>.toApiError(languages: List<Locale.LanguageRan
     ApiError.InsufficientStock(
         map { shortage ->
             val name = shortage.translations?.textFor(languages)?.name ?: shortage.productId.toString()
-            ApiError.Shortage(shortage.productId, name, shortage.available)
+            ApiError.Shortage(shortage.productId.value, name, shortage.available)
         }
     )

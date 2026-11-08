@@ -1,17 +1,17 @@
 package io.dfox.commerce.domain.inventory
 
+import io.dfox.commerce.domain.product.ProductId
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 class InventoryItemTest {
 
-    private val productId = Uuid.random()
-    private val reservationId = Uuid.random()
+    private val productId = ProductId.random()
+    private val reservationId = ReservationId.random()
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
     private fun received(sequenceNumber: Int, quantity: Int) =
@@ -186,7 +186,7 @@ class InventoryItemTest {
     @Test
     fun testRejectsEventForAnotherProduct() {
         assertFailsWith<IllegalStateException> {
-            partlyReservedItem().applyEvent(StockReceived(Uuid.random(), 3, at, 1))
+            partlyReservedItem().applyEvent(StockReceived(ProductId.random(), 3, at, 1))
         }
     }
 }

@@ -1,7 +1,8 @@
 package io.dfox.commerce.domain.inventory
 
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.product.ProductId
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.Money
 
 enum class ReleaseReason {
@@ -25,7 +26,7 @@ sealed interface ReservationStatus {
 }
 
 /** [unitPrice] is what the shopper pays, whatever happens to the product's price after this. */
-data class ReservationLine(val productId: Uuid, val quantity: Int, val unitPrice: Money) {
+data class ReservationLine(val productId: ProductId, val quantity: Int, val unitPrice: Money) {
     init {
         if (quantity < 1) {
             throw IllegalArgumentException("Invalid quantity: $quantity")
@@ -38,8 +39,8 @@ data class ReservationLine(val productId: Uuid, val quantity: Int, val unitPrice
 
 /** Stock held, at fixed prices, for a checkout of the cart at [cartVersion]. */
 data class Reservation(
-    val id: Uuid,
-    val cartId: Uuid,
+    val id: ReservationId,
+    val cartId: CartId,
     val cartVersion: Int,
     val lines: List<ReservationLine>,
     val expiresAt: Instant,

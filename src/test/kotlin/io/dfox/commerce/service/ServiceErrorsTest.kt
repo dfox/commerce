@@ -1,5 +1,8 @@
 package io.dfox.commerce.service
 
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.inventory.ReservationId
 import io.dfox.commerce.infrastructure.payment.succeedingCard
 import io.dfox.commerce.infrastructure.payment.FakePaymentProcessor
 import io.dfox.commerce.domain.product.toInput
@@ -19,7 +22,6 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 import io.dfox.commerce.service.admin.AdminService
 import io.dfox.commerce.service.admin.AdminServiceError
 import io.dfox.commerce.service.cart.CartService
@@ -30,8 +32,8 @@ import io.dfox.commerce.service.checkout.CheckoutServiceError
 class ServiceErrorsTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
-    private val cartId = Uuid.random()
-    private val productId = Uuid.random()
+    private val cartId = CartId.random()
+    private val productId = ProductId.random()
 
     private val cartRepository = InMemoryCartRepository()
     private val productRepository = InMemoryProductRepository()
@@ -67,7 +69,7 @@ class ServiceErrorsTest {
 
     @Test
     fun testCheckoutServicePublishesWhatItReturns() = runBlocking {
-        val unknown = Uuid.random()
+        val unknown = ReservationId.random()
 
         val cartNotFound = checkoutService.start(cartId).getError()
         val notFoundToComplete = checkoutService.complete(unknown, succeedingCard).getError()

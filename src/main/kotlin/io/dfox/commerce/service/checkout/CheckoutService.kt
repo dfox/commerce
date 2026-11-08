@@ -64,19 +64,19 @@ class CheckoutService(
 
     val serviceEvents: SharedFlow<CheckoutServiceEvent> = _serviceEvents.asSharedFlow()
 
-    suspend fun findProductsByIds(ids: Set<Uuid>) = productRepository.findByIds(ids)
+    suspend fun findProductsByIds(ids: Set<ProductId>) = productRepository.findByIds(ids)
 
-    suspend fun findActive(cartId: Uuid): Reservation? =
+    suspend fun findActive(cartId: CartId): Reservation? =
         inventoryRepository.findActiveReservation(cartId, clock())
 
     /**
      * Holds stock for everything in the cart at today's prices, or returns the cart's checkout if
      * it has one. Those prices stay fixed for as long as the checkout lasts.
      */
-    suspend fun start(cartId: Uuid): Result<Reservation, CheckoutServiceError> =
+    suspend fun start(cartId: CartId): Result<Reservation, CheckoutServiceError> =
         tryToStart(cartId).publishError()
 
-    private suspend fun tryToStart(cartId: Uuid): Result<Reservation, CheckoutServiceError> {
+    private suspend fun tryToStart(cartId: CartId): Result<Reservation, CheckoutServiceError> {
         val found = cartRepository.findCart(cartId)
             ?: return Err(CartNotFound(cartId))
 
@@ -93,7 +93,7 @@ class CheckoutService(
 
         val products = productRepository.findByIds(cart.items.map { it.productId }.toSet())
         val reservation = Reservation(
-            Uuid.random(),
+            ReservationId.random(),
             cartId,
             cart.version,
             cart.items.map { item ->
@@ -134,7 +134,7 @@ class CheckoutService(
     }
 
     /** This request made the reservation and nothing else has seen it, so nothing can have closed it */
-    private suspend fun releaseOwnReservation(id: Uuid, at: Instant) {
+    private suspend fun releaseOwnReservation(id: ReservationId, at: Instant) {
         val _ = inventoryRepository.release(id, ReleaseReason.CART_CHANGED, at).getOrElse { error ->
             throw IllegalStateException("Could not release reservation $id, which this request made: $error")
         }
@@ -146,10 +146,10 @@ class CheckoutService(
      * the same result, and takes no more money. A payment that doesn't go through leaves the
      * checkout active, so the shopper can try again.
      */
-    suspend fun complete(id: Uuid, method: PaymentMethod): Result<Reservation, CheckoutServiceError> =
+    suspend fun complete(id: ReservationId, method: PaymentMethod): Result<Reservation, CheckoutServiceError> =
         tryToComplete(id, method).publishError()
 
-    private suspend fun tryToComplete(id: Uuid, method: PaymentMethod): Result<Reservation, CheckoutServiceError> {
+    private suspend fun tryToComplete(id: ReservationId, method: PaymentMethod): Result<Reservation, CheckoutServiceError> {
         val existing = inventoryRepository.findReservation(id)
             ?: return Err(CheckoutNotFound(id))
 
@@ -235,7 +235,7 @@ class CheckoutService(
     private suspend fun placeOrder(reservation: Reservation): OrderPlaced {
         val products = productRepository.findByIds(reservation.lines.map { it.productId }.toSet())
         return Order.place(
-            reservation.id,
+            OrderId(reservation.id.value),
             reservation.cartId,
             reservation.lines.map { line ->
                 val product = products[line.productId]
@@ -252,10 +252,10 @@ class CheckoutService(
     }
 
     /** Releases the checkout's stock. Cancelling again returns its status without changing it. */
-    suspend fun cancel(id: Uuid): Result<Reservation, CheckoutServiceError> =
+    suspend fun cancel(id: ReservationId): Result<Reservation, CheckoutServiceError> =
         tryToCancel(id).publishError()
 
-    private suspend fun tryToCancel(id: Uuid): Result<Reservation, CheckoutServiceError> {
+    private suspend fun tryToCancel(id: ReservationId): Result<Reservation, CheckoutServiceError> {
         val existing = inventoryRepository.findReservation(id)
             ?: return Err(CheckoutNotFound(id))
 
@@ -317,7 +317,7 @@ class CheckoutService(
         )
     }
 
-    private fun CartError.toServiceError(cartId: Uuid): CheckoutServiceError =
+    private fun CartError.toServiceError(cartId: CartId): CheckoutServiceError =
         when (this) {
             is CartCheckoutInProgress -> CheckoutInProgress(cartId)
             is CartVersionConflict -> CartChanged(cartId)
@@ -326,7 +326,7 @@ class CheckoutService(
                 throw IllegalStateException("Unexpected error for cart $cartId: $this")
         }
 
-    private fun PaymentError.toServiceError(checkoutId: Uuid): CheckoutServiceError =
+    private fun PaymentError.toServiceError(checkoutId: ReservationId): CheckoutServiceError =
         when (this) {
             is ProcessorPaymentDeclined -> PaymentDeclined(checkoutId, reason)
             is ProcessorInvalidPaymentMethod -> InvalidPaymentMethod(checkoutId, token)
@@ -335,7 +335,7 @@ class CheckoutService(
                 throw IllegalStateException("Unexpected payment error for checkout $checkoutId: $this")
         }
 
-    private fun InventoryError.toServiceError(cartId: Uuid): CheckoutServiceError =
+    private fun InventoryError.toServiceError(cartId: CartId): CheckoutServiceError =
         when (this) {
             is ReservationNotFound -> CheckoutNotFound(reservationId)
             is ReservationClosed -> CheckoutClosed(status)

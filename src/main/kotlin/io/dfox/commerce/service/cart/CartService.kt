@@ -18,7 +18,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.cart.CartNotFound as RepositoryCartNotFound
 import io.dfox.commerce.domain.cart.CheckoutInProgress as CartCheckoutInProgress
 import io.dfox.commerce.domain.cart.InvalidQuantity as RepositoryInvalidQuantity
@@ -47,33 +46,33 @@ class CartService(
 
     suspend fun findProducts() = productRepository.findAll()
 
-    suspend fun findAvailability(ids: Set<Uuid>): Map<Uuid, Int> =
+    suspend fun findAvailability(ids: Set<ProductId>): Map<ProductId, Int> =
         inventoryRepository.findAvailability(ids, clock())
 
-    suspend fun findProductsByIds(ids: Set<Uuid>) = productRepository.findByIds(ids)
+    suspend fun findProductsByIds(ids: Set<ProductId>) = productRepository.findByIds(ids)
 
-    suspend fun findProductById(id: Uuid) = productRepository.findById(id)
+    suspend fun findProductById(id: ProductId) = productRepository.findById(id)
 
-    suspend fun findCart(cartId: Uuid): Result<Cart, CartServiceError> =
+    suspend fun findCart(cartId: CartId): Result<Cart, CartServiceError> =
         cartRepository.findCart(cartId).toResultOr { CartNotFound(cartId) }.publishError()
 
     suspend fun addItem(
-        cartId: Uuid,
-        productId: Uuid,
+        cartId: CartId,
+        productId: ProductId,
         quantity: Int
     ): Result<Cart, CartServiceError> =
         changeCart(cartId) { cart -> cart.addItem(productId, quantity, clock()) }
 
     suspend fun changeItemQuantity(
-        cartId: Uuid,
-        productId: Uuid,
+        cartId: CartId,
+        productId: ProductId,
         quantity: Int
     ): Result<Cart, CartServiceError> =
         changeCart(cartId) { cart -> cart.updateQuantity(productId, quantity, clock()) }
 
     suspend fun removeItem(
-        cartId: Uuid,
-        productId: Uuid
+        cartId: CartId,
+        productId: ProductId
     ): Result<Cart, CartServiceError> =
         changeCart(cartId) { cart -> cart.removeItem(productId, clock()) }
 
@@ -105,7 +104,7 @@ class CartService(
     }
 
     private suspend fun changeCart(
-        cartId: Uuid,
+        cartId: CartId,
         change: (cart: Cart) -> Result<CartEvent, CartError>
     ): Result<Cart, CartServiceError> =
         tryToChangeCart(cartId, change).publishError()
@@ -115,7 +114,7 @@ class CartService(
 
     /** The cart itself refuses a change while a checkout holds it, and its version makes that atomic */
     private suspend fun tryToChangeCart(
-        cartId: Uuid,
+        cartId: CartId,
         change: (cart: Cart) -> Result<CartEvent, CartError>
     ): Result<Cart, CartServiceError> =
         cartRepository.findCart(cartId)
@@ -165,7 +164,7 @@ class CartService(
         }
     }
 
-    private fun CartError.toServiceError(cartId: Uuid): CartServiceError =
+    private fun CartError.toServiceError(cartId: CartId): CartServiceError =
         when (this) {
             is RepositoryInvalidQuantity -> InvalidQuantity(quantity)
             is RepositoryQuantityLimitExceeded -> QuantityLimitExceeded(

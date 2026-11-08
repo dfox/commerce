@@ -10,13 +10,12 @@ import io.dfox.commerce.domain.Money.Companion.USD
 import io.dfox.commerce.validation.*
 import java.math.BigDecimal
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.Money
 
 /** A product's current state. [version] is the sequence number of its latest event. */
 @ConsistentCopyVisibility
 data class Product private constructor(
-    val id: Uuid,
+    val id: ProductId,
     val version: Int,
     val sku: String,
     val translations: ProductTranslations,
@@ -41,7 +40,7 @@ data class Product private constructor(
             maxLength(sku, MAX_SKU_LENGTH).andThen { matches(sku, SKU_FORMAT) }
 
         fun create(
-            id: Uuid,
+            id: ProductId,
             sku: String,
             texts: Map<String, ProductTextInput>,
             price: BigDecimal,
@@ -56,7 +55,7 @@ data class Product private constructor(
             }
 
         fun of(
-            id: Uuid,
+            id: ProductId,
             version: Int,
             sku: String,
             translations: ProductTranslations,

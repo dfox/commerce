@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.inventory
 
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.inventory.*
 import io.dfox.commerce.service.eventFlow
 import com.github.michaelbull.result.Err
@@ -11,28 +13,27 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 class InMemoryInventoryRepository : InventoryRepository {
 
     // Guards all of the state below, which makes a change to several products atomic
     private val mutex = Mutex()
-    private val items = HashMap<Uuid, InventoryItem>()
-    private val eventsByProduct = HashMap<Uuid, MutableList<InventoryEvent>>()
-    private val reservations = HashMap<Uuid, Reservation>()
-    private val openReservationIdsByCart = HashMap<Uuid, Uuid>()
+    private val items = HashMap<ProductId, InventoryItem>()
+    private val eventsByProduct = HashMap<ProductId, MutableList<InventoryEvent>>()
+    private val reservations = HashMap<ReservationId, Reservation>()
+    private val openReservationIdsByCart = HashMap<CartId, ReservationId>()
 
     private val _events = eventFlow<InventoryEvent>()
 
     override val events: SharedFlow<InventoryEvent> = _events.asSharedFlow()
 
-    override suspend fun findItem(productId: Uuid): InventoryItem? =
+    override suspend fun findItem(productId: ProductId): InventoryItem? =
         mutex.withLock { items[productId] }
 
-    override suspend fun findAvailability(productIds: Set<Uuid>, at: Instant): Map<Uuid, Int> =
+    override suspend fun findAvailability(productIds: Set<ProductId>, at: Instant): Map<ProductId, Int> =
         findStock(productIds, at).mapValues { (_, stock) -> stock.available }
 
-    override suspend fun findStock(productIds: Set<Uuid>, at: Instant): Map<Uuid, StockLevel> =
+    override suspend fun findStock(productIds: Set<ProductId>, at: Instant): Map<ProductId, StockLevel> =
         mutex.withLock {
             val expiredLines = findDueReservations(at).flatMap { it.lines }
 
@@ -44,7 +45,7 @@ class InMemoryInventoryRepository : InventoryRepository {
         }
 
     override suspend fun findEvents(
-        productId: Uuid,
+        productId: ProductId,
         fromSequenceNumber: Int
     ): List<InventoryEvent> =
         mutex.withLock {
@@ -53,16 +54,16 @@ class InMemoryInventoryRepository : InventoryRepository {
                 .orEmpty()
         }
 
-    override suspend fun findReservation(id: Uuid): Reservation? =
+    override suspend fun findReservation(id: ReservationId): Reservation? =
         mutex.withLock { reservations[id] }
 
-    override suspend fun findActiveReservation(cartId: Uuid, now: Instant): Reservation? =
+    override suspend fun findActiveReservation(cartId: CartId, now: Instant): Reservation? =
         mutex.withLock {
             findOpenReservation(cartId)?.takeUnless { it.isExpiredAt(now) }
         }
 
     override suspend fun receive(
-        productId: Uuid,
+        productId: ProductId,
         quantity: Int,
         at: Instant
     ): Result<Unit, InventoryError> =
@@ -73,7 +74,7 @@ class InMemoryInventoryRepository : InventoryRepository {
         }
 
     override suspend fun remove(
-        productId: Uuid,
+        productId: ProductId,
         quantity: Int,
         at: Instant
     ): Result<Unit, InventoryError> =
@@ -126,7 +127,7 @@ class InMemoryInventoryRepository : InventoryRepository {
         }
 
     override suspend fun beginCompletion(
-        id: Uuid,
+        id: ReservationId,
         at: Instant
     ): Result<Reservation, InventoryError> =
         change {
@@ -146,7 +147,7 @@ class InMemoryInventoryRepository : InventoryRepository {
             }
         }
 
-    override suspend fun abandonCompletion(id: Uuid): Result<Reservation, InventoryError> =
+    override suspend fun abandonCompletion(id: ReservationId): Result<Reservation, InventoryError> =
         change {
             val reservation = reservations[id]
             when (reservation?.status) {
@@ -159,7 +160,7 @@ class InMemoryInventoryRepository : InventoryRepository {
             }
         }
 
-    override suspend fun commit(id: Uuid, at: Instant): Result<Reservation, InventoryError> =
+    override suspend fun commit(id: ReservationId, at: Instant): Result<Reservation, InventoryError> =
         change {
             val reservation = reservations[id]
             when (reservation?.status) {
@@ -181,7 +182,7 @@ class InMemoryInventoryRepository : InventoryRepository {
         }
 
     override suspend fun release(
-        id: Uuid,
+        id: ReservationId,
         reason: ReleaseReason,
         at: Instant
     ): Result<Reservation, InventoryError> =
@@ -217,7 +218,7 @@ class InMemoryInventoryRepository : InventoryRepository {
         return result
     }
 
-    private fun findOpenReservation(cartId: Uuid): Reservation? =
+    private fun findOpenReservation(cartId: CartId): Reservation? =
         openReservationIdsByCart[cartId]?.let { reservations[it] }
 
     private fun findDueReservations(at: Instant): List<Reservation> =
@@ -240,7 +241,7 @@ class InMemoryInventoryRepository : InventoryRepository {
     private inner class Change {
         val newEvents = mutableListOf<InventoryEvent>()
 
-        fun append(productId: Uuid, createEvent: (InventoryItem) -> InventoryEvent) {
+        fun append(productId: ProductId, createEvent: (InventoryItem) -> InventoryEvent) {
             val item = items[productId] ?: InventoryItem.create(productId)
             val event = createEvent(item)
 

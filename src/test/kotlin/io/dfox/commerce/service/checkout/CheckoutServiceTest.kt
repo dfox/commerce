@@ -1,5 +1,8 @@
 package io.dfox.commerce.service.checkout
 
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.inventory.ReservationId
 import io.dfox.commerce.infrastructure.payment.succeedingCard
 import io.dfox.commerce.infrastructure.payment.FakePaymentProcessor
 import io.dfox.commerce.domain.product.toInput
@@ -54,14 +57,13 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 import io.dfox.commerce.service.ProductShortage
 
 class CheckoutServiceTest {
 
-    private val cartId = Uuid.random()
-    private val productA = Uuid.random()
-    private val productB = Uuid.random()
+    private val cartId = CartId.random()
+    private val productA = ProductId.random()
+    private val productB = ProductId.random()
     private val holdDuration = 10.minutes
     private val startedAt = Instant.parse("2026-01-01T12:00:00Z")
     private val afterExpiry = startedAt + holdDuration + 1.minutes
@@ -105,12 +107,12 @@ class CheckoutServiceTest {
         saveProduct(productB, "Product B", 5)
     }
 
-    private suspend fun saveProduct(id: Uuid, name: String, stock: Int) {
+    private suspend fun saveProduct(id: ProductId, name: String, stock: Int) {
         productRepository.saveNew(id, name)
         inventoryRepository.receive(id, stock, time).unwrap()
     }
 
-    private suspend fun assertStock(productId: Uuid, onHand: Int, reserved: Int) {
+    private suspend fun assertStock(productId: ProductId, onHand: Int, reserved: Int) {
         val item = assertNotNull(inventoryRepository.findItem(productId))
         assertEquals(onHand, item.onHand)
         assertEquals(reserved, item.reserved)
@@ -132,7 +134,7 @@ class CheckoutServiceTest {
         }
     }
 
-    private suspend fun status(id: Uuid) = inventoryRepository.findReservation(id)?.status
+    private suspend fun status(id: ReservationId) = inventoryRepository.findReservation(id)?.status
 
     @Test
     fun testStartHoldsStockForEverythingInTheCart() = runBlocking {
@@ -152,7 +154,7 @@ class CheckoutServiceTest {
         assertStock(productB, 5, 3)
     }
 
-    private suspend fun changePrice(id: Uuid, price: Money) {
+    private suspend fun changePrice(id: ProductId, price: Money) {
         productRepository.changePrice(id, price.amount.movePointRight(2).longValueExact())
     }
 
@@ -199,7 +201,7 @@ class CheckoutServiceTest {
     fun testStartThatLosesARaceReturnsTheWinnersPrices() = runBlocking {
         saveCart()
         val winner = Reservation(
-            Uuid.random(),
+            ReservationId.random(),
             cartId,
             2,
             listOf(ReservationLine(productA, 2, Money.usd(700).unwrap())),
@@ -229,7 +231,7 @@ class CheckoutServiceTest {
         val _ = service.complete(checkout.id, succeedingCard).unwrap()
 
         val order = orderRepository.findAll().single()
-        assertEquals(checkout.id, order.id)
+        assertEquals(checkout.id.value, order.id.value)
         assertEquals(cartId, order.cartId)
         assertEquals(startedAt, order.placedAt)
         assertEquals(Money.usd(5000).unwrap(), order.total)
@@ -260,7 +262,7 @@ class CheckoutServiceTest {
         val missing = CheckoutService(
             cartRepository,
             object : ProductRepository by productRepository {
-                override suspend fun findByIds(ids: Set<Uuid>) = emptyMap<Uuid, Product>()
+                override suspend fun findByIds(ids: Set<ProductId>) = emptyMap<ProductId, Product>()
             },
             inventoryRepository,
             orderRepository,
@@ -313,7 +315,7 @@ class CheckoutServiceTest {
 
     @Test
     fun testStartNamesEveryShortItemAndHoldsNothing() = runBlocking {
-        val productC = Uuid.random()
+        val productC = ProductId.random()
         cartRepository.save(Cart.create(cartId, time)).unwrap()
         cartRepository.save(CartItemAdded(cartId, 1, time, productA, 2)).unwrap()
         cartRepository.save(CartItemAdded(cartId, 2, time, productB, 3)).unwrap()
@@ -420,7 +422,7 @@ class CheckoutServiceTest {
 
     @Test
     fun testCompleteReportsUnknownCheckout() = runBlocking {
-        val id = Uuid.random()
+        val id = ReservationId.random()
 
         assertEquals(CheckoutNotFound(id), service.complete(id, succeedingCard).getError())
     }
@@ -599,7 +601,7 @@ class CheckoutServiceTest {
 
     @Test
     fun testCancelReportsUnknownCheckout() = runBlocking {
-        val id = Uuid.random()
+        val id = ReservationId.random()
 
         assertEquals(CheckoutNotFound(id), service.cancel(id).getError())
     }

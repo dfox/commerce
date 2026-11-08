@@ -1,0 +1,44 @@
+package io.dfox.commerce.domain
+
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.inventory.ReservationId
+import io.dfox.commerce.domain.order.OrderId
+import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.validation.InvalidUuid
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.uuid.Uuid
+
+class IdsTest {
+
+    private val string = "9044d7c4-7bea-4370-b9a5-cb6461b67ca2"
+    private val uuid = Uuid.parse(string)
+
+    @Test
+    fun testOfParsesAUuid() {
+        assertEquals(CartId(uuid), CartId.of(string).unwrap())
+        assertEquals(ProductId(uuid), ProductId.of(string).unwrap())
+        assertEquals(ReservationId(uuid), ReservationId.of(string).unwrap())
+        assertEquals(OrderId(uuid), OrderId.of(string).unwrap())
+    }
+
+    @Test
+    fun testOfRejectsWhatIsNotAUuid() {
+        val expected = InvalidUuid("not a uuid")
+
+        assertEquals(expected, CartId.of("not a uuid").getError())
+        assertEquals(expected, ProductId.of("not a uuid").getError())
+        assertEquals(expected, ReservationId.of("not a uuid").getError())
+        assertEquals(expected, OrderId.of("not a uuid").getError())
+    }
+
+    @Test
+    fun testToStringIsTheBareUuid() {
+        assertEquals(string, CartId(uuid).toString())
+        assertEquals(string, ProductId(uuid).toString())
+        assertEquals(string, ReservationId(uuid).toString())
+        assertEquals(string, OrderId(uuid).toString())
+    }
+}

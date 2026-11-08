@@ -17,15 +17,14 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 class InMemoryProductRepositoryTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
-    private val id = Uuid.random()
+    private val id = ProductId.random()
     private val repository = InMemoryProductRepository()
 
-    private fun created(id: Uuid = this.id, sku: String = "SKU-1", name: String = "Lamp") =
+    private fun created(id: ProductId = this.id, sku: String = "SKU-1", name: String = "Lamp") =
         Product.create(id, sku, ProductTranslations.default(name, "A lamp").unwrap().toInput(), cents(1000), at).unwrap()
 
     private fun updated(sequenceNumber: Int, name: String = "Lamp") =
@@ -45,13 +44,13 @@ class InMemoryProductRepositoryTest {
         assertEquals(1, product.version)
         assertEquals("Desk Lamp", product.name)
         assertEquals(Money.usd(2000).unwrap(), product.price)
-        assertEquals(product, repository.findByIds(setOf(id, Uuid.random())).getValue(id))
+        assertEquals(product, repository.findByIds(setOf(id, ProductId.random())).getValue(id))
     }
 
     @Test
     fun testFindAllSortsByName() = runBlocking {
-        repository.save(created(Uuid.random(), "B", "Bottle")).unwrap()
-        repository.save(created(Uuid.random(), "A", "Anvil")).unwrap()
+        repository.save(created(ProductId.random(), "B", "Bottle")).unwrap()
+        repository.save(created(ProductId.random(), "A", "Anvil")).unwrap()
 
         assertEquals(listOf("Anvil", "Bottle"), repository.findAll().map { it.name })
     }
@@ -67,7 +66,7 @@ class InMemoryProductRepositoryTest {
 
         assertEquals(listOf(created, first, second), repository.findEvents(id, 0))
         assertEquals(listOf(second), repository.findEvents(id, 2))
-        assertEquals(emptyList(), repository.findEvents(Uuid.random(), 0))
+        assertEquals(emptyList(), repository.findEvents(ProductId.random(), 0))
     }
 
     @Test
@@ -99,7 +98,7 @@ class InMemoryProductRepositoryTest {
     @Test
     fun testDuplicateSkuFailsAndSavesNothing() = runBlocking {
         repository.save(created()).unwrap()
-        val other = Uuid.random()
+        val other = ProductId.random()
 
         assertEquals(DuplicateSku("SKU-1"), repository.save(created(other)).getError())
         assertNull(repository.findById(other))
@@ -109,7 +108,7 @@ class InMemoryProductRepositoryTest {
     @Test
     fun testOnlyOneOfManyConcurrentCreatesGetsTheSku() = runBlocking {
         val results = (1..50).map {
-            async(Dispatchers.Default) { repository.save(created(Uuid.random())) }
+            async(Dispatchers.Default) { repository.save(created(ProductId.random())) }
         }.awaitAll()
 
         assertEquals(1, results.count { it.isOk })
@@ -132,7 +131,7 @@ class InMemoryProductRepositoryTest {
     fun testPublishesOnlySavedEvents() = runBlocking {
         val created = created()
         repository.save(created).unwrap()
-        val _ = repository.save(created(Uuid.random())).getError()
+        val _ = repository.save(created(ProductId.random())).getError()
         val _ = repository.save(updated(5)).getError()
         val first = updated(1)
         repository.save(first).unwrap()

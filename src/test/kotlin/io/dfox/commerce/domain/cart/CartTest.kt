@@ -1,5 +1,7 @@
 package io.dfox.commerce.domain.cart
 
+import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.inventory.ReservationId
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import kotlin.test.Test
@@ -9,13 +11,12 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 class CartTest {
 
-    private val cartId = Uuid.random()
-    private val productA = Uuid.random()
-    private val productB = Uuid.random()
+    private val cartId = CartId.random()
+    private val productA = ProductId.random()
+    private val productB = ProductId.random()
     private val createdAt = Instant.parse("2026-01-01T12:00:00Z")
     private val addedAt = Instant.parse("2026-01-02T12:00:00Z")
     private val updatedAt = Instant.parse("2026-01-03T12:00:00Z")
@@ -32,7 +33,7 @@ class CartTest {
 
     @Test
     fun testCartCheckedOutEmptiesCartAndIncrementsVersion() {
-        val reservationId = Uuid.random()
+        val reservationId = ReservationId.random()
         val cart = checkingOut(reservationId).applyEvent { assertNotNull(it.heldBy(reservationId)).checkOut(updatedAt) }
 
         assertEquals(4, cart.version)
@@ -40,12 +41,12 @@ class CartTest {
         assertNull(cart.checkoutId)
     }
 
-    private fun checkingOut(reservationId: Uuid) =
+    private fun checkingOut(reservationId: ReservationId) =
         cartWithTwoItems().applyEvent { it.startCheckout(reservationId, updatedAt).unwrap() }
 
     @Test
     fun testACheckoutHoldsTheCartSoItsItemsCannotChange() {
-        val reservationId = Uuid.random()
+        val reservationId = ReservationId.random()
         val cart = checkingOut(reservationId)
         val expected = CheckoutInProgress(reservationId)
 
@@ -54,12 +55,12 @@ class CartTest {
         assertEquals(expected, cart.addItem(productA, 1, updatedAt).getError())
         assertEquals(expected, cart.updateQuantity(productA, 1, updatedAt).getError())
         assertEquals(expected, cart.removeItem(productA, updatedAt).getError())
-        assertEquals(expected, cart.startCheckout(Uuid.random(), updatedAt).getError())
+        assertEquals(expected, cart.startCheckout(ReservationId.random(), updatedAt).getError())
     }
 
     @Test
     fun testEndingTheCheckoutLetsTheCartChangeAgain() {
-        val reservationId = Uuid.random()
+        val reservationId = ReservationId.random()
         val cart = checkingOut(reservationId)
             .applyEvent { assertNotNull(it.heldBy(reservationId)).endCheckout(updatedAt) }
 
@@ -70,10 +71,10 @@ class CartTest {
 
     @Test
     fun testOnlyTheHoldingCheckoutCanEndOrBuyTheCart() {
-        val reservationId = Uuid.random()
+        val reservationId = ReservationId.random()
         val cart = checkingOut(reservationId)
 
-        assertNull(cart.heldBy(Uuid.random()))
+        assertNull(cart.heldBy(ReservationId.random()))
         assertNull(cartWithTwoItems().heldBy(reservationId))
         assertNull(cartWithTwoItems().heldCheckout)
         assertEquals(reservationId, cart.heldBy(reservationId)?.reservationId)
@@ -82,7 +83,7 @@ class CartTest {
 
     @Test
     fun testTheHoldingCheckoutEndsOrBuysTheCartAtItsNextVersion() {
-        val reservationId = Uuid.random()
+        val reservationId = ReservationId.random()
         val held = assertNotNull(checkingOut(reservationId).heldBy(reservationId))
 
         assertEquals(CartCheckoutEnded(cartId, 4, updatedAt, reservationId), held.endCheckout(updatedAt))
@@ -91,8 +92,8 @@ class CartTest {
 
     @Test
     fun testCheckoutEventsThatDoNotMatchTheCartAreRejected() {
-        val other = Uuid.random()
-        val held = checkingOut(Uuid.random())
+        val other = ReservationId.random()
+        val held = checkingOut(ReservationId.random())
 
         assertFailsWith<IllegalStateException> { held.applyEvent(CartCheckoutStarted(cartId, 4, updatedAt, other)) }
         assertFailsWith<IllegalStateException> { held.applyEvent(CartCheckoutEnded(cartId, 4, updatedAt, other)) }
@@ -105,7 +106,7 @@ class CartTest {
         listOf(2, 4).forEach { sequenceNumber ->
             assertFailsWith<IllegalStateException> {
                 cartWithTwoItems().applyEvent(
-                    CartCheckedOut(cartId, sequenceNumber, updatedAt, Uuid.random())
+                    CartCheckedOut(cartId, sequenceNumber, updatedAt, ReservationId.random())
                 )
             }
         }
@@ -113,7 +114,7 @@ class CartTest {
 
     @Test
     fun testCartCanBeReusedAfterCheckout() {
-        val reservationId = Uuid.random()
+        val reservationId = ReservationId.random()
         val cart = checkingOut(reservationId)
             .applyEvent { assertNotNull(it.heldBy(reservationId)).checkOut(updatedAt) }
             .applyEvent { it.addItem(productA, 4, updatedAt).unwrap() }
@@ -260,7 +261,7 @@ class CartTest {
 
     @Test
     fun testCartItemRemovedRejectsUnknownProduct() {
-        val unknownProduct = Uuid.random()
+        val unknownProduct = ProductId.random()
 
         val error = assertFailsWith<IllegalStateException> {
             cartWithTwoItems().applyEvent(
@@ -292,7 +293,7 @@ class CartTest {
 
     @Test
     fun testCartItemQuantityUpdatedRejectsUnknownProduct() {
-        val unknownProduct = Uuid.random()
+        val unknownProduct = ProductId.random()
 
         val error = assertFailsWith<IllegalStateException> {
             cartWithTwoItems().applyEvent(
@@ -323,7 +324,7 @@ class CartTest {
 
     @Test
     fun testFindItemByProductIdReturnsNullWhenMissing() {
-        assertNull(cartWithTwoItems().findItemByProductId(Uuid.random()))
+        assertNull(cartWithTwoItems().findItemByProductId(ProductId.random()))
     }
 
     @Test
@@ -384,7 +385,7 @@ class CartTest {
 
     @Test
     fun testApplyEventRejectsEventForAnotherCart() {
-        val otherCart = Uuid.random()
+        val otherCart = CartId.random()
 
         val error = assertFailsWith<IllegalStateException> {
             emptyCart().applyEvent(
@@ -494,7 +495,7 @@ class CartTest {
 
     @Test
     fun testUpdateQuantityRejectsUnknownProduct() {
-        val unknownProduct = Uuid.random()
+        val unknownProduct = ProductId.random()
 
         val result = cartWithTwoItems().updateQuantity(unknownProduct, 1, updatedAt)
 
@@ -510,7 +511,7 @@ class CartTest {
 
     @Test
     fun testRemoveItemRejectsUnknownProduct() {
-        val unknownProduct = Uuid.random()
+        val unknownProduct = ProductId.random()
 
         val result = cartWithTwoItems().removeItem(unknownProduct, updatedAt)
 

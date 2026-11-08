@@ -6,6 +6,7 @@ import java.math.BigDecimal
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.uuid.Uuid
 
 class ValidationsTest {
 
@@ -80,6 +81,14 @@ class ValidationsTest {
     fun testLanguageTagRejectsWhatIsNotWellFormed() {
         listOf("", "x", "*", "en_US", "not a language", "es-MX-!!").forEach { tag ->
             assertEquals(MalformedLanguageTag(tag), languageTag(tag).getError(), tag)
+        }
+    }
+
+    @Test
+    fun testUuid() {
+        assertEquals(Uuid.parse("9044d7c4-7bea-4370-b9a5-cb6461b67ca2"), uuid("9044d7c4-7bea-4370-b9a5-cb6461b67ca2").unwrap())
+        listOf("", "not a uuid", "9044d7c4-7bea-4370-b9a5", "9044d7c4-7bea-4370-b9a5-cb6461b67ca2x").forEach {
+            assertEquals(InvalidUuid(it), uuid(it).getError(), it)
         }
     }
 
