@@ -2,6 +2,7 @@ package io.dfox.commerce.service.checkout
 
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.inventory.ReservationId
+import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.payment.DeclineReason
 import io.dfox.commerce.domain.inventory.ReservationStatus
 import kotlin.time.Instant
@@ -31,6 +32,12 @@ sealed interface CheckoutServiceError : ServiceError {
 
     /** The checkout is still active, so completing it can be tried again */
     data class PaymentUnavailable(val checkoutId: ReservationId): CheckoutServiceError
+
+    /**
+     * Products in the cart are gone, which is found before anything is reserved or taken. A
+     * checkout that was being completed is still active.
+     */
+    data class ProductsNotFound(val cartId: CartId, val productIds: Set<ProductId>): CheckoutServiceError
 
     data class ReservationExpiryFailed(
         override val createdAt: Instant,

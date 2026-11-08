@@ -154,6 +154,8 @@
     "processingError": "Your card couldn't be processed. Try again or use another card.",
     "invalidPaymentMethod": "That payment method isn't valid",
     "paymentUnavailable": "Payments aren't available right now. Try again shortly.",
+    "productsNotFound_one": "An item in your cart is no longer sold, so it can't be bought. Nothing was charged.",
+    "productsNotFound_other": "{{count}} items in your cart are no longer sold, so they can't be bought. Nothing was charged.",
     "createProduct": "Could not create the product",
     "updateProduct": "Could not save the product",
     "changeStock": "Could not change the stock",

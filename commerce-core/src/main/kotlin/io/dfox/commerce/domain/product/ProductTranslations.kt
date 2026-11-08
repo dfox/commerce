@@ -24,10 +24,6 @@ data class ProductText private constructor(
                 field(ProductText::description, required(description).andThen { maxLength(it, MAX_DESCRIPTION_LENGTH) }),
                 ::ProductText
             )
-
-        /** Names a product that's gone by its ID, which is always a valid name and description */
-        fun forMissingProduct(productId: ProductId): ProductText =
-            ProductText(productId.toString(), productId.toString())
     }
 }
 
@@ -42,10 +38,6 @@ data class ProductTranslations private constructor(
 ) {
     companion object {
         val DEFAULT_LOCALE: Locale = Locale.ENGLISH
-
-        /** For a product that's gone, which is all that can still be said about it */
-        fun forMissingProduct(productId: ProductId): ProductTranslations =
-            ProductTranslations(mapOf(DEFAULT_LOCALE to ProductText.forMissingProduct(productId)))
 
         fun default(name: String, description: String): Result<ProductTranslations, List<ValidationError>> =
             ProductText.of(name, description)

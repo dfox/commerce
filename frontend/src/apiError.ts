@@ -57,7 +57,8 @@ type ApiError =
   | { code: "CHECKOUT_EXPIRED" }
   | { code: "PAYMENT_DECLINED"; reason: DeclineReason }
   | { code: "INVALID_PAYMENT_METHOD" }
-  | { code: "PAYMENT_UNAVAILABLE" };
+  | { code: "PAYMENT_UNAVAILABLE" }
+  | { code: "PRODUCTS_NOT_FOUND"; productIds: string[] };
 
 function shortageMessage({ name, available }: Shortage): string {
   return available === 0
@@ -162,6 +163,8 @@ function apiErrorMessage(error: Exclude<ApiError, { code: "INVALID_PRODUCT" }>):
       return i18n.t("errors.invalidPaymentMethod");
     case "PAYMENT_UNAVAILABLE":
       return i18n.t("errors.paymentUnavailable");
+    case "PRODUCTS_NOT_FOUND":
+      return i18n.t("errors.productsNotFound", { count: error.productIds.length });
   }
 }
 

@@ -4,6 +4,7 @@ import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.inventory.ReservationId
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.map
 import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.api.AddCartItem
@@ -101,7 +102,7 @@ fun Application.configureRouting(
         get("/cart/{id}") {
             val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
 
-            call.respondCart(cartService.findCart(id).map { cartService.toApiCart(it, call.languages()) })
+            call.respondCart(cartService.findCart(id).andThen { cartService.toApiCart(it, call.languages()) })
         }
 
         get("/products") {
@@ -122,7 +123,7 @@ fun Application.configureRouting(
             val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
 
             call.respondCart(
-                cartService.addItem(id, ProductId(item.productId), item.quantity).map { cartService.toApiCart(it, call.languages()) }
+                cartService.addItem(id, ProductId(item.productId), item.quantity).andThen { cartService.toApiCart(it, call.languages()) }
             )
         }
 
@@ -132,7 +133,7 @@ fun Application.configureRouting(
             val productId = ProductId(call.pathParameters.getOrFail<Uuid>("productId"))
 
             call.respondCart(
-                cartService.changeItemQuantity(id, productId, quantity).map { cartService.toApiCart(it, call.languages()) }
+                cartService.changeItemQuantity(id, productId, quantity).andThen { cartService.toApiCart(it, call.languages()) }
             )
         }
 
@@ -140,7 +141,7 @@ fun Application.configureRouting(
             val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
             val productId = ProductId(call.pathParameters.getOrFail<Uuid>("productId"))
 
-            call.respondCart(cartService.removeItem(id, productId).map { cartService.toApiCart(it, call.languages()) })
+            call.respondCart(cartService.removeItem(id, productId).andThen { cartService.toApiCart(it, call.languages()) })
         }
 
         post("/cart/{id}/checkout") {
@@ -198,10 +199,8 @@ private suspend fun CheckoutService.toApiCheckout(checkout: Reservation, languag
     return checkout.toApi(findProductsByIds(productIds), languages)
 }
 
-private suspend fun CartService.toApiCart(cart: DomainCart, languages: List<Locale.LanguageRange>): Cart {
-    val productIds = cart.items.map { it.productId }.toSet()
-    return cart.toApi(findProductsByIds(productIds), languages)
-}
+private suspend fun CartService.toApiCart(cart: DomainCart, languages: List<Locale.LanguageRange>): Result<Cart, CartServiceError> =
+    findCartProducts(cart).map { products -> cart.toApi(products, languages) }
 
 private suspend fun RoutingCall.respondCart(result: Result<Cart, CartServiceError>) {
     result.mapBoth(
@@ -239,6 +238,9 @@ private suspend fun RoutingCall.respondCheckoutServiceError(error: CheckoutServi
             respond(HttpStatusCode.BadRequest, ApiError.InvalidPaymentMethod)
         is CheckoutServiceError.PaymentUnavailable ->
             respond(HttpStatusCode.ServiceUnavailable, ApiError.PaymentUnavailable)
+        // The checkout exists, but completing it conflicts with what's now in the catalogue
+        is CheckoutServiceError.ProductsNotFound ->
+            respond(HttpStatusCode.Conflict, ApiError.ProductsNotFound(error.productIds.map { it.value }))
         is CheckoutServiceError.ReservationExpiryFailed ->
             throw IllegalStateException("Background failure returned to a request: $error")
     }
@@ -273,6 +275,8 @@ private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError)
             respond(HttpStatusCode.Conflict, error.shortages.toApiError(languages()))
         is CartServiceError.CheckoutInProgress ->
             respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
+        is CartServiceError.ProductsNotFound ->
+            respond(HttpStatusCode.Conflict, ApiError.ProductsNotFound(error.productIds.map { it.value }))
         is CartServiceError.CartSnapshotFailed, is CartServiceError.CartSnapshotUpdatesFailed ->
             throw IllegalStateException("Background failure returned to a request: $error")
     }

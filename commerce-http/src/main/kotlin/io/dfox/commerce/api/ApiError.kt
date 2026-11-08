@@ -35,6 +35,9 @@ sealed class ApiError(val code: String) {
 
     data object PaymentUnavailable: ApiError("PAYMENT_UNAVAILABLE")
 
+    /** The products are gone, so they have no names to show */
+    data class ProductsNotFound(val productIds: List<Uuid>): ApiError("PRODUCTS_NOT_FOUND")
+
     data class InvalidProduct(val problems: List<FieldProblem>): ApiError("INVALID_PRODUCT")
 
     data class DuplicateSku(val sku: String): ApiError("DUPLICATE_SKU")

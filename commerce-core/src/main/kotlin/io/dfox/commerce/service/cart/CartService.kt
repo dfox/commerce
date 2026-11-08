@@ -10,6 +10,7 @@ import io.dfox.commerce.service.cart.CartServiceError.InsufficientStock
 import io.dfox.commerce.service.cart.CartServiceError.InvalidQuantity
 import io.dfox.commerce.service.cart.CartServiceError.ItemNotInCart
 import io.dfox.commerce.service.cart.CartServiceError.ProductNotFound
+import io.dfox.commerce.service.cart.CartServiceError.ProductsNotFound
 import io.dfox.commerce.service.cart.CartServiceError.QuantityLimitExceeded
 import io.dfox.commerce.domain.cart.*
 import io.dfox.commerce.domain.inventory.*
@@ -26,6 +27,7 @@ import io.dfox.commerce.domain.cart.QuantityLimitExceeded as RepositoryQuantityL
 import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.ServiceEvent
 import io.dfox.commerce.service.eventFlow
+import io.dfox.commerce.service.findEvery
 import io.dfox.commerce.service.now
 
 class CartService(
@@ -49,7 +51,11 @@ class CartService(
     suspend fun findAvailability(ids: Set<ProductId>): Map<ProductId, Int> =
         inventoryRepository.findAvailability(ids, clock())
 
-    suspend fun findProductsByIds(ids: Set<ProductId>) = productRepository.findByIds(ids)
+    /** Every product in the cart, for showing it, or every one of them that's missing */
+    suspend fun findCartProducts(cart: Cart): Result<Map<ProductId, Product>, CartServiceError> =
+        productRepository.findEvery(cart.items.map { it.productId }.toSet())
+            .mapError { missing -> ProductsNotFound(cart.id, missing) }
+            .publishError()
 
     suspend fun findCart(cartId: CartId): Result<Cart, CartServiceError> =
         cartRepository.findCart(cartId).toResultOr { CartNotFound(cartId) }.publishError()

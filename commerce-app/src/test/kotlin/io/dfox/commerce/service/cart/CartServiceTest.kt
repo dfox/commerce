@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.cart
 
+import io.dfox.commerce.domain.product.ProductRepository
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.inventory.ReservationId
@@ -292,6 +293,31 @@ class CartServiceTest {
 
         assertEquals(cartId, cart.id)
         assertEquals(1, cart.version)
+    }
+
+    @Test
+    fun testFindCartProductsFindsEveryProductInTheCart() = runBlocking {
+        saveCart()
+        val cart = service.addItem(cartId, productB, 1).unwrap()
+
+        assertEquals(setOf(productA, productB), service.findCartProducts(cart).unwrap().keys)
+    }
+
+    @Test
+    fun testFindCartProductsReportsEveryOneThatIsMissing() = runBlocking {
+        saveCart()
+        val cart = service.addItem(cartId, productB, 1).unwrap()
+        val missing = CartService(
+            cartRepository,
+            object : ProductRepository by productRepository {
+                override suspend fun findByIds(ids: Set<ProductId>) = productRepository.findByIds(ids - setOf(productA, productB))
+            },
+            inventoryRepository
+        )
+
+        val error = ProductsNotFound(cartId, setOf(productA, productB))
+        assertEquals(error, missing.findCartProducts(cart).getError())
+        assertEquals(error, missing.errors.replayCache.last())
     }
 
     @Test

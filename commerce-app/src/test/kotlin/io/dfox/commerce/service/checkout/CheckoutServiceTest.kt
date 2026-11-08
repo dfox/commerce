@@ -258,26 +258,70 @@ class CheckoutServiceTest {
         assertEquals(Money.usd(2000).unwrap(), line.lineTotal)
     }
 
+    /** The service, as if [gone] had gone from the catalogue */
+    private fun serviceWithout(gone: Set<ProductId>) = CheckoutService(
+        cartRepository,
+        object : ProductRepository by productRepository {
+            override suspend fun findByIds(ids: Set<ProductId>) = productRepository.findByIds(ids - gone)
+        },
+        inventoryRepository,
+        orderRepository,
+        paymentProcessor,
+        holdDuration
+    ) { time }
+
     @Test
-    fun testOrderIsStillPlacedIfAProductIsMissing() = runBlocking {
+    fun testStartReportsEveryMissingProductWithoutReserving() = runBlocking {
+        saveCart()
+
+        assertEquals(
+            ProductsNotFound(cartId, setOf(productA, productB)),
+            serviceWithout(setOf(productA, productB)).start(cartId).getError()
+        )
+
+        assertStock(productA, 5, 0)
+        assertStock(productB, 5, 0)
+        assertNull(cartRepository.findCart(cartId)?.checkoutId)
+        assertNull(service.findActive(cartId))
+    }
+
+    @Test
+    fun testStartReportsOnlyTheProductsThatAreMissing() = runBlocking {
+        saveCart()
+
+        assertEquals(ProductsNotFound(cartId, setOf(productB)), serviceWithout(setOf(productB)).start(cartId).getError())
+    }
+
+    @Test
+    fun testCompleteReportsEveryMissingProductWithoutTakingMoney() = runBlocking {
         saveCart()
         val checkout = service.start(cartId).unwrap()
-        val missing = CheckoutService(
-            cartRepository,
-            object : ProductRepository by productRepository {
-                override suspend fun findByIds(ids: Set<ProductId>) = emptyMap<ProductId, Product>()
-            },
-            inventoryRepository,
-            orderRepository,
-            paymentProcessor,
-            holdDuration
-        ) { time }
 
-        val _ = missing.complete(checkout.id, succeedingCard).unwrap()
+        assertEquals(
+            ProductsNotFound(cartId, setOf(productA, productB)),
+            serviceWithout(setOf(productA, productB)).complete(checkout.id, succeedingCard).getError()
+        )
 
-        val line = orderRepository.findAll().single().lines.single { it.productId == productA }
-        assertEquals(productA.toString(), line.translations.defaultText().name)
-        assertNull(line.sku)
+        assertEquals(ReservationStatus.Active, status(checkout.id))
+        assertStock(productA, 5, 2)
+        assertStock(productB, 5, 3)
+        assertEquals(checkout.id, cartRepository.findCart(cartId)?.checkoutId)
+        assertCartUntouched()
+        assertEquals(emptyList(), paymentEvents())
+        assertEquals(emptyList(), orderRepository.findAll())
+        // Nothing changed, so the checkout can still complete once its products can be found
+        assertEquals(ReservationStatus.Committed, service.complete(checkout.id, succeedingCard).unwrap().status)
+    }
+
+    @Test
+    fun testCompleteReportsOnlyTheProductsThatAreMissing() = runBlocking {
+        saveCart()
+        val checkout = service.start(cartId).unwrap()
+
+        assertEquals(
+            ProductsNotFound(cartId, setOf(productB)),
+            serviceWithout(setOf(productB)).complete(checkout.id, succeedingCard).getError()
+        )
     }
 
     @Test

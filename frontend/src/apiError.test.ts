@@ -33,6 +33,17 @@ describe("responseError", () => {
     expect(error.message).toBe("Your card has insufficient funds. Try another card.");
   });
 
+  test("says how many of a checkout's products are gone", async () => {
+    const error = await responseError(
+      jsonResponse({ code: "PRODUCTS_NOT_FOUND", productIds: ["a", "b"] }),
+      "Could not place the order",
+    );
+
+    expect(error.message).toBe(
+      "2 items in your cart are no longer sold, so they can't be bought. Nothing was charged.",
+    );
+  });
+
   test("keeps an invalid product's problems, labelled by field", async () => {
     const problems = [
       { field: "sku", error: "PATTERN_MISMATCH" },

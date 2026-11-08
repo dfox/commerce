@@ -151,14 +151,4 @@ class ProductTranslationsTest {
             ).getError()
         )
     }
-
-    @Test
-    fun testAMissingProductIsNamedByItsId() {
-        val productId = ProductId.random()
-
-        val text = ProductTranslations.forMissingProduct(productId).defaultText()
-
-        assertEquals(productId.toString(), text.name)
-        assertEquals(text, ProductText.of(productId.toString(), productId.toString()).unwrap())
-    }
 }

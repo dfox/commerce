@@ -456,7 +456,7 @@ This means correctness never depends on the sweep. Its job is to make the ledger
 1. Find the cart, or return 404.
 2. If the cart already has an active checkout, return it. Repeating a start is safe, including while another request is completing.
 3. If a checkout that has ended, such as one that expired, still holds the cart, end it.
-4. Reject an empty cart.
+4. Reject an empty cart, and find every product in it, or return `ProductsNotFound` with every one that's gone.
 5. Build a reservation that records the **cart version** it was made from and each product's **current price**, then reserve.
 6. Hold the cart with `CartCheckoutStarted` at its next version, so that its items can't change. If the cart changed since step 1, the save fails, the reservation is released as `CART_CHANGED`, and the start returns 409, before any money is involved.
 
@@ -474,6 +474,8 @@ The prices are on the reservation rather than in a separate store because it's o
 findReservation
   └─ NonCancellable:
        beginCompletion            Active → Completing (expiry can no longer take it)
+       find every product         the order records them, so all must exist
+         └─ missing   → abandonCompletion   Completing → Active, 409 naming every one
        authorize, then capture    take reservation.total from the card
          └─ fails     → abandonCompletion   Completing → Active, 402, 400 or 503
        save CartCheckedOut        the checkout holds the cart, so this can't conflict
@@ -483,7 +485,7 @@ findReservation
 
 The order is deliberate: "so that a failure can't lose a sale, strand stock or take money for nothing."
 
-**An order is placed once the money is taken.** It's saved after the cart and before the commit. Its ID is the checkout's, and only one request gets past `beginCompletion`, so retrying can't place a second one. It copies each product's SKU and every translation, because looking them up later would let a rename rewrite past sales, and keeping them all means that it can be shown in any language afterwards. A product that's gone can't lose the sale at this point, so the line keeps what it can.
+**An order is placed once the money is taken.** It's saved after the cart and before the commit. Its ID is the checkout's, and only one request gets past `beginCompletion`, so retrying can't place a second one. It copies each product's SKU and every translation, because looking them up later would let a rename rewrite past sales, and keeping them all means that it can be shown in any language afterwards. The products are found before any money is taken, because nothing after the payment may fail. If any are gone, completing returns `ProductsNotFound` with every one of them, and the checkout stays active with nothing charged.
 
 **The checkout holds the cart, so the two aggregates can't disagree.** `CartCheckoutStarted` puts the cart in a checking-out state at its next version, and the `Cart` itself refuses item changes in that state, so the version check makes the hold atomic. A change that slips in between reading the cart and holding it makes the hold's save fail, before any payment, and the stock goes back. Completion then can't meet a changed cart, so nothing after the payment can fail for a business reason, and no payment needs undoing. The shopper is never sold something different from what the reservation holds. Cancelling ends the hold with `CartCheckoutEnded`. An expired checkout needs no timer: `releaseEndedCheckout` ends its hold the next time the cart is changed or checked out. It releases the reservation first, because until then expiry is only a reading of the clock, and a completion that read its clock just before expiry could still begin. If that completion got in first, the cart stays held and the change is refused with `CheckoutInProgress`. `testCompleteFailsAfterACartChangeLetGoOfTheExpiredCheckout` and `testACartChangeKeepsTheHoldIfCompletingBeganFirst` cover both orders. `testStartReleasesTheStockWhenTheCartChangesBeforeItIsHeld` and the HTTP-level equivalent cover the race.
 
@@ -593,7 +595,7 @@ Checkout actions are `POST` sub-resources such as `/complete` and `/cancel`, bec
 | 400 | Invalid quantity, quantity or stock over the limit, invalid product, unknown payment method, malformed ID or body | `ApiError`, except for a malformed ID or body |
 | 402 | The card was declined | `ApiError` with the reason |
 | 404 | Unknown cart, checkout, product or cart item | Empty |
-| 409 | Valid request that conflicts with current state: cart or product changed, insufficient stock, checkout in progress or closed, empty cart, duplicate SKU | `ApiError` |
+| 409 | Valid request that conflicts with current state: cart or product changed, insufficient stock, checkout in progress or closed, products in the cart gone, empty cart, duplicate SKU | `ApiError` |
 | 503 | The payment processor is unavailable | `ApiError` |
 
 `ApiError` is JSON with a stable `code` and the values a message needs, such as `{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"…","name":"Dutch Oven","available":2}]}`. The client owns the wording, so all translations live in one place. `frontend/src/apiError.ts` mirrors the type and turns it into a message, joining every shortage together. Any other failure shows the client's fallback message with the HTTP status.
@@ -715,7 +717,7 @@ Accessibility is treated as a design requirement, and several decisions exist on
 ### Follow from the admin page
 
 12. **`/admin` has no authentication.** Anyone who can reach the server can change prices and stock, and it listens on all interfaces. This is accepted for a demonstration. `adminRoutes` keeps every such route in one place for when that changes.
-13. **Deleting a product would break carts that hold it.** `GET /cart/{id}` and starting a checkout both treat a missing product as a bug and throw, so the request fails with a 500. Nothing can delete a product, so this can't happen today, but adding deletion would need a recoverable path or a way to retire products.
+13. **Deleting a product would leave a cart that can't be fixed.** Reading or changing a cart, starting a checkout and completing one all report every product that's gone as a 409 `PRODUCTS_NOT_FOUND`, before anything is reserved or charged. But the shop can't then show the cart, so the shopper can't remove those items. Nothing can delete a product, so this can't happen today, but adding deletion would need a way to show such lines as unavailable, or to retire products instead. A checkout's own lines still fall back to an empty name and SKU.
 14. **Saving without changing anything still records a `ProductUpdated`**, which a future subscriber would need to allow for.
 15. **The two pages each bundle their own copy of React**, because esbuild's code splitting isn't enabled. That keeps the build simple, at the cost of about 300 KB per page.
 

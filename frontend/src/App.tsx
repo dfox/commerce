@@ -54,7 +54,7 @@ function withCheckoutPrices(items: CartItem[], checkout: Checkout | null): CartI
 async function fetchCart(id: string, signal?: AbortSignal): Promise<Cart> {
   const response = await apiFetch(`/cart/${id}`, { signal });
   if (!response.ok) {
-    throw httpError(i18n.t("errors.loadCart"), response);
+    throw await responseError(response, i18n.t("errors.loadCart"));
   }
   return response.json();
 }

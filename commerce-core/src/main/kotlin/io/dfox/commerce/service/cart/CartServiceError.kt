@@ -27,6 +27,9 @@ sealed interface CartServiceError : ServiceError {
 
     data class InsufficientStock(val shortages: List<ProductShortage>): CartServiceError
 
+    /** Products that the cart holds are gone, unlike [ProductNotFound], which is one being added */
+    data class ProductsNotFound(val cartId: CartId, val productIds: Set<ProductId>): CartServiceError
+
     data class CheckoutInProgress(val cartId: CartId): CartServiceError
 
     data class CartSnapshotFailed(

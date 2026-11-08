@@ -1,5 +1,7 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.infrastructure.product.InMemoryProductRepository
+import io.dfox.commerce.domain.product.ProductRepository
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.inventory.ReservationId
@@ -94,12 +96,24 @@ class ServerTest {
         }
     }
 
+    /** Hides products from [findByIds], as if they had gone since the checkout started */
+    private class HidingProductRepository(
+        private val delegate: ProductRepository = InMemoryProductRepository()
+    ) : ProductRepository by delegate {
+
+        var hidden: Set<ProductId> = emptySet()
+
+        override suspend fun findByIds(ids: Set<ProductId>): Map<ProductId, Product> =
+            delegate.findByIds(ids - hidden)
+    }
+
     private fun serverTest(
         repository: CartRepository = InMemoryCartRepository(),
+        productRepository: ProductRepository = InMemoryProductRepository(),
         paymentProcessor: PaymentProcessor = FakePaymentProcessor(),
         block: suspend ApplicationTestBuilder.(Dependencies) -> Unit
     ) = testApplication {
-        val dependencies = Dependencies(repository, paymentProcessor = paymentProcessor)
+        val dependencies = Dependencies(repository, productRepository, paymentProcessor = paymentProcessor)
 
         application {
             configureSerialization()
@@ -1877,6 +1891,44 @@ class ServerTest {
 
             assertEquals(HttpStatusCode.Conflict, response.status)
             assertErrorBody("""{"code":"CART_CHANGED"}""", response)
+        }
+    }
+
+    @Test
+    fun `the cart and starting a checkout are a conflict naming every product that is gone`() {
+        val products = HidingProductRepository()
+
+        serverTest(productRepository = products) { dependencies ->
+            products.hidden = setOf(productA, productB)
+
+            listOf(client.get("/cart/$cartId"), client.post("/cart/$cartId/checkout")).forEach { response ->
+                assertEquals(HttpStatusCode.Conflict, response.status)
+                val body = commerceObjectMapper.readTree(response.bodyAsText())
+                assertEquals("PRODUCTS_NOT_FOUND", body["code"].asText())
+                assertEquals(setOf(productA.toString(), productB.toString()), body["productIds"].map { it.asText() }.toSet())
+            }
+            assertEquals(HttpStatusCode.NotFound, client.get("/cart/$cartId/checkout").status)
+            assertEquals(0, dependencies.inventoryRepository.findItem(productA)?.reserved)
+        }
+    }
+
+    @Test
+    fun `completing a checkout whose products are gone is a conflict naming them, and takes no money`() {
+        val products = HidingProductRepository()
+
+        serverTest(productRepository = products) { dependencies ->
+            val checkout = startCheckout()
+            products.hidden = setOf(productA, productB)
+
+            val response = completeCheckout(checkout.id)
+
+            assertEquals(HttpStatusCode.Conflict, response.status)
+            val body = commerceObjectMapper.readTree(response.bodyAsText())
+            assertEquals("PRODUCTS_NOT_FOUND", body["code"].asText())
+            assertEquals(setOf(productA.toString(), productB.toString()), body["productIds"].map { it.asText() }.toSet())
+            assertEquals("ACTIVE", client.get("/cart/$cartId/checkout").toCheckout().status)
+            assertEquals(emptyList(), dependencies.paymentProcessor.events.replayCache)
+            assertEquals(emptyList(), dependencies.orderRepository.findAll())
         }
     }
 

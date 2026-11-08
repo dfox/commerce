@@ -15,6 +15,7 @@ data class Cart(
     val total: Money?
 )
 
+/** [products] holds every product in the cart */
 fun DomainCart.toApi(products: Map<ProductId, Product>, languages: List<Locale.LanguageRange>): Cart {
     val lineTotals = items.map { item -> products.getValue(item.productId).price * item.quantity }
     val apiItems = items.zip(lineTotals) { item, lineTotal ->
