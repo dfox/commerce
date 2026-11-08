@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import { addEvent, type LogEvent } from "./EventLog";
 
 function stockReceived(id: string, createdAt: string, sequenceNumber: number): LogEvent {
@@ -13,14 +14,14 @@ describe("addEvent", () => {
 
     const events = [later, first, second].reduce(addEvent, [] as LogEvent[]);
 
-    expect(events.map(({ id }) => id)).toEqual([later.id, second.id, first.id]);
+    assert.deepEqual(events.map(({ id }) => id), [later.id, second.id, first.id]);
   });
 
   test("ignores an event it already has, as a reconnect replays them", () => {
     const event = stockReceived("inventory:p:1", "2026-01-01T12:00:00Z", 1);
     const events = addEvent([], event);
 
-    expect(addEvent(events, { ...event })).toBe(events);
+    assert.equal(addEvent(events, { ...event }), events);
   });
 
   test("keeps only the newest 500", () => {
@@ -28,8 +29,8 @@ describe("addEvent", () => {
       stockReceived(`inventory:p:${index}`, new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(), index),
     ).reduce(addEvent, [] as LogEvent[]);
 
-    expect(events).toHaveLength(500);
-    expect(events[0].id).toBe("inventory:p:500");
-    expect(events.some(({ id }) => id === "inventory:p:0")).toBe(false);
+    assert.equal(events.length, 500);
+    assert.equal(events[0].id, "inventory:p:500");
+    assert.equal(events.some(({ id }) => id === "inventory:p:0"), false);
   });
 });

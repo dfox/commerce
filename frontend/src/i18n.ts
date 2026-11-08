@@ -33,8 +33,11 @@ export function chooseLanguage(code: string) {
   }
 }
 
+// The tests run in Node, which has no page to label
 i18n.on("languageChanged", () => {
-  document.documentElement.lang = i18n.resolvedLanguage ?? "en";
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = i18n.resolvedLanguage ?? "en";
+  }
 });
 
 // Until a language is chosen, it stays as the browser's even when there's no translation for

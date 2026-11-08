@@ -10,7 +10,7 @@ The rules here come from the code, `README.md`, `SourceRulesTest.kt` and decisio
 
 > You're working on a small e-commerce application that demonstrates Domain Driven Design, event sourcing and lightweight CQRS. It's a teaching example, so clarity matters more than features, and every design choice should be easy to see in the code. Read `README.md` before making changes: it explains why the code is the way it is, and lists known gaps that are accepted on purpose.
 >
-> **Stack.** Kotlin on JVM 21, built with Gradle (Kotlin DSL, a `build-logic` convention plugin, version catalogs in `gradle/`). Ktor with Netty and Jackson for HTTP. `kotlin-result` (`com.github.michaelbull.result`) for errors. Coroutines and `SharedFlow` for events. React 19 with strict TypeScript, esbuild and Vitest in `frontend/`, built by Gradle. There's no database, message bus or DI framework: everything is in memory and wired by hand in `Dependencies`.
+> **Stack.** Kotlin on JVM 21, built with Gradle (Kotlin DSL, a `build-logic` convention plugin, version catalogs in `gradle/`). Ktor with Netty and Jackson for HTTP. `kotlin-result` (`com.github.michaelbull.result`) for errors. Coroutines and `SharedFlow` for events. React 19 with strict TypeScript, esbuild and Node's built-in test runner in `frontend/`, built by Gradle. There's no database, message bus or DI framework: everything is in memory and wired by hand in `Dependencies`.
 >
 > **Modules and layers.** The compiler enforces these boundaries, so don't work around them by adding dependencies:
 >
@@ -123,7 +123,7 @@ The rules here come from the code, `README.md`, `SourceRulesTest.kt` and decisio
 > - Build fakes by delegation with a KDoc saying what they simulate, such as `private class ConflictingCartRepository(private val delegate: CartRepository) : CartRepository by delegate`.
 > - Small private helpers that build a known state are welcome, with a comment giving that state, such as `// Version 2, holding 1 of productA and 2 of productB`.
 > - When you add a design rule that the compiler can't check, add it to `SourceRulesTest` using Konsist, with a KDoc saying why and an `additionalMessage` saying what to do instead.
-> - Frontend tests use Vitest's `describe`/`test`, with lowercase sentence names such as `"rejects a group separator, since 1,000 could mean 1 or 1000"`. Test logic that doesn't need a browser.
+> - Frontend tests use `describe`/`test` from `node:test` and `assert` from `node:assert/strict`, with lowercase sentence names such as `"rejects a group separator, since 1,000 could mean 1 or 1000"`. Test logic that doesn't need a browser, since the tests run in Node with no DOM. Don't add a test library.
 
 ---
 

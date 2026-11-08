@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import { httpError, InvalidProductError, responseError } from "./apiError";
 
 function jsonResponse(body: unknown, status = 409): Response {
@@ -21,7 +22,7 @@ describe("responseError", () => {
       "Could not add the item",
     );
 
-    expect(error.message).toBe("Lamp is out of stock; Only 2 of Dutch Oven available");
+    assert.equal(error.message, "Lamp is out of stock; Only 2 of Dutch Oven available");
   });
 
   test("explains a declined card by its reason", async () => {
@@ -30,7 +31,7 @@ describe("responseError", () => {
       "Could not place the order",
     );
 
-    expect(error.message).toBe("Your card has insufficient funds. Try another card.");
+    assert.equal(error.message, "Your card has insufficient funds. Try another card.");
   });
 
   test("says how many of a checkout's products are gone", async () => {
@@ -39,7 +40,8 @@ describe("responseError", () => {
       "Could not place the order",
     );
 
-    expect(error.message).toBe(
+    assert.equal(
+      error.message,
       "2 items in your cart are no longer sold, so they can't be bought. Nothing was charged.",
     );
   });
@@ -56,9 +58,9 @@ describe("responseError", () => {
 
     const error = await responseError(jsonResponse({ code: "INVALID_PRODUCT", problems }, 400), "Could not save");
 
-    expect(error).toBeInstanceOf(InvalidProductError);
-    expect((error as InvalidProductError).problems).toEqual(problems);
-    expect(error.message.split("; ")).toEqual([
+    assert.ok(error instanceof InvalidProductError);
+    assert.deepEqual((error as InvalidProductError).problems, problems);
+    assert.deepEqual(error.message.split("; "), [
       "SKU can't contain spaces",
       "Name (Español) is required",
       "Description (English) can be at most 2000 characters, not 2001",
@@ -73,7 +75,7 @@ describe("responseError", () => {
 
     const error = await responseError(response, "Could not save");
 
-    expect(error.message).toBe(httpError("Could not save", response).message);
-    expect(error.message).toContain("500");
+    assert.equal(error.message, httpError("Could not save", response).message);
+    assert.ok(error.message.includes("500"));
   });
 });

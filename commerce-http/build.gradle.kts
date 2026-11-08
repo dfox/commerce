@@ -54,8 +54,7 @@ val testFrontend = tasks.register<NpmTask>("testFrontend") {
     inputs.files(
         frontend.file("package.json"),
         frontend.file("package-lock.json"),
-        frontend.file("tsconfig.json"),
-        frontend.file("vitest.config.ts")
+        frontend.file("tsconfig.json")
     )
 }
 
