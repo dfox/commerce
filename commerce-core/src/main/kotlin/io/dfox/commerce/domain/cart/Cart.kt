@@ -180,6 +180,10 @@ class Cart private constructor(
 
     fun size(): Int = items.size
 
+    /** Each product in the cart, once */
+    val productIds: Set<ProductId>
+        get() = items.map { it.productId }.toSet()
+
     fun addItem(
         productId: ProductId,
         quantity: Int,

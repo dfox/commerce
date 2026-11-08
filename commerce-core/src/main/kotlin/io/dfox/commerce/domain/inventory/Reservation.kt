@@ -58,6 +58,10 @@ data class Reservation(
     val total: Money
         get() = lines.map { it.lineTotal }.reduce(Money::plus)
 
+    /** Each product held, once, since no line repeats one */
+    val productIds: Set<ProductId>
+        get() = lines.map { it.productId }.toSet()
+
     fun isExpiredAt(at: Instant): Boolean =
         status == ReservationStatus.Active && at >= expiresAt
 }

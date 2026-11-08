@@ -32,6 +32,12 @@ class CartTest {
         CartItemAdded(cartId, sequenceNumber, addedAt, productA, 1)
 
     @Test
+    fun testProductIdsHasEachProductInTheCart() {
+        assertEquals(emptySet(), emptyCart().productIds)
+        assertEquals(setOf(productA, productB), cartWithTwoItems().productIds)
+    }
+
+    @Test
     fun testCartCheckedOutEmptiesCartAndIncrementsVersion() {
         val reservationId = ReservationId.random()
         val cart = checkingOut(reservationId).applyEvent { assertNotNull(it.heldBy(reservationId)).checkOut(updatedAt) }

@@ -194,10 +194,8 @@ private fun PaymentEvent.toServerSentEvent() = serverSentEvent(toApi(), "payment
 private fun serverSentEvent(event: ApiEvent, id: String): ServerSentEvent =
     ServerSentEvent(data = commerceObjectMapper.writeValueAsString(event), id = id)
 
-private suspend fun CheckoutService.toApiCheckout(checkout: Reservation, languages: List<Locale.LanguageRange>): Checkout {
-    val productIds = checkout.lines.map { it.productId }.toSet()
-    return checkout.toApi(findProductsByIds(productIds), languages)
-}
+private suspend fun CheckoutService.toApiCheckout(checkout: Reservation, languages: List<Locale.LanguageRange>): Checkout =
+    checkout.toApi(findProductsByIds(checkout.productIds), languages)
 
 private suspend fun CartService.toApiCart(cart: DomainCart, languages: List<Locale.LanguageRange>): Result<Cart, CartServiceError> =
     findCartProducts(cart).map { products -> cart.toApi(products, languages) }
@@ -285,7 +283,6 @@ private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError)
 internal fun List<ProductShortage>.toApiError(languages: List<Locale.LanguageRange>): ApiError =
     ApiError.InsufficientStock(
         map { shortage ->
-            val name = shortage.translations?.textFor(languages)?.name ?: shortage.productId.toString()
-            ApiError.Shortage(shortage.productId.value, name, shortage.available)
+            ApiError.Shortage(shortage.productId.value, shortage.translations.textFor(languages).name, shortage.available)
         }
     )

@@ -361,6 +361,32 @@ class CheckoutServiceTest {
     }
 
     @Test
+    fun testStartNamesShortItemsFromTheProductsItAlreadyFound() = runBlocking {
+        saveCart()
+        inventoryRepository.remove(productA, 4, time).unwrap()
+        var lookups = 0
+        val counting = CheckoutService(
+            cartRepository,
+            object : ProductRepository by productRepository {
+                override suspend fun findByIds(ids: Set<ProductId>): Map<ProductId, Product> {
+                    lookups += 1
+                    return productRepository.findByIds(ids)
+                }
+            },
+            inventoryRepository,
+            orderRepository,
+            paymentProcessor,
+            holdDuration
+        ) { time }
+
+        assertEquals(
+            InsufficientStock(listOf(ProductShortage(productA, ProductTranslations.default("Product A", "A product").unwrap(), 2, 1))),
+            counting.start(cartId).getError()
+        )
+        assertEquals(1, lookups)
+    }
+
+    @Test
     fun testStartNamesEveryShortItemAndHoldsNothing() = runBlocking {
         val productC = ProductId.random()
         cartRepository.save(Cart.create(cartId, time)).unwrap()

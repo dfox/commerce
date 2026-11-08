@@ -53,7 +53,7 @@ class CartService(
 
     /** Every product in the cart, for showing it, or every one of them that's missing */
     suspend fun findCartProducts(cart: Cart): Result<Map<ProductId, Product>, CartServiceError> =
-        productRepository.findEvery(cart.items.map { it.productId }.toSet())
+        productRepository.findEvery(cart.productIds)
             .mapError { missing -> ProductsNotFound(cart.id, missing) }
             .publishError()
 
