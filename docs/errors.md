@@ -4,7 +4,7 @@
 
 ## The core rule
 
-Recoverable failures are error classes returned through `Result`, and exceptions are only for failures that indicate a bug. This is a rule stated by the project's author.
+Recoverable failures are error classes returned through `Result`, and exceptions are only for fatal errors or those which indicate a bug. 
 
 | Failure | Mechanism | Example |
 |---|---|---|

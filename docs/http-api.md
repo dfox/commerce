@@ -55,3 +55,7 @@ A product's field problems are each a `FieldProblem` with a dotted path, a code 
 ## Language
 
 Product text in a response follows the request's `Accept-Language`, read with its weights. `es-MX` falls back to `es`, and then to the default language, `en`. A header that can't be read gets the default language rather than an error. The routes resolve the language and pass it to the mapping, so services and the domain never see a current language.
+
+## Seed data
+
+`Fixtures` holds 12 products and a stock level per SKU, and `Dependencies` saves them through the same events as any other product. The levels exercise the UI's healthy, low-stock and out-of-stock cases, and a product with no entry (`OUT-4001`) is out of stock. Product IDs are random per JVM. The cart's ID is fixed, because the frontend hard-codes it.
