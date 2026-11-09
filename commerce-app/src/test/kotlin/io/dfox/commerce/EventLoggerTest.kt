@@ -69,7 +69,14 @@ class EventLoggerTest {
     fun testLogsEventsAsInfoInJsonWithTheirType() {
         val productId = ProductId.random()
 
-        val logged = logged(StockReceived(productId, 1, at, 3)).single()
+        val logged = logged(
+            StockReceived(
+                productId,
+                sequenceNumber = 1,
+                createdAt = at,
+                quantity = 3
+            )
+        ).single()
 
         assertEquals(Level.INFO, logged.level)
         val json = logged.json()
@@ -82,7 +89,13 @@ class EventLoggerTest {
 
     @Test
     fun testLogsASkuAsItsText() {
-        val created = Product.create(ProductId.random(), "KIT-1001", ProductTranslations.default("Lamp", "A lamp").unwrap().toInput(), cents(100), at).unwrap()
+        val created = Product.create(
+            id = ProductId.random(),
+            sku = "KIT-1001",
+            texts = ProductTranslations.default("Lamp", "A lamp").unwrap().toInput(),
+            price = cents(100),
+            createdAt = at
+        ).unwrap()
 
         assertEquals("KIT-1001", logged(created).single().json()["sku"].asText())
     }
@@ -96,7 +109,15 @@ class EventLoggerTest {
 
     @Test
     fun testLogsMoneyInJson() {
-        val logged = logged(ProductUpdated(ProductId.random(), 1, at, ProductTranslations.default("Lamp", "A description").unwrap(), Money.usd(2500).unwrap())).single()
+        val logged = logged(
+            ProductUpdated(
+                productId = ProductId.random(),
+                sequenceNumber = 1,
+                createdAt = at,
+                translations = ProductTranslations.default("Lamp", "A description").unwrap(),
+                price = Money.usd(2500).unwrap()
+            )
+        ).single()
 
         val price = logged.json()["price"]
         assertEquals(0, BigDecimal("25.00").compareTo(price["amount"].decimalValue()))
@@ -109,7 +130,15 @@ class EventLoggerTest {
             mapOf(ProductTranslations.DEFAULT_LOCALE to ProductText.of("Lamp", "A description").unwrap(), Locale.forLanguageTag("es") to ProductText.of("Lámpara", "A description").unwrap())
         ).unwrap()
 
-        val logged = logged(ProductUpdated(ProductId.random(), 1, at, translations, Money.usd(1).unwrap())).single()
+        val logged = logged(
+            ProductUpdated(
+                productId = ProductId.random(),
+                sequenceNumber = 1,
+                createdAt = at,
+                translations,
+                price = Money.usd(1).unwrap()
+            )
+        ).single()
 
         assertEquals("Lámpara", logged.json()["translations"]["byLocale"]["es"]["name"].asText())
     }
@@ -120,7 +149,15 @@ class EventLoggerTest {
             mapOf(ProductTranslations.DEFAULT_LOCALE to ProductText.of("Lamp", "A description").unwrap(), Locale.forLanguageTag("es-MX") to ProductText.of("Lamparita", "A description").unwrap())
         ).unwrap()
 
-        val logged = logged(ProductUpdated(ProductId.random(), 1, at, translations, Money.usd(1).unwrap())).single()
+        val logged = logged(
+            ProductUpdated(
+                productId = ProductId.random(),
+                sequenceNumber = 1,
+                createdAt = at,
+                translations,
+                price = Money.usd(1).unwrap()
+            )
+        ).single()
 
         assertEquals("Lamparita", logged.json()["translations"]["byLocale"]["es-MX"]["name"].asText())
     }
@@ -159,7 +196,15 @@ class EventLoggerTest {
 
     @Test
     fun testLogsAPaymentFailureAsAWarningSayingWhichError() {
-        val logged = logged(PaymentFailed(1, at, "checkout-1", null, PaymentDeclined(DeclineReason.INSUFFICIENT_FUNDS))).single()
+        val logged = logged(
+            PaymentFailed(
+                sequenceNumber = 1,
+                createdAt = at,
+                reference = "checkout-1",
+                authorizationId = null,
+                error = PaymentDeclined(DeclineReason.INSUFFICIENT_FUNDS)
+            )
+        ).single()
 
         assertEquals(Level.WARN, logged.level)
         assertEquals("PaymentFailed", logged.json()["type"].asText())
@@ -169,7 +214,15 @@ class EventLoggerTest {
 
     @Test
     fun testLogsAnErrorWithNoFieldsByItsType() {
-        val logged = logged(PaymentFailed(1, at, "checkout-1", null, PaymentUnavailable)).single()
+        val logged = logged(
+            PaymentFailed(
+                sequenceNumber = 1,
+                createdAt = at,
+                reference = "checkout-1",
+                authorizationId = null,
+                error = PaymentUnavailable
+            )
+        ).single()
 
         assertEquals("PaymentUnavailable", logged.json()["error"]["type"].asText())
     }

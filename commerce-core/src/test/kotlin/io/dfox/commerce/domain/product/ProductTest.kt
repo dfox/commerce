@@ -29,7 +29,13 @@ class ProductTest {
 
     private val lamp = ProductTranslations.default("Lamp", "A lamp").unwrap()
 
-    private fun created() = Product.create(id, "SKU-1", lamp.toInput(), cents(1999), at).unwrap()
+    private fun created() = Product.create(
+        id,
+        sku = "SKU-1",
+        texts = lamp.toInput(),
+        price = cents(1999),
+        createdAt = at
+    ).unwrap()
 
     private fun product() = Product.applyCreate(created())
 
@@ -51,7 +57,15 @@ class ProductTest {
     fun testCreateReportsEveryProblem() {
         assertEquals(
             listOf(FieldInvalid("sku", PatternMismatch("\\S+", "")), FieldInvalid("price", Negative(BigDecimal("-0.01")))),
-            problems(Product.create(id, "", lamp.toInput(), cents(-1), at))
+            problems(
+                Product.create(
+                    id,
+                    sku = "",
+                    texts = lamp.toInput(),
+                    price = cents(-1),
+                    createdAt = at
+                )
+            )
         )
     }
 
@@ -59,21 +73,65 @@ class ProductTest {
     fun testSkuCannotContainSpacesOrBeTooLong() {
         val tooLong = "x".repeat(Sku.MAX_LENGTH + 1)
 
-        assertEquals(listOf(FieldInvalid("sku", PatternMismatch("\\S+", "has space"))), problems(Product.create(id, "has space", lamp.toInput(), cents(1), at)))
+        assertEquals(listOf(FieldInvalid("sku", PatternMismatch("\\S+", "has space"))), problems(
+            Product.create(
+                id,
+                sku = "has space",
+                texts = lamp.toInput(),
+                price = cents(1),
+                createdAt = at
+            )
+        ))
         assertEquals(
             listOf(FieldInvalid("sku", MaxLengthExceeded(Sku.MAX_LENGTH, tooLong.length))),
-            problems(Product.create(id, tooLong, lamp.toInput(), cents(1), at))
+            problems(
+                Product.create(
+                    id,
+                    sku = tooLong,
+                    texts = lamp.toInput(),
+                    price = cents(1),
+                    createdAt = at
+                )
+            )
         )
     }
 
     @Test
     fun testPriceRules() {
-        val _ = Product.create(id, "SKU", lamp.toInput(), cents(0), at).unwrap()
-        val dear = Product.create(id, "SKU", lamp.toInput(), BigDecimal("98765432109876543210.99"), at).unwrap()
+        val _ = Product.create(
+            id,
+            sku = "SKU",
+            texts = lamp.toInput(),
+            price = cents(0),
+            createdAt = at
+        ).unwrap()
+        val dear = Product.create(
+            id,
+            sku = "SKU",
+            texts = lamp.toInput(),
+            price = BigDecimal("98765432109876543210.99"),
+            createdAt = at
+        ).unwrap()
 
         assertEquals(BigDecimal("98765432109876543210.99"), dear.price.amount)
-        assertEquals(listOf(FieldInvalid("price", Negative(BigDecimal("-0.01")))), problems(Product.create(id, "SKU", lamp.toInput(), BigDecimal("-0.01"), at)))
-        assertEquals(listOf(FieldInvalid("price", MaxDecimalPlacesExceeded(2, 3))), problems(Product.create(id, "SKU", lamp.toInput(), BigDecimal("19.999"), at)))
+        assertEquals(listOf(FieldInvalid("price", Negative(BigDecimal("-0.01")))), problems(
+            Product.create(
+                id,
+                sku = "SKU",
+                texts = lamp.toInput(),
+                price = BigDecimal("-0.01"),
+                createdAt = at
+            )
+        ))
+        assertEquals(listOf(FieldInvalid("price", MaxDecimalPlacesExceeded(2, 3))), problems(
+            Product.create(
+                id,
+                sku = "SKU",
+                texts = lamp.toInput(),
+                price = BigDecimal("19.999"),
+                createdAt = at
+            )
+        ))
     }
 
     @Test
@@ -112,7 +170,15 @@ class ProductTest {
                 ),
                 FieldInvalid("price", Negative(BigDecimal("-0.01")))
             ),
-            problems(Product.create(id, "", texts, cents(-1), at))
+            problems(
+                Product.create(
+                    id,
+                    sku = "",
+                    texts,
+                    price = cents(-1),
+                    createdAt = at
+                )
+            )
         )
     }
 
@@ -140,7 +206,15 @@ class ProductTest {
             )
         ).unwrap()
 
-        val created = Product.applyCreate(Product.create(id, "SKU", translations.toInput(), cents(1), at).unwrap())
+        val created = Product.applyCreate(
+            Product.create(
+                id,
+                sku = "SKU",
+                texts = translations.toInput(),
+                price = cents(1),
+                createdAt = at
+            ).unwrap()
+        )
         val updated = product().applyEvent(product().update(translations.toInput(), cents(1), at).unwrap())
 
         assertEquals(translations, created.translations)
@@ -152,14 +226,30 @@ class ProductTest {
     @Test
     fun testRejectsEventWithWrongSequenceNumber() {
         assertFailsWith<IllegalStateException> {
-            product().applyEvent(ProductUpdated(id, 2, at, lamp, Money.usd(1).unwrap()))
+            product().applyEvent(
+                ProductUpdated(
+                    productId = id,
+                    sequenceNumber = 2,
+                    createdAt = at,
+                    translations = lamp,
+                    price = Money.usd(1).unwrap()
+                )
+            )
         }
     }
 
     @Test
     fun testRejectsEventForAnotherProduct() {
         assertFailsWith<IllegalStateException> {
-            product().applyEvent(ProductUpdated(ProductId.random(), 1, at, lamp, Money.usd(1).unwrap()))
+            product().applyEvent(
+                ProductUpdated(
+                    productId = ProductId.random(),
+                    sequenceNumber = 1,
+                    createdAt = at,
+                    translations = lamp,
+                    price = Money.usd(1).unwrap()
+                )
+            )
         }
     }
 
@@ -217,7 +307,15 @@ class ProductTest {
 
     @Test
     fun testChangesSinceRejectsAnotherProduct() {
-        val other = Product.applyCreate(Product.create(ProductId.random(), "SKU-2", lamp.toInput(), cents(1999), at).unwrap())
+        val other = Product.applyCreate(
+            Product.create(
+                id = ProductId.random(),
+                sku = "SKU-2",
+                texts = lamp.toInput(),
+                price = cents(1999),
+                createdAt = at
+            ).unwrap()
+        )
 
         assertFailsWith<IllegalArgumentException> { product().changesSince(other) }
     }

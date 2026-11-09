@@ -18,18 +18,37 @@ class OrderTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
     private fun line(quantity: Int, price: Long) =
-        OrderLine(ProductId.random(), sku("SKU"), ProductTranslations.default("Lamp", "A description").unwrap(), quantity, Money.usd(price).unwrap())
+        OrderLine(
+            productId = ProductId.random(),
+            sku = sku("SKU"),
+            translations = ProductTranslations.default("Lamp", "A description").unwrap(),
+            quantity,
+            unitPrice = Money.usd(price).unwrap()
+        )
 
     @Test
     fun testPlacingStartsAtSequenceZero() {
-        assertEquals(0, Order.place(id, cartId, listOf(line(1, 100)), at).sequenceNumber)
+        assertEquals(
+            0,
+            Order.place(
+                id,
+                cartId,
+                lines = listOf(line(1, 100)),
+                placedAt = at
+            ).sequenceNumber
+        )
     }
 
     @Test
     fun testAppliesWhatWasPlaced() {
         val lines = listOf(line(2, 1000), line(3, 250))
 
-        val placed = Order.place(id, cartId, lines, at)
+        val placed = Order.place(
+            id,
+            cartId,
+            lines,
+            placedAt = at
+        )
         val order = Order.applyPlaced(placed)
 
         assertEquals(id, order.id)
@@ -44,7 +63,14 @@ class OrderTest {
     @Test
     fun testRejectsAnOrderWithNoLines() {
         assertFailsWith<IllegalArgumentException> {
-            Order.applyPlaced(Order.place(id, cartId, emptyList(), at))
+            Order.applyPlaced(
+                Order.place(
+                    id,
+                    cartId,
+                    lines = emptyList(),
+                    placedAt = at
+                )
+            )
         }
     }
 

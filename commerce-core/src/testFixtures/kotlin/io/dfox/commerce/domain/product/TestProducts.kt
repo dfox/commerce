@@ -15,7 +15,15 @@ suspend fun ProductRepository.saveNew(
     description: String = "A product",
     priceMinorUnits: Long = 1000
 ) {
-    save(Product.create(id, sku, ProductTranslations.default(name, description).unwrap().toInput(), cents(priceMinorUnits), savedAt).unwrap()).unwrap()
+    save(
+        Product.create(
+            id,
+            sku,
+            texts = ProductTranslations.default(name, description).unwrap().toInput(),
+            price = cents(priceMinorUnits),
+            createdAt = savedAt
+        ).unwrap()
+    ).unwrap()
 }
 
 suspend fun ProductRepository.changePrice(id: ProductId, priceMinorUnits: Long) {

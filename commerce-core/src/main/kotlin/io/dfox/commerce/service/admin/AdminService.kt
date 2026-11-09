@@ -44,7 +44,13 @@ class AdminService(
         texts: Map<String, ProductTextInput>,
         price: BigDecimal
     ): Result<AdminProductView, AdminServiceError> =
-        Product.create(ProductId.random(), sku, texts, price, clock())
+        Product.create(
+            id = ProductId.random(),
+            sku,
+            texts,
+            price,
+            createdAt = clock()
+        )
             .mapError { errors -> InvalidProduct(errors) }
             .andThen { event ->
                 productRepository.save(event)
@@ -60,7 +66,12 @@ class AdminService(
         texts: Map<String, ProductTextInput>,
         price: BigDecimal
     ): Result<AdminProductView, AdminServiceError> =
-        tryToUpdateProduct(id, version, texts, price).publishError()
+        tryToUpdateProduct(
+            id,
+            version,
+            texts,
+            price
+        ).publishError()
 
     private suspend fun tryToUpdateProduct(
         id: ProductId,
@@ -125,7 +136,12 @@ class AdminService(
         when (error) {
             is RepositoryInsufficientStock -> InsufficientStock(
                 error.shortages.map { shortage ->
-                    ProductShortage(shortage.productId, product.translations, shortage.requested, shortage.available)
+                    ProductShortage(
+                        productId = shortage.productId,
+                        translations = product.translations,
+                        requested = shortage.requested,
+                        available = shortage.available
+                    )
                 }
             )
             else -> InventoryRefused(error)

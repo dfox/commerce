@@ -84,9 +84,9 @@ fun Route.adminRoutes(
             call.respondProduct(
                 adminService.updateProduct(
                     id,
-                    product.version,
-                    product.translations.toInput(),
-                    product.price
+                    version = product.version,
+                    texts = product.translations.toInput(),
+                    price = product.price
                 )
             )
         }

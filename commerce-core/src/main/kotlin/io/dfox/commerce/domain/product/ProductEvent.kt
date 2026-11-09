@@ -26,7 +26,14 @@ data class ProductCreated private constructor(
         sku: Sku,
         translations: ProductTranslations,
         price: Money
-    ): this(productId, 0, createdAt, sku, translations, price)
+    ): this(
+        productId,
+        sequenceNumber = 0,
+        createdAt,
+        sku,
+        translations,
+        price
+    )
 }
 
 /** Holds the product's values after the change. A SKU can't change, so it isn't included. */

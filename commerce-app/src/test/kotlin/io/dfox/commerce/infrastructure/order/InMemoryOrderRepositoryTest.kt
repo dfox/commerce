@@ -26,8 +26,16 @@ class InMemoryOrderRepositoryTest {
     private fun placed(id: OrderId = OrderId.random(), placedAt: Instant = at) =
         Order.place(
             id,
-            CartId.random(),
-            listOf(OrderLine(ProductId.random(), sku("SKU"), ProductTranslations.default("Lamp", "A description").unwrap(), 2, Money.usd(1000).unwrap())),
+            cartId = CartId.random(),
+            lines = listOf(
+                OrderLine(
+                    productId = ProductId.random(),
+                    sku = sku("SKU"),
+                    translations = ProductTranslations.default("Lamp", "A description").unwrap(),
+                    quantity = 2,
+                    unitPrice = Money.usd(1000).unwrap()
+                )
+            ),
             placedAt
         )
 

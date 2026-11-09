@@ -25,7 +25,13 @@ data class OrderPlaced private constructor(
         createdAt: Instant,
         cartId: CartId,
         lines: List<OrderLine>
-    ): this(orderId, 0, createdAt, cartId, lines)
+    ): this(
+        orderId,
+        sequenceNumber = 0,
+        createdAt,
+        cartId,
+        lines
+    )
 
     val total: Money
         get() = lines.map { it.lineTotal }.reduce(Money::plus)

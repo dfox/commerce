@@ -52,13 +52,13 @@ fun StockLevel.toApi(): Stock = Stock(onHand, reserved, available)
 fun AdminProductView.toApi(languages: List<Locale.LanguageRange>): AdminProduct {
     val text = product.translations.textFor(languages)
     return AdminProduct(
-        product.id.value,
-        product.version,
-        product.sku.value,
-        text.name,
-        text.description,
-        product.translations.toApi(),
-        product.price.toApi(),
-        stock.toApi()
+        id = product.id.value,
+        version = product.version,
+        sku = product.sku.value,
+        name = text.name,
+        description = text.description,
+        translations = product.translations.toApi(),
+        price = product.price.toApi(),
+        stock = stock.toApi()
     )
 }

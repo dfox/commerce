@@ -65,7 +65,14 @@ class CartService(
         changeCart(cartId) { cart ->
             productRepository.findById(productId)
                 .toResultOr { ProductNotFound(productId) }
-                .andThen { product -> cart.addItem(productId, product.version, quantity, clock()).mapError(::CartRefused) }
+                .andThen { product ->
+                    cart.addItem(
+                        productId,
+                        productVersion = product.version,
+                        quantity,
+                        updatedAt = clock()
+                    ).mapError(::CartRefused)
+                }
         }
 
     suspend fun changeItemQuantity(
@@ -140,7 +147,12 @@ class CartService(
         cartRepository.findCart(cartId)
             .toResultOr { CartRefused(CartNotFound(cartId)) }
             .andThen { found ->
-                releaseEndedCheckout(found, cartRepository, inventoryRepository, clock())
+                releaseEndedCheckout(
+                    cart = found,
+                    cartRepository,
+                    inventoryRepository,
+                    at = clock()
+                )
                     .mapError(::CartRefused)
             }
             .andThen { cart ->
@@ -176,8 +188,8 @@ class CartService(
                     CartItemView(
                         item,
                         product,
-                        product.price * item.quantity,
-                        product.changesSince(findAsAdded(item), price)
+                        lineTotal = product.price * item.quantity,
+                        changes = product.changesSince(findAsAdded(item), price)
                     )
                 }
                 CartView(cart, items, items.map { it.lineTotal }.reduceOrNull(Money::plus))
@@ -230,7 +242,12 @@ class CartService(
             .andThen { product ->
                 val available = findAvailability(setOf(productId)).getValue(productId)
                 if (quantity > available) {
-                    Err(InsufficientStock(listOf(ProductShortage(productId, product.translations, quantity, available))))
+                    Err(InsufficientStock(listOf(ProductShortage(
+                        productId,
+                        translations = product.translations,
+                        requested = quantity,
+                        available
+                    ))))
                 }
                 else {
                     Ok(Unit)

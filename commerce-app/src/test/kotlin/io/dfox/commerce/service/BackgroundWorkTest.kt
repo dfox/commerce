@@ -49,7 +49,13 @@ class BackgroundWorkTest {
         CartService(repository, productRepository, inventoryRepository) { startedAt }
 
     private fun checkoutService(repository: InventoryRepository) =
-        CheckoutService(InMemoryCartRepository(), productRepository, repository, InMemoryOrderRepository(), FakePaymentProcessor()) { sweptAt }
+        CheckoutService(
+            cartRepository = InMemoryCartRepository(),
+            productRepository,
+            inventoryRepository = repository,
+            orderRepository = InMemoryOrderRepository(),
+            paymentProcessor = FakePaymentProcessor()
+        ) { sweptAt }
 
     private fun failingCarts(failure: Exception) = object : CartRepository by InMemoryCartRepository() {
         override suspend fun updateSnapshots(): SnapshotUpdates = throw failure
@@ -150,11 +156,11 @@ class BackgroundWorkTest {
     fun testExpireReservationsReleasesThemAndReportsHowMany() = runBlocking {
         val productId = ProductId.random()
         val reservation = Reservation(
-            ReservationId.random(),
-            CartId.random(),
-            1,
-            listOf(ReservationLine(productId, 2, Money.usd(1000).unwrap())),
-            startedAt + 10.minutes
+            id = ReservationId.random(),
+            cartId = CartId.random(),
+            cartVersion = 1,
+            lines = listOf(ReservationLine(productId, 2, Money.usd(1000).unwrap())),
+            expiresAt = startedAt + 10.minutes
         )
         inventoryRepository.receive(productId, 5, startedAt).unwrap()
         val _ = inventoryRepository.reserve(reservation, startedAt).unwrap()

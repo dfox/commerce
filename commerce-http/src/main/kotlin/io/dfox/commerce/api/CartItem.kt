@@ -26,15 +26,15 @@ data class CartItem (
 fun CartItemView.toApi(languages: List<Locale.LanguageRange>): CartItem {
     val text = product.translations.textFor(languages)
     return CartItem(
-        product.id.value,
-        product.version,
-        product.sku.value,
-        text.name,
-        text.description,
-        item.quantity,
-        product.price.toApi(),
-        lineTotal.toApi(),
-        item.updatedAt,
-        changes.flatMap { it.toApi(languages) }
+        productId = product.id.value,
+        productVersion = product.version,
+        sku = product.sku.value,
+        name = text.name,
+        description = text.description,
+        quantity = item.quantity,
+        unitPrice = product.price.toApi(),
+        lineTotal = lineTotal.toApi(),
+        updatedAt = item.updatedAt,
+        changes = changes.flatMap { it.toApi(languages) }
     )
 }

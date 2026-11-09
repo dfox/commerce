@@ -26,10 +26,22 @@ class InMemoryProductRepositoryTest {
     private val repository = InMemoryProductRepository()
 
     private fun created(id: ProductId = this.id, sku: String = "SKU-1", name: String = "Lamp") =
-        Product.create(id, sku, ProductTranslations.default(name, "A lamp").unwrap().toInput(), cents(1000), at).unwrap()
+        Product.create(
+            id,
+            sku,
+            texts = ProductTranslations.default(name, "A lamp").unwrap().toInput(),
+            price = cents(1000),
+            createdAt = at
+        ).unwrap()
 
     private fun updated(sequenceNumber: Int, name: String = "Lamp") =
-        ProductUpdated(id, sequenceNumber, at, ProductTranslations.default(name, "A lamp").unwrap(), Money.usd(2000).unwrap())
+        ProductUpdated(
+            productId = id,
+            sequenceNumber,
+            createdAt = at,
+            translations = ProductTranslations.default(name, "A lamp").unwrap(),
+            price = Money.usd(2000).unwrap()
+        )
 
     @Test
     fun testFindByIdReturnsNullForUnknownProduct() = runBlocking {

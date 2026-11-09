@@ -16,5 +16,12 @@ data class Product(
 
 fun ProductView.toApi(languages: List<Locale.LanguageRange>): Product {
     val text = product.translations.textFor(languages)
-    return Product(product.id.value, product.sku.value, text.name, text.description, product.price.toApi(), available)
+    return Product(
+        id = product.id.value,
+        sku = product.sku.value,
+        name = text.name,
+        description = text.description,
+        price = product.price.toApi(),
+        available
+    )
 }

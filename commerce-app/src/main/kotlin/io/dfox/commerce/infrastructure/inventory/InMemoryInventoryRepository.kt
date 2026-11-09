@@ -112,11 +112,11 @@ class InMemoryInventoryRepository : InventoryRepository {
                 reservation.lines.forEach { line ->
                     append(line.productId) { item ->
                         StockReserved(
-                            line.productId,
-                            item.version + 1,
-                            at,
-                            line.quantity,
-                            reservation.id
+                            productId = line.productId,
+                            sequenceNumber = item.version + 1,
+                            createdAt = at,
+                            quantity = line.quantity,
+                            reservationId = reservation.id
                         )
                     }
                 }
@@ -170,7 +170,13 @@ class InMemoryInventoryRepository : InventoryRepository {
                 ReservationStatus.Completing -> {
                     reservation.lines.forEach { line ->
                         append(line.productId) { item ->
-                            StockCommitted(line.productId, item.version + 1, at, line.quantity, id)
+                            StockCommitted(
+                                productId = line.productId,
+                                sequenceNumber = item.version + 1,
+                                createdAt = at,
+                                quantity = line.quantity,
+                                reservationId = id
+                            )
                         }
                     }
                     openReservationIdsByCart.remove(reservation.cartId)
@@ -256,11 +262,11 @@ class InMemoryInventoryRepository : InventoryRepository {
             reservation.lines.forEach { line ->
                 append(line.productId) { item ->
                     StockReleased(
-                        line.productId,
-                        item.version + 1,
-                        at,
-                        line.quantity,
-                        reservation.id,
+                        productId = line.productId,
+                        sequenceNumber = item.version + 1,
+                        createdAt = at,
+                        quantity = line.quantity,
+                        reservationId = reservation.id,
                         reason
                     )
                 }

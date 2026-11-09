@@ -86,11 +86,11 @@ open class Dependencies(
         runBlocking {
             Fixtures.products.forEach { product ->
                 val created = Product.create(
-                    product.id,
-                    product.sku,
-                    product.texts,
-                    BigDecimal.valueOf(product.priceMinorUnits, 2),
-                    now()
+                    id = product.id,
+                    sku = product.sku,
+                    texts = product.texts,
+                    price = BigDecimal.valueOf(product.priceMinorUnits, 2),
+                    createdAt = now()
                 ).unwrap()
                 productRepository.save(created).unwrap()
                 Fixtures.stockBySku[product.sku]?.let { quantity ->

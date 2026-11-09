@@ -136,10 +136,18 @@ class EventsTest {
     fun testCarriesOrderEvents() = runBlocking {
         val dependencies = Dependencies()
         val placed = Order.place(
-            OrderId.random(),
-            CartId.random(),
-            listOf(OrderLine(ProductId.random(), sku("SKU"), ProductTranslations.default("Lamp", "A description").unwrap(), 1, Money.usd(100).unwrap())),
-            now()
+            id = OrderId.random(),
+            cartId = CartId.random(),
+            lines = listOf(
+                OrderLine(
+                    productId = ProductId.random(),
+                    sku = sku("SKU"),
+                    translations = ProductTranslations.default("Lamp", "A description").unwrap(),
+                    quantity = 1,
+                    unitPrice = Money.usd(100).unwrap()
+                )
+            ),
+            placedAt = now()
         )
 
         dependencies.orderRepository.save(placed).unwrap()

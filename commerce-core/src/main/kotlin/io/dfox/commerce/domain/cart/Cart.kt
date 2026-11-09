@@ -79,7 +79,12 @@ class Cart private constructor(
                 if (checkoutId != null) {
                     throw IllegalStateException("Cart is already checking out: $id")
                 }
-                Cart(id, version + 1, items, event.reservationId)
+                Cart(
+                    id,
+                    version = version + 1,
+                    items,
+                    checkoutId = event.reservationId
+                )
             }
             is CartCheckoutEnded -> {
                 checkEventCheckout(event.reservationId)
@@ -113,12 +118,12 @@ class Cart private constructor(
         }
         return Cart(
             id,
-            version + 1,
-            items + CartItem.create(
-                event.productId,
-                event.productVersion,
-                event.quantity,
-                event.createdAt
+            version = version + 1,
+            items = items + CartItem.create(
+                productId = event.productId,
+                productVersion = event.productVersion,
+                quantity = event.quantity,
+                updatedAt = event.createdAt
             ),
             checkoutId
         )
@@ -128,8 +133,8 @@ class Cart private constructor(
         checkEventItemExists(event.productId)
         return Cart(
             id,
-            version + 1,
-            items.filterNot { item ->
+            version = version + 1,
+            items = items.filterNot { item ->
                 item.productId == event.productId
             },
             checkoutId
@@ -141,14 +146,14 @@ class Cart private constructor(
         checkEventItemExists(event.productId)
         return Cart(
             id,
-            version + 1,
-            items.map { item ->
+            version = version + 1,
+            items = items.map { item ->
                 if (item.productId == event.productId) {
                     CartItem.create(
-                        item.productId,
-                        item.productVersion,
-                        event.quantity,
-                        event.createdAt
+                        productId = item.productId,
+                        productVersion = item.productVersion,
+                        quantity = event.quantity,
+                        updatedAt = event.createdAt
                     )
                 } else {
                     item
@@ -170,14 +175,14 @@ class Cart private constructor(
         }
         return Cart(
             id,
-            version + 1,
-            items.map { item ->
+            version = version + 1,
+            items = items.map { item ->
                 if (item.productId == event.productId) {
                     CartItem.create(
-                        item.productId,
-                        event.productVersion,
-                        item.quantity,
-                        event.createdAt
+                        productId = item.productId,
+                        productVersion = event.productVersion,
+                        quantity = item.quantity,
+                        updatedAt = event.createdAt
                     )
                 } else {
                     item
@@ -210,7 +215,12 @@ class Cart private constructor(
                 productVersion: Int,
                 quantity: Int,
                 updatedAt: Instant
-            ) = CartItem(productId, productVersion, quantity, updatedAt)
+            ) = CartItem(
+                productId,
+                productVersion,
+                quantity,
+                updatedAt
+            )
         }
     }
 
@@ -241,8 +251,8 @@ class Cart private constructor(
             Ok(
                 CartItemAdded(
                     id,
-                    version + 1,
-                    updatedAt,
+                    sequenceNumber = version + 1,
+                    createdAt = updatedAt,
                     productId,
                     productVersion,
                     quantity
@@ -264,10 +274,10 @@ class Cart private constructor(
                 Ok(
                     CartItemQuantityUpdated(
                         id,
-                        version + 1,
-                        updatedAt,
+                        sequenceNumber = version + 1,
+                        createdAt = updatedAt,
                         productId,
-                        quantity + existingQuantity
+                        quantity = quantity + existingQuantity
                     )
                 )
             }
@@ -292,8 +302,8 @@ class Cart private constructor(
             Ok(
                 CartItemQuantityUpdated(
                     id,
-                    version + 1,
-                    updatedAt,
+                    sequenceNumber = version + 1,
+                    createdAt = updatedAt,
                     productId,
                     quantity
                 )
@@ -314,8 +324,8 @@ class Cart private constructor(
             Ok(
                 CartItemRemoved(
                     id,
-                    version + 1,
-                    updatedAt,
+                    sequenceNumber = version + 1,
+                    createdAt = updatedAt,
                     productId
                 )
         )
@@ -341,8 +351,8 @@ class Cart private constructor(
             Ok(
                 CartItemProductVersionChanged(
                     id,
-                    version + 1,
-                    updatedAt,
+                    sequenceNumber = version + 1,
+                    createdAt = updatedAt,
                     productId,
                     productVersion
                 )
@@ -356,7 +366,12 @@ class Cart private constructor(
             Err(CheckoutInProgress(checkoutId))
         }
         else {
-            Ok(CartCheckoutStarted(id, version + 1, at, reservationId))
+            Ok(CartCheckoutStarted(
+                id,
+                sequenceNumber = version + 1,
+                createdAt = at,
+                reservationId
+            ))
         }
 
     /** The cart as the checkout holding it sees it, if one is */
@@ -382,8 +397,18 @@ class Cart private constructor(
     }
 
     private inner class Held(override val reservationId: ReservationId) : HeldCart {
-        override fun endCheckout(at: Instant): CartEvent = CartCheckoutEnded(id, version + 1, at, reservationId)
+        override fun endCheckout(at: Instant): CartEvent = CartCheckoutEnded(
+            id,
+            sequenceNumber = version + 1,
+            createdAt = at,
+            reservationId
+        )
 
-        override fun checkOut(at: Instant): CartEvent = CartCheckedOut(id, version + 1, at, reservationId)
+        override fun checkOut(at: Instant): CartEvent = CartCheckedOut(
+            id,
+            sequenceNumber = version + 1,
+            createdAt = at,
+            reservationId
+        )
     }
 }

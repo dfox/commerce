@@ -33,15 +33,22 @@ fun CheckoutView.toApi(languages: List<Locale.LanguageRange>): Checkout {
     val apiItems = reservation.lines.map { line ->
         val product = products[line.productId]
         CheckoutItem(
-            line.productId.value,
-            product?.sku?.value.orEmpty(),
-            product?.translations?.textFor(languages)?.name.orEmpty(),
-            line.quantity,
-            line.unitPrice.toApi(),
-            line.lineTotal.toApi()
+            productId = line.productId.value,
+            sku = product?.sku?.value.orEmpty(),
+            name = product?.translations?.textFor(languages)?.name.orEmpty(),
+            quantity = line.quantity,
+            unitPrice = line.unitPrice.toApi(),
+            lineTotal = line.lineTotal.toApi()
         )
     }
-    return with(reservation) { Checkout(id.value, cartId.value, status.toApi(), expiresAt, apiItems, total.toApi()) }
+    return with(reservation) { Checkout(
+        id = id.value,
+        cartId = cartId.value,
+        status = status.toApi(),
+        expiresAt,
+        items = apiItems,
+        total = total.toApi()
+    ) }
 }
 
 private fun ReservationStatus.toApi(): String =

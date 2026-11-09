@@ -41,11 +41,23 @@ data class Product private constructor(
                 field(Product::translations, ProductTranslations.parse(texts).asOneError()),
                 field(Product::price, Money.of(price, USD))
             ) { validSku, translations, money ->
-                ProductCreated(id, createdAt, validSku, translations, money)
+                ProductCreated(
+                    productId = id,
+                    createdAt,
+                    sku = validSku,
+                    translations,
+                    price = money
+                )
             }
 
         fun applyCreate(event: ProductCreated): Product =
-            Product(event.productId, 0, event.sku, event.translations, event.price)
+            Product(
+                id = event.productId,
+                version = 0,
+                sku = event.sku,
+                translations = event.translations,
+                price = event.price
+            )
 
         /**
          * The product as [events] leave it, which is how a past version is loaded. Null if there
@@ -91,7 +103,13 @@ data class Product private constructor(
             field(Product::translations, ProductTranslations.parse(texts).asOneError()),
             field(Product::price, Money.of(price, USD))
         ) { translations, money ->
-            ProductUpdated(id, version + 1, updatedAt, translations, money)
+            ProductUpdated(
+                productId = id,
+                sequenceNumber = version + 1,
+                createdAt = updatedAt,
+                translations,
+                price = money
+            )
         }
 
     fun applyEvent(event: ProductEvent): Product =

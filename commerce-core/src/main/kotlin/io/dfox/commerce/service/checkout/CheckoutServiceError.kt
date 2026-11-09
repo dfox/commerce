@@ -50,10 +50,10 @@ internal fun RepositoryInsufficientStock.toServiceError(products: Map<ProductId,
     InsufficientStock(
         shortages.map { shortage ->
             ProductShortage(
-                shortage.productId,
-                products.getValue(shortage.productId).translations,
-                shortage.requested,
-                shortage.available
+                productId = shortage.productId,
+                translations = products.getValue(shortage.productId).translations,
+                requested = shortage.requested,
+                available = shortage.available
             )
         }
     )

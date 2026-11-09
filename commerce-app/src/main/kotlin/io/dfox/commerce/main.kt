@@ -20,10 +20,10 @@ fun main(args: Array<String>) {
         val _ = dependencies.revenueService.launchIn(this)
 
         configureRouting(
-            dependencies.cartService,
-            dependencies.checkoutService,
-            dependencies.adminService,
-            dependencies.revenueService.total
+            cartService = dependencies.cartService,
+            checkoutService = dependencies.checkoutService,
+            adminService = dependencies.adminService,
+            revenue = dependencies.revenueService.total
         )
 
     }.start(wait = true)

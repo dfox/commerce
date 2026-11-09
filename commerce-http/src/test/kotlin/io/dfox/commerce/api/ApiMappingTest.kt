@@ -42,30 +42,80 @@ class ApiMappingTest {
     @Test
     fun testCartItemChangesKeepTheirFields() {
         assertEquals(
-            Event.CartItemQuantityUpdated(cartId.value, 2, at, productId.value, 3),
-            CartItemQuantityUpdated(cartId, 2, at, productId, 3).toApi()
+            Event.CartItemQuantityUpdated(
+                cartId = cartId.value,
+                sequenceNumber = 2,
+                createdAt = at,
+                productId = productId.value,
+                quantity = 3
+            ),
+            CartItemQuantityUpdated(
+                id = cartId,
+                sequenceNumber = 2,
+                createdAt = at,
+                productId,
+                quantity = 3
+            ).toApi()
         )
         assertEquals(
-            Event.CartItemRemoved(cartId.value, 3, at, productId.value),
-            CartItemRemoved(cartId, 3, at, productId).toApi()
+            Event.CartItemRemoved(
+                cartId = cartId.value,
+                sequenceNumber = 3,
+                createdAt = at,
+                productId = productId.value
+            ),
+            CartItemRemoved(
+                id = cartId,
+                sequenceNumber = 3,
+                createdAt = at,
+                productId
+            ).toApi()
         )
         assertEquals(
-            Event.CartItemProductVersionChanged(cartId.value, 4, at, productId.value, 2),
-            CartItemProductVersionChanged(cartId, 4, at, productId, 2).toApi()
+            Event.CartItemProductVersionChanged(
+                cartId = cartId.value,
+                sequenceNumber = 4,
+                createdAt = at,
+                productId = productId.value,
+                productVersion = 2
+            ),
+            CartItemProductVersionChanged(
+                id = cartId,
+                sequenceNumber = 4,
+                createdAt = at,
+                productId,
+                productVersion = 2
+            ).toApi()
         )
     }
 
     @Test
     fun testAVoidedPaymentNamesItsAuthorization() {
         assertEquals(
-            Event.PaymentVoided(4, at, "checkout-1", "auth_1"),
-            PaymentVoided(4, at, "checkout-1", "auth_1").toApi()
+            Event.PaymentVoided(
+                sequenceNumber = 4,
+                createdAt = at,
+                reference = "checkout-1",
+                authorizationId = "auth_1"
+            ),
+            PaymentVoided(
+                sequenceNumber = 4,
+                createdAt = at,
+                reference = "checkout-1",
+                authorizationId = "auth_1"
+            ).toApi()
         )
     }
 
     @Test
     fun testAFailedPaymentHasACodeAndOnlyADeclineHasAReason() {
-        fun failed(error: PaymentError) = PaymentFailed(1, at, null, "auth_1", error).toApi() as Event.PaymentFailed
+        fun failed(error: PaymentError) = PaymentFailed(
+            sequenceNumber = 1,
+            createdAt = at,
+            reference = null,
+            authorizationId = "auth_1",
+            error
+        ).toApi() as Event.PaymentFailed
 
         assertEquals("DECLINED" to "EXPIRED_CARD", failed(PaymentDeclined(DeclineReason.EXPIRED_CARD)).let { it.error to it.reason })
         assertEquals(
@@ -79,19 +129,26 @@ class ApiMappingTest {
     fun testACheckoutShowsWhetherItIsCompletingAndKeepsALineForAMissingProduct() {
         val price = DomainMoney.usd(250).unwrap()
         val reservation = Reservation(
-            ReservationId.random(),
+            id = ReservationId.random(),
             cartId,
-            1,
-            listOf(ReservationLine(productId, 2, price)),
-            at,
-            ReservationStatus.Completing
+            cartVersion = 1,
+            lines = listOf(ReservationLine(productId, 2, price)),
+            expiresAt = at,
+            status = ReservationStatus.Completing
         )
 
         val checkout = CheckoutView(reservation, emptyMap()).toApi(emptyList())
 
         assertEquals("COMPLETING", checkout.status)
         assertEquals(
-            CheckoutItem(productId.value, "", "", 2, Money("2.50", "USD"), Money("5.00", "USD")),
+            CheckoutItem(
+                productId = productId.value,
+                sku = "",
+                name = "",
+                quantity = 2,
+                unitPrice = Money("2.50", "USD"),
+                lineTotal = Money("5.00", "USD")
+            ),
             checkout.items.single()
         )
     }

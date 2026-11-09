@@ -106,14 +106,14 @@ class MoneyTest {
     @Test
     fun testReservationTotalAddsItsLines() {
         val reservation = Reservation(
-            ReservationId.random(),
-            CartId.random(),
-            1,
-            listOf(
+            id = ReservationId.random(),
+            cartId = CartId.random(),
+            cartVersion = 1,
+            lines = listOf(
                 ReservationLine(ProductId.random(), 2, Money.usd(1000).unwrap()),
                 ReservationLine(ProductId.random(), 3, Money.usd(250).unwrap())
             ),
-            Instant.parse("2026-01-01T12:00:00Z")
+            expiresAt = Instant.parse("2026-01-01T12:00:00Z")
         )
 
         assertEquals(Money.usd(2000).unwrap(), reservation.lines[0].lineTotal)

@@ -36,10 +36,10 @@ class InMemoryInventoryRepositoryTest {
         vararg lines: Pair<ProductId, Int>,
         cartId: CartId = CartId.random()
     ) = Reservation(
-        ReservationId.random(),
+        id = ReservationId.random(),
         cartId,
-        1,
-        lines.map { (productId, quantity) -> ReservationLine(productId, quantity, Money.usd(1000).unwrap()) },
+        cartVersion = 1,
+        lines = lines.map { (productId, quantity) -> ReservationLine(productId, quantity, Money.usd(1000).unwrap()) },
         expiresAt
     )
 
@@ -556,7 +556,12 @@ class InMemoryInventoryRepositoryTest {
 
         assertStock(productA, 6, 0)
         assertEquals(
-            StockRemoved(productA, 2, at, 4),
+            StockRemoved(
+                productId = productA,
+                sequenceNumber = 2,
+                createdAt = at,
+                quantity = 4
+            ),
             repository.findEvents(productA, 2).single()
         )
     }
@@ -664,9 +669,26 @@ class InMemoryInventoryRepositoryTest {
 
         assertEquals(
             listOf(
-                StockReceived(productA, 1, at, 10),
-                StockReserved(productA, 2, at, 2, reservation.id),
-                StockCommitted(productA, 3, at, 2, reservation.id)
+                StockReceived(
+                    productId = productA,
+                    sequenceNumber = 1,
+                    createdAt = at,
+                    quantity = 10
+                ),
+                StockReserved(
+                    productId = productA,
+                    sequenceNumber = 2,
+                    createdAt = at,
+                    quantity = 2,
+                    reservationId = reservation.id
+                ),
+                StockCommitted(
+                    productId = productA,
+                    sequenceNumber = 3,
+                    createdAt = at,
+                    quantity = 2,
+                    reservationId = reservation.id
+                )
             ),
             repository.events.take(3).toList()
         )
@@ -682,7 +704,14 @@ class InMemoryInventoryRepositoryTest {
         )
 
         assertEquals(
-            listOf<InventoryEvent>(StockReceived(productA, 1, at, 1)),
+            listOf<InventoryEvent>(
+                StockReceived(
+                    productId = productA,
+                    sequenceNumber = 1,
+                    createdAt = at,
+                    quantity = 1
+                )
+            ),
             repository.events.replayCache
         )
     }

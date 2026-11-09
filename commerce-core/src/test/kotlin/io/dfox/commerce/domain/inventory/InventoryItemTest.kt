@@ -15,16 +15,40 @@ class InventoryItemTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
     private fun received(sequenceNumber: Int, quantity: Int) =
-        StockReceived(productId, sequenceNumber, at, quantity)
+        StockReceived(
+            productId,
+            sequenceNumber,
+            createdAt = at,
+            quantity
+        )
 
     private fun reserved(sequenceNumber: Int, quantity: Int) =
-        StockReserved(productId, sequenceNumber, at, quantity, reservationId)
+        StockReserved(
+            productId,
+            sequenceNumber,
+            createdAt = at,
+            quantity,
+            reservationId
+        )
 
     private fun released(sequenceNumber: Int, quantity: Int) =
-        StockReleased(productId, sequenceNumber, at, quantity, reservationId, ReleaseReason.CANCELLED)
+        StockReleased(
+            productId,
+            sequenceNumber,
+            createdAt = at,
+            quantity,
+            reservationId,
+            reason = ReleaseReason.CANCELLED
+        )
 
     private fun committed(sequenceNumber: Int, quantity: Int) =
-        StockCommitted(productId, sequenceNumber, at, quantity, reservationId)
+        StockCommitted(
+            productId,
+            sequenceNumber,
+            createdAt = at,
+            quantity,
+            reservationId
+        )
 
     // Version 2, with 10 on hand and 4 reserved
     private fun partlyReservedItem() = InventoryItem.create(productId)
@@ -40,12 +64,25 @@ class InventoryItemTest {
 
     @Test
     fun testCreateHasNoStock() {
-        assertStock(InventoryItem.create(productId), 0, 0, 0)
+        assertStock(
+            item = InventoryItem.create(productId),
+            version = 0,
+            onHand = 0,
+            reserved = 0
+        )
     }
 
     @Test
     fun testReceiveReturnsEventForNextVersion() {
-        assertEquals(StockReceived(productId, 3, at, 5), partlyReservedItem().receive(5, at).unwrap())
+        assertEquals(
+            StockReceived(
+                productId,
+                sequenceNumber = 3,
+                createdAt = at,
+                quantity = 5
+            ),
+            partlyReservedItem().receive(5, at).unwrap()
+        )
     }
 
     @Test
@@ -68,27 +105,52 @@ class InventoryItemTest {
 
     @Test
     fun testStockReceivedIncreasesOnHand() {
-        assertStock(InventoryItem.create(productId).applyEvent(received(1, 10)), 1, 10, 0)
+        assertStock(
+            item = InventoryItem.create(productId).applyEvent(received(1, 10)),
+            version = 1,
+            onHand = 10,
+            reserved = 0
+        )
     }
 
     @Test
     fun testStockReservedIncreasesReserved() {
-        assertStock(partlyReservedItem(), 2, 10, 4)
+        assertStock(
+            item = partlyReservedItem(),
+            version = 2,
+            onHand = 10,
+            reserved = 4
+        )
     }
 
     @Test
     fun testStockReleasedDecreasesReserved() {
-        assertStock(partlyReservedItem().applyEvent(released(3, 3)), 3, 10, 1)
+        assertStock(
+            item = partlyReservedItem().applyEvent(released(3, 3)),
+            version = 3,
+            onHand = 10,
+            reserved = 1
+        )
     }
 
     @Test
     fun testStockCommittedDecreasesOnHandAndReserved() {
-        assertStock(partlyReservedItem().applyEvent(committed(3, 3)), 3, 7, 1)
+        assertStock(
+            item = partlyReservedItem().applyEvent(committed(3, 3)),
+            version = 3,
+            onHand = 7,
+            reserved = 1
+        )
     }
 
     @Test
     fun testCanReserveEverythingAvailable() {
-        assertStock(partlyReservedItem().applyEvent(reserved(3, 6)), 3, 10, 10)
+        assertStock(
+            item = partlyReservedItem().applyEvent(reserved(3, 6)),
+            version = 3,
+            onHand = 10,
+            reserved = 10
+        )
     }
 
     @Test
@@ -156,7 +218,15 @@ class InventoryItemTest {
 
         val removed = item.remove(6, at).unwrap()
 
-        assertEquals(StockRemoved(productId, 3, at, 6), removed)
+        assertEquals(
+            StockRemoved(
+                productId,
+                sequenceNumber = 3,
+                createdAt = at,
+                quantity = 6
+            ),
+            removed
+        )
         val updated = item.applyEvent(removed)
         assertEquals(4, updated.onHand)
         assertEquals(4, updated.reserved)
@@ -179,14 +249,28 @@ class InventoryItemTest {
     @Test
     fun testRemovingReservedStockInAnEventIsABug() {
         assertFailsWith<IllegalStateException> {
-            partlyReservedItem().applyEvent(StockRemoved(productId, 3, at, 7))
+            partlyReservedItem().applyEvent(
+                StockRemoved(
+                    productId,
+                    sequenceNumber = 3,
+                    createdAt = at,
+                    quantity = 7
+                )
+            )
         }
     }
 
     @Test
     fun testRejectsEventForAnotherProduct() {
         assertFailsWith<IllegalStateException> {
-            partlyReservedItem().applyEvent(StockReceived(ProductId.random(), 3, at, 1))
+            partlyReservedItem().applyEvent(
+                StockReceived(
+                    productId = ProductId.random(),
+                    sequenceNumber = 3,
+                    createdAt = at,
+                    quantity = 1
+                )
+            )
         }
     }
 }

@@ -32,10 +32,18 @@ class RevenueServiceTest {
 
     private fun placed(quantity: Int, price: Long): OrderPlaced =
         Order.place(
-            OrderId.random(),
-            CartId.random(),
-            listOf(OrderLine(ProductId.random(), sku("SKU"), ProductTranslations.default("Lamp", "A description").unwrap(), quantity, Money.usd(price).unwrap())),
-            at
+            id = OrderId.random(),
+            cartId = CartId.random(),
+            lines = listOf(
+                OrderLine(
+                    productId = ProductId.random(),
+                    sku = sku("SKU"),
+                    translations = ProductTranslations.default("Lamp", "A description").unwrap(),
+                    quantity,
+                    unitPrice = Money.usd(price).unwrap()
+                )
+            ),
+            placedAt = at
         )
 
     private suspend fun RevenueService.awaitTotal(minorUnits: Long) {

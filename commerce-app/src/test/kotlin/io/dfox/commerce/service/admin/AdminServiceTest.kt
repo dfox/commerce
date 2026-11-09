@@ -71,11 +71,11 @@ class AdminServiceTest {
 
     private suspend fun reserve(quantity: Int) {
         val reservation = Reservation(
-            ReservationId.random(),
-            CartId.random(),
-            1,
-            listOf(ReservationLine(id, quantity, Money.usd(1000).unwrap())),
-            startedAt + 10.minutes
+            id = ReservationId.random(),
+            cartId = CartId.random(),
+            cartVersion = 1,
+            lines = listOf(ReservationLine(id, quantity, Money.usd(1000).unwrap())),
+            expiresAt = startedAt + 10.minutes
         )
         val _ = inventoryRepository.reserve(reservation, time).unwrap()
     }
@@ -139,7 +139,12 @@ class AdminServiceTest {
         saveProduct()
         reserve(1)
 
-        val updated = service.updateProduct(id, 0, ProductTranslations.default("Desk Lamp", "New").unwrap().toInput(), cents(2500)).unwrap()
+        val updated = service.updateProduct(
+            id,
+            version = 0,
+            texts = ProductTranslations.default("Desk Lamp", "New").unwrap().toInput(),
+            price = cents(2500)
+        ).unwrap()
 
         assertEquals(1, updated.product.version)
         assertEquals("Desk Lamp", updated.product.name)
@@ -149,15 +154,36 @@ class AdminServiceTest {
 
     @Test
     fun testUpdateProductReportsUnknownProduct() = runBlocking {
-        assertEquals(ProductRefused(ProductNotFound(id)), service.updateProduct(id, 0, ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).getError())
+        assertEquals(
+            ProductRefused(ProductNotFound(id)),
+            service.updateProduct(
+                id,
+                version = 0,
+                texts = ProductTranslations.default("Lamp", "A description").unwrap().toInput(),
+                price = cents(1)
+            ).getError()
+        )
     }
 
     @Test
     fun testUpdateProductRejectsAStaleVersion() = runBlocking {
         saveProduct()
-        val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", "A description").unwrap().toInput(), cents(1)).unwrap()
+        val _ = service.updateProduct(
+            id,
+            version = 0,
+            texts = ProductTranslations.default("Newer", "A description").unwrap().toInput(),
+            price = cents(1)
+        ).unwrap()
 
-        assertEquals(ProductRefused(ProductVersionConflict(id, 1, 1)), service.updateProduct(id, 0, ProductTranslations.default("Stale", "A description").unwrap().toInput(), cents(2)).getError())
+        assertEquals(
+            ProductRefused(ProductVersionConflict(id, 1, 1)),
+            service.updateProduct(
+                id,
+                version = 0,
+                texts = ProductTranslations.default("Stale", "A description").unwrap().toInput(),
+                price = cents(2)
+            ).getError()
+        )
         assertEquals("Newer", productRepository.findById(id)?.name)
     }
 
@@ -165,21 +191,44 @@ class AdminServiceTest {
     fun testUpdateProductReportsAChangeAfterItsCheck() = runBlocking {
         saveProduct()
         productRepository.beforeNextSave = {
-            val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", "A description").unwrap().toInput(), cents(1)).unwrap()
+            val _ = service.updateProduct(
+                id,
+                version = 0,
+                texts = ProductTranslations.default("Newer", "A description").unwrap().toInput(),
+                price = cents(1)
+            ).unwrap()
         }
 
-        assertEquals(ProductRefused(ProductVersionConflict(id, 1, 1)), service.updateProduct(id, 0, ProductTranslations.default("Stale", "A description").unwrap().toInput(), cents(2)).getError())
+        assertEquals(
+            ProductRefused(ProductVersionConflict(id, 1, 1)),
+            service.updateProduct(
+                id,
+                version = 0,
+                texts = ProductTranslations.default("Stale", "A description").unwrap().toInput(),
+                price = cents(2)
+            ).getError()
+        )
         assertEquals("Newer", productRepository.findById(id)?.name)
     }
 
     @Test
     fun testUpdateProductReportsAStaleVersionBeforeInvalidValues() = runBlocking {
         saveProduct()
-        val _ = service.updateProduct(id, 0, ProductTranslations.default("Newer", "A description").unwrap().toInput(), cents(1)).unwrap()
+        val _ = service.updateProduct(
+            id,
+            version = 0,
+            texts = ProductTranslations.default("Newer", "A description").unwrap().toInput(),
+            price = cents(1)
+        ).unwrap()
 
         assertEquals(
             ProductRefused(ProductVersionConflict(id, 1, 1)),
-            service.updateProduct(id, 0, ProductTranslations.default("Newest", "A description").unwrap().toInput(), cents(-1)).getError()
+            service.updateProduct(
+                id,
+                version = 0,
+                texts = ProductTranslations.default("Newest", "A description").unwrap().toInput(),
+                price = cents(-1)
+            ).getError()
         )
     }
 
@@ -232,7 +281,14 @@ class AdminServiceTest {
         reserve(4)
 
         assertEquals(
-            InsufficientStock(listOf(ProductShortage(id, ProductTranslations.default("Lamp", "A product").unwrap(), 7, 6))),
+            InsufficientStock(listOf(
+                ProductShortage(
+                    productId = id,
+                    translations = ProductTranslations.default("Lamp", "A product").unwrap(),
+                    requested = 7,
+                    available = 6
+                )
+            )),
             service.removeStock(id, 7).getError()
         )
         assertEquals(StockLevel(10, 4), stock())

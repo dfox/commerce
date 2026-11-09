@@ -123,10 +123,10 @@ class ServerTest {
             configureSerialization()
             val _ = dependencies.revenueService.launchIn(this)
             configureRouting(
-                dependencies.cartService,
-                dependencies.checkoutService,
-                dependencies.adminService,
-                dependencies.revenueService.total
+                cartService = dependencies.cartService,
+                checkoutService = dependencies.checkoutService,
+                adminService = dependencies.adminService,
+                revenue = dependencies.revenueService.total
             )
         }
 
@@ -136,8 +136,18 @@ class ServerTest {
 
         // Version 2, holding 1 of productA and 2 of productB
         val created = Cart.create(cartId, createdAt)
-        val itemAdded1 = Cart.applyCreate(created).addItem(productA, 0, 1, addedAt).unwrap()
-        val itemAdded2 = Cart.applyCreate(created).applyEvent(itemAdded1).addItem(productB, 0, 2, addedAt).unwrap()
+        val itemAdded1 = Cart.applyCreate(created).addItem(
+            productId = productA,
+            productVersion = 0,
+            quantity = 1,
+            updatedAt = addedAt
+        ).unwrap()
+        val itemAdded2 = Cart.applyCreate(created).applyEvent(itemAdded1).addItem(
+            productId = productB,
+            productVersion = 0,
+            quantity = 2,
+            updatedAt = addedAt
+        ).unwrap()
         dependencies.cartRepository.save(created).unwrap()
         dependencies.cartRepository.save(itemAdded1).unwrap()
         dependencies.cartRepository.save(itemAdded2).unwrap()
@@ -153,10 +163,10 @@ class ServerTest {
             configureSerialization()
             val _ = dependencies.revenueService.launchIn(this)
             configureRouting(
-                dependencies.cartService,
-                dependencies.checkoutService,
-                dependencies.adminService,
-                dependencies.revenueService.total
+                cartService = dependencies.cartService,
+                checkoutService = dependencies.checkoutService,
+                adminService = dependencies.adminService,
+                revenue = dependencies.revenueService.total
             )
         }
 
@@ -173,11 +183,11 @@ class ServerTest {
     /** Starts a checkout of [forCart], holding [quantity] of [productId] */
     private suspend fun Dependencies.reserve(forCart: CartId, productId: ProductId, quantity: Int) {
         val reservation = Reservation(
-            ReservationId.random(),
-            forCart,
-            2,
-            listOf(ReservationLine(productId, quantity, Money.usd(1000).unwrap())),
-            now() + 10.minutes
+            id = ReservationId.random(),
+            cartId = forCart,
+            cartVersion = 2,
+            lines = listOf(ReservationLine(productId, quantity, Money.usd(1000).unwrap())),
+            expiresAt = now() + 10.minutes
         )
         val _ = inventoryRepository.reserve(reservation, now()).unwrap()
         // As starting a checkout does, so that the cart itself refuses changes
@@ -411,7 +421,15 @@ class ServerTest {
 
         serverTest(repository) {
             repository.beforeNextSave = {
-                repository.save(CartItemQuantityUpdated(cartId, 3, addedAt, productA, 3)).unwrap()
+                repository.save(
+                    CartItemQuantityUpdated(
+                        id = cartId,
+                        sequenceNumber = 3,
+                        createdAt = addedAt,
+                        productId = productA,
+                        quantity = 3
+                    )
+                ).unwrap()
             }
 
             val response = postItem(body = """{"productId":"$productB","quantity":1}""")
@@ -544,7 +562,15 @@ class ServerTest {
 
         serverTest(repository) {
             repository.beforeNextSave = {
-                repository.save(CartItemQuantityUpdated(cartId, 3, addedAt, productA, 3)).unwrap()
+                repository.save(
+                    CartItemQuantityUpdated(
+                        id = cartId,
+                        sequenceNumber = 3,
+                        createdAt = addedAt,
+                        productId = productA,
+                        quantity = 3
+                    )
+                ).unwrap()
             }
 
             val response = patchQuantity(body = """{"quantity":5}""")
@@ -595,7 +621,12 @@ class ServerTest {
     @Test
     fun `get products returns all products sorted by name`() = serverTest { dependencies ->
         val product = ProductId.random()
-        dependencies.productRepository.saveNew(product, "Gadget", "sku456", "A handy gadget")
+        dependencies.productRepository.saveNew(
+            id = product,
+            name = "Gadget",
+            sku = "sku456",
+            description = "A handy gadget"
+        )
 
         val response = client.get("/products")
 
@@ -605,7 +636,14 @@ class ServerTest {
         val names = products.map { it.name }
         assertEquals(names.sorted(), names)
         assertEquals(
-            ApiProduct(product.value, "sku456", "Gadget", "A handy gadget", ApiMoney("10.00", "USD"), 0),
+            ApiProduct(
+                id = product.value,
+                sku = "sku456",
+                name = "Gadget",
+                description = "A handy gadget",
+                price = ApiMoney("10.00", "USD"),
+                available = 0
+            ),
             products.single { it.id == product.value }
         )
     }
@@ -626,11 +664,11 @@ class ServerTest {
         val product = ProductId.random()
         dependencies.saveProduct(product, "Limited Lamp", 7)
         val reservation = Reservation(
-            ReservationId.random(),
-            CartId.random(),
-            1,
-            listOf(ReservationLine(product, 2, Money.usd(1000).unwrap())),
-            now() - 1.minutes
+            id = ReservationId.random(),
+            cartId = CartId.random(),
+            cartVersion = 1,
+            lines = listOf(ReservationLine(product, 2, Money.usd(1000).unwrap())),
+            expiresAt = now() - 1.minutes
         )
         val _ = dependencies.inventoryRepository.reserve(reservation, now()).unwrap()
 
@@ -979,8 +1017,22 @@ class ServerTest {
         assertEquals(ApiMoney("30.00", "USD"), order.total)
         assertEquals(
             listOf(
-                ApiOrderLine(productA.value, "sku-$productA", "Product A", 1, ApiMoney("10.00", "USD"), ApiMoney("10.00", "USD")),
-                ApiOrderLine(productB.value, "sku-$productB", "Product B", 2, ApiMoney("10.00", "USD"), ApiMoney("20.00", "USD"))
+                ApiOrderLine(
+                    productId = productA.value,
+                    sku = "sku-$productA",
+                    name = "Product A",
+                    quantity = 1,
+                    unitPrice = ApiMoney("10.00", "USD"),
+                    lineTotal = ApiMoney("10.00", "USD")
+                ),
+                ApiOrderLine(
+                    productId = productB.value,
+                    sku = "sku-$productB",
+                    name = "Product B",
+                    quantity = 2,
+                    unitPrice = ApiMoney("10.00", "USD"),
+                    lineTotal = ApiMoney("20.00", "USD")
+                )
             ),
             order.lines
         )
@@ -1704,8 +1756,22 @@ class ServerTest {
         assertTrue(checkout.expiresAt > now())
         assertEquals(
             listOf(
-                ApiCheckoutItem(productA.value, "sku-$productA", "Product A", 1, ApiMoney("10.00", "USD"), ApiMoney("10.00", "USD")),
-                ApiCheckoutItem(productB.value, "sku-$productB", "Product B", 2, ApiMoney("10.00", "USD"), ApiMoney("20.00", "USD"))
+                ApiCheckoutItem(
+                    productId = productA.value,
+                    sku = "sku-$productA",
+                    name = "Product A",
+                    quantity = 1,
+                    unitPrice = ApiMoney("10.00", "USD"),
+                    lineTotal = ApiMoney("10.00", "USD")
+                ),
+                ApiCheckoutItem(
+                    productId = productB.value,
+                    sku = "sku-$productB",
+                    name = "Product B",
+                    quantity = 2,
+                    unitPrice = ApiMoney("10.00", "USD"),
+                    lineTotal = ApiMoney("20.00", "USD")
+                )
             ),
             checkout.items
         )
@@ -1940,7 +2006,15 @@ class ServerTest {
 
         serverTest(repository) { dependencies ->
             repository.beforeNextSave = {
-                repository.save(CartItemQuantityUpdated(cartId, 3, addedAt, productA, 3)).unwrap()
+                repository.save(
+                    CartItemQuantityUpdated(
+                        id = cartId,
+                        sequenceNumber = 3,
+                        createdAt = addedAt,
+                        productId = productA,
+                        quantity = 3
+                    )
+                ).unwrap()
             }
             assertEquals(HttpStatusCode.Conflict, client.post("/cart/$cartId/checkout").status)
             val released = dependencies.inventoryRepository.events.replayCache
@@ -2014,11 +2088,11 @@ class ServerTest {
     @Test
     fun `complete returns conflict after expiry and returns the stock`() = serverTest { dependencies ->
         val reservation = Reservation(
-            ReservationId.random(),
+            id = ReservationId.random(),
             cartId,
-            2,
-            listOf(ReservationLine(productA, 1, Money.usd(1000).unwrap())),
-            now() - 1.minutes
+            cartVersion = 2,
+            lines = listOf(ReservationLine(productA, 1, Money.usd(1000).unwrap())),
+            expiresAt = now() - 1.minutes
         )
         val _ = dependencies.inventoryRepository.reserve(reservation, now()).unwrap()
 
@@ -2038,7 +2112,15 @@ class ServerTest {
 
         serverTest(repository) { dependencies ->
             repository.beforeNextSave = {
-                repository.save(CartItemQuantityUpdated(cartId, 3, addedAt, productA, 3)).unwrap()
+                repository.save(
+                    CartItemQuantityUpdated(
+                        id = cartId,
+                        sequenceNumber = 3,
+                        createdAt = addedAt,
+                        productId = productA,
+                        quantity = 3
+                    )
+                ).unwrap()
             }
 
             val response = client.post("/cart/$cartId/checkout")

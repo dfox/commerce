@@ -110,8 +110,26 @@ class CheckoutServiceTest {
     // Version 2, holding 2 of productA and 3 of productB, with 5 of each in stock
     private suspend fun saveCart() {
         cartRepository.save(Cart.create(cartId, time)).unwrap()
-        cartRepository.save(CartItemAdded(cartId, 1, time, productA, 0, 2)).unwrap()
-        cartRepository.save(CartItemAdded(cartId, 2, time, productB, 0, 3)).unwrap()
+        cartRepository.save(
+            CartItemAdded(
+                id = cartId,
+                sequenceNumber = 1,
+                createdAt = time,
+                productId = productA,
+                productVersion = 0,
+                quantity = 2
+            )
+        ).unwrap()
+        cartRepository.save(
+            CartItemAdded(
+                id = cartId,
+                sequenceNumber = 2,
+                createdAt = time,
+                productId = productB,
+                productVersion = 0,
+                quantity = 3
+            )
+        ).unwrap()
         saveProduct(productA, "Product A", 5)
         saveProduct(productB, "Product B", 5)
     }
@@ -216,11 +234,11 @@ class CheckoutServiceTest {
     fun testStartThatLosesARaceReturnsTheWinnersPrices() = runBlocking {
         saveCart()
         val winner = Reservation(
-            ReservationId.random(),
+            id = ReservationId.random(),
             cartId,
-            2,
-            listOf(ReservationLine(productA, 2, Money.usd(700).unwrap())),
-            startedAt + holdDuration
+            cartVersion = 2,
+            lines = listOf(ReservationLine(productA, 2, Money.usd(700).unwrap())),
+            expiresAt = startedAt + holdDuration
         )
         val racing = object : InventoryRepository by inventoryRepository {
             override suspend fun reserve(
@@ -231,7 +249,14 @@ class CheckoutServiceTest {
                 return inventoryRepository.reserve(reservation, at)
             }
         }
-        val racingService = CheckoutService(cartRepository, productRepository, racing, orderRepository, paymentProcessor, holdDuration) { time }
+        val racingService = CheckoutService(
+            cartRepository,
+            productRepository,
+            inventoryRepository = racing,
+            orderRepository,
+            paymentProcessor,
+            holdDuration
+        ) { time }
 
         assertEquals(Money.usd(1400).unwrap(), racingService.start(cartId).unwrap().reservation.total)
     }
@@ -273,7 +298,7 @@ class CheckoutServiceTest {
     /** The service, as if [gone] had gone from the catalogue */
     private fun serviceWithout(gone: Set<ProductId>) = CheckoutService(
         cartRepository,
-        object : ProductRepository by productRepository {
+        productRepository = object : ProductRepository by productRepository {
             override suspend fun findByIds(ids: Set<ProductId>) = productRepository.findByIds(ids - gone)
         },
         inventoryRepository,
@@ -379,7 +404,7 @@ class CheckoutServiceTest {
         var lookups = 0
         val counting = CheckoutService(
             cartRepository,
-            object : ProductRepository by productRepository {
+            productRepository = object : ProductRepository by productRepository {
                 override suspend fun findByIds(ids: Set<ProductId>): Map<ProductId, Product> {
                     lookups += 1
                     return productRepository.findByIds(ids)
@@ -392,7 +417,14 @@ class CheckoutServiceTest {
         ) { time }
 
         assertEquals(
-            InsufficientStock(listOf(ProductShortage(productA, ProductTranslations.default("Product A", "A product").unwrap(), 2, 1))),
+            InsufficientStock(listOf(
+                ProductShortage(
+                    productId = productA,
+                    translations = ProductTranslations.default("Product A", "A product").unwrap(),
+                    requested = 2,
+                    available = 1
+                )
+            )),
             counting.start(cartId).getError()
         )
         assertEquals(1, lookups)
@@ -402,9 +434,36 @@ class CheckoutServiceTest {
     fun testStartNamesEveryShortItemAndHoldsNothing() = runBlocking {
         val productC = ProductId.random()
         cartRepository.save(Cart.create(cartId, time)).unwrap()
-        cartRepository.save(CartItemAdded(cartId, 1, time, productA, 0, 2)).unwrap()
-        cartRepository.save(CartItemAdded(cartId, 2, time, productB, 0, 3)).unwrap()
-        cartRepository.save(CartItemAdded(cartId, 3, time, productC, 0, 1)).unwrap()
+        cartRepository.save(
+            CartItemAdded(
+                id = cartId,
+                sequenceNumber = 1,
+                createdAt = time,
+                productId = productA,
+                productVersion = 0,
+                quantity = 2
+            )
+        ).unwrap()
+        cartRepository.save(
+            CartItemAdded(
+                id = cartId,
+                sequenceNumber = 2,
+                createdAt = time,
+                productId = productB,
+                productVersion = 0,
+                quantity = 3
+            )
+        ).unwrap()
+        cartRepository.save(
+            CartItemAdded(
+                id = cartId,
+                sequenceNumber = 3,
+                createdAt = time,
+                productId = productC,
+                productVersion = 0,
+                quantity = 1
+            )
+        ).unwrap()
         saveProduct(productA, "Product A", 1)
         saveProduct(productB, "Product B", 2)
         saveProduct(productC, "Product C", 1)
@@ -412,8 +471,18 @@ class CheckoutServiceTest {
         assertEquals(
             InsufficientStock(
                 listOf(
-                    ProductShortage(productA, ProductTranslations.default("Product A", "A product").unwrap(), 2, 1),
-                    ProductShortage(productB, ProductTranslations.default("Product B", "A product").unwrap(), 3, 2)
+                    ProductShortage(
+                        productId = productA,
+                        translations = ProductTranslations.default("Product A", "A product").unwrap(),
+                        requested = 2,
+                        available = 1
+                    ),
+                    ProductShortage(
+                        productId = productB,
+                        translations = ProductTranslations.default("Product B", "A product").unwrap(),
+                        requested = 3,
+                        available = 2
+                    )
                 )
             ),
             service.start(cartId).getError()
@@ -471,8 +540,18 @@ class CheckoutServiceTest {
         assertNull(cart.checkoutId)
         assertEquals(
             listOf<CartEvent>(
-                CartCheckoutStarted(cartId, 3, startedAt, checkout.id),
-                CartCheckedOut(cartId, 4, startedAt, checkout.id)
+                CartCheckoutStarted(
+                    id = cartId,
+                    sequenceNumber = 3,
+                    createdAt = startedAt,
+                    reservationId = checkout.id
+                ),
+                CartCheckedOut(
+                    id = cartId,
+                    sequenceNumber = 4,
+                    createdAt = startedAt,
+                    reservationId = checkout.id
+                )
             ),
             cartRepository.findEvents(cartId, 3)
         )
@@ -496,7 +575,16 @@ class CheckoutServiceTest {
     fun testCartCanCheckOutAgainAfterCompleting() = runBlocking {
         saveCart()
         val _ = service.complete(service.start(cartId).unwrap().reservation.id, succeedingCard).unwrap().reservation
-        cartRepository.save(CartItemAdded(cartId, 5, time, productA, 0, 1)).unwrap()
+        cartRepository.save(
+            CartItemAdded(
+                id = cartId,
+                sequenceNumber = 5,
+                createdAt = time,
+                productId = productA,
+                productVersion = 0,
+                quantity = 1
+            )
+        ).unwrap()
 
         val second = service.complete(service.start(cartId).unwrap().reservation.id, succeedingCard).unwrap().reservation
 
@@ -656,8 +744,18 @@ class CheckoutServiceTest {
         assertEquals(next.id, cartRepository.findCart(cartId)?.checkoutId)
         assertEquals(
             listOf<CartEvent>(
-                CartCheckoutEnded(cartId, 4, afterExpiry, expired.id),
-                CartCheckoutStarted(cartId, 5, afterExpiry, next.id)
+                CartCheckoutEnded(
+                    id = cartId,
+                    sequenceNumber = 4,
+                    createdAt = afterExpiry,
+                    reservationId = expired.id
+                ),
+                CartCheckoutStarted(
+                    id = cartId,
+                    sequenceNumber = 5,
+                    createdAt = afterExpiry,
+                    reservationId = next.id
+                )
             ),
             cartRepository.findEvents(cartId, 4)
         )
@@ -829,7 +927,14 @@ class CheckoutServiceTest {
             override suspend fun authorize(amount: Money, method: PaymentMethod, reference: String, idempotencyKey: String) =
                 Err(ProcessorPaymentUnavailable)
         }
-        val down = CheckoutService(cartRepository, productRepository, inventoryRepository, orderRepository, unavailable, holdDuration) { time }
+        val down = CheckoutService(
+            cartRepository,
+            productRepository,
+            inventoryRepository,
+            orderRepository,
+            paymentProcessor = unavailable,
+            holdDuration
+        ) { time }
         val checkout = down.start(cartId).unwrap().reservation
 
         assertEquals(PaymentRefused(ProcessorPaymentUnavailable), down.complete(checkout.id, succeedingCard).getError())

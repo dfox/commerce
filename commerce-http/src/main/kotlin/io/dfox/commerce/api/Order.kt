@@ -24,7 +24,20 @@ data class Order(
 )
 
 fun DomainOrderLine.toApi(languages: List<Locale.LanguageRange>): OrderLine =
-    OrderLine(productId.value, sku.value, translations.textFor(languages).name, quantity, unitPrice.toApi(), lineTotal.toApi())
+    OrderLine(
+        productId = productId.value,
+        sku = sku.value,
+        name = translations.textFor(languages).name,
+        quantity,
+        unitPrice = unitPrice.toApi(),
+        lineTotal = lineTotal.toApi()
+    )
 
 fun DomainOrder.toApi(languages: List<Locale.LanguageRange>): Order =
-    Order(id.value, cartId.value, placedAt, lines.map { it.toApi(languages) }, total.toApi())
+    Order(
+        id = id.value,
+        cartId = cartId.value,
+        placedAt,
+        lines = lines.map { it.toApi(languages) },
+        total = total.toApi()
+    )

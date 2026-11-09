@@ -31,7 +31,12 @@ class FakePaymentProcessorTest {
         const val REFERENCE = "checkout-1"
     }
 
-    private suspend fun authorized() = processor.authorize(amount, succeedingCard, REFERENCE, "authorize").unwrap()
+    private suspend fun authorized() = processor.authorize(
+        amount,
+        method = succeedingCard,
+        reference = REFERENCE,
+        idempotencyKey = "authorize"
+    ).unwrap()
 
     @Test
     fun testAuthorizesTheSucceedingCardThenCapturesIt() = runBlocking {
@@ -57,7 +62,12 @@ class FakePaymentProcessorTest {
         ).forEach { (token, reason) ->
             assertEquals(
                 PaymentDeclined(reason),
-                processor.authorize(amount, PaymentMethod(token), REFERENCE, "authorize $token").getError(),
+                processor.authorize(
+                    amount,
+                    method = PaymentMethod(token),
+                    reference = REFERENCE,
+                    idempotencyKey = "authorize $token"
+                ).getError(),
                 token
             )
         }
@@ -67,7 +77,12 @@ class FakePaymentProcessorTest {
     fun testRejectsATokenItDoesNotKnow() = runBlocking {
         assertEquals(
             InvalidPaymentMethod("pm_card_unknown"),
-            processor.authorize(amount, PaymentMethod("pm_card_unknown"), REFERENCE, "authorize").getError()
+            processor.authorize(
+                amount,
+                method = PaymentMethod("pm_card_unknown"),
+                reference = REFERENCE,
+                idempotencyKey = "authorize"
+            ).getError()
         )
     }
 
@@ -76,7 +91,15 @@ class FakePaymentProcessorTest {
         val first = authorized()
 
         assertEquals(first, authorized())
-        assertNotEquals(first, processor.authorize(amount, succeedingCard, REFERENCE, "another attempt").unwrap())
+        assertNotEquals(
+            first,
+            processor.authorize(
+                amount,
+                method = succeedingCard,
+                reference = REFERENCE,
+                idempotencyKey = "another attempt"
+            ).unwrap()
+        )
 
         val capture = processor.capture(first.id, "capture").unwrap()
         assertEquals(capture, processor.capture(first.id, "capture").unwrap())
@@ -107,8 +130,21 @@ class FakePaymentProcessorTest {
 
         assertEquals(
             listOf(
-                PaymentAuthorized(1, at, REFERENCE, authorization.id, amount),
-                PaymentCaptured(2, at, REFERENCE, authorization.id, capture.id, amount)
+                PaymentAuthorized(
+                    sequenceNumber = 1,
+                    createdAt = at,
+                    reference = REFERENCE,
+                    authorizationId = authorization.id,
+                    amount
+                ),
+                PaymentCaptured(
+                    sequenceNumber = 2,
+                    createdAt = at,
+                    reference = REFERENCE,
+                    authorizationId = authorization.id,
+                    captureId = capture.id,
+                    amount
+                )
             ),
             processor.events.replayCache
         )
@@ -132,15 +168,38 @@ class FakePaymentProcessorTest {
         val authorization = authorized()
         processor.void(authorization.id, "void").unwrap()
 
-        val _ = processor.authorize(amount, PaymentMethod("pm_card_chargeDeclined"), REFERENCE, "declined").getError()
+        val _ = processor.authorize(
+            amount,
+            method = PaymentMethod("pm_card_chargeDeclined"),
+            reference = REFERENCE,
+            idempotencyKey = "declined"
+        ).getError()
         val _ = processor.capture(authorization.id, "capture after void").getError()
         val _ = processor.capture("auth_unknown", "unknown").getError()
 
         assertEquals(
             listOf(
-                PaymentFailed(3, at, REFERENCE, null, PaymentDeclined(DeclineReason.CARD_DECLINED)),
-                PaymentFailed(4, at, REFERENCE, authorization.id, AuthorizationClosed(authorization.id)),
-                PaymentFailed(5, at, null, "auth_unknown", AuthorizationNotFound("auth_unknown"))
+                PaymentFailed(
+                    sequenceNumber = 3,
+                    createdAt = at,
+                    reference = REFERENCE,
+                    authorizationId = null,
+                    error = PaymentDeclined(DeclineReason.CARD_DECLINED)
+                ),
+                PaymentFailed(
+                    sequenceNumber = 4,
+                    createdAt = at,
+                    reference = REFERENCE,
+                    authorizationId = authorization.id,
+                    error = AuthorizationClosed(authorization.id)
+                ),
+                PaymentFailed(
+                    sequenceNumber = 5,
+                    createdAt = at,
+                    reference = null,
+                    authorizationId = "auth_unknown",
+                    error = AuthorizationNotFound("auth_unknown")
+                )
             ),
             processor.errors.replayCache
         )

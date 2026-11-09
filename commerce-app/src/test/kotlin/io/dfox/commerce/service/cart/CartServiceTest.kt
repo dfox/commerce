@@ -68,7 +68,16 @@ class CartServiceTest {
     // Version 1, holding 1 of productA, with 10 of productA and productB in stock
     private suspend fun saveCart() {
         cartRepository.save(Cart.create(cartId, now())).unwrap()
-        cartRepository.save(CartItemAdded(cartId, 1, now(), productA, 0, 1)).unwrap()
+        cartRepository.save(
+            CartItemAdded(
+                id = cartId,
+                sequenceNumber = 1,
+                createdAt = now(),
+                productId = productA,
+                productVersion = 0,
+                quantity = 1
+            )
+        ).unwrap()
         saveProduct(productA, "Product A", 10)
         saveProduct(productB, "Product B", 10)
     }
@@ -86,11 +95,11 @@ class CartServiceTest {
         expiresIn: Duration = 10.minutes
     ): ReservationId {
         val reservation = Reservation(
-            ReservationId.random(),
-            forCart,
-            1,
-            listOf(ReservationLine(productId, quantity, Money.usd(1000).unwrap())),
-            now() + expiresIn
+            id = ReservationId.random(),
+            cartId = forCart,
+            cartVersion = 1,
+            lines = listOf(ReservationLine(productId, quantity, Money.usd(1000).unwrap())),
+            expiresAt = now() + expiresIn
         )
         val reserved = inventoryRepository.reserve(reservation, now()).unwrap()
         // As starting a checkout does, so that the cart itself refuses changes
@@ -124,7 +133,12 @@ class CartServiceTest {
     @Test
     fun testFindProductsCountsExpiredStockWithoutReleasingIt() = runBlocking {
         saveCart()
-        val _ = reserve(CartId.random(), productA, 4, expiresIn = (-1).minutes)
+        val _ = reserve(
+            forCart = CartId.random(),
+            productId = productA,
+            quantity = 4,
+            expiresIn = (-1).minutes
+        )
 
         assertEquals(10, availability()[productA])
         assertEquals(4, inventoryRepository.findItem(productA)?.reserved)
@@ -133,7 +147,12 @@ class CartServiceTest {
     @Test
     fun testAddItemDoesNotWaitForTheSweepToReleaseExpiredStock() = runBlocking {
         saveCart()
-        val _ = reserve(CartId.random(), productB, 10, expiresIn = (-1).minutes)
+        val _ = reserve(
+            forCart = CartId.random(),
+            productId = productB,
+            quantity = 10,
+            expiresIn = (-1).minutes
+        )
 
         assertEquals(3, service.addItem(cartId, productB, 3).unwrap().cart.findItemByProductId(productB)?.quantity)
         assertEquals(10, inventoryRepository.findItem(productB)?.reserved)
@@ -156,7 +175,14 @@ class CartServiceTest {
         saveCart()
 
         assertEquals(
-            InsufficientStock(listOf(ProductShortage(productB, ProductTranslations.default("Product B", "A product").unwrap(), 11, 10))),
+            InsufficientStock(listOf(
+                ProductShortage(
+                    productId = productB,
+                    translations = ProductTranslations.default("Product B", "A product").unwrap(),
+                    requested = 11,
+                    available = 10
+                )
+            )),
             service.addItem(cartId, productB, 11).getError()
         )
         assertEquals(1, cartRepository.findCart(cartId)?.version)
@@ -169,7 +195,14 @@ class CartServiceTest {
         productRepository.saveNew(unstocked, "Unstocked")
 
         assertEquals(
-            InsufficientStock(listOf(ProductShortage(unstocked, ProductTranslations.default("Unstocked", "A product").unwrap(), 1, 0))),
+            InsufficientStock(listOf(
+                ProductShortage(
+                    productId = unstocked,
+                    translations = ProductTranslations.default("Unstocked", "A product").unwrap(),
+                    requested = 1,
+                    available = 0
+                )
+            )),
             service.addItem(cartId, unstocked, 1).getError()
         )
     }
@@ -179,7 +212,14 @@ class CartServiceTest {
         saveCart()
 
         assertEquals(
-            InsufficientStock(listOf(ProductShortage(productA, ProductTranslations.default("Product A", "A product").unwrap(), 11, 10))),
+            InsufficientStock(listOf(
+                ProductShortage(
+                    productId = productA,
+                    translations = ProductTranslations.default("Product A", "A product").unwrap(),
+                    requested = 11,
+                    available = 10
+                )
+            )),
             service.addItem(cartId, productA, 10).getError()
         )
         assertEquals(1, storedQuantity(productA))
@@ -199,7 +239,14 @@ class CartServiceTest {
         val _ = reserve(CartId.random(), productB, 4)
 
         assertEquals(
-            InsufficientStock(listOf(ProductShortage(productB, ProductTranslations.default("Product B", "A product").unwrap(), 7, 6))),
+            InsufficientStock(listOf(
+                ProductShortage(
+                    productId = productB,
+                    translations = ProductTranslations.default("Product B", "A product").unwrap(),
+                    requested = 7,
+                    available = 6
+                )
+            )),
             service.addItem(cartId, productB, 7).getError()
         )
     }
@@ -222,7 +269,14 @@ class CartServiceTest {
         saveCart()
 
         assertEquals(
-            InsufficientStock(listOf(ProductShortage(productA, ProductTranslations.default("Product A", "A product").unwrap(), 11, 10))),
+            InsufficientStock(listOf(
+                ProductShortage(
+                    productId = productA,
+                    translations = ProductTranslations.default("Product A", "A product").unwrap(),
+                    requested = 11,
+                    available = 10
+                )
+            )),
             service.changeItemQuantity(cartId, productA, 11).getError()
         )
         assertEquals(1, storedQuantity(productA))
@@ -235,7 +289,14 @@ class CartServiceTest {
         val _ = reserve(CartId.random(), productA, 8)
 
         assertEquals(
-            InsufficientStock(listOf(ProductShortage(productA, ProductTranslations.default("Product A", "A product").unwrap(), 6, 2))),
+            InsufficientStock(listOf(
+                ProductShortage(
+                    productId = productA,
+                    translations = ProductTranslations.default("Product A", "A product").unwrap(),
+                    requested = 6,
+                    available = 2
+                )
+            )),
             service.changeItemQuantity(cartId, productA, 6).getError()
         )
         assertEquals(5, service.changeItemQuantity(cartId, productA, 5).unwrap().cart.findItemByProductId(productA)?.quantity)
@@ -284,7 +345,12 @@ class CartServiceTest {
     @Test
     fun testChangesAllowedOnceCheckoutHasExpired() = runBlocking {
         saveCart()
-        val reservationId = reserve(cartId, productA, 1, expiresIn = (-1).minutes)
+        val reservationId = reserve(
+            forCart = cartId,
+            productId = productA,
+            quantity = 1,
+            expiresIn = (-1).minutes
+        )
 
         val changed = service.addItem(cartId, productB, 1).unwrap().cart
 
@@ -514,7 +580,16 @@ class CartServiceTest {
         val created = Cart.create(cartId, now())
         cartRepository.save(created).unwrap()
         (1..EVENT_REPLAY_SIZE).forEach { sequenceNumber ->
-            cartRepository.save(CartItemAdded(cartId, sequenceNumber, now(), ProductId.random(), 0, 1)).unwrap()
+            cartRepository.save(
+                CartItemAdded(
+                    id = cartId,
+                    sequenceNumber,
+                    createdAt = now(),
+                    productId = ProductId.random(),
+                    productVersion = 0,
+                    quantity = 1
+                )
+            ).unwrap()
         }
 
         val replayed = service.events.replayCache
@@ -547,7 +622,12 @@ class CartServiceTest {
     @Test
     fun testFindCartMeasuresToCurrentPricesOnceTheCheckoutHasExpired() = runBlocking {
         saveCart()
-        val _ = reserve(cartId, productA, 1, expiresIn = 0.minutes)
+        val _ = reserve(
+            forCart = cartId,
+            productId = productA,
+            quantity = 1,
+            expiresIn = 0.minutes
+        )
         productRepository.changePrice(productA, 1500)
 
         assertEquals(listOf(PriceChanged(Money.usd(1000).unwrap(), Money.usd(1500).unwrap())), changesTo(productA))

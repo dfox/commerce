@@ -161,7 +161,7 @@ These are the conventions visible in the existing Kotlin code. Formatting follow
 |---|---|
 | Function bodies | Prefer expression bodies (`= …`) when the function is a single expression or chain |
 | `else` placement | In domain and infrastructure code, `else` goes on its own line after the closing brace: `}` then `else {` |
-| Long argument lists | One argument per line, with a trailing parenthesis on its own line |
+| Long argument lists | One argument per line, with a trailing parenthesis on its own line. A call with more than 3 arguments names each one, except where the value is a same-named variable: `productId`, not `productId = productId`. Varargs such as `listOf` and generated code are exempt |
 | Lambdas | Name the parameter when it helps, such as `items.filterNot { item -> … }`. Use `it` for short obvious cases |
 | Backing flows | `private val _errors` exposed as `val errors = _errors.asSharedFlow()` |
 | Constants | `const val` in a `companion object` or at file level, in SCREAMING_SNAKE: `MAX_QUANTITY`, `EVENT_REPLAY_SIZE` |

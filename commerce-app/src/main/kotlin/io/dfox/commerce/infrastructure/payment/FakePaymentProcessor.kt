@@ -82,7 +82,13 @@ class FakePaymentProcessor(
             }
             result
                 .onOk { authorization ->
-                    publish(PaymentAuthorized(next(), clock(), reference, authorization.id, amount))
+                    publish(PaymentAuthorized(
+                        sequenceNumber = next(),
+                        createdAt = clock(),
+                        reference,
+                        authorizationId = authorization.id,
+                        amount
+                    ))
                 }
                 .onErr { error -> fail(reference, null, error) }
         }
@@ -92,7 +98,14 @@ class FakePaymentProcessor(
             close(authorizationId, Status.CAPTURED) { authorization ->
                 val capture = Capture("cap_${Uuid.random()}", authorization.id, authorization.amount)
                 publish(
-                    PaymentCaptured(next(), clock(), authorization.reference, authorization.id, capture.id, capture.amount)
+                    PaymentCaptured(
+                        sequenceNumber = next(),
+                        createdAt = clock(),
+                        reference = authorization.reference,
+                        authorizationId = authorization.id,
+                        captureId = capture.id,
+                        amount = capture.amount
+                    )
                 )
                 capture
             }
@@ -101,7 +114,12 @@ class FakePaymentProcessor(
     override suspend fun void(authorizationId: String, idempotencyKey: String): Result<Unit, PaymentError> =
         once(idempotencyKey) {
             close(authorizationId, Status.VOIDED) { authorization ->
-                publish(PaymentVoided(next(), clock(), authorization.reference, authorization.id))
+                publish(PaymentVoided(
+                    sequenceNumber = next(),
+                    createdAt = clock(),
+                    reference = authorization.reference,
+                    authorizationId = authorization.id
+                ))
             }
         }
 
@@ -135,7 +153,13 @@ class FakePaymentProcessor(
     }
 
     private fun fail(reference: String?, authorizationId: String?, error: PaymentError) {
-        val _ = _errors.tryEmit(PaymentFailed(next(), clock(), reference, authorizationId, error))
+        val _ = _errors.tryEmit(PaymentFailed(
+            sequenceNumber = next(),
+            createdAt = clock(),
+            reference,
+            authorizationId,
+            error
+        ))
     }
 
     /** Runs [call] the first time that [idempotencyKey] is used, under the lock, so that it publishes once */

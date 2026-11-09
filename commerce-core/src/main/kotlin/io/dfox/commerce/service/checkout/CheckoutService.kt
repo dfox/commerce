@@ -81,7 +81,12 @@ class CheckoutService(
 
     /** Reserves the cart's items and then holds the cart, which has no checkout of its own yet */
     private suspend fun startNew(found: Cart, at: Instant): Result<Reservation, CheckoutServiceError> =
-        releaseEndedCheckout(found, cartRepository, inventoryRepository, at)
+        releaseEndedCheckout(
+            cart = found,
+            cartRepository,
+            inventoryRepository,
+            at
+        )
             .mapError(::CartRefused)
             .toErrorIf({ cart -> cart.items.isEmpty() }) { cart -> CartEmpty(cart.id) }
             .andThen { cart ->
@@ -104,13 +109,13 @@ class CheckoutService(
     /** Everything in the cart, at today's prices, held until the hold runs out */
     private fun reservationOf(cart: Cart, products: Map<ProductId, Product>, at: Instant): Reservation =
         Reservation(
-            ReservationId.random(),
-            cart.id,
-            cart.version,
-            cart.items.map { item ->
+            id = ReservationId.random(),
+            cartId = cart.id,
+            cartVersion = cart.version,
+            lines = cart.items.map { item ->
                 ReservationLine(item.productId, item.quantity, products.getValue(item.productId).price)
             },
-            at + holdDuration
+            expiresAt = at + holdDuration
         )
 
     /** Why reserving didn't start a checkout, which isn't an error if another request started one */
@@ -293,13 +298,19 @@ class CheckoutService(
      */
     private fun placeOrder(reservation: Reservation, products: Map<ProductId, Product>): OrderPlaced =
         Order.place(
-            OrderId(reservation.id.value),
-            reservation.cartId,
-            reservation.lines.map { line ->
+            id = OrderId(reservation.id.value),
+            cartId = reservation.cartId,
+            lines = reservation.lines.map { line ->
                 val product = products.getValue(line.productId)
-                OrderLine(line.productId, product.sku, product.translations, line.quantity, line.unitPrice)
+                OrderLine(
+                    productId = line.productId,
+                    sku = product.sku,
+                    translations = product.translations,
+                    quantity = line.quantity,
+                    unitPrice = line.unitPrice
+                )
             },
-            clock()
+            placedAt = clock()
         )
 
     /** Releases the checkout's stock. Cancelling again returns its status without changing it. */

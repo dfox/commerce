@@ -43,7 +43,13 @@ class ServiceErrorsTest {
     private val inventoryRepository = InMemoryInventoryRepository()
     private val orderRepository = InMemoryOrderRepository()
     private val cartService = CartService(cartRepository, productRepository, inventoryRepository)
-    private val checkoutService = CheckoutService(cartRepository, productRepository, inventoryRepository, orderRepository, FakePaymentProcessor())
+    private val checkoutService = CheckoutService(
+        cartRepository,
+        productRepository,
+        inventoryRepository,
+        orderRepository,
+        paymentProcessor = FakePaymentProcessor()
+    )
     private val adminService = AdminService(productRepository, inventoryRepository, orderRepository)
 
     private suspend fun saveCartWithItem() {
@@ -89,7 +95,12 @@ class ServiceErrorsTest {
     @Test
     fun testAdminServicePublishesWhatItReturns() = runBlocking {
         val invalid = adminService.createProduct("", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).getError()
-        val notFoundToUpdate = adminService.updateProduct(productId, 0, ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).getError()
+        val notFoundToUpdate = adminService.updateProduct(
+            id = productId,
+            version = 0,
+            texts = ProductTranslations.default("Lamp", "A description").unwrap().toInput(),
+            price = cents(1)
+        ).getError()
         val notFoundToReceive = adminService.receiveStock(productId, 1).getError()
         val notFoundToRemove = adminService.removeStock(productId, 1).getError()
 

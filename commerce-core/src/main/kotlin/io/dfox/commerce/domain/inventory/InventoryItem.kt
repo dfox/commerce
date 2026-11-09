@@ -41,7 +41,12 @@ data class InventoryItem private constructor(
             Err(StockLimitExceeded(productId, onHand, quantity))
         }
         else {
-            Ok(StockReceived(productId, version + 1, at, quantity))
+            Ok(StockReceived(
+                productId,
+                sequenceNumber = version + 1,
+                createdAt = at,
+                quantity
+            ))
         }
 
     /** Only stock that isn't reserved can be removed, so a checkout can always get what it holds. */
@@ -53,7 +58,12 @@ data class InventoryItem private constructor(
             Err(InsufficientStock(listOf(StockShortage(productId, quantity, available))))
         }
         else {
-            Ok(StockRemoved(productId, version + 1, at, quantity))
+            Ok(StockRemoved(
+                productId,
+                sequenceNumber = version + 1,
+                createdAt = at,
+                quantity
+            ))
         }
 
     fun applyEvent(event: InventoryEvent): InventoryItem {

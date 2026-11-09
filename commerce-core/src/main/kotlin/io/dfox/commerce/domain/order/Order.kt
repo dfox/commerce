@@ -47,9 +47,19 @@ data class Order private constructor(
 
     companion object {
         fun place(id: OrderId, cartId: CartId, lines: List<OrderLine>, placedAt: Instant) =
-            OrderPlaced(id, placedAt, cartId, lines)
+            OrderPlaced(
+                orderId = id,
+                createdAt = placedAt,
+                cartId,
+                lines
+            )
 
         fun applyPlaced(event: OrderPlaced) =
-            Order(event.orderId, event.cartId, event.createdAt, event.lines)
+            Order(
+                id = event.orderId,
+                cartId = event.cartId,
+                placedAt = event.createdAt,
+                lines = event.lines
+            )
     }
 }
