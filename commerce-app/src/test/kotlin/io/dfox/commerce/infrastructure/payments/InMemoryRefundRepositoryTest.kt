@@ -5,7 +5,7 @@ import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.payments.RefundAlreadyRecorded
 import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
 import io.dfox.commerce.domain.payments.published.RefundRejected
-import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,6 +23,6 @@ class InMemoryRefundRepositoryTest {
 
         assertEquals(RefundAlreadyRecorded("return-1"), repository.save(outcome).getError())
         assertEquals(outcome, repository.findByReference("return-1"))
-        assertEquals(listOf(outcome), outbox.readAfter(0, 10).map { it.event })
+        assertEquals(listOf(outcome), outbox.findPending().map { it.event })
     }
 }

@@ -12,7 +12,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import java.util.concurrent.ConcurrentHashMap
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
-import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.Outbox
 
 /**
  * Orders are locked optimistically, as carts are: a change is saved only if the order is still at
@@ -20,7 +21,7 @@ import io.dfox.commerce.infrastructure.InMemoryOutbox
  * contexts should hear of a change goes to sales' [outbox] in the same step.
  */
 class InMemoryOrderRepository(
-    private val outbox: InMemoryOutbox<SalesIntegrationEvent> = InMemoryOutbox("sales")
+    private val outbox: Outbox<SalesIntegrationEvent> = InMemoryOutbox("sales")
 ) : OrderRepository {
 
     private val ordersById = ConcurrentHashMap<OrderId, Order>()

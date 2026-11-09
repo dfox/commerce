@@ -26,7 +26,7 @@ Gradle downloads Node and builds the frontend itself, so nothing else needs inst
 | **[Errors are `Result`s, and exceptions are bugs](docs/errors.md).** Anything a caller can cause is an error class. | Every failure is in the type, and an exhaustive `when` at each layer means a new error can't be forgotten. | Each service wraps each domain error family. |
 | **[Nothing logs, everything is published](docs/events.md).** Repositories publish saved events, and services publish their errors. | One stream feeds the logs, the event log in the UI and projections such as revenue. | Seed data, and failures outside the services, aren't on the stream. |
 | **[A product's history comes from its events](docs/domain.md#products-prices-and-languages).** The admin page shows every version of a product and what changed in each, rebuilt with the same code as a live change. | Auditing comes for free, since nothing extra is stored. | Each view of the history replays the product's events. |
-| **[Returns are choreographed](docs/processes.md).** Each context reacts to the others' integration events, which an outbox records with each change and subscriptions deliver at least once. Checkout stays orchestrated, so both patterns can be compared. | Nothing coordinates a return, every step is safe to repeat, and a return finishes after a failure or a lost signal. | The flow is spread across contexts, and the admin sees a return finish a moment after asking for it. |
+| **[Returns are choreographed](docs/processes.md).** Each context reacts to the others' integration events, which an outbox records with each change, a relay puts in the context's log, and subscriptions deliver at least once. The log works as a Kafka or Pulsar topic would, so a broker could replace it. Checkout stays orchestrated, so both patterns can be compared. | Nothing coordinates a return, every step is safe to repeat, and a return finishes after a failure or a lost signal. | The flow is spread across contexts, and the admin sees a return finish a moment after asking for it. |
 | **[Sales are a read model that can be rebuilt](docs/events.md#sales-a-read-model-that-can-be-rebuilt).** `ProductSales` is folded from what sales publishes, and the admin page can throw it away and build it again. | It shows that a read model is disposable, and that applying an event twice must be harmless. | It can lag the latest order. |
 | **[A cart shows what changed since each item was added](docs/domain.md#what-changed-since-it-was-added).** A cart item records its product's version, and the cart compares that version, loaded from its events, with the current one. The shopper can dismiss the changes, which records the version they were shown. | Changes are worked out from history rather than stored, so nothing has to react when a product is edited. | Every cart read rebuilds one past version per item. |
 | **[Adding to a cart holds nothing](docs/checkout.md#adding-to-a-cart-holds-nothing).** Stock is only reserved when a checkout starts. | Abandoned carts can't lock up inventory. | A shopper can find out at checkout that an item has sold out. |
@@ -82,7 +82,7 @@ Within `domain`, `service` and `infrastructure`, packages are grouped by [bounde
 | | `payments.published` | `PaymentsIntegrationEvent` | | |
 | Reporting | `reporting` | | `ProductSales`, `ProductSalesReadModel` | `RevenueService`, `InMemoryProductSalesReadModel` |
 | Back office | `backoffice` | | `AdminService` | |
-| Every context | the root | `IntegrationEvent`, `IntegrationEventLog` | `SubscriptionMonitor` | `InMemoryOutbox`, `Subscription` |
+| Every context | the root | `IntegrationEvent` | `SubscriptionMonitor`, `MessagingStatus` | `messaging`: `InMemoryOutbox`, `OutboxRelay`, `InMemoryEventLog`, `Subscription`, `JsonEventCodec` |
 
 ### How a change travels
 
@@ -99,7 +99,7 @@ App.tsx ──HTTP──▶ ShopRouting.kt ──▶ CartService / CheckoutServi
 - **Commands** go through an aggregate that decides what happened, producing an event that's then saved.
 - **Queries** read from the repositories and compose read models, such as a cart with its product details, or a product with its availability.
 - **Published events** are streamed to subscribers. The event log in the UI, `RevenueService` and the sales read model are projections of them.
-- **Integration events** carry what one context tells the others. They're written to the context's outbox with each change and delivered by subscriptions, which is how reporting is kept up to date and how returns are [choreographed](docs/processes.md).
+- **Integration events** carry what one context tells the others. They're written to the context's outbox with each change, relayed as versioned JSON to its log, and delivered by subscriptions, which is how reporting is kept up to date and how returns are [choreographed](docs/processes.md).
 
 Apart from the sales, there's no separate read store: reads and writes share a repository. The sales show what a separate one involves: it's built from events, can be rebuilt, and can lag. Carts are fully event sourced, rebuilt from their events on top of a snapshot, while the other aggregates also keep their current state. [How aggregates are stored](docs/domain.md#how-aggregates-are-stored) has the detail.
 
@@ -126,7 +126,7 @@ After each action the shop reloads the cart, its checkout and the products, whet
 |---|---|
 | [Domain model](docs/domain.md) | Aggregates, decide and apply, always-valid objects, validation, money, products and languages, stock |
 | [Bounded contexts](docs/contexts.md) | The contexts, the map between them, the shared kernel and the rule that checks it |
-| [Processes across contexts](docs/processes.md) | Orchestration and choreography, outboxes, subscriptions and what reacts to what |
+| [Processes across contexts](docs/processes.md) | Orchestration and choreography, outboxes, logs, subscriptions, what reacts to what, and moving to Kafka or Pulsar |
 | [Checkout](docs/checkout.md) | The checkout and its reservation, starting and completing, payment, idempotency, expiry |
 | [Returns](docs/returns.md) | Returning items, making every step safe to repeat, resuming, and refusals |
 | [Concurrency](docs/concurrency.md) | Why carts and products are optimistic and inventory is locked |
@@ -183,7 +183,9 @@ These are gaps and inconsistencies found in the code and accepted for now. Throu
 
 ### Choreography
 
-24. **Outboxes and checkpoints don't survive a restart.** Both are in memory. With a database they'd be durable, and a restarted subscription would carry on from its saved checkpoint, handling a few events twice, which every handler allows for.
-25. **A parked event only gets a log line.** An event that fails 5 times is set aside so the rest can go on, and logged as `EventParked`, and the Subscriptions view counts it. Nothing replays it, which a real system would do from a dead-letter queue once the cause is fixed.
+24. **Outboxes and logs don't survive a restart.** They're in memory, as is each consumer group's place. With a database and a broker they'd be durable, and a restarted subscription would carry on from its group's committed position, handling a few events twice, which every handler allows for.
+25. **A parked event only gets a log line.** An event that fails 10 times is set aside so the rest can go on, and logged as `EventParked`, and the Subscriptions view counts it. Nothing replays it, which a real system would do from a dead-letter queue once the cause is fixed.
 26. **A long outage parks events.** A failing event is retried with a delay that doubles up to 30 seconds, and parked after 10 attempts, about 80 seconds in. A refund waiting on a processor that's down for longer is parked, and needs a person, as in item 25.
 27. **Views lag behind the request that changed them.** A return comes back `STARTED`, and a paid checkout's stock shows as held rather than sold for a moment. The admin's orders reload while a return is unfinished, but other views don't.
+28. **A rebuild reads the whole log at once.** `readAll` returns every record, which is fine in memory. Against a broker it would read with a new consumer group, a batch at a time.
+29. **Only one copy of a subscription can run.** The in-memory log hands a group every partition. With a broker, several servers in one group would each get some partitions, and the broker would move them as servers come and go.

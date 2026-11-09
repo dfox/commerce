@@ -1,6 +1,6 @@
 package io.dfox.commerce.infrastructure.inventory
 
-import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.*
@@ -734,7 +734,7 @@ class InMemoryInventoryRepositoryTest {
 
         repository.returnStock(restockId, mapOf(productA to 1, productB to 2), at).assertOk()
 
-        assertEquals(listOf(StockRestocked(restockId)), outbox.readAfter(0, 10).map { it.event })
+        assertEquals(listOf(StockRestocked(restockId)), outbox.findPending().map { it.event })
     }
 
     @Test

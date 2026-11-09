@@ -24,9 +24,14 @@ import io.dfox.commerce.domain.sales.order.ReturnExceedsPurchase
 import io.dfox.commerce.domain.sales.order.ReturnStatus
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
-import io.dfox.commerce.infrastructure.InMemoryOutbox
-import io.dfox.commerce.infrastructure.Subscription
-import io.dfox.commerce.infrastructure.Subscriptions
+import io.dfox.commerce.infrastructure.inventory.InventoryEventCodec
+import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.Messaging
+import io.dfox.commerce.infrastructure.messaging.OutboxRelay
+import io.dfox.commerce.infrastructure.messaging.Subscription
+import io.dfox.commerce.infrastructure.payments.PaymentsEventCodec
+import io.dfox.commerce.infrastructure.sales.SalesEventCodec
 import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
 import io.dfox.commerce.infrastructure.payments.InMemoryRefundRepository
@@ -42,11 +47,12 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.time.Duration
 import kotlin.time.Instant
 
 /**
  * Returns are choreographed, so these tests wire the three contexts together as Dependencies does,
- * and decide when the subscriptions run, with runUntilSettled
+ * and decide when the relays and subscriptions run, with runUntilSettled
  */
 class ReturnServiceTest {
 
@@ -58,6 +64,15 @@ class ReturnServiceTest {
     private val salesOutbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
     private val inventoryOutbox = InMemoryOutbox<InventoryIntegrationEvent>("inventory")
     private val paymentsOutbox = InMemoryOutbox<PaymentsIntegrationEvent>("payments")
+    // A failed event can be tried again straight away, so runUntilSettled doesn't have to wait
+    private val salesLog = InMemoryEventLog("sales", retryDelay = Duration.ZERO)
+    private val inventoryLog = InMemoryEventLog("inventory", retryDelay = Duration.ZERO)
+    private val paymentsLog = InMemoryEventLog("payments", retryDelay = Duration.ZERO)
+    private val relays = listOf(
+        OutboxRelay(salesOutbox, salesLog, SalesEventCodec),
+        OutboxRelay(inventoryOutbox, inventoryLog, InventoryEventCodec),
+        OutboxRelay(paymentsOutbox, paymentsLog, PaymentsEventCodec)
+    )
     private val orderRepository = InMemoryOrderRepository(salesOutbox)
     private val inventoryRepository = InMemoryInventoryRepository(inventoryOutbox)
 
@@ -65,18 +80,22 @@ class ReturnServiceTest {
     private val inventoryService = InventoryService(inventoryRepository) { at }
     private val refundService = RefundService(unreachable, InMemoryRefundRepository(paymentsOutbox))
 
-    /** Every subscription that takes part in a return, starting from the beginning of each log */
-    private fun subscriptions() =
-        Subscriptions(
-            listOf(
-                Subscription("inventory-from-sales", salesOutbox) { inventoryService.handle(it) },
-                Subscription("payments-from-sales", salesOutbox) { refundService.handle(it) },
-                Subscription("sales-from-inventory", inventoryOutbox) { service.handle(it) },
-                Subscription("sales-from-payments", paymentsOutbox) { service.handle(it) }
+    /**
+     * Every subscription that takes part in a return. A new [generation] makes new consumer groups,
+     * which start from the beginning of each log.
+     */
+    private fun messaging(generation: String = "") =
+        Messaging(
+            relays,
+            subscriptions = listOf(
+                Subscription("inventory-from-sales$generation", salesLog, SalesEventCodec) { inventoryService.handle(it) },
+                Subscription("payments-from-sales$generation", salesLog, SalesEventCodec) { refundService.handle(it) },
+                Subscription("sales-from-inventory$generation", inventoryLog, InventoryEventCodec) { service.handle(it) },
+                Subscription("sales-from-payments$generation", paymentsLog, PaymentsEventCodec) { service.handle(it) }
             )
         )
 
-    private val running = subscriptions()
+    private val running = messaging()
 
     /** Can't be reached while [down], as if the processor were having an outage */
     private class UnreachablePaymentProcessor(
@@ -147,8 +166,8 @@ class ReturnServiceTest {
         running.runUntilSettled()
 
         assertEquals(ReturnStatus.Restocked, statusOf(orderId))
-        val payments = running.findStatuses().single { it.name == "payments-from-sales" }
-        assertEquals(1, payments.behind)
+        val payments = running.findStatus().subscriptions.single { it.name == "payments-from-sales" }
+        assertEquals(1, payments.backlog)
         assertEquals(RefundServiceError.PaymentRefused(PaymentUnavailable).toString(), payments.lastError)
 
         unreachable.down = false
@@ -164,8 +183,8 @@ class ReturnServiceTest {
         val _ = service.startReturn(orderId, mapOf(lamp to 2)).unwrap()
         running.runUntilSettled()
 
-        // As after a restart, with every checkpoint lost, so every event is handled again
-        subscriptions().runUntilSettled()
+        // As if every group's place were lost, so every event is handled again
+        messaging(generation = "-again").runUntilSettled()
 
         assertEquals(1, refunds().size)
         assertEquals(2, inventoryRepository.findItem(lamp)?.onHand)

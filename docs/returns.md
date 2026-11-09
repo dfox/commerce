@@ -43,7 +43,7 @@ A subscription only moves on once a handler succeeds, so an event can be handled
 
 ## Carrying on after a failure
 
-If the processor is unavailable, `RefundService` returns an error, the `payments-from-sales` subscription keeps its checkpoint, and the request is tried again, a little later each time, until it goes through. An outage of more than about 80 seconds parks it for a person to deal with. The return waits at `RESTOCKED`, and the Subscriptions view shows the subscription behind with its latest error. `testAReturnWaitsForAnUnavailableProcessorAndFinishesWhenItIsBack` shows it.
+If the processor is unavailable, `RefundService` returns an error, the `payments-from-sales` subscription asks the log to try the event again, and it's tried again, a little later each time, until it goes through. An outage of more than about 80 seconds parks it for a person to deal with. The return waits at `RESTOCKED`, and the Subscriptions view shows the event in the subscription's backlog, with its latest error. `testAReturnWaitsForAnUnavailableProcessorAndFinishesWhenItIsBack` shows it.
 
 ## A refused refund isn't undone
 

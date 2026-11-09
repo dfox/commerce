@@ -9,15 +9,16 @@ import io.dfox.commerce.domain.sales.published.ReturnId
 import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.domain.sales.published.SalesLine
-import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import io.dfox.commerce.infrastructure.sales.SalesEventCodec
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class RevenueServiceTest {
 
-    private val outbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
-    private val revenue = RevenueService(outbox)
+    private val log = InMemoryEventLog("sales")
+    private val revenue = RevenueService(log)
 
     private fun sale(minorUnits: Long): SaleRecorded {
         val total = Money.usd(minorUnits).unwrap()
@@ -27,6 +28,9 @@ class RevenueServiceTest {
     private fun refundOf(sale: SaleRecorded): RefundIssued =
         RefundIssued(sale.orderId, ReturnId.random(), lines = sale.lines, amount = sale.total)
 
+    /** As sales' relay would put [event] in its log */
+    private suspend fun publish(event: SalesIntegrationEvent) = log.publish(event.key, SalesEventCodec.encode(event))
+
     @Test
     fun testStartsAtZero() {
         assertEquals(Money.zero(Money.USD), revenue.total.value)
@@ -35,9 +39,9 @@ class RevenueServiceTest {
     @Test
     fun testAddsEachSaleAndTakesOffEachRefund() = runBlocking {
         val sale = sale(1000)
-        outbox.append(sale)
-        outbox.append(sale(250))
-        outbox.append(refundOf(sale))
+        publish(sale)
+        publish(sale(250))
+        publish(refundOf(sale))
 
         val _ = revenue.subscription.runOnce()
 
@@ -46,7 +50,7 @@ class RevenueServiceTest {
 
     @Test
     fun testLagsUntilItsSubscriptionCatchesUp() = runBlocking {
-        outbox.append(sale(1000))
+        publish(sale(1000))
 
         assertEquals(Money.zero(Money.USD), revenue.total.value)
         val _ = revenue.subscription.runOnce()
@@ -56,8 +60,8 @@ class RevenueServiceTest {
     @Test
     fun testCountsAnEventDeliveredTwiceOnce() = runBlocking {
         val sale = sale(1000)
-        outbox.append(sale)
-        outbox.append(sale)
+        publish(sale)
+        publish(sale)
 
         val _ = revenue.subscription.runOnce()
 

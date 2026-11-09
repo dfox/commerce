@@ -85,7 +85,7 @@ fun Route.adminRoutes(
     }
 
     get("/admin/subscriptions") {
-        call.respond(adminService.findSubscriptions().map { it.toApi() })
+        call.respond(adminService.findMessaging().toApi())
     }
 
     get("/admin/sales") {

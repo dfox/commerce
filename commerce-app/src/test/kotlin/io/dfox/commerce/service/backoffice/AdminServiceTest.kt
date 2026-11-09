@@ -1,8 +1,11 @@
 package io.dfox.commerce.service.backoffice
 
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
-import io.dfox.commerce.infrastructure.InMemoryOutbox
-import io.dfox.commerce.infrastructure.Subscriptions
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import io.dfox.commerce.infrastructure.messaging.Messaging
+import io.dfox.commerce.infrastructure.messaging.OutboxRelay
+import io.dfox.commerce.infrastructure.sales.SalesEventCodec
 import io.dfox.commerce.domain.inventory.StockLimitExceeded
 import io.dfox.commerce.domain.inventory.InvalidStockQuantity
 import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
@@ -74,12 +77,14 @@ class AdminServiceTest {
     private val inventoryRepository = InMemoryInventoryRepository()
     private val salesOutbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
     private val orderRepository = InMemoryOrderRepository(salesOutbox)
+    private val salesLog = InMemoryEventLog("sales")
+    private val salesRelay = OutboxRelay(salesOutbox, salesLog, SalesEventCodec)
     private val service = AdminService(
         productRepository,
         inventoryRepository,
         orderRepository,
-        productSales = InMemoryProductSalesReadModel(salesOutbox),
-        subscriptions = Subscriptions(emptyList())
+        productSales = InMemoryProductSalesReadModel(salesLog),
+        subscriptions = Messaging(relays = emptyList(), subscriptions = emptyList())
     ) { time }
 
     /** An order for [quantity] of each product at $10.00 each */
@@ -354,10 +359,16 @@ class AdminServiceTest {
         assertEquals(ProductRefused(ProductNotFound(id)), service.findProductHistory(id).getError())
     }
 
+    /** Saves [order], and sends what it publishes to sales' log, where a rebuild reads it */
+    private suspend fun recordSale(order: OrderPlaced) {
+        orderRepository.save(order).unwrap()
+        val _ = salesRelay.runOnce()
+    }
+
     @Test
     fun testFindSalesLagsUntilTheReadModelCatchesUp() = runBlocking {
         saveProduct()
-        orderRepository.save(placed(1, listOf(id))).unwrap()
+        recordSale(placed(1, listOf(id)))
 
         // Nothing has kept the read model up to date, so it hasn't heard of the order
         assertEquals(0, service.findSales().orders)
@@ -370,8 +381,8 @@ class AdminServiceTest {
         val other = ProductId.random()
         saveProduct()
         productRepository.saveNew(other, name = "Desk")
-        orderRepository.save(placed(1, listOf(id, other))).unwrap()
-        orderRepository.save(placed(2, listOf(other))).unwrap()
+        recordSale(placed(1, listOf(id, other)))
+        recordSale(placed(2, listOf(other)))
 
         val sales = service.rebuildSales()
 
@@ -384,7 +395,7 @@ class AdminServiceTest {
     @Test
     fun testRebuildSalesPublishesThatItRebuilt() = runBlocking {
         saveProduct()
-        orderRepository.save(placed(1, listOf(id))).unwrap()
+        recordSale(placed(1, listOf(id)))
 
         val _ = service.rebuildSales()
 

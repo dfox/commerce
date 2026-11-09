@@ -8,7 +8,8 @@ import com.github.michaelbull.result.onOk
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.checkout.*
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
-import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.Outbox
 import io.dfox.commerce.service.eventFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -22,7 +23,7 @@ import kotlin.time.Instant
  * What other contexts should hear of a change goes to sales' [outbox] in the same step.
  */
 class InMemoryCheckoutRepository(
-    private val outbox: InMemoryOutbox<SalesIntegrationEvent> = InMemoryOutbox("sales")
+    private val outbox: Outbox<SalesIntegrationEvent> = InMemoryOutbox("sales")
 ) : CheckoutRepository {
 
     private val checkoutsById = ConcurrentHashMap<CheckoutId, Checkout>()

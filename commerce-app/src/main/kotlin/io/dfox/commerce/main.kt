@@ -17,7 +17,7 @@ fun main(args: Array<String>) {
         val _ = launchEventLogger(dependencies.events)
         val _ = dependencies.cartSnapshotUpdates.launchIn(this)
         val _ = dependencies.reservationExpiry.launchIn(this)
-        val _ = dependencies.subscriptions.launchIn(this)
+        val _ = dependencies.messaging.launchIn(this)
 
         configureRouting(
             cartService = dependencies.cartService,

@@ -1,8 +1,12 @@
 package io.dfox.commerce.service.sales.checkout
 
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
-import io.dfox.commerce.infrastructure.InMemoryOutbox
-import io.dfox.commerce.infrastructure.Subscription
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import io.dfox.commerce.infrastructure.messaging.Messaging
+import io.dfox.commerce.infrastructure.messaging.OutboxRelay
+import io.dfox.commerce.infrastructure.messaging.Subscription
+import io.dfox.commerce.infrastructure.sales.SalesEventCodec
 import io.dfox.commerce.service.inventory.InventoryService
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.*
@@ -89,9 +93,17 @@ class CheckoutServiceTest {
     private val salesOutbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
     private val checkoutRepository = InMemoryCheckoutRepository(salesOutbox)
 
-    /** How inventory sells paid-for stock: it hears of each paid checkout from sales' outbox */
-    private val inventoryReactions =
-        Subscription("inventory-from-sales", salesOutbox) { event -> InventoryService(inventoryRepository) { time }.handle(event) }
+    private val salesLog = InMemoryEventLog("sales")
+
+    /** How inventory sells paid-for stock: it hears of each paid checkout through sales' log */
+    private val inventoryReactions = Messaging(
+        relays = listOf(OutboxRelay(salesOutbox, salesLog, SalesEventCodec)),
+        subscriptions = listOf(
+            Subscription("inventory-from-sales", salesLog, SalesEventCodec) { event ->
+                InventoryService(inventoryRepository) { time }.handle(event)
+            }
+        )
+    )
     private val orderRepository = InMemoryOrderRepository()
     private val paymentProcessor = FakePaymentProcessor()
     private val cartRepository = InterleavingCartRepository()
@@ -154,7 +166,7 @@ class CheckoutServiceTest {
 
     /** Lets inventory catch up with what sales has published first, as it soon would */
     private suspend fun assertStock(productId: ProductId, onHand: Int, reserved: Int) {
-        val _ = inventoryReactions.runOnce()
+        inventoryReactions.runUntilSettled()
         val item = assertNotNull(inventoryRepository.findItem(productId))
         assertEquals(onHand, item.onHand)
         assertEquals(reserved, item.reserved)
@@ -578,7 +590,7 @@ class CheckoutServiceTest {
 
         assertEquals(CheckoutStatus.Completed, completed.status)
         assertEquals(ReservationStatus.Pinned, inventoryRepository.findReservation(checkout.reservationId)?.status)
-        val _ = inventoryReactions.runOnce()
+        inventoryReactions.runUntilSettled()
         assertEquals(ReservationStatus.Committed, inventoryRepository.findReservation(checkout.reservationId)?.status)
         assertStock(productA, 3, 0)
         assertStock(productB, 2, 0)

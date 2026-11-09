@@ -16,7 +16,7 @@ import io.dfox.commerce.domain.payments.published.RefundSucceeded
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.RefundRequested
 import io.dfox.commerce.domain.sales.published.ReturnId
-import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
 import io.dfox.commerce.infrastructure.payments.InMemoryRefundRepository
 import io.dfox.commerce.infrastructure.payments.paid
@@ -38,7 +38,7 @@ class RefundServiceTest {
     private suspend fun requestFor(captureId: String) =
         RefundRequested(OrderId.random(), ReturnId.random(), captureId, amount)
 
-    private suspend fun published() = outbox.readAfter(0, 10).map { it.event }
+    private suspend fun published() = outbox.findPending().map { it.event }
 
     @Test
     fun testRefundsOnceAndPublishesItHoweverOftenItIsAsked() = runBlocking {

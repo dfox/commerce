@@ -3,26 +3,27 @@ package io.dfox.commerce.api
 import io.dfox.commerce.service.SubscriptionStatus
 
 /**
- * How far one context's subscription to another's events has got. [behind] is how many events
+ * How far one context's subscription to another's events has got. [backlog] is how many events
  * it has still to handle, and [lastError] is why its latest attempt failed, if it did.
  */
 data class Subscription(
     val name: String,
     val source: String,
-    val checkpoint: Long,
-    val head: Long,
-    val behind: Long,
+    val backlog: Long,
     val parked: Int,
-    val lastError: String?
+    val lastError: String?,
+    val partitions: List<PartitionProgress>
 )
+
+/** How many of the [end] events in one partition the subscription has handled */
+data class PartitionProgress(val partition: Int, val handled: Long, val end: Long)
 
 fun SubscriptionStatus.toApi(): Subscription =
     Subscription(
         name,
         source,
-        checkpoint,
-        head,
-        behind,
+        backlog,
         parked,
-        lastError
+        lastError,
+        partitions = partitions.map { PartitionProgress(it.partition, it.handled, it.end) }
     )

@@ -30,9 +30,15 @@ import io.dfox.commerce.domain.payments.RefundRepository
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
 import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
-import io.dfox.commerce.infrastructure.InMemoryOutbox
-import io.dfox.commerce.infrastructure.Subscription
-import io.dfox.commerce.infrastructure.Subscriptions
+import io.dfox.commerce.infrastructure.inventory.InventoryEventCodec
+import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.Messaging
+import io.dfox.commerce.infrastructure.messaging.OutboxRelay
+import io.dfox.commerce.infrastructure.messaging.Subscription
+import io.dfox.commerce.infrastructure.payments.PaymentsEventCodec
+import io.dfox.commerce.infrastructure.sales.SalesEventCodec
 import io.dfox.commerce.infrastructure.payments.InMemoryRefundRepository
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.Flow
@@ -43,7 +49,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Every component, wired by hand. Each context has one outbox, which its repositories write to,
- * and the subscriptions carry what one context publishes to the contexts that react to it.
+ * and one log, which a relay copies the outbox to. The subscriptions carry what's in one context's
+ * log to the contexts that react to it.
  */
 open class Dependencies(
     val cartRepository: CartRepository = InMemoryCartRepository(),
@@ -51,6 +58,9 @@ open class Dependencies(
     val salesOutbox: InMemoryOutbox<SalesIntegrationEvent> = InMemoryOutbox("sales"),
     val inventoryOutbox: InMemoryOutbox<InventoryIntegrationEvent> = InMemoryOutbox("inventory"),
     val paymentsOutbox: InMemoryOutbox<PaymentsIntegrationEvent> = InMemoryOutbox("payments"),
+    val salesLog: EventLog = InMemoryEventLog("sales"),
+    val inventoryLog: EventLog = InMemoryEventLog("inventory"),
+    val paymentsLog: EventLog = InMemoryEventLog("payments"),
     val inventoryRepository: InventoryRepository = InMemoryInventoryRepository(inventoryOutbox),
     val checkoutRepository: CheckoutRepository = InMemoryCheckoutRepository(salesOutbox),
     val orderRepository: OrderRepository = InMemoryOrderRepository(salesOutbox),
@@ -80,17 +90,26 @@ open class Dependencies(
 
     val refundService = RefundService(paymentProcessor, refundRepository)
 
-    val productSales = InMemoryProductSalesReadModel(salesOutbox)
+    val productSales = InMemoryProductSalesReadModel(salesLog)
 
-    val revenueService = RevenueService(salesOutbox)
+    val revenueService = RevenueService(salesLog)
 
-    /** Who reacts to what. Each runs on its own, from its own checkpoint. */
-    val subscriptions = Subscriptions(
-        listOf(
-            Subscription("inventory-from-sales", salesOutbox) { event -> inventoryService.handle(event) },
-            Subscription("payments-from-sales", salesOutbox) { event -> refundService.handle(event) },
-            Subscription("sales-from-inventory", inventoryOutbox) { event -> returnService.handle(event) },
-            Subscription("sales-from-payments", paymentsOutbox) { event -> returnService.handle(event) },
+    /** Who reacts to what. Each subscription is its own consumer group, so each keeps its own place. */
+    val messaging = Messaging(
+        relays = listOf(
+            OutboxRelay(salesOutbox, salesLog, SalesEventCodec),
+            OutboxRelay(inventoryOutbox, inventoryLog, InventoryEventCodec),
+            OutboxRelay(paymentsOutbox, paymentsLog, PaymentsEventCodec)
+        ),
+        subscriptions = listOf(
+            Subscription("inventory-from-sales", salesLog, SalesEventCodec) { event -> inventoryService.handle(event) },
+            Subscription("payments-from-sales", salesLog, SalesEventCodec) { event -> refundService.handle(event) },
+            Subscription("sales-from-inventory", inventoryLog, InventoryEventCodec) { event ->
+                returnService.handle(event)
+            },
+            Subscription("sales-from-payments", paymentsLog, PaymentsEventCodec) { event ->
+                returnService.handle(event)
+            },
             productSales.subscription,
             revenueService.subscription
         )
@@ -101,7 +120,7 @@ open class Dependencies(
         inventoryRepository,
         orderRepository,
         productSales,
-        subscriptions
+        messaging
     )
 
     val cartSnapshotUpdates = PeriodicJob(jobInterval) {
@@ -121,10 +140,10 @@ open class Dependencies(
         orderRepository.events,
         paymentProcessor.events,
         paymentProcessor.errors,
-        salesOutbox.appended,
-        inventoryOutbox.appended,
-        paymentsOutbox.appended,
-        subscriptions.problems,
+        salesLog.appended,
+        inventoryLog.appended,
+        paymentsLog.appended,
+        messaging.problems,
         cartService.serviceEvents,
         checkoutService.serviceEvents,
         adminService.serviceEvents,

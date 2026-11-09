@@ -20,7 +20,7 @@ import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.eventFlow
 import io.dfox.commerce.service.now
 import io.dfox.commerce.service.SubscriptionMonitor
-import io.dfox.commerce.service.SubscriptionStatus
+import io.dfox.commerce.service.MessagingStatus
 import io.dfox.commerce.service.reporting.ProductSales
 import io.dfox.commerce.service.reporting.ProductSalesReadModel
 
@@ -69,8 +69,8 @@ class AdminService(
         return viewOf(sales)
     }
 
-    /** How far each subscription between contexts has got, which shows how far behind each one is */
-    suspend fun findSubscriptions(): List<SubscriptionStatus> = subscriptions.findStatuses()
+    /** How far events have got between contexts, which shows where any are stuck */
+    suspend fun findMessaging(): MessagingStatus = subscriptions.findStatus()
 
     /** Every order, newest first */
     suspend fun findOrders(): List<Order> = orderRepository.findAll()

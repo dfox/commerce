@@ -1,8 +1,10 @@
 package io.dfox.commerce
 
-import io.dfox.commerce.domain.Positioned
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
+import io.dfox.commerce.infrastructure.inventory.InventoryEventCodec
+import io.dfox.commerce.infrastructure.messaging.LogRecord
+import io.dfox.commerce.infrastructure.messaging.PartitionOffset
 import io.dfox.commerce.domain.sales.checkout.CheckoutClosed
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
 import io.dfox.commerce.domain.sales.checkout.EndReason
@@ -298,13 +300,21 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsAnIntegrationEventAsItselfWithItsPositionInTheOutbox() {
+    fun testLogsARecordAsItsEnvelopeWithWhereItIsInItsLog() {
         val restockId = RestockId.random()
+        val event = StockRestocked(restockId)
+        val record = LogRecord(
+            log = "inventory",
+            position = PartitionOffset(partition = 1, offset = 7),
+            key = event.key,
+            value = InventoryEventCodec.encode(event)
+        )
 
-        val json = logged(Positioned(7, StockRestocked(restockId))).single().json()
+        val json = logged(record).single().json()
 
         assertEquals("StockRestocked", json["type"].asText())
-        assertEquals(7, json["position"].asLong())
-        assertEquals(restockId.toString(), json["restockId"].asText())
+        assertEquals("inventory", json["log"].asText())
+        assertEquals("p1@7", json["position"].asText())
+        assertEquals(restockId.toString(), json["payload"]["restockId"].asText())
     }
 }

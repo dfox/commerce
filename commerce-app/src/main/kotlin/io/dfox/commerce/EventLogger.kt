@@ -2,6 +2,7 @@ package io.dfox.commerce
 
 import com.fasterxml.jackson.annotation.JsonTypeInfo
 import com.fasterxml.jackson.core.JsonGenerator
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.JsonSerializer
 import com.fasterxml.jackson.databind.SerializerProvider
@@ -10,10 +11,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer
 import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.domain.payments.PaymentFailed
-import io.dfox.commerce.domain.Positioned
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
 import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.http.commerceObjectMapper
+import io.dfox.commerce.infrastructure.messaging.LogPosition
+import io.dfox.commerce.infrastructure.messaging.LogRecord
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceFailure
 import io.dfox.commerce.validation.ValidationError
@@ -39,6 +41,7 @@ private val eventMapper = commerceObjectMapper.copy().registerModule(
         addSerializer(Throwable::class.java, ToStringSerializer(Throwable::class.java))
         addSerializer(ReservationStatus::class.java, ToStringSerializer(ReservationStatus::class.java))
         addSerializer(CheckoutStatus::class.java, ToStringSerializer(CheckoutStatus::class.java))
+        addSerializer(LogPosition::class.java, ToStringSerializer(LogPosition::class.java))
         addSerializer(Locale::class.java, object : JsonSerializer<Locale>() {
             override fun serialize(value: Locale, generator: JsonGenerator, provider: SerializerProvider) {
                 generator.writeString(value.toLanguageTag())
@@ -55,27 +58,48 @@ private val eventMapper = commerceObjectMapper.copy().registerModule(
 )
 
 /**
- * The message as JSON, with a type because most messages don't say what they are. An integration
- * event from an outbox is written as itself, with its position in the outbox.
+ * The message as JSON, with a type because most messages don't say what they are. A record from
+ * an event log is written as its envelope, which names its type, with where it is in its log.
  */
 private fun toJson(message: Any): String =
     try {
-        val event = if (message is Positioned<*>) message.event ?: message else message
-        val json = eventMapper.valueToTree<JsonNode>(event)
-        if (json is ObjectNode) {
-            val typed = eventMapper.createObjectNode().put("type", event.javaClass.simpleName)
-            if (message is Positioned<*>) {
-                typed.put("position", message.position)
-            }
-            typed.setAll<ObjectNode>(json).toString()
+        if (message is LogRecord) {
+            recordJson(message)
         }
         else {
-            json.toString()
+            messageJson(message)
         }
     } catch (e: IllegalArgumentException) {
         // A message that can't be converted must not stop everything after it from being logged
         "$message"
+    } catch (e: JsonProcessingException) {
+        "$message"
     }
+
+private fun messageJson(message: Any): String {
+    val json = eventMapper.valueToTree<JsonNode>(message)
+    return if (json is ObjectNode) {
+        eventMapper.createObjectNode().put("type", message.javaClass.simpleName).setAll<ObjectNode>(json).toString()
+    }
+    else {
+        json.toString()
+    }
+}
+
+private fun recordJson(record: LogRecord): String {
+    val envelope = eventMapper.readTree(record.value)
+    return if (envelope is ObjectNode) {
+        eventMapper.createObjectNode()
+            .set<ObjectNode>("type", envelope["type"])
+            .put("log", record.log)
+            .put("position", record.position.toString())
+            .setAll<ObjectNode>(envelope)
+            .toString()
+    }
+    else {
+        record.value
+    }
+}
 
 /**
  * Logs everything on [events], until this scope is cancelled. This is the only logging in the

@@ -1,27 +1,29 @@
 package io.dfox.commerce.infrastructure.reporting
 
 import com.github.michaelbull.result.Ok
-import io.dfox.commerce.domain.IntegrationEventLog
+import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
-import io.dfox.commerce.infrastructure.Subscription
+import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.infrastructure.messaging.Subscription
+import io.dfox.commerce.infrastructure.sales.SalesEventCodec
 import io.dfox.commerce.service.reporting.ProductSales
 import io.dfox.commerce.service.reporting.ProductSalesReadModel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Sales held in memory and kept up to date from sales' outbox by a subscription. A rebuild reads
- * the whole outbox again, and can overlap the subscription, so the lock keeps each change whole,
+ * Sales held in memory and kept up to date from sales' log by a subscription. A rebuild reads
+ * the whole log again, and can overlap the subscription, so the lock keeps each change whole,
  * and [ProductSales] counting each order once means an event that's in both is harmless.
  */
 class InMemoryProductSalesReadModel(
-    private val salesLog: IntegrationEventLog<SalesIntegrationEvent>
+    private val salesLog: EventLog
 ) : ProductSalesReadModel {
     private val lock = Mutex()
 
     private var sales = ProductSales.EMPTY
 
-    val subscription = Subscription("product-sales", salesLog) { event ->
+    val subscription = Subscription("product-sales", salesLog, SalesEventCodec) { event ->
         lock.withLock { sales = sales.apply(event) }
         Ok(Unit)
     }
@@ -34,16 +36,11 @@ class InMemoryProductSalesReadModel(
             sales
         }
 
-    private suspend fun readAll(): List<SalesIntegrationEvent> {
-        val events = mutableListOf<SalesIntegrationEvent>()
-        do {
-            val batch = salesLog.readAfter(events.size.toLong(), BATCH_SIZE)
-            events += batch.map { it.event }
-        } while (batch.size == BATCH_SIZE)
-        return events
-    }
-
-    private companion object {
-        const val BATCH_SIZE = 500
-    }
+    /** Sales' log was written by its codec, so a record it can't read means the log is corrupt */
+    private suspend fun readAll(): List<SalesIntegrationEvent> =
+        salesLog.readAll().map { record ->
+            SalesEventCodec.decode(record.value).getOrElse { error ->
+                throw IllegalStateException("${record.log} ${record.position} can't be read: ${error.reason}")
+            }
+        }
 }

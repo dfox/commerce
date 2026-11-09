@@ -4,7 +4,8 @@ import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.*
 import io.dfox.commerce.domain.inventory.published.*
-import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.Outbox
 import io.dfox.commerce.service.eventFlow
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -19,7 +20,7 @@ import kotlin.time.Instant
 
 /** What other contexts should hear of a change goes to inventory's [outbox], under the same lock */
 class InMemoryInventoryRepository(
-    private val outbox: InMemoryOutbox<InventoryIntegrationEvent> = InMemoryOutbox("inventory")
+    private val outbox: Outbox<InventoryIntegrationEvent> = InMemoryOutbox("inventory")
 ) : InventoryRepository {
 
     // Guards all of the state below, which makes a change to several products atomic

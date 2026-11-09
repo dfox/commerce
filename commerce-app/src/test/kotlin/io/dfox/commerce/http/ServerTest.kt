@@ -131,7 +131,7 @@ class ServerTest {
 
         application {
             configureSerialization()
-            val _ = dependencies.subscriptions.launchIn(this)
+            val _ = dependencies.messaging.launchIn(this)
             configureRouting(
                 cartService = dependencies.cartService,
                 checkoutService = dependencies.checkoutService,
@@ -172,7 +172,7 @@ class ServerTest {
 
         application {
             configureSerialization()
-            val _ = dependencies.subscriptions.launchIn(this)
+            val _ = dependencies.messaging.launchIn(this)
             configureRouting(
                 cartService = dependencies.cartService,
                 checkoutService = dependencies.checkoutService,

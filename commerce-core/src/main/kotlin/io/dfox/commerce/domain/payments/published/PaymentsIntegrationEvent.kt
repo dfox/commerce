@@ -6,6 +6,9 @@ import io.dfox.commerce.domain.Money
 /** What payments tells the other contexts. [reference] is the caller's name for the refund. */
 sealed interface PaymentsIntegrationEvent : IntegrationEvent {
     val reference: String
+
+    override val key: String
+        get() = reference
 }
 
 data class RefundSucceeded(

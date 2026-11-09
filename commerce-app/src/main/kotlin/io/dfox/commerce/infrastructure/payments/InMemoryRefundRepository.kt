@@ -7,12 +7,13 @@ import io.dfox.commerce.domain.payments.RefundAlreadyRecorded
 import io.dfox.commerce.domain.payments.RefundRepository
 import io.dfox.commerce.domain.payments.RefundRepositoryError
 import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
-import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.Outbox
 import java.util.concurrent.ConcurrentHashMap
 
 /** Each outcome is recorded and published to payments' [outbox] in one step, inside [ConcurrentHashMap.compute] */
 class InMemoryRefundRepository(
-    private val outbox: InMemoryOutbox<PaymentsIntegrationEvent> = InMemoryOutbox("payments")
+    private val outbox: Outbox<PaymentsIntegrationEvent> = InMemoryOutbox("payments")
 ) : RefundRepository {
 
     private val outcomes = ConcurrentHashMap<String, PaymentsIntegrationEvent>()

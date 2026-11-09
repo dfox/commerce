@@ -47,14 +47,29 @@ SSE fits because the data only flows from server to client, and it works over pl
 
 ## Revenue
 
-`RevenueService` shows how an event stream can project data from across the system. Its `revenue` subscription sums every `SaleRecorded` in sales' outbox, less each `RefundIssued`, into a running total that `GET /admin/revenue` streams to the admin page as orders are placed. It counts each sale and refund once, because a subscription can deliver an event twice.
+`RevenueService` shows how an event stream can project data from across the system. Its `revenue` subscription sums every `SaleRecorded` in sales' log, less each `RefundIssued`, into a running total that `GET /admin/revenue` streams to the admin page as orders are placed. It counts each sale and refund once, because a subscription can deliver an event twice.
 
 ## Sales, a read model that can be rebuilt
 
 `ProductSales` counts the units sold and the money taken for each product, less what was [refunded](returns.md#whats-reported). It's a separate read model rather than something the repositories hold, which shows three things that the revenue total doesn't:
 
-- **It can be thrown away and built again.** It's built from sales' outbox, which holds every `SaleRecorded` and `RefundIssued` in the order they were published, and `ProductSales.replay` folds them from nothing. The admin page's "Rebuild from events" button, `POST /admin/sales/rebuild`, does exactly that, and the result is the same as keeping up live, because a read model holds nothing that the events don't. A rebuild publishes `SalesRebuilt` on `AdminService.serviceEvents`, so it's logged.
+- **It can be thrown away and built again.** It's built from sales' log, which holds every `SaleRecorded` and `RefundIssued`, each order's in the order they were published, and `ProductSales.replay` folds them from nothing. The admin page's "Rebuild from events" button, `POST /admin/sales/rebuild`, does exactly that, and the result is the same as keeping up live, because a read model holds nothing that the events don't. A rebuild publishes `SalesRebuilt` on `AdminService.serviceEvents`, so it's logged.
 - **Applying an event twice is harmless.** `ProductSales` remembers the sales and refunds it has counted and ignores one it has already seen. That matters because its [subscription](processes.md) delivers each event at least once, and a rebuild can read an event that the subscription then reaches too. A lock keeps a rebuild and a live event from overlapping part way.
 - **It can lag.** The `product-sales` subscription hears of a sale after it's saved, so `GET /admin/sales` can be a moment behind, and the Subscriptions view shows by how much. This is the eventual consistency that a separate read store brings. `testFindSalesLagsUntilTheReadModelCatchesUp` shows it directly.
 
 The pure fold and the interface, `ProductSalesReadModel`, are in `service.reporting`, so `AdminService` reads the sales the same way it reads a repository. Keeping it up to date needs a coroutine, so the implementation is in `infrastructure.reporting`, beside `RevenueService`.
+
+## Integration events on the wire
+
+A context's log holds its integration events as JSON, so another context, or another service, can read them without sharing any code. Each is written in an envelope:
+
+```json
+{"type": "SaleRecorded", "version": 1, "key": "<order ID>", "payload": {"orderId": "…", "lines": […], "total": {"amount": "20.00", "currency": "USD"}}}
+```
+
+- **Written by hand.** `SalesEventCodec`, `InventoryEventCodec` and `PaymentsEventCodec`, in each context's infrastructure package, write and read each payload field by field, on top of `JsonEventCodec`. Reflection would let a renamed property quietly change the contract.
+- **Each type has a version.** A reader matches on the type and version, so a new version can be read beside the old one, and a reader can upgrade an old one. A version it doesn't know returns `EventDecodeFailed`, so the record is tried again and then parked rather than misread.
+- **Money is a decimal string with its currency**, as the HTTP API writes it, and IDs are strings.
+- **Contract tests pin each type to its JSON.** `SalesEventCodecTest` and the others check that each event is written as its golden JSON and read back from it. A change that breaks one needs a new version instead.
+
+`EventLogger` logs each record as its envelope, with its log and position, such as `{"type":"StockRestocked","log":"inventory","position":"p1@7",…}`.

@@ -3,7 +3,7 @@ package io.dfox.commerce.infrastructure.sales.order
 import io.dfox.commerce.domain.sales.published.ReturnAccepted
 import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
-import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.domain.sales.published.ReturnId
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.catalog.product.sku
@@ -32,7 +32,7 @@ class InMemoryOrderRepositoryTest {
     private val outbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
     private val repository = InMemoryOrderRepository(outbox)
 
-    private suspend fun published() = outbox.readAfter(0, 100).map { it.event }
+    private suspend fun published() = outbox.findPending().map { it.event }
 
     private fun placed(id: OrderId = OrderId.random(), placedAt: Instant = at) =
         Order.place(

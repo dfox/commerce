@@ -16,7 +16,7 @@ import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.ReturnAccepted
 import io.dfox.commerce.domain.sales.published.ReturnId
 import io.dfox.commerce.domain.sales.published.SalesLine
-import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -50,7 +50,7 @@ class InventoryServiceTest {
         service.handle(accepted).unwrap()
 
         assertEquals(2, repository.findItem(lamp)?.onHand)
-        assertEquals(listOf(StockRestocked(accepted.restockId)), outbox.readAfter(0, 10).map { it.event })
+        assertEquals(listOf(StockRestocked(accepted.restockId)), outbox.findPending().map { it.event })
     }
 
     @Test

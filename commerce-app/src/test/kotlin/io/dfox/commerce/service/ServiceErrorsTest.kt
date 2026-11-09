@@ -1,8 +1,9 @@
 package io.dfox.commerce.service
 
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
-import io.dfox.commerce.infrastructure.InMemoryOutbox
-import io.dfox.commerce.infrastructure.Subscriptions
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutNotFound
 import io.dfox.commerce.infrastructure.sales.checkout.InMemoryCheckoutRepository
@@ -62,8 +63,8 @@ class ServiceErrorsTest {
         productRepository,
         inventoryRepository,
         orderRepository,
-        productSales = InMemoryProductSalesReadModel(salesOutbox),
-        subscriptions = Subscriptions(emptyList())
+        productSales = InMemoryProductSalesReadModel(InMemoryEventLog("sales")),
+        subscriptions = Messaging(relays = emptyList(), subscriptions = emptyList())
     )
 
     private suspend fun saveCartWithItem() {

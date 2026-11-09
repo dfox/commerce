@@ -6,4 +6,7 @@ import io.dfox.commerce.domain.IntegrationEvent
 sealed interface InventoryIntegrationEvent : IntegrationEvent
 
 /** The stock named [restockId] is back on hand, once, however many products it had */
-data class StockRestocked(val restockId: RestockId): InventoryIntegrationEvent
+data class StockRestocked(val restockId: RestockId): InventoryIntegrationEvent {
+    override val key: String
+        get() = restockId.toString()
+}
