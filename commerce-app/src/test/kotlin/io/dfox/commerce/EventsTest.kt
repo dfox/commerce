@@ -1,34 +1,34 @@
 package io.dfox.commerce
 
-import io.dfox.commerce.domain.checkout.CheckoutId
-import io.dfox.commerce.domain.checkout.CheckoutNotFound
-import io.dfox.commerce.domain.product.ProductNotFound as DomainProductNotFound
-import io.dfox.commerce.domain.cart.CartNotFound as DomainCartNotFound
-import io.dfox.commerce.domain.product.sku
-import io.dfox.commerce.domain.cart.CartId
-import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.order.OrderId
+import io.dfox.commerce.domain.sales.checkout.CheckoutId
+import io.dfox.commerce.domain.sales.checkout.CheckoutNotFound
+import io.dfox.commerce.domain.catalog.product.ProductNotFound as DomainProductNotFound
+import io.dfox.commerce.domain.sales.cart.CartNotFound as DomainCartNotFound
+import io.dfox.commerce.domain.catalog.product.sku
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.sales.order.OrderId
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
-import io.dfox.commerce.domain.product.ProductTranslations
-import io.dfox.commerce.domain.cart.CartCreated
-import io.dfox.commerce.domain.cart.CartRepository
-import io.dfox.commerce.infrastructure.cart.InMemoryCartRepository
+import io.dfox.commerce.domain.catalog.published.ProductTranslations
+import io.dfox.commerce.domain.sales.cart.CartCreated
+import io.dfox.commerce.domain.sales.cart.CartRepository
+import io.dfox.commerce.infrastructure.sales.cart.InMemoryCartRepository
 import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
 import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.order.Order
-import io.dfox.commerce.domain.order.OrderLine
-import io.dfox.commerce.domain.product.ProductCreated
-import io.dfox.commerce.domain.cart.SnapshotUpdates
+import io.dfox.commerce.domain.sales.order.Order
+import io.dfox.commerce.domain.sales.order.OrderLine
+import io.dfox.commerce.domain.catalog.product.ProductCreated
+import io.dfox.commerce.domain.sales.cart.SnapshotUpdates
 import io.dfox.commerce.domain.inventory.StockReceived
 import io.dfox.commerce.service.now
-import io.dfox.commerce.service.cart.CartServiceError.CartRefused
-import io.dfox.commerce.service.cart.CartSnapshotsUpdated
-import io.dfox.commerce.service.cart.CartServiceError.CartSnapshotUpdatesFailed
-import io.dfox.commerce.service.checkout.CheckoutServiceError.CheckoutRefused
-import io.dfox.commerce.service.admin.AdminServiceError.ProductRefused
-import io.dfox.commerce.service.checkout.CheckoutServiceError.CheckoutExpiryFailed
+import io.dfox.commerce.service.sales.cart.CartServiceError.CartRefused
+import io.dfox.commerce.service.sales.cart.CartSnapshotsUpdated
+import io.dfox.commerce.service.sales.cart.CartServiceError.CartSnapshotUpdatesFailed
+import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutRefused
+import io.dfox.commerce.service.backoffice.AdminServiceError.ProductRefused
+import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutExpiryFailed
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async

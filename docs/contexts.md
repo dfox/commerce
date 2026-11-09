@@ -8,17 +8,17 @@ The domain is split into bounded contexts: parts that each have their own model 
 
 | Context | Domain packages | What it knows |
 |---|---|---|
-| **Catalogue** | `product` | What the store sells: SKUs, names and descriptions in each language, and prices, with every version |
-| **Inventory** | `inventory` | How much of each product is on hand and held. A `Reservation` holds stock for an opaque holder until a time, and returned stock comes back under a `RestockId`. It knows nothing about carts, checkouts, prices or orders. |
-| **Sales** | `cart`, `checkout`, `order` | Shopping, buying and returning: carts, the `Checkout` that fixes prices and decides whether a purchase can go ahead, and orders with their returns |
-| **Payments** | `payment` | Taking and refunding money, in the language of card processors' APIs |
+| **Catalog** | `catalog.product`, `catalog.published` | What the store sells: SKUs, names and descriptions in each language, and prices, with every version |
+| **Inventory** | `inventory`, `inventory.published` | How much of each product is on hand and held. A `Reservation` holds stock for an opaque holder until a time, and returned stock comes back under a `RestockId`. It knows nothing about carts, checkouts, prices or orders. |
+| **Sales** | `sales.cart`, `sales.checkout`, `sales.order` | Shopping, buying and returning: carts, the `Checkout` that fixes prices and decides whether a purchase can go ahead, and orders with their returns |
+| **Payments** | `payments` | Taking and refunding money, in the language of card processors' APIs |
 
-Reporting, such as revenue and product sales, is a read side built from sales' events, in `service.sales` and `infrastructure.revenue`.
+Each context is a package under `domain`, and the same names group `service` and `infrastructure`, such as `service.sales.checkout` and `infrastructure.sales.checkout`. Reporting, such as revenue and product sales, is a read side built from sales' events, in `service.reporting` and `infrastructure.reporting`. `AdminService` serves the admin page across contexts, so it's in `service.backoffice` rather than in any one of them.
 
 ## The map
 
 ```
-          Catalogue                Inventory               Payments
+          Catalog                Inventory               Payments
               │                        │                       │
   ProductId,  │              ProductId │                       │ conformist:
   Sku, Product│                        │ ReservationId         │ sales speaks the
@@ -30,16 +30,17 @@ Reporting, such as revenue and product sales, is a read side built from sales' e
                                    Reporting
 ```
 
-- **Inventory and the catalogue don't depend on sales at all**, not even its IDs. Sales calls them, and they don't know who's calling. That's why a reservation's holder is a plain string, which sales sets to the cart's ID, and why returned stock comes back under inventory's own `RestockId`, which sales makes from the return's ID.
+- **Inventory and the catalog don't depend on sales at all**, not even its IDs. Sales calls them, and they don't know who's calling. That's why a reservation's holder is a plain string, which sales sets to the cart's ID, and why returned stock comes back under inventory's own `RestockId`, which sales makes from the return's ID.
+- **What a context lets others use is in its `published` package.** The catalog publishes `ProductId`, `Sku` and `ProductTranslations`, and inventory publishes `ReservationId`. Sales publishes nothing yet, since nothing depends on it. Everything else in a context is its own, so it can change without the others noticing.
 - **Sales refers to other contexts' things by ID**: `ProductId` and inventory's `ReservationId`.
-- **`Sku` and `ProductTranslations` are a shared kernel.** An order keeps what was bought as the catalogue described it, in every language, so it uses the catalogue's types rather than copying them. Copying would mean sales re-implementing translated text, for little gain. The cost is that a change to how the catalogue models text changes how orders store it, so both contexts have to agree to it.
+- **`Sku` and `ProductTranslations` are a shared kernel**, which the catalog publishes. An order keeps what was bought as the catalog described it, in every language, so it uses the catalog's types rather than copying them. Copying would mean sales re-implementing translated text, for little gain. The cost is that a change to how the catalog models text changes how orders store it, so both contexts have to agree to it.
 - **Payments is upstream of sales, which conforms to it.** `PaymentProcessor` speaks the language of card processors' APIs, such as authorizations, captures and refunds, and sales uses that language as it is.
 
 ## What enforces it
 
-`testDomainContextsUseOnlyWhatTheContextMapAllows` in `SourceRulesTest` reads every import in `commerce-core`'s domain packages. An import from another context's package fails the build, unless it's in `ALLOWED_ACROSS_CONTEXTS`, which lists what each context may use. A new exception means changing that list and this page together.
+`testDomainContextsUseOnlyWhatOthersPublish` in `SourceRulesTest` reads every import in `commerce-core`'s domain packages. A context may import its own packages, the shared root such as `Money`, and other contexts' `published` packages. Anything else fails the build. The rule has no list of exceptions: making something available to another context means moving it into the `published` package, which shows in the file tree and in review.
 
-The rule only covers the domain. Services still use other contexts' repositories directly: `CartService` reads the catalogue and inventory, and `CheckoutService` coordinates all four. Closing that would mean ports owned by sales, such as "what's available", with adapters in infrastructure that call the other contexts. That's a translation layer for every cross-context call, so it's left as a [known gap](../README.md#bounded-contexts).
+The rule only covers the domain. Services still use other contexts' repositories directly: `CartService` reads the catalog and inventory, and `CheckoutService` coordinates all four. Closing that would mean ports owned by sales, such as "what's available", with adapters in infrastructure that call the other contexts. That's a translation layer for every cross-context call, so it's left as a [known gap](../README.md#bounded-contexts).
 
 ## What moved to make it hold
 

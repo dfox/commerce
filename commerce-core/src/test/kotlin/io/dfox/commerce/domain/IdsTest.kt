@@ -2,10 +2,10 @@ package io.dfox.commerce.domain
 
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
-import io.dfox.commerce.domain.cart.CartId
-import io.dfox.commerce.domain.inventory.ReservationId
-import io.dfox.commerce.domain.order.OrderId
-import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import io.dfox.commerce.domain.sales.order.OrderId
+import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.validation.InvalidUuid
 import kotlin.test.Test
 import kotlin.test.assertEquals

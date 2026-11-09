@@ -102,7 +102,7 @@ class SourceRulesTest {
     @Test
     fun testOnlyCartMakesCartItems() {
         production.files
-            .filterNot { it.path.endsWith("/domain/cart/Cart.kt") }
+            .filterNot { it.path.endsWith("/domain/sales/cart/Cart.kt") }
             .assertFalse(additionalMessage = "Change the cart through its events, and let Cart make its items") {
                 CART_ITEM_FACTORY.containsMatchIn(it.text)
             }
@@ -122,35 +122,41 @@ class SourceRulesTest {
     }
 
     /**
-     * Each bounded context's domain uses only what the context map allows from another context's,
-     * so that a context can change without the others noticing. Inventory, the catalogue and
-     * payments know nothing of sales. Sales names other contexts' things by ID, and shares the
-     * catalogue's Sku and ProductTranslations as a shared kernel. docs/contexts.md has the map.
+     * Each bounded context's domain is a package under domain, and uses only its own packages, the
+     * shared root such as Money, and what other contexts put in their published packages. So a
+     * context can change without the others noticing, and making something available to another
+     * context is a visible move. docs/contexts.md has the map.
      */
     @Test
-    fun testDomainContextsUseOnlyWhatTheContextMapAllows() {
+    fun testDomainContextsUseOnlyWhatOthersPublish() {
         val forbidden = core.files.flatMap { file ->
-            val context = contextOf(file.packagee?.name) ?: return@flatMap emptyList()
+            val context = contextOfPackage(file.packagee?.name) ?: return@flatMap emptyList()
             file.imports
-                .filter { import -> contextOf(import.name.substringBeforeLast('.')).let { it != null && it != context } }
-                .filterNot { import -> import.name in ALLOWED_ACROSS_CONTEXTS.getValue(context) }
+                .filter { import -> contextOfImport(import.name).let { it != null && it != context } }
+                .filterNot { import -> import.name.removePrefix("$DOMAIN.").split('.').getOrNull(1) == PUBLISHED }
                 .map { import -> "${file.name}: $context imports ${import.name}" }
         }
 
         assertEquals(
             emptyList(),
             forbidden,
-            "Refer to another context by ID, or add a deliberate exception to ALLOWED_ACROSS_CONTEXTS and docs/contexts.md"
+            "Use what the other context publishes, or move what's needed into its published package"
         )
     }
 
-    /** The context that a domain package belongs to, or null for the shared root such as Money */
-    private fun contextOf(packageName: String?): String? =
-        packageName
+    /** The context that a domain package is in, which is the package after domain */
+    private fun contextOfPackage(packageName: String?): String? =
+        packageName?.takeIf { it.startsWith("$DOMAIN.") }?.removePrefix("$DOMAIN.")?.substringBefore('.')
+
+    /**
+     * The context that an import comes from, or null if it's from the shared root, such as Money or
+     * Money.Companion.USD, whose first part is a type rather than a package
+     */
+    private fun contextOfImport(name: String): String? =
+        name.takeIf { it.startsWith("$DOMAIN.") }
             ?.removePrefix("$DOMAIN.")
-            ?.takeIf { packageName.startsWith("$DOMAIN.") }
             ?.substringBefore('.')
-            ?.let { CONTEXTS[it] }
+            ?.takeIf { it.first().isLowerCase() }
 
     /** Packages follow the domain, so a file's package must say where it is */
     @Test
@@ -168,29 +174,8 @@ class SourceRulesTest {
     private companion object {
         const val DOMAIN = "io.dfox.commerce.domain"
 
-        /** Which bounded context each domain package is in */
-        val CONTEXTS = mapOf(
-            "product" to "catalogue",
-            "inventory" to "inventory",
-            "cart" to "sales",
-            "checkout" to "sales",
-            "order" to "sales",
-            "payment" to "payments"
-        )
-
-        /** What each context may import from another context's domain */
-        val ALLOWED_ACROSS_CONTEXTS = mapOf(
-            "catalogue" to emptySet(),
-            "inventory" to setOf("$DOMAIN.product.ProductId"),
-            "payments" to emptySet(),
-            "sales" to setOf(
-                "$DOMAIN.product.ProductId",
-                // The shared kernel: an order keeps what was bought as the catalogue describes it
-                "$DOMAIN.product.Sku",
-                "$DOMAIN.product.ProductTranslations",
-                "$DOMAIN.inventory.ReservationId"
-            )
-        )
+        /** The package where a context puts what other contexts may use */
+        const val PUBLISHED = "published"
 
         val FAMILIES = listOf(
             Family("io.dfox.commerce.domain..", "Event", "DomainEvent"),

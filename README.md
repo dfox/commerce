@@ -31,7 +31,7 @@ Gradle downloads Node and builds the frontend itself, so nothing else needs inst
 | **[A cart shows what changed since each item was added](docs/domain.md#what-changed-since-it-was-added).** A cart item records its product's version, and the cart compares that version, loaded from its events, with the current one. The shopper can dismiss the changes, which records the version they were shown. | Changes are worked out from history rather than stored, so nothing has to react when a product is edited. | Every cart read rebuilds one past version per item. |
 | **[Adding to a cart holds nothing](docs/checkout.md#adding-to-a-cart-holds-nothing).** Stock is only reserved when a checkout starts. | Abandoned carts can't lock up inventory. | A shopper can find out at checkout that an item has sold out. |
 | **[A checkout holds the cart and fixes its prices](docs/checkout.md#the-checkout-holds-the-cart).** A `Checkout` aggregate in sales owns the prices and decides what can happen, and inventory only holds stock for it. | Cart, checkout and inventory share no transaction, so the hold keeps them from disagreeing. Nothing after payment can fail for a business reason, so no payment needs undoing. | Starting writes to inventory and the checkout separately, so a crash between them strands stock until it expires. |
-| **[Bounded contexts, with the boundaries checked](docs/contexts.md).** Catalogue, inventory, sales and payments each keep to what the context map allows, which `SourceRulesTest` checks. | Inventory and the catalogue know nothing of sales, so sales can change without them. | Services still cross contexts directly, and the shared kernel ties orders to the catalogue's types. |
+| **[Bounded contexts, with the boundaries checked](docs/contexts.md).** Catalog, inventory, sales and payments are each a package, and use only what the others put in their `published` packages, which `SourceRulesTest` checks. | Inventory and the catalog know nothing of sales, so sales can change without them. | Services still cross contexts directly, and the shared kernel ties orders to the catalog's types. |
 | **[Expiry is logical first and physical later](docs/checkout.md#expiry-is-logical-first-and-physical-later).** Reads treat a checkout and its stock as expired from `expiresAt`, and a sweep catches the records up. | Correctness never depends on a timer firing on time. | Expiry is checked in several places. |
 | **[Optimistic locking for carts and products, one lock for inventory](docs/concurrency.md).** | Cart conflicts are rare, while a reservation spans many products and must never oversell. | Every stock change waits its turn. |
 | **[The server is the source of truth](docs/frontend.md#the-server-is-the-source-of-truth).** The client reloads after every action and does no money arithmetic. | One simple path for state, with no predictions to get wrong. | Extra requests. |
@@ -66,19 +66,20 @@ The application is split into Gradle modules, so each layer can only use what it
 
 ### Packages follow the business
 
-Within `domain`, `service` and `infrastructure`, each part of the business has its own package, so everything about carts is in `domain.cart`, `service.cart` and `infrastructure.cart`. What several parts share stays at the layer's root, such as `Money` in `domain` and `eventFlow()` in `service`.
+Within `domain`, `service` and `infrastructure`, packages are grouped by [bounded context](docs/contexts.md), and then by part of the business. So everything about carts is in `domain.sales.cart`, `service.sales.cart` and `infrastructure.sales.cart`. What a context lets the others use is in its `published` package, such as `domain.catalog.published`. What every context shares stays at the layer's root, such as `Money` in `domain` and `eventFlow()` in `service`.
 
-| Package | `domain` | `service` | `infrastructure` |
-|---|---|---|---|
-| `cart` | `Cart` | `CartService` | `InMemoryCartRepository` |
-| `product` | `Product` | | `InMemoryProductRepository` |
-| `inventory` | `InventoryItem`, `Reservation` | | `InMemoryInventoryRepository` |
-| `order` | `Order` | `ReturnService` | `InMemoryOrderRepository` |
-| `payment` | `PaymentProcessor` | | `FakePaymentProcessor` |
-| `checkout` | `Checkout` | `CheckoutService` | `InMemoryCheckoutRepository` |
-| `admin` | | `AdminService` | |
-| `revenue` | | | `RevenueService` |
-| `sales` | | `ProductSales`, `ProductSalesReadModel` | `InMemoryProductSalesReadModel` |
+| Context | Package | `domain` | `service` | `infrastructure` |
+|---|---|---|---|---|
+| Catalog | `catalog.product` | `Product` | | `InMemoryProductRepository` |
+| | `catalog.published` | `ProductId`, `Sku`, `ProductTranslations` | | |
+| Inventory | `inventory` | `InventoryItem`, `Reservation` | | `InMemoryInventoryRepository` |
+| | `inventory.published` | `ReservationId` | | |
+| Sales | `sales.cart` | `Cart` | `CartService` | `InMemoryCartRepository` |
+| | `sales.checkout` | `Checkout` | `CheckoutService` | `InMemoryCheckoutRepository` |
+| | `sales.order` | `Order` | `ReturnService` | `InMemoryOrderRepository` |
+| Payments | `payments` | `PaymentProcessor` | | `FakePaymentProcessor` |
+| Reporting | `reporting` | | `ProductSales`, `ProductSalesReadModel` | `RevenueService`, `InMemoryProductSalesReadModel` |
+| Back office | `backoffice` | | `AdminService` | |
 
 ### How a change travels
 
@@ -173,4 +174,4 @@ These are gaps and inconsistencies found in the code and accepted for now. Throu
 ### Bounded contexts
 
 22. **A start that stops between reserving and recording its checkout strands the stock.** The reservation holds it until it expires, and because the cart is the reservation's holder, the cart can't start another checkout until then. Inventory and sales share no transaction, so a database version would need to record the checkout first or sweep reservations that no checkout claims.
-23. **Services still use other contexts' repositories.** `SourceRulesTest` keeps each context's domain to what [the context map](docs/contexts.md) allows, but `CartService` and `CheckoutService` read the catalogue and inventory directly. Ports owned by sales, with adapters in infrastructure, would close this, at the cost of a translation layer for every call.
+23. **Services still use other contexts' repositories.** `SourceRulesTest` keeps each context's domain to what [the context map](docs/contexts.md) allows, but `CartService` and `CheckoutService` read the catalog and inventory directly. Ports owned by sales, with adapters in infrastructure, would close this, at the cost of a translation layer for every call.

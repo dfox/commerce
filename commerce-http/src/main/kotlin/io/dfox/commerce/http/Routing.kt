@@ -1,51 +1,51 @@
 package io.dfox.commerce.http
 
-import io.dfox.commerce.domain.cart.CartId
-import io.dfox.commerce.domain.cart.CartAlreadyExists
-import io.dfox.commerce.domain.cart.CartError
-import io.dfox.commerce.domain.cart.CartNotFound
-import io.dfox.commerce.domain.cart.CartVersionConflict
-import io.dfox.commerce.domain.cart.CheckoutInProgress
-import io.dfox.commerce.domain.cart.InvalidQuantity
-import io.dfox.commerce.domain.cart.ItemNotInCart
-import io.dfox.commerce.domain.cart.ProductVersionNotNewer
-import io.dfox.commerce.domain.cart.QuantityLimitExceeded
-import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.cart.CartAlreadyExists
+import io.dfox.commerce.domain.sales.cart.CartError
+import io.dfox.commerce.domain.sales.cart.CartNotFound
+import io.dfox.commerce.domain.sales.cart.CartVersionConflict
+import io.dfox.commerce.domain.sales.cart.CheckoutInProgress
+import io.dfox.commerce.domain.sales.cart.InvalidQuantity
+import io.dfox.commerce.domain.sales.cart.ItemNotInCart
+import io.dfox.commerce.domain.sales.cart.ProductVersionNotNewer
+import io.dfox.commerce.domain.sales.cart.QuantityLimitExceeded
+import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.InsufficientStock
-import io.dfox.commerce.domain.payment.AuthorizationClosed
-import io.dfox.commerce.domain.payment.AuthorizationNotFound
-import io.dfox.commerce.domain.payment.CaptureNotFound
-import io.dfox.commerce.domain.payment.RefundExceedsCapture
-import io.dfox.commerce.domain.payment.RefundRefused
-import io.dfox.commerce.domain.payment.InvalidPaymentMethod
-import io.dfox.commerce.domain.payment.PaymentDeclined
-import io.dfox.commerce.domain.payment.PaymentError
-import io.dfox.commerce.domain.payment.PaymentUnavailable
+import io.dfox.commerce.domain.payments.AuthorizationClosed
+import io.dfox.commerce.domain.payments.AuthorizationNotFound
+import io.dfox.commerce.domain.payments.CaptureNotFound
+import io.dfox.commerce.domain.payments.RefundExceedsCapture
+import io.dfox.commerce.domain.payments.RefundRefused
+import io.dfox.commerce.domain.payments.InvalidPaymentMethod
+import io.dfox.commerce.domain.payments.PaymentDeclined
+import io.dfox.commerce.domain.payments.PaymentError
+import io.dfox.commerce.domain.payments.PaymentUnavailable
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.api.AcknowledgeCartItemChanges
 import io.dfox.commerce.api.AddCartItem
 import io.dfox.commerce.api.ApiError
 import io.dfox.commerce.api.CompleteCheckout
-import io.dfox.commerce.domain.payment.PaymentMethod
+import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.api.UpdateCartItemQuantity
 import io.dfox.commerce.api.toApi
-import io.dfox.commerce.domain.cart.CartEvent
+import io.dfox.commerce.domain.sales.cart.CartEvent
 import io.dfox.commerce.domain.inventory.InventoryEvent
-import io.dfox.commerce.domain.checkout.*
-import io.dfox.commerce.domain.product.ProductTranslations
+import io.dfox.commerce.domain.sales.checkout.*
+import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.order.OrderEvent
-import io.dfox.commerce.domain.payment.PaymentEvent
-import io.dfox.commerce.domain.product.ProductEvent
-import io.dfox.commerce.service.admin.AdminService
-import io.dfox.commerce.service.order.ReturnService
-import io.dfox.commerce.service.cart.CartService
-import io.dfox.commerce.service.cart.CartServiceError
-import io.dfox.commerce.service.cart.CartView
-import io.dfox.commerce.service.checkout.CheckoutService
-import io.dfox.commerce.service.checkout.CheckoutServiceError
-import io.dfox.commerce.service.checkout.CheckoutView
+import io.dfox.commerce.domain.sales.order.OrderEvent
+import io.dfox.commerce.domain.payments.PaymentEvent
+import io.dfox.commerce.domain.catalog.product.ProductEvent
+import io.dfox.commerce.service.backoffice.AdminService
+import io.dfox.commerce.service.sales.order.ReturnService
+import io.dfox.commerce.service.sales.cart.CartService
+import io.dfox.commerce.service.sales.cart.CartServiceError
+import io.dfox.commerce.service.sales.cart.CartView
+import io.dfox.commerce.service.sales.checkout.CheckoutService
+import io.dfox.commerce.service.sales.checkout.CheckoutServiceError
+import io.dfox.commerce.service.sales.checkout.CheckoutView
 import io.dfox.commerce.service.ProductShortage
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -241,7 +241,7 @@ private suspend fun RoutingCall.respondCheckoutServiceError(error: CheckoutServi
             respond(HttpStatusCode.Conflict, ApiError.CartEmpty)
         is CheckoutServiceError.InsufficientStock ->
             respond(HttpStatusCode.Conflict, error.shortages.toApiError(languages()))
-        // The checkout exists, but completing it conflicts with what's now in the catalogue
+        // The checkout exists, but completing it conflicts with what's now in the catalog
         is CheckoutServiceError.ProductsNotFound ->
             respond(HttpStatusCode.Conflict, ApiError.ProductsNotFound(error.productIds.map { it.value }))
         is CheckoutServiceError.CheckoutExpiryFailed ->

@@ -1,7 +1,7 @@
 package io.dfox.commerce
 
-import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.product.ProductTextInput
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductTextInput
 
 /** A product to seed. Its ID is random per JVM. */
 class FixtureProduct(

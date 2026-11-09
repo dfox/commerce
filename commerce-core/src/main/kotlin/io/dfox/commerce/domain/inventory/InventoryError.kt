@@ -1,7 +1,8 @@
 package io.dfox.commerce.domain.inventory
 
+import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.domain.DomainError
-import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductId
 
 
 sealed interface InventoryError : DomainError

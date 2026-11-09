@@ -1,6 +1,6 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.service.admin.ProductVersionView
+import io.dfox.commerce.service.backoffice.ProductVersionView
 import java.util.Locale
 import kotlin.time.Instant
 

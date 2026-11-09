@@ -1,0 +1,388 @@
+package io.dfox.commerce.service.backoffice
+
+import io.dfox.commerce.domain.inventory.StockLimitExceeded
+import io.dfox.commerce.domain.inventory.InvalidStockQuantity
+import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
+import io.dfox.commerce.domain.catalog.product.ProductNotFound
+import io.dfox.commerce.domain.catalog.product.DuplicateSku
+import io.dfox.commerce.domain.catalog.product.sku
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import io.dfox.commerce.domain.catalog.product.toInput
+import java.math.BigDecimal
+import io.dfox.commerce.validation.PatternMismatch
+import io.dfox.commerce.validation.Negative
+import io.dfox.commerce.validation.FieldInvalid
+import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.catalog.product.cents
+import io.dfox.commerce.domain.catalog.published.ProductTranslations
+import io.dfox.commerce.service.backoffice.AdminServiceError.*
+import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
+import io.dfox.commerce.infrastructure.sales.order.InMemoryOrderRepository
+import io.dfox.commerce.infrastructure.reporting.InMemoryProductSalesReadModel
+import io.dfox.commerce.domain.sales.order.Order
+import io.dfox.commerce.domain.sales.order.OrderId
+import io.dfox.commerce.domain.sales.order.OrderLine
+import io.dfox.commerce.domain.sales.order.OrderPlaced
+import io.dfox.commerce.domain.catalog.product.ProductChange.PriceChanged
+import io.dfox.commerce.domain.catalog.product.changePrice
+import io.dfox.commerce.infrastructure.catalog.product.InMemoryProductRepository
+import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.catalog.product.ProductEvent
+import io.dfox.commerce.domain.catalog.product.ProductRepository
+import io.dfox.commerce.domain.catalog.product.ProductRepositoryError
+import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationLine
+import io.dfox.commerce.domain.inventory.StockLevel
+import io.dfox.commerce.domain.catalog.product.saveNew
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import io.dfox.commerce.service.ProductShortage
+
+class AdminServiceTest {
+
+    private val id = ProductId.random()
+    private val startedAt = Instant.parse("2026-01-01T12:00:00Z")
+    private var time = startedAt
+
+    /** Runs an action just before the next save, as if another writer got in after the caller's read */
+    private class InterleavingProductRepository(
+        private val delegate: ProductRepository = InMemoryProductRepository()
+    ) : ProductRepository by delegate {
+
+        var beforeNextSave: (suspend () -> Unit)? = null
+
+        override suspend fun save(event: ProductEvent): Result<Unit, ProductRepositoryError> {
+            val action = beforeNextSave
+            beforeNextSave = null
+            action?.invoke()
+            return delegate.save(event)
+        }
+    }
+
+    private val productRepository = InterleavingProductRepository()
+    private val inventoryRepository = InMemoryInventoryRepository()
+    private val orderRepository = InMemoryOrderRepository()
+    private val service = AdminService(
+        productRepository,
+        inventoryRepository,
+        orderRepository,
+        productSales = InMemoryProductSalesReadModel(orderRepository)
+    ) { time }
+
+    /** An order for [quantity] of each product at $10.00 each */
+    private fun placed(quantity: Int, productIds: List<ProductId>): OrderPlaced =
+        Order.place(
+            id = OrderId.random(),
+            cartId = CartId.random(),
+            lines = productIds.map { productId ->
+                OrderLine(
+                    productId,
+                    sku = sku("SKU"),
+                    translations = ProductTranslations.default("Lamp", "A description").unwrap(),
+                    quantity,
+                    unitPrice = Money.usd(1000).unwrap()
+                )
+            },
+            captureId = "cap_test",
+            placedAt = time
+        )
+
+    private suspend fun saveProduct(stock: Int = 10) {
+        productRepository.saveNew(id, name = "Lamp")
+        inventoryRepository.receive(id, stock, time).unwrap()
+    }
+
+    private suspend fun reserve(quantity: Int) {
+        val reservation = Reservation(
+            id = ReservationId.random(),
+            holder = "cart-1",
+            lines = listOf(ReservationLine(id, quantity)),
+            expiresAt = startedAt + 10.minutes
+        )
+        val _ = inventoryRepository.reserve(reservation, time).unwrap()
+    }
+
+    private suspend fun stock() =
+        service.findProducts().single { it.product.id == id }.stock
+
+    @Test
+    fun testFindProductsIncludesStockAndZeroForNoStock() = runBlocking {
+        saveProduct()
+        reserve(3)
+        val unstocked = ProductId.random()
+        productRepository.saveNew(unstocked, name = "Unstocked")
+
+        val products = service.findProducts()
+
+        assertEquals(listOf("Lamp", "Unstocked"), products.map { it.product.name })
+        assertEquals(StockLevel(10, 3), products[0].stock)
+        assertEquals(7, products[0].stock.available)
+        assertEquals(StockLevel(0, 0), products[1].stock)
+    }
+
+    @Test
+    fun testFindProductsCountsAnExpiredReservationsStockAsAvailable() = runBlocking {
+        saveProduct()
+        reserve(3)
+
+        time = startedAt + 11.minutes
+
+        assertEquals(StockLevel(10, 0), stock())
+        assertEquals(3, inventoryRepository.findItem(id)?.reserved)
+    }
+
+    @Test
+    fun testCreateProductSavesIt() = runBlocking {
+        val created = service.createProduct("SKU-1", ProductTranslations.default("Lamp", "A lamp").unwrap().toInput(), cents(1999)).unwrap()
+
+        assertEquals(0, created.product.version)
+        assertEquals(Money.usd(1999).unwrap(), created.product.price)
+        assertEquals(StockLevel(0, 0), created.stock)
+        assertEquals(created.product, productRepository.findById(created.product.id))
+    }
+
+    @Test
+    fun testCreateProductReportsEveryProblem() = runBlocking {
+        assertEquals(
+            InvalidProduct(listOf(FieldInvalid("sku", PatternMismatch("\\S+", "")), FieldInvalid("price", Negative(BigDecimal("-0.01"))))),
+            service.createProduct("", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(-1)).getError()
+        )
+    }
+
+    @Test
+    fun testCreateProductReportsDuplicateSku() = runBlocking {
+        val _ = service.createProduct("SKU-1", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).unwrap()
+
+        assertEquals(ProductRefused(DuplicateSku(sku("SKU-1"))), service.createProduct("SKU-1", ProductTranslations.default("Other", "A description").unwrap().toInput(), cents(1)).getError())
+    }
+
+    @Test
+    fun testUpdateProductSavesTheChange() = runBlocking {
+        saveProduct()
+        reserve(1)
+
+        val updated = service.updateProduct(
+            id,
+            version = 0,
+            texts = ProductTranslations.default("Desk Lamp", "New").unwrap().toInput(),
+            price = cents(2500)
+        ).unwrap()
+
+        assertEquals(1, updated.product.version)
+        assertEquals("Desk Lamp", updated.product.name)
+        assertEquals(StockLevel(10, 1), updated.stock)
+        assertEquals(updated.product, productRepository.findById(id))
+    }
+
+    @Test
+    fun testUpdateProductReportsUnknownProduct() = runBlocking {
+        assertEquals(
+            ProductRefused(ProductNotFound(id)),
+            service.updateProduct(
+                id,
+                version = 0,
+                texts = ProductTranslations.default("Lamp", "A description").unwrap().toInput(),
+                price = cents(1)
+            ).getError()
+        )
+    }
+
+    @Test
+    fun testUpdateProductRejectsAStaleVersion() = runBlocking {
+        saveProduct()
+        val _ = service.updateProduct(
+            id,
+            version = 0,
+            texts = ProductTranslations.default("Newer", "A description").unwrap().toInput(),
+            price = cents(1)
+        ).unwrap()
+
+        assertEquals(
+            ProductRefused(ProductVersionConflict(id, 1, 1)),
+            service.updateProduct(
+                id,
+                version = 0,
+                texts = ProductTranslations.default("Stale", "A description").unwrap().toInput(),
+                price = cents(2)
+            ).getError()
+        )
+        assertEquals("Newer", productRepository.findById(id)?.name)
+    }
+
+    @Test
+    fun testUpdateProductReportsAChangeAfterItsCheck() = runBlocking {
+        saveProduct()
+        productRepository.beforeNextSave = {
+            val _ = service.updateProduct(
+                id,
+                version = 0,
+                texts = ProductTranslations.default("Newer", "A description").unwrap().toInput(),
+                price = cents(1)
+            ).unwrap()
+        }
+
+        assertEquals(
+            ProductRefused(ProductVersionConflict(id, 1, 1)),
+            service.updateProduct(
+                id,
+                version = 0,
+                texts = ProductTranslations.default("Stale", "A description").unwrap().toInput(),
+                price = cents(2)
+            ).getError()
+        )
+        assertEquals("Newer", productRepository.findById(id)?.name)
+    }
+
+    @Test
+    fun testUpdateProductReportsAStaleVersionBeforeInvalidValues() = runBlocking {
+        saveProduct()
+        val _ = service.updateProduct(
+            id,
+            version = 0,
+            texts = ProductTranslations.default("Newer", "A description").unwrap().toInput(),
+            price = cents(1)
+        ).unwrap()
+
+        assertEquals(
+            ProductRefused(ProductVersionConflict(id, 1, 1)),
+            service.updateProduct(
+                id,
+                version = 0,
+                texts = ProductTranslations.default("Newest", "A description").unwrap().toInput(),
+                price = cents(-1)
+            ).getError()
+        )
+    }
+
+    @Test
+    fun testReceiveStockAddsToOnHand() = runBlocking {
+        saveProduct()
+
+        assertEquals(StockLevel(15, 0), service.receiveStock(id, 5).unwrap().stock)
+    }
+
+    @Test
+    fun testReceiveStockCanStockAProductForTheFirstTime() = runBlocking {
+        productRepository.saveNew(id)
+
+        assertEquals(StockLevel(5, 0), service.receiveStock(id, 5).unwrap().stock)
+    }
+
+    @Test
+    fun testStockChangesReportUnknownProductAndChangeNothing() = runBlocking {
+        assertEquals(ProductRefused(ProductNotFound(id)), service.receiveStock(id, 5).getError())
+        assertEquals(ProductRefused(ProductNotFound(id)), service.removeStock(id, 5).getError())
+        assertEquals(null, inventoryRepository.findItem(id))
+    }
+
+    @Test
+    fun testStockChangesReportInvalidQuantity() = runBlocking {
+        saveProduct()
+
+        assertEquals(InventoryRefused(InvalidStockQuantity(0)), service.receiveStock(id, 0).getError())
+        assertEquals(InventoryRefused(InvalidStockQuantity(-1)), service.removeStock(id, -1).getError())
+    }
+
+    @Test
+    fun testReceiveStockReportsGoingOverTheLimit() = runBlocking {
+        saveProduct(stock = Int.MAX_VALUE)
+
+        assertEquals(InventoryRefused(StockLimitExceeded(id, Int.MAX_VALUE, 1)), service.receiveStock(id, 1).getError())
+    }
+
+    @Test
+    fun testRemoveStockTakesFromOnHand() = runBlocking {
+        saveProduct()
+
+        assertEquals(StockLevel(7, 0), service.removeStock(id, 3).unwrap().stock)
+    }
+
+    @Test
+    fun testRemoveStockCannotTakeReservedStock() = runBlocking {
+        saveProduct()
+        reserve(4)
+
+        assertEquals(
+            InsufficientStock(listOf(
+                ProductShortage(
+                    productId = id,
+                    translations = ProductTranslations.default("Lamp", "A product").unwrap(),
+                    requested = 7,
+                    available = 6
+                )
+            )),
+            service.removeStock(id, 7).getError()
+        )
+        assertEquals(StockLevel(10, 4), stock())
+        assertEquals(StockLevel(4, 4), service.removeStock(id, 6).unwrap().stock)
+    }
+
+    @Test
+    fun testPublishesProductEventsFromTheRepository() = runBlocking {
+        val created = service.createProduct("SKU-1", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).unwrap()
+
+        assertEquals(created.product.id, assertNotNull(service.events.replayCache.single()).productId)
+    }
+
+    @Test
+    fun testFindProductHistoryGivesEachVersionWithWhatChanged() = runBlocking {
+        saveProduct()
+        productRepository.changePrice(id, 1200)
+
+        val history = service.findProductHistory(id).unwrap()
+
+        assertEquals(listOf(0, 1), history.map { it.product.version })
+        assertEquals(emptyList(), history[0].changes)
+        assertEquals(listOf(PriceChanged(Money.usd(1000).unwrap(), Money.usd(1200).unwrap())), history[1].changes)
+    }
+
+    @Test
+    fun testFindProductHistoryReportsAnUnknownProduct() = runBlocking {
+        assertEquals(ProductRefused(ProductNotFound(id)), service.findProductHistory(id).getError())
+    }
+
+    @Test
+    fun testFindSalesLagsUntilTheReadModelCatchesUp() = runBlocking {
+        saveProduct()
+        orderRepository.save(placed(1, listOf(id))).unwrap()
+
+        // Nothing has kept the read model up to date, so it hasn't heard of the order
+        assertEquals(0, service.findSales().orders)
+        assertEquals(1, service.rebuildSales().orders)
+        assertEquals(1, service.findSales().orders)
+    }
+
+    @Test
+    fun testRebuildSalesCountsEveryOrderBestSellerFirst() = runBlocking {
+        val other = ProductId.random()
+        saveProduct()
+        productRepository.saveNew(other, name = "Desk")
+        orderRepository.save(placed(1, listOf(id, other))).unwrap()
+        orderRepository.save(placed(2, listOf(other))).unwrap()
+
+        val sales = service.rebuildSales()
+
+        assertEquals(2, sales.orders)
+        assertEquals(listOf(other, id), sales.products.map { it.product.id })
+        assertEquals(listOf(3, 1), sales.products.map { it.unitsSold })
+        assertEquals(Money.usd(3000).unwrap(), sales.products[0].revenue)
+    }
+
+    @Test
+    fun testRebuildSalesPublishesThatItRebuilt() = runBlocking {
+        saveProduct()
+        orderRepository.save(placed(1, listOf(id))).unwrap()
+
+        val _ = service.rebuildSales()
+
+        assertEquals(listOf(SalesRebuilt(time, 1)), service.serviceEvents.replayCache)
+    }
+}

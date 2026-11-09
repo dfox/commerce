@@ -1,7 +1,8 @@
 package io.dfox.commerce.infrastructure.inventory
 
-import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.*
+import io.dfox.commerce.domain.inventory.published.*
 import io.dfox.commerce.service.eventFlow
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok

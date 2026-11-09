@@ -1,29 +1,29 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.checkout.Checkout
-import io.dfox.commerce.domain.checkout.CheckoutId
-import io.dfox.commerce.domain.checkout.CheckoutLine
+import io.dfox.commerce.domain.sales.checkout.Checkout
+import io.dfox.commerce.domain.sales.checkout.CheckoutId
+import io.dfox.commerce.domain.sales.checkout.CheckoutLine
 import kotlin.time.Duration.Companion.minutes
 import com.github.michaelbull.result.unwrap
-import io.dfox.commerce.domain.cart.CartId
-import io.dfox.commerce.domain.cart.CartItemProductVersionChanged
-import io.dfox.commerce.domain.cart.CartItemQuantityUpdated
-import io.dfox.commerce.service.checkout.CheckoutView
-import io.dfox.commerce.domain.cart.CartItemRemoved
-import io.dfox.commerce.domain.inventory.ReservationId
-import io.dfox.commerce.domain.payment.AuthorizationClosed
-import io.dfox.commerce.domain.payment.AuthorizationNotFound
-import io.dfox.commerce.domain.payment.DeclineReason
-import io.dfox.commerce.domain.payment.InvalidPaymentMethod
-import io.dfox.commerce.domain.payment.PaymentDeclined
-import io.dfox.commerce.domain.payment.PaymentError
-import io.dfox.commerce.domain.payment.PaymentFailed
-import io.dfox.commerce.domain.payment.PaymentUnavailable
-import io.dfox.commerce.domain.payment.PaymentVoided
-import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.product.ProductText as DomainProductText
-import io.dfox.commerce.domain.product.ProductTranslations
-import io.dfox.commerce.domain.product.ProductChange as DomainProductChange
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.cart.CartItemProductVersionChanged
+import io.dfox.commerce.domain.sales.cart.CartItemQuantityUpdated
+import io.dfox.commerce.service.sales.checkout.CheckoutView
+import io.dfox.commerce.domain.sales.cart.CartItemRemoved
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import io.dfox.commerce.domain.payments.AuthorizationClosed
+import io.dfox.commerce.domain.payments.AuthorizationNotFound
+import io.dfox.commerce.domain.payments.DeclineReason
+import io.dfox.commerce.domain.payments.InvalidPaymentMethod
+import io.dfox.commerce.domain.payments.PaymentDeclined
+import io.dfox.commerce.domain.payments.PaymentError
+import io.dfox.commerce.domain.payments.PaymentFailed
+import io.dfox.commerce.domain.payments.PaymentUnavailable
+import io.dfox.commerce.domain.payments.PaymentVoided
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductText as DomainProductText
+import io.dfox.commerce.domain.catalog.published.ProductTranslations
+import io.dfox.commerce.domain.catalog.product.ProductChange as DomainProductChange
 import io.dfox.commerce.validation.FieldInvalid
 import io.dfox.commerce.validation.InvalidUuid
 import io.dfox.commerce.validation.MissingKey

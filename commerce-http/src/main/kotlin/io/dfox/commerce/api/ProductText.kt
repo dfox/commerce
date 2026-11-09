@@ -1,7 +1,7 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.product.ProductTextInput
-import io.dfox.commerce.domain.product.ProductTranslations
+import io.dfox.commerce.domain.catalog.published.ProductTextInput
+import io.dfox.commerce.domain.catalog.published.ProductTranslations
 
 data class ProductText(
     val name: String,

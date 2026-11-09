@@ -1,7 +1,7 @@
 package io.dfox.commerce.service
 
-import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.product.ProductTranslations
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductTranslations
 
 /** A product with too little stock, with its [translations] so that the message can name it */
 data class ProductShortage(

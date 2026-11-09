@@ -1,6 +1,6 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductId
 import kotlin.uuid.Uuid
 
 data class ReturnItem(val productId: Uuid, val quantity: Int)

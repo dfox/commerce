@@ -1,7 +1,7 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.checkout.CheckoutStatus
-import io.dfox.commerce.service.checkout.CheckoutView
+import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
+import io.dfox.commerce.service.sales.checkout.CheckoutView
 import java.util.Locale
 import kotlin.time.Instant
 import kotlin.uuid.Uuid

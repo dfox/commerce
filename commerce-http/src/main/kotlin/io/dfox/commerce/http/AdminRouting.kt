@@ -1,6 +1,6 @@
 package io.dfox.commerce.http
 
-import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.ActiveReservationExists
 import io.dfox.commerce.domain.inventory.InsufficientStock
 import io.dfox.commerce.domain.inventory.InvalidStockQuantity
@@ -10,22 +10,22 @@ import io.dfox.commerce.domain.inventory.ReservationPinned
 import io.dfox.commerce.domain.inventory.ReservationNotFound
 import io.dfox.commerce.domain.inventory.StockAlreadyReturned
 import io.dfox.commerce.domain.inventory.StockLimitExceeded
-import io.dfox.commerce.domain.order.InvalidReturnQuantity
-import io.dfox.commerce.domain.order.NothingToReturn
-import io.dfox.commerce.domain.order.OrderAlreadyExists
-import io.dfox.commerce.domain.order.OrderError
-import io.dfox.commerce.domain.order.OrderId
-import io.dfox.commerce.domain.order.OrderNotFound
-import io.dfox.commerce.domain.order.OrderVersionConflict
-import io.dfox.commerce.domain.order.ProductNotInOrder
-import io.dfox.commerce.domain.order.ReturnExceedsPurchase
-import io.dfox.commerce.domain.order.ReturnNotFound
-import io.dfox.commerce.domain.order.UnexpectedReturnStatus
-import io.dfox.commerce.domain.product.DuplicateSku
-import io.dfox.commerce.domain.product.ProductAlreadyExists
-import io.dfox.commerce.domain.product.ProductError
-import io.dfox.commerce.domain.product.ProductNotFound
-import io.dfox.commerce.domain.product.ProductVersionConflict
+import io.dfox.commerce.domain.sales.order.InvalidReturnQuantity
+import io.dfox.commerce.domain.sales.order.NothingToReturn
+import io.dfox.commerce.domain.sales.order.OrderAlreadyExists
+import io.dfox.commerce.domain.sales.order.OrderError
+import io.dfox.commerce.domain.sales.order.OrderId
+import io.dfox.commerce.domain.sales.order.OrderNotFound
+import io.dfox.commerce.domain.sales.order.OrderVersionConflict
+import io.dfox.commerce.domain.sales.order.ProductNotInOrder
+import io.dfox.commerce.domain.sales.order.ReturnExceedsPurchase
+import io.dfox.commerce.domain.sales.order.ReturnNotFound
+import io.dfox.commerce.domain.sales.order.UnexpectedReturnStatus
+import io.dfox.commerce.domain.catalog.product.DuplicateSku
+import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
+import io.dfox.commerce.domain.catalog.product.ProductError
+import io.dfox.commerce.domain.catalog.product.ProductNotFound
+import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.api.ApiError
@@ -38,11 +38,11 @@ import io.dfox.commerce.api.UpdateProduct
 import io.dfox.commerce.api.toApi
 import io.dfox.commerce.api.toInput
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.service.admin.AdminService
-import io.dfox.commerce.service.admin.AdminServiceError
-import io.dfox.commerce.service.admin.AdminProductView
-import io.dfox.commerce.service.order.ReturnService
-import io.dfox.commerce.service.order.ReturnServiceError
+import io.dfox.commerce.service.backoffice.AdminService
+import io.dfox.commerce.service.backoffice.AdminServiceError
+import io.dfox.commerce.service.backoffice.AdminProductView
+import io.dfox.commerce.service.sales.order.ReturnService
+import io.dfox.commerce.service.sales.order.ReturnServiceError
 import io.ktor.http.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
@@ -52,7 +52,7 @@ import io.ktor.sse.*
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Duration.Companion.seconds
 
-/** Every route that changes the catalogue or stock, in one place for when authentication is added */
+/** Every route that changes the catalog or stock, in one place for when authentication is added */
 fun Route.adminRoutes(
     adminService: AdminService,
     returnService: ReturnService,

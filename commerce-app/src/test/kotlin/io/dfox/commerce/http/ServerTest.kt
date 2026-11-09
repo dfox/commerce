@@ -1,48 +1,48 @@
 package io.dfox.commerce.http
 
-import io.dfox.commerce.domain.checkout.Checkout
-import io.dfox.commerce.domain.checkout.CheckoutEnded
-import io.dfox.commerce.domain.checkout.CheckoutId
-import io.dfox.commerce.domain.checkout.CheckoutLine
-import io.dfox.commerce.domain.checkout.CheckoutNotFound
-import io.dfox.commerce.domain.checkout.EndReason
-import io.dfox.commerce.domain.product.ProductNotFound as DomainProductNotFound
+import io.dfox.commerce.domain.sales.checkout.Checkout
+import io.dfox.commerce.domain.sales.checkout.CheckoutEnded
+import io.dfox.commerce.domain.sales.checkout.CheckoutId
+import io.dfox.commerce.domain.sales.checkout.CheckoutLine
+import io.dfox.commerce.domain.sales.checkout.CheckoutNotFound
+import io.dfox.commerce.domain.sales.checkout.EndReason
+import io.dfox.commerce.domain.catalog.product.ProductNotFound as DomainProductNotFound
 import io.dfox.commerce.domain.inventory.ReservationNotFound
-import io.dfox.commerce.domain.cart.CartNotFound as DomainCartNotFound
-import io.dfox.commerce.infrastructure.product.InMemoryProductRepository
-import io.dfox.commerce.domain.product.ProductRepository
-import io.dfox.commerce.domain.cart.CartId
-import io.dfox.commerce.domain.order.OrderId
-import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.inventory.ReservationId
-import io.dfox.commerce.infrastructure.payment.FakePaymentProcessor
+import io.dfox.commerce.domain.sales.cart.CartNotFound as DomainCartNotFound
+import io.dfox.commerce.infrastructure.catalog.product.InMemoryProductRepository
+import io.dfox.commerce.domain.catalog.product.ProductRepository
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.order.OrderId
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
 import com.github.michaelbull.result.Err
 import io.dfox.commerce.domain.inventory.StockReleased
-import io.dfox.commerce.domain.payment.PaymentUnavailable
-import io.dfox.commerce.domain.payment.PaymentMethod
-import io.dfox.commerce.domain.payment.PaymentProcessor
-import io.dfox.commerce.domain.product.toInput
+import io.dfox.commerce.domain.payments.PaymentUnavailable
+import io.dfox.commerce.domain.payments.PaymentMethod
+import io.dfox.commerce.domain.payments.PaymentProcessor
+import io.dfox.commerce.domain.catalog.product.toInput
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.Dependencies
-import io.dfox.commerce.domain.product.cents
-import io.dfox.commerce.domain.product.Product
-import io.dfox.commerce.domain.product.ProductTranslations
-import io.dfox.commerce.domain.product.ProductText
-import io.dfox.commerce.domain.cart.Cart
-import io.dfox.commerce.domain.cart.CartEvent
-import io.dfox.commerce.domain.cart.CartItemQuantityUpdated
-import io.dfox.commerce.domain.cart.CartRepository
-import io.dfox.commerce.domain.cart.CartRepositoryError
-import io.dfox.commerce.infrastructure.cart.InMemoryCartRepository
+import io.dfox.commerce.domain.catalog.product.cents
+import io.dfox.commerce.domain.catalog.product.Product
+import io.dfox.commerce.domain.catalog.published.ProductTranslations
+import io.dfox.commerce.domain.catalog.published.ProductText
+import io.dfox.commerce.domain.sales.cart.Cart
+import io.dfox.commerce.domain.sales.cart.CartEvent
+import io.dfox.commerce.domain.sales.cart.CartItemQuantityUpdated
+import io.dfox.commerce.domain.sales.cart.CartRepository
+import io.dfox.commerce.domain.sales.cart.CartRepositoryError
+import io.dfox.commerce.infrastructure.sales.cart.InMemoryCartRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.inventory.Reservation
 import io.dfox.commerce.domain.inventory.ReservationLine
 import io.dfox.commerce.domain.inventory.ReservationStatus
-import io.dfox.commerce.domain.product.changePrice
+import io.dfox.commerce.domain.catalog.product.changePrice
 import io.dfox.commerce.service.now
-import io.dfox.commerce.domain.product.saveNew
+import io.dfox.commerce.domain.catalog.product.saveNew
 import io.ktor.client.plugins.sse.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -69,10 +69,10 @@ import kotlin.uuid.Uuid
 import io.dfox.commerce.api.AdminProduct as ApiAdminProduct
 import io.dfox.commerce.api.AdminProductVersion as ApiAdminProductVersion
 import io.dfox.commerce.api.Sales as ApiSales
-import io.dfox.commerce.service.cart.CartServiceError.CartRefused
-import io.dfox.commerce.service.checkout.CheckoutServiceError.CheckoutRefused
-import io.dfox.commerce.service.admin.AdminServiceError
-import io.dfox.commerce.service.admin.AdminServiceError.ProductRefused
+import io.dfox.commerce.service.sales.cart.CartServiceError.CartRefused
+import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutRefused
+import io.dfox.commerce.service.backoffice.AdminServiceError
+import io.dfox.commerce.service.backoffice.AdminServiceError.ProductRefused
 import io.dfox.commerce.api.Cart as ApiCart
 import io.dfox.commerce.api.Checkout as ApiCheckout
 import io.dfox.commerce.api.CheckoutItem as ApiCheckoutItem

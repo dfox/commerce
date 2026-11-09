@@ -1,10 +1,10 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.order.ReturnStatus
+import io.dfox.commerce.domain.sales.order.ReturnStatus
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
-import io.dfox.commerce.domain.order.OrderReturn as DomainOrderReturn
-import io.dfox.commerce.domain.order.ReturnLine as DomainReturnLine
+import io.dfox.commerce.domain.sales.order.OrderReturn as DomainOrderReturn
+import io.dfox.commerce.domain.sales.order.ReturnLine as DomainReturnLine
 
 /** A line's product is named by the order's line for it */
 data class ReturnLine(

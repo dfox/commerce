@@ -3,7 +3,7 @@ package io.dfox.commerce.api
 import com.fasterxml.jackson.annotation.JsonSubTypes
 import com.fasterxml.jackson.annotation.JsonTypeInfo
 import java.util.Locale
-import io.dfox.commerce.domain.product.ProductChange as DomainProductChange
+import io.dfox.commerce.domain.catalog.product.ProductChange as DomainProductChange
 
 /**
  * Something about a product that's different from an earlier version, such as the one a cart item

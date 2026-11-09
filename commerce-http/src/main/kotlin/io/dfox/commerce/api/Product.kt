@@ -1,6 +1,6 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.service.cart.ProductView
+import io.dfox.commerce.service.sales.cart.ProductView
 import java.util.Locale
 import kotlin.uuid.Uuid
 

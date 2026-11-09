@@ -1,6 +1,7 @@
 package io.dfox.commerce.domain.inventory
 
-import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import io.dfox.commerce.domain.catalog.published.ProductId
 import kotlin.time.Instant
 import io.dfox.commerce.domain.DomainEvent
 

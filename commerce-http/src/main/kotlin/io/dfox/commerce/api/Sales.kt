@@ -1,6 +1,6 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.service.admin.SalesView
+import io.dfox.commerce.service.backoffice.SalesView
 import java.util.Locale
 
 /** What each product has sold, best seller first, from the [orders] counted so far */
