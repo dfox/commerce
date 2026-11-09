@@ -6,7 +6,8 @@ import java.util.Locale
 import io.dfox.commerce.domain.product.ProductChange as DomainProductChange
 
 /**
- * Something about a cart's product that's different since it was added, in the reader's language.
+ * Something about a product that's different from an earlier version, such as the one a cart item
+ * was added at, in the reader's language.
  * As with [ApiError], [type] is stable and the client owns the wording. The annotations let a
  * reader, such as ServerTest, read a list of them back, and don't change what's written.
  */

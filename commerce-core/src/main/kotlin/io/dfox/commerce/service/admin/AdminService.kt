@@ -17,11 +17,14 @@ import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsuffic
 import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.eventFlow
 import io.dfox.commerce.service.now
+import io.dfox.commerce.service.sales.ProductSales
+import io.dfox.commerce.service.sales.ProductSalesReadModel
 
 class AdminService(
     private val productRepository: ProductRepository,
     private val inventoryRepository: InventoryRepository,
     private val orderRepository: OrderRepository,
+    private val productSales: ProductSalesReadModel,
     private val clock: () -> Instant = ::now
 ) {
     val events: SharedFlow<ProductEvent> = productRepository.events
@@ -30,10 +33,35 @@ class AdminService(
 
     val errors: SharedFlow<AdminServiceError> = _errors.asSharedFlow()
 
+    private val _serviceEvents = eventFlow<AdminServiceEvent>()
+
+    val serviceEvents: SharedFlow<AdminServiceEvent> = _serviceEvents.asSharedFlow()
+
     suspend fun findProducts(): List<AdminProductView> {
         val products = productRepository.findAll()
         val stock = inventoryRepository.findStock(products.map { it.id }.toSet(), clock())
         return products.map { product -> AdminProductView(product, stock.getValue(product.id)) }
+    }
+
+    /** Every version the product has had, oldest first, each with what changed from the one before */
+    suspend fun findProductHistory(id: ProductId): Result<List<ProductVersionView>, AdminServiceError> =
+        productRepository.findEvents(id, 0)
+            .takeIf { it.isNotEmpty() }
+            .toResultOr { ProductRefused(ProductNotFound(id)) }
+            .map { events -> versionsOf(events) }
+            .publishError()
+
+    /** What each product has sold, as the read model has it, which can lag the latest orders */
+    suspend fun findSales(): SalesView = viewOf(productSales.findSales())
+
+    /**
+     * Builds the sales again from every order event, which gives the same result as keeping them
+     * up to date did, because a read model holds nothing that the events don't
+     */
+    suspend fun rebuildSales(): SalesView {
+        val sales = productSales.rebuild()
+        val _ = _serviceEvents.tryEmit(SalesRebuilt(clock(), sales.orders.size))
+        return viewOf(sales)
     }
 
     /** Every order, newest first */
@@ -122,6 +150,32 @@ class AdminService(
                 .mapError { error -> stockRefused(product, error) }
                 .map { withStock(product) }
         }
+
+    /** Each version with what's different from the one before it */
+    private fun versionsOf(events: List<ProductEvent>): List<ProductVersionView> {
+        val versions = Product.versions(events)
+        return versions.mapIndexed { index, product ->
+            ProductVersionView(
+                product,
+                changedAt = events[index].createdAt,
+                changes = versions.getOrNull(index - 1)?.let { product.changesSince(it) }.orEmpty()
+            )
+        }
+    }
+
+    /** Products are never deleted, so every product that has sold can be found */
+    private suspend fun viewOf(sales: ProductSales): SalesView {
+        val products = productRepository.findByIds(sales.byProduct.keys)
+        val lines = sales.byProduct.map { (productId, line) ->
+            val product = products[productId]
+                ?: throw IllegalStateException("Product $productId has sold, although products are never deleted")
+            ProductSalesView(product, line.unitsSold, line.revenue)
+        }
+        return SalesView(
+            sales.orders.size,
+            lines.sortedWith(compareByDescending<ProductSalesView> { it.unitsSold }.thenByDescending { it.revenue.amount })
+        )
+    }
 
     private suspend fun findProduct(id: ProductId): Result<Product, AdminServiceError> =
         productRepository.findById(id).toResultOr { ProductRefused(ProductNotFound(id)) }

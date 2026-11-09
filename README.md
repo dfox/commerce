@@ -25,6 +25,8 @@ Gradle downloads Node and builds the frontend itself, so nothing else needs inst
 | **[The core is pure, and the compiler enforces it](#architecture).** `domain` and `service` are in a module with no framework, logging or clock. | The business logic can be tested directly, and infrastructure can be swapped. | Wiring is done by hand in `Dependencies`. |
 | **[Errors are `Result`s, and exceptions are bugs](docs/errors.md).** Anything a caller can cause is an error class. | Every failure is in the type, and an exhaustive `when` at each layer means a new error can't be forgotten. | Each service wraps each domain error family. |
 | **[Nothing logs, everything is published](docs/events.md).** Repositories publish saved events, and services publish their errors. | One stream feeds the logs, the event log in the UI and projections such as revenue. | Seed data, and failures outside the services, aren't on the stream. |
+| **[A product's history comes from its events](docs/domain.md#products-prices-and-languages).** The admin page shows every version of a product and what changed in each, rebuilt with the same code as a live change. | Auditing comes for free, since nothing extra is stored. | Each view of the history replays the product's events. |
+| **[Sales are a read model that can be rebuilt](docs/events.md#sales-a-read-model-that-can-be-rebuilt).** `ProductSales` is folded from order events, and the admin page can throw it away and build it again. | It shows that a read model is disposable, and that applying an event twice must be harmless. | It can lag the latest order. |
 | **[A cart shows what changed since each item was added](docs/domain.md#what-changed-since-it-was-added).** A cart item records its product's version, and the cart compares that version, loaded from its events, with the current one. The shopper can dismiss the changes, which records the version they were shown. | Changes are worked out from history rather than stored, so nothing has to react when a product is edited. | Every cart read rebuilds one past version per item. |
 | **[Adding to a cart holds nothing](docs/checkout.md#adding-to-a-cart-holds-nothing).** Stock is only reserved when a checkout starts. | Abandoned carts can't lock up inventory. | A shopper can find out at checkout that an item has sold out. |
 | **[A checkout holds the cart and fixes its prices](docs/checkout.md#the-checkout-holds-the-cart).** | Cart and inventory share no transaction, so the hold keeps them from disagreeing. Nothing after payment can fail for a business reason, so no payment needs undoing. | An inventory type carries prices it doesn't use. |
@@ -53,7 +55,7 @@ The application is split into Gradle modules, so each layer can only use what it
 | `commerce-validation` | `validation`: validation functions and their errors | `kotlin-result` |
 | `commerce-core` | `domain`: aggregates, events, errors, and repository and payment interfaces<br>`service`: `CartService`, `CheckoutService`, `AdminService` | `commerce-validation`, `kotlin-result`, coroutines |
 | `commerce-http` | `http`: routes and serialization<br>`api`: wire types and domain-to-wire mapping<br>the React frontend's build | `commerce-core`, Ktor, Jackson |
-| `commerce-app` | `infrastructure`: in-memory repositories, the fake payment processor, periodic jobs, the revenue projection<br>`Dependencies`, `Fixtures`, `EventLogger`, `main` | All of the above, Netty, logback |
+| `commerce-app` | `infrastructure`: in-memory repositories, the fake payment processor, periodic jobs, the revenue projection and the sales read model<br>`Dependencies`, `Fixtures`, `EventLogger`, `main` | All of the above, Netty, logback |
 
 - **`commerce-core` has no framework or infrastructure.** It can't log, use Ktor, read a repository's implementation or schedule work. It uses coroutines only because its functions suspend and its events are flows. `now()` in `service/Clock.kt` is its only access to the clock.
 - **`commerce-http` never sees infrastructure.** Each route makes one service call and converts what it returns to wire types with `toApi`. Where a response needs several aggregates, the service returns a view, such as `CartView`, so lookups and money arithmetic stay out of the HTTP layer. The wire types are separate from the domain ones, so the API can differ from the model.
@@ -74,6 +76,7 @@ Within `domain`, `service` and `infrastructure`, each part of the business has i
 | `checkout` | | `CheckoutService` | |
 | `admin` | | `AdminService` | |
 | `revenue` | | | `RevenueService` |
+| `sales` | | `ProductSales`, `ProductSalesReadModel` | `InMemoryProductSalesReadModel` |
 
 ### How a change travels
 
@@ -89,9 +92,9 @@ App.tsx ──HTTP──▶ Routing.kt ──▶ CartService / CheckoutService �
 
 - **Commands** go through an aggregate that decides what happened, producing an event that's then saved.
 - **Queries** read from the repositories and compose read models, such as a cart with its product details, or a product with its availability.
-- **Published events** are streamed to subscribers. The event log in the UI and `RevenueService` are projections of them.
+- **Published events** are streamed to subscribers. The event log in the UI, `RevenueService` and the sales read model are projections of them.
 
-There's no separate read store: reads and writes share a repository. Carts are fully event sourced, rebuilt from their events on top of a snapshot. The other aggregates record their events alongside their current state.
+Apart from the sales, there's no separate read store: reads and writes share a repository. The sales show what a separate one involves: it's built from events, can be rebuilt, and can lag. Carts are fully event sourced, rebuilt from their events on top of a snapshot. The other aggregates record their events alongside their current state.
 
 Background work, such as expiring reservations, is an ordinary service method that does one run, so it's tested by calling it. `PeriodicJob` in infrastructure provides only the timer.
 
@@ -117,7 +120,7 @@ After each action the shop reloads the cart, its checkout and the products, whet
 | [Checkout](docs/checkout.md) | Reservations, starting and completing a checkout, payment, idempotency, expiry |
 | [Concurrency](docs/concurrency.md) | Why carts and products are optimistic and inventory is locked |
 | [Errors](docs/errors.md) | `Result` versus exceptions, and how errors pass through the layers |
-| [Events, logging and projections](docs/events.md) | How events are published, logged, streamed over SSE and projected into revenue |
+| [Events, logging and projections](docs/events.md) | How events are published, logged, streamed over SSE and projected into revenue and sales |
 | [HTTP API](docs/http-api.md) | Routes, status codes, `ApiError` and languages |
 | [Frontend](docs/frontend.md) | The shop and admin pages, state, errors, the event log, i18n and accessibility |
 | [Build and test](docs/build-and-test.md) | How Gradle builds the frontend, the tests, the architecture rules and coverage |

@@ -60,6 +60,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.api.AdminProduct as ApiAdminProduct
+import io.dfox.commerce.api.AdminProductVersion as ApiAdminProductVersion
+import io.dfox.commerce.api.Sales as ApiSales
 import io.dfox.commerce.service.cart.CartServiceError.CartRefused
 import io.dfox.commerce.service.checkout.CheckoutServiceError.InventoryRefused
 import io.dfox.commerce.service.admin.AdminServiceError
@@ -122,6 +124,7 @@ class ServerTest {
         application {
             configureSerialization()
             val _ = dependencies.revenueService.launchIn(this)
+            val _ = dependencies.productSales.launchIn(this)
             configureRouting(
                 cartService = dependencies.cartService,
                 checkoutService = dependencies.checkoutService,
@@ -162,6 +165,7 @@ class ServerTest {
         application {
             configureSerialization()
             val _ = dependencies.revenueService.launchIn(this)
+            val _ = dependencies.productSales.launchIn(this)
             configureRouting(
                 cartService = dependencies.cartService,
                 checkoutService = dependencies.checkoutService,
@@ -1556,6 +1560,50 @@ class ServerTest {
         assertEquals(ApiMoney(price, "USD"), item.unitPrice)
         assertEquals(ApiMoney("123456789012345698.99", "USD"), adminOrders().single().total)
         assertEquals(1, dependencies.orderRepository.findAll().size)
+    }
+
+    @Test
+    fun `admin product history gives every version with what changed`() = serverTest {
+        val _ = sendJson(
+            HttpMethod.Put,
+            "/admin/products/$productA",
+            """{"version":0,"translations":{"en":{"name":"Renamed","description":"A product"}},"price":"12.00"}"""
+        )
+
+        val response = client.get("/admin/products/$productA/history")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val history = commerceObjectMapper.readValue(response.bodyAsText(), Array<ApiAdminProductVersion>::class.java)
+        assertEquals(listOf(0, 1), history.map { it.version })
+        assertEquals(listOf("Product A", "Renamed"), history.map { it.name })
+        assertEquals(emptyList(), history[0].changes)
+        assertEquals(
+            listOf(
+                ApiProductChange.PriceChanged(ApiMoney("10.00", "USD"), ApiMoney("12.00", "USD")),
+                ApiProductChange.NameChanged("Product A", "Renamed")
+            ),
+            history[1].changes
+        )
+    }
+
+    @Test
+    fun `admin product history returns not found for an unknown product`() = serverTest {
+        assertEquals(HttpStatusCode.NotFound, client.get("/admin/products/${ProductId.random()}/history").status)
+    }
+
+    @Test
+    fun `rebuilding the sales counts every order, best seller first`() = serverTest {
+        val _ = completeCheckout(startCheckout().id)
+
+        val response = client.post("/admin/sales/rebuild")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val sales = commerceObjectMapper.readValue(response.bodyAsText(), ApiSales::class.java)
+        assertEquals(1, sales.orders)
+        assertEquals(listOf(productB.value, productA.value), sales.products.map { it.productId })
+        assertEquals(listOf(2, 1), sales.products.map { it.unitsSold })
+        assertEquals(ApiMoney("20.00", "USD"), sales.products[0].revenue)
+        assertEquals(sales, commerceObjectMapper.readValue(client.get("/admin/sales").bodyAsText(), ApiSales::class.java))
     }
 
     @Test

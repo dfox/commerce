@@ -105,4 +105,15 @@ class InMemoryOrderRepositoryTest {
 
         assertEquals(event, repository.events.first())
     }
+
+    @Test
+    fun testFindEventsGivesEverySavedEventInOrderButNoRefusedOnes() = runBlocking {
+        val first = placed()
+        val second = placed()
+        repository.save(first).unwrap()
+        repository.save(second).unwrap()
+        val _ = repository.save(first).getError()
+
+        assertEquals(listOf(first, second), repository.findEvents())
+    }
 }

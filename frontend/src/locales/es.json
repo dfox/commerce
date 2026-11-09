@@ -84,7 +84,18 @@
     "descriptionIn": "Descripción ({{language}})",
     "language": "Idioma que editar",
     "languageHasProblem": "{{language}}, que tiene un problema",
-    "languageEmpty": "{{language}}, sin traducir"
+    "languageEmpty": "{{language}}, sin traducir",
+    "sales": "Ventas",
+    "noSales": "Todavía no se ha vendido nada.",
+    "unitsSold": "Unidades vendidas",
+    "rebuildSales": "Reconstruir a partir de los eventos",
+    "countedFrom_one": "Calculado a partir de {{count}} pedido",
+    "countedFrom_many": "Calculado a partir de {{count}} pedidos",
+    "countedFrom_other": "Calculado a partir de {{count}} pedidos",
+    "history": "Historial",
+    "version": "Versión {{version}}",
+    "createdAs": "Creado como {{name}} a {{price}}",
+    "noVisibleChanges": "Guardado sin cambios en este idioma"
   },
   "eventLog": {
     "title": "Registro de eventos",
@@ -191,6 +202,9 @@
     "productChanged": "Este producto ha cambiado desde que lo abriste, así que tus cambios no se guardaron",
     "stockLimitExceeded": "Demasiadas existencias: {{onHand}} + {{received}}",
     "loadOrders": "No se pudieron cargar los pedidos",
-    "invalidLanguage": "«{{tag}}» no es un idioma válido"
+    "invalidLanguage": "«{{tag}}» no es un idioma válido",
+    "loadHistory": "No se pudo cargar el historial del producto",
+    "loadSales": "No se pudieron cargar las ventas",
+    "rebuildSales": "No se pudieron reconstruir las ventas"
   }
 }

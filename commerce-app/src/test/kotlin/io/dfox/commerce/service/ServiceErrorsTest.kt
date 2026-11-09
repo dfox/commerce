@@ -20,6 +20,7 @@ import io.dfox.commerce.domain.product.saveNew
 import io.dfox.commerce.infrastructure.cart.InMemoryCartRepository
 import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
 import io.dfox.commerce.infrastructure.order.InMemoryOrderRepository
+import io.dfox.commerce.infrastructure.sales.InMemoryProductSalesReadModel
 import io.dfox.commerce.infrastructure.product.InMemoryProductRepository
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -50,7 +51,12 @@ class ServiceErrorsTest {
         orderRepository,
         paymentProcessor = FakePaymentProcessor()
     )
-    private val adminService = AdminService(productRepository, inventoryRepository, orderRepository)
+    private val adminService = AdminService(
+        productRepository,
+        inventoryRepository,
+        orderRepository,
+        productSales = InMemoryProductSalesReadModel(orderRepository)
+    )
 
     private suspend fun saveCartWithItem() {
         cartRepository.save(Cart.create(cartId, at)).unwrap()

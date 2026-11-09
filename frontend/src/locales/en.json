@@ -84,7 +84,17 @@
     "descriptionIn": "Description ({{language}})",
     "language": "Language to edit",
     "languageHasProblem": "{{language}}, which has a problem",
-    "languageEmpty": "{{language}}, not translated"
+    "languageEmpty": "{{language}}, not translated",
+    "sales": "Sales",
+    "noSales": "Nothing has sold yet.",
+    "unitsSold": "Units sold",
+    "rebuildSales": "Rebuild from events",
+    "countedFrom_one": "Counted from {{count}} order",
+    "countedFrom_other": "Counted from {{count}} orders",
+    "history": "History",
+    "version": "Version {{version}}",
+    "createdAs": "Created as {{name}} at {{price}}",
+    "noVisibleChanges": "Saved with no changes in this language"
   },
   "eventLog": {
     "title": "Event log",
@@ -187,6 +197,9 @@
     "productChanged": "This product has changed since you opened it, so your changes weren't saved",
     "stockLimitExceeded": "Too much stock: {{onHand}} + {{received}}",
     "loadOrders": "Could not load the orders",
-    "invalidLanguage": "\"{{tag}}\" isn't a valid language"
+    "invalidLanguage": "\"{{tag}}\" isn't a valid language",
+    "loadHistory": "Could not load the product history",
+    "loadSales": "Could not load the sales",
+    "rebuildSales": "Could not rebuild the sales"
   }
 }

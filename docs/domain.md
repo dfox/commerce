@@ -85,6 +85,7 @@ Domain methods take an `Instant` rather than reading the clock, so they stay pur
 - **Name and description are translated.** Every product must have the default language, `en`. Each translation needs both a name and a description. A translation's language tag is read strictly, so a malformed tag is reported as one of the product's problems rather than quietly trimmed, and tags that mean the same locale, such as `es-MX` and `es-mx`, are reported as duplicates.
 - **A SKU can't change**, and products can't be deleted.
 - **An edit is versioned.** The admin sends the version it read, and a stale save is refused with `ProductVersionConflict` rather than overwriting someone else's change.
+- **Every version can be seen.** `Product.versions(events)` gives the product as it was after each of its events, using the same `applyEvent` as a live change, and `Product.replay` is the last of them. `AdminService.findProductHistory` pairs each version with `changesSince` the one before, which the admin page shows as the product's history. Nothing extra is stored for this, because the events already are the history.
 - **Orders keep every translation as it was** when they were placed, so a later rename can't rewrite past sales.
 
 ## What changed since it was added

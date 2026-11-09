@@ -22,6 +22,13 @@ import io.dfox.commerce.domain.product.ProductTranslations
 import io.dfox.commerce.service.admin.AdminServiceError.*
 import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
 import io.dfox.commerce.infrastructure.order.InMemoryOrderRepository
+import io.dfox.commerce.infrastructure.sales.InMemoryProductSalesReadModel
+import io.dfox.commerce.domain.order.Order
+import io.dfox.commerce.domain.order.OrderId
+import io.dfox.commerce.domain.order.OrderLine
+import io.dfox.commerce.domain.order.OrderPlaced
+import io.dfox.commerce.domain.product.ProductChange.PriceChanged
+import io.dfox.commerce.domain.product.changePrice
 import io.dfox.commerce.infrastructure.product.InMemoryProductRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.product.ProductEvent
@@ -62,7 +69,30 @@ class AdminServiceTest {
 
     private val productRepository = InterleavingProductRepository()
     private val inventoryRepository = InMemoryInventoryRepository()
-    private val service = AdminService(productRepository, inventoryRepository, InMemoryOrderRepository()) { time }
+    private val orderRepository = InMemoryOrderRepository()
+    private val service = AdminService(
+        productRepository,
+        inventoryRepository,
+        orderRepository,
+        productSales = InMemoryProductSalesReadModel(orderRepository)
+    ) { time }
+
+    /** An order for [quantity] of each product at $10.00 each */
+    private fun placed(quantity: Int, productIds: List<ProductId>): OrderPlaced =
+        Order.place(
+            id = OrderId.random(),
+            cartId = CartId.random(),
+            lines = productIds.map { productId ->
+                OrderLine(
+                    productId,
+                    sku = sku("SKU"),
+                    translations = ProductTranslations.default("Lamp", "A description").unwrap(),
+                    quantity,
+                    unitPrice = Money.usd(1000).unwrap()
+                )
+            },
+            placedAt = time
+        )
 
     private suspend fun saveProduct(stock: Int = 10) {
         productRepository.saveNew(id, name = "Lamp")
@@ -300,5 +330,59 @@ class AdminServiceTest {
         val created = service.createProduct("SKU-1", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).unwrap()
 
         assertEquals(created.product.id, assertNotNull(service.events.replayCache.single()).productId)
+    }
+
+    @Test
+    fun testFindProductHistoryGivesEachVersionWithWhatChanged() = runBlocking {
+        saveProduct()
+        productRepository.changePrice(id, 1200)
+
+        val history = service.findProductHistory(id).unwrap()
+
+        assertEquals(listOf(0, 1), history.map { it.product.version })
+        assertEquals(emptyList(), history[0].changes)
+        assertEquals(listOf(PriceChanged(Money.usd(1000).unwrap(), Money.usd(1200).unwrap())), history[1].changes)
+    }
+
+    @Test
+    fun testFindProductHistoryReportsAnUnknownProduct() = runBlocking {
+        assertEquals(ProductRefused(ProductNotFound(id)), service.findProductHistory(id).getError())
+    }
+
+    @Test
+    fun testFindSalesLagsUntilTheReadModelCatchesUp() = runBlocking {
+        saveProduct()
+        orderRepository.save(placed(1, listOf(id))).unwrap()
+
+        // Nothing has kept the read model up to date, so it hasn't heard of the order
+        assertEquals(0, service.findSales().orders)
+        assertEquals(1, service.rebuildSales().orders)
+        assertEquals(1, service.findSales().orders)
+    }
+
+    @Test
+    fun testRebuildSalesCountsEveryOrderBestSellerFirst() = runBlocking {
+        val other = ProductId.random()
+        saveProduct()
+        productRepository.saveNew(other, name = "Desk")
+        orderRepository.save(placed(1, listOf(id, other))).unwrap()
+        orderRepository.save(placed(2, listOf(other))).unwrap()
+
+        val sales = service.rebuildSales()
+
+        assertEquals(2, sales.orders)
+        assertEquals(listOf(other, id), sales.products.map { it.product.id })
+        assertEquals(listOf(3, 1), sales.products.map { it.unitsSold })
+        assertEquals(Money.usd(3000).unwrap(), sales.products[0].revenue)
+    }
+
+    @Test
+    fun testRebuildSalesPublishesThatItRebuilt() = runBlocking {
+        saveProduct()
+        orderRepository.save(placed(1, listOf(id))).unwrap()
+
+        val _ = service.rebuildSales()
+
+        assertEquals(listOf(SalesRebuilt(time, 1)), service.serviceEvents.replayCache)
     }
 }

@@ -57,6 +57,14 @@ fun Route.adminRoutes(
         call.respond(adminService.findOrders().map { it.toApi(call.languages()) })
     }
 
+    get("/admin/sales") {
+        call.respond(adminService.findSales().toApi(call.languages()))
+    }
+
+    post("/admin/sales/rebuild") {
+        call.respond(adminService.rebuildSales().toApi(call.languages()))
+    }
+
     route("/admin/products") {
         get {
             val languages = call.languages()
@@ -74,6 +82,16 @@ fun Route.adminRoutes(
                     product.price
                 ),
                 HttpStatusCode.Created
+            )
+        }
+
+        get("/{id}/history") {
+            val id = call.pathId("id", ::ProductId)
+            val languages = call.languages()
+
+            adminService.findProductHistory(id).mapBoth(
+                success = { versions -> call.respond(versions.map { it.toApi(languages) }) },
+                failure = { error -> call.respondAdminServiceError(error) }
             )
         }
 

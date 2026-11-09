@@ -8,7 +8,9 @@ import i18n, { apiFetch, DEFAULT_LANGUAGE, LANGUAGES } from "./i18n";
 import { formatMoney, formatMoneyInput, parseMoneyInput, type Money } from "./money";
 import { OrdersTable } from "./OrdersTable";
 import { PageHeader } from "./PageHeader";
+import { ProductHistory } from "./ProductHistory";
 import { RevenuePanel } from "./RevenuePanel";
+import { SalesTable } from "./SalesTable";
 
 // What prices are typed in, because the server sets the currency of a new price
 const STORE_CURRENCY = "USD";
@@ -94,7 +96,7 @@ export function AdminApp() {
   const { t } = useTranslation();
   const [state, setState] = useState<ProductsState>({ status: "loading" });
   const [selection, setSelection] = useState<Selection>(null);
-  const [view, setView] = useState<"products" | "orders">("products");
+  const [view, setView] = useState<"products" | "orders" | "sales">("products");
   const [ordersVersion, setOrdersVersion] = useState(0);
   const [updating, setUpdating] = useState(false);
   const { errors, showError, dismissError } = useErrorBands();
@@ -151,7 +153,7 @@ export function AdminApp() {
         <div className="columns">
           <section>
             <div className="section-header">
-              <h2>{view === "products" ? t("products.title") : t("admin.orders")}</h2>
+              <h2>{viewTitle(view)}</h2>
               <div className="admin-actions">
                 {view === "products" && (
                   <ActionButton onClick={() => setSelection({ kind: "new" })}>
@@ -164,9 +166,13 @@ export function AdminApp() {
                 <ActionButton aria-pressed={view === "orders"} onClick={() => setView("orders")}>
                   {t("admin.orders")}
                 </ActionButton>
+                <ActionButton aria-pressed={view === "sales"} onClick={() => setView("sales")}>
+                  {t("admin.sales")}
+                </ActionButton>
               </div>
             </div>
             {view === "orders" && <OrdersTable version={ordersVersion} onError={showError} />}
+            {view === "sales" && <SalesTable version={ordersVersion} onError={showError} />}
             {view === "products" && (
               <>
                 {state.status === "loading" && <p>{t("loading")}</p>}
@@ -192,12 +198,19 @@ export function AdminApp() {
                 key="new"
                 disabled={updating}
                 run={runAction}
+                onError={showError}
                 onCreated={(id) => setSelection({ kind: "edit", id })}
               />
             )}
             {selected && (
               // Keyed so that choosing another product starts from its values
-              <ProductPanel key={selected.id} product={selected} disabled={updating} run={runAction} />
+              <ProductPanel
+                key={selected.id}
+                product={selected}
+                disabled={updating}
+                run={runAction}
+                onError={showError}
+              />
             )}
           </section>
         </div>
@@ -205,6 +218,17 @@ export function AdminApp() {
       </main>
     </>
   );
+}
+
+function viewTitle(view: "products" | "orders" | "sales"): string {
+  switch (view) {
+    case "products":
+      return i18n.t("products.title");
+    case "orders":
+      return i18n.t("admin.orders");
+    case "sales":
+      return i18n.t("admin.sales");
+  }
 }
 
 function ProductTable({
@@ -266,11 +290,13 @@ function ProductPanel({
   product,
   disabled,
   run,
+  onError,
   onCreated,
 }: {
   product?: AdminProduct;
   disabled: boolean;
   run: RunAction;
+  onError: (message: string) => void;
   onCreated?: (id: string) => void;
 }) {
   const { t } = useTranslation();
@@ -287,6 +313,7 @@ function ProductPanel({
       <div className="scrollable">
         <ProductForm product={product} disabled={disabled} run={run} onCreated={onCreated} />
         {product && <StockControls product={product} disabled={disabled} run={run} />}
+        {product && <ProductHistory productId={product.id} version={product.version} onError={onError} />}
       </div>
     </>
   );

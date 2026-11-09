@@ -65,12 +65,20 @@ data class Product private constructor(
          *
          * @throws IllegalStateException if the events don't start with [ProductCreated] and follow on
          */
-        fun replay(events: List<ProductEvent>): Product? {
-            val created = events.firstOrNull() ?: return null
+        fun replay(events: List<ProductEvent>): Product? = versions(events).lastOrNull()
+
+        /**
+         * Every version that [events] pass through, oldest first, one for each event. Empty if there
+         * are no events.
+         *
+         * @throws IllegalStateException if the events don't start with [ProductCreated] and follow on
+         */
+        fun versions(events: List<ProductEvent>): List<Product> {
+            val created = events.firstOrNull() ?: return emptyList()
             if (created !is ProductCreated) {
                 throw IllegalStateException("History doesn't start with ProductCreated: ${created.productId}")
             }
-            return events.drop(1).fold(applyCreate(created), Product::applyEvent)
+            return events.drop(1).runningFold(applyCreate(created), Product::applyEvent)
         }
     }
 

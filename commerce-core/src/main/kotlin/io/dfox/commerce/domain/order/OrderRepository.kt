@@ -12,5 +12,8 @@ interface OrderRepository {
 
     suspend fun findById(id: OrderId): Order?
 
+    /** Every saved event, in the order they were saved, for rebuilding what's derived from them */
+    suspend fun findEvents(): List<OrderEvent>
+
     suspend fun save(event: OrderEvent): Result<Unit, OrderRepositoryError>
 }

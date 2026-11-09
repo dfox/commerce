@@ -277,6 +277,16 @@ class ProductTest {
     }
 
     @Test
+    fun testVersionsGivesEveryVersionOldestFirst() {
+        val updated = product().update(lamp.toInput(), cents(2499), at).unwrap()
+        val second = product().applyEvent(updated)
+
+        assertEquals(listOf(product(), second), Product.versions(listOf(created(), updated)))
+        assertEquals(listOf(0, 1), Product.versions(listOf(created(), updated)).map { it.version })
+        assertEquals(emptyList(), Product.versions(emptyList()))
+    }
+
+    @Test
     fun testChangesSinceReportsTheOldAndNewPriceAndText() {
         val deskLamp = ProductTranslations.default("Desk Lamp", "A lamp").unwrap()
         val changed = product().applyEvent(product().update(deskLamp.toInput(), cents(2499), at).unwrap())

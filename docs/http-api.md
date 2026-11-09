@@ -19,9 +19,12 @@
 | `GET /events` | SSE stream of domain events. See [Events](events.md#the-event-stream-over-sse). |
 | `GET /admin/revenue` | SSE stream of the money made from orders |
 | `GET /admin/orders` | All orders, newest first |
+| `GET /admin/sales` | Units sold and revenue for each product that has sold, best seller first, and how many orders they're counted from. It can be a moment behind the latest order. |
+| `POST /admin/sales/rebuild` | Throw the sales away and build them again from every order event, and return them |
 | `GET /admin/products` | All products with their versions and stock levels |
 | `POST /admin/products` | Create a product, with no stock. Returns 201. |
 | `PUT /admin/products/{id}` | Change a product's translations and price, sending the version that was read |
+| `GET /admin/products/{id}/history` | Every version of the product, oldest first, each with what changed from the one before, in the request's language |
 | `POST /admin/products/{id}/stock/receive` | Add stock |
 | `POST /admin/products/{id}/stock/remove` | Remove stock that isn't reserved |
 | `GET /`, `GET /admin` | The shop and the admin page, from static resources |

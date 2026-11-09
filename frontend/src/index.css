@@ -171,6 +171,33 @@ tr.selected {
   gap: 0.5rem;
 }
 
+.admin-actions p {
+  margin: 0;
+  align-self: center;
+}
+
+.product-history {
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+}
+
+.product-history > li + li {
+  margin-top: 0.5rem;
+}
+
+.product-history-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 1rem;
+}
+
+.product-history p,
+.product-history ul {
+  margin: 0.25rem 0 0;
+}
+
 .admin-notice {
   display: flex;
   flex-wrap: wrap;

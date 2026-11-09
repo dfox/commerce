@@ -17,6 +17,7 @@ import io.dfox.commerce.infrastructure.payment.FakePaymentProcessor
 import io.dfox.commerce.infrastructure.order.InMemoryOrderRepository
 import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.infrastructure.revenue.RevenueService
+import io.dfox.commerce.infrastructure.sales.InMemoryProductSalesReadModel
 import io.dfox.commerce.service.admin.AdminService
 import io.dfox.commerce.service.cart.CartService
 import io.dfox.commerce.service.checkout.CheckoutService
@@ -49,10 +50,13 @@ open class Dependencies(
         paymentProcessor
     )
 
+    val productSales = InMemoryProductSalesReadModel(orderRepository)
+
     val adminService = AdminService(
         productRepository,
         inventoryRepository,
-        orderRepository
+        orderRepository,
+        productSales
     )
 
     val cartSnapshotUpdates = PeriodicJob(jobInterval) {
@@ -75,6 +79,7 @@ open class Dependencies(
         paymentProcessor.errors,
         cartService.serviceEvents,
         checkoutService.serviceEvents,
+        adminService.serviceEvents,
         cartService.errors,
         checkoutService.errors,
         adminService.errors
