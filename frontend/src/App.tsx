@@ -15,6 +15,8 @@ const CART_ID = "9044d7c4-7bea-4370-b9a5-cb6461b67ca2";
 
 type CartItem = {
   productId: string;
+  // The product's current version, sent back to acknowledge the changes shown with it
+  productVersion: number;
   sku: string;
   name: string;
   description: string;
@@ -22,7 +24,7 @@ type CartItem = {
   unitPrice: Money;
   lineTotal: Money;
   updatedAt: string;
-  // What's different about the product since it was added
+  // What's different about the product since it was added or last acknowledged
   changes: ProductChange[];
 };
 
@@ -94,6 +96,18 @@ async function removeCartItem(id: string, productId: string): Promise<void> {
   });
   if (!response.ok) {
     throw await responseError(response, i18n.t("errors.removeItem"));
+  }
+}
+
+// Sends the version that was shown, so a change made since then is still shown afterwards
+async function acknowledgeCartItemChanges(id: string, item: CartItem): Promise<void> {
+  const response = await apiFetch(`/cart/${id}/items/${item.productId}/acknowledge`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ productVersion: item.productVersion }),
+  });
+  if (!response.ok) {
+    throw await responseError(response, i18n.t("errors.acknowledgeChanges"));
   }
 }
 
@@ -264,6 +278,7 @@ export function App() {
                     runAction(() => setCartItemQuantity(CART_ID, item.productId, item.quantity - 1))
                   }
                   onRemove={(item) => runAction(() => removeCartItem(CART_ID, item.productId))}
+                  onAcknowledge={(item) => runAction(() => acknowledgeCartItemChanges(CART_ID, item))}
                 />
               </div>
             )}
@@ -388,6 +403,7 @@ function CartItems({
   onIncrease,
   onDecrease,
   onRemove,
+  onAcknowledge,
 }: {
   items: CartItem[];
   availability: Map<string, number>;
@@ -395,11 +411,13 @@ function CartItems({
   onIncrease: (item: CartItem) => void;
   onDecrease: (item: CartItem) => void;
   onRemove: (item: CartItem) => void;
+  onAcknowledge: (item: CartItem) => void;
 }) {
   const { t, i18n } = useTranslation();
   const listRef = useRef<HTMLUListElement>(null);
   const emptyRef = useRef<HTMLParagraphElement>(null);
   const removing = useRef<{ productId: string; index: number } | null>(null);
+  const acknowledging = useRef<string | null>(null);
 
   // A removed item takes its focused button with it, so focus moves to the item that
   // replaced it, or the last item, or the empty message if there are none left
@@ -415,6 +433,16 @@ function CartItems({
     target?.focus();
   }, [items]);
 
+  // Acknowledging removes the notice and its focused button, so focus moves to the item's name.
+  // If the notice is still there, such as after a failure, the button keeps focus.
+  useEffect(() => {
+    const productId = acknowledging.current;
+    acknowledging.current = null;
+    if (items.some((item) => item.productId === productId && item.changes.length === 0)) {
+      document.getElementById(`item-${productId}`)?.focus();
+    }
+  }, [items]);
+
   if (items.length === 0) {
     return <p ref={emptyRef} tabIndex={-1}>{t("cart.empty")}</p>;
   }
@@ -428,7 +456,9 @@ function CartItems({
       {newestFirst.map((item, index) => (
         <li key={item.productId} className="cart-item">
           <div className="cart-item-details">
-            <h3 className="cart-item-name">{item.name}</h3>
+            <h3 id={`item-${item.productId}`} className="cart-item-name" tabIndex={-1}>
+              {item.name}
+            </h3>
             <div className="cart-item-meta">{item.sku}</div>
             <div className="cart-item-meta">{item.description}</div>
             <div className="cart-item-meta">
@@ -445,6 +475,17 @@ function CartItems({
                     <li key={change.type}>{describeChange(change)}</li>
                   ))}
                 </ul>
+                <ActionButton
+                  className="cart-item-acknowledge"
+                  disabled={!canUpdate}
+                  aria-label={t("cart.changes.dismissItem", { name: item.name })}
+                  onClick={() => {
+                    acknowledging.current = item.productId;
+                    onAcknowledge(item);
+                  }}
+                >
+                  {t("cart.changes.dismiss")}
+                </ActionButton>
               </div>
             )}
           </div>

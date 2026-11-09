@@ -10,6 +10,7 @@ import io.dfox.commerce.domain.cart.CartCheckoutEnded
 import io.dfox.commerce.domain.cart.CartCheckoutStarted
 import io.dfox.commerce.domain.cart.CartCreated
 import io.dfox.commerce.domain.cart.CartItemAdded
+import io.dfox.commerce.domain.cart.CartItemProductVersionChanged
 import io.dfox.commerce.domain.cart.CartItemQuantityUpdated
 import io.dfox.commerce.domain.cart.CartItemRemoved
 import io.dfox.commerce.domain.payment.AuthorizationClosed
@@ -64,6 +65,14 @@ sealed class Event(val type: String) {
         val productId: Uuid,
         val quantity: Int
     ): Event("CartItemQuantityUpdated")
+
+    data class CartItemProductVersionChanged(
+        val cartId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val productId: Uuid,
+        val productVersion: Int
+    ): Event("CartItemProductVersionChanged")
 
     data class CartItemRemoved(
         val cartId: Uuid,
@@ -207,6 +216,8 @@ fun CartEvent.toApi(): Event =
             Event.CartItemAdded(id.value, sequenceNumber, createdAt, productId.value, productVersion, quantity)
         is CartItemQuantityUpdated ->
             Event.CartItemQuantityUpdated(id.value, sequenceNumber, createdAt, productId.value, quantity)
+        is CartItemProductVersionChanged ->
+            Event.CartItemProductVersionChanged(id.value, sequenceNumber, createdAt, productId.value, productVersion)
         is CartItemRemoved ->
             Event.CartItemRemoved(id.value, sequenceNumber, createdAt, productId.value)
         is CartCheckoutStarted ->

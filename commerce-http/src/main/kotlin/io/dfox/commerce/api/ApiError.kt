@@ -22,6 +22,12 @@ sealed class ApiError(val code: String) {
 
     data object CheckoutInProgress: ApiError("CHECKOUT_IN_PROGRESS")
 
+    /** The cart already records this version of the product, or a later one */
+    data object ChangesAlreadyAcknowledged: ApiError("CHANGES_ALREADY_ACKNOWLEDGED")
+
+    /** The product hasn't reached the version given */
+    data object InvalidProductVersion: ApiError("INVALID_PRODUCT_VERSION")
+
     data object CheckoutCompleted: ApiError("CHECKOUT_COMPLETED")
 
     data object CheckoutCancelled: ApiError("CHECKOUT_CANCELLED")

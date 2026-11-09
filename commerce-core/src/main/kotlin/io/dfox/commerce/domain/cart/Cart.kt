@@ -35,8 +35,8 @@ class Cart private constructor(
             when (event) {
                 is CartItemAdded -> checkEventQuantity(event.quantity)
                 is CartItemQuantityUpdated -> checkEventQuantity(event.quantity)
-                is CartCreated, is CartItemRemoved, is CartCheckoutStarted, is CartCheckoutEnded,
-                is CartCheckedOut -> Unit
+                is CartCreated, is CartItemProductVersionChanged, is CartItemRemoved, is CartCheckoutStarted,
+                is CartCheckoutEnded, is CartCheckedOut -> Unit
             }
         }
 
@@ -74,6 +74,7 @@ class Cart private constructor(
             is CartItemAdded -> applyCartItemAdded(event)
             is CartItemRemoved -> applyCartItemRemoved(event)
             is CartItemQuantityUpdated -> applyCartItemQuantityUpdated(event)
+            is CartItemProductVersionChanged -> applyCartItemProductVersionChanged(event)
             is CartCheckoutStarted -> {
                 if (checkoutId != null) {
                     throw IllegalStateException("Cart is already checking out: $id")
@@ -157,7 +158,39 @@ class Cart private constructor(
         )
     }
 
-    /** [productVersion] is the product's version when it was added, which a change of quantity keeps */
+    private fun applyCartItemProductVersionChanged(event: CartItemProductVersionChanged): Cart {
+        val existing = findItemByProductId(event.productId)
+            ?: throw IllegalStateException("Item not in cart: ${event.productId}")
+        if (event.productVersion <= existing.productVersion) {
+            throw IllegalStateException(
+                "Product version isn't newer: " +
+                "Item: ${existing.productVersion}, " +
+                "Event: ${event.productVersion}"
+            )
+        }
+        return Cart(
+            id,
+            version + 1,
+            items.map { item ->
+                if (item.productId == event.productId) {
+                    CartItem.create(
+                        item.productId,
+                        event.productVersion,
+                        item.quantity,
+                        event.createdAt
+                    )
+                } else {
+                    item
+                }
+            },
+            checkoutId
+        )
+    }
+
+    /**
+     * [productVersion] is the product's version when it was added, or the one it was last changed
+     * to. A change of quantity keeps it.
+     */
     class CartItem private constructor(
         val productId: ProductId,
         val productVersion: Int,
@@ -286,6 +319,35 @@ class Cart private constructor(
                     productId
                 )
         )
+    }
+
+    /**
+     * Moves the item on to a later [productVersion] of its product, so the cart shows only changes
+     * made after it. The caller checks that the product has that version.
+     */
+    fun changeProductVersion(
+        productId: ProductId,
+        productVersion: Int,
+        updatedAt: Instant
+    ): Result<CartEvent, CartError> {
+        if (checkoutId != null) {
+            return Err(CheckoutInProgress(checkoutId))
+        }
+        val item = findItemByProductId(productId) ?: return Err(ItemNotInCart(productId))
+        return if (productVersion <= item.productVersion) {
+            Err(ProductVersionNotNewer(productId, item.productVersion, productVersion))
+        }
+        else {
+            Ok(
+                CartItemProductVersionChanged(
+                    id,
+                    version + 1,
+                    updatedAt,
+                    productId,
+                    productVersion
+                )
+            )
+        }
     }
 
     /** Holds the cart for the checkout under [reservationId], so that its items can't change */

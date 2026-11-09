@@ -1,11 +1,18 @@
 package io.dfox.commerce.api
 
+import io.dfox.commerce.service.cart.CartItemView
+import java.util.Locale
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-/** [changes] are what's different about the product since it was added, which is empty if nothing is */
+/**
+ * [changes] are what's different about the product since it was added or last acknowledged, which
+ * is empty if nothing is. [productVersion] is the product's current version, which the client
+ * sends back to acknowledge the changes it showed.
+ */
 data class CartItem (
     val productId: Uuid,
+    val productVersion: Int,
     val sku: String,
     val name: String,
     val description: String,
@@ -15,3 +22,19 @@ data class CartItem (
     val updatedAt: Instant,
     val changes: List<ProductChange>
 )
+
+fun CartItemView.toApi(languages: List<Locale.LanguageRange>): CartItem {
+    val text = product.translations.textFor(languages)
+    return CartItem(
+        product.id.value,
+        product.version,
+        product.sku.value,
+        text.name,
+        text.description,
+        item.quantity,
+        product.price.toApi(),
+        lineTotal.toApi(),
+        item.updatedAt,
+        changes.flatMap { it.toApi(languages) }
+    )
+}

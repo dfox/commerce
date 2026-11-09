@@ -16,7 +16,9 @@
       "title": "This product has changed since you added it:",
       "price": "Price: {{from}} → {{to}}",
       "name": "Name: {{from}} → {{to}}",
-      "description": "The description has changed"
+      "description": "The description has changed",
+      "dismiss": "Dismiss",
+      "dismissItem": "Dismiss changes to {{name}}"
     }
   },
   "checkout": {
@@ -140,6 +142,7 @@
     "addItem": "Could not add the product",
     "updateQuantity": "Could not update the quantity",
     "removeItem": "Could not remove the item",
+    "acknowledgeChanges": "Could not dismiss the changes",
     "startCheckout": "Could not start the checkout",
     "placeOrder": "Could not place the order",
     "cancelCheckout": "Could not cancel the checkout",
@@ -152,6 +155,8 @@
     "cartChanged": "Cart has changed",
     "cartEmpty": "Cart is empty",
     "checkoutInProgress": "Checkout in progress",
+    "changesAlreadyAcknowledged": "These changes were already dismissed",
+    "invalidProductVersion": "This product version doesn't exist",
     "checkoutCompleted": "Checkout has already completed",
     "checkoutCancelled": "Checkout was cancelled",
     "checkoutExpired": "Checkout has expired",

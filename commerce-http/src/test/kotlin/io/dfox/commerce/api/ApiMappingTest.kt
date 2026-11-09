@@ -2,7 +2,9 @@ package io.dfox.commerce.api
 
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.cart.CartItemProductVersionChanged
 import io.dfox.commerce.domain.cart.CartItemQuantityUpdated
+import io.dfox.commerce.service.checkout.CheckoutView
 import io.dfox.commerce.domain.cart.CartItemRemoved
 import io.dfox.commerce.domain.inventory.Reservation
 import io.dfox.commerce.domain.inventory.ReservationId
@@ -47,6 +49,10 @@ class ApiMappingTest {
             Event.CartItemRemoved(cartId.value, 3, at, productId.value),
             CartItemRemoved(cartId, 3, at, productId).toApi()
         )
+        assertEquals(
+            Event.CartItemProductVersionChanged(cartId.value, 4, at, productId.value, 2),
+            CartItemProductVersionChanged(cartId, 4, at, productId, 2).toApi()
+        )
     }
 
     @Test
@@ -81,7 +87,7 @@ class ApiMappingTest {
             ReservationStatus.Completing
         )
 
-        val checkout = reservation.toApi(emptyMap(), emptyList())
+        val checkout = CheckoutView(reservation, emptyMap()).toApi(emptyList())
 
         assertEquals("COMPLETING", checkout.status)
         assertEquals(

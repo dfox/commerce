@@ -16,7 +16,9 @@
       "title": "Este producto ha cambiado desde que lo añadiste:",
       "price": "Precio: {{from}} → {{to}}",
       "name": "Nombre: {{from}} → {{to}}",
-      "description": "La descripción ha cambiado"
+      "description": "La descripción ha cambiado",
+      "dismiss": "Descartar",
+      "dismissItem": "Descartar los cambios de {{name}}"
     }
   },
   "checkout": {
@@ -140,6 +142,7 @@
     "addItem": "No se pudo añadir el producto",
     "updateQuantity": "No se pudo actualizar la cantidad",
     "removeItem": "No se pudo eliminar el artículo",
+    "acknowledgeChanges": "No se pudieron descartar los cambios",
     "startCheckout": "No se pudo iniciar la compra",
     "placeOrder": "No se pudo realizar el pedido",
     "cancelCheckout": "No se pudo cancelar la compra",
@@ -153,6 +156,8 @@
     "cartChanged": "El carrito ha cambiado",
     "cartEmpty": "El carrito está vacío",
     "checkoutInProgress": "Hay una compra en curso",
+    "changesAlreadyAcknowledged": "Estos cambios ya se descartaron",
+    "invalidProductVersion": "Esta versión del producto no existe",
     "checkoutCompleted": "La compra ya se completó",
     "checkoutCancelled": "La compra se canceló",
     "checkoutExpired": "La compra caducó",

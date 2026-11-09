@@ -38,6 +38,15 @@ data class CartItemQuantityUpdated(
     val quantity: Int
 ): CartEvent
 
+/** The item now records [productVersion] of its product, so only changes made after it are shown. */
+data class CartItemProductVersionChanged(
+    override val id: CartId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val productId: ProductId,
+    val productVersion: Int
+): CartEvent
+
 data class CartItemRemoved(
     override val id: CartId,
     override val sequenceNumber: Int,

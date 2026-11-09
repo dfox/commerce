@@ -3,7 +3,7 @@ package io.dfox.commerce.api
 import java.util.Locale
 import java.math.BigDecimal
 import io.dfox.commerce.domain.inventory.StockLevel
-import io.dfox.commerce.service.admin.ProductWithStock
+import io.dfox.commerce.service.admin.AdminProductView
 import kotlin.uuid.Uuid
 
 data class Stock(
@@ -49,7 +49,7 @@ data class ChangeStock(val quantity: Int)
 
 fun StockLevel.toApi(): Stock = Stock(onHand, reserved, available)
 
-fun ProductWithStock.toApi(languages: List<Locale.LanguageRange>): AdminProduct {
+fun AdminProductView.toApi(languages: List<Locale.LanguageRange>): AdminProduct {
     val text = product.translations.textFor(languages)
     return AdminProduct(
         product.id.value,

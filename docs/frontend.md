@@ -19,6 +19,8 @@ Loading state is a discriminated union (`loading`, `error` or `loaded`), so inva
 
 A cart line whose product has changed since it was added shows "This product has changed since you added it:" and a list of what changed, from the server's `changes`. `describeChange` words each one: a price or name as its old and new values, and a description only as having changed, since the new one is already showing.
 
+A Dismiss button under the list sends the item's `productVersion` to `/acknowledge`, so the server records what the shopper was shown, and the cart reloads as after any action. Dismissing removes the button, so focus moves to the item's name. If the notice is still there, because the request failed or the product changed again, the button keeps focus.
+
 ## Errors
 
 Each failed action or load is shown in its own band, in a stack at the top of the window, until it's dismissed or 10 seconds pass. `frontend/src/apiError.ts` mirrors `ApiError` and turns each code into a translated message.

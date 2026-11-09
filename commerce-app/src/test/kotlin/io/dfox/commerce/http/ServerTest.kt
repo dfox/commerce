@@ -219,6 +219,9 @@ class ServerTest {
         setBody(body)
     }
 
+    private suspend fun ApplicationTestBuilder.acknowledgeChanges(productVersion: Int) =
+        sendJson(HttpMethod.Post, "/cart/$cartId/items/$productA/acknowledge", """{"productVersion":$productVersion}""")
+
     private suspend fun ApplicationTestBuilder.postItem(
         path: String = "/cart/$cartId/items",
         body: String
@@ -472,7 +475,8 @@ class ServerTest {
         listOf(
             postItem(body = """{"productId":"$productB","quantity":1}"""),
             patchQuantity(body = """{"quantity":5}"""),
-            client.delete("/cart/$cartId/items/$productA")
+            client.delete("/cart/$cartId/items/$productA"),
+            acknowledgeChanges(0)
         ).forEach { response ->
             assertEquals(HttpStatusCode.Conflict, response.status)
             assertErrorBody("""{"code":"CHECKOUT_IN_PROGRESS"}""", response)
@@ -750,7 +754,7 @@ class ServerTest {
         assertEquals(productB.value, event.productId)
         assertEquals(2, event.sequenceNumber)
         assertEquals(2, event.quantity)
-        assertEquals(checkout?.id?.value, event.reservationId)
+        assertEquals(checkout?.reservation?.id?.value, event.reservationId)
     }
 
     @Test
@@ -1529,6 +1533,48 @@ class ServerTest {
             item.changes
         )
         assertEquals(emptyList(), before.changes)
+    }
+
+    @Test
+    fun `acknowledging an item's changes stops them being shown`() = serverTest {
+        val _ = sendJson(
+            HttpMethod.Put,
+            "/admin/products/$productA",
+            """{"version":0,"translations":{"en":{"name":"Renamed","description":"New"}},"price":"25.00"}"""
+        )
+        val before = client.get("/cart/$cartId").toCart().items.single { it.productId == productA.value }
+
+        val response = acknowledgeChanges(before.productVersion)
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val item = response.toCart().items.single { it.productId == productA.value }
+        assertEquals(1, before.productVersion)
+        assertEquals(1, item.productVersion)
+        assertEquals(emptyList(), item.changes)
+    }
+
+    @Test
+    fun `acknowledging changes rejects versions already acknowledged or not yet reached`() = serverTest { dependencies ->
+        val alreadyAcknowledged = acknowledgeChanges(0)
+        assertEquals(HttpStatusCode.Conflict, alreadyAcknowledged.status)
+        assertErrorBody("""{"code":"CHANGES_ALREADY_ACKNOWLEDGED"}""", alreadyAcknowledged)
+
+        val notReached = acknowledgeChanges(1)
+        assertEquals(HttpStatusCode.BadRequest, notReached.status)
+        assertErrorBody("""{"code":"INVALID_PRODUCT_VERSION"}""", notReached)
+
+        assertEquals(2, dependencies.cartRepository.findCart(cartId)?.version)
+    }
+
+    @Test
+    fun `acknowledging changes returns not found for a product not in the cart`() = serverTest {
+        val response = sendJson(
+            HttpMethod.Post,
+            "/cart/$cartId/items/${ProductId.random()}/acknowledge",
+            """{"productVersion":1}"""
+        )
+
+        assertEquals(HttpStatusCode.NotFound, response.status)
     }
 
     @Test

@@ -6,6 +6,7 @@ import io.dfox.commerce.service.cart.CartServiceError.CartSnapshotFailed
 import io.dfox.commerce.service.cart.CartServiceError.CartSnapshotUpdatesFailed
 import io.dfox.commerce.service.cart.CartServiceError.InsufficientStock
 import io.dfox.commerce.service.cart.CartServiceError.ProductNotFound
+import io.dfox.commerce.service.cart.CartServiceError.ProductVersionNotFound
 import io.dfox.commerce.service.cart.CartServiceError.ProductsNotFound
 import io.dfox.commerce.domain.cart.*
 import io.dfox.commerce.domain.inventory.*
@@ -38,27 +39,18 @@ class CartService(
 
     val serviceEvents: SharedFlow<CartServiceEvent> = _serviceEvents.asSharedFlow()
 
-    suspend fun findProducts() = productRepository.findAll()
+    /** Every product, with how many of each are available */
+    suspend fun findProducts(): List<ProductView> {
+        val products = productRepository.findAll()
+        val availability = findAvailability(products.map { it.id }.toSet())
+        return products.map { product -> ProductView(product, availability.getValue(product.id)) }
+    }
 
-    suspend fun findAvailability(ids: Set<ProductId>): Map<ProductId, Int> =
-        inventoryRepository.findAvailability(ids, clock())
-
-    /** Every product in the cart with what's changed since it was added, or every one of them that's missing */
-    suspend fun findCartProducts(cart: Cart): Result<Map<ProductId, CartProduct>, CartServiceError> =
-        productRepository.findEvery(cart.productIds)
-            .mapError { missing -> ProductsNotFound(cart.id, missing) }
-            .map { products ->
-                val checkoutPrices = findCheckoutPrices(cart)
-                cart.items.associate { item ->
-                    val product = products.getValue(item.productId)
-                    val price = checkoutPrices[item.productId] ?: product.price
-                    item.productId to CartProduct(product, product.changesSince(findAsAdded(item), price))
-                }
-            }
+    suspend fun findCart(cartId: CartId): Result<CartView, CartServiceError> =
+        cartRepository.findCart(cartId)
+            .toResultOr { CartRefused(CartNotFound(cartId)) }
+            .andThen { cart -> viewOf(cart) }
             .publishError()
-
-    suspend fun findCart(cartId: CartId): Result<Cart, CartServiceError> =
-        cartRepository.findCart(cartId).toResultOr { CartRefused(CartNotFound(cartId)) }.publishError()
 
     /**
      * Records the product's current version on the cart, so it can show what changes later. An
@@ -69,7 +61,7 @@ class CartService(
         cartId: CartId,
         productId: ProductId,
         quantity: Int
-    ): Result<Cart, CartServiceError> =
+    ): Result<CartView, CartServiceError> =
         changeCart(cartId) { cart ->
             productRepository.findById(productId)
                 .toResultOr { ProductNotFound(productId) }
@@ -80,14 +72,28 @@ class CartService(
         cartId: CartId,
         productId: ProductId,
         quantity: Int
-    ): Result<Cart, CartServiceError> =
+    ): Result<CartView, CartServiceError> =
         changeCart(cartId) { cart -> cart.updateQuantity(productId, quantity, clock()).mapError(::CartRefused) }
 
     suspend fun removeItem(
         cartId: CartId,
         productId: ProductId
-    ): Result<Cart, CartServiceError> =
+    ): Result<CartView, CartServiceError> =
         changeCart(cartId) { cart -> cart.removeItem(productId, clock()).mapError(::CartRefused) }
+
+    /**
+     * Records that the shopper has seen the product as of [productVersion], which is the version
+     * they were shown rather than the latest, so a change made since then is still shown.
+     */
+    suspend fun acknowledgeChanges(
+        cartId: CartId,
+        productId: ProductId,
+        productVersion: Int
+    ): Result<CartView, CartServiceError> =
+        changeCart(cartId) { cart ->
+            checkVersionExists(productId, productVersion)
+                .andThen { cart.changeProductVersion(productId, productVersion, clock()).mapError(::CartRefused) }
+        }
 
     /**
      * Brings the cart snapshots up to date. Reads are still correct with old snapshots, so a
@@ -116,11 +122,12 @@ class CartService(
         }
     }
 
+    /** The view is built after the change is saved, so failing to build it doesn't undo the change */
     private suspend fun changeCart(
         cartId: CartId,
         change: suspend (cart: Cart) -> Result<CartEvent, CartServiceError>
-    ): Result<Cart, CartServiceError> =
-        tryToChangeCart(cartId, change).publishError()
+    ): Result<CartView, CartServiceError> =
+        tryToChangeCart(cartId, change).andThen { cart -> viewOf(cart) }.publishError()
 
     private fun <T> Result<T, CartServiceError>.publishError(): Result<T, CartServiceError> =
         onErr { error -> _errors.tryEmit(error) }
@@ -144,6 +151,36 @@ class CartService(
                             .map { cart.applyEvent(event) }
                             .mapError(::CartRefused)
                     }
+            }
+
+    /** Whether the product has reached [productVersion], which it can't have if there's no such product */
+    private suspend fun checkVersionExists(productId: ProductId, productVersion: Int): Result<Unit, CartServiceError> =
+        productRepository.findById(productId)
+            .toResultOr { ProductNotFound(productId) }
+            .andThen { product ->
+                if (productVersion > product.version) Err(ProductVersionNotFound(productId, productVersion)) else Ok(Unit)
+            }
+
+    private suspend fun findAvailability(ids: Set<ProductId>): Map<ProductId, Int> =
+        inventoryRepository.findAvailability(ids, clock())
+
+    /** The cart with each product and what's changed about it, or every product that's missing */
+    private suspend fun viewOf(cart: Cart): Result<CartView, CartServiceError> =
+        productRepository.findEvery(cart.productIds)
+            .mapError { missing -> ProductsNotFound(cart.id, missing) }
+            .map { products ->
+                val checkoutPrices = findCheckoutPrices(cart)
+                val items = cart.items.map { item ->
+                    val product = products.getValue(item.productId)
+                    val price = checkoutPrices[item.productId] ?: product.price
+                    CartItemView(
+                        item,
+                        product,
+                        product.price * item.quantity,
+                        product.changesSince(findAsAdded(item), price)
+                    )
+                }
+                CartView(cart, items, items.map { it.lineTotal }.reduceOrNull(Money::plus))
             }
 
     /**
@@ -181,8 +218,8 @@ class CartService(
         when (event) {
             is CartItemAdded -> event.productId to event.quantity
             is CartItemQuantityUpdated -> event.productId to event.quantity
-            is CartCreated, is CartItemRemoved, is CartCheckoutStarted, is CartCheckoutEnded,
-            is CartCheckedOut -> null
+            is CartCreated, is CartItemProductVersionChanged, is CartItemRemoved, is CartCheckoutStarted,
+            is CartCheckoutEnded, is CartCheckedOut -> null
         }
             ?.takeIf { (productId, quantity) -> quantity > (cart.findItemByProductId(productId)?.quantity ?: 0) }
 

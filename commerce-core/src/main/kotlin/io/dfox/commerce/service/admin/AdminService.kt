@@ -18,8 +18,6 @@ import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.eventFlow
 import io.dfox.commerce.service.now
 
-data class ProductWithStock(val product: Product, val stock: StockLevel)
-
 class AdminService(
     private val productRepository: ProductRepository,
     private val inventoryRepository: InventoryRepository,
@@ -32,10 +30,10 @@ class AdminService(
 
     val errors: SharedFlow<AdminServiceError> = _errors.asSharedFlow()
 
-    suspend fun findProducts(): List<ProductWithStock> {
+    suspend fun findProducts(): List<AdminProductView> {
         val products = productRepository.findAll()
         val stock = inventoryRepository.findStock(products.map { it.id }.toSet(), clock())
-        return products.map { product -> ProductWithStock(product, stock.getValue(product.id)) }
+        return products.map { product -> AdminProductView(product, stock.getValue(product.id)) }
     }
 
     /** Every order, newest first */
@@ -45,7 +43,7 @@ class AdminService(
         sku: String,
         texts: Map<String, ProductTextInput>,
         price: BigDecimal
-    ): Result<ProductWithStock, AdminServiceError> =
+    ): Result<AdminProductView, AdminServiceError> =
         Product.create(ProductId.random(), sku, texts, price, clock())
             .mapError { errors -> InvalidProduct(errors) }
             .andThen { event ->
@@ -61,7 +59,7 @@ class AdminService(
         version: Int,
         texts: Map<String, ProductTextInput>,
         price: BigDecimal
-    ): Result<ProductWithStock, AdminServiceError> =
+    ): Result<AdminProductView, AdminServiceError> =
         tryToUpdateProduct(id, version, texts, price).publishError()
 
     private suspend fun tryToUpdateProduct(
@@ -69,7 +67,7 @@ class AdminService(
         version: Int,
         texts: Map<String, ProductTextInput>,
         price: BigDecimal
-    ): Result<ProductWithStock, AdminServiceError> =
+    ): Result<AdminProductView, AdminServiceError> =
         findProduct(id)
             // Checked first, so that fixing a stale form's mistakes doesn't then find it out of date.
             // It's the conflict that saving would find, since the change was made from [version].
@@ -83,21 +81,21 @@ class AdminService(
             }
 
     /** Saves the change to [product], unless something else changed it since it was read */
-    private suspend fun saveUpdate(product: Product, event: ProductUpdated): Result<ProductWithStock, AdminServiceError> =
+    private suspend fun saveUpdate(product: Product, event: ProductUpdated): Result<AdminProductView, AdminServiceError> =
         productRepository.save(event)
             .mapError(::ProductRefused)
             .map { withStock(product.applyEvent(event)) }
 
-    suspend fun receiveStock(id: ProductId, quantity: Int): Result<ProductWithStock, AdminServiceError> =
+    suspend fun receiveStock(id: ProductId, quantity: Int): Result<AdminProductView, AdminServiceError> =
         changeStock(id) { inventoryRepository.receive(id, quantity, clock()) }
 
-    suspend fun removeStock(id: ProductId, quantity: Int): Result<ProductWithStock, AdminServiceError> =
+    suspend fun removeStock(id: ProductId, quantity: Int): Result<AdminProductView, AdminServiceError> =
         changeStock(id) { inventoryRepository.remove(id, quantity, clock()) }
 
     private suspend fun changeStock(
         id: ProductId,
         change: suspend () -> Result<Unit, InventoryError>
-    ): Result<ProductWithStock, AdminServiceError> =
+    ): Result<AdminProductView, AdminServiceError> =
         tryToChangeStock(id, change).publishError()
 
     private fun <T> Result<T, AdminServiceError>.publishError(): Result<T, AdminServiceError> =
@@ -106,7 +104,7 @@ class AdminService(
     private suspend fun tryToChangeStock(
         id: ProductId,
         change: suspend () -> Result<Unit, InventoryError>
-    ): Result<ProductWithStock, AdminServiceError> =
+    ): Result<AdminProductView, AdminServiceError> =
         // Inventory accepts any ID, because it knows nothing about products
         findProduct(id).andThen { product ->
             change()
@@ -117,9 +115,9 @@ class AdminService(
     private suspend fun findProduct(id: ProductId): Result<Product, AdminServiceError> =
         productRepository.findById(id).toResultOr { ProductRefused(ProductNotFound(id)) }
 
-    private suspend fun withStock(product: Product): ProductWithStock {
+    private suspend fun withStock(product: Product): AdminProductView {
         val stock = inventoryRepository.findStock(setOf(product.id), clock())
-        return ProductWithStock(product, stock.getValue(product.id))
+        return AdminProductView(product, stock.getValue(product.id))
     }
 
     /** A shortage names the product, so that the message can say which it is */

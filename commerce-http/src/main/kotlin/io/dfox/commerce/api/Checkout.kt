@@ -1,9 +1,7 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.product.Product
-import io.dfox.commerce.domain.inventory.Reservation
 import io.dfox.commerce.domain.inventory.ReservationStatus
+import io.dfox.commerce.service.checkout.CheckoutView
 import java.util.Locale
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -31,8 +29,8 @@ data class Checkout(
     val total: Money
 )
 
-fun Reservation.toApi(products: Map<ProductId, Product>, languages: List<Locale.LanguageRange>): Checkout {
-    val apiItems = lines.map { line ->
+fun CheckoutView.toApi(languages: List<Locale.LanguageRange>): Checkout {
+    val apiItems = reservation.lines.map { line ->
         val product = products[line.productId]
         CheckoutItem(
             line.productId.value,
@@ -43,7 +41,7 @@ fun Reservation.toApi(products: Map<ProductId, Product>, languages: List<Locale.
             line.lineTotal.toApi()
         )
     }
-    return Checkout(id.value, cartId.value, status.toApi(), expiresAt, apiItems, total.toApi())
+    return with(reservation) { Checkout(id.value, cartId.value, status.toApi(), expiresAt, apiItems, total.toApi()) }
 }
 
 private fun ReservationStatus.toApi(): String =

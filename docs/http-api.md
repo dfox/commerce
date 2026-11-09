@@ -10,6 +10,7 @@
 | `GET /cart/{id}` | The cart with product details |
 | `POST /cart/{id}/items` | Add a product, summing with any existing quantity |
 | `PATCH /cart/{id}/items/{productId}` | Set an absolute quantity |
+| `POST /cart/{id}/items/{productId}/acknowledge` | Stop showing the product's changes up to the `productVersion` in the body |
 | `DELETE /cart/{id}/items/{productId}` | Remove a line. Repeating it returns 404. |
 | `POST /cart/{id}/checkout` | Start a checkout, or return the active one |
 | `GET /cart/{id}/checkout` | The active checkout, or 404 |
@@ -27,18 +28,20 @@
 
 Checkout actions are `POST` sub-resources such as `/complete` and `/cancel`, because they're commands rather than state replacements *(inferred)*. Mutations return the full updated cart or checkout.
 
-The `api` package has its own wire types, separate from the domain ones, and routes convert domain objects with `toApi`. IDs are UUIDs, and money is a decimal string with its currency.
+The `api` package has its own wire types, separate from the domain ones. Each route makes one service call and converts what it returns with `toApi`. Where a response needs more than one aggregate, the service returns a view that holds everything it needs: `CartView` and `CartItemView` (the cart with its products, line totals, total and changes), `ProductView` (a product with its availability), `CheckoutView` (a reservation with its products) and `AdminProductView` (a product with its stock). Views hold domain values, so `toApi` only picks the request's language and formats IDs and money. IDs are UUIDs, and money is a decimal string with its currency.
 
 Each cart item has a `changes` list saying what's different about the product since it was added, in the request's language, such as `{"type":"PRICE_CHANGED","from":{"amount":"45.00","currency":"USD"},"to":{"amount":"39.00","currency":"USD"}}`. The types are `PRICE_CHANGED`, `NAME_CHANGED` and `DESCRIPTION_CHANGED`, and the list is empty if nothing has changed. `frontend/src/productChange.ts` mirrors the type.
+
+Each cart item also has the product's current `productVersion`. To dismiss the changes, the client sends that version back to `/acknowledge`, rather than the server taking the latest, so a change made after the client read the cart is still shown. Acknowledging a version the cart already has, or an earlier one, returns 409 `CHANGES_ALREADY_ACKNOWLEDGED`, and a version the product hasn't reached returns 400 `INVALID_PRODUCT_VERSION`.
 
 ## Status codes
 
 | Status | Meaning | Body |
 |---|---|---|
-| 400 | Invalid input: a quantity or stock over the limit, an invalid product, an unknown payment method, a malformed ID or body | `ApiError`, except for a malformed ID or body |
+| 400 | Invalid input: a quantity or stock over the limit, an invalid product, a product version that doesn't exist, an unknown payment method, a malformed ID or body | `ApiError`, except for a malformed ID or body |
 | 402 | The card was declined | `ApiError` with the reason |
 | 404 | Unknown cart, checkout, product or cart item | Empty |
-| 409 | A valid request that conflicts with current state: the cart or product changed, insufficient stock, a checkout in progress or closed, products in the cart gone, an empty cart, a duplicate SKU | `ApiError` |
+| 409 | A valid request that conflicts with current state: the cart or product changed, insufficient stock, a checkout in progress or closed, products in the cart gone, changes already acknowledged, an empty cart, a duplicate SKU | `ApiError` |
 | 503 | The payment processor is unavailable | `ApiError` |
 
 `ApiError` is JSON with a stable `code` and the values a message needs, such as `{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"…","name":"Dutch Oven","available":2}]}`. The client owns the wording, so all translations live in one place.

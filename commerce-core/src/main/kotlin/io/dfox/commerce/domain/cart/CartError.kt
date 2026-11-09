@@ -17,5 +17,12 @@ data class QuantityLimitExceeded(
 
 data class ItemNotInCart(val productId: ProductId): CartError
 
+/** The item already records [currentVersion] of the product, which [requestedVersion] isn't later than */
+data class ProductVersionNotNewer(
+    val productId: ProductId,
+    val currentVersion: Int,
+    val requestedVersion: Int
+): CartError
+
 /** A checkout holds the cart, so its items can't change until that checkout ends */
 data class CheckoutInProgress(val reservationId: ReservationId): CartError

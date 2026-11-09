@@ -82,7 +82,8 @@ main {
 }
 
 /* Only code can focus it, so the ring would mark nothing that someone could act on */
-h2[tabindex="-1"]:focus {
+h2[tabindex="-1"]:focus,
+h3[tabindex="-1"]:focus {
   outline: none;
 }
 
@@ -325,6 +326,10 @@ button[aria-disabled="true"] {
 .cart-item-changes ul {
   margin: 0.25rem 0 0;
   padding-left: 1.25rem;
+}
+
+.cart-item-acknowledge {
+  margin-top: 0.5rem;
 }
 
 .cart-item-controls {

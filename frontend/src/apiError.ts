@@ -52,6 +52,8 @@ type ApiError =
   | { code: "CART_CHANGED" }
   | { code: "CART_EMPTY" }
   | { code: "CHECKOUT_IN_PROGRESS" }
+  | { code: "CHANGES_ALREADY_ACKNOWLEDGED" }
+  | { code: "INVALID_PRODUCT_VERSION" }
   | { code: "CHECKOUT_COMPLETED" }
   | { code: "CHECKOUT_CANCELLED" }
   | { code: "CHECKOUT_EXPIRED" }
@@ -151,6 +153,10 @@ function apiErrorMessage(error: Exclude<ApiError, { code: "INVALID_PRODUCT" }>):
       return i18n.t("errors.cartEmpty");
     case "CHECKOUT_IN_PROGRESS":
       return i18n.t("errors.checkoutInProgress");
+    case "CHANGES_ALREADY_ACKNOWLEDGED":
+      return i18n.t("errors.changesAlreadyAcknowledged");
+    case "INVALID_PRODUCT_VERSION":
+      return i18n.t("errors.invalidProductVersion");
     case "CHECKOUT_COMPLETED":
       return i18n.t("errors.checkoutCompleted");
     case "CHECKOUT_CANCELLED":

@@ -50,7 +50,7 @@ class ServiceErrorsTest {
         cartRepository.save(Cart.create(cartId, at)).unwrap()
         productRepository.saveNew(productId)
         inventoryRepository.receive(productId, 5, at).unwrap()
-        val _ = cartService.addItem(cartId, productId, 1).unwrap()
+        val _ = cartService.addItem(cartId, productId, 1).unwrap().cart
     }
 
     @Test
@@ -103,9 +103,9 @@ class ServiceErrorsTest {
     @Test
     fun testSuccessPublishesNoError() = runBlocking {
         saveCartWithItem()
-        val checkout = checkoutService.start(cartId).unwrap()
-        val _ = checkoutService.complete(checkout.id, succeedingCard).unwrap()
-        val _ = checkoutService.complete(checkout.id, succeedingCard).unwrap()
+        val checkout = checkoutService.start(cartId).unwrap().reservation
+        val _ = checkoutService.complete(checkout.id, succeedingCard).unwrap().reservation
+        val _ = checkoutService.complete(checkout.id, succeedingCard).unwrap().reservation
         val _ = adminService.createProduct("NEW", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).unwrap()
         val _ = adminService.receiveStock(productId, 1).unwrap()
 
@@ -117,9 +117,9 @@ class ServiceErrorsTest {
     @Test
     fun testReturningTheActiveCheckoutIsNotAnError() = runBlocking {
         saveCartWithItem()
-        val first = checkoutService.start(cartId).unwrap()
+        val first = checkoutService.start(cartId).unwrap().reservation
 
-        assertEquals(first, checkoutService.start(cartId).unwrap())
+        assertEquals(first, checkoutService.start(cartId).unwrap().reservation)
         assertEquals(emptyList(), checkoutService.errors.replayCache)
     }
 }

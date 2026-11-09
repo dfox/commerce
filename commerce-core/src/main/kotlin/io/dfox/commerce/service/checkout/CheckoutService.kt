@@ -54,17 +54,15 @@ class CheckoutService(
 
     val serviceEvents: SharedFlow<CheckoutServiceEvent> = _serviceEvents.asSharedFlow()
 
-    suspend fun findProductsByIds(ids: Set<ProductId>) = productRepository.findByIds(ids)
-
-    suspend fun findActive(cartId: CartId): Reservation? =
-        inventoryRepository.findActiveReservation(cartId, clock())
+    suspend fun findActive(cartId: CartId): CheckoutView? =
+        inventoryRepository.findActiveReservation(cartId, clock())?.let { viewOf(it) }
 
     /**
      * Holds stock for everything in the cart at today's prices, or returns the cart's checkout if
      * it has one. Those prices stay fixed for as long as the checkout lasts.
      */
-    suspend fun start(cartId: CartId): Result<Reservation, CheckoutServiceError> =
-        tryToStart(cartId).publishError()
+    suspend fun start(cartId: CartId): Result<CheckoutView, CheckoutServiceError> =
+        tryToStart(cartId).map { viewOf(it) }.publishError()
 
     /** Repeating a start returns the checkout that it started */
     private suspend fun tryToStart(cartId: CartId): Result<Reservation, CheckoutServiceError> =
@@ -160,8 +158,8 @@ class CheckoutService(
      * the same result, and takes no more money. A payment that doesn't go through leaves the
      * checkout active, so the shopper can try again.
      */
-    suspend fun complete(id: ReservationId, method: PaymentMethod): Result<Reservation, CheckoutServiceError> =
-        tryToComplete(id, method).publishError()
+    suspend fun complete(id: ReservationId, method: PaymentMethod): Result<CheckoutView, CheckoutServiceError> =
+        tryToComplete(id, method).map { viewOf(it) }.publishError()
 
     private suspend fun tryToComplete(
         id: ReservationId,
@@ -305,8 +303,8 @@ class CheckoutService(
         )
 
     /** Releases the checkout's stock. Cancelling again returns its status without changing it. */
-    suspend fun cancel(id: ReservationId): Result<Reservation, CheckoutServiceError> =
-        tryToCancel(id).publishError()
+    suspend fun cancel(id: ReservationId): Result<CheckoutView, CheckoutServiceError> =
+        tryToCancel(id).map { viewOf(it) }.publishError()
 
     private suspend fun tryToCancel(id: ReservationId): Result<Reservation, CheckoutServiceError> =
         inventoryRepository.release(id, ReleaseReason.CANCELLED, clock())
@@ -348,6 +346,9 @@ class CheckoutService(
             listOf(failed)
         }
     }
+
+    private suspend fun viewOf(reservation: Reservation): CheckoutView =
+        CheckoutView(reservation, productRepository.findByIds(reservation.productIds))
 
     private fun <T> Result<T, CheckoutServiceError>.publishError(): Result<T, CheckoutServiceError> =
         onErr { error -> _errors.tryEmit(error) }

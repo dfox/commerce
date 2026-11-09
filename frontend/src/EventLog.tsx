@@ -22,6 +22,7 @@ export type LogEvent =
   | (CartEvent & { type: "CartCreated" })
   | (CartEvent & { type: "CartItemAdded"; productId: string; productVersion: number; quantity: number })
   | (CartEvent & { type: "CartItemQuantityUpdated"; productId: string; quantity: number })
+  | (CartEvent & { type: "CartItemProductVersionChanged"; productId: string; productVersion: number })
   | (CartEvent & { type: "CartItemRemoved"; productId: string })
   | (CartEvent & { type: "CartCheckoutStarted"; reservationId: string })
   | (CartEvent & { type: "CartCheckoutEnded"; reservationId: string })
@@ -165,6 +166,8 @@ function EventDetails({ event }: { event: LogEvent }) {
           ]}
         />
       );
+    case "CartItemProductVersionChanged":
+      return <EventFields fields={[[t("eventLog.details.productVersion"), event.productVersion]]} />;
     case "CartItemQuantityUpdated":
     case "StockReceived":
     case "StockRemoved":

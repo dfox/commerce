@@ -26,7 +26,7 @@ import io.dfox.commerce.api.toInput
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.service.admin.AdminService
 import io.dfox.commerce.service.admin.AdminServiceError
-import io.dfox.commerce.service.admin.ProductWithStock
+import io.dfox.commerce.service.admin.AdminProductView
 import io.ktor.http.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
@@ -110,7 +110,7 @@ fun Route.adminRoutes(
 }
 
 private suspend fun RoutingCall.respondProduct(
-    result: Result<ProductWithStock, AdminServiceError>,
+    result: Result<AdminProductView, AdminServiceError>,
     status: HttpStatusCode = HttpStatusCode.OK
 ) {
     result.mapBoth(

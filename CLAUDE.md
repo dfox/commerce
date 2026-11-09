@@ -22,7 +22,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > | `commerce-app` | `infrastructure`, `Dependencies`, `Fixtures`, `EventLogger`, `main` | everything |
 >
 > - `domain` and `service` are pure. They don't log, schedule work, read the clock or use any framework. Infrastructure depends on them, never the other way round.
-> - Routes call services and never touch repositories. Services return domain objects, and routes convert them with `toApi`.
+> - Routes call services and never touch repositories. Each route makes one service call. Services return domain objects, or a view such as `CartView` when a response needs several aggregates, and routes convert them with `toApi`.
 > - Within `domain`, `service` and `infrastructure`, packages follow the business: everything about carts is in `domain.cart`, `service.cart` and `infrastructure.cart`. What several parts share stays at the layer's root.
 > - Use `api` in a build file only for what a module's public types expose, and `implementation` for everything else.
 >
@@ -77,7 +77,8 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 
 > You're changing a service, in `commerce-core/src/main/kotlin/io/dfox/commerce/service`.
 >
-> - A service is a class named `XService`, taking repository interfaces and `clock: () -> Instant = ::now` in its constructor. It loads aggregates, asks them to decide, saves the events and returns domain objects. It holds no business rules that belong on an aggregate.
+> - A service is a class named `XService`, taking repository interfaces and `clock: () -> Instant = ::now` in its constructor. It loads aggregates, asks them to decide, saves the events and returns domain objects or views. It holds no business rules that belong on an aggregate.
+> - When a caller needs more than one aggregate, such as a cart with its products, the service puts them together in a view named `XView` (`CartView`, `ProductView`, `CheckoutView`, `AdminProductView`), in its own file in the service's package. A view holds domain values, including any totals worked out from them, and never a language or wire format. Don't add separate query methods for a route to combine.
 > - Expose the repository's events as `val events = xRepository.events`. Publish the service's own errors and events through a private `_errors = eventFlow<XServiceError>()` and `_serviceEvents = eventFlow<XServiceEvent>()`, exposed with `asSharedFlow()`.
 > - **Every error a public method returns is also published**, through a small extension such as `private fun <T> Result<T, XServiceError>.publishError() = onErr { _errors.tryEmit(it) }`.
 > - Errors are one sealed interface per service, `XServiceError : ServiceError`, in `XServiceError.kt`, with every case nested inside it. Pass a domain error on unchanged inside one wrapper per domain family, named `XRefused`, such as `CartRefused(val error: CartError)`. Add cases of the service's own only for what the domain can't say, such as `CartEmpty` or `ProductsNotFound`. Where a nested name collides with a domain one, import the domain's under an alias, such as `RepositoryInsufficientStock`.
@@ -91,7 +92,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 
 > You're changing the HTTP layer, in `commerce-http`.
 >
-> - `api` holds wire types, separate from domain types even where the names match. Map with an extension `fun DomainX.toApi(…): X` in the wire type's file. When a file uses both, import the domain type under an alias, such as `import io.dfox.commerce.domain.cart.Cart as DomainCart`. IDs go over the wire as `Uuid` and money as `api.Money`, a decimal string with its currency.
+> - `api` holds wire types, separate from domain types even where the names match. Map with an extension `fun DomainX.toApi(…): X` or `fun XView.toApi(…): X` in the wire type's file. A mapping only picks the language and formats IDs and money: lookups and arithmetic belong in the service. When a file uses both, import the domain type under an alias, such as `import io.dfox.commerce.domain.cart.Cart as DomainCart`. IDs go over the wire as `Uuid` and money as `api.Money`, a decimal string with its currency.
 > - Routes live in `Routing.kt` and `AdminRouting.kt`. They call services only (importing a repository fails `SourceRulesTest`), resolve the request's language from `Accept-Language` with `languages()`, and pass it to the mapping. Services and the domain never see a current language.
 > - Map errors exhaustively: match the service's wrapper, then the domain error inside it. Status codes: 400 for invalid input, 402 for a declined card, 404 (empty body) for something unknown, 409 for a valid request that conflicts with current state, 503 when payment is unavailable. Treat a `ServiceFailure` or an impossible wrapped error as a bug and throw.
 > - Error bodies are `ApiError`: a sealed class with a stable SCREAMING_SNAKE `code` and only the values needed to word a message. The client owns the wording. Field problems are `FieldProblem` with a dotted path, such as `translations.es.name`.
@@ -167,7 +168,8 @@ These are the conventions visible in the existing Kotlin code. Formatting follow
 | Queries | `findX` for reads (`findCart`, `findAvailability`, `findEvery`) |
 | Factories | `of` for value objects, `create` / `applyCreate` for aggregates, `parse` for structured input, `random()` for IDs |
 | Changes | Verbs for decisions (`addItem`, `startCheckout`, `receive`), `applyEvent` / `applyXxx` for applying |
-| Mapping | `toApi()` for domain to wire, `toServerSentEvent()` for SSE |
+| Mapping | `toApi()` for domain or view to wire, `toServerSentEvent()` for SSE |
+| Views | `XView` for a service's read model: `CartView`, `CartItemView`, `ProductView`, `CheckoutView`, `AdminProductView` |
 | Events | Past tense: `CartItemAdded`, `StockReserved`, `ProductUpdated` |
 | Errors | The condition: `ItemNotInCart`, `InsufficientStock`, `DuplicateSku`. Service wrappers: `XRefused`. Background failures: `XFailed` |
 | Test doubles | `InMemoryX` for real in-memory implementations, `FakeX` for stand-ins, and a descriptive name for test-only fakes such as `ConflictingCartRepository` |
