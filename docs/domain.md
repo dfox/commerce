@@ -1,0 +1,112 @@
+# Domain model
+
+[← README](../README.md)
+
+| Concept | What it models |
+|---|---|
+| `Cart` | A shopper's basket: the products they've chosen and how many of each, before they check out. |
+| `InventoryItem` | The stock of one product: how many are on hand, how many are held for checkouts, and every change to those counts. |
+| `Reservation` | A checkout in progress: the stock held for a cart at the prices it was offered, until the purchase is completed, cancelled or expires. |
+| `Order` | A completed purchase: what was bought, how many, and at what price, as it was at the time. |
+| `Product` | Something the store sells: its SKU, its name and description in each language, and its price. |
+
+## Deciding is separate from applying
+
+Entities are immutable. When one changes, it doesn't return a new version of itself. It returns an event describing what happened, and that event is applied to calculate the new state. `Cart`, `InventoryItem`, `Product` and `Order` split every change into two steps:
+
+- **Decide:** methods such as `Cart.addItem`, `InventoryItem.receive` and `Product.update` check the request and return `Result<Event, Error>`. They don't change anything.
+- **Apply:** `applyEvent` takes an event and returns a new aggregate. It checks that the event belongs to this aggregate and that its sequence number is the next one, and throws otherwise.
+
+So an aggregate only ever changes through events, and replaying a log uses the same code as a live change. `testReplayingLedgerGivesCurrentState` checks this for inventory.
+
+A cart's state is calculated entirely from its events: `InMemoryCartRepository` stores an append-only list per cart, and `findCart` replays events on top of the latest snapshot. A periodic job, `CartService.updateSnapshots`, takes snapshots so a cart doesn't replay its whole history each time it's read. The other aggregates record their events alongside their current state.
+
+## Objects are always valid
+
+No domain object can be created in an invalid state, or made invalid by its methods. Code given an object can therefore assume its invariants hold.
+
+- **Value objects** such as `Money`, `Sku`, `ProductText` and `ProductTranslations` have private constructors and a validating `of` or `parse` that returns a `Result`.
+- **Aggregates** have private constructors, so they can only be created through `create` and their events. `@ConsistentCopyVisibility` stops `copy` from getting around this.
+- **Creation events** such as `CartCreated` and `ProductCreated` have a private primary constructor that fixes their sequence number at 0.
+- **`init` blocks** enforce constructor invariants, such as `reserved in 0..onHand`, and a `Reservation` that's non-empty with no repeated product.
+- **Safe paths are types.** Where a value can't fail, it has a factory that returns it directly, such as `Money.zero`. A cart held by a checkout is reached through `Cart.heldBy`, whose `HeldCart` methods can't fail.
+
+`Sku` is a small example. Nothing else needs to know the SKU format, but anything holding a `Sku` knows it's valid:
+
+```kotlin
+@JvmInline
+value class Sku private constructor(val value: String) {
+    override fun toString() = value
+
+    companion object {
+        const val MAX_LENGTH = 64
+
+        private val FORMAT = Regex("\\S+")
+
+        fun of(value: String): Result<Sku, ValidationError> =
+            maxLength(value, MAX_LENGTH)
+                .andThen { matches(value, FORMAT) }
+                .map(::Sku)
+    }
+}
+```
+
+## Validation
+
+Each rule is a function in the `validation` package, such as `maxLength` or `required`, that returns a `Result` with a `ValidationError`. For objects with several fields, `collect` runs every check and reports every error, so a form can mark every wrong field at once:
+
+```kotlin
+fun create(
+    id: ProductId,
+    sku: String,
+    texts: Map<String, ProductTextInput>,
+    price: BigDecimal,
+    createdAt: Instant
+): Result<ProductCreated, List<ValidationError>> =
+    collect(
+        field(Product::sku, Sku.of(sku)),
+        field(Product::translations, ProductTranslations.parse(texts).asOneError()),
+        field(Product::price, Money.of(price, USD))
+    ) { validSku, translations, money ->
+        ProductCreated(id, createdAt, validSku, translations, money)
+    }
+```
+
+`field` wraps an error in `FieldInvalid` to say which field it's about, taking a `KProperty` rather than a string so a rename can't break it. Fields nest, so the Spanish name's error is under `translations`, then `es`, then `name`, and the API reports it as `translations.es.name`.
+
+## Time is passed in
+
+Domain methods take an `Instant` rather than reading the clock, so they stay pure and testable. `now()` in `service/Clock.kt` is the only place that reads the system clock, and services take it as an injected `clock`.
+
+## Products, prices and languages
+
+- **Prices** are `Money` in USD, held to the currency's decimal places and never floating point. They have no upper limit. Over the wire, money is a decimal string, such as `{"amount":"30.00","currency":"USD"}`.
+- **A cart always shows current prices.** Starting a checkout fixes them for as long as the checkout lasts. See [Checkout](checkout.md#prices-are-fixed-when-a-checkout-starts).
+- **Name and description are translated.** Every product must have the default language, `en`. Each translation needs both a name and a description. A translation's language tag is read strictly, so a malformed tag is reported as one of the product's problems rather than quietly trimmed, and tags that mean the same locale, such as `es-MX` and `es-mx`, are reported as duplicates.
+- **A SKU can't change**, and products can't be deleted.
+- **An edit is versioned.** The admin sends the version it read, and a stale save is refused with `ProductVersionConflict` rather than overwriting someone else's change.
+- **Orders keep every translation as it was** when they were placed, so a later rename can't rewrite past sales.
+
+## Stock
+
+Every stock change is an event on the product's ledger:
+
+```
+available = onHand − reserved
+```
+
+| Event | `onHand` | `reserved` |
+|---|---|---|
+| `StockReceived` | + quantity | |
+| `StockRemoved` | − quantity | |
+| `StockReserved` | | + quantity |
+| `StockReleased` | | − quantity |
+| `StockCommitted` | − quantity | − quantity |
+
+**Admins change stock by an amount.** An admin receives or removes a quantity rather than setting a total. Setting a total from a form that's been open for a while would overwrite any sale made in the meantime, whereas an amount can't lose one, and it's what the ledger records anyway.
+
+**Only available stock can be removed**, so a checkout always gets what it holds. `remove` releases due reservations first, and asking for too much returns `InsufficientStock`. Removing stock that's in someone's cart is allowed, because a cart holds nothing, and checkout then reports the shortage.
+
+## Seed data
+
+`Fixtures` holds 12 products and a stock level per SKU, and `Dependencies` saves them through the same events as any other product. The levels exercise the UI's healthy, low-stock and out-of-stock cases, and a product with no entry (`OUT-4001`) is out of stock. Product IDs are random per JVM. The cart's ID is fixed, because the frontend hard-codes it.

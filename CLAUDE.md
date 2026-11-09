@@ -2,13 +2,13 @@
 
 Prompts to start a future agent with when it works on this repository. The **base prompt** always applies. Add one or more of the **focused prompts** for the area being changed. Each prompt is written to the agent, and can be pasted as is.
 
-The rules here come from the code, `README.md`, `SourceRulesTest.kt` and decisions the project's author has stated. Where a rule is enforced by the build, that's noted, so the agent knows a failing build is expected to catch it.
+The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt` and decisions the project's author has stated. Where a rule is enforced by the build, that's noted, so the agent knows a failing build is expected to catch it.
 
 ---
 
 ## Base prompt
 
-> You're working on a small e-commerce application that demonstrates Domain Driven Design, event sourcing and lightweight CQRS. It's a teaching example, so clarity matters more than features, and every design choice should be easy to see in the code. Read `README.md` before making changes: it explains why the code is the way it is, and lists known gaps that are accepted on purpose.
+> You're working on a small e-commerce application that demonstrates Domain Driven Design, event sourcing and lightweight CQRS. It's a teaching example, so clarity matters more than features, and every design choice should be easy to see in the code. Read `README.md` before making changes: it summarises the design decisions and lists known gaps that are accepted on purpose. The `docs/` folder explains each area in detail, so read the document for the area you're changing.
 >
 > **Stack.** Kotlin on JVM 21, built with Gradle (Kotlin DSL, a `build-logic` convention plugin, version catalogs in `gradle/`). Ktor with Netty and Jackson for HTTP. `kotlin-result` (`com.github.michaelbull.result`) for errors. Coroutines and `SharedFlow` for events. React 19 with strict TypeScript, esbuild and Node's built-in test runner in `frontend/`, built by Gradle. There's no database, message bus or DI framework: everything is in memory and wired by hand in `Dependencies`.
 >
@@ -40,7 +40,7 @@ The rules here come from the code, `README.md`, `SourceRulesTest.kt` and decisio
 > **Working practices.**
 > - Run `./gradlew check` before saying a change is done. It runs every module's tests, the architecture rules in `SourceRulesTest` and the frontend's tests and type check.
 > - The server listens on port 8080, which is hard-coded. The user may have their own server running there. Before driving the app, check the port with `curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://localhost:8080/products` (`000` means free). Never send writes to a server you didn't start.
-> - Keep `README.md` up to date when behaviour or design changes. Mark any reasoning you're guessing at as *(inferred)*, and add anything you find but don't fix to "Known gaps and open questions".
+> - Keep `README.md` and `docs/` up to date when behaviour or design changes. The README holds the summary and the known gaps, and each document in `docs/` holds the detail for its area. Mark any reasoning you're guessing at as *(inferred)*, and add anything you find but don't fix to "Known gaps and open questions".
 > - Match the surrounding code: its comment density, naming and idioms. Make the smallest change that does the job well, and don't refactor unrelated code.
 > - Commit messages are short, imperative and capitalised, with no trailing period, such as `Add typed IDs` or `Simplify error hierarchy`. Only commit when asked.
 
@@ -148,7 +148,7 @@ The rules here come from the code, `README.md`, `SourceRulesTest.kt` and decisio
 > - Write plain, short sentences in everyday words. Avoid jargon where a plain word works. Explain the reason for a non-obvious choice, as in `// The return-value checker only warns, so a dropped Result would otherwise still build`.
 > - Build files get a one-line comment at the top saying what the module is, and a comment on any dependency or setting whose reason isn't obvious.
 > - Don't leave commented-out code, TODOs without context, or comments that restate the code.
-> - In `README.md`, follow the existing structure: sections with short paragraphs, bold lead-ins on bullet points, and tables for comparisons. Mark guesses as *(inferred)*.
+> - In `README.md` and `docs/`, follow the existing structure: sections with short paragraphs, bold lead-ins on bullet points, and tables for comparisons. Mark guesses as *(inferred)*.
 
 ---
 

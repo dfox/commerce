@@ -1,0 +1,50 @@
+# Events, logging and projections
+
+[← README](../README.md)
+
+Application code doesn't log. Its state and actions are all published as events and errors, and everything that needs to see them, the logs, the event log in the UI and the revenue projection, subscribes.
+
+## Publishing happens at the repository
+
+Each repository owns a `SharedFlow` of its events, and publishes an event only after it's saved, because that's the one place that knows it really was. Services expose it, as in `cartRepository.events`, and publish their own events and errors on `serviceEvents` and `errors` flows.
+
+Every flow comes from `eventFlow()` in `service`:
+
+- **Replay of 5**, so a new subscriber gets the most recent events.
+- **A buffer of 1024**, so a burst doesn't make publishers wait.
+- **`DROP_OLDEST`**, so publishing never suspends. A subscriber more than 1024 events behind loses the oldest.
+
+## Logging
+
+`Dependencies.events` merges every flow into one stream, and `launchEventLogger` writes it to logback as JSON under the `io.dfox.commerce.EventLogger` logger. That's the only logging in the application's own code. Ktor still logs its own errors.
+
+| Message | Published by | Level |
+|---|---|---|
+| Domain events | Repositories | INFO |
+| `PaymentEvent` | The payment processor's `events` flow | INFO |
+| `ServiceEvent` | A service's `serviceEvents` flow | INFO |
+| `PaymentFailed` | The payment processor's `errors` flow | WARN |
+| `ServiceError` | A service's `errors` flow, for every error it returns | WARN |
+| `ServiceFailure` | A service's `errors` flow, for background failures | ERROR, with the cause |
+
+A caller's error is a warning because the caller caused it and has already been told. A background failure has no caller, so the log is the only place it appears.
+
+The stream has no message type of its own, so nothing on it needs to know about it. The logger chooses each level from the message's type, and decides how each becomes JSON, adding a `type` field, so the domain needs no serialization annotations. For example: `{"type":"StockReceived","productId":"…","sequenceNumber":1,"createdAt":"…","quantity":3}`.
+
+## The event stream over SSE
+
+`GET /events` streams domain events to clients for the event log in the UI. It's a view of the domain, so it carries only domain events, including what the payment processor did and refused, whereas the logged stream is for operating the application.
+
+SSE fits because the data only flows from server to client, and it works over plain HTTP with browser-managed reconnection *(inferred)*.
+
+- **Merged streams:** cart, inventory, product and order events, and the payment processor's events and failures, are merged into one endpoint. The merge doesn't guarantee an order across flows, so the client sorts events itself.
+- **One kind of message:** every event is a default SSE message with its type in the data, so a client gets every event without listing their names.
+- **A typed payload:** `api.Event` is a sealed class with one case per domain event, holding only that event's fields, as flat JSON. A new domain event fails the exhaustive `when` in its family's `toApi`, so it can't be left out by accident.
+- **Stable IDs:** `{cartId}:{seq}`, `inventory:{productId}:{seq}`, `product:{productId}:{seq}`, `order:{orderId}:{seq}` and `payment:{seq}`. The prefixes stop the streams colliding, and the client uses the IDs to discard duplicates.
+- **Heartbeat:** a comment every 15 seconds keeps idle connections alive *(inferred)*.
+- **No `Last-Event-ID` resume:** a reconnecting client gets each flow's replay and removes duplicates. Events beyond that window are missed, which suits a diagnostic log *(inferred)*.
+- **The default language:** product text in events is in `en`, because the stream is diagnostic and browsers can't set headers on an `EventSource`.
+
+## Revenue
+
+`RevenueService` shows how an event stream can project data from across the system. It sums `OrderPlaced` events, including past sales, into a running total that `GET /admin/revenue` streams to the admin page as orders are placed.
