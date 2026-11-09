@@ -10,16 +10,17 @@ It's an example application, and that explains much of what it does and doesn't 
 2. [Building and running](#building-and-running)
 3. [Features](#features)
 4. [Architecture](#architecture)
-5. [Domain model](#domain-model)
-6. [Event sourcing and persistence](#event-sourcing-and-persistence)
-7. [Concurrency](#concurrency)
-8. [Inventory and reservations](#inventory-and-reservations)
-9. [Checkout](#checkout)
-10. [Error handling](#error-handling)
-11. [HTTP API and event stream](#http-api-and-event-stream)
-12. [Frontend](#frontend)
-13. [Testing](#testing)
-14. [Known gaps and open questions](#known-gaps-and-open-questions)
+5. [Lifecycle of a shopping session](#lifecycle-of-a-shopping-session)
+6. [Domain model](#domain-model)
+7. [Event sourcing and persistence](#event-sourcing-and-persistence)
+8. [Concurrency](#concurrency)
+9. [Inventory and reservations](#inventory-and-reservations)
+10. [Checkout](#checkout)
+11. [Error handling](#error-handling)
+12. [HTTP API and event stream](#http-api-and-event-stream)
+13. [Frontend](#frontend)
+14. [Testing](#testing)
+15. [Known gaps and open questions](#known-gaps-and-open-questions)
 
 ---
 
@@ -140,10 +141,7 @@ An overview of what the application does. The sections after this explain how an
 
 Every stock change is recorded in a ledger of `StockReceived`, `StockReserved`, `StockReleased` and `StockCommitted` events. A product's available stock is what's on hand minus what's reserved.
 
-1. **Adding to a cart** checks availability but holds nothing, so two carts can both add the last unit.
-2. **Starting a checkout** reserves everything in the cart for 10 minutes, or nothing if any item is short, and the checkout holds the cart, so its items can't change until the checkout ends.
-3. **Completing a checkout** takes payment with the chosen test card first. Nothing after that can fail, because the checkout holds the cart. It then empties the cart, places an order that keeps what was bought and its prices, and turns the reservation into a sale. A declined card leaves the checkout open, still holding its stock, so the shopper can try another.
-4. **Cancelling or expiring** returns the stock. An expired reservation's stock counts as available straight away, and a sweep releases the reservation within 5 seconds.
+A purchase goes through adding to a cart, starting a checkout that reserves stock for 10 minutes, and paying or letting it go. [Lifecycle of a shopping session](#lifecycle-of-a-shopping-session) follows each step.
 
 ### Pricing
 
@@ -251,6 +249,78 @@ Separation of commands and queries is lightweight:
 - **Published events** are streamed to subscribers. The event log UI is effectively a client-side projection.
 
 There's no separate read store: reads and writes share a repository.
+
+---
+
+## Lifecycle of a shopping session
+
+This follows one shopper from opening the shop to placing an order, naming the parts of the application each step goes through. The sections after this explain each part in detail.
+
+Every change takes the same path through the layers:
+
+```
+App.tsx ──HTTP──▶ Routing.kt ──▶ CartService / CheckoutService ──▶ aggregate decides an event
+                                                                        │
+   EventLog.tsx ◀──SSE── /events ◀── repository's events flow ◀── repository saves it
+                                              │
+                                              └──▶ EventLogger (logback)
+```
+
+After each action, the shop reloads the cart, its checkout and the products, whether or not the action worked, rather than trusting the response.
+
+### 1. Opening the shop
+
+`GET /` serves the shop's bundle from `commerce-http`'s static resources. `App.tsx` then makes three requests and opens the event stream:
+
+- **`GET /products`** lists the products with their availability. `CartService.findProducts` reads `InMemoryProductRepository`, and `findAvailability` asks `InMemoryInventoryRepository` for on-hand stock minus reserved stock, counting an expired reservation's stock as available.
+- **`GET /cart/{id}`** loads the cart. There's one cart, which `Dependencies` creates at startup with a fixed ID that the frontend hard-codes, so a shopper never creates one. `InMemoryCartRepository` rebuilds it by replaying its events on top of its latest snapshot.
+- **`GET /cart/{id}/checkout`** finds a checkout that's still running, so a reloaded page picks it up where it left off. A 404 means there isn't one.
+- **`GET /events`** is opened by `EventLog.tsx`, which shows every event from here on.
+
+### 2. Filling the cart
+
+| Action | Request | Domain decision | Event |
+|---|---|---|---|
+| Add a product | `POST /cart/{id}/items` | `Cart.addItem` | `CartItemAdded` |
+| Change a quantity | `PATCH /cart/{id}/items/{productId}` | `Cart.updateQuantity` | `CartItemQuantityUpdated` |
+| Remove a line | `DELETE /cart/{id}/items/{productId}` | `Cart.removeItem` | `CartItemRemoved` |
+
+`CartService` loads the cart, and the `Cart` decides the event or refuses, such as for an invalid quantity. For an increase, the service also checks availability with the inventory repository, but [holds nothing](#adding-to-a-cart-holds-nothing), so two shoppers can both add the last unit. `InMemoryCartRepository` saves the event only if the cart's version hasn't changed since it was read, then publishes it.
+
+In the background, `PeriodicJob` runs `CartService.updateSnapshots` every 5 seconds, so a cart doesn't have to replay its whole history each time it's read.
+
+### 3. Starting a checkout
+
+`POST /cart/{id}/checkout` calls `CheckoutService.start`, which [does two things in order](#starting):
+
+1. **Reserve the stock.** It builds a `Reservation` that records the cart's version and each product's current price, and `InMemoryInventoryRepository.reserve` holds every line or none. It saves a `StockReserved` for each line, or returns `InsufficientStock` naming every short line. The prices on the reservation are what the shopper pays, even if an admin changes a price afterwards.
+2. **Hold the cart.** `Cart.startCheckout` decides a `CartCheckoutStarted`, after which the cart refuses item changes with `CheckoutInProgress`. If the cart changed while the stock was being reserved, the save fails and the stock is released as `CART_CHANGED`.
+
+Starting again while a checkout is running returns the same checkout. The shop shows the checkout's total, a countdown to its `expiresAt` 10 minutes away, and the fake processor's test cards.
+
+### 4. Paying
+
+`POST /checkout/{id}/complete`, with the chosen card's token, calls `CheckoutService.complete`. This [runs to the end](#completing) even if the shopper closes the page:
+
+| Step | Component | Event |
+|---|---|---|
+| Stop the reservation from expiring | `InMemoryInventoryRepository.beginCompletion` | None: `Completing` is a status, not a stock change |
+| Check every product still exists | `InMemoryProductRepository` | None |
+| Take the money | `FakePaymentProcessor.authorize`, then `capture` | `PaymentAuthorized`, `PaymentCaptured` |
+| Empty the cart | `HeldCart.checkOut`, saved to `InMemoryCartRepository` | `CartCheckedOut` |
+| Record the sale | `Order`, saved to `InMemoryOrderRepository` | `OrderPlaced` |
+| Turn the held stock into a sale | `InMemoryInventoryRepository.commit` | `StockCommitted` for each line |
+
+The shop then thanks the shopper and shows the empty cart. `RevenueService` adds the `OrderPlaced` to its running total, which the admin page receives live from `/admin/revenue`, and the order appears in the admin page's order history.
+
+**If the card is declined,** the route returns 402 with the reason, the processor publishes `PaymentFailed`, and `abandonCompletion` makes the reservation active again. The checkout keeps its stock and its prices, so the shopper can try another card.
+
+### 5. Leaving without paying
+
+- **Cancelling** calls `POST /checkout/{id}/cancel`. `CheckoutService.cancel` releases the reservation as `CANCELLED`, which saves a `StockReleased` for each line, and lets go of the cart with `CartCheckoutEnded`, so its items can change again.
+- **Letting it expire** needs no request. From `expiresAt`, the stock counts as available and the cart can change again. When the shop's countdown reaches zero, it reloads to ask the server, since the two clocks can differ. Within 5 seconds, `PeriodicJob` runs `CheckoutService.expireReservations`, which saves a `StockReleased` with the reason `EXPIRED`. The cart's hold is ended with `CartCheckoutEnded` the next time the shopper changes it or starts another checkout.
+
+[Expiry is logical first and physical later](#expiry-is-logical-first-and-physical-later) explains why nothing depends on the sweep running on time.
 
 ---
 
