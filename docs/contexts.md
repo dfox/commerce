@@ -42,16 +42,4 @@ Each context is a package under `domain`, and the same names group `service` and
 
 The rule only covers the domain. Services still use other contexts' repositories directly: `CartService` reads the catalog and inventory, and `CheckoutService` coordinates all four. Closing that would mean ports owned by sales, such as "what's available", with adapters in infrastructure that call the other contexts. That's a translation layer for every cross-context call, so it's left as a [known gap](../README.md#bounded-contexts).
 
-## What moved to make it hold
-
-Before the split, inventory's `Reservation` was really the checkout: it held the prices the shopper would pay, the cart and its version, and the checkout's lifecycle, with `Completing` and release reasons such as `CART_CHANGED`. Now:
-
-| What | Was | Is |
-|---|---|---|
-| Prices fixed at checkout | `ReservationLine.unitPrice` | `CheckoutLine.unitPrice` |
-| Which cart, at which version | `Reservation.cartId`, `cartVersion` | `Checkout.cartId`, `cartVersion`. The reservation has an opaque `holder`. |
-| Being paid for | `ReservationStatus.Completing` | `CheckoutStatus.Completing`, with the reservation `Pinned` |
-| Why it ended | `ReleaseReason.CANCELLED`, `EXPIRED`, `CART_CHANGED` | `EndReason` on `CheckoutEnded`. Inventory only records `REQUESTED` or `EXPIRED`. |
-| Returned stock | Keyed by `ReturnId` | Keyed by inventory's `RestockId` |
-
 [Checkout](checkout.md) explains how the two now work together.

@@ -18,9 +18,23 @@ Entities are immutable. When one changes, it doesn't return a new version of its
 - **Decide:** methods such as `Cart.addItem`, `InventoryItem.receive` and `Product.update` check the request and return `Result<Event, Error>`. They don't change anything.
 - **Apply:** `applyEvent` takes an event and returns a new aggregate. It checks that the event belongs to this aggregate and that its sequence number is the next one, and throws otherwise.
 
-So an aggregate only ever changes through events, and replaying a log uses the same code as a live change. `testReplayingLedgerGivesCurrentState` checks this for inventory.
+So an aggregate only ever changes through events, and replaying a log uses the same code as a live change. Separating events in this way also ensures that all of the data required for the state change is captured.
 
-A cart's state is calculated entirely from its events: `InMemoryCartRepository` stores an append-only list per cart, and `findCart` replays events on top of the latest snapshot. A periodic job, `CartService.updateSnapshots`, takes snapshots so a cart doesn't replay its whole history each time it's read. The other aggregates record their events alongside their current state.
+## How aggregates are stored
+
+Every aggregate changes only through events, but the repositories keep them in different ways:
+
+| Aggregate | Stored as |
+|---|---|
+| `Cart` | Its events only. A read rebuilds the cart from them, on top of a snapshot |
+| `Product` | Its events and its current state, so any past version can be rebuilt with `findVersion` |
+| `InventoryItem` | Its events, which are the stock ledger, and its current state |
+| `Order` | Its events, in the order they were saved, and its current state |
+| `Checkout` | Its current state only. Its events are published, but not kept |
+
+- **Carts are fully event sourced.** A cart read finds the latest snapshot and replays only the events saved since. A periodic job, `CartService.updateSnapshots`, brings the snapshots up to date every 5 seconds, so a cart doesn't replay its whole history each time it's read. Reads are correct with an old snapshot, so a snapshot that fails to update is reported and tried again on the next run.
+- **The others keep their current state as well**, so a read doesn't replay anything. Their events are kept for what needs the history: a product's past versions, the stock ledger, and rebuilding the sales from every order event.
+- **Checkouts keep nothing but their state**, because nothing reads a checkout's history yet. Its events still go on the event stream, so the log and `/events` see every change.
 
 ## Objects are always valid
 

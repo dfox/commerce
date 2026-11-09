@@ -97,7 +97,7 @@ App.tsx ──HTTP──▶ ShopRouting.kt ──▶ CartService / CheckoutServi
 - **Queries** read from the repositories and compose read models, such as a cart with its product details, or a product with its availability.
 - **Published events** are streamed to subscribers. The event log in the UI, `RevenueService` and the sales read model are projections of them.
 
-Apart from the sales, there's no separate read store: reads and writes share a repository. The sales show what a separate one involves: it's built from events, can be rebuilt, and can lag. Carts are fully event sourced, rebuilt from their events on top of a snapshot. The other aggregates record their events alongside their current state.
+Apart from the sales, there's no separate read store: reads and writes share a repository. The sales show what a separate one involves: it's built from events, can be rebuilt, and can lag. Carts are fully event sourced, rebuilt from their events on top of a snapshot, while the other aggregates also keep their current state. [How aggregates are stored](docs/domain.md#how-aggregates-are-stored) has the detail.
 
 Background work, such as expiring reservations, is an ordinary service method that does one run, so it's tested by calling it. `PeriodicJob` in infrastructure provides only the timer.
 
