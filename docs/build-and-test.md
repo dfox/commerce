@@ -32,6 +32,7 @@ Run `./gradlew run` in one terminal and `./gradlew -t :commerce-http:processReso
 - `commerce-http` imports a repository
 - a domain object has a `var` or a mutable collection
 - a string-wrapping value class or an aggregate has a public constructor
+- anything but `Cart` makes a `CartItem`
 - an event or error family doesn't extend its marker
 - a package doesn't match its directory
 

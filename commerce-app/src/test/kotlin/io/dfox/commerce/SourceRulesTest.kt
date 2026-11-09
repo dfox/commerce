@@ -93,6 +93,21 @@ class SourceRulesTest {
     }
 
     /**
+     * A cart item's quantity is checked by the Cart that holds it, so only Cart may make one.
+     * CartItem is nested in Cart, where private would hide its factory from Cart too, so it's
+     * internal and this rule narrows it. Konsist doesn't see calls, so this reads each file's
+     * text, and a comment naming the call elsewhere would fail it too.
+     */
+    @Test
+    fun testOnlyCartMakesCartItems() {
+        production.files
+            .filterNot { it.path.endsWith("/domain/cart/Cart.kt") }
+            .assertFalse(additionalMessage = "Change the cart through its events, and let Cart make its items") {
+                CART_ITEM_FACTORY.containsMatchIn(it.text)
+            }
+    }
+
+    /**
      * The markers aren't sealed, so nothing else makes a family extend its marker, and one that
      * didn't would be left out wherever the event stream and logger check a message's type
      */
@@ -132,5 +147,8 @@ class SourceRulesTest {
             .map { "$RESULT_PACKAGE.$it" }
 
         val CLOCKS = setOf("kotlin.time.Clock", "java.time.Clock", "java.time.Instant")
+
+        /** A call, reference or import of CartItem's factory, with or without Companion */
+        val CART_ITEM_FACTORY = Regex("""CartItem\s*(\.\s*Companion\s*)?(\.|::)\s*create\b""")
     }
 }

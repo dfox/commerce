@@ -5,6 +5,8 @@ import io.dfox.commerce.domain.inventory.ReservationId
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.map
+import io.dfox.commerce.domain.EntityWithEvent
 import kotlin.time.Instant
 
 /** [checkoutId] is the reservation of the checkout holding the cart, if one is, which stops its items changing. */
@@ -48,9 +50,10 @@ class Cart private constructor(
             applyCreate(create(id, createdAt))
     }
 
-    fun applyEvent(mutation: (cart: Cart) -> CartEvent): Cart {
-        return applyEvent(mutation(this))
-    }
+    fun changeCart(
+        mutation: (cart: Cart) -> Result<CartEvent, CartError>
+    ): Result<EntityWithEvent<Cart, CartEvent>, CartError> =
+        mutation(this).map { EntityWithEvent(applyEvent(it), it) }
 
     fun applyEvent(event: CartEvent): Cart {
         if (event.id != id) {
@@ -164,14 +167,12 @@ class Cart private constructor(
         }
 
         companion object {
-            // Factory method accessible only where allowed
+            // Private would hide this from Cart, so SourceRulesTest stops anything else calling it
             internal fun create(
                 productId: ProductId,
                 quantity: Int,
                 updatedAt: Instant
-            ): CartItem {
-                return CartItem(productId, quantity, updatedAt)
-            }
+            ) = CartItem(productId, quantity, updatedAt)
         }
     }
 
