@@ -32,11 +32,9 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.sse.*
-import io.ktor.server.util.*
 import io.ktor.sse.*
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Duration.Companion.seconds
-import kotlin.uuid.Uuid
 
 /** Every route that changes the catalogue or stock, in one place for when authentication is added */
 fun Route.adminRoutes(
@@ -81,7 +79,7 @@ fun Route.adminRoutes(
 
         put("/{id}") {
             val product = call.receive<UpdateProduct>()
-            val id = ProductId(call.pathParameters.getOrFail<Uuid>("id"))
+            val id = call.pathId("id", ::ProductId)
 
             call.respondProduct(
                 adminService.updateProduct(
@@ -95,14 +93,14 @@ fun Route.adminRoutes(
 
         post("/{id}/stock/receive") {
             val quantity = call.receive<ChangeStock>().quantity
-            val id = ProductId(call.pathParameters.getOrFail<Uuid>("id"))
+            val id = call.pathId("id", ::ProductId)
 
             call.respondProduct(adminService.receiveStock(id, quantity))
         }
 
         post("/{id}/stock/remove") {
             val quantity = call.receive<ChangeStock>().quantity
-            val id = ProductId(call.pathParameters.getOrFail<Uuid>("id"))
+            val id = call.pathId("id", ::ProductId)
 
             call.respondProduct(adminService.removeStock(id, quantity))
         }

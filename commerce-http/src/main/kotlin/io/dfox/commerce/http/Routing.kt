@@ -71,6 +71,10 @@ import kotlin.uuid.Uuid
 import io.dfox.commerce.api.Event as ApiEvent
 
 
+/** The path parameter [name] as an ID made by [id]. One that isn't a UUID fails the request with 400. */
+internal fun <T> RoutingCall.pathId(name: String, id: (Uuid) -> T): T =
+    id(pathParameters.getOrFail<Uuid>(name))
+
 /** The languages that the client asked for. A header that can't be read asks for nothing. */
 internal fun RoutingCall.languages(): List<Locale.LanguageRange> {
     val header = request.headers[HttpHeaders.AcceptLanguage] ?: return emptyList()
@@ -120,7 +124,7 @@ fun Application.configureRouting(
         }
 
         get("/cart/{id}") {
-            val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
+            val id = call.pathId("id", ::CartId)
 
             call.respondCart(cartService.findCart(id))
         }
@@ -133,42 +137,42 @@ fun Application.configureRouting(
 
         post("/cart/{id}/items") {
             val item = call.receive<AddCartItem>()
-            val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
+            val id = call.pathId("id", ::CartId)
 
             call.respondCart(cartService.addItem(id, ProductId(item.productId), item.quantity))
         }
 
         patch("/cart/{id}/items/{productId}") {
             val quantity = call.receive<UpdateCartItemQuantity>().quantity
-            val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
-            val productId = ProductId(call.pathParameters.getOrFail<Uuid>("productId"))
+            val id = call.pathId("id", ::CartId)
+            val productId = call.pathId("productId", ::ProductId)
 
             call.respondCart(cartService.changeItemQuantity(id, productId, quantity))
         }
 
         post("/cart/{id}/items/{productId}/acknowledge") {
             val productVersion = call.receive<AcknowledgeCartItemChanges>().productVersion
-            val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
-            val productId = ProductId(call.pathParameters.getOrFail<Uuid>("productId"))
+            val id = call.pathId("id", ::CartId)
+            val productId = call.pathId("productId", ::ProductId)
 
             call.respondCart(cartService.acknowledgeChanges(id, productId, productVersion))
         }
 
         delete("/cart/{id}/items/{productId}") {
-            val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
-            val productId = ProductId(call.pathParameters.getOrFail<Uuid>("productId"))
+            val id = call.pathId("id", ::CartId)
+            val productId = call.pathId("productId", ::ProductId)
 
             call.respondCart(cartService.removeItem(id, productId))
         }
 
         post("/cart/{id}/checkout") {
-            val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
+            val id = call.pathId("id", ::CartId)
 
             call.respondCheckout(checkoutService.start(id))
         }
 
         get("/cart/{id}/checkout") {
-            val id = CartId(call.pathParameters.getOrFail<Uuid>("id"))
+            val id = call.pathId("id", ::CartId)
             val checkout = checkoutService.findActive(id)
 
             if (checkout == null) {
@@ -180,14 +184,14 @@ fun Application.configureRouting(
         }
 
         post("/checkout/{id}/complete") {
-            val id = ReservationId(call.pathParameters.getOrFail<Uuid>("id"))
+            val id = call.pathId("id", ::ReservationId)
             val method = PaymentMethod(call.receive<CompleteCheckout>().paymentMethod)
 
             call.respondCheckout(checkoutService.complete(id, method))
         }
 
         post("/checkout/{id}/cancel") {
-            val id = ReservationId(call.pathParameters.getOrFail<Uuid>("id"))
+            val id = call.pathId("id", ::ReservationId)
 
             call.respondCheckout(checkoutService.cancel(id))
         }
