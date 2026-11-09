@@ -1,7 +1,7 @@
 package io.dfox.commerce.service
 
 import io.dfox.commerce.domain.sales.checkout.Checkout
-import io.dfox.commerce.domain.sales.checkout.CheckoutId
+import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
 import io.dfox.commerce.domain.sales.checkout.EndReason

@@ -19,20 +19,29 @@ Each context is a package under `domain`, and the same names group `service` and
 
 ```
           Catalog                Inventory               Payments
-              │                        │                       │
-  ProductId,  │              ProductId │                       │ conformist:
-  Sku, Product│                        │ ReservationId         │ sales speaks the
-  Translations│                        │                       │ processor's language
-  (shared     ▼                        ▼                       ▼
-   kernel) ──────────────────────▶   Sales   ◀────────────────────
+              │                     ▲      │                ▲     │
+  ProductId,  │      calls for      │      │ StockRestocked │     │ conformist:
+  Sku, Product│      holds, and     │      │                │     │ sales speaks the
+  Translations│      ReturnAccepted,│      │   RefundRequested    │ processor's language,
+  (shared     ▼      CheckoutPaid   │      ▼                │     ▼ RefundSucceeded/Rejected
+   kernel) ──────────────────────▶   Sales   ─────────────────────
                                        │
-                                       ▼ order events
+                                       ▼ SaleRecorded, RefundIssued
                                    Reporting
 ```
 
-- **Inventory and the catalog don't depend on sales at all**, not even its IDs. Sales calls them, and they don't know who's calling. That's why a reservation's holder is a plain string, which sales sets to the cart's ID, and why returned stock comes back under inventory's own `RestockId`, which sales makes from the return's ID.
-- **What a context lets others use is in its `published` package.** The catalog publishes `ProductId`, `Sku` and `ProductTranslations`, and inventory publishes `ReservationId`. Sales publishes nothing yet, since nothing depends on it. Everything else in a context is its own, so it can change without the others noticing.
-- **Sales refers to other contexts' things by ID**: `ProductId` and inventory's `ReservationId`.
+- **Inventory's and the catalog's domains don't depend on sales at all**, not even its IDs. That's why a reservation's holder is a plain string, which sales sets to the cart's ID, and why returned stock comes back under inventory's own `RestockId`, which sales makes from the return's ID.
+- **Contexts react to each other's integration events.** Starting and completing a checkout are calls from sales to inventory and payments. Returns, and selling a paid checkout's stock, are [choreography](processes.md): inventory and payments react to sales' events, and sales reacts to theirs. So `InventoryService` and `RefundService` depend on sales' `published` package. Their domains still don't.
+- **What a context lets others use is in its `published` package**, and that includes its integration events:
+
+  | Context | Publishes |
+  |---|---|
+  | Catalog | `ProductId`, and the shared kernel `Sku` and `ProductTranslations` |
+  | Inventory | `ReservationId`, `RestockId`, and `InventoryIntegrationEvent`: `StockRestocked` |
+  | Sales | `OrderId`, `ReturnId`, `CheckoutId`, and `SalesIntegrationEvent`: `SaleRecorded`, `CheckoutPaid`, `ReturnAccepted`, `RefundRequested` and `RefundIssued` |
+  | Payments | `PaymentsIntegrationEvent`: `RefundSucceeded` and `RefundRejected` |
+
+  Everything else in a context is its own, so it can change without the others noticing. Domain events, such as `OrderPlaced`, stay internal.
 - **`Sku` and `ProductTranslations` are a shared kernel**, which the catalog publishes. An order keeps what was bought as the catalog described it, in every language, so it uses the catalog's types rather than copying them. Copying would mean sales re-implementing translated text, for little gain. The cost is that a change to how the catalog models text changes how orders store it, so both contexts have to agree to it.
 - **Payments is upstream of sales, which conforms to it.** `PaymentProcessor` speaks the language of card processors' APIs, such as authorizations, captures and refunds, and sales uses that language as it is.
 

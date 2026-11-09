@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain.sales.checkout
 
+import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.DomainEvent
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.sales.cart.CartId

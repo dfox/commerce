@@ -24,7 +24,7 @@ The check only applies to increases. A decrease is always allowed, even if the c
 6. Record `CheckoutStarted`, with the **cart version** it was made from, each product's **current price**, the reservation and the expiry.
 7. Hold the cart with `CartCheckoutStarted` at its next version. If the cart changed since step 1, the save fails, the checkout ends as `CART_CHANGED`, its stock goes back, and the start returns 409, before any money is involved.
 
-A holder can have only one open reservation, so two starts for the same cart can't both hold stock. If another request reserved after step 2, its checkout is returned as a success once it's recorded, so concurrent starts converge on one checkout. In the moment before it's recorded, the start returns 409 `CHECKOUT_IN_PROGRESS`, and trying again gets it.
+A holder can have only one active reservation, so two starts for the same cart can't both hold stock. A pinned one is being bought, so it doesn't count, and a cart can start its next checkout before inventory has sold the last one's stock. If another request reserved after step 2, its checkout is returned as a success once it's recorded, so concurrent starts converge on one checkout. In the moment before it's recorded, the start returns 409 `CHECKOUT_IN_PROGRESS`, and trying again gets it.
 
 The shop then shows the checkout's total, a countdown to its `expiresAt` 10 minutes away, and the fake processor's test cards.
 
@@ -57,10 +57,11 @@ findById
        authorize, then capture          take checkout.total from the card
          └─ fails     → unpin, abandon  Completing → Active, 402, 400 or 503
        save CartCheckedOut              the checkout holds the cart, so this can't conflict
-       save OrderPlaced                 the record of the sale
-       commit                           the stock is sold
-       record CheckoutCompleted         Completing → Completed
+       save OrderPlaced                 the record of the sale, which publishes SaleRecorded
+       record CheckoutCompleted         Completing → Completed, which publishes CheckoutPaid
 ```
+
+Selling the stock isn't part of it. Inventory hears of `CheckoutPaid` and commits the pinned reservation, which is [choreography](processes.md) rather than a call, so the stock shows as held rather than sold for a moment after the sale. Because the outbox records `CheckoutPaid` in the same step as the checkout completing, inventory can't miss it, even if the server stops.
 
 The order is deliberate, "so that a failure can't lose a sale, strand stock or take money for nothing."
 
@@ -68,7 +69,7 @@ The order is deliberate, "so that a failure can't lose a sale, strand stock or t
 - **Everything that can fail happens before the payment.** The products are found first, because the order copies each one's SKU and every translation. If any are gone, completing returns `ProductsNotFound` and the checkout stays active with nothing charged.
 - **An order is placed once the money is taken.** Its ID is the checkout's, and only one request can begin paying, so retrying can't place a second one.
 - **`NonCancellable` makes completion finish.** If the caller disconnects partway, stopping "would leave the checkout completing forever, holding its stock and blocking its cart."
-- **Failures after the payment are bugs.** A failing cart save, order save, commit or checkout save throws an `IllegalStateException` naming the guarantee it relied on, such as that only the checkout can change a cart it holds.
+- **Failures after the payment are bugs.** A failing cart save, order save or checkout save throws an `IllegalStateException` naming the guarantee it relied on, such as that only the checkout can change a cart it holds.
 - **A declined card makes the checkout active again**, still holding its stock and prices, so the shopper can try another card. If it's past its expiry by then, it expires as usual.
 
 Afterwards, `RevenueService` adds the `OrderPlaced` to its running total, which the admin page receives live.

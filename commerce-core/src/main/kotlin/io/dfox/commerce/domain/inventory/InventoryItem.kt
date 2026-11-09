@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain.inventory
 
+import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok

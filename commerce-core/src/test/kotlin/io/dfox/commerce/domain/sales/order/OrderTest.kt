@@ -1,5 +1,13 @@
 package io.dfox.commerce.domain.sales.order
 
+import io.dfox.commerce.domain.sales.published.SalesLine
+import io.dfox.commerce.domain.sales.published.SaleRecorded
+import io.dfox.commerce.domain.sales.published.ReturnAccepted
+import io.dfox.commerce.domain.sales.published.RefundRequested
+import io.dfox.commerce.domain.sales.published.RefundIssued
+import io.dfox.commerce.domain.inventory.published.RestockId
+import io.dfox.commerce.domain.sales.published.ReturnId
+import io.dfox.commerce.domain.sales.published.OrderId
 import kotlin.test.assertNull
 import com.github.michaelbull.result.getError
 import io.dfox.commerce.domain.catalog.product.sku
@@ -205,5 +213,46 @@ class OrderTest {
             started.applyEvent(ReturnRestocked(OrderId.random(), sequenceNumber = 2, createdAt = at, returnId))
         }
         assertNull(placed().findReturn(returnId))
+    }
+
+    @Test
+    fun testPublishesASaleWithWhatEachLineCost() {
+        val placed = Order.place(id, cartId, lines = listOf(lamp, desk), captureId = "cap_test", placedAt = at)
+        val order = Order.applyPlaced(placed)
+
+        assertEquals(
+            SaleRecorded(
+                id,
+                lines = listOf(
+                    SalesLine(lamp.productId, 2, Money.usd(2000).unwrap()),
+                    SalesLine(desk.productId, 1, Money.usd(25000).unwrap())
+                ),
+                total = Money.usd(27000).unwrap()
+            ),
+            order.integrationEventFor(placed)
+        )
+    }
+
+    @Test
+    fun testPublishesEachStepOfAReturnForTheContextThatTakesTheNextOne() {
+        val started = placed().startReturn(returnId, mapOf(lamp.productId to 1), at).unwrap()
+        val returning = placed().applyEvent(started)
+        val restocked = returning.recordRestocked(returnId, at).unwrap()
+        val awaitingRefund = returning.applyEvent(restocked)
+        val refunded = awaitingRefund.recordRefunded(returnId, "re_1", at).unwrap()
+        val returnedLamp = SalesLine(lamp.productId, 1, Money.usd(1000).unwrap())
+
+        assertEquals(
+            ReturnAccepted(id, returnId, restockId = RestockId(returnId.value), lines = listOf(returnedLamp)),
+            returning.integrationEventFor(started)
+        )
+        assertEquals(
+            RefundRequested(id, returnId, captureId = "cap_test", amount = Money.usd(1000).unwrap()),
+            awaitingRefund.integrationEventFor(restocked)
+        )
+        assertEquals(
+            RefundIssued(id, returnId, lines = listOf(returnedLamp), amount = Money.usd(1000).unwrap()),
+            awaitingRefund.applyEvent(refunded).integrationEventFor(refunded)
+        )
     }
 }

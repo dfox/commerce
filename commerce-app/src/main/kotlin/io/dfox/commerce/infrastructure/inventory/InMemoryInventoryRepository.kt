@@ -1,8 +1,10 @@
 package io.dfox.commerce.infrastructure.inventory
 
+import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.*
 import io.dfox.commerce.domain.inventory.published.*
+import io.dfox.commerce.infrastructure.InMemoryOutbox
 import io.dfox.commerce.service.eventFlow
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -15,14 +17,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Instant
 
-class InMemoryInventoryRepository : InventoryRepository {
+/** What other contexts should hear of a change goes to inventory's [outbox], under the same lock */
+class InMemoryInventoryRepository(
+    private val outbox: InMemoryOutbox<InventoryIntegrationEvent> = InMemoryOutbox("inventory")
+) : InventoryRepository {
 
     // Guards all of the state below, which makes a change to several products atomic
     private val mutex = Mutex()
     private val items = HashMap<ProductId, InventoryItem>()
     private val eventsByProduct = HashMap<ProductId, MutableList<InventoryEvent>>()
     private val reservations = HashMap<ReservationId, Reservation>()
-    private val openReservationIdsByHolder = HashMap<String, ReservationId>()
+    // A pinned reservation is being bought, so it doesn't stop its holder reserving again
+    private val activeReservationIdsByHolder = HashMap<String, ReservationId>()
 
     private val _events = eventFlow<InventoryEvent>()
 
@@ -81,7 +87,11 @@ class InMemoryInventoryRepository : InventoryRepository {
                     (items[productId] ?: InventoryItem.create(productId)).returnStock(quantity, restockId, at)
                 }
                 .combine()
-                .map { events -> events.forEach { event -> append(event.productId) { event } } }
+                .map { events ->
+                    events.forEach { event -> append(event.productId) { event } }
+                    // Once for the whole restock, however many products it had
+                    outbox.append(StockRestocked(restockId))
+                }
         }
 
     override suspend fun remove(
@@ -132,7 +142,7 @@ class InMemoryInventoryRepository : InventoryRepository {
                     }
                 }
                 reservations[reservation.id] = reservation
-                openReservationIdsByHolder[reservation.holder] = reservation.id
+                activeReservationIdsByHolder[reservation.holder] = reservation.id
                 Ok(reservation)
             }
         }
@@ -150,6 +160,7 @@ class InMemoryInventoryRepository : InventoryRepository {
                         Err(ReservationClosed(applyRelease(reservation, ReleaseReason.EXPIRED, at).status))
                     }
                     else {
+                        val _ = activeReservationIdsByHolder.remove(reservation.holder, reservation.id)
                         Ok(updateStatus(reservation, ReservationStatus.Pinned))
                     }
                 ReservationStatus.Pinned -> Err(ReservationPinned(id))
@@ -165,7 +176,13 @@ class InMemoryInventoryRepository : InventoryRepository {
                 null -> Err(ReservationNotFound(id))
                 ReservationStatus.Active ->
                     throw IllegalStateException("Reservation isn't pinned: $id")
-                ReservationStatus.Pinned -> Ok(updateStatus(reservation, ReservationStatus.Active))
+                ReservationStatus.Pinned -> {
+                    // Its holder was still being served by it, so it can't have reserved again
+                    if (activeReservationIdsByHolder.putIfAbsent(reservation.holder, reservation.id) != null) {
+                        throw IllegalStateException("Holder ${reservation.holder} reserved again while $id was pinned")
+                    }
+                    Ok(updateStatus(reservation, ReservationStatus.Active))
+                }
                 ReservationStatus.Committed, is ReservationStatus.Released ->
                     Err(ReservationClosed(reservation.status))
             }
@@ -190,7 +207,7 @@ class InMemoryInventoryRepository : InventoryRepository {
                             )
                         }
                     }
-                    openReservationIdsByHolder.remove(reservation.holder)
+                    activeReservationIdsByHolder.remove(reservation.holder, reservation.id)
                     Ok(updateStatus(reservation, ReservationStatus.Committed))
                 }
                 ReservationStatus.Committed -> Ok(reservation)
@@ -232,10 +249,10 @@ class InMemoryInventoryRepository : InventoryRepository {
     }
 
     private fun findOpenReservation(holder: String): Reservation? =
-        openReservationIdsByHolder[holder]?.let { reservations[it] }
+        activeReservationIdsByHolder[holder]?.let { reservations[it] }
 
     private fun findDueReservations(at: Instant): List<Reservation> =
-        openReservationIdsByHolder.values
+        activeReservationIdsByHolder.values
             .mapNotNull { reservations[it] }
             .filter { it.isExpiredAt(at) }
 
@@ -281,7 +298,7 @@ class InMemoryInventoryRepository : InventoryRepository {
                     )
                 }
             }
-            openReservationIdsByHolder.remove(reservation.holder)
+            activeReservationIdsByHolder.remove(reservation.holder, reservation.id)
             return updateStatus(reservation, ReservationStatus.Released(reason))
         }
 

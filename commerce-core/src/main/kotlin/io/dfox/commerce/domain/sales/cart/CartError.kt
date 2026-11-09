@@ -2,7 +2,7 @@ package io.dfox.commerce.domain.sales.cart
 
 import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.domain.catalog.published.ProductId
-import io.dfox.commerce.domain.sales.checkout.CheckoutId
+import io.dfox.commerce.domain.sales.published.CheckoutId
 
 
 sealed interface CartError : DomainError

@@ -38,6 +38,8 @@ type OrdersState =
   | { status: "error"; message: string }
   | { status: "loaded"; orders: Order[] };
 
+const RETURN_REFRESH_MS = 1000;
+
 async function fetchOrders(signal: AbortSignal): Promise<Order[]> {
   const response = await apiFetch("/admin/orders", { signal });
   if (!response.ok) {
@@ -85,6 +87,21 @@ export function OrdersTable({
 
     return () => controller.abort();
   }, [version, reloads, i18n.language]);
+
+  // A return is finished by the other contexts after the request, so the orders reload until
+  // every return has got to the end
+  const unfinished =
+    state.status === "loaded" &&
+    state.orders.some((order) =>
+      order.returns.some((orderReturn) => orderReturn.status === "STARTED" || orderReturn.status === "RESTOCKED"),
+    );
+  useEffect(() => {
+    if (!unfinished) {
+      return;
+    }
+    const timer = setTimeout(() => setReloads((count) => count + 1), RETURN_REFRESH_MS);
+    return () => clearTimeout(timer);
+  }, [unfinished, reloads]);
 
   // The form and its focused button go away, so focus goes back to the button that opened it
   function closeReturn(orderId: string) {

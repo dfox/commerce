@@ -1,5 +1,7 @@
 package io.dfox.commerce.domain.sales.order
 
+import io.dfox.commerce.domain.sales.published.OrderId
+
 sealed interface OrderRepositoryError : OrderError
 
 data class OrderAlreadyExists(val orderId: OrderId): OrderRepositoryError

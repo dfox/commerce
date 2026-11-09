@@ -115,7 +115,16 @@
     "returnsFor": "Devoluciones del pedido {{order}}",
     "startedAt": "Iniciada",
     "amount": "Importe",
-    "status": "Estado"
+    "status": "Estado",
+    "subscriptions": "Suscripciones",
+    "subscriptionsIntro": "Cada contexto reacciona a los eventos de los demás mediante una suscripción, que los lee desde donde se quedó. Una suscripción atrasada tiene eventos pendientes.",
+    "subscription": "Suscripción",
+    "source": "Lee de",
+    "handled": "Procesados",
+    "handledOf": "{{checkpoint}} de {{head}}",
+    "behind": "Pendientes",
+    "parked": "Apartados",
+    "lastError": "Último error"
   },
   "eventLog": {
     "title": "Registro de eventos",
@@ -240,6 +249,7 @@
     "nothingToReturn": "Elige al menos un artículo para devolver",
     "returnExceedsPurchase_one": "Solo se puede devolver {{count}} unidad más de un artículo",
     "returnExceedsPurchase_many": "Solo se pueden devolver {{count}} unidades más de un artículo",
-    "returnExceedsPurchase_other": "Solo se pueden devolver {{count}} unidades más de un artículo"
+    "returnExceedsPurchase_other": "Solo se pueden devolver {{count}} unidades más de un artículo",
+    "loadSubscriptions": "No se pudieron cargar las suscripciones"
   }
 }

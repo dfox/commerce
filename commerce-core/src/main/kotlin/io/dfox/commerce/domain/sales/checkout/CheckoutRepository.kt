@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain.sales.checkout
 
+import io.dfox.commerce.domain.sales.published.CheckoutId
 import com.github.michaelbull.result.Result
 import io.dfox.commerce.domain.sales.cart.CartId
 import kotlinx.coroutines.flow.SharedFlow

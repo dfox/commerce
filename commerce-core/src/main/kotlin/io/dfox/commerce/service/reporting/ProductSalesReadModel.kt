@@ -8,6 +8,6 @@ interface ProductSalesReadModel {
     /** The sales as they stand, which can be behind the latest orders */
     suspend fun findSales(): ProductSales
 
-    /** Throws the sales away and builds them again from every order event, and returns them */
+    /** Throws the sales away and builds them again from everything sales has published, and returns them */
     suspend fun rebuild(): ProductSales
 }

@@ -31,8 +31,9 @@ data class ReservationLine(val productId: ProductId, val quantity: Int) {
 
 /**
  * Stock held for [holder] until [expiresAt]. The holder is whatever name the caller chose, such
- * as a cart's ID, and means nothing to inventory, except that a holder can only hold one open
- * reservation at a time, so two requests for the same holder can't both hold stock.
+ * as a cart's ID, and means nothing to inventory, except that a holder can only hold one active
+ * reservation at a time, so two requests for the same holder can't both hold stock. A pinned one
+ * is being bought, so it doesn't count.
  */
 data class Reservation(
     val id: ReservationId,

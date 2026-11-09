@@ -2,7 +2,7 @@ package io.dfox.commerce.http
 
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.checkout.CheckoutEnded
-import io.dfox.commerce.domain.sales.checkout.CheckoutId
+import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
 import io.dfox.commerce.domain.sales.checkout.CheckoutNotFound
 import io.dfox.commerce.domain.sales.checkout.EndReason
@@ -12,7 +12,7 @@ import io.dfox.commerce.domain.sales.cart.CartNotFound as DomainCartNotFound
 import io.dfox.commerce.infrastructure.catalog.product.InMemoryProductRepository
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.sales.cart.CartId
-import io.dfox.commerce.domain.sales.order.OrderId
+import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
@@ -51,6 +51,7 @@ import io.ktor.server.testing.*
 import io.ktor.sse.*
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.take
 import java.util.Locale
@@ -130,8 +131,7 @@ class ServerTest {
 
         application {
             configureSerialization()
-            val _ = dependencies.revenueService.launchIn(this)
-            val _ = dependencies.productSales.launchIn(this)
+            val _ = dependencies.subscriptions.launchIn(this)
             configureRouting(
                 cartService = dependencies.cartService,
                 checkoutService = dependencies.checkoutService,
@@ -172,8 +172,7 @@ class ServerTest {
 
         application {
             configureSerialization()
-            val _ = dependencies.revenueService.launchIn(this)
-            val _ = dependencies.productSales.launchIn(this)
+            val _ = dependencies.subscriptions.launchIn(this)
             configureRouting(
                 cartService = dependencies.cartService,
                 checkoutService = dependencies.checkoutService,
@@ -1082,7 +1081,7 @@ class ServerTest {
     }
 
     @Test
-    fun `a return restocks and refunds straight away`() = serverTest { dependencies ->
+    fun `a return starts at once and the other contexts finish it`() = serverTest {
         val checkout = startCheckout()
         val _ = completeCheckout(checkout.id)
 
@@ -1095,10 +1094,16 @@ class ServerTest {
         assertEquals(HttpStatusCode.Created, response.status)
         val order = commerceObjectMapper.readValue(response.bodyAsText(), ApiOrder::class.java)
         val orderReturn = order.returns.single()
-        assertEquals("REFUNDED", orderReturn.status)
+        assertEquals("STARTED", orderReturn.status)
         assertEquals(ApiMoney("10.00", "USD"), orderReturn.amount)
         assertEquals(listOf(1, 1), order.lines.map { it.returnable })
-        assertEquals(order, adminOrders().single())
+
+        // Inventory restocks, payments refunds, and sales records each, as each hears of the last
+        withTimeout(10.seconds) {
+            while (adminOrders().single().returns.single().status != "REFUNDED") {
+                delay(20)
+            }
+        }
     }
 
     @Test

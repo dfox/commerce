@@ -1,7 +1,7 @@
 package io.dfox.commerce.api
 
 import io.dfox.commerce.domain.sales.checkout.Checkout
-import io.dfox.commerce.domain.sales.checkout.CheckoutId
+import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
 import kotlin.time.Duration.Companion.minutes
 import com.github.michaelbull.result.unwrap

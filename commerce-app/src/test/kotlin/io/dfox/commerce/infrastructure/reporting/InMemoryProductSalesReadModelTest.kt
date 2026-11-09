@@ -2,89 +2,61 @@ package io.dfox.commerce.infrastructure.reporting
 
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.sales.cart.CartId
-import io.dfox.commerce.domain.sales.order.Order
-import io.dfox.commerce.domain.sales.order.OrderId
-import io.dfox.commerce.domain.sales.order.OrderLine
-import io.dfox.commerce.domain.sales.order.OrderPlaced
 import io.dfox.commerce.domain.catalog.published.ProductId
-import io.dfox.commerce.domain.catalog.published.ProductTranslations
-import io.dfox.commerce.domain.catalog.product.sku
-import io.dfox.commerce.infrastructure.sales.order.InMemoryOrderRepository
-import kotlinx.coroutines.delay
+import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.domain.sales.published.SaleRecorded
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.domain.sales.published.SalesLine
+import io.dfox.commerce.infrastructure.InMemoryOutbox
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
 
 class InMemoryProductSalesReadModelTest {
 
-    private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val productId = ProductId.random()
-    private val repository = InMemoryOrderRepository()
-    private val readModel = InMemoryProductSalesReadModel(repository)
+    private val outbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
+    private val readModel = InMemoryProductSalesReadModel(outbox)
 
-    private fun placed(quantity: Int): OrderPlaced =
-        Order.place(
-            id = OrderId.random(),
-            cartId = CartId.random(),
-            lines = listOf(
-                OrderLine(
-                    productId,
-                    sku = sku("SKU"),
-                    translations = ProductTranslations.default("Lamp", "A description").unwrap(),
-                    quantity,
-                    unitPrice = Money.usd(1000).unwrap()
-                )
-            ),
-            captureId = "cap_test",
-            placedAt = at
-        )
-
-    /** Waits for the read model to catch up, since it hears of orders after they're saved */
-    private suspend fun awaitUnitsSold(units: Int) {
-        withTimeout(10.seconds) {
-            while (readModel.findSales().byProduct[productId]?.unitsSold != units) {
-                delay(10)
-            }
-        }
+    private fun sale(quantity: Int): SaleRecorded {
+        val total = Money.usd(1000L * quantity).unwrap()
+        return SaleRecorded(OrderId.random(), lines = listOf(SalesLine(productId, quantity, total)), total)
     }
 
-    @Test
-    fun testStartsFromTheOrdersAlreadySavedAndKeepsUp() = runBlocking {
-        repository.save(placed(2)).unwrap()
+    private suspend fun unitsSold() = readModel.findSales().byProduct[productId]?.unitsSold
 
-        val job = readModel.launchIn(this)
-        awaitUnitsSold(2)
-        repository.save(placed(3)).unwrap()
-        awaitUnitsSold(5)
-        job.cancel()
+    @Test
+    fun testKeepsUpAsItsSubscriptionRuns() = runBlocking {
+        outbox.append(sale(2))
+        val _ = readModel.subscription.runOnce()
+        assertEquals(2, unitsSold())
+
+        outbox.append(sale(3))
+        assertEquals(2, unitsSold())
+        val _ = readModel.subscription.runOnce()
+        assertEquals(5, unitsSold())
     }
 
     @Test
     fun testARebuildGivesTheSameSalesAsKeepingUp() = runBlocking {
-        val job = readModel.launchIn(this)
-        repository.save(placed(1)).unwrap()
-        repository.save(placed(4)).unwrap()
-        awaitUnitsSold(5)
+        outbox.append(sale(1))
+        outbox.append(sale(4))
+        val _ = readModel.subscription.runOnce()
         val kept = readModel.findSales()
 
         assertEquals(kept, readModel.rebuild())
-        job.cancel()
     }
 
     @Test
-    fun testAnOrderInBothTheRebuildAndTheLiveEventsIsCountedOnce() = runBlocking {
-        val order = placed(2)
-        repository.save(order).unwrap()
-        val _ = readModel.rebuild()
+    fun testARebuildCatchesUpBeforeTheSubscriptionAndNothingIsCountedTwice() = runBlocking {
+        outbox.append(sale(2))
 
-        // As if the live event arrived after the rebuild had already read it
-        val job = readModel.launchIn(this)
-        awaitUnitsSold(2)
+        val _ = readModel.rebuild()
+        assertEquals(2, unitsSold())
+
+        // The subscription then reaches the same event, which is already counted
+        val _ = readModel.subscription.runOnce()
+        assertEquals(2, unitsSold())
         assertEquals(1, readModel.findSales().orders.size)
-        job.cancel()
     }
 }

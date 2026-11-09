@@ -1,60 +1,42 @@
 package io.dfox.commerce.infrastructure.reporting
 
-import io.dfox.commerce.domain.sales.order.OrderId
+import com.github.michaelbull.result.Ok
+import io.dfox.commerce.domain.IntegrationEventLog
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.sales.order.OrderPlaced
-import io.dfox.commerce.domain.sales.order.OrderRepository
-import io.dfox.commerce.domain.sales.order.ReturnId
-import io.dfox.commerce.domain.sales.order.ReturnRefunded
-import io.dfox.commerce.domain.sales.order.ReturnStatus
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.Flow
+import io.dfox.commerce.domain.sales.published.CheckoutPaid
+import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.domain.sales.published.RefundIssued
+import io.dfox.commerce.domain.sales.published.RefundRequested
+import io.dfox.commerce.domain.sales.published.ReturnAccepted
+import io.dfox.commerce.domain.sales.published.ReturnId
+import io.dfox.commerce.domain.sales.published.SaleRecorded
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.infrastructure.Subscription
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.onSubscription
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
-/** The money made from orders, less refunds: what the repository holds, then kept up to date. */
-class RevenueService(
-    private val orderRepository: OrderRepository
-) {
-    private val _total = MutableStateFlow<Money?>(null)
+/**
+ * The money made from orders, less refunds, kept up to date from what sales publishes. A
+ * subscription can hand it an event twice, so it counts each sale and refund once.
+ */
+class RevenueService(salesLog: IntegrationEventLog<SalesIntegrationEvent>) {
+    private val counted = mutableSetOf<OrderId>()
 
-    /** The current total and then each new one, once the repository has been read */
-    val total: Flow<Money> = _total.filterNotNull()
+    private val refunded = mutableSetOf<ReturnId>()
 
-    /**
-     * Keeps the total up to date, until [scope] is cancelled. It subscribes before reading the
-     * repository, so an order or refund during the read can't be missed. Either can then be in both
-     * the read and the events, including the events replayed to a new subscriber, so each is
-     * counted once.
-     */
-    fun launchIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.Default) {
-        val counted = mutableSetOf<OrderId>()
-        val refunded = mutableSetOf<ReturnId>()
-        var total = Money.zero(Money.USD)
+    private val _total = MutableStateFlow(Money.zero(Money.USD))
 
-        orderRepository.events
-            .onSubscription {
-                // Nothing has been counted yet, and the repository holds each order once
-                orderRepository.findAll().forEach { order ->
-                    counted += order.id
-                    refunded += order.returns.filter { it.status is ReturnStatus.Refunded }.map { it.id }
-                    total += order.total - order.refunded
-                }
-                _total.value = total
-            }
-            .collect { event ->
-                if (event is OrderPlaced && counted.add(event.orderId)) {
-                    total += event.total
-                    _total.value = total
-                }
-                else if (event is ReturnRefunded && refunded.add(event.returnId)) {
-                    total -= event.amount
-                    _total.value = total
-                }
-            }
+    /** The current total and then each new one */
+    val total: StateFlow<Money> = _total.asStateFlow()
+
+    val subscription = Subscription("revenue", salesLog) { event -> Ok(apply(event)) }
+
+    private fun apply(event: SalesIntegrationEvent) {
+        when (event) {
+            is SaleRecorded -> if (counted.add(event.orderId)) _total.value += event.total
+            is RefundIssued -> if (refunded.add(event.returnId)) _total.value -= event.amount
+            is CheckoutPaid, is ReturnAccepted, is RefundRequested -> Unit
+        }
     }
 }

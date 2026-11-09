@@ -11,6 +11,7 @@ import { PageHeader } from "./PageHeader";
 import { ProductHistory } from "./ProductHistory";
 import { RevenuePanel } from "./RevenuePanel";
 import { SalesTable } from "./SalesTable";
+import { SubscriptionsTable } from "./SubscriptionsTable";
 
 // What prices are typed in, because the server sets the currency of a new price
 const STORE_CURRENCY = "USD";
@@ -96,7 +97,7 @@ export function AdminApp() {
   const { t } = useTranslation();
   const [state, setState] = useState<ProductsState>({ status: "loading" });
   const [selection, setSelection] = useState<Selection>(null);
-  const [view, setView] = useState<"products" | "orders" | "sales">("products");
+  const [view, setView] = useState<View>("products");
   const [ordersVersion, setOrdersVersion] = useState(0);
   const [updating, setUpdating] = useState(false);
   const { errors, showError, dismissError } = useErrorBands();
@@ -169,10 +170,14 @@ export function AdminApp() {
                 <ActionButton aria-pressed={view === "sales"} onClick={() => setView("sales")}>
                   {t("admin.sales")}
                 </ActionButton>
+                <ActionButton aria-pressed={view === "subscriptions"} onClick={() => setView("subscriptions")}>
+                  {t("admin.subscriptions")}
+                </ActionButton>
               </div>
             </div>
             {view === "orders" && <OrdersTable version={ordersVersion} onError={showError} />}
             {view === "sales" && <SalesTable version={ordersVersion} onError={showError} />}
+            {view === "subscriptions" && <SubscriptionsTable onError={showError} />}
             {view === "products" && (
               <>
                 {state.status === "loading" && <p>{t("loading")}</p>}
@@ -220,7 +225,9 @@ export function AdminApp() {
   );
 }
 
-function viewTitle(view: "products" | "orders" | "sales"): string {
+type View = "products" | "orders" | "sales" | "subscriptions";
+
+function viewTitle(view: View): string {
   switch (view) {
     case "products":
       return i18n.t("products.title");
@@ -228,6 +235,8 @@ function viewTitle(view: "products" | "orders" | "sales"): string {
       return i18n.t("admin.orders");
     case "sales":
       return i18n.t("admin.sales");
+    case "subscriptions":
+      return i18n.t("admin.subscriptions");
   }
 }
 

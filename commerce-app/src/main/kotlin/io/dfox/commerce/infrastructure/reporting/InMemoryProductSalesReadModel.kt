@@ -1,43 +1,49 @@
 package io.dfox.commerce.infrastructure.reporting
 
-import io.dfox.commerce.domain.sales.order.OrderRepository
+import com.github.michaelbull.result.Ok
+import io.dfox.commerce.domain.IntegrationEventLog
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.infrastructure.Subscription
 import io.dfox.commerce.service.reporting.ProductSales
 import io.dfox.commerce.service.reporting.ProductSalesReadModel
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.onSubscription
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Sales held in memory and kept up to date from order events. A rebuild and a live event can
- * overlap, so the lock keeps each change whole, and [ProductSales] counting each order once means
- * an event that's in both is harmless.
+ * Sales held in memory and kept up to date from sales' outbox by a subscription. A rebuild reads
+ * the whole outbox again, and can overlap the subscription, so the lock keeps each change whole,
+ * and [ProductSales] counting each order once means an event that's in both is harmless.
  */
 class InMemoryProductSalesReadModel(
-    private val orderRepository: OrderRepository
+    private val salesLog: IntegrationEventLog<SalesIntegrationEvent>
 ) : ProductSalesReadModel {
     private val lock = Mutex()
 
     private var sales = ProductSales.EMPTY
 
+    val subscription = Subscription("product-sales", salesLog) { event ->
+        lock.withLock { sales = sales.apply(event) }
+        Ok(Unit)
+    }
+
     override suspend fun findSales(): ProductSales = lock.withLock { sales }
 
     override suspend fun rebuild(): ProductSales =
         lock.withLock {
-            sales = ProductSales.replay(orderRepository.findEvents())
+            sales = ProductSales.replay(readAll())
             sales
         }
 
-    /**
-     * Keeps the sales up to date, until [scope] is cancelled. It subscribes before building from
-     * history, so an order saved in between can't be missed.
-     */
-    fun launchIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.Default) {
-        orderRepository.events
-            .onSubscription { val _ = rebuild() }
-            .collect { event -> lock.withLock { sales = sales.apply(event) } }
+    private suspend fun readAll(): List<SalesIntegrationEvent> {
+        val events = mutableListOf<SalesIntegrationEvent>()
+        do {
+            val batch = salesLog.readAfter(events.size.toLong(), BATCH_SIZE)
+            events += batch.map { it.event }
+        } while (batch.size == BATCH_SIZE)
+        return events
+    }
+
+    private companion object {
+        const val BATCH_SIZE = 500
     }
 }

@@ -1,4 +1,4 @@
-package io.dfox.commerce.domain.inventory
+package io.dfox.commerce.domain.inventory.published
 
 import io.dfox.commerce.domain.IdFactory
 import kotlin.uuid.Uuid

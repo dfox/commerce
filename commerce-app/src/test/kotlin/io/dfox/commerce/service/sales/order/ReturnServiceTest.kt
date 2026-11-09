@@ -5,54 +5,83 @@ import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.sales.cart.CartId
-import io.dfox.commerce.domain.sales.order.Order
-import io.dfox.commerce.domain.sales.order.OrderEvent
-import io.dfox.commerce.domain.sales.order.OrderId
-import io.dfox.commerce.domain.sales.order.OrderLine
-import io.dfox.commerce.domain.sales.order.OrderNotFound
-import io.dfox.commerce.domain.sales.order.OrderRepository
-import io.dfox.commerce.domain.sales.order.OrderRepositoryError
-import io.dfox.commerce.domain.sales.order.OrderVersionConflict
-import io.dfox.commerce.domain.sales.order.ReturnExceedsPurchase
-import io.dfox.commerce.domain.sales.order.ReturnRestocked
-import io.dfox.commerce.domain.sales.order.ReturnStatus
-import io.dfox.commerce.domain.payments.Capture
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductTranslations
+import io.dfox.commerce.domain.catalog.product.sku
+import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
 import io.dfox.commerce.domain.payments.PaymentError
 import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.payments.PaymentProcessor
 import io.dfox.commerce.domain.payments.PaymentRefunded
 import io.dfox.commerce.domain.payments.PaymentUnavailable
 import io.dfox.commerce.domain.payments.Refund
-import io.dfox.commerce.domain.catalog.published.ProductId
-import io.dfox.commerce.domain.catalog.published.ProductTranslations
-import io.dfox.commerce.domain.catalog.product.sku
+import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.order.Order
+import io.dfox.commerce.domain.sales.order.OrderLine
+import io.dfox.commerce.domain.sales.order.OrderNotFound
+import io.dfox.commerce.domain.sales.order.ReturnExceedsPurchase
+import io.dfox.commerce.domain.sales.order.ReturnStatus
+import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.Subscription
+import io.dfox.commerce.infrastructure.Subscriptions
 import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
-import io.dfox.commerce.infrastructure.sales.order.InMemoryOrderRepository
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
+import io.dfox.commerce.infrastructure.payments.InMemoryRefundRepository
 import io.dfox.commerce.infrastructure.payments.paid
 import io.dfox.commerce.infrastructure.payments.refundFailingCard
 import io.dfox.commerce.infrastructure.payments.succeedingCard
+import io.dfox.commerce.infrastructure.sales.order.InMemoryOrderRepository
+import io.dfox.commerce.service.inventory.InventoryService
+import io.dfox.commerce.service.payments.RefundService
+import io.dfox.commerce.service.payments.RefundServiceError
 import io.dfox.commerce.service.sales.order.ReturnServiceError.OrderRefused
-import io.dfox.commerce.service.sales.order.ReturnServiceError.PaymentRefused
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.time.Instant
 
+/**
+ * Returns are choreographed, so these tests wire the three contexts together as Dependencies does,
+ * and decide when the subscriptions run, with runUntilSettled
+ */
 class ReturnServiceTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val lamp = ProductId.random()
-    private val orderRepository = InMemoryOrderRepository()
-    private val inventoryRepository = InMemoryInventoryRepository()
     private val processor = FakePaymentProcessor { at }
+    private val unreachable = UnreachablePaymentProcessor(processor, down = false)
+
+    private val salesOutbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
+    private val inventoryOutbox = InMemoryOutbox<InventoryIntegrationEvent>("inventory")
+    private val paymentsOutbox = InMemoryOutbox<PaymentsIntegrationEvent>("payments")
+    private val orderRepository = InMemoryOrderRepository(salesOutbox)
+    private val inventoryRepository = InMemoryInventoryRepository(inventoryOutbox)
+
+    private val service = ReturnService(orderRepository) { at }
+    private val inventoryService = InventoryService(inventoryRepository) { at }
+    private val refundService = RefundService(unreachable, InMemoryRefundRepository(paymentsOutbox))
+
+    /** Every subscription that takes part in a return, starting from the beginning of each log */
+    private fun subscriptions() =
+        Subscriptions(
+            listOf(
+                Subscription("inventory-from-sales", salesOutbox) { inventoryService.handle(it) },
+                Subscription("payments-from-sales", salesOutbox) { refundService.handle(it) },
+                Subscription("sales-from-inventory", inventoryOutbox) { service.handle(it) },
+                Subscription("sales-from-payments", paymentsOutbox) { service.handle(it) }
+            )
+        )
+
+    private val running = subscriptions()
 
     /** Can't be reached while [down], as if the processor were having an outage */
     private class UnreachablePaymentProcessor(
         private val delegate: PaymentProcessor,
-        var down: Boolean = true
+        var down: Boolean
     ) : PaymentProcessor by delegate {
 
         override suspend fun refund(
@@ -64,30 +93,9 @@ class ReturnServiceTest {
             if (down) Err(PaymentUnavailable) else delegate.refund(captureId, amount, reference, idempotencyKey)
     }
 
-    /** Fails to record the first restock, as if the server stopped just after the stock came back */
-    private class StoppingOrderRepository(
-        private val delegate: OrderRepository
-    ) : OrderRepository by delegate {
-        private var stopped = false
-
-        override suspend fun save(event: OrderEvent): Result<Unit, OrderRepositoryError> =
-            if (event is ReturnRestocked && !stopped) {
-                stopped = true
-                Err(OrderVersionConflict(event.orderId, expected = event.sequenceNumber - 1, actual = -1))
-            }
-            else {
-                delegate.save(event)
-            }
-    }
-
-    private fun service(
-        orders: OrderRepository = orderRepository,
-        payments: PaymentProcessor = processor
-    ) = ReturnService(orders, inventoryRepository, payments) { at }
-
     // An order for 3 lamps at $10.00, paid with [method]
     private suspend fun placeOrder(method: PaymentMethod = succeedingCard): OrderId {
-        val capture: Capture = processor.paid(Money.usd(3000).unwrap(), method)
+        val capture = processor.paid(Money.usd(3000).unwrap(), method)
         val id = OrderId.random()
         orderRepository.save(
             Order.place(
@@ -115,81 +123,69 @@ class ReturnServiceTest {
     private fun refunds() = processor.events.replayCache.filterIsInstance<PaymentRefunded>()
 
     @Test
-    fun testAReturnRestocksAndRefundsStraightAway() = runBlocking {
+    fun testStartingAReturnOnlyRecordsItAndTheOtherContextsFinishIt() = runBlocking {
         val orderId = placeOrder()
 
-        val order = service().startReturn(orderId, mapOf(lamp to 2)).unwrap()
+        val order = service.startReturn(orderId, mapOf(lamp to 2)).unwrap()
 
-        val orderReturn = order.returns.single()
-        assertEquals(ReturnStatus.Refunded(refunds().single().refundId), orderReturn.status)
+        assertEquals(ReturnStatus.Started, order.returns.single().status)
+        assertEquals(null, inventoryRepository.findItem(lamp))
+
+        running.runUntilSettled()
+
+        assertEquals(ReturnStatus.Refunded(refunds().single().refundId), statusOf(orderId))
         assertEquals(Money.usd(2000).unwrap(), refunds().single().amount)
         assertEquals(2, inventoryRepository.findItem(lamp)?.onHand)
-        assertEquals(Money.usd(2000).unwrap(), order.refunded)
     }
 
     @Test
-    fun testAReturnWaitsForAnUnavailableProcessorAndFinishesWhenResumed() = runBlocking {
+    fun testAReturnWaitsForAnUnavailableProcessorAndFinishesWhenItIsBack() = runBlocking {
         val orderId = placeOrder()
-        val unreachable = UnreachablePaymentProcessor(processor)
-        val service = service(payments = unreachable)
-
-        val order = service.startReturn(orderId, mapOf(lamp to 1)).unwrap()
-
-        assertEquals(ReturnStatus.Restocked, order.returns.single().status)
-        assertEquals(PaymentRefused(PaymentUnavailable), service.errors.replayCache.last())
-        assertEquals(emptyList(), refunds())
-
-        unreachable.down = false
-        val resumed = service.resumeReturns()
-
-        assertEquals(listOf(ReturnsResumed(at, resumed = 1, finished = 1)), resumed)
-        assertEquals(ReturnStatus.Refunded(refunds().single().refundId), statusOf(orderId))
-        assertEquals(1, inventoryRepository.findItem(lamp)?.onHand)
-    }
-
-    @Test
-    fun testAStepRepeatedAfterAStopDoesNotRestockTwice() = runBlocking {
-        val orderId = placeOrder()
-        val stopping = service(orders = StoppingOrderRepository(orderRepository))
-
-        val _ = stopping.startReturn(orderId, mapOf(lamp to 2)).unwrap()
-
-        // The stock came back, but the order didn't hear of it
-        assertEquals(ReturnStatus.Started, statusOf(orderId))
-        assertEquals(2, inventoryRepository.findItem(lamp)?.onHand)
-
-        val _ = stopping.resumeReturns()
-
-        assertEquals(ReturnStatus.Refunded(refunds().single().refundId), statusOf(orderId))
-        assertEquals(2, inventoryRepository.findItem(lamp)?.onHand)
-    }
-
-    @Test
-    fun testResumingAgainRefundsNothingMore() = runBlocking {
-        val orderId = placeOrder()
-        val service = service()
+        unreachable.down = true
         val _ = service.startReturn(orderId, mapOf(lamp to 1)).unwrap()
 
-        assertEquals(emptyList(), service.resumeReturns())
-        assertEquals(1, refunds().size)
+        running.runUntilSettled()
+
+        assertEquals(ReturnStatus.Restocked, statusOf(orderId))
+        val payments = running.findStatuses().single { it.name == "payments-from-sales" }
+        assertEquals(1, payments.behind)
+        assertEquals(RefundServiceError.PaymentRefused(PaymentUnavailable).toString(), payments.lastError)
+
+        unreachable.down = false
+        running.runUntilSettled()
+
+        assertEquals(ReturnStatus.Refunded(refunds().single().refundId), statusOf(orderId))
         assertEquals(1, inventoryRepository.findItem(lamp)?.onHand)
+    }
+
+    @Test
+    fun testEveryEventDeliveredAgainChangesNothing() = runBlocking {
+        val orderId = placeOrder()
+        val _ = service.startReturn(orderId, mapOf(lamp to 2)).unwrap()
+        running.runUntilSettled()
+
+        // As after a restart, with every checkpoint lost, so every event is handled again
+        subscriptions().runUntilSettled()
+
+        assertEquals(1, refunds().size)
+        assertEquals(2, inventoryRepository.findItem(lamp)?.onHand)
+        assertEquals(ReturnStatus.Refunded(refunds().single().refundId), statusOf(orderId))
     }
 
     @Test
     fun testARefusedRefundEndsTheReturnForAPersonToSortOut() = runBlocking {
         val orderId = placeOrder(refundFailingCard)
+        val _ = service.startReturn(orderId, mapOf(lamp to 1)).unwrap()
 
-        val order = service().startReturn(orderId, mapOf(lamp to 1)).unwrap()
+        running.runUntilSettled()
 
-        assertEquals(ReturnStatus.RefundFailed, order.returns.single().status)
+        assertEquals(ReturnStatus.RefundFailed, statusOf(orderId))
         assertEquals(1, inventoryRepository.findItem(lamp)?.onHand)
-        assertEquals(emptyList(), order.unfinishedReturns)
     }
 
     @Test
     fun testTheOrderRefusesMoreThanCanComeBack() = runBlocking {
         val orderId = placeOrder()
-        val service = service()
         val _ = service.startReturn(orderId, mapOf(lamp to 2)).unwrap()
 
         val error = OrderRefused(ReturnExceedsPurchase(lamp, returnable = 1, requested = 2))
@@ -202,6 +198,6 @@ class ReturnServiceTest {
     fun testAnUnknownOrderIsReported() = runBlocking {
         val orderId = OrderId.random()
 
-        assertEquals(OrderRefused(OrderNotFound(orderId)), service().startReturn(orderId, mapOf(lamp to 1)).getError())
+        assertEquals(OrderRefused(OrderNotFound(orderId)), service.startReturn(orderId, mapOf(lamp to 1)).getError())
     }
 }

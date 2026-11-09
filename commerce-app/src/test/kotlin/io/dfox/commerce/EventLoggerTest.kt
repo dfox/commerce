@@ -1,5 +1,8 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.Positioned
+import io.dfox.commerce.domain.inventory.published.RestockId
+import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.domain.sales.checkout.CheckoutClosed
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
 import io.dfox.commerce.domain.sales.checkout.EndReason
@@ -292,5 +295,16 @@ class EventLoggerTest {
         val logged = logged(CartSnapshotsUpdated(at, 1), CartSnapshotsUpdated(at, 2))
 
         assertEquals(listOf(1, 2), logged.map { it.json()["updated"].asInt() })
+    }
+
+    @Test
+    fun testLogsAnIntegrationEventAsItselfWithItsPositionInTheOutbox() {
+        val restockId = RestockId.random()
+
+        val json = logged(Positioned(7, StockRestocked(restockId))).single().json()
+
+        assertEquals("StockRestocked", json["type"].asText())
+        assertEquals(7, json["position"].asLong())
+        assertEquals(restockId.toString(), json["restockId"].asText())
     }
 }

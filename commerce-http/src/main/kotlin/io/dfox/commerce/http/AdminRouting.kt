@@ -14,7 +14,7 @@ import io.dfox.commerce.domain.sales.order.InvalidReturnQuantity
 import io.dfox.commerce.domain.sales.order.NothingToReturn
 import io.dfox.commerce.domain.sales.order.OrderAlreadyExists
 import io.dfox.commerce.domain.sales.order.OrderError
-import io.dfox.commerce.domain.sales.order.OrderId
+import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.order.OrderNotFound
 import io.dfox.commerce.domain.sales.order.OrderVersionConflict
 import io.dfox.commerce.domain.sales.order.ProductNotInOrder
@@ -82,6 +82,10 @@ fun Route.adminRoutes(
             success = { order -> call.respond(HttpStatusCode.Created, order.toApi(call.languages())) },
             failure = { error -> call.respondReturnServiceError(error) }
         )
+    }
+
+    get("/admin/subscriptions") {
+        call.respond(adminService.findSubscriptions().map { it.toApi() })
     }
 
     get("/admin/sales") {
@@ -203,17 +207,11 @@ private suspend fun RoutingCall.respondStockChangeError(error: InventoryError) {
     }
 }
 
-/**
- * Only the order can refuse a return. Once it's accepted, the stock and the processor are left to
- * finish it later if they can't now, so their errors never reach a route.
- */
+/** Only the order can refuse a return. Once it's accepted, the other contexts finish it on their own. */
 private suspend fun RoutingCall.respondReturnServiceError(error: ReturnServiceError) {
     when (error) {
         is ReturnServiceError.OrderRefused ->
             respondOrderError(error.error)
-        is ReturnServiceError.InventoryRefused, is ReturnServiceError.PaymentRefused,
-        is ReturnServiceError.ReturnsResumeFailed ->
-            throw IllegalStateException("Starting a return can't be refused this way: $error")
     }
 }
 

@@ -1,5 +1,7 @@
 package io.dfox.commerce.domain.sales.checkout
 
+import io.dfox.commerce.domain.sales.published.CheckoutPaid
+import io.dfox.commerce.domain.sales.published.CheckoutId
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
@@ -124,5 +126,15 @@ class CheckoutTest {
         assertFailsWith<IllegalStateException> {
             checkout.applyEvent(CheckoutCompletionBegan(id, sequenceNumber = 2, createdAt = at))
         }
+    }
+
+    @Test
+    fun testPublishesOnlyThatItWasPaidFor() {
+        val checkout = completing()
+        val completedEvent = assertNotNull(checkout.completing).complete(at)
+        val completed = checkout.applyEvent(completedEvent)
+
+        assertEquals(CheckoutPaid(id, completed.reservationId), completed.integrationEventFor(completedEvent))
+        assertNull(started().integrationEventFor(CheckoutCompletionBegan(id, sequenceNumber = 1, createdAt = at)))
     }
 }

@@ -26,8 +26,8 @@ Gradle downloads Node and builds the frontend itself, so nothing else needs inst
 | **[Errors are `Result`s, and exceptions are bugs](docs/errors.md).** Anything a caller can cause is an error class. | Every failure is in the type, and an exhaustive `when` at each layer means a new error can't be forgotten. | Each service wraps each domain error family. |
 | **[Nothing logs, everything is published](docs/events.md).** Repositories publish saved events, and services publish their errors. | One stream feeds the logs, the event log in the UI and projections such as revenue. | Seed data, and failures outside the services, aren't on the stream. |
 | **[A product's history comes from its events](docs/domain.md#products-prices-and-languages).** The admin page shows every version of a product and what changed in each, rebuilt with the same code as a live change. | Auditing comes for free, since nothing extra is stored. | Each view of the history replays the product's events. |
-| **[Returns are a process manager that can resume](docs/returns.md).** A return goes through the order, the stock and the payment processor, and the order records each step once it has happened. | No step can happen twice, and a return that stopped part way, such as when the processor was down, finishes on a later sweep. | Every step needs its own way to be safe to repeat. |
-| **[Sales are a read model that can be rebuilt](docs/events.md#sales-a-read-model-that-can-be-rebuilt).** `ProductSales` is folded from order events, and the admin page can throw it away and build it again. | It shows that a read model is disposable, and that applying an event twice must be harmless. | It can lag the latest order. |
+| **[Returns are choreographed](docs/processes.md).** Each context reacts to the others' integration events, which an outbox records with each change and subscriptions deliver at least once. Checkout stays orchestrated, so both patterns can be compared. | Nothing coordinates a return, every step is safe to repeat, and a return finishes after a failure or a lost signal. | The flow is spread across contexts, and the admin sees a return finish a moment after asking for it. |
+| **[Sales are a read model that can be rebuilt](docs/events.md#sales-a-read-model-that-can-be-rebuilt).** `ProductSales` is folded from what sales publishes, and the admin page can throw it away and build it again. | It shows that a read model is disposable, and that applying an event twice must be harmless. | It can lag the latest order. |
 | **[A cart shows what changed since each item was added](docs/domain.md#what-changed-since-it-was-added).** A cart item records its product's version, and the cart compares that version, loaded from its events, with the current one. The shopper can dismiss the changes, which records the version they were shown. | Changes are worked out from history rather than stored, so nothing has to react when a product is edited. | Every cart read rebuilds one past version per item. |
 | **[Adding to a cart holds nothing](docs/checkout.md#adding-to-a-cart-holds-nothing).** Stock is only reserved when a checkout starts. | Abandoned carts can't lock up inventory. | A shopper can find out at checkout that an item has sold out. |
 | **[A checkout holds the cart and fixes its prices](docs/checkout.md#the-checkout-holds-the-cart).** A `Checkout` aggregate in sales owns the prices and decides what can happen, and inventory only holds stock for it. | Cart, checkout and inventory share no transaction, so the hold keeps them from disagreeing. Nothing after payment can fail for a business reason, so no payment needs undoing. | Starting writes to inventory and the checkout separately, so a crash between them strands stock until it expires. |
@@ -72,14 +72,17 @@ Within `domain`, `service` and `infrastructure`, packages are grouped by [bounde
 |---|---|---|---|---|
 | Catalog | `catalog.product` | `Product` | | `InMemoryProductRepository` |
 | | `catalog.published` | `ProductId`, `Sku`, `ProductTranslations` | | |
-| Inventory | `inventory` | `InventoryItem`, `Reservation` | | `InMemoryInventoryRepository` |
-| | `inventory.published` | `ReservationId` | | |
+| Inventory | `inventory` | `InventoryItem`, `Reservation` | `InventoryService` | `InMemoryInventoryRepository` |
+| | `inventory.published` | `ReservationId`, `RestockId`, `InventoryIntegrationEvent` | | |
 | Sales | `sales.cart` | `Cart` | `CartService` | `InMemoryCartRepository` |
 | | `sales.checkout` | `Checkout` | `CheckoutService` | `InMemoryCheckoutRepository` |
 | | `sales.order` | `Order` | `ReturnService` | `InMemoryOrderRepository` |
-| Payments | `payments` | `PaymentProcessor` | | `FakePaymentProcessor` |
+| | `sales.published` | `OrderId`, `ReturnId`, `CheckoutId`, `SalesIntegrationEvent` | | |
+| Payments | `payments` | `PaymentProcessor`, `RefundRepository` | `RefundService` | `FakePaymentProcessor`, `InMemoryRefundRepository` |
+| | `payments.published` | `PaymentsIntegrationEvent` | | |
 | Reporting | `reporting` | | `ProductSales`, `ProductSalesReadModel` | `RevenueService`, `InMemoryProductSalesReadModel` |
 | Back office | `backoffice` | | `AdminService` | |
+| Every context | the root | `IntegrationEvent`, `IntegrationEventLog` | `SubscriptionMonitor` | `InMemoryOutbox`, `Subscription` |
 
 ### How a change travels
 
@@ -96,6 +99,7 @@ App.tsx ──HTTP──▶ ShopRouting.kt ──▶ CartService / CheckoutServi
 - **Commands** go through an aggregate that decides what happened, producing an event that's then saved.
 - **Queries** read from the repositories and compose read models, such as a cart with its product details, or a product with its availability.
 - **Published events** are streamed to subscribers. The event log in the UI, `RevenueService` and the sales read model are projections of them.
+- **Integration events** carry what one context tells the others. They're written to the context's outbox with each change and delivered by subscriptions, which is how reporting is kept up to date and how returns are [choreographed](docs/processes.md).
 
 Apart from the sales, there's no separate read store: reads and writes share a repository. The sales show what a separate one involves: it's built from events, can be rebuilt, and can lag. Carts are fully event sourced, rebuilt from their events on top of a snapshot, while the other aggregates also keep their current state. [How aggregates are stored](docs/domain.md#how-aggregates-are-stored) has the detail.
 
@@ -109,10 +113,10 @@ Background work, such as expiring reservations, is an ordinary service method th
 | Fill the cart | `POST`, `PATCH` or `DELETE` on `/cart/{id}/items` | `CartService`, `Cart` | `CartItemAdded`, `CartItemQuantityUpdated`, `CartItemRemoved` |
 | Dismiss product changes | `POST /cart/{id}/items/{productId}/acknowledge` | `CartService`, `Cart` | `CartItemProductVersionChanged` |
 | Start a checkout | `POST /cart/{id}/checkout` | `CheckoutService.start` | `StockReserved` per line, `CheckoutStarted`, `CartCheckoutStarted` |
-| Pay | `POST /checkout/{id}/complete` | `CheckoutService.complete` | `CheckoutCompletionBegan`, `PaymentAuthorized`, `PaymentCaptured`, `CartCheckedOut`, `OrderPlaced`, `StockCommitted`, `CheckoutCompleted` |
+| Pay | `POST /checkout/{id}/complete` | `CheckoutService.complete` | `CheckoutCompletionBegan`, `PaymentAuthorized`, `PaymentCaptured`, `CartCheckedOut`, `OrderPlaced`, `CheckoutCompleted`, then `StockCommitted` when inventory hears of `CheckoutPaid` |
 | Cancel | `POST /checkout/{id}/cancel` | `CheckoutService.cancel` | `CheckoutEnded(CANCELLED)`, `StockReleased(REQUESTED)`, `CartCheckoutEnded` |
 | Let it expire | none: a sweep runs every 5 seconds | `CheckoutService.expireReservations` | `StockReleased(EXPIRED)`, `CheckoutEnded(EXPIRED)`, then `CartCheckoutEnded` on the cart's next change |
-| Return items (admin) | `POST /admin/orders/{id}/returns` | `ReturnService.startReturn`, then `resumeReturns` every 5 seconds for any that stopped | `ReturnStarted`, `StockReturned`, `ReturnRestocked`, `PaymentRefunded`, `ReturnRefunded` or `ReturnRefundFailed` |
+| Return items (admin) | `POST /admin/orders/{id}/returns` | `ReturnService.startReturn`, then `InventoryService`, `RefundService` and `ReturnService` as each hears of the last | `ReturnStarted`, then `StockReturned`, `ReturnRestocked`, `PaymentRefunded`, and `ReturnRefunded` or `ReturnRefundFailed` |
 
 After each action the shop reloads the cart, its checkout and the products, whether or not the action worked. [Checkout](docs/checkout.md) explains each step and why it's ordered as it is.
 
@@ -122,6 +126,7 @@ After each action the shop reloads the cart, its checkout and the products, whet
 |---|---|
 | [Domain model](docs/domain.md) | Aggregates, decide and apply, always-valid objects, validation, money, products and languages, stock |
 | [Bounded contexts](docs/contexts.md) | The contexts, the map between them, the shared kernel and the rule that checks it |
+| [Processes across contexts](docs/processes.md) | Orchestration and choreography, outboxes, subscriptions and what reacts to what |
 | [Checkout](docs/checkout.md) | The checkout and its reservation, starting and completing, payment, idempotency, expiry |
 | [Returns](docs/returns.md) | Returning items, making every step safe to repeat, resuming, and refusals |
 | [Concurrency](docs/concurrency.md) | Why carts and products are optimistic and inventory is locked |
@@ -138,8 +143,8 @@ These are gaps and inconsistencies found in the code and accepted for now. Throu
 ### Before real payment or persistence
 
 1. **A hold can be left on the card.** If capturing fails after authorizing, or an authorization timed out but went through, the hold stays until the card's issuer drops it, because nothing voids it, and the next attempt has a new key.
-2. **A completing checkout can get stuck.** `NonCancellable` handles caller cancellation only. An exception or crash between recording `CheckoutCompletionBegan` and `CheckoutCompleted` would leave the checkout `Completing` and its reservation pinned forever, and could leave money taken with no order, because nothing sweeps that state. Retrying returns `CheckoutInProgress`, so it can't recover either. This can't outlive a restart while everything is in memory, but it could with a database. Returns show the fix: record each step and resume from the last one, as [`ReturnService`](docs/returns.md) does.
-3. **Cart save, order save, commit and the checkout's completion aren't atomic.** A crash between them could empty the cart with no order, or leave an order whose stock is still held. This is the same recovery problem as item 2.
+2. **A completing checkout can get stuck.** `NonCancellable` handles caller cancellation only. An exception or crash between recording `CheckoutCompletionBegan` and `CheckoutCompleted` would leave the checkout `Completing` and its reservation pinned forever, and could leave money taken with no order, because nothing sweeps that state. Retrying returns `CheckoutInProgress`, so it can't recover either. This can't outlive a restart while everything is in memory, but it could with a database. Returns show the alternatives: [choreography](docs/processes.md), where each step is recorded and published so the next one can't be missed.
+3. **Cart save, order save and the checkout's completion aren't atomic.** A crash between them could empty the cart with no order, or place an order whose checkout never completes, so its stock is never sold. Once the checkout completes, selling the stock can't be missed, because `CheckoutPaid` is in the outbox. This is the same recovery problem as item 2.
 4. **The inventory lock is global.** All stock operations are serialized, and availability checks scan every open reservation. A database implementation should lock more narrowly.
 5. **A bug part way through an inventory change leaves what it had written.** `change { … }` only throws for a bug, but whatever the block wrote stays, and its events aren't published, whereas a database transaction would roll back. Nothing reachable through the repository can throw part way today.
 6. **`/admin` has no authentication**, and the server listens on all interfaces. `adminRoutes` keeps every admin route in one place for when that changes.
@@ -175,3 +180,10 @@ These are gaps and inconsistencies found in the code and accepted for now. Throu
 
 22. **A start that stops between reserving and recording its checkout strands the stock.** The reservation holds it until it expires, and because the cart is the reservation's holder, the cart can't start another checkout until then. Inventory and sales share no transaction, so a database version would need to record the checkout first or sweep reservations that no checkout claims.
 23. **Services still use other contexts' repositories.** `SourceRulesTest` keeps each context's domain to what [the context map](docs/contexts.md) allows, but `CartService` and `CheckoutService` read the catalog and inventory directly. Ports owned by sales, with adapters in infrastructure, would close this, at the cost of a translation layer for every call.
+
+### Choreography
+
+24. **Outboxes and checkpoints don't survive a restart.** Both are in memory. With a database they'd be durable, and a restarted subscription would carry on from its saved checkpoint, handling a few events twice, which every handler allows for.
+25. **A parked event only gets a log line.** An event that fails 5 times is set aside so the rest can go on, and logged as `EventParked`, and the Subscriptions view counts it. Nothing replays it, which a real system would do from a dead-letter queue once the cause is fixed.
+26. **A long outage parks events.** A failing event is retried with a delay that doubles up to 30 seconds, and parked after 10 attempts, about 80 seconds in. A refund waiting on a processor that's down for longer is parked, and needs a person, as in item 25.
+27. **Views lag behind the request that changed them.** A return comes back `STARTED`, and a paid checkout's stock shows as held rather than sold for a moment. The admin's orders reload while a return is unfinished, but other views don't.

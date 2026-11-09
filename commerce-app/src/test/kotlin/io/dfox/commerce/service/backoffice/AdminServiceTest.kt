@@ -1,5 +1,8 @@
 package io.dfox.commerce.service.backoffice
 
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.Subscriptions
 import io.dfox.commerce.domain.inventory.StockLimitExceeded
 import io.dfox.commerce.domain.inventory.InvalidStockQuantity
 import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
@@ -24,7 +27,7 @@ import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
 import io.dfox.commerce.infrastructure.sales.order.InMemoryOrderRepository
 import io.dfox.commerce.infrastructure.reporting.InMemoryProductSalesReadModel
 import io.dfox.commerce.domain.sales.order.Order
-import io.dfox.commerce.domain.sales.order.OrderId
+import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.order.OrderLine
 import io.dfox.commerce.domain.sales.order.OrderPlaced
 import io.dfox.commerce.domain.catalog.product.ProductChange.PriceChanged
@@ -69,12 +72,14 @@ class AdminServiceTest {
 
     private val productRepository = InterleavingProductRepository()
     private val inventoryRepository = InMemoryInventoryRepository()
-    private val orderRepository = InMemoryOrderRepository()
+    private val salesOutbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
+    private val orderRepository = InMemoryOrderRepository(salesOutbox)
     private val service = AdminService(
         productRepository,
         inventoryRepository,
         orderRepository,
-        productSales = InMemoryProductSalesReadModel(orderRepository)
+        productSales = InMemoryProductSalesReadModel(salesOutbox),
+        subscriptions = Subscriptions(emptyList())
     ) { time }
 
     /** An order for [quantity] of each product at $10.00 each */

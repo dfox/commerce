@@ -1,5 +1,11 @@
 package io.dfox.commerce.infrastructure.sales.order
 
+import io.dfox.commerce.domain.sales.published.ReturnAccepted
+import io.dfox.commerce.domain.sales.published.SaleRecorded
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.domain.sales.published.ReturnId
+import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.sales.cart.CartId
 import com.github.michaelbull.result.getError
@@ -23,7 +29,10 @@ import kotlin.time.Instant
 class InMemoryOrderRepositoryTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
-    private val repository = InMemoryOrderRepository()
+    private val outbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
+    private val repository = InMemoryOrderRepository(outbox)
+
+    private suspend fun published() = outbox.readAfter(0, 100).map { it.event }
 
     private fun placed(id: OrderId = OrderId.random(), placedAt: Instant = at) =
         Order.place(
@@ -110,14 +119,14 @@ class InMemoryOrderRepositoryTest {
     }
 
     @Test
-    fun testFindEventsGivesEverySavedEventInOrderButNoRefusedOnes() = runBlocking {
+    fun testPublishesEachSavedSaleToTheOutboxButNotARefusedOne() = runBlocking {
         val first = placed()
         val second = placed()
         repository.save(first).unwrap()
         repository.save(second).unwrap()
         val _ = repository.save(first).getError()
 
-        assertEquals(listOf(first, second), repository.findEvents())
+        assertEquals(listOf(first.orderId, second.orderId), published().map { (it as SaleRecorded).orderId })
     }
 
     @Test
@@ -136,7 +145,12 @@ class InMemoryOrderRepositoryTest {
             OrderVersionConflict(order.orderId, expected = 0, actual = 1),
             repository.save(started).getError()
         )
-        assertEquals(listOf(order, started), repository.findEvents())
+        assertEquals(
+            listOf(SaleRecorded::class, ReturnAccepted::class),
+            published().map { it::class }
+        )
+        assertEquals(order.orderId, repository.findByReturn(returnId)?.id)
+        assertNull(repository.findByReturn(ReturnId.random()))
     }
 
     @Test

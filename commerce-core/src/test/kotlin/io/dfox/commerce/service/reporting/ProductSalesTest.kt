@@ -1,53 +1,38 @@
 package io.dfox.commerce.service.reporting
 
-import io.dfox.commerce.domain.sales.order.ReturnRefunded
-import io.dfox.commerce.domain.sales.order.ReturnLine
-import io.dfox.commerce.domain.sales.order.ReturnId
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.sales.cart.CartId
-import io.dfox.commerce.domain.sales.order.Order
-import io.dfox.commerce.domain.sales.order.OrderId
-import io.dfox.commerce.domain.sales.order.OrderLine
-import io.dfox.commerce.domain.sales.order.OrderPlaced
 import io.dfox.commerce.domain.catalog.published.ProductId
-import io.dfox.commerce.domain.catalog.published.ProductTranslations
-import io.dfox.commerce.domain.catalog.product.sku
+import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.domain.sales.published.RefundIssued
+import io.dfox.commerce.domain.sales.published.ReturnId
+import io.dfox.commerce.domain.sales.published.SaleRecorded
+import io.dfox.commerce.domain.sales.published.SalesLine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
-import kotlin.time.Instant
 
 class ProductSalesTest {
 
-    private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val lamp = ProductId.random()
     private val desk = ProductId.random()
 
     private fun line(productId: ProductId, quantity: Int, price: Long) =
-        OrderLine(
-            productId,
-            sku = sku("SKU"),
-            translations = ProductTranslations.default("Lamp", "A description").unwrap(),
-            quantity,
-            unitPrice = Money.usd(price).unwrap()
-        )
+        SalesLine(productId, quantity, lineTotal = Money.usd(price * quantity).unwrap())
 
-    private fun placed(vararg lines: OrderLine): OrderPlaced =
-        Order.place(
-            id = OrderId.random(),
-            cartId = CartId.random(),
+    private fun sale(vararg lines: SalesLine): SaleRecorded =
+        SaleRecorded(
+            OrderId.random(),
             lines = lines.toList(),
-            captureId = "cap_test",
-            placedAt = at
+            total = lines.map { it.lineTotal }.reduce(Money::plus)
         )
 
     @Test
-    fun testAddsUpUnitsAndRevenueForEachProductAcrossOrders() {
+    fun testAddsUpUnitsAndRevenueForEachProductAcrossSales() {
         val sales = ProductSales.replay(
             listOf(
-                placed(line(lamp, 2, 1000), line(desk, 1, 25000)),
-                placed(line(lamp, 1, 1200))
+                sale(line(lamp, 2, 1000), line(desk, 1, 25000)),
+                sale(line(lamp, 1, 1200))
             )
         )
 
@@ -57,16 +42,16 @@ class ProductSalesTest {
     }
 
     @Test
-    fun testCountsAnOrderSeenTwiceOnlyOnce() {
-        val order = placed(line(lamp, 2, 1000))
-        val once = ProductSales.EMPTY.apply(order)
+    fun testCountsASaleSeenTwiceOnlyOnce() {
+        val sale = sale(line(lamp, 2, 1000))
+        val once = ProductSales.EMPTY.apply(sale)
 
-        assertSame(once, once.apply(order))
+        assertSame(once, once.apply(sale))
     }
 
     @Test
     fun testReplayingGivesTheSameSalesAsApplyingEachEventAsItHappens() {
-        val events = listOf(placed(line(lamp, 2, 1000)), placed(line(desk, 1, 500), line(lamp, 1, 1000)))
+        val events = listOf(sale(line(lamp, 2, 1000)), sale(line(desk, 1, 500), line(lamp, 1, 1000)))
 
         assertEquals(events.fold(ProductSales.EMPTY) { sales, event -> sales.apply(event) }, ProductSales.replay(events))
     }
@@ -77,22 +62,13 @@ class ProductSalesTest {
         assertEquals(emptyMap(), ProductSales.EMPTY.byProduct)
     }
 
-    private fun refunded(order: OrderPlaced, returnId: ReturnId, quantity: Int) =
-        ReturnRefunded(
-            orderId = order.orderId,
-            sequenceNumber = 3,
-            createdAt = at,
-            returnId,
-            refundId = "re_1",
-            lines = listOf(ReturnLine(lamp, quantity, unitPrice = Money.usd(1000).unwrap()))
-        )
-
     @Test
     fun testTakesOffWhatWasRefundedOnce() {
-        val order = placed(line(lamp, 3, 1000))
-        val refund = refunded(order, ReturnId.random(), 1)
+        val sale = sale(line(lamp, 3, 1000))
+        val refunded = line(lamp, 1, 1000)
+        val refund = RefundIssued(sale.orderId, ReturnId.random(), lines = listOf(refunded), amount = refunded.lineTotal)
 
-        val sales = ProductSales.replay(listOf(order, refund, refund))
+        val sales = ProductSales.replay(listOf(sale, refund, refund))
 
         assertEquals(ProductSalesLine(2, Money.usd(2000).unwrap()), sales.byProduct[lamp])
     }

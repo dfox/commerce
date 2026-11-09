@@ -1,5 +1,7 @@
 package io.dfox.commerce.domain.sales.order
 
+import io.dfox.commerce.domain.sales.published.ReturnId
+import io.dfox.commerce.domain.sales.published.OrderId
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -10,6 +12,13 @@ import kotlin.time.Instant
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.published.Sku
+import io.dfox.commerce.domain.inventory.published.RestockId
+import io.dfox.commerce.domain.sales.published.RefundIssued
+import io.dfox.commerce.domain.sales.published.RefundRequested
+import io.dfox.commerce.domain.sales.published.ReturnAccepted
+import io.dfox.commerce.domain.sales.published.SaleRecorded
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.domain.sales.published.SalesLine
 
 /**
  * What was bought, as it was at the time, so that later changes to the product don't alter it. It
@@ -100,6 +109,46 @@ data class Order private constructor(
     }
 
     fun findReturn(returnId: ReturnId): OrderReturn? = returns.find { it.id == returnId }
+
+    /**
+     * What the other contexts hear of [event], which this order has just applied, or null if it's
+     * nothing they need. A return's restock is named after the return, so inventory can't take the
+     * same return back twice.
+     */
+    fun integrationEventFor(event: OrderEvent): SalesIntegrationEvent? =
+        when (event) {
+            is OrderPlaced ->
+                SaleRecorded(
+                    orderId = id,
+                    lines = lines.map { line -> SalesLine(line.productId, line.quantity, line.lineTotal) },
+                    total
+                )
+            is ReturnStarted ->
+                ReturnAccepted(
+                    orderId = id,
+                    event.returnId,
+                    restockId = RestockId(event.returnId.value),
+                    lines = event.lines.toSalesLines()
+                )
+            is ReturnRestocked ->
+                RefundRequested(
+                    orderId = id,
+                    event.returnId,
+                    captureId,
+                    amount = (findReturn(event.returnId) ?: throw IllegalStateException("No return ${event.returnId}")).amount
+                )
+            is ReturnRefunded ->
+                RefundIssued(
+                    orderId = id,
+                    event.returnId,
+                    lines = event.lines.toSalesLines(),
+                    event.amount
+                )
+            is ReturnRefundFailed -> null
+        }
+
+    private fun List<ReturnLine>.toSalesLines(): List<SalesLine> =
+        map { line -> SalesLine(line.productId, line.quantity, line.lineTotal) }
 
     /**
      * Accepts a return of [quantities] of each product, refunded at the prices this order paid.

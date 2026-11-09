@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain.inventory
 
+import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import com.github.michaelbull.result.Result
@@ -54,7 +55,7 @@ interface InventoryRepository {
     /**
      * Holds stock for every line of [reservation], or for none of them. Reservations that are
      * due to expire at [at] are released first, so their stock and their holders are free again.
-     * A holder with an open reservation already is refused with [ActiveReservationExists].
+     * A holder with an active reservation already is refused with [ActiveReservationExists].
      *
      * @throws IllegalStateException if [reservation] isn't new and active, which indicates a bug
      */

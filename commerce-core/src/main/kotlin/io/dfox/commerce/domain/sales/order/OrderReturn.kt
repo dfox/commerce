@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain.sales.order
 
+import io.dfox.commerce.domain.sales.published.ReturnId
 import io.dfox.commerce.domain.Money
 import kotlin.time.Instant
 

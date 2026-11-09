@@ -47,14 +47,14 @@ SSE fits because the data only flows from server to client, and it works over pl
 
 ## Revenue
 
-`RevenueService` shows how an event stream can project data from across the system. It sums `OrderPlaced` events, including past sales, less each `ReturnRefunded`, into a running total that `GET /admin/revenue` streams to the admin page as orders are placed.
+`RevenueService` shows how an event stream can project data from across the system. Its `revenue` subscription sums every `SaleRecorded` in sales' outbox, less each `RefundIssued`, into a running total that `GET /admin/revenue` streams to the admin page as orders are placed. It counts each sale and refund once, because a subscription can deliver an event twice.
 
 ## Sales, a read model that can be rebuilt
 
 `ProductSales` counts the units sold and the money taken for each product, less what was [refunded](returns.md#whats-reported). It's a separate read model rather than something the repositories hold, which shows three things that the revenue total doesn't:
 
-- **It can be thrown away and built again.** `OrderRepository.findEvents()` gives every order event in the order they were saved, and `ProductSales.replay` folds them from nothing. The admin page's "Rebuild from events" button, `POST /admin/sales/rebuild`, does exactly that, and the result is the same as keeping up live, because a read model holds nothing that the events don't. A rebuild publishes `SalesRebuilt` on `AdminService.serviceEvents`, so it's logged.
-- **Applying an event twice is harmless.** `ProductSales` remembers the orders it has counted and ignores one it has already seen. That matters because `InMemoryProductSalesReadModel` subscribes to new events before it builds from history, so an order saved in between can arrive both ways. A lock keeps a rebuild and a live event from overlapping part way.
-- **It can lag.** The read model hears of an order after it's saved, so `GET /admin/sales` can be a moment behind. This is the eventual consistency that a separate read store brings. `testFindSalesLagsUntilTheReadModelCatchesUp` shows it directly.
+- **It can be thrown away and built again.** It's built from sales' outbox, which holds every `SaleRecorded` and `RefundIssued` in the order they were published, and `ProductSales.replay` folds them from nothing. The admin page's "Rebuild from events" button, `POST /admin/sales/rebuild`, does exactly that, and the result is the same as keeping up live, because a read model holds nothing that the events don't. A rebuild publishes `SalesRebuilt` on `AdminService.serviceEvents`, so it's logged.
+- **Applying an event twice is harmless.** `ProductSales` remembers the sales and refunds it has counted and ignores one it has already seen. That matters because its [subscription](processes.md) delivers each event at least once, and a rebuild can read an event that the subscription then reaches too. A lock keeps a rebuild and a live event from overlapping part way.
+- **It can lag.** The `product-sales` subscription hears of a sale after it's saved, so `GET /admin/sales` can be a moment behind, and the Subscriptions view shows by how much. This is the eventual consistency that a separate read store brings. `testFindSalesLagsUntilTheReadModelCatchesUp` shows it directly.
 
 The pure fold and the interface, `ProductSalesReadModel`, are in `service.reporting`, so `AdminService` reads the sales the same way it reads a repository. Keeping it up to date needs a coroutine, so the implementation is in `infrastructure.reporting`, beside `RevenueService`.

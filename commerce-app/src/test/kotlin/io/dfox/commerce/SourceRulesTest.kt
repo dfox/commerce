@@ -164,9 +164,10 @@ class SourceRulesTest {
         Konsist.scopeFromProject().packages.assertTrue { it.hasMatchingPath }
     }
 
-    /** The marker that this interface's package and name say it must extend, if it's a family */
+    /** The marker that this interface's package and name say it must extend, if it's a family and not a marker itself */
     private fun KoInterfaceDeclaration.marker() =
-        FAMILIES.firstOrNull { resideInPackage(it.packages) && hasNameEndingWith(it.suffix) && name != it.marker }
+        FAMILIES.takeIf { families -> families.none { it.marker == name } }
+            ?.firstOrNull { resideInPackage(it.packages) && hasNameEndingWith(it.suffix) }
             ?.marker
 
     private data class Family(val packages: String, val suffix: String, val marker: String)
@@ -178,6 +179,8 @@ class SourceRulesTest {
         const val PUBLISHED = "published"
 
         val FAMILIES = listOf(
+            // Before Event, so that an integration event family isn't taken for a domain one
+            Family("io.dfox.commerce.domain..", "IntegrationEvent", "IntegrationEvent"),
             Family("io.dfox.commerce.domain..", "Event", "DomainEvent"),
             Family("io.dfox.commerce.domain..", "Error", "DomainError"),
             Family("io.dfox.commerce.service..", "ServiceEvent", "ServiceEvent"),

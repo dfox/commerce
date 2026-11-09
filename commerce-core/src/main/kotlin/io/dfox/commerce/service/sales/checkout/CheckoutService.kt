@@ -1,5 +1,7 @@
 package io.dfox.commerce.service.sales.checkout
 
+import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.sales.published.OrderId
 import com.github.michaelbull.result.*
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CartEmpty
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CartRefused
@@ -338,10 +340,8 @@ class CheckoutService(
             throw IllegalStateException("Could not place order ${checkout.id}, whose ID only this checkout uses: $error")
         }
 
-        val _ = inventoryRepository.commit(checkout.reservationId, clock()).getOrElse { error ->
-            throw IllegalStateException("Could not commit reservation ${checkout.reservationId}, which is pinned: $error")
-        }
-
+        // Completing publishes CheckoutPaid, and inventory sells the pinned stock when it hears of
+        // it, so the stock shows as held for a moment after the sale
         return save(checkout, paying(checkout).complete(clock()))
     }
 

@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.inventory
 
+import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.*
 import io.dfox.commerce.domain.inventory.*
@@ -722,5 +724,27 @@ class InMemoryInventoryRepositoryTest {
             repository.returnStock(returnId, mapOf(productA to 1, productB to 0), at)
         )
         assertNull(repository.findItem(productA))
+    }
+
+    @Test
+    fun testARestockIsPublishedOnceHoweverManyProductsItHas() = runBlocking {
+        val outbox = InMemoryOutbox<InventoryIntegrationEvent>("inventory")
+        val repository = InMemoryInventoryRepository(outbox)
+        val restockId = RestockId.random()
+
+        repository.returnStock(restockId, mapOf(productA to 1, productB to 2), at).assertOk()
+
+        assertEquals(listOf(StockRestocked(restockId)), outbox.readAfter(0, 10).map { it.event })
+    }
+
+    @Test
+    fun testAPinnedReservationDoesNotStopItsHolderReservingAgain() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        val first = pinned(reservationOf(productA to 1, holder = "cart-1"))
+
+        repository.reserve(reservationOf(productA to 2, holder = "cart-1"), at).assertOk()
+        repository.commit(first.id, at).assertOk()
+
+        assertStock(productA, 9, 2)
     }
 }

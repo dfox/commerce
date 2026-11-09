@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.sales.order
 
+import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.domain.sales.published.ReturnId
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -9,17 +11,19 @@ import io.dfox.commerce.service.eventFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ConcurrentLinkedQueue
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.infrastructure.InMemoryOutbox
 
 /**
  * Orders are locked optimistically, as carts are: a change is saved only if the order is still at
- * the version it was decided from, which is checked inside [ConcurrentHashMap.compute].
+ * the version it was decided from, which is checked inside [ConcurrentHashMap.compute]. What other
+ * contexts should hear of a change goes to sales' [outbox] in the same step.
  */
-class InMemoryOrderRepository : OrderRepository {
+class InMemoryOrderRepository(
+    private val outbox: InMemoryOutbox<SalesIntegrationEvent> = InMemoryOutbox("sales")
+) : OrderRepository {
 
     private val ordersById = ConcurrentHashMap<OrderId, Order>()
-
-    private val history = ConcurrentLinkedQueue<OrderEvent>()
 
     private val _events = eventFlow<OrderEvent>()
 
@@ -30,7 +34,9 @@ class InMemoryOrderRepository : OrderRepository {
 
     override suspend fun findById(id: OrderId): Order? = ordersById[id]
 
-    override suspend fun findEvents(): List<OrderEvent> = history.toList()
+    override suspend fun findByReturn(returnId: ReturnId): Order? =
+        ordersById.values.find { order -> order.findReturn(returnId) != null }
+
 
     override suspend fun save(event: OrderEvent): Result<Unit, OrderRepositoryError> {
         var result: Result<Unit, OrderRepositoryError> = Ok(Unit)
@@ -56,10 +62,10 @@ class InMemoryOrderRepository : OrderRepository {
             else {
                 order.applyEvent(event)
             }
-            // Recorded under the order's lock, so its events are in the history in sequence, and
-            // only once saved, so the history never holds a refused event
-            if (result.isOk) {
-                history.add(event)
+            // Under the order's lock, so its integration events are in the outbox in sequence,
+            // and only once saved, so the outbox never holds one for a refused change
+            if (result.isOk && saved != null) {
+                saved.integrationEventFor(event)?.let { outbox.append(it) }
             }
             saved
         }

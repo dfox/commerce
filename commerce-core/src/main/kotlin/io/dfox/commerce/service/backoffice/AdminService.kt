@@ -19,6 +19,8 @@ import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsuffic
 import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.eventFlow
 import io.dfox.commerce.service.now
+import io.dfox.commerce.service.SubscriptionMonitor
+import io.dfox.commerce.service.SubscriptionStatus
 import io.dfox.commerce.service.reporting.ProductSales
 import io.dfox.commerce.service.reporting.ProductSalesReadModel
 
@@ -27,6 +29,7 @@ class AdminService(
     private val inventoryRepository: InventoryRepository,
     private val orderRepository: OrderRepository,
     private val productSales: ProductSalesReadModel,
+    private val subscriptions: SubscriptionMonitor,
     private val clock: () -> Instant = ::now
 ) {
     val events: SharedFlow<ProductEvent> = productRepository.events
@@ -65,6 +68,9 @@ class AdminService(
         val _ = _serviceEvents.tryEmit(SalesRebuilt(clock(), sales.orders.size))
         return viewOf(sales)
     }
+
+    /** How far each subscription between contexts has got, which shows how far behind each one is */
+    suspend fun findSubscriptions(): List<SubscriptionStatus> = subscriptions.findStatuses()
 
     /** Every order, newest first */
     suspend fun findOrders(): List<Order> = orderRepository.findAll()

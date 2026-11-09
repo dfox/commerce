@@ -1,18 +1,18 @@
 package io.dfox.commerce.service.reporting
 
-import io.dfox.commerce.domain.sales.order.OrderEvent
-import io.dfox.commerce.domain.sales.order.OrderId
-import io.dfox.commerce.domain.sales.order.OrderPlaced
-import io.dfox.commerce.domain.sales.order.ReturnId
-import io.dfox.commerce.domain.sales.order.ReturnRefundFailed
-import io.dfox.commerce.domain.sales.order.ReturnRefunded
-import io.dfox.commerce.domain.sales.order.ReturnRestocked
-import io.dfox.commerce.domain.sales.order.ReturnStarted
 import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.sales.published.CheckoutPaid
+import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.domain.sales.published.RefundIssued
+import io.dfox.commerce.domain.sales.published.RefundRequested
+import io.dfox.commerce.domain.sales.published.ReturnAccepted
+import io.dfox.commerce.domain.sales.published.ReturnId
+import io.dfox.commerce.domain.sales.published.SaleRecorded
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 
 /**
- * How much of each product has sold, less what was refunded, folded from order events. It's a read
- * model, so it can be thrown away and built again from the events at any time. [orders] and
+ * How much of each product has sold, less what was refunded, folded from what sales publishes. It's
+ * a read model, so it can be thrown away and built again from sales' outbox at any time. [orders] and
  * [refunds] are those already counted, so an event seen twice, such as in a rebuild and then live,
  * is only counted once.
  */
@@ -25,12 +25,12 @@ data class ProductSales private constructor(
     companion object {
         val EMPTY = ProductSales(emptyMap(), emptySet(), emptySet())
 
-        fun replay(events: List<OrderEvent>): ProductSales = events.fold(EMPTY, ProductSales::apply)
+        fun replay(events: List<SalesIntegrationEvent>): ProductSales = events.fold(EMPTY, ProductSales::apply)
     }
 
-    fun apply(event: OrderEvent): ProductSales =
+    fun apply(event: SalesIntegrationEvent): ProductSales =
         when (event) {
-            is OrderPlaced ->
+            is SaleRecorded ->
                 if (event.orderId in orders) {
                     this
                 }
@@ -49,7 +49,7 @@ data class ProductSales private constructor(
                     )
                 }
             // Money only changes hands when a refund is made, so that's when a sale is taken off
-            is ReturnRefunded ->
+            is RefundIssued ->
                 if (event.returnId in refunds) {
                     this
                 }
@@ -67,6 +67,6 @@ data class ProductSales private constructor(
                         refunds = refunds + event.returnId
                     )
                 }
-            is ReturnStarted, is ReturnRestocked, is ReturnRefundFailed -> this
+            is CheckoutPaid, is ReturnAccepted, is RefundRequested -> this
         }
 }

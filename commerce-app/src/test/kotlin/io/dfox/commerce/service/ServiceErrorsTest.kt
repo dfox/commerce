@@ -1,6 +1,9 @@
 package io.dfox.commerce.service
 
-import io.dfox.commerce.domain.sales.checkout.CheckoutId
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.Subscriptions
+import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutNotFound
 import io.dfox.commerce.infrastructure.sales.checkout.InMemoryCheckoutRepository
 import io.dfox.commerce.domain.sales.cart.InvalidQuantity
@@ -44,7 +47,8 @@ class ServiceErrorsTest {
     private val productRepository = InMemoryProductRepository()
     private val inventoryRepository = InMemoryInventoryRepository()
     private val checkoutRepository = InMemoryCheckoutRepository()
-    private val orderRepository = InMemoryOrderRepository()
+    private val salesOutbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
+    private val orderRepository = InMemoryOrderRepository(salesOutbox)
     private val cartService = CartService(cartRepository, productRepository, inventoryRepository, checkoutRepository)
     private val checkoutService = CheckoutService(
         cartRepository,
@@ -58,7 +62,8 @@ class ServiceErrorsTest {
         productRepository,
         inventoryRepository,
         orderRepository,
-        productSales = InMemoryProductSalesReadModel(orderRepository)
+        productSales = InMemoryProductSalesReadModel(salesOutbox),
+        subscriptions = Subscriptions(emptyList())
     )
 
     private suspend fun saveCartWithItem() {

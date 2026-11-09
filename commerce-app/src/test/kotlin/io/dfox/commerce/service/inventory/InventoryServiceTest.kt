@@ -1,0 +1,75 @@
+package io.dfox.commerce.service.inventory
+
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationLine
+import io.dfox.commerce.domain.inventory.ReservationStatus
+import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import io.dfox.commerce.domain.inventory.published.RestockId
+import io.dfox.commerce.domain.inventory.published.StockRestocked
+import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.sales.published.CheckoutPaid
+import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.domain.sales.published.ReturnAccepted
+import io.dfox.commerce.domain.sales.published.ReturnId
+import io.dfox.commerce.domain.sales.published.SalesLine
+import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+
+class InventoryServiceTest {
+
+    private val at = Instant.parse("2026-01-01T12:00:00Z")
+    private val lamp = ProductId.random()
+    private val outbox = InMemoryOutbox<InventoryIntegrationEvent>("inventory")
+    private val repository = InMemoryInventoryRepository(outbox)
+    private val service = InventoryService(repository) { at }
+
+    private fun accepted(quantity: Int): ReturnAccepted {
+        val returnId = ReturnId.random()
+        return ReturnAccepted(
+            OrderId.random(),
+            returnId,
+            restockId = RestockId(returnId.value),
+            lines = listOf(SalesLine(lamp, quantity, lineTotal = Money.usd(1000L * quantity).unwrap()))
+        )
+    }
+
+    @Test
+    fun testTakesAReturnBackOnceHoweverOftenItHearsOfIt() = runBlocking {
+        val accepted = accepted(2)
+
+        service.handle(accepted).unwrap()
+        service.handle(accepted).unwrap()
+
+        assertEquals(2, repository.findItem(lamp)?.onHand)
+        assertEquals(listOf(StockRestocked(accepted.restockId)), outbox.readAfter(0, 10).map { it.event })
+    }
+
+    @Test
+    fun testSellsWhatAPaidCheckoutHeldOnceHoweverOftenItHearsOfIt() = runBlocking {
+        repository.receive(lamp, 5, at).unwrap()
+        val reservation = Reservation(
+            ReservationId.random(),
+            holder = "cart-1",
+            lines = listOf(ReservationLine(lamp, 2)),
+            expiresAt = at + 10.minutes
+        )
+        val _ = repository.reserve(reservation, at).unwrap()
+        val _ = repository.pin(reservation.id, at).unwrap()
+        val paid = CheckoutPaid(CheckoutId.random(), reservation.id)
+
+        service.handle(paid).unwrap()
+        service.handle(paid).unwrap()
+
+        assertEquals(ReservationStatus.Committed, repository.findReservation(reservation.id)?.status)
+        assertEquals(3, repository.findItem(lamp)?.onHand)
+    }
+}

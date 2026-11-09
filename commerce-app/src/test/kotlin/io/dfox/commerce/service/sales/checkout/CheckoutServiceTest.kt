@@ -1,5 +1,10 @@
 package io.dfox.commerce.service.sales.checkout
 
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.Subscription
+import io.dfox.commerce.service.inventory.InventoryService
+import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.*
 import io.dfox.commerce.infrastructure.sales.checkout.InMemoryCheckoutRepository
 import io.dfox.commerce.domain.payments.InvalidPaymentMethod as ProcessorInvalidPaymentMethod
@@ -81,7 +86,12 @@ class CheckoutServiceTest {
 
     private val productRepository = InMemoryProductRepository()
     private val inventoryRepository = InMemoryInventoryRepository()
-    private val checkoutRepository = InMemoryCheckoutRepository()
+    private val salesOutbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
+    private val checkoutRepository = InMemoryCheckoutRepository(salesOutbox)
+
+    /** How inventory sells paid-for stock: it hears of each paid checkout from sales' outbox */
+    private val inventoryReactions =
+        Subscription("inventory-from-sales", salesOutbox) { event -> InventoryService(inventoryRepository) { time }.handle(event) }
     private val orderRepository = InMemoryOrderRepository()
     private val paymentProcessor = FakePaymentProcessor()
     private val cartRepository = InterleavingCartRepository()
@@ -142,7 +152,9 @@ class CheckoutServiceTest {
         inventoryRepository.receive(id, stock, time).unwrap()
     }
 
+    /** Lets inventory catch up with what sales has published first, as it soon would */
     private suspend fun assertStock(productId: ProductId, onHand: Int, reserved: Int) {
+        val _ = inventoryReactions.runOnce()
         val item = assertNotNull(inventoryRepository.findItem(productId))
         assertEquals(onHand, item.onHand)
         assertEquals(reserved, item.reserved)
@@ -565,6 +577,8 @@ class CheckoutServiceTest {
         val completed = service.complete(checkout.id, succeedingCard).unwrap().checkout
 
         assertEquals(CheckoutStatus.Completed, completed.status)
+        assertEquals(ReservationStatus.Pinned, inventoryRepository.findReservation(checkout.reservationId)?.status)
+        val _ = inventoryReactions.runOnce()
         assertEquals(ReservationStatus.Committed, inventoryRepository.findReservation(checkout.reservationId)?.status)
         assertStock(productA, 3, 0)
         assertStock(productB, 2, 0)

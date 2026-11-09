@@ -1,5 +1,7 @@
 package io.dfox.commerce.domain.sales.checkout
 
+import io.dfox.commerce.domain.sales.published.CheckoutId
+
 sealed interface CheckoutRepositoryError : CheckoutError
 
 data class CheckoutAlreadyExists(val checkoutId: CheckoutId): CheckoutRepositoryError

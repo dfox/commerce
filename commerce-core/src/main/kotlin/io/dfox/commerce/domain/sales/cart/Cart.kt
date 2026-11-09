@@ -1,7 +1,7 @@
 package io.dfox.commerce.domain.sales.cart
 
 import io.dfox.commerce.domain.catalog.published.ProductId
-import io.dfox.commerce.domain.sales.checkout.CheckoutId
+import io.dfox.commerce.domain.sales.published.CheckoutId
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result

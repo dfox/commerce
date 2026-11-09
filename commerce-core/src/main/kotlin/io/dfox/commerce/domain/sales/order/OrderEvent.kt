@@ -1,5 +1,7 @@
 package io.dfox.commerce.domain.sales.order
 
+import io.dfox.commerce.domain.sales.published.ReturnId
+import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.cart.CartId
 import kotlin.time.Instant
 import io.dfox.commerce.domain.DomainEvent

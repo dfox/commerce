@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer
 import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.domain.payments.PaymentFailed
+import io.dfox.commerce.domain.Positioned
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
 import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.http.commerceObjectMapper
@@ -53,12 +54,20 @@ private val eventMapper = commerceObjectMapper.copy().registerModule(
     }
 )
 
-/** The message as JSON, with a type because most messages don't say what they are. */
+/**
+ * The message as JSON, with a type because most messages don't say what they are. An integration
+ * event from an outbox is written as itself, with its position in the outbox.
+ */
 private fun toJson(message: Any): String =
     try {
-        val json = eventMapper.valueToTree<JsonNode>(message)
+        val event = if (message is Positioned<*>) message.event ?: message else message
+        val json = eventMapper.valueToTree<JsonNode>(event)
         if (json is ObjectNode) {
-            eventMapper.createObjectNode().put("type", message.javaClass.simpleName).setAll<ObjectNode>(json).toString()
+            val typed = eventMapper.createObjectNode().put("type", event.javaClass.simpleName)
+            if (message is Positioned<*>) {
+                typed.put("position", message.position)
+            }
+            typed.setAll<ObjectNode>(json).toString()
         }
         else {
             json.toString()

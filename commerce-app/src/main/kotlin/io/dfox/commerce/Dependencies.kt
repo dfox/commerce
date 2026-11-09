@@ -24,6 +24,16 @@ import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.sales.cart.CartService
 import io.dfox.commerce.service.sales.checkout.CheckoutService
 import io.dfox.commerce.service.sales.order.ReturnService
+import io.dfox.commerce.service.inventory.InventoryService
+import io.dfox.commerce.service.payments.RefundService
+import io.dfox.commerce.domain.payments.RefundRepository
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
+import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
+import io.dfox.commerce.infrastructure.InMemoryOutbox
+import io.dfox.commerce.infrastructure.Subscription
+import io.dfox.commerce.infrastructure.Subscriptions
+import io.dfox.commerce.infrastructure.payments.InMemoryRefundRepository
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.merge
@@ -31,12 +41,20 @@ import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
+/**
+ * Every component, wired by hand. Each context has one outbox, which its repositories write to,
+ * and the subscriptions carry what one context publishes to the contexts that react to it.
+ */
 open class Dependencies(
     val cartRepository: CartRepository = InMemoryCartRepository(),
     val productRepository: ProductRepository = InMemoryProductRepository(),
-    val inventoryRepository: InventoryRepository = InMemoryInventoryRepository(),
-    val checkoutRepository: CheckoutRepository = InMemoryCheckoutRepository(),
-    val orderRepository: OrderRepository = InMemoryOrderRepository(),
+    val salesOutbox: InMemoryOutbox<SalesIntegrationEvent> = InMemoryOutbox("sales"),
+    val inventoryOutbox: InMemoryOutbox<InventoryIntegrationEvent> = InMemoryOutbox("inventory"),
+    val paymentsOutbox: InMemoryOutbox<PaymentsIntegrationEvent> = InMemoryOutbox("payments"),
+    val inventoryRepository: InventoryRepository = InMemoryInventoryRepository(inventoryOutbox),
+    val checkoutRepository: CheckoutRepository = InMemoryCheckoutRepository(salesOutbox),
+    val orderRepository: OrderRepository = InMemoryOrderRepository(salesOutbox),
+    val refundRepository: RefundRepository = InMemoryRefundRepository(paymentsOutbox),
     val paymentProcessor: PaymentProcessor = FakePaymentProcessor(),
     jobInterval: Duration = 5.seconds
 ) {
@@ -56,19 +74,34 @@ open class Dependencies(
         paymentProcessor
     )
 
-    val productSales = InMemoryProductSalesReadModel(orderRepository)
+    val returnService = ReturnService(orderRepository)
+
+    val inventoryService = InventoryService(inventoryRepository)
+
+    val refundService = RefundService(paymentProcessor, refundRepository)
+
+    val productSales = InMemoryProductSalesReadModel(salesOutbox)
+
+    val revenueService = RevenueService(salesOutbox)
+
+    /** Who reacts to what. Each runs on its own, from its own checkpoint. */
+    val subscriptions = Subscriptions(
+        listOf(
+            Subscription("inventory-from-sales", salesOutbox) { event -> inventoryService.handle(event) },
+            Subscription("payments-from-sales", salesOutbox) { event -> refundService.handle(event) },
+            Subscription("sales-from-inventory", inventoryOutbox) { event -> returnService.handle(event) },
+            Subscription("sales-from-payments", paymentsOutbox) { event -> returnService.handle(event) },
+            productSales.subscription,
+            revenueService.subscription
+        )
+    )
 
     val adminService = AdminService(
         productRepository,
         inventoryRepository,
         orderRepository,
-        productSales
-    )
-
-    val returnService = ReturnService(
-        orderRepository,
-        inventoryRepository,
-        paymentProcessor
+        productSales,
+        subscriptions
     )
 
     val cartSnapshotUpdates = PeriodicJob(jobInterval) {
@@ -79,13 +112,6 @@ open class Dependencies(
         val _ = checkoutService.expireReservations()
     }
 
-    /** Finishes returns that stopped part way, such as when the processor was unavailable */
-    val returnResumption = PeriodicJob(jobInterval) {
-        val _ = returnService.resumeReturns()
-    }
-
-    val revenueService = RevenueService(orderRepository)
-
     /** Every event and error in the application. Each collector gets the recent ones replayed. */
     val events: Flow<Any> = merge(
         cartRepository.events,
@@ -95,14 +121,19 @@ open class Dependencies(
         orderRepository.events,
         paymentProcessor.events,
         paymentProcessor.errors,
+        salesOutbox.appended,
+        inventoryOutbox.appended,
+        paymentsOutbox.appended,
+        subscriptions.problems,
         cartService.serviceEvents,
         checkoutService.serviceEvents,
         adminService.serviceEvents,
-        returnService.serviceEvents,
         cartService.errors,
         checkoutService.errors,
         adminService.errors,
-        returnService.errors
+        returnService.errors,
+        inventoryService.errors,
+        refundService.errors
     )
 
     init {

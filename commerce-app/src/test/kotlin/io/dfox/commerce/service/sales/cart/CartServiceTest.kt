@@ -1,7 +1,7 @@
 package io.dfox.commerce.service.sales.cart
 
 import io.dfox.commerce.domain.sales.checkout.Checkout
-import io.dfox.commerce.domain.sales.checkout.CheckoutId
+import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
 import io.dfox.commerce.infrastructure.sales.checkout.InMemoryCheckoutRepository
 import io.dfox.commerce.domain.sales.cart.QuantityLimitExceeded

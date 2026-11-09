@@ -19,9 +19,10 @@
 | `GET /events` | SSE stream of domain events. See [Events](events.md#the-event-stream-over-sse). |
 | `GET /admin/revenue` | SSE stream of the money made from orders |
 | `GET /admin/orders` | All orders, newest first, each with its returns |
-| `POST /admin/orders/{id}/returns` | Return items from an order, as `{"lines":[{"productId":…,"quantity":1}]}`. Returns 201 with the order, which lists its returns and how many of each line can still come back. A refund that can't happen yet finishes later. See [Returns](returns.md). |
+| `POST /admin/orders/{id}/returns` | Start returning items from an order, as `{"lines":[{"productId":…,"quantity":1}]}`. Returns 201 with the order, with the return `STARTED`, and how many of each line can still come back. Inventory, payments and sales finish it on their own a moment later. See [Returns](returns.md). |
 | `GET /admin/sales` | Units sold and revenue for each product that has sold, best seller first, and how many orders they're counted from. It can be a moment behind the latest order. |
-| `POST /admin/sales/rebuild` | Throw the sales away and build them again from every order event, and return them |
+| `POST /admin/sales/rebuild` | Throw the sales away and build them again from everything in sales' outbox, and return them |
+| `GET /admin/subscriptions` | How far each subscription between contexts has got: its checkpoint, the head of the outbox it reads, how far behind it is, how many events it parked, and its latest error |
 | `GET /admin/products` | All products with their versions and stock levels |
 | `POST /admin/products` | Create a product, with no stock. Returns 201. |
 | `PUT /admin/products/{id}` | Change a product's translations and price, sending the version that was read |

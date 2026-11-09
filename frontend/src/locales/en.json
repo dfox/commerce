@@ -113,7 +113,16 @@
     "returnsFor": "Returns from order {{order}}",
     "startedAt": "Started",
     "amount": "Amount",
-    "status": "Status"
+    "status": "Status",
+    "subscriptions": "Subscriptions",
+    "subscriptionsIntro": "Each context reacts to the others' events through a subscription, which reads them from where it left off. A subscription that is behind has events still to handle.",
+    "subscription": "Subscription",
+    "source": "Reads from",
+    "handled": "Handled",
+    "handledOf": "{{checkpoint}} of {{head}}",
+    "behind": "Behind",
+    "parked": "Parked",
+    "lastError": "Last error"
   },
   "eventLog": {
     "title": "Event log",
@@ -233,6 +242,7 @@
     "orderChanged": "This order has changed, so try again",
     "nothingToReturn": "Choose at least one item to return",
     "returnExceedsPurchase_one": "Only {{count}} of an item can still be returned",
-    "returnExceedsPurchase_other": "Only {{count}} of an item can still be returned"
+    "returnExceedsPurchase_other": "Only {{count}} of an item can still be returned",
+    "loadSubscriptions": "Could not load the subscriptions"
   }
 }
