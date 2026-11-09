@@ -1,0 +1,243 @@
+package io.dfox.commerce.http
+
+import io.dfox.commerce.domain.sales.checkout.*
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.cart.CartAlreadyExists
+import io.dfox.commerce.domain.sales.cart.CartError
+import io.dfox.commerce.domain.sales.cart.CartNotFound
+import io.dfox.commerce.domain.sales.cart.CartVersionConflict
+import io.dfox.commerce.domain.sales.cart.CheckoutInProgress
+import io.dfox.commerce.domain.sales.cart.InvalidQuantity
+import io.dfox.commerce.domain.sales.cart.ItemNotInCart
+import io.dfox.commerce.domain.sales.cart.ProductVersionNotNewer
+import io.dfox.commerce.domain.sales.cart.QuantityLimitExceeded
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.payments.AuthorizationClosed
+import io.dfox.commerce.domain.payments.AuthorizationNotFound
+import io.dfox.commerce.domain.payments.CaptureNotFound
+import io.dfox.commerce.domain.payments.RefundExceedsCapture
+import io.dfox.commerce.domain.payments.RefundRefused
+import io.dfox.commerce.domain.payments.InvalidPaymentMethod
+import io.dfox.commerce.domain.payments.PaymentDeclined
+import io.dfox.commerce.domain.payments.PaymentError
+import io.dfox.commerce.domain.payments.PaymentUnavailable
+import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.mapBoth
+import io.dfox.commerce.api.AcknowledgeCartItemChanges
+import io.dfox.commerce.api.AddCartItem
+import io.dfox.commerce.api.ApiError
+import io.dfox.commerce.api.CompleteCheckout
+import io.dfox.commerce.domain.payments.PaymentMethod
+import io.dfox.commerce.api.UpdateCartItemQuantity
+import io.dfox.commerce.api.toApi
+import io.dfox.commerce.service.sales.cart.CartService
+import io.dfox.commerce.service.sales.cart.CartServiceError
+import io.dfox.commerce.service.sales.cart.CartView
+import io.dfox.commerce.service.sales.checkout.CheckoutService
+import io.dfox.commerce.service.sales.checkout.CheckoutServiceError
+import io.dfox.commerce.service.sales.checkout.CheckoutView
+import io.ktor.http.*
+import io.ktor.server.request.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import io.ktor.server.util.*
+
+/** What a shopper does: browse products, fill a cart and check it out */
+fun Route.shopRoutes(
+    cartService: CartService,
+    checkoutService: CheckoutService
+) {
+    get("/cart/{id}") {
+        val id = call.pathId("id", ::CartId)
+
+        call.respondCart(cartService.findCart(id))
+    }
+
+    get("/products") {
+        val languages = call.languages()
+
+        call.respond(cartService.findProducts().map { it.toApi(languages) }.sortedByName(languages) { it.name })
+    }
+
+    post("/cart/{id}/items") {
+        val item = call.receive<AddCartItem>()
+        val id = call.pathId("id", ::CartId)
+
+        call.respondCart(cartService.addItem(id, ProductId(item.productId), item.quantity))
+    }
+
+    patch("/cart/{id}/items/{productId}") {
+        val quantity = call.receive<UpdateCartItemQuantity>().quantity
+        val id = call.pathId("id", ::CartId)
+        val productId = call.pathId("productId", ::ProductId)
+
+        call.respondCart(cartService.changeItemQuantity(id, productId, quantity))
+    }
+
+    post("/cart/{id}/items/{productId}/acknowledge") {
+        val productVersion = call.receive<AcknowledgeCartItemChanges>().productVersion
+        val id = call.pathId("id", ::CartId)
+        val productId = call.pathId("productId", ::ProductId)
+
+        call.respondCart(cartService.acknowledgeChanges(id, productId, productVersion))
+    }
+
+    delete("/cart/{id}/items/{productId}") {
+        val id = call.pathId("id", ::CartId)
+        val productId = call.pathId("productId", ::ProductId)
+
+        call.respondCart(cartService.removeItem(id, productId))
+    }
+
+    post("/cart/{id}/checkout") {
+        val id = call.pathId("id", ::CartId)
+
+        call.respondCheckout(checkoutService.start(id))
+    }
+
+    get("/cart/{id}/checkout") {
+        val id = call.pathId("id", ::CartId)
+        val checkout = checkoutService.findActive(id)
+
+        if (checkout == null) {
+            call.respond(HttpStatusCode.NotFound)
+        }
+        else {
+            call.respond(checkout.toApi(call.languages()))
+        }
+    }
+
+    post("/checkout/{id}/complete") {
+        val id = call.pathId("id", ::CheckoutId)
+        val method = PaymentMethod(call.receive<CompleteCheckout>().paymentMethod)
+
+        call.respondCheckout(checkoutService.complete(id, method))
+    }
+
+    post("/checkout/{id}/cancel") {
+        val id = call.pathId("id", ::CheckoutId)
+
+        call.respondCheckout(checkoutService.cancel(id))
+    }
+}
+
+private suspend fun RoutingCall.respondCart(result: Result<CartView, CartServiceError>) {
+    result.mapBoth(
+        success = { cart -> respond(cart.toApi(languages())) },
+        failure = { error -> respondCartServiceError(error) }
+    )
+}
+
+private suspend fun RoutingCall.respondCheckout(result: Result<CheckoutView, CheckoutServiceError>) {
+    result.mapBoth(
+        success = { checkout -> respond(checkout.toApi(languages())) },
+        failure = { error -> respondCheckoutServiceError(error) }
+    )
+}
+
+private suspend fun RoutingCall.respondCheckoutServiceError(error: CheckoutServiceError) {
+    when (error) {
+        is CheckoutServiceError.CartRefused ->
+            respondCartError(error.error)
+        is CheckoutServiceError.CheckoutRefused ->
+            respondCheckoutError(error.error)
+        // Another request is part way through starting one, so trying again gets it
+        is CheckoutServiceError.CheckoutStarting ->
+            respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
+        is CheckoutServiceError.PaymentRefused ->
+            respondPaymentError(error.error)
+        is CheckoutServiceError.CartEmpty ->
+            respond(HttpStatusCode.Conflict, ApiError.CartEmpty)
+        is CheckoutServiceError.InsufficientStock ->
+            respond(HttpStatusCode.Conflict, error.shortages.toApiError(languages()))
+        // The checkout exists, but completing it conflicts with what's now in the catalog
+        is CheckoutServiceError.ProductsNotFound ->
+            respond(HttpStatusCode.Conflict, ApiError.ProductsNotFound(error.productIds.map { it.value }))
+        is CheckoutServiceError.CheckoutExpiryFailed ->
+            throw IllegalStateException("Background failure returned to a request: $error")
+    }
+}
+
+private suspend fun RoutingCall.respondCheckoutError(error: CheckoutError) {
+    when (error) {
+        is CheckoutNotFound ->
+            respond(HttpStatusCode.NotFound)
+        is CheckoutCompleting ->
+            respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
+        is CheckoutClosed ->
+            respond(HttpStatusCode.Conflict, error.status.toClosedError())
+        // A conflict is decided again from the latest checkout, a new checkout has a new ID, and
+        // only the sweep expires one
+        is CheckoutVersionConflict, is CheckoutAlreadyExists, is CheckoutNotExpired ->
+            throw IllegalStateException("A checkout request can't be refused this way: $error")
+    }
+}
+
+private suspend fun RoutingCall.respondPaymentError(error: PaymentError) {
+    when (error) {
+        // A decline is the shopper's to fix with another card, as card processors such as Stripe
+        // answer with 402
+        is PaymentDeclined ->
+            respond(HttpStatusCode.PaymentRequired, ApiError.PaymentDeclined(error.reason.name))
+        is InvalidPaymentMethod ->
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidPaymentMethod)
+        PaymentUnavailable ->
+            respond(HttpStatusCode.ServiceUnavailable, ApiError.PaymentUnavailable)
+        // The checkout captures the authorization that it has just made, once, and never refunds
+        is AuthorizationNotFound, is AuthorizationClosed, is CaptureNotFound, is RefundExceedsCapture,
+        is RefundRefused ->
+            throw IllegalStateException("A checkout's payment can't be refused this way: $error")
+    }
+}
+
+private fun CheckoutStatus.toClosedError(): ApiError =
+    when (this) {
+        CheckoutStatus.Completed -> ApiError.CheckoutCompleted
+        is CheckoutStatus.Ended -> when (reason) {
+            EndReason.CANCELLED -> ApiError.CheckoutCancelled
+            EndReason.EXPIRED -> ApiError.CheckoutExpired
+            EndReason.CART_CHANGED -> ApiError.CartChanged
+        }
+        CheckoutStatus.Active, CheckoutStatus.Completing ->
+            throw IllegalStateException("Checkout isn't closed: $this")
+    }
+
+private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError) {
+    when (error) {
+        is CartServiceError.CartRefused ->
+            respondCartError(error.error)
+        is CartServiceError.ProductNotFound ->
+            respond(HttpStatusCode.NotFound)
+        is CartServiceError.ProductVersionNotFound ->
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidProductVersion)
+        is CartServiceError.InsufficientStock ->
+            respond(HttpStatusCode.Conflict, error.shortages.toApiError(languages()))
+        is CartServiceError.ProductsNotFound ->
+            respond(HttpStatusCode.Conflict, ApiError.ProductsNotFound(error.productIds.map { it.value }))
+        is CartServiceError.CartSnapshotFailed, is CartServiceError.CartSnapshotUpdatesFailed ->
+            throw IllegalStateException("Background failure returned to a request: $error")
+    }
+}
+
+private suspend fun RoutingCall.respondCartError(error: CartError) {
+    when (error) {
+        is InvalidQuantity ->
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidQuantity(error.quantity))
+        is QuantityLimitExceeded ->
+            respond(
+                HttpStatusCode.BadRequest,
+                ApiError.QuantityLimitExceeded(error.existingQuantity, error.requestedQuantity)
+            )
+        is CartNotFound, is ItemNotInCart ->
+            respond(HttpStatusCode.NotFound)
+        is CartVersionConflict ->
+            respond(HttpStatusCode.Conflict, ApiError.CartChanged)
+        is CheckoutInProgress ->
+            respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
+        is ProductVersionNotNewer ->
+            respond(HttpStatusCode.Conflict, ApiError.ChangesAlreadyAcknowledged)
+        // A route only changes a cart that already exists, which the service didn't need to know
+        is CartAlreadyExists ->
+            throw IllegalStateException("A cart change can't create a cart: $error")
+    }
+}

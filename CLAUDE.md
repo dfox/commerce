@@ -23,7 +23,8 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 >
 > - `domain` and `service` are pure. They don't log, schedule work, read the clock or use any framework. Infrastructure depends on them, never the other way round.
 > - Routes call services and never touch repositories. Each route makes one service call. Services return domain objects, or a view such as `CartView` when a response needs several aggregates, and routes convert them with `toApi`.
-> - Within `domain`, `service` and `infrastructure`, packages follow the business: everything about carts is in `domain.cart`, `service.cart` and `infrastructure.cart`. What several parts share stays at the layer's root.
+> - **Bounded contexts.** The domain is split into the catalog, inventory, sales and payments contexts (see `docs/contexts.md`). Within `domain`, `service` and `infrastructure`, packages are grouped by context and then by area: everything about carts is in `domain.sales.cart`, `service.sales.cart` and `infrastructure.sales.cart`. Reporting (`service.reporting`, `infrastructure.reporting`) and the back office (`service.backoffice`) sit outside the contexts. What every context shares stays at the layer's root, such as `Money` and `eventFlow()`.
+> - A context's domain imports only its own packages, the shared root, and other contexts' `published` packages, such as `domain.catalog.published` (enforced by `SourceRulesTest`). To let another context use something, move it into the `published` package rather than importing around the rule. Inventory and the catalog never depend on sales, not even its IDs. Services may cross contexts, which is an accepted gap.
 > - Use `api` in a build file only for what a module's public types expose, and `implementation` for everything else.
 >
 > **Core rules.**
@@ -50,12 +51,12 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 
 > You're changing the domain, in `commerce-core/src/main/kotlin/io/dfox/commerce/domain`.
 >
-> **Aggregates** (`Cart`, `Product`, `InventoryItem`, `Order`):
+> **Aggregates** (`Cart`, `Checkout`, `Order`, `Product`, `InventoryItem`):
 > - Have a `private constructor` (enforced for any class with an `apply…` function) and are made through a `create` that returns an event and an `applyCreate` that turns the creation event into the aggregate.
 > - Split every change into **decide** and **apply**. A decide method such as `addItem(productId, quantity, updatedAt)` checks the request and returns `Result<XEvent, XError>`, changing nothing. `applyEvent(event)` returns a new instance and is used both for live changes and replaying history.
 > - `applyEvent` checks that the event belongs to this aggregate and that its `sequenceNumber` is `version + 1`, and throws `IllegalStateException` otherwise. Match on the sealed event type exhaustively, with one `private fun applyXxx(event)` per non-trivial case.
 > - Use `init` blocks to enforce constructor invariants, throwing `IllegalArgumentException`.
-> - If only a particular caller may perform an operation, express that with a type rather than a check, as `Cart.heldBy(reservationId)` returns a `HeldCart` whose methods can't fail.
+> - If only a particular caller may perform an operation, express that with a type rather than a check, as `Cart.heldBy(checkoutId)` returns a `HeldCart`, and `Checkout.completing` a `CompletingCheckout`, whose methods can't fail.
 > - Use `@ConsistentCopyVisibility` on data classes with private constructors, so `copy` can't get around them.
 >
 > **Events** are past-tense facts in a sealed interface per aggregate, such as `CartEvent` with `CartItemAdded`, `CartItemQuantityUpdated` and `CartCheckedOut`. Each event is a `data class` carrying the aggregate's ID, `sequenceNumber`, `createdAt` and only the fields that describe the change. A creation event fixes its sequence number at 0 with a private primary constructor. Every family extends `DomainEvent` (enforced).
@@ -92,8 +93,8 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 
 > You're changing the HTTP layer, in `commerce-http`.
 >
-> - `api` holds wire types, separate from domain types even where the names match. Map with an extension `fun DomainX.toApi(…): X` or `fun XView.toApi(…): X` in the wire type's file. A mapping only picks the language and formats IDs and money: lookups and arithmetic belong in the service. When a file uses both, import the domain type under an alias, such as `import io.dfox.commerce.domain.cart.Cart as DomainCart`. IDs go over the wire as `Uuid` and money as `api.Money`, a decimal string with its currency.
-> - Routes live in `Routing.kt` and `AdminRouting.kt`. They call services only (importing a repository fails `SourceRulesTest`), resolve the request's language from `Accept-Language` with `languages()`, and pass it to the mapping. Services and the domain never see a current language.
+> - `api` holds wire types, separate from domain types even where the names match. Map with an extension `fun DomainX.toApi(…): X` or `fun XView.toApi(…): X` in the wire type's file. A mapping only picks the language and formats IDs and money: lookups and arithmetic belong in the service. When a file uses both, import the domain type under an alias, such as `import io.dfox.commerce.domain.sales.cart.Cart as DomainCart`. IDs go over the wire as `Uuid` and money as `api.Money`, a decimal string with its currency.
+> - Routes are grouped by who uses them: `ShopRouting.kt` for products, cart and checkout, `AdminRouting.kt` for `/admin`, and `EventRouting.kt` for `/events`. `Routing.kt` wires them together and holds the helpers they share, such as `languages()` and `pathId`. Routes call services only (importing a repository fails `SourceRulesTest`), resolve the request's language from `Accept-Language` with `languages()`, and pass it to the mapping. Services and the domain never see a current language.
 > - Map errors exhaustively: match the service's wrapper, then the domain error inside it. Status codes: 400 for invalid input, 402 for a declined card, 404 (empty body) for something unknown, 409 for a valid request that conflicts with current state, 503 when payment is unavailable. Treat a `ServiceFailure` or an impossible wrapped error as a bug and throw.
 > - Error bodies are `ApiError`: a sealed class with a stable SCREAMING_SNAKE `code` and only the values needed to word a message. The client owns the wording. Field problems are `FieldProblem` with a dotted path, such as `translations.es.name`.
 > - New domain events need a case in their family's `toApi` for `/events`, and that `when` is exhaustive, so the compiler will point to it.
@@ -105,10 +106,10 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 
 > You're changing infrastructure, in `commerce-app/src/main/kotlin/io/dfox/commerce/infrastructure`.
 >
-> - Implementations are named for what they are: `InMemoryXRepository`, `FakePaymentProcessor`. Each lives in the package matching its domain area.
+> - Implementations are named for what they are: `InMemoryXRepository`, `FakePaymentProcessor`. Each lives in the package matching its domain context and area, such as `infrastructure.sales.checkout`.
 > - Publish an event only after it's really saved, using a flow from `eventFlow()`.
 > - Return error classes for anything a caller can cause, such as a version conflict or duplicate SKU. Throw only for bugs.
-> - Follow each repository's concurrency strategy and keep its reasoning: carts and products are optimistic per aggregate, checked inside `ConcurrentHashMap.compute`; inventory is one coroutine `Mutex`, with every write going through `change { … }` and its `Change` inner class.
+> - Follow each repository's concurrency strategy and keep its reasoning: carts, products, checkouts and orders are optimistic per aggregate, checked inside `ConcurrentHashMap.compute`, and a checkout's version check is what lets only one request pay for it; inventory is one coroutine `Mutex`, with every write going through `change { … }` and its `Change` inner class.
 > - Wire new components in `Dependencies` by hand, as default constructor arguments where tests may want to swap them. Seed data goes in `Fixtures` and is saved through the same events as anything else.
 
 ---
@@ -174,5 +175,5 @@ These are the conventions visible in the existing Kotlin code. Formatting follow
 | Errors | The condition: `ItemNotInCart`, `InsufficientStock`, `DuplicateSku`. Service wrappers: `XRefused`. Background failures: `XFailed` |
 | Test doubles | `InMemoryX` for real in-memory implementations, `FakeX` for stand-ins, and a descriptive name for test-only fakes such as `ConflictingCartRepository` |
 | Files | One public top-level type per file, named after it. An area's error and event families each get their own file (`CartError.kt`, `CartEvent.kt`) |
-| Packages | Must match their directory (enforced) |
+| Packages | Grouped by context, then by area, such as `domain.sales.checkout`. What a context lets others use goes in its `published` package. Packages must match their directory (enforced) |
 | Import collisions | Alias the other layer's type: `Cart as DomainCart`, `CartItem as ApiCartItem` |

@@ -84,11 +84,11 @@ Within `domain`, `service` and `infrastructure`, packages are grouped by [bounde
 ### How a change travels
 
 ```
-App.tsx ──HTTP──▶ Routing.kt ──▶ CartService / CheckoutService ──▶ aggregate decides an event
-                                                                        │
-   EventLog.tsx ◀──SSE── /events ◀── repository's events flow ◀── repository saves it
-                                              │
-                                              └──▶ EventLogger (logback)
+App.tsx ──HTTP──▶ ShopRouting.kt ──▶ CartService / CheckoutService ──▶ aggregate decides an event
+                                                                            │
+   EventLog.tsx ◀──SSE── EventRouting.kt ◀── repository's events flow ◀── repository saves it
+                                                  │
+                                                  └──▶ EventLogger (logback)
 ```
 
 ### How far CQRS goes
