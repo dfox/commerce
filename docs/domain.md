@@ -6,7 +6,8 @@
 |---|---|
 | `Cart` | A shopper's basket: the products they've chosen and how many of each, before they check out. |
 | `InventoryItem` | The stock of one product: how many are on hand, how many are held for checkouts, and every change to those counts. |
-| `Reservation` | A checkout in progress: the stock held for a cart at the prices it was offered, until the purchase is completed, cancelled or expires. |
+| `Reservation` | Stock held for a holder until a time, which can be pinned while it's bought, then committed or released. Inventory doesn't know who the holder is or why it's held. |
+| `Checkout` | A shopper buying a cart: the prices fixed when it started, and whether it's active, being paid for, completed or ended, and why. |
 | `Order` | A completed purchase: what was bought, how many, and at what price, as it was at the time. |
 | `Product` | Something the store sells: its SKU, its name and description in each language, and its price. |
 
@@ -28,8 +29,8 @@ No domain object can be created in an invalid state, or made invalid by its meth
 - **Value objects** such as `Money`, `Sku`, `ProductText` and `ProductTranslations` have private constructors and a validating `of` or `parse` that returns a `Result`.
 - **Aggregates** have private constructors, so they can only be created through `create` and their events. `@ConsistentCopyVisibility` stops `copy` from getting around this.
 - **Creation events** such as `CartCreated` and `ProductCreated` have a private primary constructor that fixes their sequence number at 0.
-- **`init` blocks** enforce constructor invariants, such as `reserved in 0..onHand`, and a `Reservation` that's non-empty with no repeated product.
-- **Safe paths are types.** Where a value can't fail, it has a factory that returns it directly, such as `Money.zero`. A cart held by a checkout is reached through `Cart.heldBy`, whose `HeldCart` methods can't fail.
+- **`init` blocks** enforce constructor invariants, such as `reserved in 0..onHand`, and a `Reservation` or `Checkout` that's non-empty with no repeated product.
+- **Safe paths are types.** Where a value can't fail, it has a factory that returns it directly, such as `Money.zero`. A cart held by a checkout is reached through `Cart.heldBy`, whose `HeldCart` methods can't fail, and a checkout being paid for through `Checkout.completing`, whose `complete` and `abandon` can't fail.
 
 `Sku` is a small example. Nothing else needs to know the SKU format, but anything holding a `Sku` knows it's valid:
 

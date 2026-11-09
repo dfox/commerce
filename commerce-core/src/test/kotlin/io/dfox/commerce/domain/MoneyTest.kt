@@ -1,8 +1,5 @@
 package io.dfox.commerce.domain
 
-import io.dfox.commerce.domain.cart.CartId
-import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.inventory.ReservationId
 import com.github.michaelbull.result.unwrap
 import com.github.michaelbull.result.getError
 import io.dfox.commerce.validation.MaxDecimalPlacesExceeded
@@ -13,9 +10,6 @@ import java.util.Currency
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.time.Instant
-import io.dfox.commerce.domain.inventory.Reservation
-import io.dfox.commerce.domain.inventory.ReservationLine
 
 class MoneyTest {
 
@@ -101,22 +95,5 @@ class MoneyTest {
         val total = price * Int.MAX_VALUE + price
 
         assertEquals(BigDecimal("198070406285660843962385039.36"), total.amount)
-    }
-
-    @Test
-    fun testReservationTotalAddsItsLines() {
-        val reservation = Reservation(
-            id = ReservationId.random(),
-            cartId = CartId.random(),
-            cartVersion = 1,
-            lines = listOf(
-                ReservationLine(ProductId.random(), 2, Money.usd(1000).unwrap()),
-                ReservationLine(ProductId.random(), 3, Money.usd(250).unwrap())
-            ),
-            expiresAt = Instant.parse("2026-01-01T12:00:00Z")
-        )
-
-        assertEquals(Money.usd(2000).unwrap(), reservation.lines[0].lineTotal)
-        assertEquals(Money.usd(2750).unwrap(), reservation.total)
     }
 }

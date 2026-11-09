@@ -1,0 +1,81 @@
+package io.dfox.commerce.domain.checkout
+
+import io.dfox.commerce.domain.DomainEvent
+import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.inventory.ReservationId
+import kotlin.time.Instant
+
+/** A change to one checkout. A checkout's sequence numbers start at 0, with [CheckoutStarted]. */
+sealed interface CheckoutEvent : DomainEvent {
+    val checkoutId: CheckoutId
+    val sequenceNumber: Int
+    val createdAt: Instant
+}
+
+/**
+ * A checkout of the cart at [cartVersion] started, with its stock held under [reservationId] and
+ * its prices fixed in [lines], until [expiresAt]
+ */
+@ConsistentCopyVisibility
+data class CheckoutStarted private constructor(
+    override val checkoutId: CheckoutId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val cartId: CartId,
+    val cartVersion: Int,
+    val reservationId: ReservationId,
+    val lines: List<CheckoutLine>,
+    val expiresAt: Instant
+): CheckoutEvent {
+    constructor(
+        checkoutId: CheckoutId,
+        createdAt: Instant,
+        cartId: CartId,
+        cartVersion: Int,
+        reservationId: ReservationId,
+        lines: List<CheckoutLine>,
+        expiresAt: Instant
+    ): this(
+        checkoutId,
+        sequenceNumber = 0,
+        createdAt,
+        cartId,
+        cartVersion,
+        reservationId,
+        lines,
+        expiresAt
+    )
+
+    val total: Money
+        get() = lines.map { it.lineTotal }.reduce(Money::plus)
+}
+
+/** Paying for the checkout began, so it can't expire or be cancelled until that's over */
+data class CheckoutCompletionBegan(
+    override val checkoutId: CheckoutId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant
+): CheckoutEvent
+
+/** The payment didn't go through, so the checkout is active again */
+data class CheckoutCompletionAbandoned(
+    override val checkoutId: CheckoutId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant
+): CheckoutEvent
+
+/** The checkout's items were bought */
+data class CheckoutCompleted(
+    override val checkoutId: CheckoutId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant
+): CheckoutEvent
+
+/** The checkout ended without a sale, for [reason] */
+data class CheckoutEnded(
+    override val checkoutId: CheckoutId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val reason: EndReason
+): CheckoutEvent

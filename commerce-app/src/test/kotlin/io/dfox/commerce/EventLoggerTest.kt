@@ -1,8 +1,10 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.checkout.CheckoutClosed
+import io.dfox.commerce.domain.checkout.CheckoutStatus
+import io.dfox.commerce.domain.checkout.EndReason
 import io.dfox.commerce.domain.product.ProductVersionConflict
 import io.dfox.commerce.service.admin.AdminServiceError.ProductRefused
-import io.dfox.commerce.domain.inventory.ReservationClosed
 import io.dfox.commerce.domain.cart.CartNotFound as DomainCartNotFound
 import io.dfox.commerce.domain.product.toInput
 import io.dfox.commerce.domain.product.cents
@@ -23,16 +25,14 @@ import io.dfox.commerce.domain.payment.PaymentDeclined
 import io.dfox.commerce.domain.payment.DeclineReason
 import io.dfox.commerce.domain.product.ProductText
 import io.dfox.commerce.domain.product.ProductUpdated
-import io.dfox.commerce.domain.inventory.ReleaseReason
-import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.domain.inventory.StockReceived
 import io.dfox.commerce.http.commerceObjectMapper
 import io.dfox.commerce.service.cart.CartServiceError.CartRefused
 import io.dfox.commerce.service.admin.AdminServiceError.InvalidProduct
 import io.dfox.commerce.service.cart.CartSnapshotsUpdated
 import io.dfox.commerce.service.ServiceError
-import io.dfox.commerce.service.checkout.CheckoutServiceError.InventoryRefused
-import io.dfox.commerce.service.checkout.CheckoutServiceError.ReservationExpiryFailed
+import io.dfox.commerce.service.checkout.CheckoutServiceError.CheckoutRefused
+import io.dfox.commerce.service.checkout.CheckoutServiceError.CheckoutExpiryFailed
 import io.dfox.commerce.validation.Required
 import io.dfox.commerce.validation.FieldInvalid
 import io.dfox.commerce.validation.MissingKey
@@ -239,32 +239,32 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsReservationStatusesThatHaveNoFields() {
+    fun testLogsCheckoutStatusesThatHaveNoFields() {
         val logged = logged(
-            InventoryRefused(ReservationClosed(ReservationStatus.Committed)),
-            InventoryRefused(ReservationClosed(ReservationStatus.Released(ReleaseReason.EXPIRED)))
+            CheckoutRefused(CheckoutClosed(CheckoutStatus.Completed)),
+            CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.EXPIRED)))
         )
 
-        assertEquals("ReservationClosed", logged[0].json()["error"]["type"].asText())
-        assertEquals("Committed", logged[0].json()["error"]["status"].asText())
-        assertEquals("Released(reason=EXPIRED)", logged[1].json()["error"]["status"].asText())
+        assertEquals("CheckoutClosed", logged[0].json()["error"]["type"].asText())
+        assertEquals("Completed", logged[0].json()["error"]["status"].asText())
+        assertEquals("Ended(reason=EXPIRED)", logged[1].json()["error"]["status"].asText())
     }
 
     @Test
     fun testLogsBackgroundFailuresAsErrorsWithTheStackTraceOutsideTheJson() {
-        val logged = logged(ReservationExpiryFailed(at, IllegalStateException("Sweep failed"))).single()
+        val logged = logged(CheckoutExpiryFailed(at, IllegalStateException("Sweep failed"))).single()
 
         assertEquals(Level.ERROR, logged.level)
         assertEquals("Sweep failed", logged.throwableProxy.message)
         val json = logged.json()
-        assertEquals("ReservationExpiryFailed", json["type"].asText())
+        assertEquals("CheckoutExpiryFailed", json["type"].asText())
         assertEquals("java.lang.IllegalStateException: Sweep failed", json["cause"].asText())
         assertFalse(logged.formattedMessage.contains("stackTrace"))
     }
 
     @Test
     fun testFailureThatIsAlsoAServiceErrorIsStillLoggedAsAnError() {
-        val error: ServiceError = ReservationExpiryFailed(at, IllegalStateException("Sweep failed"))
+        val error: ServiceError = CheckoutExpiryFailed(at, IllegalStateException("Sweep failed"))
 
         assertEquals(Level.ERROR, logged(error).single().level)
     }

@@ -9,11 +9,13 @@ import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
 import io.dfox.commerce.infrastructure.product.InMemoryProductRepository
 import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.product.Product
+import io.dfox.commerce.domain.checkout.CheckoutRepository
 import io.dfox.commerce.domain.order.OrderRepository
 import io.dfox.commerce.domain.payment.PaymentProcessor
 import io.dfox.commerce.domain.product.ProductRepository
 import io.dfox.commerce.service.now
 import io.dfox.commerce.infrastructure.payment.FakePaymentProcessor
+import io.dfox.commerce.infrastructure.checkout.InMemoryCheckoutRepository
 import io.dfox.commerce.infrastructure.order.InMemoryOrderRepository
 import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.infrastructure.revenue.RevenueService
@@ -33,6 +35,7 @@ open class Dependencies(
     val cartRepository: CartRepository = InMemoryCartRepository(),
     val productRepository: ProductRepository = InMemoryProductRepository(),
     val inventoryRepository: InventoryRepository = InMemoryInventoryRepository(),
+    val checkoutRepository: CheckoutRepository = InMemoryCheckoutRepository(),
     val orderRepository: OrderRepository = InMemoryOrderRepository(),
     val paymentProcessor: PaymentProcessor = FakePaymentProcessor(),
     jobInterval: Duration = 5.seconds
@@ -40,13 +43,15 @@ open class Dependencies(
     val cartService = CartService(
         cartRepository,
         productRepository,
-        inventoryRepository
+        inventoryRepository,
+        checkoutRepository
     )
 
     val checkoutService = CheckoutService(
         cartRepository,
         productRepository,
         inventoryRepository,
+        checkoutRepository,
         orderRepository,
         paymentProcessor
     )
@@ -85,6 +90,7 @@ open class Dependencies(
     val events: Flow<Any> = merge(
         cartRepository.events,
         inventoryRepository.events,
+        checkoutRepository.events,
         productRepository.events,
         orderRepository.events,
         paymentProcessor.events,

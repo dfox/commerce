@@ -9,46 +9,49 @@ import io.dfox.commerce.domain.cart.Cart
 import io.dfox.commerce.domain.cart.CartError
 import io.dfox.commerce.domain.cart.CartRepository
 import io.dfox.commerce.domain.cart.CheckoutInProgress
-import io.dfox.commerce.domain.inventory.ActiveReservationExists
-import io.dfox.commerce.domain.inventory.InsufficientStock
-import io.dfox.commerce.domain.inventory.InvalidStockQuantity
+import io.dfox.commerce.domain.checkout.CheckoutRepository
+import io.dfox.commerce.domain.checkout.CheckoutStatus
 import io.dfox.commerce.domain.inventory.InventoryRepository
-import io.dfox.commerce.domain.inventory.ReleaseReason
-import io.dfox.commerce.domain.inventory.ReservationClosed
-import io.dfox.commerce.domain.inventory.ReservationInProgress
-import io.dfox.commerce.domain.inventory.ReservationNotFound
-import io.dfox.commerce.domain.inventory.StockAlreadyReturned
-import io.dfox.commerce.domain.inventory.StockLimitExceeded
 import kotlin.time.Instant
 
 /**
- * The cart, no longer held by a checkout that ended without telling it, such as one that expired.
- * Expiry needs no timer, so the cart only learns of it when it's next used.
+ * The cart, no longer held by a checkout that has ended, such as one that expired. Expiry needs
+ * no timer, so the cart only learns of it when it's next used.
  *
- * Until something releases it, an expired reservation is only expired by the clock, and a request
- * that read the clock just before expiry could still begin completing it. So the reservation is
- * released before the cart is let go, which makes such a request fail rather than take money for
- * a cart that has changed. If it began completing first, the cart stays held.
+ * Until something records it, a checkout that's due to expire is only expired by the clock, and a
+ * request that read the clock just before expiry could still begin paying for it. So the expiry
+ * is recorded on the checkout before the cart is let go, which makes such a request fail rather
+ * than take money for a cart that has changed. If it began paying first, the cart stays held.
  */
 internal suspend fun releaseEndedCheckout(
     cart: Cart,
     cartRepository: CartRepository,
+    checkoutRepository: CheckoutRepository,
     inventoryRepository: InventoryRepository,
     at: Instant
 ): Result<Cart, CartError> {
-    val held = cart.heldCheckout
-    if (held == null || inventoryRepository.findActiveReservation(cart.id, at) != null) {
-        return Ok(cart)
+    val held = cart.heldCheckout ?: return Ok(cart)
+    val checkout = checkoutRepository.findById(held.checkoutId)
+        ?: throw IllegalStateException("Cart ${cart.id} is held by checkout ${held.checkoutId}, which doesn't exist")
+    when (checkout.statusAt(at)) {
+        // Still open, so the cart refuses to change while it's held
+        CheckoutStatus.Active, CheckoutStatus.Completing -> return Ok(cart)
+        // A checkout checks its cart out before it completes, so it can't have completed and still hold it
+        CheckoutStatus.Completed ->
+            throw IllegalStateException("Checkout ${checkout.id} completed but still holds cart ${cart.id}")
+        is CheckoutStatus.Ended -> Unit
     }
-    // Releasing again does nothing, so this is also right for a checkout that was cancelled
-    val _ = inventoryRepository.release(held.reservationId, ReleaseReason.EXPIRED, at).getOrElse { error ->
-        return when (error) {
-            is ReservationInProgress -> Err(CheckoutInProgress(held.reservationId))
-            // A checkout lets go of its cart before committing, so it can't be committed and still hold it
-            is ReservationClosed, is ReservationNotFound, is ActiveReservationExists, is InsufficientStock,
-            is InvalidStockQuantity, is StockLimitExceeded, is StockAlreadyReturned ->
-                throw IllegalStateException("Could not release ${held.reservationId}, which holds cart ${cart.id}: $error")
+    if (checkout.isExpiredAt(at)) {
+        val expired = checkout.expire(at).getOrElse { error ->
+            throw IllegalStateException("Could not expire checkout ${checkout.id}, which is due: $error")
         }
+        // Another request changed the checkout first, such as by beginning to pay for it
+        checkoutRepository.save(expired).getOrElse { return Err(CheckoutInProgress(checkout.id)) }
+    }
+    // Releasing again does nothing, so this is also right for stock that the sweep released. An
+    // ended checkout never pinned or committed its stock, so nothing else can refuse.
+    val _ = inventoryRepository.release(checkout.reservationId, at).getOrElse { error ->
+        throw IllegalStateException("Could not release ${checkout.reservationId} for ended checkout ${checkout.id}: $error")
     }
     val ended = held.endCheckout(at)
     return cartRepository.save(ended).map { cart.applyEvent(ended) }

@@ -5,7 +5,7 @@ import io.dfox.commerce.service.ServiceEvent
 
 sealed interface CheckoutServiceEvent : ServiceEvent
 
-data class ReservationsExpired(
+data class CheckoutsExpired(
     override val createdAt: Instant,
     val expired: Int
 ): CheckoutServiceEvent

@@ -1,6 +1,6 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.inventory.ReservationStatus
+import io.dfox.commerce.domain.checkout.CheckoutStatus
 import io.dfox.commerce.service.checkout.CheckoutView
 import java.util.Locale
 import kotlin.time.Instant
@@ -30,7 +30,7 @@ data class Checkout(
 )
 
 fun CheckoutView.toApi(languages: List<Locale.LanguageRange>): Checkout {
-    val apiItems = reservation.lines.map { line ->
+    val apiItems = checkout.lines.map { line ->
         val product = products[line.productId]
         CheckoutItem(
             productId = line.productId.value,
@@ -41,7 +41,7 @@ fun CheckoutView.toApi(languages: List<Locale.LanguageRange>): Checkout {
             lineTotal = line.lineTotal.toApi()
         )
     }
-    return with(reservation) { Checkout(
+    return with(checkout) { Checkout(
         id = id.value,
         cartId = cartId.value,
         status = status.toApi(),
@@ -51,10 +51,10 @@ fun CheckoutView.toApi(languages: List<Locale.LanguageRange>): Checkout {
     ) }
 }
 
-private fun ReservationStatus.toApi(): String =
+private fun CheckoutStatus.toApi(): String =
     when (this) {
-        ReservationStatus.Active -> "ACTIVE"
-        ReservationStatus.Completing -> "COMPLETING"
-        ReservationStatus.Committed -> "COMMITTED"
-        is ReservationStatus.Released -> reason.name
+        CheckoutStatus.Active -> "ACTIVE"
+        CheckoutStatus.Completing -> "COMPLETING"
+        CheckoutStatus.Completed -> "COMMITTED"
+        is CheckoutStatus.Ended -> reason.name
     }

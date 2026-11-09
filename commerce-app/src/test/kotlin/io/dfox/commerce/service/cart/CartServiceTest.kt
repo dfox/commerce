@@ -1,5 +1,9 @@
 package io.dfox.commerce.service.cart
 
+import io.dfox.commerce.domain.checkout.Checkout
+import io.dfox.commerce.domain.checkout.CheckoutId
+import io.dfox.commerce.domain.checkout.CheckoutLine
+import io.dfox.commerce.infrastructure.checkout.InMemoryCheckoutRepository
 import io.dfox.commerce.domain.cart.QuantityLimitExceeded
 import io.dfox.commerce.domain.cart.ItemNotInCart
 import io.dfox.commerce.domain.cart.InvalidQuantity
@@ -26,7 +30,6 @@ import io.dfox.commerce.infrastructure.cart.InMemoryCartRepository
 import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
 import io.dfox.commerce.infrastructure.product.InMemoryProductRepository
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.inventory.ReleaseReason
 import io.dfox.commerce.domain.inventory.Reservation
 import io.dfox.commerce.domain.inventory.ReservationLine
 import io.dfox.commerce.service.now
@@ -38,6 +41,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertIs
 import io.dfox.commerce.domain.cart.CartCheckoutEnded
@@ -54,7 +58,8 @@ class CartServiceTest {
     private val cartRepository = InMemoryCartRepository()
     private val productRepository = InMemoryProductRepository()
     private val inventoryRepository = InMemoryInventoryRepository()
-    private val service = CartService(cartRepository, productRepository, inventoryRepository)
+    private val checkoutRepository = InMemoryCheckoutRepository()
+    private val service = CartService(cartRepository, productRepository, inventoryRepository, checkoutRepository)
 
     /** Rejects every save, as if another writer always got in after the service's read */
     private class ConflictingCartRepository(
@@ -87,26 +92,38 @@ class CartServiceTest {
         inventoryRepository.receive(id, stock, now()).unwrap()
     }
 
-    /** Holds stock of [productId], and returns the reservation's ID */
+    /**
+     * Starts a checkout of [quantity] of [productId] at $10.00, as the checkout service does: holds
+     * the stock, records the checkout, and holds the cart. Returns the checkout's ID.
+     */
     private suspend fun reserve(
         forCart: CartId,
         productId: ProductId,
         quantity: Int,
         expiresIn: Duration = 10.minutes
-    ): ReservationId {
+    ): CheckoutId {
         val reservation = Reservation(
             id = ReservationId.random(),
-            cartId = forCart,
-            cartVersion = 1,
-            lines = listOf(ReservationLine(productId, quantity, Money.usd(1000).unwrap())),
+            holder = forCart.toString(),
+            lines = listOf(ReservationLine(productId, quantity)),
             expiresAt = now() + expiresIn
         )
         val reserved = inventoryRepository.reserve(reservation, now()).unwrap()
-        // As starting a checkout does, so that the cart itself refuses changes
+        val started = Checkout.create(
+            CheckoutId.random(),
+            cartId = forCart,
+            cartVersion = 1,
+            reservationId = reserved.id,
+            lines = listOf(CheckoutLine(productId, quantity, Money.usd(1000).unwrap())),
+            expiresAt = reserved.expiresAt,
+            at = now()
+        )
+        checkoutRepository.save(started).unwrap()
+        // So that the cart itself refuses changes
         cartRepository.findCart(forCart)?.let { cart ->
-            cartRepository.save(cart.startCheckout(reserved.id, now()).unwrap()).unwrap()
+            cartRepository.save(cart.startCheckout(started.checkoutId, now()).unwrap()).unwrap()
         }
-        return reserved.id
+        return started.checkoutId
     }
 
     private suspend fun storedQuantity(productId: ProductId) =
@@ -314,8 +331,8 @@ class CartServiceTest {
     @Test
     fun testChangesRejectedDuringCheckout() = runBlocking {
         saveCart()
-        val reservationId = reserve(cartId, productA, 1)
-        val expected = CartRefused(CheckoutInProgress(reservationId))
+        val checkoutId = reserve(cartId, productA, 1)
+        val expected = CartRefused(CheckoutInProgress(checkoutId))
 
         assertEquals(expected, service.addItem(cartId, productB, 1).getError())
         assertEquals(expected, service.changeItemQuantity(cartId, productA, 2).getError())
@@ -327,16 +344,19 @@ class CartServiceTest {
     @Test
     fun testCheckoutInProgressReportedBeforeOtherValidation() = runBlocking {
         saveCart()
-        val reservationId = reserve(cartId, productA, 1)
+        val checkoutId = reserve(cartId, productA, 1)
 
-        assertEquals(CartRefused(CheckoutInProgress(reservationId)), service.addItem(cartId, productB, 0).getError())
+        assertEquals(CartRefused(CheckoutInProgress(checkoutId)), service.addItem(cartId, productB, 0).getError())
     }
 
     @Test
-    fun testChangesAllowedOnceCheckoutIsReleased() = runBlocking {
+    fun testChangesAllowedOnceCheckoutHasEnded() = runBlocking {
         saveCart()
-        val reservationId = reserve(cartId, productA, 1)
-        val _ = inventoryRepository.release(reservationId, ReleaseReason.CANCELLED, now()).unwrap()
+        val checkoutId = reserve(cartId, productA, 1)
+        // As cancelling does, apart from letting the cart go
+        val checkout = assertNotNull(checkoutRepository.findById(checkoutId))
+        checkoutRepository.save(checkout.cancel(now()).unwrap()).unwrap()
+        val _ = inventoryRepository.release(checkout.reservationId, now()).unwrap()
 
         // The cart hears that its checkout ended at version 3, then changes
         assertEquals(4, service.addItem(cartId, productB, 1).unwrap().cart.version)
@@ -345,7 +365,7 @@ class CartServiceTest {
     @Test
     fun testChangesAllowedOnceCheckoutHasExpired() = runBlocking {
         saveCart()
-        val reservationId = reserve(
+        val checkoutId = reserve(
             forCart = cartId,
             productId = productA,
             quantity = 1,
@@ -357,7 +377,7 @@ class CartServiceTest {
         assertEquals(4, changed.version)
         assertNull(changed.checkoutId)
         val ended = assertIs<CartCheckoutEnded>(cartRepository.findEvents(cartId, 3).first())
-        assertEquals(reservationId, ended.reservationId)
+        assertEquals(checkoutId, ended.checkoutId)
     }
 
     @Test
@@ -397,7 +417,8 @@ class CartServiceTest {
             object : ProductRepository by productRepository {
                 override suspend fun findByIds(ids: Set<ProductId>) = productRepository.findByIds(ids - setOf(productA, productB))
             },
-            inventoryRepository
+            inventoryRepository,
+            checkoutRepository
         )
 
         val error = ProductsNotFound(cartId, setOf(productA, productB))
@@ -549,7 +570,8 @@ class CartServiceTest {
         val conflicted = CartService(
             ConflictingCartRepository(cartRepository),
             productRepository,
-            inventoryRepository
+            inventoryRepository,
+            checkoutRepository
         )
         val expected = CartRefused(CartVersionConflict(cartId, 2, 2))
 

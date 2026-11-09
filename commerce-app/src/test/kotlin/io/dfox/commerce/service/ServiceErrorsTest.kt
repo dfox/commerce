@@ -1,11 +1,12 @@
 package io.dfox.commerce.service
 
-import io.dfox.commerce.domain.inventory.ReservationNotFound
+import io.dfox.commerce.domain.checkout.CheckoutId
+import io.dfox.commerce.domain.checkout.CheckoutNotFound
+import io.dfox.commerce.infrastructure.checkout.InMemoryCheckoutRepository
 import io.dfox.commerce.domain.cart.InvalidQuantity
 import io.dfox.commerce.domain.cart.CartNotFound
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.inventory.ReservationId
 import io.dfox.commerce.infrastructure.payment.succeedingCard
 import io.dfox.commerce.infrastructure.payment.FakePaymentProcessor
 import io.dfox.commerce.domain.product.toInput
@@ -42,12 +43,14 @@ class ServiceErrorsTest {
     private val cartRepository = InMemoryCartRepository()
     private val productRepository = InMemoryProductRepository()
     private val inventoryRepository = InMemoryInventoryRepository()
+    private val checkoutRepository = InMemoryCheckoutRepository()
     private val orderRepository = InMemoryOrderRepository()
-    private val cartService = CartService(cartRepository, productRepository, inventoryRepository)
+    private val cartService = CartService(cartRepository, productRepository, inventoryRepository, checkoutRepository)
     private val checkoutService = CheckoutService(
         cartRepository,
         productRepository,
         inventoryRepository,
+        checkoutRepository,
         orderRepository,
         paymentProcessor = FakePaymentProcessor()
     )
@@ -85,7 +88,7 @@ class ServiceErrorsTest {
 
     @Test
     fun testCheckoutServicePublishesWhatItReturns() = runBlocking {
-        val unknown = ReservationId.random()
+        val unknown = CheckoutId.random()
 
         val cartNotFound = checkoutService.start(cartId).getError()
         val notFoundToComplete = checkoutService.complete(unknown, succeedingCard).getError()
@@ -95,7 +98,7 @@ class ServiceErrorsTest {
             listOf(cartNotFound, notFoundToComplete, notFoundToCancel),
             checkoutService.errors.replayCache
         )
-        assertEquals(CheckoutServiceError.InventoryRefused(ReservationNotFound(unknown)), notFoundToCancel)
+        assertEquals(CheckoutServiceError.CheckoutRefused(CheckoutNotFound(unknown)), notFoundToCancel)
     }
 
     @Test
@@ -120,9 +123,9 @@ class ServiceErrorsTest {
     @Test
     fun testSuccessPublishesNoError() = runBlocking {
         saveCartWithItem()
-        val checkout = checkoutService.start(cartId).unwrap().reservation
-        val _ = checkoutService.complete(checkout.id, succeedingCard).unwrap().reservation
-        val _ = checkoutService.complete(checkout.id, succeedingCard).unwrap().reservation
+        val checkout = checkoutService.start(cartId).unwrap().checkout
+        val _ = checkoutService.complete(checkout.id, succeedingCard).unwrap().checkout
+        val _ = checkoutService.complete(checkout.id, succeedingCard).unwrap().checkout
         val _ = adminService.createProduct("NEW", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).unwrap()
         val _ = adminService.receiveStock(productId, 1).unwrap()
 
@@ -134,9 +137,9 @@ class ServiceErrorsTest {
     @Test
     fun testReturningTheActiveCheckoutIsNotAnError() = runBlocking {
         saveCartWithItem()
-        val first = checkoutService.start(cartId).unwrap().reservation
+        val first = checkoutService.start(cartId).unwrap().checkout
 
-        assertEquals(first, checkoutService.start(cartId).unwrap().reservation)
+        assertEquals(first, checkoutService.start(cartId).unwrap().checkout)
         assertEquals(emptyList(), checkoutService.errors.replayCache)
     }
 }

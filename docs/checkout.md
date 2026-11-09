@@ -2,7 +2,9 @@
 
 [← README](../README.md)
 
-`CheckoutService` coordinates the cart, inventory, product and order repositories and the payment processor, acting as a small process manager. Cart and inventory are separate aggregates with no shared transaction, so the flow relies on ordering, version checks and compensation.
+`CheckoutService` coordinates the cart, the checkout, inventory, the product and order repositories, and the payment processor, acting as a small process manager. They share no transaction, so the flow relies on ordering, version checks and compensation.
+
+The `Checkout` aggregate, in sales, decides what can happen: whether a checkout can still be paid for, cancelled or expired. The others follow it. The cart is held so its items can't change, and inventory holds the stock under a `Reservation` that knows nothing about carts, prices or why it ends. See [Bounded contexts](contexts.md) for why the two are separate.
 
 ## Adding to a cart holds nothing
 
@@ -15,13 +17,14 @@ The check only applies to increases. A decrease is always allowed, even if the c
 `POST /cart/{id}/checkout` calls `CheckoutService.start`:
 
 1. Find the cart, or return 404.
-2. If the cart already has an active checkout, return it. Repeating a start is safe, including while another request is completing.
+2. If the cart already has an open checkout that isn't due to expire, return it. Repeating a start is safe, including while another request is completing.
 3. If a checkout that has ended, such as one that expired, still holds the cart, end it.
 4. Reject an empty cart, and find every product in it, or return `ProductsNotFound` with every one that's gone.
-5. Build a `Reservation` that records the **cart version** it was made from and each product's **current price**, then reserve. `reserve` holds stock for every line or for none. If lines are short, `InsufficientStock` lists **every** short line, so the shopper can fix them all at once.
-6. Hold the cart with `CartCheckoutStarted` at its next version. If the cart changed since step 1, the save fails, the reservation is released as `CART_CHANGED`, and the start returns 409, before any money is involved.
+5. Reserve the stock, with the cart as the reservation's **holder**. `reserve` holds stock for every line or for none. If lines are short, `InsufficientStock` lists **every** short line, so the shopper can fix them all at once.
+6. Record `CheckoutStarted`, with the **cart version** it was made from, each product's **current price**, the reservation and the expiry.
+7. Hold the cart with `CartCheckoutStarted` at its next version. If the cart changed since step 1, the save fails, the checkout ends as `CART_CHANGED`, its stock goes back, and the start returns 409, before any money is involved.
 
-A cart can have only one open reservation. If another request reserved after step 2, `ActiveReservationExists` carries the winner and is returned as a success, so concurrent starts converge on one checkout.
+A holder can have only one open reservation, so two starts for the same cart can't both hold stock. If another request reserved after step 2, its checkout is returned as a success once it's recorded, so concurrent starts converge on one checkout. In the moment before it's recorded, the start returns 409 `CHECKOUT_IN_PROGRESS`, and trying again gets it.
 
 The shop then shows the checkout's total, a countdown to its `expiresAt` 10 minutes away, and the fake processor's test cards.
 
@@ -29,40 +32,44 @@ The shop then shows the checkout's total, a countdown to its `expiresAt` 10 minu
 
 `CartCheckoutStarted` puts the cart in a checking-out state, and the `Cart` itself refuses item changes in that state with `CheckoutInProgress`. Because the hold is saved at the cart's next version, the version check makes it atomic: a change that slips in between reading the cart and holding it makes the hold fail, before any payment, and the stock goes back.
 
-Completion therefore can't meet a changed cart. Nothing after the payment can fail for a business reason, so no payment ever needs undoing, and the shopper is never sold something different from what the reservation holds.
+Completion therefore can't meet a changed cart. Nothing after the payment can fail for a business reason, so no payment ever needs undoing, and the shopper is never sold something different from what the checkout holds.
 
-Cancelling ends the hold with `CartCheckoutEnded`. An expired checkout needs no timer: `releaseEndedCheckout` ends its hold the next time the cart is changed or checked out. It releases the reservation first, because until then expiry is only a reading of the clock, and a completion that read its clock just before expiry could still begin. If that completion got in first, the cart stays held and the change is refused.
+Cancelling ends the hold with `CartCheckoutEnded`. An expired checkout needs no timer: `releaseEndedCheckout` ends its hold the next time the cart is changed or checked out. It records the checkout's expiry first, because until then expiry is only a reading of the clock, and a completion that read its clock just before expiry could still begin. If that completion got in first, the checkout's version has moved on, so recording the expiry fails, the cart stays held and the change is refused.
 
 ## Prices are fixed when a checkout starts
 
-Starting a checkout copies each product's current price onto the reservation's lines as `unitPrice`. From then on the shopper pays those prices, even if an admin changes one, and the API reads a checkout's prices from its lines rather than from the product. `Reservation.total` is what payment charges, and completing copies the prices onto the order.
+Starting a checkout copies each product's current price onto the checkout's lines as `unitPrice`. From then on the shopper pays those prices, even if an admin changes one, and the API reads a checkout's prices from its lines rather than from the product. `Checkout.total` is what payment charges, and completing copies the prices onto the order.
 
-The prices are on the reservation rather than in a separate store because that makes it one write. A separate store would need a second write with no shared transaction, so a checkout could exist without prices. Keeping them together also means concurrent starts and repeated completes need no extra code to agree on prices. The cost is that an inventory type holds a field that inventory doesn't use.
+The prices belong to sales, so they're on the `Checkout` rather than on inventory's reservation. That costs a second write when starting, with no shared transaction: if the server stopped between reserving and recording the checkout, the stock would stay held until the reservation expired, and the cart couldn't start another checkout until then.
 
 ## Completing
 
 `POST /checkout/{id}/complete`, with the chosen card's token, calls `CheckoutService.complete`:
 
 ```
-findReservation
+findById
   └─ NonCancellable:
-       beginCompletion            Active → Completing (expiry can no longer take it)
-       find every product         the order records them, so all must exist
-         └─ missing   → abandonCompletion   Completing → Active, 409 naming every one
-       authorize, then capture    take reservation.total from the card
-         └─ fails     → abandonCompletion   Completing → Active, 402, 400 or 503
-       save CartCheckedOut        the checkout holds the cart, so this can't conflict
-       save OrderPlaced           the record of the sale
-       commit                     Completing → Committed, stock sold
+       record CheckoutCompletionBegan   Active → Completing, which only one request can do
+       pin                              the reservation can no longer expire
+         └─ released by the sweep → abandon, 409 CHECKOUT_EXPIRED
+       find every product               the order records them, so all must exist
+         └─ missing   → unpin, abandon  Completing → Active, 409 naming every one
+       authorize, then capture          take checkout.total from the card
+         └─ fails     → unpin, abandon  Completing → Active, 402, 400 or 503
+       save CartCheckedOut              the checkout holds the cart, so this can't conflict
+       save OrderPlaced                 the record of the sale
+       commit                           the stock is sold
+       record CheckoutCompleted         Completing → Completed
 ```
 
 The order is deliberate, "so that a failure can't lose a sale, strand stock or take money for nothing."
 
+- **The checkout is the gate.** Recording `CheckoutCompletionBegan` changes its version, so of two requests completing at once, or a completion racing a cancel or the sweep, only one can save. The other decides again from the latest checkout and reports why it can't go ahead, such as `CHECKOUT_IN_PROGRESS`. Only the request that began paying holds `Checkout.completing`, whose `complete` and `abandon` can't fail.
 - **Everything that can fail happens before the payment.** The products are found first, because the order copies each one's SKU and every translation. If any are gone, completing returns `ProductsNotFound` and the checkout stays active with nothing charged.
-- **An order is placed once the money is taken.** Its ID is the checkout's, and only one request gets past `beginCompletion`, so retrying can't place a second one.
-- **`NonCancellable` makes completion finish.** If the caller disconnects partway, stopping "would leave the reservation completing forever, holding its stock and blocking its cart."
-- **Failures after the payment are bugs.** A failing cart save, order save or commit throws an `IllegalStateException` naming the guarantee it relied on, such as that only the checkout can change a cart it holds.
-- **A declined card makes the reservation active again**, still holding its stock and prices, so the shopper can try another card. If it's past its expiry by then, it expires as usual.
+- **An order is placed once the money is taken.** Its ID is the checkout's, and only one request can begin paying, so retrying can't place a second one.
+- **`NonCancellable` makes completion finish.** If the caller disconnects partway, stopping "would leave the checkout completing forever, holding its stock and blocking its cart."
+- **Failures after the payment are bugs.** A failing cart save, order save, commit or checkout save throws an `IllegalStateException` naming the guarantee it relied on, such as that only the checkout can change a cart it holds.
+- **A declined card makes the checkout active again**, still holding its stock and prices, so the shopper can try another card. If it's past its expiry by then, it expires as usual.
 
 Afterwards, `RevenueService` adds the `OrderPlaced` to its running total, which the admin page receives live.
 
@@ -81,43 +88,47 @@ The caller of a completion can lose the response without knowing whether it succ
 
 | Repeated call | Result |
 |---|---|
-| `start` with an active checkout | Returns the same checkout |
+| `start` with an open checkout | Returns the same checkout |
 | `complete` after success | Returns the same result, with no changes and no more money taken |
 | `complete` after a decline | Tries again with the card it's given |
 | `cancel` after cancel or expiry | Returns its status, with no changes |
 | `complete` or `cancel` while completing | 409 `CHECKOUT_IN_PROGRESS` |
-| `complete` after a release, or `cancel` after commit | 409 saying how it closed, such as `CHECKOUT_CANCELLED` or `CHECKOUT_COMPLETED` |
+| `complete` after it ended, or `cancel` after it completed | 409 saying how it closed, such as `CHECKOUT_CANCELLED` or `CHECKOUT_COMPLETED` |
 
-## Reservation states
+## Checkout states
 
 ```
-             beginCompletion                commit
-  Active ───────────────────▶ Completing ───────────▶ Committed
-    │  ◀───────────────────
-    │    abandonCompletion,
+             CheckoutCompletionBegan           CheckoutCompleted
+  Active ─────────────────────────▶ Completing ─────────────────▶ Completed
+    │  ◀─────────────────────────
+    │    CheckoutCompletionAbandoned,
     │    payment failed
     │ cancel, expiry, or the cart changed before the checkout held it
     ▼
-  Released(CANCELLED | EXPIRED | CART_CHANGED)
+  Ended(CANCELLED | EXPIRED | CART_CHANGED)
 ```
 
-- **`Completing` exists** so a reservation can't expire or be cancelled while payment and the cart update are happening. Nothing can release it, because its payment may already have been taken. It has no event, because it doesn't change stock: stock history is on the ledger, while reservation status is a plain field.
-- **Releasing is idempotent and keeps the first reason.** A checkout that expired and is then cancelled still reports `EXPIRED`.
-- **Calls that make no sense for a state** return `ReservationInProgress` or `ReservationClosed`, while calls that only a bug could make, such as committing an `Active` reservation, throw.
+- **`Completing` exists** so a checkout can't expire or be cancelled while payment and the cart update are happening. While it's completing, its reservation is **pinned**, so inventory won't let it lapse or release it either, because its payment may already have been taken.
+- **Cancelling one that was already due records `EXPIRED`**, because that's what happened first, and cancelling an ended one returns it as it is.
+- **Calls that make no sense for a state** return `CheckoutCompleting` or `CheckoutClosed`, while calls that only a bug could make, such as completing a checkout that isn't being paid for, throw.
+
+Inventory's `Reservation` has states of its own, in its own language: `Active`, `Pinned`, `Committed`, and `Released` because it was `REQUESTED` or `EXPIRED`. It doesn't know why a checkout ended, so the event log shows that on `CheckoutEnded`.
 
 ## Expiry is logical first and physical later
 
-A reservation expires at `expiresAt`, 10 minutes after it starts. No timer has to fire for that to take effect, because everything that reads a reservation checks the time:
+A checkout and its reservation both expire at `expiresAt`, 10 minutes after the checkout starts. No timer has to fire for that to take effect, because everything that reads either checks the time:
 
 | Where | Effect |
 |---|---|
+| `Checkout.statusAt` | A checkout that's due counts as `Ended(EXPIRED)`, before anything records it |
 | `findAvailability`, `findStock` | Count a due reservation's stock as available, **without changing anything** |
-| `findActiveReservation` | Treats an expired reservation as absent, so the cart can change immediately |
-| Changing or checking out the cart | Releases its expired checkout's reservation before letting go of the cart, so a completion that read the clock just before expiry fails rather than taking money |
-| `reserve`, `remove` | Release due reservations first, so their stock and carts are free |
-| `beginCompletion` | Refuses and releases an expired reservation |
-| Background sweep | `CheckoutService.expireReservations` releases due reservations within 5 seconds, writing the ledger events |
+| Finding a cart's checkout | Leaves out one that's due, so the cart can change immediately |
+| Changing or checking out the cart | Records its checkout's expiry before letting go of the cart, so a completion that read the clock just before expiry fails rather than taking money |
+| `reserve`, `remove` | Release due reservations first, so their stock and holders are free |
+| `complete` | Records the expiry of a due checkout and releases its stock |
+| `cancel` | Records `EXPIRED` rather than `CANCELLED` for a due checkout |
+| Background sweep | `CheckoutService.expireReservations` releases due reservations and records due checkouts as expired within 5 seconds |
 
-Correctness never depends on the sweep: its job is to make the ledger catch up. Queries stay pure reads, so a query never writes. `Completing` reservations never count as expired, because `isExpiredAt` is only true for `Active`.
+Correctness never depends on the sweep: its job is to make the records catch up. Queries stay pure reads, so a query never writes. A completing checkout never counts as expired, because `isExpiredAt` is only true for `Active`, and its reservation is pinned for the same reason.
 
 In the shop, when the countdown reaches zero, the page reloads to ask the server, because the two clocks can differ.

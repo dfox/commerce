@@ -1,7 +1,7 @@
 package io.dfox.commerce.domain.cart
 
 import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.inventory.ReservationId
+import io.dfox.commerce.domain.checkout.CheckoutId
 import kotlin.time.Instant
 import io.dfox.commerce.domain.DomainEvent
 
@@ -54,12 +54,12 @@ data class CartItemRemoved(
     val productId: ProductId
 ): CartEvent
 
-/** A checkout of the cart started under the reservation, so its items can't change until it ends. */
+/** A checkout of the cart started, so its items can't change until it ends. */
 data class CartCheckoutStarted(
     override val id: CartId,
     override val sequenceNumber: Int,
     override val createdAt: Instant,
-    val reservationId: ReservationId
+    val checkoutId: CheckoutId
 ): CartEvent
 
 /** The checkout ended without a sale, such as by being cancelled or expiring, so the cart can change. */
@@ -67,13 +67,13 @@ data class CartCheckoutEnded(
     override val id: CartId,
     override val sequenceNumber: Int,
     override val createdAt: Instant,
-    val reservationId: ReservationId
+    val checkoutId: CheckoutId
 ): CartEvent
 
-/** The cart's items were bought under the reservation, which leaves the cart empty and reusable. */
+/** The cart's items were bought by the checkout, which leaves the cart empty and reusable. */
 data class CartCheckedOut(
     override val id: CartId,
     override val sequenceNumber: Int,
     override val createdAt: Instant,
-    val reservationId: ReservationId
+    val checkoutId: CheckoutId
 ): CartEvent

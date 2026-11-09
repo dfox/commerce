@@ -5,6 +5,12 @@ import io.dfox.commerce.domain.order.OrderEvent
 import io.dfox.commerce.domain.product.ProductEvent
 import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.cart.CartEvent
+import io.dfox.commerce.domain.checkout.CheckoutCompleted
+import io.dfox.commerce.domain.checkout.CheckoutCompletionAbandoned
+import io.dfox.commerce.domain.checkout.CheckoutCompletionBegan
+import io.dfox.commerce.domain.checkout.CheckoutEnded
+import io.dfox.commerce.domain.checkout.CheckoutEvent
+import io.dfox.commerce.domain.checkout.CheckoutStarted
 import io.dfox.commerce.domain.cart.CartCheckedOut
 import io.dfox.commerce.domain.cart.CartCheckoutEnded
 import io.dfox.commerce.domain.cart.CartCheckoutStarted
@@ -94,21 +100,21 @@ sealed class Event(val type: String) {
         val cartId: Uuid,
         override val sequenceNumber: Int,
         override val createdAt: Instant,
-        val reservationId: Uuid
+        val checkoutId: Uuid
     ): Event("CartCheckoutStarted")
 
     data class CartCheckoutEnded(
         val cartId: Uuid,
         override val sequenceNumber: Int,
         override val createdAt: Instant,
-        val reservationId: Uuid
+        val checkoutId: Uuid
     ): Event("CartCheckoutEnded")
 
     data class CartCheckedOut(
         val cartId: Uuid,
         override val sequenceNumber: Int,
         override val createdAt: Instant,
-        val reservationId: Uuid
+        val checkoutId: Uuid
     ): Event("CartCheckedOut")
 
     data class StockReceived(
@@ -133,7 +139,7 @@ sealed class Event(val type: String) {
         val reservationId: Uuid
     ): Event("StockReserved")
 
-    /** [reason] is one of CANCELLED, EXPIRED or CART_CHANGED. */
+    /** [reason] is REQUESTED or EXPIRED */
     data class StockReleased(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -159,6 +165,42 @@ sealed class Event(val type: String) {
         val lines: List<OrderLine>,
         val total: Money
     ): Event("OrderPlaced")
+
+    data class CheckoutStarted(
+        val checkoutId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val cartId: Uuid,
+        val reservationId: Uuid,
+        val total: Money,
+        val expiresAt: Instant
+    ): Event("CheckoutStarted")
+
+    data class CheckoutCompletionBegan(
+        val checkoutId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant
+    ): Event("CheckoutCompletionBegan")
+
+    data class CheckoutCompletionAbandoned(
+        val checkoutId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant
+    ): Event("CheckoutCompletionAbandoned")
+
+    data class CheckoutCompleted(
+        val checkoutId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant
+    ): Event("CheckoutCompleted")
+
+    /** [reason] is CANCELLED, EXPIRED or CART_CHANGED */
+    data class CheckoutEnded(
+        val checkoutId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val reason: String
+    ): Event("CheckoutEnded")
 
     data class ReturnStarted(
         val orderId: Uuid,
@@ -197,7 +239,7 @@ sealed class Event(val type: String) {
         override val sequenceNumber: Int,
         override val createdAt: Instant,
         val quantity: Int,
-        val returnId: Uuid
+        val restockId: Uuid
     ): Event("StockReturned")
 
     data class PaymentRefunded(
@@ -307,21 +349,21 @@ fun CartEvent.toApi(): Event =
                 cartId = id.value,
                 sequenceNumber,
                 createdAt,
-                reservationId = reservationId.value
+                checkoutId = checkoutId.value
             )
         is CartCheckoutEnded ->
             Event.CartCheckoutEnded(
                 cartId = id.value,
                 sequenceNumber,
                 createdAt,
-                reservationId = reservationId.value
+                checkoutId = checkoutId.value
             )
         is CartCheckedOut ->
             Event.CartCheckedOut(
                 cartId = id.value,
                 sequenceNumber,
                 createdAt,
-                reservationId = reservationId.value
+                checkoutId = checkoutId.value
             )
     }
 
@@ -372,8 +414,30 @@ fun InventoryEvent.toApi(): Event =
                 sequenceNumber,
                 createdAt,
                 quantity,
-                returnId = returnId.value
+                restockId = restockId.value
             )
+    }
+
+fun CheckoutEvent.toApi(): Event =
+    when (this) {
+        is CheckoutStarted ->
+            Event.CheckoutStarted(
+                checkoutId = checkoutId.value,
+                sequenceNumber,
+                createdAt,
+                cartId = cartId.value,
+                reservationId = reservationId.value,
+                total = total.toApi(),
+                expiresAt
+            )
+        is CheckoutCompletionBegan ->
+            Event.CheckoutCompletionBegan(checkoutId = checkoutId.value, sequenceNumber, createdAt)
+        is CheckoutCompletionAbandoned ->
+            Event.CheckoutCompletionAbandoned(checkoutId = checkoutId.value, sequenceNumber, createdAt)
+        is CheckoutCompleted ->
+            Event.CheckoutCompleted(checkoutId = checkoutId.value, sequenceNumber, createdAt)
+        is CheckoutEnded ->
+            Event.CheckoutEnded(checkoutId = checkoutId.value, sequenceNumber, createdAt, reason = reason.name)
     }
 
 fun ProductEvent.toApi(): Event =

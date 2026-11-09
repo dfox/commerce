@@ -40,7 +40,7 @@ SSE fits because the data only flows from server to client, and it works over pl
 - **Merged streams:** cart, inventory, product and order events, and the payment processor's events and failures, are merged into one endpoint. The merge doesn't guarantee an order across flows, so the client sorts events itself.
 - **One kind of message:** every event is a default SSE message with its type in the data, so a client gets every event without listing their names.
 - **A typed payload:** `api.Event` is a sealed class with one case per domain event, holding only that event's fields, as flat JSON. A new domain event fails the exhaustive `when` in its family's `toApi`, so it can't be left out by accident.
-- **Stable IDs:** `{cartId}:{seq}`, `inventory:{productId}:{seq}`, `product:{productId}:{seq}`, `order:{orderId}:{seq}` and `payment:{seq}`. The prefixes stop the streams colliding, and the client uses the IDs to discard duplicates.
+- **Stable IDs:** `{cartId}:{seq}`, `checkout:{checkoutId}:{seq}`, `inventory:{productId}:{seq}`, `product:{productId}:{seq}`, `order:{orderId}:{seq}` and `payment:{seq}`. The prefixes stop the streams colliding, and the client uses the IDs to discard duplicates.
 - **Heartbeat:** a comment every 15 seconds keeps idle connections alive *(inferred)*.
 - **No `Last-Event-ID` resume:** a reconnecting client gets each flow's replay and removes duplicates. Events beyond that window are missed, which suits a diagnostic log *(inferred)*.
 - **The default language:** product text in events is in `en`, because the stream is diagnostic and browsers can't set headers on an `EventSource`.

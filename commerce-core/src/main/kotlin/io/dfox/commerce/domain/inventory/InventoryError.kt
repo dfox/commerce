@@ -2,7 +2,6 @@ package io.dfox.commerce.domain.inventory
 
 import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.order.ReturnId
 
 
 sealed interface InventoryError : DomainError
@@ -23,14 +22,15 @@ data class StockLimitExceeded(
 
 data class InsufficientStock(val shortages: List<StockShortage>): InventoryError
 
-/** The return's stock has already come back, which a repeated step can find */
-data class StockAlreadyReturned(val returnId: ReturnId): InventoryError
+/** The restock has already happened, which a repeated step can find */
+data class StockAlreadyReturned(val restockId: RestockId): InventoryError
 
 data class ReservationNotFound(val reservationId: ReservationId): InventoryError
 
 /** The reservation has already been committed or released. */
 data class ReservationClosed(val status: ReservationStatus): InventoryError
 
-data class ReservationInProgress(val reservationId: ReservationId): InventoryError
+/** The reservation is pinned, because its holder is buying it, so it can't be released */
+data class ReservationPinned(val reservationId: ReservationId): InventoryError
 
 data class ActiveReservationExists(val existing: Reservation): InventoryError

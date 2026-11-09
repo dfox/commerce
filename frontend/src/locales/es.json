@@ -156,11 +156,16 @@
         "PROCESSING_ERROR": "error de procesamiento"
       },
       "reasons": {
+        "REQUESTED": "solicitada",
+        "EXPIRED": "caducada"
+      },
+      "return": "Devolución",
+      "endReasons": {
         "CANCELLED": "cancelada",
         "EXPIRED": "caducada",
         "CART_CHANGED": "carrito modificado"
       },
-      "return": "Devolución"
+      "restock": "Reposición"
     },
     "status": {
       "connecting": "Conectando…",

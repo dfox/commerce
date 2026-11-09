@@ -6,7 +6,7 @@ import io.dfox.commerce.domain.inventory.InsufficientStock
 import io.dfox.commerce.domain.inventory.InvalidStockQuantity
 import io.dfox.commerce.domain.inventory.InventoryError
 import io.dfox.commerce.domain.inventory.ReservationClosed
-import io.dfox.commerce.domain.inventory.ReservationInProgress
+import io.dfox.commerce.domain.inventory.ReservationPinned
 import io.dfox.commerce.domain.inventory.ReservationNotFound
 import io.dfox.commerce.domain.inventory.StockAlreadyReturned
 import io.dfox.commerce.domain.inventory.StockLimitExceeded
@@ -197,7 +197,7 @@ private suspend fun RoutingCall.respondStockChangeError(error: InventoryError) {
             respond(HttpStatusCode.BadRequest, ApiError.StockLimitExceeded(error.onHand, error.received))
         // The admin service reports a shortage with the product's name, and changing stock doesn't
         // involve a reservation
-        is InsufficientStock, is ActiveReservationExists, is ReservationClosed, is ReservationInProgress,
+        is InsufficientStock, is ActiveReservationExists, is ReservationClosed, is ReservationPinned,
         is ReservationNotFound, is StockAlreadyReturned ->
             throw IllegalStateException("Changing stock can't be refused this way: $error")
     }

@@ -2,6 +2,7 @@ package io.dfox.commerce.service.order
 
 import com.github.michaelbull.result.*
 import io.dfox.commerce.domain.inventory.InventoryRepository
+import io.dfox.commerce.domain.inventory.RestockId
 import io.dfox.commerce.domain.inventory.StockAlreadyReturned
 import io.dfox.commerce.domain.order.Order
 import io.dfox.commerce.domain.order.OrderError
@@ -136,7 +137,8 @@ class ReturnService(
     private suspend fun restock(order: Order, orderReturn: OrderReturn): Result<Order, ReturnServiceError> =
         inventoryRepository
             .returnStock(
-                returnId = orderReturn.id,
+                // A return's restock is named after the return, so the same return can't restock twice
+                restockId = RestockId(orderReturn.id.value),
                 quantities = orderReturn.lines.associate { line -> line.productId to line.quantity },
                 at = clock()
             )

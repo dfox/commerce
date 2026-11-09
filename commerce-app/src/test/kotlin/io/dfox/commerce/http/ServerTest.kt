@@ -1,5 +1,11 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.domain.checkout.Checkout
+import io.dfox.commerce.domain.checkout.CheckoutEnded
+import io.dfox.commerce.domain.checkout.CheckoutId
+import io.dfox.commerce.domain.checkout.CheckoutLine
+import io.dfox.commerce.domain.checkout.CheckoutNotFound
+import io.dfox.commerce.domain.checkout.EndReason
 import io.dfox.commerce.domain.product.ProductNotFound as DomainProductNotFound
 import io.dfox.commerce.domain.inventory.ReservationNotFound
 import io.dfox.commerce.domain.cart.CartNotFound as DomainCartNotFound
@@ -11,7 +17,6 @@ import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.inventory.ReservationId
 import io.dfox.commerce.infrastructure.payment.FakePaymentProcessor
 import com.github.michaelbull.result.Err
-import io.dfox.commerce.domain.inventory.ReleaseReason
 import io.dfox.commerce.domain.inventory.StockReleased
 import io.dfox.commerce.domain.payment.PaymentUnavailable
 import io.dfox.commerce.domain.payment.PaymentMethod
@@ -56,6 +61,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -64,7 +70,7 @@ import io.dfox.commerce.api.AdminProduct as ApiAdminProduct
 import io.dfox.commerce.api.AdminProductVersion as ApiAdminProductVersion
 import io.dfox.commerce.api.Sales as ApiSales
 import io.dfox.commerce.service.cart.CartServiceError.CartRefused
-import io.dfox.commerce.service.checkout.CheckoutServiceError.InventoryRefused
+import io.dfox.commerce.service.checkout.CheckoutServiceError.CheckoutRefused
 import io.dfox.commerce.service.admin.AdminServiceError
 import io.dfox.commerce.service.admin.AdminServiceError.ProductRefused
 import io.dfox.commerce.api.Cart as ApiCart
@@ -187,20 +193,40 @@ class ServerTest {
         }
     }
 
-    /** Starts a checkout of [forCart], holding [quantity] of [productId] */
-    private suspend fun Dependencies.reserve(forCart: CartId, productId: ProductId, quantity: Int) {
+    /**
+     * Starts a checkout of [forCart] for [quantity] of [productId] at $10.00, as the checkout
+     * service does, expiring in [expiresIn]. Holds the cart too if [holdCart]. Returns its ID.
+     */
+    private suspend fun Dependencies.reserve(
+        forCart: CartId,
+        productId: ProductId,
+        quantity: Int,
+        expiresIn: Duration = 10.minutes,
+        holdCart: Boolean = true
+    ): CheckoutId {
         val reservation = Reservation(
             id = ReservationId.random(),
-            cartId = forCart,
-            cartVersion = 2,
-            lines = listOf(ReservationLine(productId, quantity, Money.usd(1000).unwrap())),
-            expiresAt = now() + 10.minutes
+            holder = forCart.toString(),
+            lines = listOf(ReservationLine(productId, quantity)),
+            expiresAt = now() + expiresIn
         )
         val _ = inventoryRepository.reserve(reservation, now()).unwrap()
-        // As starting a checkout does, so that the cart itself refuses changes
-        cartRepository.findCart(forCart)?.let { cart ->
-            cartRepository.save(cart.startCheckout(reservation.id, now()).unwrap()).unwrap()
+        val started = Checkout.create(
+            CheckoutId.random(),
+            cartId = forCart,
+            cartVersion = 2,
+            reservationId = reservation.id,
+            lines = listOf(CheckoutLine(productId, quantity, Money.usd(1000).unwrap())),
+            expiresAt = reservation.expiresAt,
+            at = now()
+        )
+        checkoutRepository.save(started).unwrap()
+        if (holdCart) {
+            cartRepository.findCart(forCart)?.let { cart ->
+                cartRepository.save(cart.startCheckout(started.checkoutId, now()).unwrap()).unwrap()
+            }
         }
+        return started.checkoutId
     }
 
     private suspend fun HttpResponse.toCheckout(): ApiCheckout =
@@ -485,7 +511,7 @@ class ServerTest {
         val product = ProductId.random()
         dependencies.saveProduct(product, "Limited Lamp", 5)
         val _ = postItem(body = """{"productId":"$product","quantity":4}""")
-        dependencies.reserve(CartId.random(), product, 4)
+        val _ = dependencies.reserve(CartId.random(), product, 4)
 
         val response = patchQuantity("/cart/$cartId/items/$product", """{"quantity":2}""")
 
@@ -495,7 +521,7 @@ class ServerTest {
 
     @Test
     fun `cart changes return conflict during checkout`() = serverTest { dependencies ->
-        dependencies.reserve(cartId, productA, 1)
+        val _ = dependencies.reserve(cartId, productA, 1)
 
         listOf(
             postItem(body = """{"productId":"$productB","quantity":1}"""),
@@ -659,7 +685,7 @@ class ServerTest {
     fun `get products subtracts reserved stock from what is available`() = serverTest { dependencies ->
         val product = ProductId.random()
         dependencies.saveProduct(product, "Limited Lamp", 7)
-        dependencies.reserve(CartId.random(), product, 2)
+        val _ = dependencies.reserve(CartId.random(), product, 2)
 
         val products = client.get("/products").toProducts()
 
@@ -672,9 +698,8 @@ class ServerTest {
         dependencies.saveProduct(product, "Limited Lamp", 7)
         val reservation = Reservation(
             id = ReservationId.random(),
-            cartId = CartId.random(),
-            cartVersion = 1,
-            lines = listOf(ReservationLine(product, 2, Money.usd(1000).unwrap())),
+            holder = "cart-1",
+            lines = listOf(ReservationLine(product, 2)),
             expiresAt = now() - 1.minutes
         )
         val _ = dependencies.inventoryRepository.reserve(reservation, now()).unwrap()
@@ -799,24 +824,33 @@ class ServerTest {
         assertEquals(productB.value, event.productId)
         assertEquals(2, event.sequenceNumber)
         assertEquals(2, event.quantity)
-        assertEquals(checkout?.reservation?.id?.value, event.reservationId)
+        assertEquals(checkout?.checkout?.reservationId?.value, event.reservationId)
     }
 
     @Test
-    fun `events reports why stock was released`() = serverTest {
+    fun `events reports why a checkout ended and that its stock was released`() = serverTest {
         val checkout = startCheckout()
         val _ = client.post("/checkout/${checkout.id}/cancel")
         val received = mutableListOf<ServerSentEvent>()
 
         createClient { install(SSE) }.sse("/events") {
-            incoming.filter { it.eventType == "StockReleased" }.take(2).collect { received.add(it) }
+            incoming.filter { it.eventType == "StockReleased" || it.eventType == "CheckoutEnded" }
+                .take(3)
+                .collect { received.add(it) }
         }
 
-        val event = commerceObjectMapper.readValue(received.first().data, ApiEvent.StockReleased::class.java)
-        assertEquals(productA.value, event.productId)
-        assertEquals(1, event.quantity)
-        assertEquals(checkout.id, event.reservationId)
-        assertEquals("CANCELLED", event.reason)
+        val ended = commerceObjectMapper.readValue(
+            received.single { it.eventType == "CheckoutEnded" }.data,
+            ApiEvent.CheckoutEnded::class.java
+        )
+        assertEquals(checkout.id, ended.checkoutId)
+        assertEquals("CANCELLED", ended.reason)
+        // Inventory only knows that it was asked to let the stock go, not why
+        val released = commerceObjectMapper.readValue(
+            received.first { it.eventType == "StockReleased" }.data,
+            ApiEvent.StockReleased::class.java
+        )
+        assertEquals("REQUESTED", released.reason)
     }
 
     @Test
@@ -835,7 +869,7 @@ class ServerTest {
         val event = commerceObjectMapper.readValue(received.single().data, ApiEvent.CartCheckedOut::class.java)
         assertEquals("CartCheckedOut", event.type)
         assertEquals(cartId.value, event.cartId)
-        assertEquals(checkout.id, event.reservationId)
+        assertEquals(checkout.id, event.checkoutId)
     }
 
     @Test
@@ -930,7 +964,7 @@ class ServerTest {
         val _ = client.post("/checkout/$unknown/cancel")
         val _ = sendJson(HttpMethod.Post, "/admin/products/$unknown/stock/receive", """{"quantity":1}""")
 
-        val errors = listOf(CartRefused(DomainCartNotFound(CartId(unknown))), InventoryRefused(ReservationNotFound(ReservationId(unknown))), ProductRefused(DomainProductNotFound(ProductId(unknown))))
+        val errors = listOf(CartRefused(DomainCartNotFound(CartId(unknown))), CheckoutRefused(CheckoutNotFound(CheckoutId(unknown))), ProductRefused(DomainProductNotFound(ProductId(unknown))))
         errors.forEach { error ->
             val _ = withTimeout(10.seconds) { dependencies.events.first { it == error } }
         }
@@ -1425,7 +1459,7 @@ class ServerTest {
 
     @Test
     fun `get admin products returns versions and stock levels`() = serverTest { dependencies ->
-        dependencies.reserve(CartId.random(), productA, 4)
+        val _ = dependencies.reserve(CartId.random(), productA, 4)
 
         val product = adminProduct(productA)
 
@@ -1783,7 +1817,7 @@ class ServerTest {
     fun `remove cannot take stock that a checkout holds`() = serverTest { dependencies ->
         val product = ProductId.random()
         dependencies.saveProduct(product, "Lamp", 10)
-        dependencies.reserve(CartId.random(), product, 8)
+        val _ = dependencies.reserve(CartId.random(), product, 8)
 
         val response = sendJson(HttpMethod.Post, "/admin/products/$product/stock/remove", """{"quantity":3}""")
 
@@ -1970,8 +2004,8 @@ class ServerTest {
         dependencies.saveProduct(mug, "Missing Mug", 1)
         val _ = postItem(body = """{"productId":"$lamp","quantity":2}""")
         val _ = postItem(body = """{"productId":"$mug","quantity":1}""")
-        dependencies.reserve(CartId.random(), lamp, 1)
-        dependencies.reserve(CartId.random(), mug, 1)
+        val _ = dependencies.reserve(CartId.random(), lamp, 1)
+        val _ = dependencies.reserve(CartId.random(), mug, 1)
 
         val response = client.post("/cart/$cartId/checkout")
 
@@ -2116,11 +2150,11 @@ class ServerTest {
                 ).unwrap()
             }
             assertEquals(HttpStatusCode.Conflict, client.post("/cart/$cartId/checkout").status)
-            val released = dependencies.inventoryRepository.events.replayCache
-                .filterIsInstance<StockReleased>()
-                .single { it.reason == ReleaseReason.CART_CHANGED && it.productId == productA }
+            val ended = dependencies.checkoutRepository.events.replayCache
+                .filterIsInstance<CheckoutEnded>()
+                .single { it.reason == EndReason.CART_CHANGED }
 
-            val response = completeCheckout(released.reservationId.value)
+            val response = completeCheckout(ended.checkoutId.value)
 
             assertEquals(HttpStatusCode.Conflict, response.status)
             assertErrorBody("""{"code":"CART_CHANGED"}""", response)
@@ -2186,18 +2220,11 @@ class ServerTest {
 
     @Test
     fun `complete returns conflict after expiry and returns the stock`() = serverTest { dependencies ->
-        val reservation = Reservation(
-            id = ReservationId.random(),
-            cartId,
-            cartVersion = 2,
-            lines = listOf(ReservationLine(productA, 1, Money.usd(1000).unwrap())),
-            expiresAt = now() - 1.minutes
-        )
-        val _ = dependencies.inventoryRepository.reserve(reservation, now()).unwrap()
+        val checkoutId = dependencies.reserve(cartId, productA, 1, expiresIn = (-1).minutes, holdCart = false)
 
         assertEquals(HttpStatusCode.NotFound, client.get("/cart/$cartId/checkout").status)
 
-        val response = completeCheckout(reservation.id.value)
+        val response = completeCheckout(checkoutId.value)
 
         assertEquals(HttpStatusCode.Conflict, response.status)
         assertErrorBody("""{"code":"CHECKOUT_EXPIRED"}""", response)

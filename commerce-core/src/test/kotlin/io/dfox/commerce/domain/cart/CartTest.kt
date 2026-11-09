@@ -1,7 +1,7 @@
 package io.dfox.commerce.domain.cart
 
 import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.inventory.ReservationId
+import io.dfox.commerce.domain.checkout.CheckoutId
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
@@ -61,25 +61,25 @@ class CartTest {
 
     @Test
     fun testCartCheckedOutEmptiesCartAndIncrementsVersion() {
-        val reservationId = ReservationId.random()
-        val cart = checkingOut(reservationId).let { it.applyEvent(assertNotNull(it.heldBy(reservationId)).checkOut(updatedAt)) }
+        val checkoutId = CheckoutId.random()
+        val cart = checkingOut(checkoutId).let { it.applyEvent(assertNotNull(it.heldBy(checkoutId)).checkOut(updatedAt)) }
 
         assertEquals(4, cart.version)
         assertEquals(0, cart.size())
         assertNull(cart.checkoutId)
     }
 
-    private fun checkingOut(reservationId: ReservationId) =
-        cartWithTwoItems().applyMutation { it.startCheckout(reservationId, updatedAt) }.unwrap().entity
+    private fun checkingOut(checkoutId: CheckoutId) =
+        cartWithTwoItems().applyMutation { it.startCheckout(checkoutId, updatedAt) }.unwrap().entity
 
     @Test
     fun testACheckoutHoldsTheCartSoItsItemsCannotChange() {
-        val reservationId = ReservationId.random()
-        val cart = checkingOut(reservationId)
-        val expected = CheckoutInProgress(reservationId)
+        val checkoutId = CheckoutId.random()
+        val cart = checkingOut(checkoutId)
+        val expected = CheckoutInProgress(checkoutId)
 
         assertEquals(3, cart.version)
-        assertEquals(reservationId, cart.checkoutId)
+        assertEquals(checkoutId, cart.checkoutId)
         assertEquals(
             expected,
             cart.addItem(
@@ -92,14 +92,14 @@ class CartTest {
         assertEquals(expected, cart.updateQuantity(productA, 1, updatedAt).getError())
         assertEquals(expected, cart.removeItem(productA, updatedAt).getError())
         assertEquals(expected, cart.changeProductVersion(productA, 1, updatedAt).getError())
-        assertEquals(expected, cart.startCheckout(ReservationId.random(), updatedAt).getError())
+        assertEquals(expected, cart.startCheckout(CheckoutId.random(), updatedAt).getError())
     }
 
     @Test
     fun testEndingTheCheckoutLetsTheCartChangeAgain() {
-        val reservationId = ReservationId.random()
-        val cart = checkingOut(reservationId)
-            .let { it.applyEvent(assertNotNull(it.heldBy(reservationId)).endCheckout(updatedAt)) }
+        val checkoutId = CheckoutId.random()
+        val cart = checkingOut(checkoutId)
+            .let { it.applyEvent(assertNotNull(it.heldBy(checkoutId)).endCheckout(updatedAt)) }
 
         assertNull(cart.checkoutId)
         assertEquals(2, cart.size())
@@ -115,27 +115,27 @@ class CartTest {
 
     @Test
     fun testOnlyTheHoldingCheckoutCanEndOrBuyTheCart() {
-        val reservationId = ReservationId.random()
-        val cart = checkingOut(reservationId)
+        val checkoutId = CheckoutId.random()
+        val cart = checkingOut(checkoutId)
 
-        assertNull(cart.heldBy(ReservationId.random()))
-        assertNull(cartWithTwoItems().heldBy(reservationId))
+        assertNull(cart.heldBy(CheckoutId.random()))
+        assertNull(cartWithTwoItems().heldBy(checkoutId))
         assertNull(cartWithTwoItems().heldCheckout)
-        assertEquals(reservationId, cart.heldBy(reservationId)?.reservationId)
-        assertEquals(reservationId, cart.heldCheckout?.reservationId)
+        assertEquals(checkoutId, cart.heldBy(checkoutId)?.checkoutId)
+        assertEquals(checkoutId, cart.heldCheckout?.checkoutId)
     }
 
     @Test
     fun testTheHoldingCheckoutEndsOrBuysTheCartAtItsNextVersion() {
-        val reservationId = ReservationId.random()
-        val held = assertNotNull(checkingOut(reservationId).heldBy(reservationId))
+        val checkoutId = CheckoutId.random()
+        val held = assertNotNull(checkingOut(checkoutId).heldBy(checkoutId))
 
         assertEquals(
             CartCheckoutEnded(
                 id = cartId,
                 sequenceNumber = 4,
                 createdAt = updatedAt,
-                reservationId
+                checkoutId
             ),
             held.endCheckout(updatedAt)
         )
@@ -144,7 +144,7 @@ class CartTest {
                 id = cartId,
                 sequenceNumber = 4,
                 createdAt = updatedAt,
-                reservationId
+                checkoutId
             ),
             held.checkOut(updatedAt)
         )
@@ -152,15 +152,15 @@ class CartTest {
 
     @Test
     fun testCheckoutEventsThatDoNotMatchTheCartAreRejected() {
-        val other = ReservationId.random()
-        val held = checkingOut(ReservationId.random())
+        val other = CheckoutId.random()
+        val held = checkingOut(CheckoutId.random())
 
         assertFailsWith<IllegalStateException> { held.applyEvent(
             CartCheckoutStarted(
                 id = cartId,
                 sequenceNumber = 4,
                 createdAt = updatedAt,
-                reservationId = other
+                checkoutId = other
             )
         ) }
         assertFailsWith<IllegalStateException> { held.applyEvent(
@@ -168,7 +168,7 @@ class CartTest {
                 id = cartId,
                 sequenceNumber = 4,
                 createdAt = updatedAt,
-                reservationId = other
+                checkoutId = other
             )
         ) }
         assertFailsWith<IllegalStateException> { held.applyEvent(
@@ -176,7 +176,7 @@ class CartTest {
                 id = cartId,
                 sequenceNumber = 4,
                 createdAt = updatedAt,
-                reservationId = other
+                checkoutId = other
             )
         ) }
         assertFailsWith<IllegalStateException> { cartWithTwoItems().applyEvent(
@@ -184,7 +184,7 @@ class CartTest {
                 id = cartId,
                 sequenceNumber = 3,
                 createdAt = updatedAt,
-                reservationId = other
+                checkoutId = other
             )
         ) }
     }
@@ -198,7 +198,7 @@ class CartTest {
                         id = cartId,
                         sequenceNumber,
                         createdAt = updatedAt,
-                        reservationId = ReservationId.random()
+                        checkoutId = CheckoutId.random()
                     )
                 )
             }
@@ -207,9 +207,9 @@ class CartTest {
 
     @Test
     fun testCartCanBeReusedAfterCheckout() {
-        val reservationId = ReservationId.random()
-        val cart = checkingOut(reservationId)
-            .let { it.applyEvent(assertNotNull(it.heldBy(reservationId)).checkOut(updatedAt)) }
+        val checkoutId = CheckoutId.random()
+        val cart = checkingOut(checkoutId)
+            .let { it.applyEvent(assertNotNull(it.heldBy(checkoutId)).checkOut(updatedAt)) }
             .applyMutation {
                 it.addItem(
                     productId = productA,

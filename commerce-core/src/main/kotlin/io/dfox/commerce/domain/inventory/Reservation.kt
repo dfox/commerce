@@ -1,47 +1,41 @@
 package io.dfox.commerce.domain.inventory
 
-import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
 import kotlin.time.Instant
-import io.dfox.commerce.domain.Money
 
+/** Why stock stopped being held: someone let it go, or its time ran out */
 enum class ReleaseReason {
-    CANCELLED,
-    EXPIRED,
-    CART_CHANGED
+    REQUESTED,
+    EXPIRED
 }
 
 sealed interface ReservationStatus {
     data object Active : ReservationStatus
 
-    /**
-     * Payment and the cart update are in progress, so the reservation can't expire. A payment that
-     * doesn't go through makes it active again.
-     */
-    data object Completing : ReservationStatus
+    /** Held past its expiry, because whoever holds it is about to buy it. Unpinning makes it active again. */
+    data object Pinned : ReservationStatus
 
     data object Committed : ReservationStatus
 
     data class Released(val reason: ReleaseReason) : ReservationStatus
 }
 
-/** [unitPrice] is what the shopper pays, whatever happens to the product's price after this. */
-data class ReservationLine(val productId: ProductId, val quantity: Int, val unitPrice: Money) {
+data class ReservationLine(val productId: ProductId, val quantity: Int) {
     init {
         if (quantity < 1) {
             throw IllegalArgumentException("Invalid quantity: $quantity")
         }
     }
-
-    val lineTotal: Money
-        get() = unitPrice * quantity
 }
 
-/** Stock held, at fixed prices, for a checkout of the cart at [cartVersion]. */
+/**
+ * Stock held for [holder] until [expiresAt]. The holder is whatever name the caller chose, such
+ * as a cart's ID, and means nothing to inventory, except that a holder can only hold one open
+ * reservation at a time, so two requests for the same holder can't both hold stock.
+ */
 data class Reservation(
     val id: ReservationId,
-    val cartId: CartId,
-    val cartVersion: Int,
+    val holder: String,
     val lines: List<ReservationLine>,
     val expiresAt: Instant,
     val status: ReservationStatus = ReservationStatus.Active
@@ -54,9 +48,6 @@ data class Reservation(
             throw IllegalArgumentException("Reservation repeats a product: $id")
         }
     }
-
-    val total: Money
-        get() = lines.map { it.lineTotal }.reduce(Money::plus)
 
     /** Each product held, once, since no line repeats one */
     val productIds: Set<ProductId>

@@ -1,10 +1,10 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.checkout.CheckoutId
+import io.dfox.commerce.domain.checkout.CheckoutNotFound
 import io.dfox.commerce.domain.product.ProductNotFound as DomainProductNotFound
-import io.dfox.commerce.domain.inventory.ReservationNotFound
 import io.dfox.commerce.domain.cart.CartNotFound as DomainCartNotFound
 import io.dfox.commerce.domain.product.sku
-import io.dfox.commerce.domain.inventory.ReservationId
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.order.OrderId
@@ -26,9 +26,9 @@ import io.dfox.commerce.service.now
 import io.dfox.commerce.service.cart.CartServiceError.CartRefused
 import io.dfox.commerce.service.cart.CartSnapshotsUpdated
 import io.dfox.commerce.service.cart.CartServiceError.CartSnapshotUpdatesFailed
-import io.dfox.commerce.service.checkout.CheckoutServiceError.InventoryRefused
+import io.dfox.commerce.service.checkout.CheckoutServiceError.CheckoutRefused
 import io.dfox.commerce.service.admin.AdminServiceError.ProductRefused
-import io.dfox.commerce.service.checkout.CheckoutServiceError.ReservationExpiryFailed
+import io.dfox.commerce.service.checkout.CheckoutServiceError.CheckoutExpiryFailed
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -64,7 +64,7 @@ class EventsTest {
     fun testCarriesErrorsFromEveryService() = runBlocking {
         val dependencies = Dependencies()
         val unknownCart = CartId.random()
-        val unknownCheckout = ReservationId.random()
+        val unknownCheckout = CheckoutId.random()
         val unknownProduct = ProductId.random()
 
         val cartError = dependencies.cartService.findCart(unknownCart).getError()
@@ -72,7 +72,7 @@ class EventsTest {
         val adminError = dependencies.adminService.receiveStock(unknownProduct, 1).getError()
 
         assertEquals(CartRefused(DomainCartNotFound(unknownCart)), cartError)
-        assertEquals(InventoryRefused(ReservationNotFound(unknownCheckout)), checkoutError)
+        assertEquals(CheckoutRefused(CheckoutNotFound(unknownCheckout)), checkoutError)
         assertEquals(ProductRefused(DomainProductNotFound(unknownProduct)), adminError)
         listOf(cartError, checkoutError, adminError).forEach { error ->
             val _ = dependencies.events.await { it == error }
@@ -107,7 +107,7 @@ class EventsTest {
         val snapshots = dependencies.cartSnapshotUpdates.launchIn(this)
         val expiry = dependencies.reservationExpiry.launchIn(this)
         val _ = dependencies.events.await { it is CartSnapshotUpdatesFailed }
-        val _ = dependencies.events.await { it is ReservationExpiryFailed }
+        val _ = dependencies.events.await { it is CheckoutExpiryFailed }
         snapshots.cancel()
         expiry.cancel()
     }

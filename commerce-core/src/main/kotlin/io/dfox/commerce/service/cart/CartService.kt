@@ -9,6 +9,7 @@ import io.dfox.commerce.service.cart.CartServiceError.ProductNotFound
 import io.dfox.commerce.service.cart.CartServiceError.ProductVersionNotFound
 import io.dfox.commerce.service.cart.CartServiceError.ProductsNotFound
 import io.dfox.commerce.domain.cart.*
+import io.dfox.commerce.domain.checkout.CheckoutRepository
 import io.dfox.commerce.domain.inventory.*
 import io.dfox.commerce.domain.product.*
 import kotlinx.coroutines.CancellationException
@@ -27,6 +28,7 @@ class CartService(
     private val cartRepository: CartRepository,
     private val productRepository: ProductRepository,
     private val inventoryRepository: InventoryRepository,
+    private val checkoutRepository: CheckoutRepository,
     private val clock: () -> Instant = ::now
 ) {
     val events: SharedFlow<CartEvent> = cartRepository.events
@@ -150,6 +152,7 @@ class CartService(
                 releaseEndedCheckout(
                     cart = found,
                     cartRepository,
+                    checkoutRepository,
                     inventoryRepository,
                     at = clock()
                 )
@@ -200,7 +203,8 @@ class CartService(
      * shopper pays, so a later price change isn't one they need to see.
      */
     private suspend fun findCheckoutPrices(cart: Cart): Map<ProductId, Money> =
-        inventoryRepository.findActiveReservation(cart.id, clock())
+        checkoutRepository.findOpen(cart.id)
+            ?.takeUnless { it.isExpiredAt(clock()) }
             ?.lines
             ?.associate { line -> line.productId to line.unitPrice }
             .orEmpty()

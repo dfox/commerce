@@ -1,15 +1,16 @@
 package io.dfox.commerce.api
 
+import io.dfox.commerce.domain.checkout.Checkout
+import io.dfox.commerce.domain.checkout.CheckoutId
+import io.dfox.commerce.domain.checkout.CheckoutLine
+import kotlin.time.Duration.Companion.minutes
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.cart.CartItemProductVersionChanged
 import io.dfox.commerce.domain.cart.CartItemQuantityUpdated
 import io.dfox.commerce.service.checkout.CheckoutView
 import io.dfox.commerce.domain.cart.CartItemRemoved
-import io.dfox.commerce.domain.inventory.Reservation
 import io.dfox.commerce.domain.inventory.ReservationId
-import io.dfox.commerce.domain.inventory.ReservationLine
-import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.domain.payment.AuthorizationClosed
 import io.dfox.commerce.domain.payment.AuthorizationNotFound
 import io.dfox.commerce.domain.payment.DeclineReason
@@ -128,16 +129,20 @@ class ApiMappingTest {
     @Test
     fun testACheckoutShowsWhetherItIsCompletingAndKeepsALineForAMissingProduct() {
         val price = DomainMoney.usd(250).unwrap()
-        val reservation = Reservation(
-            id = ReservationId.random(),
-            cartId,
-            cartVersion = 1,
-            lines = listOf(ReservationLine(productId, 2, price)),
-            expiresAt = at,
-            status = ReservationStatus.Completing
+        val started = Checkout.applyStarted(
+            Checkout.create(
+                CheckoutId.random(),
+                cartId,
+                cartVersion = 1,
+                reservationId = ReservationId.random(),
+                lines = listOf(CheckoutLine(productId, 2, price)),
+                expiresAt = at,
+                at
+            )
         )
+        val completing = started.applyEvent(started.beginCompletion(at - 1.minutes).unwrap())
 
-        val checkout = CheckoutView(reservation, emptyMap()).toApi(emptyList())
+        val checkout = CheckoutView(completing, emptyMap()).toApi(emptyList())
 
         assertEquals("COMPLETING", checkout.status)
         assertEquals(

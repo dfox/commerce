@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer
 import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.domain.payment.PaymentFailed
+import io.dfox.commerce.domain.checkout.CheckoutStatus
 import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.http.commerceObjectMapper
 import io.dfox.commerce.service.ServiceError
@@ -30,12 +31,13 @@ private val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger")
 private interface TypedError
 
 // These stay out of the domain as annotations. A failure's stack trace goes to logback rather than
-// into its JSON, some reservation statuses have no fields for JSON to show, and a locale is written
+// into its JSON, some reservation and checkout statuses have no fields for JSON to show, and a locale is written
 // as its tag, such as es-MX, as the API writes it.
 private val eventMapper = commerceObjectMapper.copy().registerModule(
     SimpleModule("eventLogger").apply {
         addSerializer(Throwable::class.java, ToStringSerializer(Throwable::class.java))
         addSerializer(ReservationStatus::class.java, ToStringSerializer(ReservationStatus::class.java))
+        addSerializer(CheckoutStatus::class.java, ToStringSerializer(CheckoutStatus::class.java))
         addSerializer(Locale::class.java, object : JsonSerializer<Locale>() {
             override fun serialize(value: Locale, generator: JsonGenerator, provider: SerializerProvider) {
                 generator.writeString(value.toLanguageTag())

@@ -154,11 +154,16 @@
         "PROCESSING_ERROR": "processing error"
       },
       "reasons": {
+        "REQUESTED": "requested",
+        "EXPIRED": "expired"
+      },
+      "return": "Return",
+      "endReasons": {
         "CANCELLED": "cancelled",
         "EXPIRED": "expired",
         "CART_CHANGED": "cart changed"
       },
-      "return": "Return"
+      "restock": "Restock"
     },
     "status": {
       "connecting": "Connecting…",

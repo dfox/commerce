@@ -103,9 +103,8 @@ class AdminServiceTest {
     private suspend fun reserve(quantity: Int) {
         val reservation = Reservation(
             id = ReservationId.random(),
-            cartId = CartId.random(),
-            cartVersion = 1,
-            lines = listOf(ReservationLine(id, quantity, Money.usd(1000).unwrap())),
+            holder = "cart-1",
+            lines = listOf(ReservationLine(id, quantity)),
             expiresAt = startedAt + 10.minutes
         )
         val _ = inventoryRepository.reserve(reservation, time).unwrap()

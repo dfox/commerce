@@ -11,16 +11,7 @@ import io.dfox.commerce.domain.cart.ItemNotInCart
 import io.dfox.commerce.domain.cart.ProductVersionNotNewer
 import io.dfox.commerce.domain.cart.QuantityLimitExceeded
 import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.inventory.ReservationId
-import io.dfox.commerce.domain.inventory.ActiveReservationExists
 import io.dfox.commerce.domain.inventory.InsufficientStock
-import io.dfox.commerce.domain.inventory.InvalidStockQuantity
-import io.dfox.commerce.domain.inventory.InventoryError
-import io.dfox.commerce.domain.inventory.ReservationClosed
-import io.dfox.commerce.domain.inventory.ReservationInProgress
-import io.dfox.commerce.domain.inventory.ReservationNotFound
-import io.dfox.commerce.domain.inventory.StockAlreadyReturned
-import io.dfox.commerce.domain.inventory.StockLimitExceeded
 import io.dfox.commerce.domain.payment.AuthorizationClosed
 import io.dfox.commerce.domain.payment.AuthorizationNotFound
 import io.dfox.commerce.domain.payment.CaptureNotFound
@@ -41,13 +32,12 @@ import io.dfox.commerce.api.UpdateCartItemQuantity
 import io.dfox.commerce.api.toApi
 import io.dfox.commerce.domain.cart.CartEvent
 import io.dfox.commerce.domain.inventory.InventoryEvent
+import io.dfox.commerce.domain.checkout.*
 import io.dfox.commerce.domain.product.ProductTranslations
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.order.OrderEvent
 import io.dfox.commerce.domain.payment.PaymentEvent
 import io.dfox.commerce.domain.product.ProductEvent
-import io.dfox.commerce.domain.inventory.ReleaseReason
-import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.service.admin.AdminService
 import io.dfox.commerce.service.order.ReturnService
 import io.dfox.commerce.service.cart.CartService
@@ -121,6 +111,7 @@ fun Application.configureRouting(
             merge(
                 cartService.events.map { it.toServerSentEvent() },
                 checkoutService.events.map { it.toServerSentEvent() },
+                checkoutService.checkoutEvents.map { it.toServerSentEvent() },
                 adminService.events.map { it.toServerSentEvent() },
                 checkoutService.orderEvents.map { it.toServerSentEvent() },
                 checkoutService.paymentEvents.map { it.toServerSentEvent() },
@@ -190,14 +181,14 @@ fun Application.configureRouting(
         }
 
         post("/checkout/{id}/complete") {
-            val id = call.pathId("id", ::ReservationId)
+            val id = call.pathId("id", ::CheckoutId)
             val method = PaymentMethod(call.receive<CompleteCheckout>().paymentMethod)
 
             call.respondCheckout(checkoutService.complete(id, method))
         }
 
         post("/checkout/{id}/cancel") {
-            val id = call.pathId("id", ::ReservationId)
+            val id = call.pathId("id", ::CheckoutId)
 
             call.respondCheckout(checkoutService.cancel(id))
         }
@@ -209,6 +200,8 @@ fun Application.configureRouting(
 private fun CartEvent.toServerSentEvent() = serverSentEvent(toApi(), "$id:$sequenceNumber")
 
 private fun InventoryEvent.toServerSentEvent() = serverSentEvent(toApi(), "inventory:$productId:$sequenceNumber")
+
+private fun CheckoutEvent.toServerSentEvent() = serverSentEvent(toApi(), "checkout:$checkoutId:$sequenceNumber")
 
 private fun ProductEvent.toServerSentEvent() = serverSentEvent(toApi(), "product:$productId:$sequenceNumber")
 
@@ -237,8 +230,11 @@ private suspend fun RoutingCall.respondCheckoutServiceError(error: CheckoutServi
     when (error) {
         is CheckoutServiceError.CartRefused ->
             respondCartError(error.error)
-        is CheckoutServiceError.InventoryRefused ->
-            respondInventoryError(error.error)
+        is CheckoutServiceError.CheckoutRefused ->
+            respondCheckoutError(error.error)
+        // Another request is part way through starting one, so trying again gets it
+        is CheckoutServiceError.CheckoutStarting ->
+            respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
         is CheckoutServiceError.PaymentRefused ->
             respondPaymentError(error.error)
         is CheckoutServiceError.CartEmpty ->
@@ -248,26 +244,23 @@ private suspend fun RoutingCall.respondCheckoutServiceError(error: CheckoutServi
         // The checkout exists, but completing it conflicts with what's now in the catalogue
         is CheckoutServiceError.ProductsNotFound ->
             respond(HttpStatusCode.Conflict, ApiError.ProductsNotFound(error.productIds.map { it.value }))
-        is CheckoutServiceError.ReservationExpiryFailed ->
+        is CheckoutServiceError.CheckoutExpiryFailed ->
             throw IllegalStateException("Background failure returned to a request: $error")
     }
 }
 
-/** A checkout is its reservation, so these are about the checkout */
-private suspend fun RoutingCall.respondInventoryError(error: InventoryError) {
+private suspend fun RoutingCall.respondCheckoutError(error: CheckoutError) {
     when (error) {
-        is ReservationNotFound ->
+        is CheckoutNotFound ->
             respond(HttpStatusCode.NotFound)
-        is ReservationInProgress ->
+        is CheckoutCompleting ->
             respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
-        is ReservationClosed ->
+        is CheckoutClosed ->
             respond(HttpStatusCode.Conflict, error.status.toClosedError())
-        // The checkout service reports a shortage with its products' names, and turns a checkout
-        // that another request started into a success, so neither of these reaches a route
-        is InsufficientStock, is ActiveReservationExists,
-        // Only changing stock can refuse a quantity, and no checkout does that or takes a return back
-        is InvalidStockQuantity, is StockLimitExceeded, is StockAlreadyReturned ->
-            throw IllegalStateException("A checkout can't be refused this way: $error")
+        // A conflict is decided again from the latest checkout, a new checkout has a new ID, and
+        // only the sweep expires one
+        is CheckoutVersionConflict, is CheckoutAlreadyExists, is CheckoutNotExpired ->
+            throw IllegalStateException("A checkout request can't be refused this way: $error")
     }
 }
 
@@ -288,15 +281,15 @@ private suspend fun RoutingCall.respondPaymentError(error: PaymentError) {
     }
 }
 
-private fun ReservationStatus.toClosedError(): ApiError =
+private fun CheckoutStatus.toClosedError(): ApiError =
     when (this) {
-        ReservationStatus.Committed -> ApiError.CheckoutCompleted
-        is ReservationStatus.Released -> when (reason) {
-            ReleaseReason.CANCELLED -> ApiError.CheckoutCancelled
-            ReleaseReason.EXPIRED -> ApiError.CheckoutExpired
-            ReleaseReason.CART_CHANGED -> ApiError.CartChanged
+        CheckoutStatus.Completed -> ApiError.CheckoutCompleted
+        is CheckoutStatus.Ended -> when (reason) {
+            EndReason.CANCELLED -> ApiError.CheckoutCancelled
+            EndReason.EXPIRED -> ApiError.CheckoutExpired
+            EndReason.CART_CHANGED -> ApiError.CartChanged
         }
-        ReservationStatus.Active, ReservationStatus.Completing ->
+        CheckoutStatus.Active, CheckoutStatus.Completing ->
             throw IllegalStateException("Checkout isn't closed: $this")
     }
 

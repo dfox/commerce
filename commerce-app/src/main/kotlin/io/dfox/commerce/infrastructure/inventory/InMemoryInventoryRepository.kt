@@ -1,8 +1,6 @@
 package io.dfox.commerce.infrastructure.inventory
 
-import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.order.ReturnId
 import io.dfox.commerce.domain.inventory.*
 import io.dfox.commerce.service.eventFlow
 import com.github.michaelbull.result.Err
@@ -23,7 +21,7 @@ class InMemoryInventoryRepository : InventoryRepository {
     private val items = HashMap<ProductId, InventoryItem>()
     private val eventsByProduct = HashMap<ProductId, MutableList<InventoryEvent>>()
     private val reservations = HashMap<ReservationId, Reservation>()
-    private val openReservationIdsByCart = HashMap<CartId, ReservationId>()
+    private val openReservationIdsByHolder = HashMap<String, ReservationId>()
 
     private val _events = eventFlow<InventoryEvent>()
 
@@ -59,11 +57,6 @@ class InMemoryInventoryRepository : InventoryRepository {
     override suspend fun findReservation(id: ReservationId): Reservation? =
         mutex.withLock { reservations[id] }
 
-    override suspend fun findActiveReservation(cartId: CartId, now: Instant): Reservation? =
-        mutex.withLock {
-            findOpenReservation(cartId)?.takeUnless { it.isExpiredAt(now) }
-        }
-
     override suspend fun receive(
         productId: ProductId,
         quantity: Int,
@@ -76,7 +69,7 @@ class InMemoryInventoryRepository : InventoryRepository {
         }
 
     override suspend fun returnStock(
-        returnId: ReturnId,
+        restockId: RestockId,
         quantities: Map<ProductId, Int>,
         at: Instant
     ): Result<Unit, InventoryError> =
@@ -84,7 +77,7 @@ class InMemoryInventoryRepository : InventoryRepository {
             // Every product decides before any is changed, so a refusal leaves them all as they were
             quantities
                 .map { (productId, quantity) ->
-                    (items[productId] ?: InventoryItem.create(productId)).returnStock(quantity, returnId, at)
+                    (items[productId] ?: InventoryItem.create(productId)).returnStock(quantity, restockId, at)
                 }
                 .combine()
                 .map { events -> events.forEach { event -> append(event.productId) { event } } }
@@ -117,7 +110,7 @@ class InMemoryInventoryRepository : InventoryRepository {
 
             val _ = expireDueReservations(at)
 
-            val existing = findOpenReservation(reservation.cartId)
+            val existing = findOpenReservation(reservation.holder)
             val shortages = findShortages(reservation)
             if (existing != null) {
                 Err(ActiveReservationExists(existing))
@@ -138,12 +131,12 @@ class InMemoryInventoryRepository : InventoryRepository {
                     }
                 }
                 reservations[reservation.id] = reservation
-                openReservationIdsByCart[reservation.cartId] = reservation.id
+                openReservationIdsByHolder[reservation.holder] = reservation.id
                 Ok(reservation)
             }
         }
 
-    override suspend fun beginCompletion(
+    override suspend fun pin(
         id: ReservationId,
         at: Instant
     ): Result<Reservation, InventoryError> =
@@ -156,22 +149,22 @@ class InMemoryInventoryRepository : InventoryRepository {
                         Err(ReservationClosed(applyRelease(reservation, ReleaseReason.EXPIRED, at).status))
                     }
                     else {
-                        Ok(updateStatus(reservation, ReservationStatus.Completing))
+                        Ok(updateStatus(reservation, ReservationStatus.Pinned))
                     }
-                ReservationStatus.Completing -> Err(ReservationInProgress(id))
+                ReservationStatus.Pinned -> Err(ReservationPinned(id))
                 ReservationStatus.Committed, is ReservationStatus.Released ->
                     Err(ReservationClosed(reservation.status))
             }
         }
 
-    override suspend fun abandonCompletion(id: ReservationId): Result<Reservation, InventoryError> =
+    override suspend fun unpin(id: ReservationId): Result<Reservation, InventoryError> =
         change {
             val reservation = reservations[id]
             when (reservation?.status) {
                 null -> Err(ReservationNotFound(id))
                 ReservationStatus.Active ->
-                    throw IllegalStateException("Reservation isn't completing: $id")
-                ReservationStatus.Completing -> Ok(updateStatus(reservation, ReservationStatus.Active))
+                    throw IllegalStateException("Reservation isn't pinned: $id")
+                ReservationStatus.Pinned -> Ok(updateStatus(reservation, ReservationStatus.Active))
                 ReservationStatus.Committed, is ReservationStatus.Released ->
                     Err(ReservationClosed(reservation.status))
             }
@@ -183,8 +176,8 @@ class InMemoryInventoryRepository : InventoryRepository {
             when (reservation?.status) {
                 null -> Err(ReservationNotFound(id))
                 ReservationStatus.Active ->
-                    throw IllegalStateException("Reservation isn't completing: $id")
-                ReservationStatus.Completing -> {
+                    throw IllegalStateException("Reservation isn't pinned: $id")
+                ReservationStatus.Pinned -> {
                     reservation.lines.forEach { line ->
                         append(line.productId) { item ->
                             StockCommitted(
@@ -196,7 +189,7 @@ class InMemoryInventoryRepository : InventoryRepository {
                             )
                         }
                     }
-                    openReservationIdsByCart.remove(reservation.cartId)
+                    openReservationIdsByHolder.remove(reservation.holder)
                     Ok(updateStatus(reservation, ReservationStatus.Committed))
                 }
                 ReservationStatus.Committed -> Ok(reservation)
@@ -206,15 +199,14 @@ class InMemoryInventoryRepository : InventoryRepository {
 
     override suspend fun release(
         id: ReservationId,
-        reason: ReleaseReason,
         at: Instant
     ): Result<Reservation, InventoryError> =
         change {
             val reservation = reservations[id]
             when (reservation?.status) {
                 null -> Err(ReservationNotFound(id))
-                ReservationStatus.Active -> Ok(applyRelease(reservation, reason, at))
-                ReservationStatus.Completing -> Err(ReservationInProgress(id))
+                ReservationStatus.Active -> Ok(applyRelease(reservation, ReleaseReason.REQUESTED, at))
+                ReservationStatus.Pinned -> Err(ReservationPinned(id))
                 ReservationStatus.Committed -> Err(ReservationClosed(reservation.status))
                 is ReservationStatus.Released -> Ok(reservation)
             }
@@ -238,11 +230,11 @@ class InMemoryInventoryRepository : InventoryRepository {
         return result
     }
 
-    private fun findOpenReservation(cartId: CartId): Reservation? =
-        openReservationIdsByCart[cartId]?.let { reservations[it] }
+    private fun findOpenReservation(holder: String): Reservation? =
+        openReservationIdsByHolder[holder]?.let { reservations[it] }
 
     private fun findDueReservations(at: Instant): List<Reservation> =
-        openReservationIdsByCart.values
+        openReservationIdsByHolder.values
             .mapNotNull { reservations[it] }
             .filter { it.isExpiredAt(at) }
 
@@ -288,7 +280,7 @@ class InMemoryInventoryRepository : InventoryRepository {
                     )
                 }
             }
-            openReservationIdsByCart.remove(reservation.cartId)
+            openReservationIdsByHolder.remove(reservation.holder)
             return updateStatus(reservation, ReservationStatus.Released(reason))
         }
 

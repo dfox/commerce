@@ -1,6 +1,6 @@
 package io.dfox.commerce.domain.inventory
 
-import io.dfox.commerce.domain.order.ReturnId
+
 import io.dfox.commerce.domain.product.ProductId
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
@@ -39,7 +39,7 @@ class InventoryItemTest {
             createdAt = at,
             quantity,
             reservationId,
-            reason = ReleaseReason.CANCELLED
+            reason = ReleaseReason.REQUESTED
         )
 
     private fun committed(sequenceNumber: Int, quantity: Int) =
@@ -276,8 +276,8 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testReturnedStockComesBackOnHandOnce() {
-        val returnId = ReturnId.random()
+    fun testRestockedStockComesBackOnHandOnce() {
+        val returnId = RestockId.random()
         val item = InventoryItem.create(productId).applyEvent(received(1, 5))
 
         val returned = item.applyEvent(item.returnStock(2, returnId, at).unwrap())
@@ -290,10 +290,10 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testReturnStockRejectsQuantityBelowOne() {
+    fun testRestockRejectsQuantityBelowOne() {
         assertEquals(
             InvalidStockQuantity(0),
-            InventoryItem.create(productId).returnStock(0, ReturnId.random(), at).getError()
+            InventoryItem.create(productId).returnStock(0, RestockId.random(), at).getError()
         )
     }
 }

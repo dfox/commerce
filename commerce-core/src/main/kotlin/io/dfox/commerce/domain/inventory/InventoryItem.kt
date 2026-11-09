@@ -1,7 +1,6 @@
 package io.dfox.commerce.domain.inventory
 
 import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.order.ReturnId
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -15,7 +14,7 @@ data class StockLevel(val onHand: Int, val reserved: Int) {
 
 /**
  * One product's stock. [version] is the sequence number of its latest event, or 0 if none.
- * [returnIds] are the returns whose items have come back, so that one can't come back twice.
+ * [restockIds] are the stock taken back so far, so that the same stock can't come back twice.
  */
 @ConsistentCopyVisibility
 data class InventoryItem private constructor(
@@ -23,7 +22,7 @@ data class InventoryItem private constructor(
     val version: Int,
     val onHand: Int,
     val reserved: Int,
-    val returnIds: Set<ReturnId> = emptySet()
+    val restockIds: Set<RestockId> = emptySet()
 ) {
     val available: Int
         get() = onHand - reserved
@@ -55,15 +54,15 @@ data class InventoryItem private constructor(
         }
 
     /**
-     * Takes back [quantity] that a customer returned under [returnId]. A return can only come back
-     * once, so a step that's repeated after a failure can't add the stock twice.
+     * Takes back [quantity], such as items a customer returned, under [restockId]. The same
+     * restock can only happen once, so a step that's repeated after a failure can't add it twice.
      */
-    fun returnStock(quantity: Int, returnId: ReturnId, at: Instant): Result<StockReturned, InventoryError> =
+    fun returnStock(quantity: Int, restockId: RestockId, at: Instant): Result<StockReturned, InventoryError> =
         if (quantity < 1) {
             Err(InvalidStockQuantity(quantity))
         }
-        else if (returnId in returnIds) {
-            Err(StockAlreadyReturned(returnId))
+        else if (restockId in restockIds) {
+            Err(StockAlreadyReturned(restockId))
         }
         else if (quantity > Int.MAX_VALUE - onHand) {
             Err(StockLimitExceeded(productId, onHand, quantity))
@@ -74,7 +73,7 @@ data class InventoryItem private constructor(
                 sequenceNumber = version + 1,
                 createdAt = at,
                 quantity,
-                returnId
+                restockId
             ))
         }
 
@@ -124,10 +123,10 @@ data class InventoryItem private constructor(
                 copy(version = nextVersion, onHand = onHand + event.quantity)
             }
             is StockReturned -> {
-                if (event.quantity > Int.MAX_VALUE - onHand || event.returnId in returnIds) {
-                    throw IllegalStateException("Can't return stock: On hand: $onHand, Return: ${event.returnId}")
+                if (event.quantity > Int.MAX_VALUE - onHand || event.restockId in restockIds) {
+                    throw IllegalStateException("Can't return stock: On hand: $onHand, Return: ${event.restockId}")
                 }
-                copy(version = nextVersion, onHand = onHand + event.quantity, returnIds = returnIds + event.returnId)
+                copy(version = nextVersion, onHand = onHand + event.quantity, restockIds = restockIds + event.restockId)
             }
             is StockRemoved -> {
                 if (event.quantity > available) {

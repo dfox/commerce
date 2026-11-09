@@ -30,8 +30,9 @@ Gradle downloads Node and builds the frontend itself, so nothing else needs inst
 | **[Sales are a read model that can be rebuilt](docs/events.md#sales-a-read-model-that-can-be-rebuilt).** `ProductSales` is folded from order events, and the admin page can throw it away and build it again. | It shows that a read model is disposable, and that applying an event twice must be harmless. | It can lag the latest order. |
 | **[A cart shows what changed since each item was added](docs/domain.md#what-changed-since-it-was-added).** A cart item records its product's version, and the cart compares that version, loaded from its events, with the current one. The shopper can dismiss the changes, which records the version they were shown. | Changes are worked out from history rather than stored, so nothing has to react when a product is edited. | Every cart read rebuilds one past version per item. |
 | **[Adding to a cart holds nothing](docs/checkout.md#adding-to-a-cart-holds-nothing).** Stock is only reserved when a checkout starts. | Abandoned carts can't lock up inventory. | A shopper can find out at checkout that an item has sold out. |
-| **[A checkout holds the cart and fixes its prices](docs/checkout.md#the-checkout-holds-the-cart).** | Cart and inventory share no transaction, so the hold keeps them from disagreeing. Nothing after payment can fail for a business reason, so no payment needs undoing. | An inventory type carries prices it doesn't use. |
-| **[Expiry is logical first and physical later](docs/checkout.md#expiry-is-logical-first-and-physical-later).** Reads treat a reservation as expired from `expiresAt`, and a sweep catches the ledger up. | Correctness never depends on a timer firing on time. | Expiry is checked in several places. |
+| **[A checkout holds the cart and fixes its prices](docs/checkout.md#the-checkout-holds-the-cart).** A `Checkout` aggregate in sales owns the prices and decides what can happen, and inventory only holds stock for it. | Cart, checkout and inventory share no transaction, so the hold keeps them from disagreeing. Nothing after payment can fail for a business reason, so no payment needs undoing. | Starting writes to inventory and the checkout separately, so a crash between them strands stock until it expires. |
+| **[Bounded contexts, with the boundaries checked](docs/contexts.md).** Catalogue, inventory, sales and payments each keep to what the context map allows, which `SourceRulesTest` checks. | Inventory and the catalogue know nothing of sales, so sales can change without them. | Services still cross contexts directly, and the shared kernel ties orders to the catalogue's types. |
+| **[Expiry is logical first and physical later](docs/checkout.md#expiry-is-logical-first-and-physical-later).** Reads treat a checkout and its stock as expired from `expiresAt`, and a sweep catches the records up. | Correctness never depends on a timer firing on time. | Expiry is checked in several places. |
 | **[Optimistic locking for carts and products, one lock for inventory](docs/concurrency.md).** | Cart conflicts are rare, while a reservation spans many products and must never oversell. | Every stock change waits its turn. |
 | **[The server is the source of truth](docs/frontend.md#the-server-is-the-source-of-truth).** The client reloads after every action and does no money arithmetic. | One simple path for state, with no predictions to get wrong. | Extra requests. |
 
@@ -74,7 +75,7 @@ Within `domain`, `service` and `infrastructure`, each part of the business has i
 | `inventory` | `InventoryItem`, `Reservation` | | `InMemoryInventoryRepository` |
 | `order` | `Order` | `ReturnService` | `InMemoryOrderRepository` |
 | `payment` | `PaymentProcessor` | | `FakePaymentProcessor` |
-| `checkout` | | `CheckoutService` | |
+| `checkout` | `Checkout` | `CheckoutService` | `InMemoryCheckoutRepository` |
 | `admin` | | `AdminService` | |
 | `revenue` | | | `RevenueService` |
 | `sales` | | `ProductSales`, `ProductSalesReadModel` | `InMemoryProductSalesReadModel` |
@@ -106,10 +107,10 @@ Background work, such as expiring reservations, is an ordinary service method th
 | Open the shop | `GET /products`, `GET /cart/{id}`, `GET /cart/{id}/checkout`, `GET /events` | | |
 | Fill the cart | `POST`, `PATCH` or `DELETE` on `/cart/{id}/items` | `CartService`, `Cart` | `CartItemAdded`, `CartItemQuantityUpdated`, `CartItemRemoved` |
 | Dismiss product changes | `POST /cart/{id}/items/{productId}/acknowledge` | `CartService`, `Cart` | `CartItemProductVersionChanged` |
-| Start a checkout | `POST /cart/{id}/checkout` | `CheckoutService.start` | `StockReserved` per line, `CartCheckoutStarted` |
-| Pay | `POST /checkout/{id}/complete` | `CheckoutService.complete` | `PaymentAuthorized`, `PaymentCaptured`, `CartCheckedOut`, `OrderPlaced`, `StockCommitted` |
-| Cancel | `POST /checkout/{id}/cancel` | `CheckoutService.cancel` | `StockReleased(CANCELLED)`, `CartCheckoutEnded` |
-| Let it expire | none: a sweep runs every 5 seconds | `CheckoutService.expireReservations` | `StockReleased(EXPIRED)`, then `CartCheckoutEnded` on the cart's next change |
+| Start a checkout | `POST /cart/{id}/checkout` | `CheckoutService.start` | `StockReserved` per line, `CheckoutStarted`, `CartCheckoutStarted` |
+| Pay | `POST /checkout/{id}/complete` | `CheckoutService.complete` | `CheckoutCompletionBegan`, `PaymentAuthorized`, `PaymentCaptured`, `CartCheckedOut`, `OrderPlaced`, `StockCommitted`, `CheckoutCompleted` |
+| Cancel | `POST /checkout/{id}/cancel` | `CheckoutService.cancel` | `CheckoutEnded(CANCELLED)`, `StockReleased(REQUESTED)`, `CartCheckoutEnded` |
+| Let it expire | none: a sweep runs every 5 seconds | `CheckoutService.expireReservations` | `StockReleased(EXPIRED)`, `CheckoutEnded(EXPIRED)`, then `CartCheckoutEnded` on the cart's next change |
 | Return items (admin) | `POST /admin/orders/{id}/returns` | `ReturnService.startReturn`, then `resumeReturns` every 5 seconds for any that stopped | `ReturnStarted`, `StockReturned`, `ReturnRestocked`, `PaymentRefunded`, `ReturnRefunded` or `ReturnRefundFailed` |
 
 After each action the shop reloads the cart, its checkout and the products, whether or not the action worked. [Checkout](docs/checkout.md) explains each step and why it's ordered as it is.
@@ -119,7 +120,8 @@ After each action the shop reloads the cart, its checkout and the products, whet
 | Document | Covers |
 |---|---|
 | [Domain model](docs/domain.md) | Aggregates, decide and apply, always-valid objects, validation, money, products and languages, stock |
-| [Checkout](docs/checkout.md) | Reservations, starting and completing a checkout, payment, idempotency, expiry |
+| [Bounded contexts](docs/contexts.md) | The contexts, the map between them, the shared kernel and the rule that checks it |
+| [Checkout](docs/checkout.md) | The checkout and its reservation, starting and completing, payment, idempotency, expiry |
 | [Returns](docs/returns.md) | Returning items, making every step safe to repeat, resuming, and refusals |
 | [Concurrency](docs/concurrency.md) | Why carts and products are optimistic and inventory is locked |
 | [Errors](docs/errors.md) | `Result` versus exceptions, and how errors pass through the layers |
@@ -135,8 +137,8 @@ These are gaps and inconsistencies found in the code and accepted for now. Throu
 ### Before real payment or persistence
 
 1. **A hold can be left on the card.** If capturing fails after authorizing, or an authorization timed out but went through, the hold stays until the card's issuer drops it, because nothing voids it, and the next attempt has a new key.
-2. **A `Completing` reservation can get stuck.** `NonCancellable` handles caller cancellation only. An exception or crash between `beginCompletion` and `commit` would leave the reservation `Completing` forever, and could leave money taken with no order, because nothing sweeps that state. Retrying returns `CheckoutInProgress`, so it can't recover either. This can't outlive a restart while everything is in memory, but it could with a database.
-3. **Cart save, order save and commit aren't atomic.** A crash between them could empty the cart with no order, or leave an order whose stock is still held. This is the same recovery problem as item 2.
+2. **A completing checkout can get stuck.** `NonCancellable` handles caller cancellation only. An exception or crash between recording `CheckoutCompletionBegan` and `CheckoutCompleted` would leave the checkout `Completing` and its reservation pinned forever, and could leave money taken with no order, because nothing sweeps that state. Retrying returns `CheckoutInProgress`, so it can't recover either. This can't outlive a restart while everything is in memory, but it could with a database. Returns show the fix: record each step and resume from the last one, as [`ReturnService`](docs/returns.md) does.
+3. **Cart save, order save, commit and the checkout's completion aren't atomic.** A crash between them could empty the cart with no order, or leave an order whose stock is still held. This is the same recovery problem as item 2.
 4. **The inventory lock is global.** All stock operations are serialized, and availability checks scan every open reservation. A database implementation should lock more narrowly.
 5. **A bug part way through an inventory change leaves what it had written.** `change { … }` only throws for a bug, but whatever the block wrote stays, and its events aren't published, whereas a database transaction would roll back. Nothing reachable through the repository can throw part way today.
 6. **`/admin` has no authentication**, and the server listens on all interfaces. `adminRoutes` keeps every admin route in one place for when that changes.
@@ -144,7 +146,7 @@ These are gaps and inconsistencies found in the code and accepted for now. Throu
 
 ### Behaviour worth confirming
 
-8. **Cancelling after the expiry time but before the sweep records `CANCELLED`, not `EXPIRED`.** `release` doesn't check `isExpiredAt`. The stock outcome is the same either way.
+8. **Two starts at once can briefly answer `CHECKOUT_IN_PROGRESS`.** The loser of a race to reserve finds the winner's checkout once it's recorded, but in the moment between the winner reserving and recording it there's nothing to return, so the loser asks the client to try again rather than waiting.
 9. **The frontend can stop checking for expiry when its clock is ahead of the server's.** The effect in `CheckoutPanel` runs only when `expired` changes, so if the first check finds the checkout still active, the timer stays at 0:00 until the user acts.
 10. **The UI doesn't react to other clients' changes.** The cart and availability only refresh after the user's own actions or on page load, although the SSE stream carries what's needed.
 11. **`GET /cart/{id}/checkout` returns 404 for both an unknown cart and a cart with no checkout.** The frontend treats both as no checkout.
@@ -153,7 +155,7 @@ These are gaps and inconsistencies found in the code and accepted for now. Throu
 ### Events and logging
 
 13. **`api.Event` and `LogEvent` are kept in step by hand**, as are `ApiError` and `apiError.ts`. Each side's compiler catches a missing case on its own side, but nothing checks that the two match.
-14. **The event stream has no overall order.** Each flow is in order, but merged flows can interleave, such as a `StockReceived` before its `ProductCreated`. A client connecting to `/events` gets up to 30 replayed events, 5 from each of six flows, in no order across them. Each event's `createdAt` shows when it happened.
+14. **The event stream has no overall order.** Each flow is in order, but merged flows can interleave, such as a `StockReceived` before its `ProductCreated`. A client connecting to `/events` gets up to 35 replayed events, 5 from each of seven flows, in no order across them. Each event's `createdAt` shows when it happened.
 15. **The log can miss events.** A subscriber more than 1024 events behind a flow loses the oldest, and whatever is buffered when the process stops can be lost. Most seed data is saved before the logger subscribes, so only the last 5 events of each flow are logged at startup.
 16. **Failures outside the services aren't on the event stream, by design.** A malformed ID or body gets its 400 before any service runs. Ktor logs its own errors.
 
@@ -167,3 +169,8 @@ These are gaps and inconsistencies found in the code and accepted for now. Throu
 19. **A refused refund needs a person.** `ReturnRefundFailed` ends a return with its items back in stock and no money returned. Nothing alerts anyone beyond the order's status and the logged event.
 20. **Returned items go straight back on sale**, with no inspection step.
 21. **Repeating a return request starts a second return.** Each request gets a new return ID, so a retried request isn't recognised. The quantity check stops more coming back than was bought, but a client that resends after a timeout could return the same items twice if enough remain.
+
+### Bounded contexts
+
+22. **A start that stops between reserving and recording its checkout strands the stock.** The reservation holds it until it expires, and because the cart is the reservation's holder, the cart can't start another checkout until then. Inventory and sales share no transaction, so a database version would need to record the checkout first or sweep reservations that no checkout claims.
+23. **Services still use other contexts' repositories.** `SourceRulesTest` keeps each context's domain to what [the context map](docs/contexts.md) allows, but `CartService` and `CheckoutService` read the catalogue and inventory directly. Ports owned by sales, with adapters in infrastructure, would close this, at the cost of a translation layer for every call.

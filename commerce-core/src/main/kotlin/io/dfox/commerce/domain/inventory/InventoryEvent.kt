@@ -1,7 +1,6 @@
 package io.dfox.commerce.domain.inventory
 
 import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.order.ReturnId
 import kotlin.time.Instant
 import io.dfox.commerce.domain.DomainEvent
 
@@ -36,13 +35,13 @@ data class StockReserved(
     val reservationId: ReservationId
 ): InventoryEvent
 
-/** A customer returned [quantity] under [returnId], so it's back on hand */
+/** [quantity] came back under [restockId], such as from a customer's return, so it's back on hand */
 data class StockReturned(
     override val productId: ProductId,
     override val sequenceNumber: Int,
     override val createdAt: Instant,
     override val quantity: Int,
-    val returnId: ReturnId
+    val restockId: RestockId
 ): InventoryEvent
 
 data class StockReleased(

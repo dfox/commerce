@@ -17,6 +17,7 @@ type CartEvent = Common & { cartId: string };
 type PaymentEvent = Common & { reference: string; authorizationId: string };
 type StockEvent = Common & { productId: string; quantity: number };
 type ReturnEvent = Common & { orderId: string; returnId: string };
+type CheckoutEvent = Common & { checkoutId: string };
 
 // Matches Event.kt on the server
 export type LogEvent =
@@ -25,19 +26,30 @@ export type LogEvent =
   | (CartEvent & { type: "CartItemQuantityUpdated"; productId: string; quantity: number })
   | (CartEvent & { type: "CartItemProductVersionChanged"; productId: string; productVersion: number })
   | (CartEvent & { type: "CartItemRemoved"; productId: string })
-  | (CartEvent & { type: "CartCheckoutStarted"; reservationId: string })
-  | (CartEvent & { type: "CartCheckoutEnded"; reservationId: string })
-  | (CartEvent & { type: "CartCheckedOut"; reservationId: string })
+  | (CartEvent & { type: "CartCheckoutStarted"; checkoutId: string })
+  | (CartEvent & { type: "CartCheckoutEnded"; checkoutId: string })
+  | (CartEvent & { type: "CartCheckedOut"; checkoutId: string })
+  | (CheckoutEvent & {
+      type: "CheckoutStarted";
+      cartId: string;
+      reservationId: string;
+      total: Money;
+      expiresAt: string;
+    })
+  | (CheckoutEvent & { type: "CheckoutCompletionBegan" })
+  | (CheckoutEvent & { type: "CheckoutCompletionAbandoned" })
+  | (CheckoutEvent & { type: "CheckoutCompleted" })
+  | (CheckoutEvent & { type: "CheckoutEnded"; reason: "CANCELLED" | "EXPIRED" | "CART_CHANGED" })
   | (StockEvent & { type: "StockReceived" })
   | (StockEvent & { type: "StockRemoved" })
   | (StockEvent & { type: "StockReserved"; reservationId: string })
   | (StockEvent & {
       type: "StockReleased";
       reservationId: string;
-      reason: "CANCELLED" | "EXPIRED" | "CART_CHANGED";
+      reason: "REQUESTED" | "EXPIRED";
     })
   | (StockEvent & { type: "StockCommitted"; reservationId: string })
-  | (StockEvent & { type: "StockReturned"; returnId: string })
+  | (StockEvent & { type: "StockReturned"; restockId: string })
   | (PaymentEvent & { type: "PaymentAuthorized"; amount: Money })
   | (PaymentEvent & { type: "PaymentCaptured"; captureId: string; amount: Money })
   | (PaymentEvent & { type: "PaymentVoided" })
@@ -195,7 +207,29 @@ function EventDetails({ event }: { event: LogEvent }) {
     case "CartCheckoutEnded":
     case "CartCheckedOut":
       return (
-        <EventFields fields={[[t("eventLog.details.checkout"), event.reservationId.slice(0, 8)]]} />
+        <EventFields fields={[[t("eventLog.details.checkout"), event.checkoutId.slice(0, 8)]]} />
+      );
+    case "CheckoutStarted":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.checkout"), event.checkoutId.slice(0, 8)],
+            [t("eventLog.details.total"), formatMoney(event.total)],
+          ]}
+        />
+      );
+    case "CheckoutCompletionBegan":
+    case "CheckoutCompletionAbandoned":
+    case "CheckoutCompleted":
+      return <EventFields fields={[[t("eventLog.details.checkout"), event.checkoutId.slice(0, 8)]]} />;
+    case "CheckoutEnded":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.checkout"), event.checkoutId.slice(0, 8)],
+            [t("eventLog.details.reason"), t(`eventLog.details.endReasons.${event.reason}`)],
+          ]}
+        />
       );
     case "StockReleased":
       return (
@@ -242,7 +276,7 @@ function EventDetails({ event }: { event: LogEvent }) {
         <EventFields
           fields={[
             [t("eventLog.details.quantity"), event.quantity],
-            [t("eventLog.details.return"), event.returnId.slice(0, 8)],
+            [t("eventLog.details.restock"), event.restockId.slice(0, 8)],
           ]}
         />
       );

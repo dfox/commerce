@@ -1,7 +1,7 @@
 package io.dfox.commerce.domain.cart
 
 import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.inventory.ReservationId
+import io.dfox.commerce.domain.checkout.CheckoutId
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -9,12 +9,12 @@ import com.github.michaelbull.result.map
 import io.dfox.commerce.domain.EntityWithEvent
 import kotlin.time.Instant
 
-/** [checkoutId] is the reservation of the checkout holding the cart, if one is, which stops its items changing. */
+/** [checkoutId] is the checkout holding the cart, if one is, which stops its items changing. */
 class Cart private constructor(
     val id: CartId,
     val version: Int,
     val items: List<CartItem>,
-    val checkoutId: ReservationId? = null
+    val checkoutId: CheckoutId? = null
 ) {
     companion object {
         const val MAX_QUANTITY = Int.MAX_VALUE
@@ -83,15 +83,15 @@ class Cart private constructor(
                     id,
                     version = version + 1,
                     items,
-                    checkoutId = event.reservationId
+                    checkoutId = event.checkoutId
                 )
             }
             is CartCheckoutEnded -> {
-                checkEventCheckout(event.reservationId)
+                checkEventCheckout(event.checkoutId)
                 Cart(id, version + 1, items)
             }
             is CartCheckedOut -> {
-                checkEventCheckout(event.reservationId)
+                checkEventCheckout(event.checkoutId)
                 Cart(id, version + 1, emptyList())
             }
             is CartCreated ->
@@ -99,9 +99,9 @@ class Cart private constructor(
         }
     }
 
-    private fun checkEventCheckout(reservationId: ReservationId) {
-        if (checkoutId != reservationId) {
-            throw IllegalStateException("Cart isn't checking out under $reservationId: $id")
+    private fun checkEventCheckout(checkoutId: CheckoutId) {
+        if (this.checkoutId != checkoutId) {
+            throw IllegalStateException("Cart isn't held by checkout $checkoutId: $id")
         }
     }
 
@@ -360,17 +360,17 @@ class Cart private constructor(
         }
     }
 
-    /** Holds the cart for the checkout under [reservationId], so that its items can't change */
-    fun startCheckout(reservationId: ReservationId, at: Instant): Result<CartEvent, CartError> =
-        if (checkoutId != null) {
-            Err(CheckoutInProgress(checkoutId))
+    /** Holds the cart for the checkout [checkoutId], so that its items can't change */
+    fun startCheckout(checkoutId: CheckoutId, at: Instant): Result<CartEvent, CartError> =
+        if (this.checkoutId != null) {
+            Err(CheckoutInProgress(this.checkoutId))
         }
         else {
             Ok(CartCheckoutStarted(
                 id,
                 sequenceNumber = version + 1,
                 createdAt = at,
-                reservationId
+                checkoutId
             ))
         }
 
@@ -378,16 +378,16 @@ class Cart private constructor(
     val heldCheckout: HeldCart?
         get() = checkoutId?.let { Held(it) }
 
-    /** The cart as the checkout under [reservationId] sees it, or null if that checkout doesn't hold it */
-    fun heldBy(reservationId: ReservationId): HeldCart? =
-        if (checkoutId == reservationId) Held(reservationId) else null
+    /** The cart as the checkout [checkoutId] sees it, or null if that checkout doesn't hold it */
+    fun heldBy(checkoutId: CheckoutId): HeldCart? =
+        if (this.checkoutId == checkoutId) Held(checkoutId) else null
 
     /**
      * A cart that a checkout holds. Only that checkout can end the hold or buy the cart, and only
      * it can get one of these, so neither can fail.
      */
     sealed interface HeldCart {
-        val reservationId: ReservationId
+        val checkoutId: CheckoutId
 
         /** Lets the cart change again after its checkout ended without a sale */
         fun endCheckout(at: Instant): CartEvent
@@ -396,19 +396,19 @@ class Cart private constructor(
         fun checkOut(at: Instant): CartEvent
     }
 
-    private inner class Held(override val reservationId: ReservationId) : HeldCart {
+    private inner class Held(override val checkoutId: CheckoutId) : HeldCart {
         override fun endCheckout(at: Instant): CartEvent = CartCheckoutEnded(
             id,
             sequenceNumber = version + 1,
             createdAt = at,
-            reservationId
+            checkoutId
         )
 
         override fun checkOut(at: Instant): CartEvent = CartCheckedOut(
             id,
             sequenceNumber = version + 1,
             createdAt = at,
-            reservationId
+            checkoutId
         )
     }
 }

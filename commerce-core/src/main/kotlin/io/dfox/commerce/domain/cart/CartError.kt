@@ -2,7 +2,7 @@ package io.dfox.commerce.domain.cart
 
 import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.domain.product.ProductId
-import io.dfox.commerce.domain.inventory.ReservationId
+import io.dfox.commerce.domain.checkout.CheckoutId
 
 
 sealed interface CartError : DomainError
@@ -25,4 +25,4 @@ data class ProductVersionNotNewer(
 ): CartError
 
 /** A checkout holds the cart, so its items can't change until that checkout ends */
-data class CheckoutInProgress(val reservationId: ReservationId): CartError
+data class CheckoutInProgress(val checkoutId: CheckoutId): CartError

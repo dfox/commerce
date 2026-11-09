@@ -5,6 +5,7 @@ import com.lemonappdev.konsist.api.declaration.KoInterfaceDeclaration
 import com.lemonappdev.konsist.api.verify.assertFalse
 import com.lemonappdev.konsist.api.verify.assertTrue
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 /**
  * Rules about the code itself, which the compiler can't check. Each reads the code as Kotlin
@@ -120,6 +121,37 @@ class SourceRulesTest {
             }
     }
 
+    /**
+     * Each bounded context's domain uses only what the context map allows from another context's,
+     * so that a context can change without the others noticing. Inventory, the catalogue and
+     * payments know nothing of sales. Sales names other contexts' things by ID, and shares the
+     * catalogue's Sku and ProductTranslations as a shared kernel. docs/contexts.md has the map.
+     */
+    @Test
+    fun testDomainContextsUseOnlyWhatTheContextMapAllows() {
+        val forbidden = core.files.flatMap { file ->
+            val context = contextOf(file.packagee?.name) ?: return@flatMap emptyList()
+            file.imports
+                .filter { import -> contextOf(import.name.substringBeforeLast('.')).let { it != null && it != context } }
+                .filterNot { import -> import.name in ALLOWED_ACROSS_CONTEXTS.getValue(context) }
+                .map { import -> "${file.name}: $context imports ${import.name}" }
+        }
+
+        assertEquals(
+            emptyList(),
+            forbidden,
+            "Refer to another context by ID, or add a deliberate exception to ALLOWED_ACROSS_CONTEXTS and docs/contexts.md"
+        )
+    }
+
+    /** The context that a domain package belongs to, or null for the shared root such as Money */
+    private fun contextOf(packageName: String?): String? =
+        packageName
+            ?.removePrefix("$DOMAIN.")
+            ?.takeIf { packageName.startsWith("$DOMAIN.") }
+            ?.substringBefore('.')
+            ?.let { CONTEXTS[it] }
+
     /** Packages follow the domain, so a file's package must say where it is */
     @Test
     fun testPackagesMatchDirectories() {
@@ -134,6 +166,32 @@ class SourceRulesTest {
     private data class Family(val packages: String, val suffix: String, val marker: String)
 
     private companion object {
+        const val DOMAIN = "io.dfox.commerce.domain"
+
+        /** Which bounded context each domain package is in */
+        val CONTEXTS = mapOf(
+            "product" to "catalogue",
+            "inventory" to "inventory",
+            "cart" to "sales",
+            "checkout" to "sales",
+            "order" to "sales",
+            "payment" to "payments"
+        )
+
+        /** What each context may import from another context's domain */
+        val ALLOWED_ACROSS_CONTEXTS = mapOf(
+            "catalogue" to emptySet(),
+            "inventory" to setOf("$DOMAIN.product.ProductId"),
+            "payments" to emptySet(),
+            "sales" to setOf(
+                "$DOMAIN.product.ProductId",
+                // The shared kernel: an order keeps what was bought as the catalogue describes it
+                "$DOMAIN.product.Sku",
+                "$DOMAIN.product.ProductTranslations",
+                "$DOMAIN.inventory.ReservationId"
+            )
+        )
+
         val FAMILIES = listOf(
             Family("io.dfox.commerce.domain..", "Event", "DomainEvent"),
             Family("io.dfox.commerce.domain..", "Error", "DomainError"),
