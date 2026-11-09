@@ -9,6 +9,7 @@ import io.dfox.commerce.domain.payment.Authorization
 import io.dfox.commerce.domain.payment.AuthorizationClosed
 import io.dfox.commerce.domain.payment.AuthorizationNotFound
 import io.dfox.commerce.domain.payment.Capture
+import io.dfox.commerce.domain.payment.CaptureNotFound
 import io.dfox.commerce.domain.payment.DeclineReason
 import io.dfox.commerce.domain.payment.InvalidPaymentMethod
 import io.dfox.commerce.domain.Money
@@ -20,6 +21,10 @@ import io.dfox.commerce.domain.payment.PaymentEvent
 import io.dfox.commerce.domain.payment.PaymentFailed
 import io.dfox.commerce.domain.payment.PaymentMethod
 import io.dfox.commerce.domain.payment.PaymentProcessor
+import io.dfox.commerce.domain.payment.PaymentRefunded
+import io.dfox.commerce.domain.payment.Refund
+import io.dfox.commerce.domain.payment.RefundExceedsCapture
+import io.dfox.commerce.domain.payment.RefundRefused
 import io.dfox.commerce.domain.payment.PaymentVoided
 import io.dfox.commerce.service.eventFlow
 import io.dfox.commerce.service.now
@@ -44,11 +49,16 @@ class FakePaymentProcessor(
         VOIDED
     }
 
-    private class Held(val authorization: Authorization, val status: Status)
+    private class Held(val authorization: Authorization, val status: Status, val method: PaymentMethod)
+
+    /** [refunded] is how much of the capture has gone back so far */
+    private class Captured(val capture: Capture, val method: PaymentMethod, val refunded: Money)
 
     private val mutex = Mutex()
 
     private val held = mutableMapOf<String, Held>()
+
+    private val captures = mutableMapOf<String, Captured>()
 
     /** Each call's result by its idempotency key, so that repeating a call returns it again */
     private val results = mutableMapOf<String, Result<Any, PaymentError>>()
@@ -72,9 +82,9 @@ class FakePaymentProcessor(
         once(idempotencyKey) {
             val decline = DECLINES[method.token]
             val result: Result<Authorization, PaymentError> = when {
-                method.token == SUCCEEDS -> {
+                method.token == SUCCEEDS || method.token == REFUND_FAILS -> {
                     val authorization = Authorization("auth_${Uuid.random()}", amount, reference)
-                    held[authorization.id] = Held(authorization, Status.AUTHORIZED)
+                    held[authorization.id] = Held(authorization, Status.AUTHORIZED, method)
                     Ok(authorization)
                 }
                 decline != null -> Err(PaymentDeclined(decline))
@@ -95,8 +105,10 @@ class FakePaymentProcessor(
 
     override suspend fun capture(authorizationId: String, idempotencyKey: String): Result<Capture, PaymentError> =
         once(idempotencyKey) {
-            close(authorizationId, Status.CAPTURED) { authorization ->
+            close(authorizationId, Status.CAPTURED) { current ->
+                val authorization = current.authorization
                 val capture = Capture("cap_${Uuid.random()}", authorization.id, authorization.amount)
+                captures[capture.id] = Captured(capture, current.method, Money.zero(capture.amount.currency))
                 publish(
                     PaymentCaptured(
                         sequenceNumber = next(),
@@ -113,7 +125,8 @@ class FakePaymentProcessor(
 
     override suspend fun void(authorizationId: String, idempotencyKey: String): Result<Unit, PaymentError> =
         once(idempotencyKey) {
-            close(authorizationId, Status.VOIDED) { authorization ->
+            close(authorizationId, Status.VOIDED) { current ->
+                val authorization = current.authorization
                 publish(PaymentVoided(
                     sequenceNumber = next(),
                     createdAt = clock(),
@@ -121,6 +134,42 @@ class FakePaymentProcessor(
                     authorizationId = authorization.id
                 ))
             }
+        }
+
+    /**
+     * Refunds a capture, unless it was paid for with [REFUND_FAILS], whose issuer refuses every
+     * refund, as Stripe's test card does
+     */
+    override suspend fun refund(
+        captureId: String,
+        amount: Money,
+        reference: String,
+        idempotencyKey: String
+    ): Result<Refund, PaymentError> =
+        once(idempotencyKey) {
+            val captured = captures[captureId]
+            val refundable = captured?.let { it.capture.amount - it.refunded }
+            val result: Result<Refund, PaymentError> = when {
+                captured == null || refundable == null -> Err(CaptureNotFound(captureId))
+                captured.method.token == REFUND_FAILS -> Err(RefundRefused(captureId))
+                amount.amount > refundable.amount -> Err(RefundExceedsCapture(captureId, refundable, amount))
+                else -> {
+                    captures[captureId] = Captured(captured.capture, captured.method, captured.refunded + amount)
+                    Ok(Refund("re_${Uuid.random()}", captureId, amount))
+                }
+            }
+            result
+                .onOk { refund ->
+                    publish(PaymentRefunded(
+                        sequenceNumber = next(),
+                        createdAt = clock(),
+                        reference,
+                        captureId,
+                        refundId = refund.id,
+                        amount
+                    ))
+                }
+                .onErr { error -> fail(reference, null, error) }
         }
 
     /** What has happened to the authorization, as a vendor's dashboard would show it */
@@ -131,15 +180,15 @@ class FakePaymentProcessor(
     private fun <T> close(
         authorizationId: String,
         status: Status,
-        result: (Authorization) -> T
+        result: (Held) -> T
     ): Result<T, PaymentError> {
         val current = held[authorizationId]
         val error = when {
             current == null -> AuthorizationNotFound(authorizationId)
             current.status != Status.AUTHORIZED -> AuthorizationClosed(authorizationId)
             else -> {
-                held[authorizationId] = Held(current.authorization, status)
-                return Ok(result(current.authorization))
+                held[authorizationId] = Held(current.authorization, status, current.method)
+                return Ok(result(current))
             }
         }
         fail(current?.authorization?.reference, authorizationId, error)
@@ -174,6 +223,9 @@ class FakePaymentProcessor(
 
     companion object {
         const val SUCCEEDS = "pm_card_visa"
+
+        /** Pays like [SUCCEEDS], but every refund of the payment is refused */
+        const val REFUND_FAILS = "pm_card_refundFail"
 
         private val DECLINES = mapOf(
             "pm_card_chargeDeclined" to DeclineReason.CARD_DECLINED,

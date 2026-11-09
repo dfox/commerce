@@ -8,7 +8,19 @@ import io.dfox.commerce.domain.inventory.InventoryError
 import io.dfox.commerce.domain.inventory.ReservationClosed
 import io.dfox.commerce.domain.inventory.ReservationInProgress
 import io.dfox.commerce.domain.inventory.ReservationNotFound
+import io.dfox.commerce.domain.inventory.StockAlreadyReturned
 import io.dfox.commerce.domain.inventory.StockLimitExceeded
+import io.dfox.commerce.domain.order.InvalidReturnQuantity
+import io.dfox.commerce.domain.order.NothingToReturn
+import io.dfox.commerce.domain.order.OrderAlreadyExists
+import io.dfox.commerce.domain.order.OrderError
+import io.dfox.commerce.domain.order.OrderId
+import io.dfox.commerce.domain.order.OrderNotFound
+import io.dfox.commerce.domain.order.OrderVersionConflict
+import io.dfox.commerce.domain.order.ProductNotInOrder
+import io.dfox.commerce.domain.order.ReturnExceedsPurchase
+import io.dfox.commerce.domain.order.ReturnNotFound
+import io.dfox.commerce.domain.order.UnexpectedReturnStatus
 import io.dfox.commerce.domain.product.DuplicateSku
 import io.dfox.commerce.domain.product.ProductAlreadyExists
 import io.dfox.commerce.domain.product.ProductError
@@ -19,6 +31,8 @@ import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.api.ApiError
 import io.dfox.commerce.api.ChangeStock
 import io.dfox.commerce.api.CreateProduct
+import io.dfox.commerce.api.StartReturn
+import io.dfox.commerce.api.toQuantities
 import io.dfox.commerce.api.Revenue
 import io.dfox.commerce.api.UpdateProduct
 import io.dfox.commerce.api.toApi
@@ -27,6 +41,8 @@ import io.dfox.commerce.domain.Money
 import io.dfox.commerce.service.admin.AdminService
 import io.dfox.commerce.service.admin.AdminServiceError
 import io.dfox.commerce.service.admin.AdminProductView
+import io.dfox.commerce.service.order.ReturnService
+import io.dfox.commerce.service.order.ReturnServiceError
 import io.ktor.http.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
@@ -39,6 +55,7 @@ import kotlin.time.Duration.Companion.seconds
 /** Every route that changes the catalogue or stock, in one place for when authentication is added */
 fun Route.adminRoutes(
     adminService: AdminService,
+    returnService: ReturnService,
     revenue: Flow<Money>
 ) {
     // Each message is the whole total, so a slow client skipping one still ends up correct
@@ -55,6 +72,16 @@ fun Route.adminRoutes(
 
     get("/admin/orders") {
         call.respond(adminService.findOrders().map { it.toApi(call.languages()) })
+    }
+
+    post("/admin/orders/{id}/returns") {
+        val quantities = call.receive<StartReturn>().toQuantities()
+        val id = call.pathId("id", ::OrderId)
+
+        returnService.startReturn(id, quantities).mapBoth(
+            success = { order -> call.respond(HttpStatusCode.Created, order.toApi(call.languages())) },
+            failure = { error -> call.respondReturnServiceError(error) }
+        )
     }
 
     get("/admin/sales") {
@@ -171,7 +198,39 @@ private suspend fun RoutingCall.respondStockChangeError(error: InventoryError) {
         // The admin service reports a shortage with the product's name, and changing stock doesn't
         // involve a reservation
         is InsufficientStock, is ActiveReservationExists, is ReservationClosed, is ReservationInProgress,
-        is ReservationNotFound ->
+        is ReservationNotFound, is StockAlreadyReturned ->
             throw IllegalStateException("Changing stock can't be refused this way: $error")
+    }
+}
+
+/**
+ * Only the order can refuse a return. Once it's accepted, the stock and the processor are left to
+ * finish it later if they can't now, so their errors never reach a route.
+ */
+private suspend fun RoutingCall.respondReturnServiceError(error: ReturnServiceError) {
+    when (error) {
+        is ReturnServiceError.OrderRefused ->
+            respondOrderError(error.error)
+        is ReturnServiceError.InventoryRefused, is ReturnServiceError.PaymentRefused,
+        is ReturnServiceError.ReturnsResumeFailed ->
+            throw IllegalStateException("Starting a return can't be refused this way: $error")
+    }
+}
+
+private suspend fun RoutingCall.respondOrderError(error: OrderError) {
+    when (error) {
+        is OrderNotFound, is ProductNotInOrder ->
+            respond(HttpStatusCode.NotFound)
+        is NothingToReturn ->
+            respond(HttpStatusCode.BadRequest, ApiError.NothingToReturn)
+        is InvalidReturnQuantity ->
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidQuantity(error.quantity))
+        is ReturnExceedsPurchase ->
+            respond(HttpStatusCode.BadRequest, ApiError.ReturnExceedsPurchase(error.productId.value, error.returnable))
+        is OrderVersionConflict ->
+            respond(HttpStatusCode.Conflict, ApiError.OrderChanged)
+        // A new return has a new ID and is only started here, and an order is never placed by a route
+        is ReturnNotFound, is UnexpectedReturnStatus, is OrderAlreadyExists ->
+            throw IllegalStateException("Starting a return can't be refused this way: $error")
     }
 }

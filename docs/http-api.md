@@ -18,7 +18,8 @@
 | `POST /checkout/{id}/cancel` | Cancel. Safe to retry. |
 | `GET /events` | SSE stream of domain events. See [Events](events.md#the-event-stream-over-sse). |
 | `GET /admin/revenue` | SSE stream of the money made from orders |
-| `GET /admin/orders` | All orders, newest first |
+| `GET /admin/orders` | All orders, newest first, each with its returns |
+| `POST /admin/orders/{id}/returns` | Return items from an order, as `{"lines":[{"productId":…,"quantity":1}]}`. Returns 201 with the order, which lists its returns and how many of each line can still come back. A refund that can't happen yet finishes later. See [Returns](returns.md). |
 | `GET /admin/sales` | Units sold and revenue for each product that has sold, best seller first, and how many orders they're counted from. It can be a moment behind the latest order. |
 | `POST /admin/sales/rebuild` | Throw the sales away and build them again from every order event, and return them |
 | `GET /admin/products` | All products with their versions and stock levels |
@@ -41,10 +42,10 @@ Each cart item also has the product's current `productVersion`. To dismiss the c
 
 | Status | Meaning | Body |
 |---|---|---|
-| 400 | Invalid input: a quantity or stock over the limit, an invalid product, a product version that doesn't exist, an unknown payment method, a malformed ID or body | `ApiError`, except for a malformed ID or body |
+| 400 | Invalid input: a quantity or stock over the limit, an invalid product, a product version that doesn't exist, a return of nothing or of more than can come back, an unknown payment method, a malformed ID or body | `ApiError`, except for a malformed ID or body |
 | 402 | The card was declined | `ApiError` with the reason |
 | 404 | Unknown cart, checkout, product or cart item | Empty |
-| 409 | A valid request that conflicts with current state: the cart or product changed, insufficient stock, a checkout in progress or closed, products in the cart gone, changes already acknowledged, an empty cart, a duplicate SKU | `ApiError` |
+| 409 | A valid request that conflicts with current state: the cart or product changed, insufficient stock, a checkout in progress or closed, products in the cart gone, changes already acknowledged, an order changed by another request, an empty cart, a duplicate SKU | `ApiError` |
 | 503 | The payment processor is unavailable | `ApiError` |
 
 `ApiError` is JSON with a stable `code` and the values a message needs, such as `{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"…","name":"Dutch Oven","available":2}]}`. The client owns the wording, so all translations live in one place.

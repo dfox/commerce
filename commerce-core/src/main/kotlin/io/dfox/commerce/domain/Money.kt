@@ -60,6 +60,18 @@ data class Money private constructor(val amount: BigDecimal, val currency: Curre
         return Money(amount + other.amount, currency)
     }
 
+    /**
+     * Takes away an amount that was added before, such as a refund from what an order took.
+     *
+     * @throws IllegalArgumentException if the result would be negative, which only a bug can cause
+     */
+    operator fun minus(other: Money): Money {
+        if (other.currency != currency) {
+            throw IllegalArgumentException("Can't take $other from $this")
+        }
+        return Money(amount - other.amount, currency)
+    }
+
     operator fun times(quantity: Int): Money =
         Money(amount * BigDecimal.valueOf(quantity.toLong()), currency)
 }

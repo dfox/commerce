@@ -17,6 +17,15 @@ import io.dfox.commerce.domain.payment.AuthorizationClosed
 import io.dfox.commerce.domain.payment.AuthorizationNotFound
 import io.dfox.commerce.domain.payment.InvalidPaymentMethod
 import io.dfox.commerce.domain.order.OrderPlaced
+import io.dfox.commerce.domain.order.ReturnRefundFailed
+import io.dfox.commerce.domain.order.ReturnRefunded
+import io.dfox.commerce.domain.order.ReturnRestocked
+import io.dfox.commerce.domain.order.ReturnStarted
+import io.dfox.commerce.domain.payment.CaptureNotFound
+import io.dfox.commerce.domain.payment.PaymentRefunded
+import io.dfox.commerce.domain.payment.RefundExceedsCapture
+import io.dfox.commerce.domain.payment.RefundRefused
+import io.dfox.commerce.domain.inventory.StockReturned
 import io.dfox.commerce.domain.payment.PaymentAuthorized
 import io.dfox.commerce.domain.payment.PaymentCaptured
 import io.dfox.commerce.domain.payment.PaymentDeclined
@@ -150,6 +159,55 @@ sealed class Event(val type: String) {
         val lines: List<OrderLine>,
         val total: Money
     ): Event("OrderPlaced")
+
+    data class ReturnStarted(
+        val orderId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val returnId: Uuid,
+        val lines: List<ReturnLine>,
+        val amount: Money
+    ): Event("ReturnStarted")
+
+    data class ReturnRestocked(
+        val orderId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val returnId: Uuid
+    ): Event("ReturnRestocked")
+
+    data class ReturnRefunded(
+        val orderId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val returnId: Uuid,
+        val refundId: String,
+        val amount: Money
+    ): Event("ReturnRefunded")
+
+    data class ReturnRefundFailed(
+        val orderId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val returnId: Uuid
+    ): Event("ReturnRefundFailed")
+
+    data class StockReturned(
+        val productId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val quantity: Int,
+        val returnId: Uuid
+    ): Event("StockReturned")
+
+    data class PaymentRefunded(
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val reference: String,
+        val captureId: String,
+        val refundId: String,
+        val amount: Money
+    ): Event("PaymentRefunded")
 
     /** [reference] is the checkout that the payment is for */
     data class PaymentAuthorized(
@@ -308,6 +366,14 @@ fun InventoryEvent.toApi(): Event =
                 quantity,
                 reservationId = reservationId.value
             )
+        is StockReturned ->
+            Event.StockReturned(
+                productId = productId.value,
+                sequenceNumber,
+                createdAt,
+                quantity,
+                returnId = returnId.value
+            )
     }
 
 fun ProductEvent.toApi(): Event =
@@ -345,8 +411,41 @@ fun OrderEvent.toApi(): Event =
                 sequenceNumber,
                 createdAt,
                 cartId = cartId.value,
-                lines = lines.map { it.toApi(emptyList()) },
+                // Nothing has come back when an order is placed
+                lines = lines.map { line -> line.toApi(emptyList(), returnable = line.quantity) },
                 total = total.toApi()
+            )
+        is ReturnStarted ->
+            Event.ReturnStarted(
+                orderId = orderId.value,
+                sequenceNumber,
+                createdAt,
+                returnId = returnId.value,
+                lines = lines.map { it.toApi() },
+                amount = amount.toApi()
+            )
+        is ReturnRestocked ->
+            Event.ReturnRestocked(
+                orderId = orderId.value,
+                sequenceNumber,
+                createdAt,
+                returnId = returnId.value
+            )
+        is ReturnRefunded ->
+            Event.ReturnRefunded(
+                orderId = orderId.value,
+                sequenceNumber,
+                createdAt,
+                returnId = returnId.value,
+                refundId,
+                amount = amount.toApi()
+            )
+        is ReturnRefundFailed ->
+            Event.ReturnRefundFailed(
+                orderId = orderId.value,
+                sequenceNumber,
+                createdAt,
+                returnId = returnId.value
             )
     }
 
@@ -376,6 +475,15 @@ fun PaymentEvent.toApi(): Event =
                 reference,
                 authorizationId
             )
+        is PaymentRefunded ->
+            Event.PaymentRefunded(
+                sequenceNumber,
+                createdAt,
+                reference,
+                captureId,
+                refundId,
+                amount = amount.toApi()
+            )
         is PaymentFailed ->
             Event.PaymentFailed(
                 sequenceNumber,
@@ -394,4 +502,7 @@ private fun PaymentError.code(): String =
         PaymentUnavailable -> "UNAVAILABLE"
         is AuthorizationNotFound -> "AUTHORIZATION_NOT_FOUND"
         is AuthorizationClosed -> "AUTHORIZATION_CLOSED"
+        is CaptureNotFound -> "CAPTURE_NOT_FOUND"
+        is RefundExceedsCapture -> "REFUND_EXCEEDS_CAPTURE"
+        is RefundRefused -> "REFUND_REFUSED"
     }

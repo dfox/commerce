@@ -21,6 +21,7 @@ import io.dfox.commerce.infrastructure.sales.InMemoryProductSalesReadModel
 import io.dfox.commerce.service.admin.AdminService
 import io.dfox.commerce.service.cart.CartService
 import io.dfox.commerce.service.checkout.CheckoutService
+import io.dfox.commerce.service.order.ReturnService
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.merge
@@ -59,12 +60,23 @@ open class Dependencies(
         productSales
     )
 
+    val returnService = ReturnService(
+        orderRepository,
+        inventoryRepository,
+        paymentProcessor
+    )
+
     val cartSnapshotUpdates = PeriodicJob(jobInterval) {
         val _ = cartService.updateSnapshots()
     }
 
     val reservationExpiry = PeriodicJob(jobInterval) {
         val _ = checkoutService.expireReservations()
+    }
+
+    /** Finishes returns that stopped part way, such as when the processor was unavailable */
+    val returnResumption = PeriodicJob(jobInterval) {
+        val _ = returnService.resumeReturns()
     }
 
     val revenueService = RevenueService(orderRepository)
@@ -80,9 +92,11 @@ open class Dependencies(
         cartService.serviceEvents,
         checkoutService.serviceEvents,
         adminService.serviceEvents,
+        returnService.serviceEvents,
         cartService.errors,
         checkoutService.errors,
-        adminService.errors
+        adminService.errors,
+        returnService.errors
     )
 
     init {

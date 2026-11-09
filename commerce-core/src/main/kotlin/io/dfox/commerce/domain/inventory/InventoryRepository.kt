@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain.inventory
 
+import io.dfox.commerce.domain.order.ReturnId
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
 import com.github.michaelbull.result.Result
@@ -37,6 +38,16 @@ interface InventoryRepository {
     suspend fun findActiveReservation(cartId: CartId, now: Instant): Reservation?
 
     suspend fun receive(productId: ProductId, quantity: Int, at: Instant): Result<Unit, InventoryError>
+
+    /**
+     * Takes back the [quantities] of each product returned under [returnId], all or none. Returning
+     * the same return again is refused with [StockAlreadyReturned].
+     */
+    suspend fun returnStock(
+        returnId: ReturnId,
+        quantities: Map<ProductId, Int>,
+        at: Instant
+    ): Result<Unit, InventoryError>
 
     /**
      * Removes stock that isn't reserved. Reservations that are due to expire at [at] are released

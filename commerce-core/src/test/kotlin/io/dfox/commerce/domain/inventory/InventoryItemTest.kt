@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain.inventory
 
+import io.dfox.commerce.domain.order.ReturnId
 import io.dfox.commerce.domain.product.ProductId
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
@@ -272,5 +273,27 @@ class InventoryItemTest {
                 )
             )
         }
+    }
+
+    @Test
+    fun testReturnedStockComesBackOnHandOnce() {
+        val returnId = ReturnId.random()
+        val item = InventoryItem.create(productId).applyEvent(received(1, 5))
+
+        val returned = item.applyEvent(item.returnStock(2, returnId, at).unwrap())
+
+        assertEquals(7, returned.onHand)
+        assertEquals(StockAlreadyReturned(returnId), returned.returnStock(2, returnId, at).getError())
+        assertFailsWith<IllegalStateException> {
+            returned.applyEvent(StockReturned(productId, sequenceNumber = 3, createdAt = at, quantity = 2, returnId))
+        }
+    }
+
+    @Test
+    fun testReturnStockRejectsQuantityBelowOne() {
+        assertEquals(
+            InvalidStockQuantity(0),
+            InventoryItem.create(productId).returnStock(0, ReturnId.random(), at).getError()
+        )
     }
 }

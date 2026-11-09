@@ -147,6 +147,7 @@ class EventsTest {
                     unitPrice = Money.usd(100).unwrap()
                 )
             ),
+            captureId = "cap_test",
             placedAt = now()
         )
 

@@ -91,6 +91,7 @@ class AdminServiceTest {
                     unitPrice = Money.usd(1000).unwrap()
                 )
             },
+            captureId = "cap_test",
             placedAt = time
         )
 

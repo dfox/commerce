@@ -1,5 +1,9 @@
 package io.dfox.commerce.infrastructure.payment
 
+import io.dfox.commerce.domain.payment.CaptureNotFound
+import io.dfox.commerce.domain.payment.RefundRefused
+import io.dfox.commerce.domain.payment.RefundExceedsCapture
+import io.dfox.commerce.domain.payment.PaymentRefunded
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.payment.AuthorizationClosed
@@ -202,6 +206,63 @@ class FakePaymentProcessorTest {
                 )
             ),
             processor.errors.replayCache
+        )
+    }
+
+    @Test
+    fun testRefundsPartOfACaptureAndPublishesIt() = runBlocking {
+        val capture = processor.paid(amount)
+        val part = Money.usd(500).unwrap()
+
+        val refund = processor.refund(capture.id, part, reference = "return-1", idempotencyKey = "refund").unwrap()
+
+        assertEquals(part, refund.amount)
+        assertEquals(
+            PaymentRefunded(
+                sequenceNumber = 3,
+                createdAt = at,
+                reference = "return-1",
+                captureId = capture.id,
+                refundId = refund.id,
+                amount = part
+            ),
+            processor.events.replayCache.last()
+        )
+    }
+
+    @Test
+    fun testARepeatedRefundReturnsTheFirstAndPaysOnce() = runBlocking {
+        val capture = processor.paid(amount)
+
+        val first = processor.refund(capture.id, amount, reference = "return-1", idempotencyKey = "refund").unwrap()
+        val again = processor.refund(capture.id, amount, reference = "return-1", idempotencyKey = "refund").unwrap()
+
+        assertEquals(first, again)
+        assertEquals(1, processor.events.replayCache.count { it is PaymentRefunded })
+    }
+
+    @Test
+    fun testRefusesToRefundMoreThanIsLeftOfTheCapture() = runBlocking {
+        val capture = processor.paid(amount)
+        val _ = processor.refund(capture.id, Money.usd(1500).unwrap(), reference = "return-1", idempotencyKey = "first").unwrap()
+
+        assertEquals(
+            RefundExceedsCapture(capture.id, refundable = Money.usd(499).unwrap(), requested = Money.usd(500).unwrap()),
+            processor.refund(capture.id, Money.usd(500).unwrap(), reference = "return-2", idempotencyKey = "second").getError()
+        )
+    }
+
+    @Test
+    fun testTheRefundFailingCardPaysButRefusesRefunds() = runBlocking {
+        val capture = processor.paid(amount, refundFailingCard)
+
+        assertEquals(
+            RefundRefused(capture.id),
+            processor.refund(capture.id, amount, reference = "return-1", idempotencyKey = "refund").getError()
+        )
+        assertEquals(
+            CaptureNotFound("cap_unknown"),
+            processor.refund("cap_unknown", amount, reference = "return-1", idempotencyKey = "unknown").getError()
         )
     }
 }

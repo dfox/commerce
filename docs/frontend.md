@@ -27,12 +27,13 @@ Each failed action or load is shown in its own band, in a stack at the top of th
 
 ## Admin page
 
-The admin page lists products with their stock, edits one at a time, and shows revenue live over its own `EventSource`. It can also show the order history, and the sales for each product.
+The admin page lists products with their stock, edits one at a time, and shows revenue live over its own `EventSource`. It can also show the order history, return items from an order, and show the sales for each product.
 
 - **Each form remembers the version it was filled from**, so saving can't overwrite a change made since. When a newer version arrives, the form offers to load it without discarding what's been typed.
 - **Rejected fields are marked with `aria-invalid`**, using each problem's field path, and the form switches to a language that has a problem so a mistake can't hide in a language that isn't showing.
 - **Prices accept either decimal separator and no group separators**, because `1,000` could mean 1 or 1000.
 - **The product panel shows its history**, newest first, using `describeChange` as the cart does. It reloads when the product's version changes, so a save appears straight away. A version with no changes to show was a save that changed nothing, or changed only text in another language.
+- **An order's items are returned from the orders view.** "Return items" opens a quantity for each line that can still come back, limited by the server's `returnable`. An order's returns appear in a small table under it, with when each started, its items, its amount and a status badge. Each badge has a symbol as well as its text, so the status isn't told by colour alone, and a refused refund is marked "Needs attention" in the error colour. The form takes focus when it opens and gives it back to the button when it closes.
 - **The sales view can rebuild its read model.** "Rebuild from events" asks the server to build the sales again and then reloads them, as after any action. How many orders they're counted from is a `role="status"` region, so the result of a rebuild is announced.
 
 ## Event log

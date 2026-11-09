@@ -19,11 +19,14 @@ data class Authorization(val id: String, val amount: Money, val reference: Strin
 /** Money taken from the shopper's card, under the authorization that held it */
 data class Capture(val id: String, val authorizationId: String, val amount: Money)
 
+/** Money given back to the card, out of what [captureId] took */
+data class Refund(val id: String, val captureId: String, val amount: Money)
+
 /**
  * Takes card payments, modelled on vendors' APIs such as Stripe's manual capture, Adyen's
  * authorise and capture, and Braintree's authorize and settle. Authorizing holds money on the card,
  * and capturing takes it, so a sale can be checked before any money moves. Voiding releases the
- * hold. Every call takes an idempotency key, and repeating a call with the same key returns the
+ * hold, and refunding gives back some or all of what was captured. Every call takes an idempotency key, and repeating a call with the same key returns the
  * first result rather than doing it again, so a call that timed out can be retried safely. A
  * repeated call publishes nothing, because nothing happened again.
  */
@@ -44,4 +47,12 @@ interface PaymentProcessor {
     suspend fun capture(authorizationId: String, idempotencyKey: String): Result<Capture, PaymentError>
 
     suspend fun void(authorizationId: String, idempotencyKey: String): Result<Unit, PaymentError>
+
+    /** Gives back [amount] of what [captureId] took. [reference] is the caller's name for the refund. */
+    suspend fun refund(
+        captureId: String,
+        amount: Money,
+        reference: String,
+        idempotencyKey: String
+    ): Result<Refund, PaymentError>
 }

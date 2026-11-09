@@ -17,6 +17,7 @@ fun main(args: Array<String>) {
         val _ = launchEventLogger(dependencies.events)
         val _ = dependencies.cartSnapshotUpdates.launchIn(this)
         val _ = dependencies.reservationExpiry.launchIn(this)
+        val _ = dependencies.returnResumption.launchIn(this)
         val _ = dependencies.revenueService.launchIn(this)
         val _ = dependencies.productSales.launchIn(this)
 
@@ -24,6 +25,7 @@ fun main(args: Array<String>) {
             cartService = dependencies.cartService,
             checkoutService = dependencies.checkoutService,
             adminService = dependencies.adminService,
+            returnService = dependencies.returnService,
             revenue = dependencies.revenueService.total
         )
 

@@ -19,9 +19,13 @@ import io.dfox.commerce.domain.inventory.InventoryError
 import io.dfox.commerce.domain.inventory.ReservationClosed
 import io.dfox.commerce.domain.inventory.ReservationInProgress
 import io.dfox.commerce.domain.inventory.ReservationNotFound
+import io.dfox.commerce.domain.inventory.StockAlreadyReturned
 import io.dfox.commerce.domain.inventory.StockLimitExceeded
 import io.dfox.commerce.domain.payment.AuthorizationClosed
 import io.dfox.commerce.domain.payment.AuthorizationNotFound
+import io.dfox.commerce.domain.payment.CaptureNotFound
+import io.dfox.commerce.domain.payment.RefundExceedsCapture
+import io.dfox.commerce.domain.payment.RefundRefused
 import io.dfox.commerce.domain.payment.InvalidPaymentMethod
 import io.dfox.commerce.domain.payment.PaymentDeclined
 import io.dfox.commerce.domain.payment.PaymentError
@@ -45,6 +49,7 @@ import io.dfox.commerce.domain.product.ProductEvent
 import io.dfox.commerce.domain.inventory.ReleaseReason
 import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.service.admin.AdminService
+import io.dfox.commerce.service.order.ReturnService
 import io.dfox.commerce.service.cart.CartService
 import io.dfox.commerce.service.cart.CartServiceError
 import io.dfox.commerce.service.cart.CartView
@@ -95,6 +100,7 @@ fun Application.configureRouting(
     cartService: CartService,
     checkoutService: CheckoutService,
     adminService: AdminService,
+    returnService: ReturnService,
     revenue: Flow<Money>
 ) {
     install(SSE)
@@ -103,7 +109,7 @@ fun Application.configureRouting(
         staticResources("/", "static")
         staticResources("/admin", "static", index = "admin.html")
 
-        adminRoutes(adminService, revenue)
+        adminRoutes(adminService, returnService, revenue)
 
         sse("/events") {
             heartbeat {
@@ -259,8 +265,8 @@ private suspend fun RoutingCall.respondInventoryError(error: InventoryError) {
         // The checkout service reports a shortage with its products' names, and turns a checkout
         // that another request started into a success, so neither of these reaches a route
         is InsufficientStock, is ActiveReservationExists,
-        // Only changing stock can refuse a quantity, and no checkout does that
-        is InvalidStockQuantity, is StockLimitExceeded ->
+        // Only changing stock can refuse a quantity, and no checkout does that or takes a return back
+        is InvalidStockQuantity, is StockLimitExceeded, is StockAlreadyReturned ->
             throw IllegalStateException("A checkout can't be refused this way: $error")
     }
 }
@@ -275,8 +281,9 @@ private suspend fun RoutingCall.respondPaymentError(error: PaymentError) {
             respond(HttpStatusCode.BadRequest, ApiError.InvalidPaymentMethod)
         PaymentUnavailable ->
             respond(HttpStatusCode.ServiceUnavailable, ApiError.PaymentUnavailable)
-        // The checkout captures the authorization that it has just made, once
-        is AuthorizationNotFound, is AuthorizationClosed ->
+        // The checkout captures the authorization that it has just made, once, and never refunds
+        is AuthorizationNotFound, is AuthorizationClosed, is CaptureNotFound, is RefundExceedsCapture,
+        is RefundRefused ->
             throw IllegalStateException("A checkout's payment can't be refused this way: $error")
     }
 }

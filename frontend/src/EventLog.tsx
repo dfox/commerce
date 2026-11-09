@@ -16,6 +16,7 @@ type CartEvent = Common & { cartId: string };
 // The reference is the checkout that the payment is for
 type PaymentEvent = Common & { reference: string; authorizationId: string };
 type StockEvent = Common & { productId: string; quantity: number };
+type ReturnEvent = Common & { orderId: string; returnId: string };
 
 // Matches Event.kt on the server
 export type LogEvent =
@@ -36,9 +37,18 @@ export type LogEvent =
       reason: "CANCELLED" | "EXPIRED" | "CART_CHANGED";
     })
   | (StockEvent & { type: "StockCommitted"; reservationId: string })
+  | (StockEvent & { type: "StockReturned"; returnId: string })
   | (PaymentEvent & { type: "PaymentAuthorized"; amount: Money })
   | (PaymentEvent & { type: "PaymentCaptured"; captureId: string; amount: Money })
   | (PaymentEvent & { type: "PaymentVoided" })
+  // The reference is the return that the refund is for
+  | (Common & {
+      type: "PaymentRefunded";
+      reference: string;
+      captureId: string;
+      refundId: string;
+      amount: Money;
+    })
   | (Common & {
       type: "PaymentFailed";
       reference: string | null;
@@ -48,7 +58,10 @@ export type LogEvent =
         | "INVALID_PAYMENT_METHOD"
         | "UNAVAILABLE"
         | "AUTHORIZATION_NOT_FOUND"
-        | "AUTHORIZATION_CLOSED";
+        | "AUTHORIZATION_CLOSED"
+        | "CAPTURE_NOT_FOUND"
+        | "REFUND_EXCEEDS_CAPTURE"
+        | "REFUND_REFUSED";
       reason: "CARD_DECLINED" | "INSUFFICIENT_FUNDS" | "EXPIRED_CARD" | "PROCESSING_ERROR" | null;
     })
   | (Common & {
@@ -57,6 +70,10 @@ export type LogEvent =
       cartId: string;
       total: Money;
     })
+  | (ReturnEvent & { type: "ReturnStarted"; amount: Money })
+  | (ReturnEvent & { type: "ReturnRestocked" })
+  | (ReturnEvent & { type: "ReturnRefunded"; refundId: string; amount: Money })
+  | (ReturnEvent & { type: "ReturnRefundFailed" })
   | (Common & {
       type: "ProductCreated";
       productId: string;
@@ -220,6 +237,45 @@ function EventDetails({ event }: { event: LogEvent }) {
       }
       return <EventFields fields={fields} />;
     }
+    case "StockReturned":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.quantity"), event.quantity],
+            [t("eventLog.details.return"), event.returnId.slice(0, 8)],
+          ]}
+        />
+      );
+    case "PaymentRefunded":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.return"), event.reference.slice(0, 8)],
+            [t("eventLog.details.amount"), formatMoney(event.amount)],
+          ]}
+        />
+      );
+    case "ReturnStarted":
+    case "ReturnRefunded":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.order"), event.orderId.slice(0, 8)],
+            [t("eventLog.details.return"), event.returnId.slice(0, 8)],
+            [t("eventLog.details.amount"), formatMoney(event.amount)],
+          ]}
+        />
+      );
+    case "ReturnRestocked":
+    case "ReturnRefundFailed":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.order"), event.orderId.slice(0, 8)],
+            [t("eventLog.details.return"), event.returnId.slice(0, 8)],
+          ]}
+        />
+      );
     case "OrderPlaced":
       return (
         <EventFields

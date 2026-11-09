@@ -1,8 +1,14 @@
 package io.dfox.commerce.domain.order
 
-import io.dfox.commerce.domain.DomainError
-
-
-sealed interface OrderRepositoryError : DomainError
+sealed interface OrderRepositoryError : OrderError
 
 data class OrderAlreadyExists(val orderId: OrderId): OrderRepositoryError
+
+data class OrderNotFound(val orderId: OrderId): OrderRepositoryError
+
+/** Another change was saved first, so the order is at [actual] rather than the [expected] version */
+data class OrderVersionConflict(
+    val orderId: OrderId,
+    val expected: Int,
+    val actual: Int
+): OrderRepositoryError

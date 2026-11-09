@@ -39,6 +39,7 @@ class InMemoryProductSalesReadModelTest {
                     unitPrice = Money.usd(1000).unwrap()
                 )
             ),
+            captureId = "cap_test",
             placedAt = at
         )
 

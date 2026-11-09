@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.revenue
 
+import io.dfox.commerce.domain.order.ReturnId
 import io.dfox.commerce.domain.product.sku
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
@@ -8,6 +9,7 @@ import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.product.ProductTranslations
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.order.Order
+import io.dfox.commerce.domain.order.OrderEvent
 import io.dfox.commerce.domain.order.OrderLine
 import io.dfox.commerce.domain.order.OrderPlaced
 import io.dfox.commerce.domain.order.OrderRepository
@@ -43,6 +45,7 @@ class RevenueServiceTest {
                     unitPrice = Money.usd(price).unwrap()
                 )
             ),
+            captureId = "cap_test",
             placedAt = at
         )
 
@@ -133,6 +136,41 @@ class RevenueServiceTest {
         repository.save(placed(1, 50)).unwrap()
 
         assertEquals(listOf(Money.usd(100).unwrap(), Money.usd(150).unwrap()), withTimeout(10.seconds) { received.await() })
+        job.cancel()
+    }
+
+    /** The events that refund [quantity] of the order's only line, at $10.00 each */
+    private fun refundOf(order: OrderPlaced, quantity: Int): List<OrderEvent> {
+        val returnId = ReturnId.random()
+        val placed = Order.applyPlaced(order)
+        val started = placed.startReturn(returnId, mapOf(order.lines[0].productId to quantity), at).unwrap()
+        val restocked = placed.applyEvent(started).recordRestocked(returnId, at).unwrap()
+        val refunded = placed.applyEvent(started).applyEvent(restocked).recordRefunded(returnId, "re_1", at).unwrap()
+        return listOf(started, restocked, refunded)
+    }
+
+    @Test
+    fun testTakesOffEachRefundAsItIsMade() = runBlocking {
+        val order = placed(2, 1000)
+        repository.save(order).unwrap()
+        val revenue = RevenueService(repository)
+        val job = revenue.launchIn(this)
+        revenue.awaitTotal(2000)
+
+        refundOf(order, 1).forEach { repository.save(it).unwrap() }
+        revenue.awaitTotal(1000)
+        job.cancel()
+    }
+
+    @Test
+    fun testStartsFromWhatOrdersTookLessWhatWasRefunded() = runBlocking {
+        val order = placed(2, 1000)
+        repository.save(order).unwrap()
+        refundOf(order, 1).forEach { repository.save(it).unwrap() }
+        val revenue = RevenueService(repository)
+
+        val job = revenue.launchIn(this)
+        revenue.awaitTotal(1000)
         job.cancel()
     }
 }

@@ -38,6 +38,16 @@ data class PaymentVoided(
     val authorizationId: String
 ): PaymentEvent
 
+/** [amount] went back to the card out of what [captureId] took. [reference] names the refund. */
+data class PaymentRefunded(
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    override val reference: String,
+    val captureId: String,
+    val refundId: String,
+    val amount: Money
+): PaymentEvent
+
 /**
  * A call that the processor refused or couldn't complete. Its [reference] and [authorizationId]
  * are only known if the call named an authorization that exists, or was an authorization.

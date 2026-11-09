@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.inventory
 
+import io.dfox.commerce.domain.order.ReturnId
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.*
@@ -721,5 +722,29 @@ class InMemoryInventoryRepositoryTest {
         assertFailsWith<IllegalArgumentException> { reservationOf() }
         assertFailsWith<IllegalArgumentException> { reservationOf(productA to 0) }
         assertFailsWith<IllegalArgumentException> { reservationOf(productA to 1, productA to 2) }
+    }
+
+    @Test
+    fun testReturnedStockComesBackForEveryProductOnce() = runBlocking {
+        val returnId = ReturnId.random()
+        repository.receive(productA, 5, at).assertOk()
+
+        repository.returnStock(returnId, mapOf(productA to 2, productB to 1), at).assertOk()
+
+        assertEquals(7, repository.findItem(productA)?.onHand)
+        assertEquals(1, repository.findItem(productB)?.onHand)
+        assertInventoryError(StockAlreadyReturned(returnId), repository.returnStock(returnId, mapOf(productA to 2), at))
+        assertEquals(7, repository.findItem(productA)?.onHand)
+    }
+
+    @Test
+    fun testAReturnThatOneProductRefusesChangesNoProduct() = runBlocking {
+        val returnId = ReturnId.random()
+
+        assertInventoryError(
+            InvalidStockQuantity(0),
+            repository.returnStock(returnId, mapOf(productA to 1, productB to 0), at)
+        )
+        assertNull(repository.findItem(productA))
     }
 }

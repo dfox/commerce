@@ -130,7 +130,7 @@ class CheckoutService(
             is RepositoryInsufficientStock -> Err(error.toServiceError(products))
             // Reserving only refuses for those two reasons
             is ReservationNotFound, is ReservationClosed, is ReservationInProgress, is InvalidStockQuantity,
-            is RepositoryStockLimitExceeded ->
+            is RepositoryStockLimitExceeded, is StockAlreadyReturned ->
                 throw IllegalStateException("Unexpected error reserving for cart $cartId: $error")
         }
 
@@ -245,7 +245,7 @@ class CheckoutService(
                 )
             }
             .mapBoth (
-                success = { Ok(finishCompletion(reservation, products)) },
+                success = { capture -> Ok(finishCompletion(reservation, products, capture.id)) },
                 failure = { error -> abandon(reservation, PaymentRefused(error)) }
             )
 
@@ -271,7 +271,8 @@ class CheckoutService(
      */
     private suspend fun finishCompletion(
         reservation: Reservation,
-        products: Map<ProductId, Product>
+        products: Map<ProductId, Product>,
+        captureId: String
     ): Reservation {
         val cart = cartRepository.findCart(reservation.cartId)
             ?: throw IllegalStateException("Cart not found: ${reservation.cartId}")
@@ -283,7 +284,7 @@ class CheckoutService(
             throw IllegalStateException("Could not check out cart ${cart.id}, which only its checkout can change: $error")
         }
 
-        orderRepository.save(placeOrder(reservation, products)).getOrElse { error ->
+        orderRepository.save(placeOrder(reservation, products, captureId)).getOrElse { error ->
             throw IllegalStateException("Could not place order ${reservation.id}, whose ID only this checkout uses: $error")
         }
 
@@ -294,9 +295,14 @@ class CheckoutService(
 
     /**
      * The order records each product's details as they were before the payment, so that later
-     * changes don't alter it. [products] holds every one of the checkout's products.
+     * changes don't alter it. [products] holds every one of the checkout's products, and
+     * [captureId] is the payment that a refund would go back through.
      */
-    private fun placeOrder(reservation: Reservation, products: Map<ProductId, Product>): OrderPlaced =
+    private fun placeOrder(
+        reservation: Reservation,
+        products: Map<ProductId, Product>,
+        captureId: String
+    ): OrderPlaced =
         Order.place(
             id = OrderId(reservation.id.value),
             cartId = reservation.cartId,
@@ -310,6 +316,7 @@ class CheckoutService(
                     unitPrice = line.unitPrice
                 )
             },
+            captureId,
             placedAt = clock()
         )
 

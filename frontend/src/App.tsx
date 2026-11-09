@@ -138,6 +138,7 @@ const TEST_CARDS = [
   { token: "pm_card_chargeDeclinedInsufficientFunds", label: "checkout.cards.insufficientFunds" },
   { token: "pm_card_chargeDeclinedExpiredCard", label: "checkout.cards.expiredCard" },
   { token: "pm_card_chargeDeclinedProcessingError", label: "checkout.cards.processingError" },
+  { token: "pm_card_refundFail", label: "checkout.cards.refundFails" },
 ] as const;
 
 async function completeCheckout(id: string, paymentMethod: string): Promise<void> {

@@ -2,6 +2,7 @@ package io.dfox.commerce.domain.inventory
 
 import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.order.ReturnId
 
 
 sealed interface InventoryError : DomainError
@@ -21,6 +22,9 @@ data class StockLimitExceeded(
 ): InventoryError
 
 data class InsufficientStock(val shortages: List<StockShortage>): InventoryError
+
+/** The return's stock has already come back, which a repeated step can find */
+data class StockAlreadyReturned(val returnId: ReturnId): InventoryError
 
 data class ReservationNotFound(val reservationId: ReservationId): InventoryError
 

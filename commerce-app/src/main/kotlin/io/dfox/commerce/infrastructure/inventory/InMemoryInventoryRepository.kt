@@ -2,11 +2,13 @@ package io.dfox.commerce.infrastructure.inventory
 
 import io.dfox.commerce.domain.cart.CartId
 import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.order.ReturnId
 import io.dfox.commerce.domain.inventory.*
 import io.dfox.commerce.service.eventFlow
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.combine
 import com.github.michaelbull.result.map
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -71,6 +73,21 @@ class InMemoryInventoryRepository : InventoryRepository {
             (items[productId] ?: InventoryItem.create(productId))
                 .receive(quantity, at)
                 .map { event -> append(productId) { event } }
+        }
+
+    override suspend fun returnStock(
+        returnId: ReturnId,
+        quantities: Map<ProductId, Int>,
+        at: Instant
+    ): Result<Unit, InventoryError> =
+        change {
+            // Every product decides before any is changed, so a refusal leaves them all as they were
+            quantities
+                .map { (productId, quantity) ->
+                    (items[productId] ?: InventoryItem.create(productId)).returnStock(quantity, returnId, at)
+                }
+                .combine()
+                .map { events -> events.forEach { event -> append(event.productId) { event } } }
         }
 
     override suspend fun remove(

@@ -46,6 +46,15 @@ describe("responseError", () => {
     );
   });
 
+  test("says how many of an item can still be returned", async () => {
+    const error = await responseError(
+      jsonResponse({ code: "RETURN_EXCEEDS_PURCHASE", productId: "a", returnable: 1 }, 400),
+      "Could not return the items",
+    );
+
+    assert.equal(error.message, "Only 1 of an item can still be returned");
+  });
+
   test("keeps an invalid product's problems, labelled by field", async () => {
     const problems = [
       { field: "sku", error: "PATTERN_MISMATCH" },

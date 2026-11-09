@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -36,6 +37,7 @@ class InMemoryOrderRepositoryTest {
                     unitPrice = Money.usd(1000).unwrap()
                 )
             ),
+            captureId = "cap_test",
             placedAt
         )
 
@@ -115,5 +117,34 @@ class InMemoryOrderRepositoryTest {
         val _ = repository.save(first).getError()
 
         assertEquals(listOf(first, second), repository.findEvents())
+    }
+
+    @Test
+    fun testSavesAChangeOnlyAtTheNextVersion() = runBlocking {
+        val order = placed()
+        repository.save(order).unwrap()
+        val returnId = ReturnId.random()
+        val started = assertNotNull(repository.findById(order.orderId))
+            .startReturn(returnId, mapOf(order.lines[0].productId to 1), at)
+            .unwrap()
+
+        repository.save(started).unwrap()
+
+        assertEquals(1, repository.findById(order.orderId)?.version)
+        assertEquals(
+            OrderVersionConflict(order.orderId, expected = 0, actual = 1),
+            repository.save(started).getError()
+        )
+        assertEquals(listOf(order, started), repository.findEvents())
+    }
+
+    @Test
+    fun testAChangeToAnUnknownOrderIsRefused() = runBlocking {
+        val orderId = OrderId.random()
+
+        assertEquals(
+            OrderNotFound(orderId),
+            repository.save(ReturnRestocked(orderId, sequenceNumber = 1, createdAt = at, ReturnId.random())).getError()
+        )
     }
 }

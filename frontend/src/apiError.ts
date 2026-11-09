@@ -45,6 +45,9 @@ type ApiError =
   | { code: "INVALID_PRODUCT"; problems: FieldProblem[] }
   | { code: "DUPLICATE_SKU"; sku: string }
   | { code: "PRODUCT_CHANGED" }
+  | { code: "ORDER_CHANGED" }
+  | { code: "NOTHING_TO_RETURN" }
+  | { code: "RETURN_EXCEEDS_PURCHASE"; productId: string; returnable: number }
   | { code: "STOCK_LIMIT_EXCEEDED"; onHand: number; received: number }
   | { code: "INVALID_QUANTITY"; quantity: number }
   | { code: "QUANTITY_LIMIT_EXCEEDED"; existingQuantity: number; requestedQuantity: number }
@@ -136,6 +139,12 @@ function apiErrorMessage(error: Exclude<ApiError, { code: "INVALID_PRODUCT" }>):
       return i18n.t("errors.duplicateSku", { sku: error.sku });
     case "PRODUCT_CHANGED":
       return i18n.t("errors.productChanged");
+    case "ORDER_CHANGED":
+      return i18n.t("errors.orderChanged");
+    case "NOTHING_TO_RETURN":
+      return i18n.t("errors.nothingToReturn");
+    case "RETURN_EXCEEDS_PURCHASE":
+      return i18n.t("errors.returnExceedsPurchase", { count: error.returnable });
     case "STOCK_LIMIT_EXCEEDED":
       return i18n.t("errors.stockLimitExceeded", { onHand: error.onHand, received: error.received });
     case "INVALID_QUANTITY":

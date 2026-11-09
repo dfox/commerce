@@ -32,7 +32,8 @@
       "declined": "Rechazada",
       "insufficientFunds": "Fondos insuficientes",
       "expiredCard": "Tarjeta caducada",
-      "processingError": "Error de procesamiento"
+      "processingError": "Error de procesamiento",
+      "refundFails": "Paga, pero los reembolsos fallan"
     },
     "cancel": "Cancelar",
     "expired": "Tu compra caducó, por lo que los artículos ya no están reservados.",
@@ -95,7 +96,26 @@
     "history": "Historial",
     "version": "Versión {{version}}",
     "createdAs": "Creado como {{name}} a {{price}}",
-    "noVisibleChanges": "Guardado sin cambios en este idioma"
+    "noVisibleChanges": "Guardado sin cambios en este idioma",
+    "returnItems": "Devolver artículos",
+    "returnItemsFrom": "Devolver artículos del pedido {{order}}",
+    "returnFrom": "Artículos que se devuelven del pedido {{order}}",
+    "returnQuantity_one": "{{name}} (hasta {{count}})",
+    "returnQuantity_many": "{{name}} (hasta {{count}})",
+    "returnQuantity_other": "{{name}} (hasta {{count}})",
+    "startReturn": "Devolver y reembolsar",
+    "cancelReturn": "Cancelar",
+    "returnLine": "{{quantity}} × {{name}}",
+    "returnStatus": {
+      "STARTED": "Iniciada",
+      "RESTOCKED": "Reembolso pendiente",
+      "REFUNDED": "Reembolsada",
+      "REFUND_FAILED": "Requiere atención"
+    },
+    "returnsFor": "Devoluciones del pedido {{order}}",
+    "startedAt": "Iniciada",
+    "amount": "Importe",
+    "status": "Estado"
   },
   "eventLog": {
     "title": "Registro de eventos",
@@ -124,7 +144,10 @@
         "INVALID_PAYMENT_METHOD": "método de pago no válido",
         "UNAVAILABLE": "no disponible",
         "AUTHORIZATION_NOT_FOUND": "autorización no encontrada",
-        "AUTHORIZATION_CLOSED": "autorización ya cerrada"
+        "AUTHORIZATION_CLOSED": "autorización ya cerrada",
+        "CAPTURE_NOT_FOUND": "cobro no encontrado",
+        "REFUND_EXCEEDS_CAPTURE": "reembolso mayor que el pago",
+        "REFUND_REFUSED": "reembolso rechazado"
       },
       "declineReasons": {
         "CARD_DECLINED": "tarjeta rechazada",
@@ -136,7 +159,8 @@
         "CANCELLED": "cancelada",
         "EXPIRED": "caducada",
         "CART_CHANGED": "carrito modificado"
-      }
+      },
+      "return": "Devolución"
     },
     "status": {
       "connecting": "Conectando…",
@@ -205,6 +229,12 @@
     "invalidLanguage": "«{{tag}}» no es un idioma válido",
     "loadHistory": "No se pudo cargar el historial del producto",
     "loadSales": "No se pudieron cargar las ventas",
-    "rebuildSales": "No se pudieron reconstruir las ventas"
+    "rebuildSales": "No se pudieron reconstruir las ventas",
+    "startReturn": "No se pudieron devolver los artículos",
+    "orderChanged": "Este pedido ha cambiado, así que inténtalo de nuevo",
+    "nothingToReturn": "Elige al menos un artículo para devolver",
+    "returnExceedsPurchase_one": "Solo se puede devolver {{count}} unidad más de un artículo",
+    "returnExceedsPurchase_many": "Solo se pueden devolver {{count}} unidades más de un artículo",
+    "returnExceedsPurchase_other": "Solo se pueden devolver {{count}} unidades más de un artículo"
   }
 }

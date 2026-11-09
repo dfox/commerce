@@ -1,6 +1,6 @@
 # Commerce Example
 
-A small e-commerce application that demonstrates Domain Driven Design, event sourcing and lightweight CQRS. A shopper fills a cart, checks out with stock held for 10 minutes, and pays with a fake card processor. An admin page edits products and stock and shows revenue live.
+A small e-commerce application that demonstrates Domain Driven Design, event sourcing and lightweight CQRS. A shopper fills a cart, checks out with stock held for 10 minutes, and pays with a fake card processor. An admin page edits products and stock, returns items from orders, and shows revenue live.
 
 It's a teaching example, so clarity matters more than features. There's no database, message bus or DI framework: every component has a simple in-memory implementation, wired by hand, which shows where a production version would plug in. The stack is Kotlin on JVM 21 with Ktor, `kotlin-result` and coroutines, and a React 19 frontend built by Gradle.
 
@@ -26,6 +26,7 @@ Gradle downloads Node and builds the frontend itself, so nothing else needs inst
 | **[Errors are `Result`s, and exceptions are bugs](docs/errors.md).** Anything a caller can cause is an error class. | Every failure is in the type, and an exhaustive `when` at each layer means a new error can't be forgotten. | Each service wraps each domain error family. |
 | **[Nothing logs, everything is published](docs/events.md).** Repositories publish saved events, and services publish their errors. | One stream feeds the logs, the event log in the UI and projections such as revenue. | Seed data, and failures outside the services, aren't on the stream. |
 | **[A product's history comes from its events](docs/domain.md#products-prices-and-languages).** The admin page shows every version of a product and what changed in each, rebuilt with the same code as a live change. | Auditing comes for free, since nothing extra is stored. | Each view of the history replays the product's events. |
+| **[Returns are a process manager that can resume](docs/returns.md).** A return goes through the order, the stock and the payment processor, and the order records each step once it has happened. | No step can happen twice, and a return that stopped part way, such as when the processor was down, finishes on a later sweep. | Every step needs its own way to be safe to repeat. |
 | **[Sales are a read model that can be rebuilt](docs/events.md#sales-a-read-model-that-can-be-rebuilt).** `ProductSales` is folded from order events, and the admin page can throw it away and build it again. | It shows that a read model is disposable, and that applying an event twice must be harmless. | It can lag the latest order. |
 | **[A cart shows what changed since each item was added](docs/domain.md#what-changed-since-it-was-added).** A cart item records its product's version, and the cart compares that version, loaded from its events, with the current one. The shopper can dismiss the changes, which records the version they were shown. | Changes are worked out from history rather than stored, so nothing has to react when a product is edited. | Every cart read rebuilds one past version per item. |
 | **[Adding to a cart holds nothing](docs/checkout.md#adding-to-a-cart-holds-nothing).** Stock is only reserved when a checkout starts. | Abandoned carts can't lock up inventory. | A shopper can find out at checkout that an item has sold out. |
@@ -71,7 +72,7 @@ Within `domain`, `service` and `infrastructure`, each part of the business has i
 | `cart` | `Cart` | `CartService` | `InMemoryCartRepository` |
 | `product` | `Product` | | `InMemoryProductRepository` |
 | `inventory` | `InventoryItem`, `Reservation` | | `InMemoryInventoryRepository` |
-| `order` | `Order` | | `InMemoryOrderRepository` |
+| `order` | `Order` | `ReturnService` | `InMemoryOrderRepository` |
 | `payment` | `PaymentProcessor` | | `FakePaymentProcessor` |
 | `checkout` | | `CheckoutService` | |
 | `admin` | | `AdminService` | |
@@ -109,6 +110,7 @@ Background work, such as expiring reservations, is an ordinary service method th
 | Pay | `POST /checkout/{id}/complete` | `CheckoutService.complete` | `PaymentAuthorized`, `PaymentCaptured`, `CartCheckedOut`, `OrderPlaced`, `StockCommitted` |
 | Cancel | `POST /checkout/{id}/cancel` | `CheckoutService.cancel` | `StockReleased(CANCELLED)`, `CartCheckoutEnded` |
 | Let it expire | none: a sweep runs every 5 seconds | `CheckoutService.expireReservations` | `StockReleased(EXPIRED)`, then `CartCheckoutEnded` on the cart's next change |
+| Return items (admin) | `POST /admin/orders/{id}/returns` | `ReturnService.startReturn`, then `resumeReturns` every 5 seconds for any that stopped | `ReturnStarted`, `StockReturned`, `ReturnRestocked`, `PaymentRefunded`, `ReturnRefunded` or `ReturnRefundFailed` |
 
 After each action the shop reloads the cart, its checkout and the products, whether or not the action worked. [Checkout](docs/checkout.md) explains each step and why it's ordered as it is.
 
@@ -118,6 +120,7 @@ After each action the shop reloads the cart, its checkout and the products, whet
 |---|---|
 | [Domain model](docs/domain.md) | Aggregates, decide and apply, always-valid objects, validation, money, products and languages, stock |
 | [Checkout](docs/checkout.md) | Reservations, starting and completing a checkout, payment, idempotency, expiry |
+| [Returns](docs/returns.md) | Returning items, making every step safe to repeat, resuming, and refusals |
 | [Concurrency](docs/concurrency.md) | Why carts and products are optimistic and inventory is locked |
 | [Errors](docs/errors.md) | `Result` versus exceptions, and how errors pass through the layers |
 | [Events, logging and projections](docs/events.md) | How events are published, logged, streamed over SSE and projected into revenue and sales |
@@ -158,3 +161,9 @@ These are gaps and inconsistencies found in the code and accepted for now. Throu
 
 17. **The two pages each bundle their own copy of React**, because esbuild's code splitting isn't enabled. That keeps the build simple, at a cost of about 300 KB per page.
 18. **Gradle warns that the Kotlin Gradle plugin was loaded multiple times.** It may be because `commerce-app` applies the Ktor plugin and `commerce-http` the Node plugin, so each subproject gets its own plugin classpath *(inferred)*. Nothing has broken from it so far.
+
+### Returns
+
+19. **A refused refund needs a person.** `ReturnRefundFailed` ends a return with its items back in stock and no money returned. Nothing alerts anyone beyond the order's status and the logged event.
+20. **Returned items go straight back on sale**, with no inspection step.
+21. **Repeating a return request starts a second return.** Each request gets a new return ID, so a retried request isn't recognised. The quantity check stops more coming back than was bought, but a client that resends after a timeout could return the same items twice if enough remain.

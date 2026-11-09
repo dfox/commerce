@@ -17,6 +17,7 @@ import io.dfox.commerce.domain.inventory.ReleaseReason
 import io.dfox.commerce.domain.inventory.ReservationClosed
 import io.dfox.commerce.domain.inventory.ReservationInProgress
 import io.dfox.commerce.domain.inventory.ReservationNotFound
+import io.dfox.commerce.domain.inventory.StockAlreadyReturned
 import io.dfox.commerce.domain.inventory.StockLimitExceeded
 import kotlin.time.Instant
 
@@ -45,7 +46,7 @@ internal suspend fun releaseEndedCheckout(
             is ReservationInProgress -> Err(CheckoutInProgress(held.reservationId))
             // A checkout lets go of its cart before committing, so it can't be committed and still hold it
             is ReservationClosed, is ReservationNotFound, is ActiveReservationExists, is InsufficientStock,
-            is InvalidStockQuantity, is StockLimitExceeded ->
+            is InvalidStockQuantity, is StockLimitExceeded, is StockAlreadyReturned ->
                 throw IllegalStateException("Could not release ${held.reservationId}, which holds cart ${cart.id}: $error")
         }
     }

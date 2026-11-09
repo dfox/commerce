@@ -6,6 +6,7 @@ import io.dfox.commerce.domain.cart.CartNotFound as DomainCartNotFound
 import io.dfox.commerce.infrastructure.product.InMemoryProductRepository
 import io.dfox.commerce.domain.product.ProductRepository
 import io.dfox.commerce.domain.cart.CartId
+import io.dfox.commerce.domain.order.OrderId
 import io.dfox.commerce.domain.product.ProductId
 import io.dfox.commerce.domain.inventory.ReservationId
 import io.dfox.commerce.infrastructure.payment.FakePaymentProcessor
@@ -129,6 +130,7 @@ class ServerTest {
                 cartService = dependencies.cartService,
                 checkoutService = dependencies.checkoutService,
                 adminService = dependencies.adminService,
+                returnService = dependencies.returnService,
                 revenue = dependencies.revenueService.total
             )
         }
@@ -170,6 +172,7 @@ class ServerTest {
                 cartService = dependencies.cartService,
                 checkoutService = dependencies.checkoutService,
                 adminService = dependencies.adminService,
+                returnService = dependencies.returnService,
                 revenue = dependencies.revenueService.total
             )
         }
@@ -1027,7 +1030,8 @@ class ServerTest {
                     name = "Product A",
                     quantity = 1,
                     unitPrice = ApiMoney("10.00", "USD"),
-                    lineTotal = ApiMoney("10.00", "USD")
+                    lineTotal = ApiMoney("10.00", "USD"),
+                    returnable = 1
                 ),
                 ApiOrderLine(
                     productId = productB.value,
@@ -1035,11 +1039,58 @@ class ServerTest {
                     name = "Product B",
                     quantity = 2,
                     unitPrice = ApiMoney("10.00", "USD"),
-                    lineTotal = ApiMoney("20.00", "USD")
+                    lineTotal = ApiMoney("20.00", "USD"),
+                    returnable = 2
                 )
             ),
             order.lines
         )
+    }
+
+    @Test
+    fun `a return restocks and refunds straight away`() = serverTest { dependencies ->
+        val checkout = startCheckout()
+        val _ = completeCheckout(checkout.id)
+
+        val response = sendJson(
+            HttpMethod.Post,
+            "/admin/orders/${checkout.id}/returns",
+            """{"lines":[{"productId":"$productB","quantity":1}]}"""
+        )
+
+        assertEquals(HttpStatusCode.Created, response.status)
+        val order = commerceObjectMapper.readValue(response.bodyAsText(), ApiOrder::class.java)
+        val orderReturn = order.returns.single()
+        assertEquals("REFUNDED", orderReturn.status)
+        assertEquals(ApiMoney("10.00", "USD"), orderReturn.amount)
+        assertEquals(listOf(1, 1), order.lines.map { it.returnable })
+        assertEquals(order, adminOrders().single())
+    }
+
+    @Test
+    fun `a return is refused when it returns nothing, too much or an unknown order`() = serverTest {
+        val checkout = startCheckout()
+        val _ = completeCheckout(checkout.id)
+
+        val nothing = sendJson(HttpMethod.Post, "/admin/orders/${checkout.id}/returns", """{"lines":[]}""")
+        assertEquals(HttpStatusCode.BadRequest, nothing.status)
+        assertErrorBody("""{"code":"NOTHING_TO_RETURN"}""", nothing)
+
+        val tooMany = sendJson(
+            HttpMethod.Post,
+            "/admin/orders/${checkout.id}/returns",
+            """{"lines":[{"productId":"$productB","quantity":3}]}"""
+        )
+        assertEquals(HttpStatusCode.BadRequest, tooMany.status)
+        assertErrorBody("""{"code":"RETURN_EXCEEDS_PURCHASE","productId":"$productB","returnable":2}""", tooMany)
+
+        val unknown = sendJson(
+            HttpMethod.Post,
+            "/admin/orders/${OrderId.random()}/returns",
+            """{"lines":[{"productId":"$productB","quantity":1}]}"""
+        )
+        assertEquals(HttpStatusCode.NotFound, unknown.status)
+        assertEquals(emptyList(), adminOrders().single().returns)
     }
 
     @Test

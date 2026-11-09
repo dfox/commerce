@@ -176,6 +176,67 @@ tr.selected {
   align-self: center;
 }
 
+/* Only the returns row has a border, so an order and its returns read as one */
+tr.has-returns > td {
+  border-bottom: none;
+}
+
+.order-returns-row > td {
+  padding-top: 0;
+}
+
+.returns-table {
+  margin-left: 1.5rem;
+  width: calc(100% - 1.5rem);
+  font-size: 0.875rem;
+  border-left: 3px solid color-mix(in srgb, currentColor 40%, transparent);
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+
+.returns-table caption {
+  padding: 0.25rem 0.75rem;
+  text-align: left;
+  font-weight: 600;
+}
+
+.returns-table th {
+  position: static;
+  background: none;
+}
+
+.returns-table th,
+.returns-table td {
+  padding: 0.25rem 0.75rem;
+}
+
+.returns-table tr:last-child td {
+  border-bottom: none;
+}
+
+.return-status {
+  display: inline-block;
+  padding: 0 0.5rem;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.return-status-refunded {
+  border-color: currentColor;
+}
+
+/* Matches the error bands, because a refused refund is the one a person has to act on */
+.return-status-refund_failed {
+  border-color: #b3261e;
+  background: #b3261e;
+  color: #fff;
+  font-weight: 600;
+}
+
+.return-form {
+  margin: 0;
+}
+
 .product-history {
   margin: 0;
   padding-left: 1.25rem;

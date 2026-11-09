@@ -3,6 +3,7 @@ package io.dfox.commerce.infrastructure.order
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.onOk
 import io.dfox.commerce.domain.order.*
 import io.dfox.commerce.service.eventFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -10,6 +11,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 
+/**
+ * Orders are locked optimistically, as carts are: a change is saved only if the order is still at
+ * the version it was decided from, which is checked inside [ConcurrentHashMap.compute].
+ */
 class InMemoryOrderRepository : OrderRepository {
 
     private val ordersById = ConcurrentHashMap<OrderId, Order>()
@@ -27,18 +32,41 @@ class InMemoryOrderRepository : OrderRepository {
 
     override suspend fun findEvents(): List<OrderEvent> = history.toList()
 
-    override suspend fun save(event: OrderEvent): Result<Unit, OrderRepositoryError> =
-        when (event) {
-            is OrderPlaced ->
-                if (ordersById.putIfAbsent(event.orderId, Order.applyPlaced(event)) == null) {
-                    // Recorded and published only once it's saved, so the history never holds a
-                    // refused event
-                    history.add(event)
-                    val _ = _events.tryEmit(event)
-                    Ok(Unit)
+    override suspend fun save(event: OrderEvent): Result<Unit, OrderRepositoryError> {
+        var result: Result<Unit, OrderRepositoryError> = Ok(Unit)
+
+        val _ = ordersById.compute(event.orderId) { _, order ->
+            val saved = if (event is OrderPlaced) {
+                if (order != null) {
+                    result = Err(OrderAlreadyExists(event.orderId))
+                    order
                 }
                 else {
-                    Err(OrderAlreadyExists(event.orderId))
+                    Order.applyPlaced(event)
                 }
+            }
+            else if (order == null) {
+                result = Err(OrderNotFound(event.orderId))
+                null
+            }
+            else if (order.version != event.sequenceNumber - 1) {
+                result = Err(OrderVersionConflict(event.orderId, expected = event.sequenceNumber - 1, actual = order.version))
+                order
+            }
+            else {
+                order.applyEvent(event)
+            }
+            // Recorded under the order's lock, so its events are in the history in sequence, and
+            // only once saved, so the history never holds a refused event
+            if (result.isOk) {
+                history.add(event)
+            }
+            saved
         }
+
+        // Emit outside compute so that subscribers never run while holding the map's lock
+        return result.onOk {
+            _events.tryEmit(event)
+        }
+    }
 }

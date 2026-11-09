@@ -50,6 +50,13 @@ sealed class ApiError(val code: String) {
 
     data object ProductChanged: ApiError("PRODUCT_CHANGED")
 
+    data object OrderChanged: ApiError("ORDER_CHANGED")
+
+    data object NothingToReturn: ApiError("NOTHING_TO_RETURN")
+
+    /** [returnable] is how many of the product can still come back */
+    data class ReturnExceedsPurchase(val productId: Uuid, val returnable: Int): ApiError("RETURN_EXCEEDS_PURCHASE")
+
     data class StockLimitExceeded(val onHand: Int, val received: Int): ApiError("STOCK_LIMIT_EXCEEDED")
 
     data class Shortage(

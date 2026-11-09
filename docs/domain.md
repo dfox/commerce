@@ -87,6 +87,7 @@ Domain methods take an `Instant` rather than reading the clock, so they stay pur
 - **An edit is versioned.** The admin sends the version it read, and a stale save is refused with `ProductVersionConflict` rather than overwriting someone else's change.
 - **Every version can be seen.** `Product.versions(events)` gives the product as it was after each of its events, using the same `applyEvent` as a live change, and `Product.replay` is the last of them. `AdminService.findProductHistory` pairs each version with `changesSince` the one before, which the admin page shows as the product's history. Nothing extra is stored for this, because the events already are the history.
 - **Orders keep every translation as it was** when they were placed, so a later rename can't rewrite past sales.
+- **Orders change only through returns.** An `Order` has a version and applies `ReturnStarted`, `ReturnRestocked`, `ReturnRefunded` and `ReturnRefundFailed` like any aggregate, and its repository locks it optimistically. It records the payment's `captureId` when it's placed, so a refund can go back through it. See [Returns](returns.md).
 
 ## What changed since it was added
 

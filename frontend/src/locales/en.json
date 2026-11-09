@@ -32,7 +32,8 @@
       "declined": "Declined",
       "insufficientFunds": "Insufficient funds",
       "expiredCard": "Expired card",
-      "processingError": "Processing error"
+      "processingError": "Processing error",
+      "refundFails": "Pays, but refunds fail"
     },
     "cancel": "Cancel",
     "expired": "Your checkout expired, so the items are no longer reserved.",
@@ -94,7 +95,25 @@
     "history": "History",
     "version": "Version {{version}}",
     "createdAs": "Created as {{name}} at {{price}}",
-    "noVisibleChanges": "Saved with no changes in this language"
+    "noVisibleChanges": "Saved with no changes in this language",
+    "returnItems": "Return items",
+    "returnItemsFrom": "Return items from order {{order}}",
+    "returnFrom": "Items to return from order {{order}}",
+    "returnQuantity_one": "{{name}} (up to {{count}})",
+    "returnQuantity_other": "{{name}} (up to {{count}})",
+    "startReturn": "Return and refund",
+    "cancelReturn": "Cancel",
+    "returnLine": "{{quantity}} × {{name}}",
+    "returnStatus": {
+      "STARTED": "Started",
+      "RESTOCKED": "Refund pending",
+      "REFUNDED": "Refunded",
+      "REFUND_FAILED": "Needs attention"
+    },
+    "returnsFor": "Returns from order {{order}}",
+    "startedAt": "Started",
+    "amount": "Amount",
+    "status": "Status"
   },
   "eventLog": {
     "title": "Event log",
@@ -123,7 +142,10 @@
         "INVALID_PAYMENT_METHOD": "invalid payment method",
         "UNAVAILABLE": "unavailable",
         "AUTHORIZATION_NOT_FOUND": "authorization not found",
-        "AUTHORIZATION_CLOSED": "authorization already closed"
+        "AUTHORIZATION_CLOSED": "authorization already closed",
+        "CAPTURE_NOT_FOUND": "capture not found",
+        "REFUND_EXCEEDS_CAPTURE": "refund more than was paid",
+        "REFUND_REFUSED": "refund refused"
       },
       "declineReasons": {
         "CARD_DECLINED": "card declined",
@@ -135,7 +157,8 @@
         "CANCELLED": "cancelled",
         "EXPIRED": "expired",
         "CART_CHANGED": "cart changed"
-      }
+      },
+      "return": "Return"
     },
     "status": {
       "connecting": "Connecting…",
@@ -200,6 +223,11 @@
     "invalidLanguage": "\"{{tag}}\" isn't a valid language",
     "loadHistory": "Could not load the product history",
     "loadSales": "Could not load the sales",
-    "rebuildSales": "Could not rebuild the sales"
+    "rebuildSales": "Could not rebuild the sales",
+    "startReturn": "Could not return the items",
+    "orderChanged": "This order has changed, so try again",
+    "nothingToReturn": "Choose at least one item to return",
+    "returnExceedsPurchase_one": "Only {{count}} of an item can still be returned",
+    "returnExceedsPurchase_other": "Only {{count}} of an item can still be returned"
   }
 }

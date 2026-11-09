@@ -1,5 +1,8 @@
 package io.dfox.commerce.service.sales
 
+import io.dfox.commerce.domain.order.ReturnRefunded
+import io.dfox.commerce.domain.order.ReturnLine
+import io.dfox.commerce.domain.order.ReturnId
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.cart.CartId
@@ -35,6 +38,7 @@ class ProductSalesTest {
             id = OrderId.random(),
             cartId = CartId.random(),
             lines = lines.toList(),
+            captureId = "cap_test",
             placedAt = at
         )
 
@@ -71,5 +75,25 @@ class ProductSalesTest {
     fun testHasNothingWithNoEvents() {
         assertEquals(ProductSales.EMPTY, ProductSales.replay(emptyList()))
         assertEquals(emptyMap(), ProductSales.EMPTY.byProduct)
+    }
+
+    private fun refunded(order: OrderPlaced, returnId: ReturnId, quantity: Int) =
+        ReturnRefunded(
+            orderId = order.orderId,
+            sequenceNumber = 3,
+            createdAt = at,
+            returnId,
+            refundId = "re_1",
+            lines = listOf(ReturnLine(lamp, quantity, unitPrice = Money.usd(1000).unwrap()))
+        )
+
+    @Test
+    fun testTakesOffWhatWasRefundedOnce() {
+        val order = placed(line(lamp, 3, 1000))
+        val refund = refunded(order, ReturnId.random(), 1)
+
+        val sales = ProductSales.replay(listOf(order, refund, refund))
+
+        assertEquals(ProductSalesLine(2, Money.usd(2000).unwrap()), sales.byProduct[lamp])
     }
 }
