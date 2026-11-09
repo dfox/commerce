@@ -20,7 +20,7 @@ type StockEvent = Common & { productId: string; quantity: number };
 // Matches Event.kt on the server
 export type LogEvent =
   | (CartEvent & { type: "CartCreated" })
-  | (CartEvent & { type: "CartItemAdded"; productId: string; quantity: number })
+  | (CartEvent & { type: "CartItemAdded"; productId: string; productVersion: number; quantity: number })
   | (CartEvent & { type: "CartItemQuantityUpdated"; productId: string; quantity: number })
   | (CartEvent & { type: "CartItemRemoved"; productId: string })
   | (CartEvent & { type: "CartCheckoutStarted"; reservationId: string })
@@ -157,6 +157,14 @@ function EventDetails({ event }: { event: LogEvent }) {
     case "CartItemRemoved":
       return null;
     case "CartItemAdded":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.quantity"), event.quantity],
+            [t("eventLog.details.productVersion"), event.productVersion],
+          ]}
+        />
+      );
     case "CartItemQuantityUpdated":
     case "StockReceived":
     case "StockRemoved":

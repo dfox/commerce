@@ -50,7 +50,7 @@ class Cart private constructor(
             applyCreate(create(id, createdAt))
     }
 
-    fun changeCart(
+    fun applyMutation(
         mutation: (cart: Cart) -> Result<CartEvent, CartError>
     ): Result<EntityWithEvent<Cart, CartEvent>, CartError> =
         mutation(this).map { EntityWithEvent(applyEvent(it), it) }
@@ -115,6 +115,7 @@ class Cart private constructor(
             version + 1,
             items + CartItem.create(
                 event.productId,
+                event.productVersion,
                 event.quantity,
                 event.createdAt
             ),
@@ -144,6 +145,7 @@ class Cart private constructor(
                 if (item.productId == event.productId) {
                     CartItem.create(
                         item.productId,
+                        item.productVersion,
                         event.quantity,
                         event.createdAt
                     )
@@ -155,8 +157,10 @@ class Cart private constructor(
         )
     }
 
+    /** [productVersion] is the product's version when it was added, which a change of quantity keeps */
     class CartItem private constructor(
         val productId: ProductId,
+        val productVersion: Int,
         val quantity: Int,
         val updatedAt: Instant
     ) {
@@ -170,9 +174,10 @@ class Cart private constructor(
             // Private would hide this from Cart, so SourceRulesTest stops anything else calling it
             internal fun create(
                 productId: ProductId,
+                productVersion: Int,
                 quantity: Int,
                 updatedAt: Instant
-            ) = CartItem(productId, quantity, updatedAt)
+            ) = CartItem(productId, productVersion, quantity, updatedAt)
         }
     }
 
@@ -185,8 +190,10 @@ class Cart private constructor(
     val productIds: Set<ProductId>
         get() = items.map { it.productId }.toSet()
 
+    /** [productVersion] is the product's current version, which is only recorded if it's new to the cart */
     fun addItem(
         productId: ProductId,
+        productVersion: Int,
         quantity: Int,
         updatedAt: Instant
     ): Result<CartEvent, CartError> {
@@ -204,6 +211,7 @@ class Cart private constructor(
                     version + 1,
                     updatedAt,
                     productId,
+                    productVersion,
                     quantity
                 )
             )

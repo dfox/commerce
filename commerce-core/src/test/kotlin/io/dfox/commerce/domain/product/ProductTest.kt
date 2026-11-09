@@ -18,6 +18,7 @@ import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.time.Instant
 import io.dfox.commerce.domain.Money
 
@@ -167,5 +168,57 @@ class ProductTest {
         assertFailsWith<IllegalStateException> {
             product().applyEvent(created())
         }
+    }
+
+    @Test
+    fun testReplayRebuildsTheProductAsItsEventsLeaveIt() {
+        val updated = product().update(lamp.toInput(), cents(2499), at).unwrap()
+
+        assertEquals(product(), Product.replay(listOf(created())))
+        assertEquals(product().applyEvent(updated), Product.replay(listOf(created(), updated)))
+        assertNull(Product.replay(emptyList()))
+    }
+
+    @Test
+    fun testReplayRejectsHistoryThatDoesNotStartWithCreation() {
+        val updated = product().update(lamp.toInput(), cents(2499), at).unwrap()
+
+        assertFailsWith<IllegalStateException> { Product.replay(listOf(updated)) }
+    }
+
+    @Test
+    fun testChangesSinceReportsTheOldAndNewPriceAndText() {
+        val deskLamp = ProductTranslations.default("Desk Lamp", "A lamp").unwrap()
+        val changed = product().applyEvent(product().update(deskLamp.toInput(), cents(2499), at).unwrap())
+
+        assertEquals(
+            listOf(
+                ProductChange.PriceChanged(Money.usd(1999).unwrap(), Money.usd(2499).unwrap()),
+                ProductChange.TranslationsChanged(lamp, deskLamp)
+            ),
+            changed.changesSince(product())
+        )
+    }
+
+    @Test
+    fun testChangesSinceIgnoresAnEditThatChangedNothing() {
+        val saved = product().applyEvent(product().update(lamp.toInput(), cents(1999), at).unwrap())
+
+        assertEquals(1, saved.version)
+        assertEquals(emptyList(), saved.changesSince(product()))
+    }
+
+    @Test
+    fun testChangesSinceMeasuresThePriceToTheOneGiven() {
+        val raised = product().applyEvent(product().update(lamp.toInput(), cents(2499), at).unwrap())
+
+        assertEquals(emptyList(), raised.changesSince(product(), Money.usd(1999).unwrap()))
+    }
+
+    @Test
+    fun testChangesSinceRejectsAnotherProduct() {
+        val other = Product.applyCreate(Product.create(ProductId.random(), "SKU-2", lamp.toInput(), cents(1999), at).unwrap())
+
+        assertFailsWith<IllegalArgumentException> { product().changesSince(other) }
     }
 }

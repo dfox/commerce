@@ -147,4 +147,24 @@ class InMemoryProductRepositoryTest {
 
         assertEquals(created, repository.events.first())
     }
+
+    @Test
+    fun testFindVersionRebuildsEachPastVersion() = runBlocking {
+        repository.save(created()).unwrap()
+        repository.save(updated(1, "Desk Lamp")).unwrap()
+
+        val first = assertNotNull(repository.findVersion(id, 0))
+        assertEquals("Lamp", first.name)
+        assertEquals(Money.usd(1000).unwrap(), first.price)
+        assertEquals(repository.findById(id), repository.findVersion(id, 1))
+    }
+
+    @Test
+    fun testFindVersionReturnsNullForAVersionOrProductThatNeverExisted() = runBlocking {
+        repository.save(created()).unwrap()
+
+        assertNull(repository.findVersion(id, 1))
+        assertNull(repository.findVersion(id, -1))
+        assertNull(repository.findVersion(ProductId.random(), 0))
+    }
 }

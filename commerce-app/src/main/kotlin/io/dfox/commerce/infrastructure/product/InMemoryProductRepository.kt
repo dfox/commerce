@@ -35,6 +35,12 @@ class InMemoryProductRepository : ProductRepository {
             acc
         }.toMap()
 
+    // A product's sequence numbers start at 0, so version n is its first n + 1 events
+    override suspend fun findVersion(id: ProductId, version: Int): Product? =
+        storedById[id]?.events
+            ?.takeIf { version in it.indices }
+            ?.let { events -> Product.replay(events.take(version + 1)) }
+
     override suspend fun findEvents(productId: ProductId, fromSequenceNumber: Int): List<ProductEvent> =
         storedById[productId]?.events?.drop(fromSequenceNumber).orEmpty()
 

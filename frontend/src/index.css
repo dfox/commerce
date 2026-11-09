@@ -308,6 +308,25 @@ button[aria-disabled="true"] {
   opacity: 0.7;
 }
 
+/* Set apart from the item's own details, since it's news rather than a description */
+.cart-item-changes {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid color-mix(in srgb, currentColor 40%, transparent);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  font-size: 0.875rem;
+}
+
+.cart-item-changes p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.cart-item-changes ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+}
+
 .cart-item-controls {
   display: flex;
   flex-direction: column;

@@ -7,6 +7,7 @@ import { EventLog } from "./EventLog";
 import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
 import { PageHeader } from "./PageHeader";
+import { describeChange, type ProductChange } from "./productChange";
 import { ProductList, useProducts } from "./ProductList";
 
 // The cart seeded by Dependencies.kt on the server
@@ -21,6 +22,8 @@ type CartItem = {
   unitPrice: Money;
   lineTotal: Money;
   updatedAt: string;
+  // What's different about the product since it was added
+  changes: ProductChange[];
 };
 
 type Cart = {
@@ -434,6 +437,16 @@ function CartItems({
             <div className="cart-item-meta">
               {t("cart.updated", { date: new Date(item.updatedAt).toLocaleString(i18n.language) })}
             </div>
+            {item.changes.length > 0 && (
+              <div className="cart-item-changes">
+                <p id={`changes-${item.productId}`}>{t("cart.changes.title")}</p>
+                <ul aria-labelledby={`changes-${item.productId}`}>
+                  {item.changes.map((change) => (
+                    <li key={change.type}>{describeChange(change)}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
           <div className="cart-item-controls">
             <strong>{formatMoney(item.lineTotal)}</strong>

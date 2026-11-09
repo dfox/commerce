@@ -20,11 +20,13 @@ data class CartCreated private constructor (
     constructor(id: CartId, createdAt: Instant): this(id, 0, createdAt)
 }
 
+/** [productVersion] is the product's version when it was added, so the cart can show what's changed since. */
 data class CartItemAdded(
     override val id: CartId,
     override val sequenceNumber: Int,
     override val createdAt: Instant,
     val productId: ProductId,
+    val productVersion: Int,
     val quantity: Int,
 ): CartEvent
 

@@ -15,6 +15,10 @@ The client holds a copy of server state and never predicts changes:
 
 Loading state is a discriminated union (`loading`, `error` or `loaded`), so invalid combinations can't be represented. Effects cancel in-flight requests with `AbortController`.
 
+## Product changes
+
+A cart line whose product has changed since it was added shows "This product has changed since you added it:" and a list of what changed, from the server's `changes`. `describeChange` words each one: a price or name as its old and new values, and a description only as having changed, since the new one is already showing.
+
 ## Errors
 
 Each failed action or load is shown in its own band, in a stack at the top of the window, until it's dismissed or 10 seconds pass. `frontend/src/apiError.ts` mirrors `ApiError` and turns each code into a translated message.

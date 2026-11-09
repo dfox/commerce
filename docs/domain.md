@@ -87,6 +87,16 @@ Domain methods take an `Instant` rather than reading the clock, so they stay pur
 - **An edit is versioned.** The admin sends the version it read, and a stale save is refused with `ProductVersionConflict` rather than overwriting someone else's change.
 - **Orders keep every translation as it was** when they were placed, so a later rename can't rewrite past sales.
 
+## What changed since it was added
+
+A cart item records the version of its product when it was added, on `CartItemAdded`. A change of quantity keeps that version, and removing the item and adding it again records the new one. So a cart can show the shopper what's different about a product since they chose it.
+
+- **Any past version can be loaded.** `ProductRepository.findVersion(id, version)` rebuilds a product from its events with `Product.replay`, the same code that applies a live change. Products and their events are never deleted, so a version a cart recorded is always there, and a missing one is a bug.
+- **Changes are worked out when they're read, not stored.** `Product.changesSince(earlier)` compares the two versions' values and returns a `ProductChange`: `PriceChanged` or `TranslationsChanged`. Comparing values rather than events means an edit that changed nothing isn't reported.
+- **The domain doesn't pick a language.** `TranslationsChanged` holds every translation from both versions, and the API reports a name or description as changed only if it differs in the reader's language.
+- **A checkout's prices count as the current ones.** While a checkout holds the cart, `CartService` passes the price it fixed to `changesSince`, so a price change made after the checkout started isn't shown, because the shopper won't pay it. Once the checkout ends, the cart is compared to current prices again.
+- **The recorded version can be one behind.** The service reads the product before the cart is saved, so an edit in between leaves an older version on the cart. The shopper is then shown a change they may already have seen, never fewer than happened. Nothing locks against this.
+
 ## Stock
 
 Every stock change is an event on the product's ledger:

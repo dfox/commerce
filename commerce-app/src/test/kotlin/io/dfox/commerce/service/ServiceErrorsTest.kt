@@ -58,6 +58,7 @@ class ServiceErrorsTest {
         val notFound = cartService.findCart(cartId).getError()
         val notFoundToChange = cartService.addItem(cartId, productId, 1).getError()
         cartRepository.save(Cart.create(cartId, at)).unwrap()
+        productRepository.saveNew(productId)
         val invalid = cartService.addItem(cartId, productId, 0).getError()
         val notInCart = cartService.removeItem(cartId, productId).getError()
         val notInCartToChange = cartService.changeItemQuantity(cartId, productId, 1).getError()

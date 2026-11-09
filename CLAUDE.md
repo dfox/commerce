@@ -35,7 +35,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > 6. **Time is passed in.** Domain methods take an `Instant`. `now()` in `service/Clock.kt` is the only place that reads the clock (enforced), and services take a `clock: () -> Instant = ::now`.
 > 7. **Everything is published.** Repositories publish saved events on a `SharedFlow`. Services publish every error they return on an `errors` flow, and their own events on `serviceEvents`. Every flow comes from `eventFlow()`. Application code doesn't log: `EventLogger` logs the merged stream. Errors raised by Ktor itself can just go to Ktor's logger.
 >
-> **Deliberately out of scope.** Don't add these as part of other work, and avoid choices that would make them harder later: authentication for `/admin`, deleting products (products must never be deletable), event-driven price-change notices, real payment, persistence. If a task seems to need one, ask.
+> **Deliberately out of scope.** Don't add these as part of other work, and avoid choices that would make them harder later: authentication for `/admin`, deleting products (products must never be deletable), notices pushed to shoppers when a product changes (the cart already shows changes when it's read), real payment, persistence. If a task seems to need one, ask.
 >
 > **Working practices.**
 > - Run `./gradlew check` before saying a change is done. It runs every module's tests, the architecture rules in `SourceRulesTest` and the frontend's tests and type check.
@@ -96,7 +96,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > - Map errors exhaustively: match the service's wrapper, then the domain error inside it. Status codes: 400 for invalid input, 402 for a declined card, 404 (empty body) for something unknown, 409 for a valid request that conflicts with current state, 503 when payment is unavailable. Treat a `ServiceFailure` or an impossible wrapped error as a bug and throw.
 > - Error bodies are `ApiError`: a sealed class with a stable SCREAMING_SNAKE `code` and only the values needed to word a message. The client owns the wording. Field problems are `FieldProblem` with a dotted path, such as `translations.es.name`.
 > - New domain events need a case in their family's `toApi` for `/events`, and that `when` is exhaustive, so the compiler will point to it.
-> - **Keep the frontend in step by hand.** `api.Event` is mirrored by `LogEvent` in `EventLog.tsx`, and `ApiError`/`FieldProblem` by `frontend/src/apiError.ts`. Nothing checks they match, so change both sides together.
+> - **Keep the frontend in step by hand.** `api.Event` is mirrored by `LogEvent` in `EventLog.tsx`, `ApiError`/`FieldProblem` by `frontend/src/apiError.ts`, and `api.ProductChange` by `frontend/src/productChange.ts`. Nothing checks they match, so change both sides together.
 
 ---
 

@@ -29,6 +29,8 @@ Checkout actions are `POST` sub-resources such as `/complete` and `/cancel`, bec
 
 The `api` package has its own wire types, separate from the domain ones, and routes convert domain objects with `toApi`. IDs are UUIDs, and money is a decimal string with its currency.
 
+Each cart item has a `changes` list saying what's different about the product since it was added, in the request's language, such as `{"type":"PRICE_CHANGED","from":{"amount":"45.00","currency":"USD"},"to":{"amount":"39.00","currency":"USD"}}`. The types are `PRICE_CHANGED`, `NAME_CHANGED` and `DESCRIPTION_CHANGED`, and the list is empty if nothing has changed. `frontend/src/productChange.ts` mirrors the type.
+
 ## Status codes
 
 | Status | Meaning | Body |

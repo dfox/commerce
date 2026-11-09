@@ -110,8 +110,8 @@ class CheckoutServiceTest {
     // Version 2, holding 2 of productA and 3 of productB, with 5 of each in stock
     private suspend fun saveCart() {
         cartRepository.save(Cart.create(cartId, time)).unwrap()
-        cartRepository.save(CartItemAdded(cartId, 1, time, productA, 2)).unwrap()
-        cartRepository.save(CartItemAdded(cartId, 2, time, productB, 3)).unwrap()
+        cartRepository.save(CartItemAdded(cartId, 1, time, productA, 0, 2)).unwrap()
+        cartRepository.save(CartItemAdded(cartId, 2, time, productB, 0, 3)).unwrap()
         saveProduct(productA, "Product A", 5)
         saveProduct(productB, "Product B", 5)
     }
@@ -402,9 +402,9 @@ class CheckoutServiceTest {
     fun testStartNamesEveryShortItemAndHoldsNothing() = runBlocking {
         val productC = ProductId.random()
         cartRepository.save(Cart.create(cartId, time)).unwrap()
-        cartRepository.save(CartItemAdded(cartId, 1, time, productA, 2)).unwrap()
-        cartRepository.save(CartItemAdded(cartId, 2, time, productB, 3)).unwrap()
-        cartRepository.save(CartItemAdded(cartId, 3, time, productC, 1)).unwrap()
+        cartRepository.save(CartItemAdded(cartId, 1, time, productA, 0, 2)).unwrap()
+        cartRepository.save(CartItemAdded(cartId, 2, time, productB, 0, 3)).unwrap()
+        cartRepository.save(CartItemAdded(cartId, 3, time, productC, 0, 1)).unwrap()
         saveProduct(productA, "Product A", 1)
         saveProduct(productB, "Product B", 2)
         saveProduct(productC, "Product C", 1)
@@ -496,7 +496,7 @@ class CheckoutServiceTest {
     fun testCartCanCheckOutAgainAfterCompleting() = runBlocking {
         saveCart()
         val _ = service.complete(service.start(cartId).unwrap().id, succeedingCard).unwrap()
-        cartRepository.save(CartItemAdded(cartId, 5, time, productA, 1)).unwrap()
+        cartRepository.save(CartItemAdded(cartId, 5, time, productA, 0, 1)).unwrap()
 
         val second = service.complete(service.start(cartId).unwrap().id, succeedingCard).unwrap()
 

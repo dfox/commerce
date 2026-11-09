@@ -11,7 +11,13 @@
     "decreaseQuantity": "Reducir la cantidad de {{name}}",
     "increaseQuantity": "Aumentar la cantidad de {{name}}",
     "remove": "Eliminar",
-    "removeItem": "Eliminar {{name}} del carrito"
+    "removeItem": "Eliminar {{name}} del carrito",
+    "changes": {
+      "title": "Este producto ha cambiado desde que lo añadiste:",
+      "price": "Precio: {{from}} → {{to}}",
+      "name": "Nombre: {{from}} → {{to}}",
+      "description": "La descripción ha cambiado"
+    }
   },
   "checkout": {
     "total": "Total: <strong>{{total}}</strong>",
@@ -89,6 +95,7 @@
     "details": {
       "title": "Detalles",
       "quantity": "Cantidad",
+      "productVersion": "Versión del producto",
       "reason": "Motivo",
       "checkout": "Compra",
       "sku": "SKU",

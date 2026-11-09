@@ -46,6 +46,40 @@ data class Product private constructor(
 
         fun applyCreate(event: ProductCreated): Product =
             Product(event.productId, 0, event.sku, event.translations, event.price)
+
+        /**
+         * The product as [events] leave it, which is how a past version is loaded. Null if there
+         * are no events.
+         *
+         * @throws IllegalStateException if the events don't start with [ProductCreated] and follow on
+         */
+        fun replay(events: List<ProductEvent>): Product? {
+            val created = events.firstOrNull() ?: return null
+            if (created !is ProductCreated) {
+                throw IllegalStateException("History doesn't start with ProductCreated: ${created.productId}")
+            }
+            return events.drop(1).fold(applyCreate(created), Product::applyEvent)
+        }
+    }
+
+    /**
+     * What's different about this version from [earlier]. Values are compared rather than events,
+     * so an edit that changed nothing isn't reported. [price] is what the product costs now, which
+     * a checkout can have fixed at something other than [Product.price].
+     */
+    fun changesSince(earlier: Product, price: Money = this.price): List<ProductChange> {
+        if (earlier.id != id) {
+            throw IllegalArgumentException("Compared with another product: Product: $id, Earlier: ${earlier.id}")
+        }
+        return listOfNotNull(
+            if (price != earlier.price) ProductChange.PriceChanged(earlier.price, price) else null,
+            if (translations != earlier.translations) {
+                ProductChange.TranslationsChanged(earlier.translations, translations)
+            }
+            else {
+                null
+            }
+        )
     }
 
     fun update(

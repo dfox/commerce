@@ -73,6 +73,7 @@ import io.dfox.commerce.api.Product as ApiProduct
 import io.dfox.commerce.api.Order as ApiOrder
 import io.dfox.commerce.api.OrderLine as ApiOrderLine
 import io.dfox.commerce.api.ProductText as ApiProductText
+import io.dfox.commerce.api.ProductChange as ApiProductChange
 import io.dfox.commerce.api.Revenue as ApiRevenue
 import io.dfox.commerce.api.Stock as ApiStock
 
@@ -135,8 +136,8 @@ class ServerTest {
 
         // Version 2, holding 1 of productA and 2 of productB
         val created = Cart.create(cartId, createdAt)
-        val itemAdded1 = Cart.applyCreate(created).addItem(productA, 1, addedAt).unwrap()
-        val itemAdded2 = Cart.applyCreate(created).applyEvent(itemAdded1).addItem(productB, 2, addedAt).unwrap()
+        val itemAdded1 = Cart.applyCreate(created).addItem(productA, 0, 1, addedAt).unwrap()
+        val itemAdded2 = Cart.applyCreate(created).applyEvent(itemAdded1).addItem(productB, 0, 2, addedAt).unwrap()
         dependencies.cartRepository.save(created).unwrap()
         dependencies.cartRepository.save(itemAdded1).unwrap()
         dependencies.cartRepository.save(itemAdded2).unwrap()
@@ -1503,6 +1504,7 @@ class ServerTest {
 
     @Test
     fun `put admin product changes it for the shop and cart`() = serverTest {
+        val before = client.get("/cart/$cartId").toCart().items.single { it.productId == productA.value }
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
@@ -1518,6 +1520,15 @@ class ServerTest {
         val item = client.get("/cart/$cartId").toCart().items.single { it.productId == productA.value }
         assertEquals("Renamed", item.name)
         assertEquals(ApiMoney("25.00", "USD"), item.unitPrice)
+        assertEquals(
+            listOf(
+                ApiProductChange.PriceChanged(before.unitPrice, ApiMoney("25.00", "USD")),
+                ApiProductChange.NameChanged(before.name, "Renamed"),
+                ApiProductChange.DescriptionChanged(before.description, "New")
+            ),
+            item.changes
+        )
+        assertEquals(emptyList(), before.changes)
     }
 
     @Test

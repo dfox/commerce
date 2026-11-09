@@ -25,6 +25,7 @@ Gradle downloads Node and builds the frontend itself, so nothing else needs inst
 | **[The core is pure, and the compiler enforces it](#architecture).** `domain` and `service` are in a module with no framework, logging or clock. | The business logic can be tested directly, and infrastructure can be swapped. | Wiring is done by hand in `Dependencies`. |
 | **[Errors are `Result`s, and exceptions are bugs](docs/errors.md).** Anything a caller can cause is an error class. | Every failure is in the type, and an exhaustive `when` at each layer means a new error can't be forgotten. | Each service wraps each domain error family. |
 | **[Nothing logs, everything is published](docs/events.md).** Repositories publish saved events, and services publish their errors. | One stream feeds the logs, the event log in the UI and projections such as revenue. | Seed data, and failures outside the services, aren't on the stream. |
+| **[A cart shows what changed since each item was added](docs/domain.md#what-changed-since-it-was-added).** A cart item records its product's version, and the cart compares that version, loaded from its events, with the current one. | Changes are worked out from history rather than stored, so nothing has to react when a product is edited. | Every cart read rebuilds one past version per item. |
 | **[Adding to a cart holds nothing](docs/checkout.md#adding-to-a-cart-holds-nothing).** Stock is only reserved when a checkout starts. | Abandoned carts can't lock up inventory. | A shopper can find out at checkout that an item has sold out. |
 | **[A checkout holds the cart and fixes its prices](docs/checkout.md#the-checkout-holds-the-cart).** | Cart and inventory share no transaction, so the hold keeps them from disagreeing. Nothing after payment can fail for a business reason, so no payment needs undoing. | An inventory type carries prices it doesn't use. |
 | **[Expiry is logical first and physical later](docs/checkout.md#expiry-is-logical-first-and-physical-later).** Reads treat a reservation as expired from `expiresAt`, and a sweep catches the ledger up. | Correctness never depends on a timer firing on time. | Expiry is checked in several places. |
@@ -140,7 +141,7 @@ These are gaps and inconsistencies found in the code and accepted for now. Throu
 9. **The frontend can stop checking for expiry when its clock is ahead of the server's.** The effect in `CheckoutPanel` runs only when `expired` changes, so if the first check finds the checkout still active, the timer stays at 0:00 until the user acts.
 10. **The UI doesn't react to other clients' changes.** The cart and availability only refresh after the user's own actions or on page load, although the SSE stream carries what's needed.
 11. **`GET /cart/{id}/checkout` returns 404 for both an unknown cart and a cart with no checkout.** The frontend treats both as no checkout.
-12. **Saving a product without changing anything still records a `ProductUpdated`**, which a future subscriber would need to allow for.
+12. **Saving a product without changing anything still records a `ProductUpdated`**, which a future subscriber would need to allow for. The cart compares values, so it doesn't show such an edit as a change.
 
 ### Events and logging
 

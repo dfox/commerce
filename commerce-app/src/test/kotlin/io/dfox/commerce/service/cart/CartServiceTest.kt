@@ -30,6 +30,8 @@ import io.dfox.commerce.domain.inventory.Reservation
 import io.dfox.commerce.domain.inventory.ReservationLine
 import io.dfox.commerce.service.now
 import io.dfox.commerce.domain.product.saveNew
+import io.dfox.commerce.domain.product.changePrice
+import io.dfox.commerce.domain.product.ProductChange.PriceChanged
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -65,7 +67,7 @@ class CartServiceTest {
     // Version 1, holding 1 of productA, with 10 of productA and productB in stock
     private suspend fun saveCart() {
         cartRepository.save(Cart.create(cartId, now())).unwrap()
-        cartRepository.save(CartItemAdded(cartId, 1, now(), productA, 1)).unwrap()
+        cartRepository.save(CartItemAdded(cartId, 1, now(), productA, 0, 1)).unwrap()
         saveProduct(productA, "Product A", 10)
         saveProduct(productB, "Product B", 10)
     }
@@ -196,13 +198,16 @@ class CartServiceTest {
     }
 
     @Test
-    fun testAddItemReportsInvalidQuantityBeforeUnknownProduct() = runBlocking {
+    fun testAddItemReportsUnknownProductBeforeInvalidQuantity() = runBlocking {
         saveCart()
+        val unknownProduct = ProductId.random()
 
+        // The cart needs the product's version to decide, so the product is found first
         assertEquals(
-            CartRefused(InvalidQuantity(0)),
-            service.addItem(cartId, ProductId.random(), 0).getError()
+            ProductNotFound(unknownProduct),
+            service.addItem(cartId, unknownProduct, 0).getError()
         )
+        assertEquals(CartRefused(InvalidQuantity(0)), service.addItem(cartId, productB, 0).getError())
     }
 
     @Test
@@ -500,7 +505,7 @@ class CartServiceTest {
         val created = Cart.create(cartId, now())
         cartRepository.save(created).unwrap()
         (1..EVENT_REPLAY_SIZE).forEach { sequenceNumber ->
-            cartRepository.save(CartItemAdded(cartId, sequenceNumber, now(), ProductId.random(), 1)).unwrap()
+            cartRepository.save(CartItemAdded(cartId, sequenceNumber, now(), ProductId.random(), 0, 1)).unwrap()
         }
 
         val replayed = service.events.replayCache
@@ -508,5 +513,41 @@ class CartServiceTest {
         assertEquals(EVENT_REPLAY_SIZE, replayed.size)
         assertEquals(1, replayed.first().sequenceNumber)
         assertEquals(EVENT_REPLAY_SIZE, replayed.last().sequenceNumber)
+    }
+
+    @Test
+    fun testFindCartProductsReportsWhatChangedSinceEachWasAdded() = runBlocking {
+        saveCart()
+        val cart = service.addItem(cartId, productB, 1).unwrap()
+        productRepository.changePrice(productA, 1500)
+
+        val products = service.findCartProducts(cart).unwrap()
+
+        assertEquals(listOf(PriceChanged(Money.usd(1000).unwrap(), Money.usd(1500).unwrap())), products.getValue(productA).changes)
+        assertEquals(emptyList(), products.getValue(productB).changes)
+    }
+
+    @Test
+    fun testFindCartProductsIgnoresAPriceChangeAfterTheCheckoutFixedIt() = runBlocking {
+        saveCart()
+        // The reservation fixes productA at its price when added, $10.00
+        val _ = reserve(cartId, productA, 1)
+        productRepository.changePrice(productA, 1500)
+        val cart = service.findCart(cartId).unwrap()
+
+        assertEquals(emptyList(), service.findCartProducts(cart).unwrap().getValue(productA).changes)
+    }
+
+    @Test
+    fun testFindCartProductsMeasuresToCurrentPricesOnceTheCheckoutHasExpired() = runBlocking {
+        saveCart()
+        val _ = reserve(cartId, productA, 1, expiresIn = 0.minutes)
+        productRepository.changePrice(productA, 1500)
+        val cart = service.findCart(cartId).unwrap()
+
+        assertEquals(
+            listOf(PriceChanged(Money.usd(1000).unwrap(), Money.usd(1500).unwrap())),
+            service.findCartProducts(cart).unwrap().getValue(productA).changes
+        )
     }
 }

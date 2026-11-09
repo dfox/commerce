@@ -49,8 +49,8 @@ class InMemoryCartRepositoryTest {
         val productB = ProductId.random()
 
         repository.save(Cart.create(cartId, now())).unwrap()
-        repository.save(CartItemAdded(cartId, 1, now(), productA, 1)).unwrap()
-        repository.save(CartItemAdded(cartId, 2, now(), productB, 2)).unwrap()
+        repository.save(CartItemAdded(cartId, 1, now(), productA, 0, 1)).unwrap()
+        repository.save(CartItemAdded(cartId, 2, now(), productB, 0, 2)).unwrap()
         repository.save(CartItemQuantityUpdated(cartId, 3, now(), productA, 5)).unwrap()
         repository.save(CartItemRemoved(cartId, 4, now(), productB)).unwrap()
 
@@ -67,7 +67,7 @@ class InMemoryCartRepositoryTest {
         val repository = InMemoryCartRepository()
         val cartId = CartId.random()
         val productId = ProductId.random()
-        val invalidEvent = CartItemAdded(cartId, 1, now(), ProductId.random(), 0)
+        val invalidEvent = CartItemAdded(cartId, 1, now(), ProductId.random(), 0, 0)
 
         repository.save(Cart.create(cartId, now())).unwrap()
 
@@ -78,7 +78,7 @@ class InMemoryCartRepositoryTest {
         assertEquals(0, repository.findCart(cartId)?.version)
 
         // The rejected event must not have used up its sequence number
-        repository.save(CartItemAdded(cartId, 1, now(), productId, 1)).unwrap()
+        repository.save(CartItemAdded(cartId, 1, now(), productId, 0, 1)).unwrap()
 
         val cart = assertNotNull(repository.findCart(cartId))
 
@@ -93,7 +93,7 @@ class InMemoryCartRepositoryTest {
         val cartId = CartId.random()
 
         repository.save(Cart.create(cartId, now())).unwrap()
-        repository.save(CartItemAdded(cartId, 1, now(), ProductId.random(), 1)).unwrap()
+        repository.save(CartItemAdded(cartId, 1, now(), ProductId.random(), 0, 1)).unwrap()
 
         val result = repository.save(Cart.create(cartId, now()))
 
@@ -107,7 +107,7 @@ class InMemoryCartRepositoryTest {
         val repository = InMemoryCartRepository()
         val cartId = CartId.random()
 
-        val result = repository.save(CartItemAdded(cartId, 1, now(), ProductId.random(), 1))
+        val result = repository.save(CartItemAdded(cartId, 1, now(), ProductId.random(), 0, 1))
 
         assertEquals(CartNotFound(cartId), result.getError())
         assertNull(repository.findCart(cartId))
@@ -119,11 +119,11 @@ class InMemoryCartRepositoryTest {
         val cartId = CartId.random()
 
         repository.save(Cart.create(cartId, now())).unwrap()
-        repository.save(CartItemAdded(cartId, 1, now(), ProductId.random(), 1)).unwrap()
+        repository.save(CartItemAdded(cartId, 1, now(), ProductId.random(), 0, 1)).unwrap()
 
         listOf(1, 3).forEach { sequenceNumber ->
             val result = repository.save(
-                CartItemAdded(cartId, sequenceNumber, now(), ProductId.random(), 1)
+                CartItemAdded(cartId, sequenceNumber, now(), ProductId.random(), 0, 1)
             )
 
             assertEquals(CartVersionConflict(cartId, 1, sequenceNumber), result.getError())
@@ -142,7 +142,7 @@ class InMemoryCartRepositoryTest {
 
             val saved = (1..8).map {
                 async(Dispatchers.Default) {
-                    repository.save(CartItemAdded(cartId, 1, now(), ProductId.random(), 1)).isOk
+                    repository.save(CartItemAdded(cartId, 1, now(), ProductId.random(), 0, 1)).isOk
                 }
             }.awaitAll()
 
@@ -193,7 +193,7 @@ class InMemoryCartRepositoryTest {
         var cart = Cart.applyCreate(created)
         try {
             repeat(SAVES) {
-                val event = cart.addItem(ProductId.random(), 1, now()).unwrap()
+                val event = cart.addItem(ProductId.random(), 0, 1, now()).unwrap()
                 repository.save(event).unwrap()
                 cart = cart.applyEvent(event)
             }
@@ -231,7 +231,7 @@ class InMemoryCartRepositoryTest {
         var cart = Cart.applyCreate(created)
         try {
             repeat(SAVES) {
-                val event = cart.addItem(ProductId.random(), 1, now()).unwrap()
+                val event = cart.addItem(ProductId.random(), 0, 1, now()).unwrap()
                 repository.save(event).unwrap()
                 cart = cart.applyEvent(event)
             }
@@ -257,7 +257,7 @@ class InMemoryCartRepositoryTest {
         assertEquals(2, repository.updateSnapshots().updated)
         assertEquals(0, repository.updateSnapshots().updated)
 
-        repository.save(CartItemAdded(cartA, 1, now(), ProductId.random(), 1)).unwrap()
+        repository.save(CartItemAdded(cartA, 1, now(), ProductId.random(), 0, 1)).unwrap()
         assertEquals(1, repository.updateSnapshots().updated)
         assertEquals(0, repository.updateSnapshots().updated)
     }
@@ -291,10 +291,10 @@ class InMemoryCartRepositoryTest {
         val productB = ProductId.random()
 
         repository.save(Cart.create(cartId, now())).unwrap()
-        repository.save(CartItemAdded(cartId, 1, now(), productA, 1)).unwrap()
+        repository.save(CartItemAdded(cartId, 1, now(), productA, 0, 1)).unwrap()
         val _ = repository.updateSnapshots()
 
-        repository.save(CartItemAdded(cartId, 2, now(), productB, 2)).unwrap()
+        repository.save(CartItemAdded(cartId, 2, now(), productB, 0, 2)).unwrap()
         repository.save(CartItemQuantityUpdated(cartId, 3, now(), productA, 5)).unwrap()
 
         val behind = assertNotNull(repository.findCart(cartId))
@@ -317,9 +317,9 @@ class InMemoryCartRepositoryTest {
 
         repository.save(Cart.create(cartId, now())).unwrap()
         val _ = repository.updateSnapshots()
-        repository.save(CartItemAdded(cartId, 1, now(), ProductId.random(), 1)).unwrap()
+        repository.save(CartItemAdded(cartId, 1, now(), ProductId.random(), 0, 1)).unwrap()
 
-        val result = repository.save(CartItemAdded(cartId, 1, now(), ProductId.random(), 1))
+        val result = repository.save(CartItemAdded(cartId, 1, now(), ProductId.random(), 0, 1))
 
         assertEquals(CartVersionConflict(cartId, 1, 1), result.getError())
     }
@@ -330,7 +330,7 @@ class InMemoryCartRepositoryTest {
         val cartId = CartId.random()
 
         repository.save(Cart.create(cartId, now())).unwrap()
-        repository.save(CartItemAdded(cartId, 1, now(), ProductId.random(), 1)).unwrap()
+        repository.save(CartItemAdded(cartId, 1, now(), ProductId.random(), 0, 1)).unwrap()
         val _ = repository.updateSnapshots()
 
         val snapshot = assertNotNull(repository.findCart(cartId))
@@ -338,7 +338,7 @@ class InMemoryCartRepositoryTest {
         assertEquals(1, snapshot.version)
         assertSame(snapshot, repository.findCart(cartId))
 
-        repository.save(CartItemAdded(cartId, 2, now(), ProductId.random(), 1)).unwrap()
+        repository.save(CartItemAdded(cartId, 2, now(), ProductId.random(), 0, 1)).unwrap()
 
         val behind = assertNotNull(repository.findCart(cartId))
 
@@ -351,7 +351,7 @@ class InMemoryCartRepositoryTest {
         val repository = InMemoryCartRepository()
         val cartId = CartId.random()
         val created = Cart.create(cartId, now())
-        val added = CartItemAdded(cartId, 1, now(), ProductId.random(), 1)
+        val added = CartItemAdded(cartId, 1, now(), ProductId.random(), 0, 1)
         val updated = CartItemQuantityUpdated(cartId, 2, now(), added.productId, 5)
 
         repository.save(created).unwrap()
@@ -388,7 +388,7 @@ class InMemoryCartRepositoryTest {
         val repository = InMemoryCartRepository()
         val cartId = CartId.random()
         val created = Cart.create(cartId, now())
-        val conflicting = CartItemAdded(cartId, 5, now(), ProductId.random(), 1)
+        val conflicting = CartItemAdded(cartId, 5, now(), ProductId.random(), 0, 1)
 
         repository.save(created).unwrap()
         assertEquals(
@@ -404,7 +404,7 @@ class InMemoryCartRepositoryTest {
         val repository = InMemoryCartRepository()
         val cartId = CartId.random()
         val created = Cart.create(cartId, now())
-        val added = CartItemAdded(cartId, 1, now(), ProductId.random(), 1)
+        val added = CartItemAdded(cartId, 1, now(), ProductId.random(), 0, 1)
 
         val received = async(start = CoroutineStart.UNDISPATCHED) {
             repository.events.take(2).toList()
@@ -448,7 +448,7 @@ class InMemoryCartRepositoryTest {
 
         repository.save(Cart.create(cartId, now())).unwrap()
         (1..saves).forEach { sequenceNumber ->
-            repository.save(CartItemAdded(cartId, sequenceNumber, now(), ProductId.random(), 1)).unwrap()
+            repository.save(CartItemAdded(cartId, sequenceNumber, now(), ProductId.random(), 0, 1)).unwrap()
         }
         slow.cancel()
 

@@ -14,6 +14,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlin.time.Instant
+import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.cart.Cart.CartItem
 import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.ServiceEvent
 import io.dfox.commerce.service.eventFlow
@@ -41,34 +43,51 @@ class CartService(
     suspend fun findAvailability(ids: Set<ProductId>): Map<ProductId, Int> =
         inventoryRepository.findAvailability(ids, clock())
 
-    /** Every product in the cart, for showing it, or every one of them that's missing */
-    suspend fun findCartProducts(cart: Cart): Result<Map<ProductId, Product>, CartServiceError> =
+    /** Every product in the cart with what's changed since it was added, or every one of them that's missing */
+    suspend fun findCartProducts(cart: Cart): Result<Map<ProductId, CartProduct>, CartServiceError> =
         productRepository.findEvery(cart.productIds)
             .mapError { missing -> ProductsNotFound(cart.id, missing) }
+            .map { products ->
+                val checkoutPrices = findCheckoutPrices(cart)
+                cart.items.associate { item ->
+                    val product = products.getValue(item.productId)
+                    val price = checkoutPrices[item.productId] ?: product.price
+                    item.productId to CartProduct(product, product.changesSince(findAsAdded(item), price))
+                }
+            }
             .publishError()
 
     suspend fun findCart(cartId: CartId): Result<Cart, CartServiceError> =
         cartRepository.findCart(cartId).toResultOr { CartRefused(CartNotFound(cartId)) }.publishError()
 
+    /**
+     * Records the product's current version on the cart, so it can show what changes later. An
+     * unknown product is reported after the cart is found but before the cart's own checks, since
+     * the cart needs its version to decide.
+     */
     suspend fun addItem(
         cartId: CartId,
         productId: ProductId,
         quantity: Int
     ): Result<Cart, CartServiceError> =
-        changeCart(cartId) { cart -> cart.addItem(productId, quantity, clock()) }
+        changeCart(cartId) { cart ->
+            productRepository.findById(productId)
+                .toResultOr { ProductNotFound(productId) }
+                .andThen { product -> cart.addItem(productId, product.version, quantity, clock()).mapError(::CartRefused) }
+        }
 
     suspend fun changeItemQuantity(
         cartId: CartId,
         productId: ProductId,
         quantity: Int
     ): Result<Cart, CartServiceError> =
-        changeCart(cartId) { cart -> cart.updateQuantity(productId, quantity, clock()) }
+        changeCart(cartId) { cart -> cart.updateQuantity(productId, quantity, clock()).mapError(::CartRefused) }
 
     suspend fun removeItem(
         cartId: CartId,
         productId: ProductId
     ): Result<Cart, CartServiceError> =
-        changeCart(cartId) { cart -> cart.removeItem(productId, clock()) }
+        changeCart(cartId) { cart -> cart.removeItem(productId, clock()).mapError(::CartRefused) }
 
     /**
      * Brings the cart snapshots up to date. Reads are still correct with old snapshots, so a
@@ -99,7 +118,7 @@ class CartService(
 
     private suspend fun changeCart(
         cartId: CartId,
-        change: (cart: Cart) -> Result<CartEvent, CartError>
+        change: suspend (cart: Cart) -> Result<CartEvent, CartServiceError>
     ): Result<Cart, CartServiceError> =
         tryToChangeCart(cartId, change).publishError()
 
@@ -109,7 +128,7 @@ class CartService(
     /** The cart itself refuses a change while a checkout holds it, and its version makes that atomic */
     private suspend fun tryToChangeCart(
         cartId: CartId,
-        change: (cart: Cart) -> Result<CartEvent, CartError>
+        change: suspend (cart: Cart) -> Result<CartEvent, CartServiceError>
     ): Result<Cart, CartServiceError> =
         cartRepository.findCart(cartId)
             .toResultOr { CartRefused(CartNotFound(cartId)) }
@@ -119,7 +138,6 @@ class CartService(
             }
             .andThen { cart ->
                 change(cart)
-                    .mapError(::CartRefused)
                     .andThen { event -> checkStock(cart, event).map { event } }
                     .andThen { event ->
                         cartRepository.save(event)
@@ -127,6 +145,24 @@ class CartService(
                             .mapError(::CartRefused)
                     }
             }
+
+    /**
+     * The prices fixed by the checkout holding the cart, if one is still active. These are what the
+     * shopper pays, so a later price change isn't one they need to see.
+     */
+    private suspend fun findCheckoutPrices(cart: Cart): Map<ProductId, Money> =
+        inventoryRepository.findActiveReservation(cart.id, clock())
+            ?.lines
+            ?.associate { line -> line.productId to line.unitPrice }
+            .orEmpty()
+
+    /** The product as it was when [item] was added */
+    private suspend fun findAsAdded(item: CartItem): Product =
+        productRepository.findVersion(item.productId, item.productVersion)
+            ?: throw IllegalStateException(
+                "Product ${item.productId} has no version ${item.productVersion}, " +
+                "although products and their history are never deleted"
+            )
 
     /**
      * Checks that stock covers any increase in quantity. This is advisory because nothing is held:

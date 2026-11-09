@@ -18,6 +18,9 @@ import io.dfox.commerce.domain.payment.PaymentFailed
 import io.dfox.commerce.domain.payment.PaymentUnavailable
 import io.dfox.commerce.domain.payment.PaymentVoided
 import io.dfox.commerce.domain.product.ProductId
+import io.dfox.commerce.domain.product.ProductText as DomainProductText
+import io.dfox.commerce.domain.product.ProductTranslations
+import io.dfox.commerce.domain.product.ProductChange as DomainProductChange
 import io.dfox.commerce.validation.FieldInvalid
 import io.dfox.commerce.validation.InvalidUuid
 import io.dfox.commerce.validation.MissingKey
@@ -100,6 +103,23 @@ class ApiMappingTest {
                 FieldInvalid("translations", FieldInvalid("und", NoLanguage(Locale.ROOT))),
                 FieldInvalid("id", InvalidUuid("not-a-uuid"))
             ).toApi()
+        )
+    }
+
+    @Test
+    fun testATextChangeIsOnlyAChangeInTheReadersLanguage() {
+        fun translations(spanishName: String) = ProductTranslations.of(
+            mapOf(
+                Locale.ENGLISH to DomainProductText.of("Lamp", "A lamp").unwrap(),
+                Locale.forLanguageTag("es") to DomainProductText.of(spanishName, "Una lámpara").unwrap()
+            )
+        ).unwrap()
+        val change = DomainProductChange.TranslationsChanged(translations("Lámpara"), translations("Lámpara de mesa"))
+
+        assertEquals(emptyList(), change.toApi(Locale.LanguageRange.parse("en")))
+        assertEquals(
+            listOf(ProductChange.NameChanged("Lámpara", "Lámpara de mesa")),
+            change.toApi(Locale.LanguageRange.parse("es-MX"))
         )
     }
 }

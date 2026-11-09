@@ -8,7 +8,7 @@
 
 Stock is checked when adding to a cart, but only as advice: two carts can both add the last unit, and checkout makes the final decision. A cart item isn't a claim on stock, so abandoned carts can't lock up inventory. The cost is that a shopper can learn at checkout that an item has sold out.
 
-The check only applies to increases. A decrease is always allowed, even if the cart holds more than is now available, so a shopper can always fix an oversubscribed cart. Unknown products are also only rejected as part of this check.
+The check only applies to increases. A decrease is always allowed, even if the cart holds more than is now available, so a shopper can always fix an oversubscribed cart. Adding an item looks the product up first, to record its version on the cart, so an unknown product is reported before the cart's own checks, such as an invalid quantity.
 
 ## Starting
 

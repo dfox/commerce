@@ -53,6 +53,7 @@ sealed class Event(val type: String) {
         override val sequenceNumber: Int,
         override val createdAt: Instant,
         val productId: Uuid,
+        val productVersion: Int,
         val quantity: Int
     ): Event("CartItemAdded")
 
@@ -203,7 +204,7 @@ fun CartEvent.toApi(): Event =
         is CartCreated ->
             Event.CartCreated(id.value, sequenceNumber, createdAt)
         is CartItemAdded ->
-            Event.CartItemAdded(id.value, sequenceNumber, createdAt, productId.value, quantity)
+            Event.CartItemAdded(id.value, sequenceNumber, createdAt, productId.value, productVersion, quantity)
         is CartItemQuantityUpdated ->
             Event.CartItemQuantityUpdated(id.value, sequenceNumber, createdAt, productId.value, quantity)
         is CartItemRemoved ->

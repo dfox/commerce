@@ -26,11 +26,11 @@ class CartTest {
 
     // Version 2, holding 1 of productA and 2 of productB
     private fun cartWithTwoItems() = emptyCart()
-        .changeCart { it.addItem(productA, 1, addedAt) }.unwrap().entity
-        .changeCart { it.addItem(productB, 2, addedAt) }.unwrap().entity
+        .applyMutation { it.addItem(productA, 0, 1, addedAt) }.unwrap().entity
+        .applyMutation { it.addItem(productB, 0, 2, addedAt) }.unwrap().entity
 
     private fun itemAdded(sequenceNumber: Int) =
-        CartItemAdded(cartId, sequenceNumber, addedAt, productA, 1)
+        CartItemAdded(cartId, sequenceNumber, addedAt, productA, 0, 1)
 
     @Test
     fun testProductIdsHasEachProductInTheCart() {
@@ -49,7 +49,7 @@ class CartTest {
     }
 
     private fun checkingOut(reservationId: ReservationId) =
-        cartWithTwoItems().changeCart { it.startCheckout(reservationId, updatedAt) }.unwrap().entity
+        cartWithTwoItems().applyMutation { it.startCheckout(reservationId, updatedAt) }.unwrap().entity
 
     @Test
     fun testACheckoutHoldsTheCartSoItsItemsCannotChange() {
@@ -59,7 +59,7 @@ class CartTest {
 
         assertEquals(3, cart.version)
         assertEquals(reservationId, cart.checkoutId)
-        assertEquals(expected, cart.addItem(productA, 1, updatedAt).getError())
+        assertEquals(expected, cart.addItem(productA, 0, 1, updatedAt).getError())
         assertEquals(expected, cart.updateQuantity(productA, 1, updatedAt).getError())
         assertEquals(expected, cart.removeItem(productA, updatedAt).getError())
         assertEquals(expected, cart.startCheckout(ReservationId.random(), updatedAt).getError())
@@ -73,7 +73,7 @@ class CartTest {
 
         assertNull(cart.checkoutId)
         assertEquals(2, cart.size())
-        assertEquals(5, cart.changeCart { it.addItem(productA, 1, updatedAt) }.unwrap().entity.version)
+        assertEquals(5, cart.applyMutation { it.addItem(productA, 0, 1, updatedAt) }.unwrap().entity.version)
     }
 
     @Test
@@ -124,7 +124,7 @@ class CartTest {
         val reservationId = ReservationId.random()
         val cart = checkingOut(reservationId)
             .let { it.applyEvent(assertNotNull(it.heldBy(reservationId)).checkOut(updatedAt)) }
-            .changeCart { it.addItem(productA, 4, updatedAt) }.unwrap().entity
+            .applyMutation { it.addItem(productA, 0, 4, updatedAt) }.unwrap().entity
 
         assertEquals(5, cart.version)
         assertEquals(4, cart.findItemByProductId(productA)?.quantity)
@@ -162,7 +162,7 @@ class CartTest {
         val cart = emptyCart()
         var received: Cart? = null
 
-        val result = cart.changeCart { current ->
+        val result = cart.applyMutation { current ->
             received = current
             Ok(itemAdded(1))
         }.unwrap()
@@ -177,7 +177,7 @@ class CartTest {
     fun testChangeCartReturnsTheMutationsErrorWithoutChangingTheCart() {
         val cart = emptyCart()
 
-        val result = cart.changeCart { it.removeItem(productA, updatedAt) }
+        val result = cart.applyMutation { it.removeItem(productA, updatedAt) }
 
         assertEquals(ItemNotInCart(productA), result.getError())
         assertEquals(0, cart.version)
@@ -244,11 +244,11 @@ class CartTest {
     @Test
     fun testCartItemAddedAppendsItem() {
         val cart = emptyCart()
-            .changeCart { it.addItem(productA, 1, addedAt) }.unwrap().entity
+            .applyMutation { it.addItem(productA, 0, 1, addedAt) }.unwrap().entity
         val existing = cart.findItemByProductId(productA)
 
         val result = cart.applyEvent(
-            CartItemAdded(cartId, 2, updatedAt, productB, 3)
+            CartItemAdded(cartId, 2, updatedAt, productB, 0, 3)
         )
 
         assertEquals(cartId, result.id)
@@ -353,18 +353,18 @@ class CartTest {
 
     @Test
     fun testAddItemForNewProductReturnsCartItemAdded() {
-        val event = emptyCart().addItem(productA, 3, addedAt).unwrap()
+        val event = emptyCart().addItem(productA, 0, 3, addedAt).unwrap()
 
-        assertEquals(CartItemAdded(cartId, 1, addedAt, productA, 3), event)
+        assertEquals(CartItemAdded(cartId, 1, addedAt, productA, 0, 3), event)
     }
 
     @Test
     fun testAddItemForDifferentProductKeepsExistingItems() {
-        val cart = emptyCart().changeCart { it.addItem(productA, 1, addedAt) }.unwrap().entity
+        val cart = emptyCart().applyMutation { it.addItem(productA, 0, 1, addedAt) }.unwrap().entity
 
-        val event = cart.addItem(productB, 2, updatedAt).unwrap()
+        val event = cart.addItem(productB, 0, 2, updatedAt).unwrap()
 
-        assertEquals(CartItemAdded(cartId, 2, updatedAt, productB, 2), event)
+        assertEquals(CartItemAdded(cartId, 2, updatedAt, productB, 0, 2), event)
 
         val result = cart.applyEvent(event)
 
@@ -377,7 +377,7 @@ class CartTest {
     fun testAddItemForExistingProductReturnsSummedQuantity() {
         val cart = cartWithTwoItems()
 
-        val event = cart.addItem(productB, 4, updatedAt).unwrap()
+        val event = cart.addItem(productB, 0, 4, updatedAt).unwrap()
 
         assertEquals(
             CartItemQuantityUpdated(cartId, 3, updatedAt, productB, 6),
@@ -395,7 +395,7 @@ class CartTest {
         val cart = cartWithTwoItems()
 
         listOf(0, -1, Cart.MAX_QUANTITY + 1).forEach { quantity ->
-            val result = cart.addItem(productA, quantity, updatedAt)
+            val result = cart.addItem(productA, 0, quantity, updatedAt)
 
             assertEquals(InvalidQuantity(quantity), result.getError())
         }
@@ -407,7 +407,7 @@ class CartTest {
 
         val error = assertFailsWith<IllegalStateException> {
             emptyCart().applyEvent(
-                CartItemAdded(otherCart, 1, addedAt, productA, 1)
+                CartItemAdded(otherCart, 1, addedAt, productA, 0, 1)
             )
         }
 
@@ -421,7 +421,7 @@ class CartTest {
     fun testCartItemAddedRejectsProductAlreadyInCart() {
         val error = assertFailsWith<IllegalStateException> {
             cartWithTwoItems().applyEvent(
-                CartItemAdded(cartId, 3, updatedAt, productA, 1)
+                CartItemAdded(cartId, 3, updatedAt, productA, 0, 1)
             )
         }
 
@@ -433,7 +433,7 @@ class CartTest {
         listOf(0, -1, Cart.MAX_QUANTITY + 1).forEach { quantity ->
             val error = assertFailsWith<IllegalStateException> {
                 emptyCart().applyEvent(
-                    CartItemAdded(cartId, 1, addedAt, productA, quantity)
+                    CartItemAdded(cartId, 1, addedAt, productA, 0, quantity)
                 )
             }
             assertEquals("Invalid quantity: $quantity", error.message)
@@ -456,7 +456,7 @@ class CartTest {
     fun testAddItemDoesNotChangeCart() {
         val cart = cartWithTwoItems()
 
-        val _ = cart.addItem(productA, 10, updatedAt)
+        val _ = cart.addItem(productA, 0, 10, updatedAt)
 
         assertEquals(2, cart.version)
         assertEquals(1, cart.findItemByProductId(productA)?.quantity)
@@ -464,7 +464,7 @@ class CartTest {
 
     @Test
     fun testAddItemRejectsSumAboveMaxQuantity() {
-        val result = cartWithTwoItems().addItem(productA, Cart.MAX_QUANTITY, updatedAt)
+        val result = cartWithTwoItems().addItem(productA, 0, Cart.MAX_QUANTITY, updatedAt)
 
         assertEquals(
             QuantityLimitExceeded(productA, 1, Cart.MAX_QUANTITY),
@@ -474,7 +474,7 @@ class CartTest {
 
     @Test
     fun testAddItemAllowsSumUpToMaxQuantity() {
-        val event = cartWithTwoItems().addItem(productA, Cart.MAX_QUANTITY - 1, updatedAt).unwrap()
+        val event = cartWithTwoItems().addItem(productA, 0, Cart.MAX_QUANTITY - 1, updatedAt).unwrap()
 
         assertEquals(
             CartItemQuantityUpdated(cartId, 3, updatedAt, productA, Cart.MAX_QUANTITY),
@@ -485,11 +485,11 @@ class CartTest {
     @Test
     fun testAddItemAfterRemoveReturnsCartItemAddedWithNewQuantity() {
         val cart = cartWithTwoItems()
-            .changeCart { it.removeItem(productA, updatedAt) }.unwrap().entity
+            .applyMutation { it.removeItem(productA, updatedAt) }.unwrap().entity
 
-        val event = cart.addItem(productA, 7, updatedAt).unwrap()
+        val event = cart.addItem(productA, 0, 7, updatedAt).unwrap()
 
-        assertEquals(CartItemAdded(cartId, 4, updatedAt, productA, 7), event)
+        assertEquals(CartItemAdded(cartId, 4, updatedAt, productA, 0, 7), event)
         assertEquals(7, cart.applyEvent(event).findItemByProductId(productA)?.quantity)
     }
 
@@ -540,7 +540,7 @@ class CartTest {
     fun testCartItemRejectsZeroAndNegativeQuantities() {
         listOf(0, -1, Cart.MAX_QUANTITY + 1).forEach { quantity ->
             val error = assertFailsWith<IllegalArgumentException> {
-                Cart.CartItem.create(productA, quantity, updatedAt)
+                Cart.CartItem.create(productA, 0, quantity, updatedAt)
             }
             assertEquals("Invalid quantity: $quantity", error.message)
         }
@@ -548,11 +548,11 @@ class CartTest {
 
     @Test
     fun testReplayingEventsRebuildsSameCart() {
-        val added = emptyCart().addItem(productA, 1, addedAt).unwrap()
+        val added = emptyCart().addItem(productA, 0, 1, addedAt).unwrap()
         val afterAdded = emptyCart().applyEvent(added)
-        val addedOther = afterAdded.addItem(productB, 2, addedAt).unwrap()
+        val addedOther = afterAdded.addItem(productB, 0, 2, addedAt).unwrap()
         val afterOther = afterAdded.applyEvent(addedOther)
-        val updated = afterOther.addItem(productA, 4, updatedAt).unwrap()
+        val updated = afterOther.addItem(productA, 0, 4, updatedAt).unwrap()
         val afterUpdated = afterOther.applyEvent(updated)
         val removed = afterUpdated.removeItem(productB, updatedAt).unwrap()
         val live = afterUpdated.applyEvent(removed)
@@ -566,5 +566,26 @@ class CartTest {
             live.items.map { Triple(it.productId, it.quantity, it.updatedAt) },
             replayed.items.map { Triple(it.productId, it.quantity, it.updatedAt) }
         )
+    }
+
+    @Test
+    fun testAQuantityChangeKeepsTheProductVersionFromWhenItWasAdded() {
+        val added = emptyCart().applyMutation { it.addItem(productA, 3, 1, addedAt) }.unwrap().entity
+        val increased = added.applyMutation { it.addItem(productA, 5, 1, updatedAt) }.unwrap().entity
+        val updated = increased.applyMutation { it.updateQuantity(productA, 4, updatedAt) }.unwrap().entity
+
+        assertEquals(3, added.findItemByProductId(productA)?.productVersion)
+        assertEquals(3, increased.findItemByProductId(productA)?.productVersion)
+        assertEquals(3, updated.findItemByProductId(productA)?.productVersion)
+    }
+
+    @Test
+    fun testAddingAnItemAgainAfterRemovingItRecordsTheNewVersion() {
+        val cart = emptyCart()
+            .applyMutation { it.addItem(productA, 3, 1, addedAt) }.unwrap().entity
+            .applyMutation { it.removeItem(productA, updatedAt) }.unwrap().entity
+            .applyMutation { it.addItem(productA, 5, 1, updatedAt) }.unwrap().entity
+
+        assertEquals(5, cart.findItemByProductId(productA)?.productVersion)
     }
 }
