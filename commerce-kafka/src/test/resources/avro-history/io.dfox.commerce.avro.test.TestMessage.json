@@ -1,0 +1,27 @@
+[ {
+  "type" : "record",
+  "name" : "TestMessage",
+  "namespace" : "io.dfox.commerce.avro.test",
+  "doc" : "An earlier version, with a priority that the current one dropped, which AvroCodecTest reads",
+  "fields" : [ {
+    "name" : "key",
+    "type" : "string"
+  }, {
+    "name" : "text",
+    "type" : "string"
+  }, {
+    "name" : "priority",
+    "type" : "int"
+  } ]
+}, {
+  "type" : "record",
+  "name" : "TestMessage",
+  "namespace" : "io.dfox.commerce.avro.test",
+  "fields" : [ {
+    "name" : "key",
+    "type" : "string"
+  }, {
+    "name" : "text",
+    "type" : "string"
+  } ]
+} ]

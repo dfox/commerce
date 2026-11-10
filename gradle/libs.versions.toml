@@ -7,6 +7,7 @@ konsist = "0.18.1"
 avro = "1.12.2"
 kafka = "4.4.0"
 testcontainers = "2.0.5"
+lettuce = "7.8.0.RELEASE"
 
 [libraries]
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -19,6 +20,8 @@ avro-compiler = { module = "org.apache.avro:avro-compiler", version.ref = "avro"
 avro-idl = { module = "org.apache.avro:avro-idl", version.ref = "avro" }
 kafka-clients = { module = "org.apache.kafka:kafka-clients", version.ref = "kafka" }
 testcontainers-kafka = { module = "org.testcontainers:testcontainers-kafka", version.ref = "testcontainers" }
+testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
+lettuce = { module = "io.lettuce:lettuce-core", version.ref = "lettuce" }
 
 [plugins]
 node = { id = "com.github.node-gradle.node", version = "7.1.0" }

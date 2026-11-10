@@ -33,6 +33,24 @@ class SourceRulesTest {
     }
 
     /**
+     * An aggregate is the only boundary kept consistent at once, so only a repository saves through
+     * an AggregateLog, one aggregate's change at a time. AggregateLog is what opens a transaction,
+     * and nothing else can, since only it can make an AggregateChange. A class that keeps its own
+     * records as a TopicRepository, such as the fake payment processor, counts as one.
+     */
+    @Test
+    fun testOnlyRepositoriesSaveThroughAnAggregateLog() {
+        production.files
+            .filter { file -> file.imports.any { it.name == "$MESSAGING_PACKAGE.AggregateLog" } }
+            .filter { it.nameWithExtension != "Dependencies.kt" }
+            .assertTrue(additionalMessage = "Save an aggregate's change in its repository, which records it in the aggregate's log") { file ->
+                file.classes(includeNested = false).all { cls ->
+                    cls.name.endsWith("Repository") || cls.parents().any { it.name.startsWith("TopicRepository") }
+                }
+            }
+    }
+
+    /**
      * Domain methods take an Instant, so that they stay pure and tests can set the time. now() in
      * service/Clock.kt is the only place that reads the clock, and services take it injected.
      */
@@ -174,6 +192,8 @@ class SourceRulesTest {
 
     private companion object {
         const val DOMAIN = "io.dfox.commerce.domain"
+
+        const val MESSAGING_PACKAGE = "io.dfox.commerce.infrastructure.messaging"
 
         /** The package where a context puts what other contexts may use */
         const val PUBLISHED = "published"

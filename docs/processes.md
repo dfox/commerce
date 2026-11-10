@@ -19,8 +19,7 @@ Choreography needs events to arrive, but a `SharedFlow` can drop them, and nothi
 | Pattern | What it does | Here |
 |---|---|---|
 | **Integration events** | Each context publishes a small, stable set of public events, separate from its internal domain events | `SalesIntegrationEvent`, `InventoryIntegrationEvent` and `PaymentsIntegrationEvent`, in each context's `published` package |
-| **Transactional outbox** | An event is written in the same step as the change it describes, so neither can happen without the other | Each context's repositories append to its `Outbox` under the same lock as the save, as a database transaction would write both |
-| **A relay** | Copies an outbox to its topic, in order, and marks each event sent only once the topic has it | `OutboxRelay`, one per outbox |
+| **The log as the store** | An event is saved by writing it to its topic, so there's no separate store for it to be copied from, and nothing to lose in between. An integration event is written in the same transaction as the change that causes it | `TopicRepository` and `AggregateLog`, with a transaction only when one aggregate's change goes to more than one topic |
 | **A partitioned log** | Holds a context's events for anyone to read. Events with the same key keep their order. | `EventLog`, with `InMemoryEventLog` working as a Kafka topic with two partitions |
 | **Consumer groups** | Each subscriber reads at its own pace, and the log remembers how far each has got | `EventConsumer`, one group per `Subscription` |
 | **Idempotent handlers** | An event is marked handled only after it's handled, so it can arrive twice, and handling it twice must be harmless | Each handler checks whether its work has already happened |
@@ -31,7 +30,7 @@ Choreography needs events to arrive, but a `SharedFlow` can drop them, and nothi
 
 **A consumer says what happened, and the log decides what to do.** `Subscription` polls, decodes and handles each record, then calls `acknowledge` or `retryLater`. The retry policy is the log's: a record is tried again 200ms later, then 400ms, and so on, doubling up to 30 seconds. After 10 failures in a row, which is about 80 seconds, the log parks it so that the records behind it can go on, and the subscription reports `EventParked` to the operations topic for a person to look at. A record that can't be decoded fails the same way. A handler that throws is a bug, so it's reported as `SubscriptionHandlerFailed`, and its record is tried again like any other.
 
-**Waking up is only a hint.** A relay waits for its outbox to fill, and a subscription asks its consumer to wait for a record to arrive or be due again, as Kafka's `poll` does. Both also poll every second, so a missed signal costs a second at most, never an event.
+**Waking up is only a hint.** A subscription asks its consumer to wait for a record to arrive or be due again, as Kafka's `poll` does, and also polls every second, so a missed signal costs a second at most, never an event.
 
 ## Topics
 
@@ -44,7 +43,12 @@ Integration events aren't the only thing on the broker. Everything the applicati
 | **Webhooks** | `payment-webhooks` | The payment's reference | `PaymentEvent` | `/events`, the logger |
 | **Operations** | `operations` | The service's name | `OperationRecord`, written only | The logger |
 
-**The repositories stay the store of record, and topics are copies.** A repository saves an aggregate's events and checks its version, and its outbox carries a copy to the topic. Using the broker as the event store instead would mean no version check per aggregate, since a topic can't refuse a write that conflicts, and loading one cart would mean reading a whole partition. That's a well-known trap, so the two jobs stay apart.
+**The topics are the store of record.** Products, carts, checkouts, orders, refunds, each product's stock, reservations and finished restocks are saved as their events in their topics, through a `TopicRepository`, and what each repository holds in memory is a copy built from its topic the first time it's used. The fake payment processor keeps its records the same way: each call it answers sends exactly one webhook, which is how it's saved, and its authorizations, captures, refunds and answers are built from them. Using a broker as an event store has two well-known problems, and this is how each is met:
+
+- **A topic can't refuse a write that conflicts.** So the version check happens in memory, holding the aggregate's lock while waiting for the topic to take the event. That's only safe with one copy of the application writing, which is [known gap 29](../README.md#choreography).
+- **Loading one aggregate would mean reading a whole partition.** So nothing is loaded one at a time: each repository reads its whole topic once, at its first use, and keeps every aggregate in memory after that. Startup takes longer as the topics grow, and the application holds all its state in memory, which a snapshot topic would ease *(inferred)*.
+
+A save changes the copy only once the topic has the event. If the topic doesn't confirm it, or the caller stops waiting, the event may or may not be there, so that one aggregate is read again from the topic before it's used again. With no outbox between a save and its topic, there's no gap in which an event that was saved can be lost before it's sent.
 
 **Every reader is either a group or a follower.** Subscriptions and the logger are consumer groups, so each keeps its place and sees every record at least once. The event log in the UI follows each topic from its newest records with `EventLog.follow`, belonging to no group, because a live view only needs what's happening now.
 
@@ -62,14 +66,16 @@ The handlers are ordinary service methods, such as `InventoryService.handle` and
 
 ## Seeing it lag
 
-Choreography is eventually consistent, so the admin page's **Subscriptions** view shows how many events are waiting in each outbox, and for each subscription how far it has got in each partition, its backlog, how many events it has parked, and its latest error. It refreshes every second. Starting a return, or paying for a checkout, shows the counts move and then settle.
+Choreography is eventually consistent, so the admin page's **Subscriptions** view shows, for each subscription, how far it has got in each partition, its backlog, how many events it has parked, and its latest error. It refreshes every second. Starting a return, or paying for a checkout, shows the counts move and then settle.
 
 ## Trade-offs
 
 - **The flow is harder to follow**, because no one place describes it. The diagrams in [Returns](returns.md) and the table above are the price.
 - **The dependencies point the other way.** Inventory now reacts to sales' events, so it depends on sales' `published` package, which it never did when sales called it. See [Bounded contexts](contexts.md).
 - **Views can be a moment behind.** A return comes back from the request with only its first step done, and stock stays held, not sold, for a moment after a checkout completes.
-- **Nothing here survives a restart.** The outboxes, the topics and each group's place in them are in memory, so a restart loses them all. With a database and a broker they'd be durable, and a restarted subscription would carry on from its group's committed position, handling a few events twice, which idempotent handlers make harmless.
+- **On Kafka, everything survives a restart.** Every repository is rebuilt from its topic the first time it's used, the sales figures are built again at start, and each subscription carries on from its group's committed position, handling a few events twice, which idempotent handlers make harmless. In memory, nothing does.
+
+**A position can be kept, and read from.** `publish` says where a record went, a `LogPosition` can be written as text and read back by its own log with `positionOf`, and `readAll(after)` reads only what came after a set of positions, one for each stream, such as a partition. That's what lets a store remember how far through a topic its copy has got, and catch up from there.
 
 ## On Kafka
 
@@ -77,10 +83,10 @@ The messaging is shaped so that a broker can replace the in-memory log without c
 
 | In memory | On Kafka, as built | On Pulsar, if it were built |
 |---|---|---|
-| `InMemoryOutbox` | The same, since there's no database. With one, an outbox table written in the same transaction as the aggregate | The same |
-| `OutboxRelay` | The same relay. `publish` returns once the broker has the record, from an idempotent producer waiting for every replica. With a database, Debezium reading the outbox table | Debezium, or Pulsar's own CDC connector |
+| `AggregateLog.record` with nothing else to publish | `publish` returns once the broker has the record, from an idempotent producer waiting for every replica | A producer, sending and waiting |
 | `InMemoryEventLog` with two partitions | A topic with two partitions, keyed by `TopicSpec.key`, and named with a prefix, such as `commerce.sales` | A partitioned topic, or Key_Shared subscriptions |
-| `retention` on the operations topic | `retention.ms` of 7 days | A retention policy |
+| `retention` on the operations topic | `retention.ms` of 7 days. Every other topic keeps its records for good, since the topics are becoming the application's store, and the setting is applied again to a topic that's kept from an earlier run | A retention policy |
+| `AggregateLog.record` with records for other logs, through `InMemoryLogTransactions`, which publishes each in turn | One Kafka transaction through `KafkaTransactions`, and consumers that read only committed records, so a reader sees all of an aggregate's change or none of it | A Pulsar transaction |
 | `follow` for a live view | A consumer with no group, assigned every partition and seeking near the end | A non-durable reader |
 | `TopicServiceLog` | The same, through the shared producer. A report the broker refuses goes to logback | A producer, sending without waiting |
 | `PartitionOffset` | The same: a partition and offset | A `MessageId` |
@@ -90,9 +96,11 @@ The messaging is shaped so that a broker can replace the in-memory log without c
 | `readAll` for a rebuild | A consumer with no group, reading every partition from the start, a poll at a time, up to the end offsets it found first | A reader from `MessageId.earliest` up to the last message ID it found first |
 | `progress` and the backlog | The group's place against each partition's end | Subscription backlog |
 
-**The topics are emptied at every start.** The repositories are in memory, so after a restart the topics would hold events about orders and carts that no longer exist, and the subscriptions would park them. `KafkaTopics.open` deletes every topic and group under its prefix first, unless `COMMERCE_KAFKA_RESET=false`.
+**The topics are kept between starts**, since they're where everything is saved. The broker keeps its data in a volume, which outlives `docker compose down`. `COMMERCE_KAFKA_RESET=true` makes `KafkaTopics.open` delete every topic and group under its prefix first, for a fresh start, and the seed data is then made again.
 
 **A consumer reads every partition itself.** Each group's consumer is assigned every partition rather than joining the group, since one server reads each group, and joining would mean waiting on a rebalance. Kafka's consumer moves past what it returns, so before each poll it seeks back to the group's place, which makes a record that wasn't acknowledged come again, as the contract requires.
+
+**A transaction holds one aggregate's change, and nothing else.** An aggregate is the only boundary the application keeps consistent at once. `AggregateLog.record(event, alsoPublish)` saves one aggregate's event, and only when that change must also reach other logs in the same step, such as an order telling sales it was placed, does it open a transaction. `LogTransactions` only takes an `AggregateChange`, which only `AggregateLog` can make, so nothing else can open one, and `SourceRulesTest` keeps `AggregateLog` to repositories. A change across aggregates, such as buying a cart, stays a process of separate saves. There's one transactional producer, whose ID is the application's, so transactions take turns, and a second copy of the application would fence off the first one's transactions. A save to one log alone isn't fenced, so only one copy may run, as [known gap 29](../README.md#choreography) says.
 
 Some choices make the move easier:
 

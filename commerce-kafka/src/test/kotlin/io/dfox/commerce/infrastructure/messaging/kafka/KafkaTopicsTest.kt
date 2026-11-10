@@ -10,8 +10,11 @@ import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesLine
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.toList
+import org.apache.kafka.common.config.ConfigResource
+import org.apache.kafka.common.config.TopicConfig
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
@@ -68,5 +71,25 @@ class KafkaTopicsTest {
         KafkaTopics.open(config, reset = false).use { topics ->
             assertEquals(listOf(sale), topics.sales.readAll().toList().map { it.event.unwrap() })
         }
+    }
+
+    /** What the broker keeps of [name], in milliseconds */
+    private fun retentionOf(name: String): String {
+        val resource = ConfigResource(ConfigResource.Type.TOPIC, config.prefix + name)
+        return KafkaTestBroker.connection.admin.describeConfigs(listOf(resource)).all().get()
+            .getValue(resource).get(TopicConfig.RETENTION_MS_CONFIG).value()
+    }
+
+    @Test
+    fun testTheStateTopicsKeepEveryRecordAndOperationsKeepsAWeek() = runBlocking {
+        KafkaTopics.open(config, reset = true).close()
+        // A topic from before keeps what it had, so opening again must set its retention as well
+        KafkaTestBroker.connection.configureTopic(config.prefix + "sales", mapOf(TopicConfig.RETENTION_MS_CONFIG to "1000"))
+
+        KafkaTopics.open(config, reset = false).close()
+
+        assertEquals("-1", retentionOf("sales"))
+        assertEquals("-1", retentionOf("carts"))
+        assertEquals(7.days.inWholeMilliseconds.toString(), retentionOf("operations"))
     }
 }

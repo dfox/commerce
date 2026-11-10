@@ -11,6 +11,7 @@ import io.dfox.commerce.service.sales.cart.CartServiceError.ProductsNotFound
 import io.dfox.commerce.domain.sales.cart.*
 import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
 import io.dfox.commerce.domain.inventory.*
+import io.dfox.commerce.service.inventory.Inventory
 import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.*
 import kotlinx.coroutines.CancellationException
@@ -28,7 +29,7 @@ import io.dfox.commerce.service.sales.checkout.releaseEndedCheckout
 class CartService(
     private val cartRepository: CartRepository,
     private val productRepository: ProductRepository,
-    private val inventoryRepository: InventoryRepository,
+    private val inventory: Inventory,
     private val checkoutRepository: CheckoutRepository,
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
@@ -145,7 +146,7 @@ class CartService(
                     cart = found,
                     cartRepository,
                     checkoutRepository,
-                    inventoryRepository,
+                    inventory,
                     at = clock()
                 )
                     .mapError(::CartRefused)
@@ -169,7 +170,7 @@ class CartService(
             }
 
     private suspend fun findAvailability(ids: Set<ProductId>): Map<ProductId, Int> =
-        inventoryRepository.findAvailability(ids, clock())
+        inventory.findAvailability(ids, clock())
 
     /** The cart with each product and what's changed about it, or every product that's missing */
     private suspend fun viewOf(cart: Cart): Result<CartView, CartServiceError> =

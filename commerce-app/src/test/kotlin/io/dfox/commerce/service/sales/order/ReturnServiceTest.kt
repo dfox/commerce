@@ -15,7 +15,6 @@ import io.dfox.commerce.domain.payments.PaymentProcessor
 import io.dfox.commerce.domain.payments.PaymentRefunded
 import io.dfox.commerce.domain.payments.PaymentUnavailable
 import io.dfox.commerce.domain.payments.Refund
-import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.order.Order
 import io.dfox.commerce.domain.sales.order.OrderLine
@@ -23,23 +22,20 @@ import io.dfox.commerce.domain.sales.order.OrderNotFound
 import io.dfox.commerce.domain.sales.order.ReturnExceedsPurchase
 import io.dfox.commerce.domain.sales.order.ReturnStatus
 import io.dfox.commerce.domain.sales.published.OrderId
-import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.infrastructure.messaging.Messaging
-import io.dfox.commerce.infrastructure.messaging.OutboxRelay
 import io.dfox.commerce.infrastructure.messaging.Subscription
-import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
+import io.dfox.commerce.infrastructure.inventory.testInventory
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
-import io.dfox.commerce.infrastructure.payments.InMemoryRefundRepository
+import io.dfox.commerce.infrastructure.payments.TopicRefundRepository
 import io.dfox.commerce.infrastructure.payments.paid
 import io.dfox.commerce.infrastructure.payments.refundFailingCard
 import io.dfox.commerce.infrastructure.payments.sent
 import io.dfox.commerce.infrastructure.payments.succeedingCard
 import io.dfox.commerce.infrastructure.payments.webhooks
 import io.dfox.commerce.service.RecordingServiceLog
-import io.dfox.commerce.infrastructure.sales.order.InMemoryOrderRepository
+import io.dfox.commerce.infrastructure.sales.order.TopicOrderRepository
 import io.dfox.commerce.service.inventory.InventoryService
 import io.dfox.commerce.service.payments.RefundService
 import io.dfox.commerce.service.payments.RefundServiceError
@@ -50,38 +46,32 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.time.Duration
 import kotlin.time.Instant
+import io.dfox.commerce.infrastructure.messaging.storeIn
+import io.dfox.commerce.infrastructure.inventory.TopicRestockRepository
 
 /**
  * Returns are choreographed, so these tests wire the three contexts together as Dependencies does,
- * and decide when the relays and subscriptions run, with runUntilSettled
+ * and decide when the subscriptions run, with runUntilSettled
  */
 class ReturnServiceTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val lamp = ProductId.random()
     private val webhooks = webhooks()
-    private val processor = FakePaymentProcessor(webhooks) { at }
+    private val processor = FakePaymentProcessor(storeIn(webhooks)) { at }
     private val serviceLog = RecordingServiceLog()
     private val unreachable = UnreachablePaymentProcessor(processor, down = false)
 
-    private val salesOutbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
-    private val inventoryOutbox = InMemoryOutbox<InventoryIntegrationEvent>("inventory")
-    private val paymentsOutbox = InMemoryOutbox<PaymentsIntegrationEvent>("payments")
     // A failed event can be tried again straight away, so runUntilSettled doesn't have to wait
     private val salesLog = InMemoryEventLog(TopicSpecs.sales, retryDelay = Duration.ZERO)
     private val inventoryLog = InMemoryEventLog(TopicSpecs.inventory, retryDelay = Duration.ZERO)
     private val paymentsLog = InMemoryEventLog(TopicSpecs.payments, retryDelay = Duration.ZERO)
-    private val relays = listOf(
-        OutboxRelay(salesOutbox, salesLog),
-        OutboxRelay(inventoryOutbox, inventoryLog),
-        OutboxRelay(paymentsOutbox, paymentsLog)
-    )
-    private val orderRepository = InMemoryOrderRepository(salesOutbox)
-    private val inventoryRepository = InMemoryInventoryRepository(inventoryOutbox)
+    private val orderRepository = TopicOrderRepository(sales = salesLog)
+    private val inventory = testInventory(restocks = TopicRestockRepository(storeIn(inventoryLog)))
 
     private val service = ReturnService(orderRepository, serviceLog) { at }
-    private val inventoryService = InventoryService(inventoryRepository, serviceLog) { at }
-    private val refundService = RefundService(unreachable, InMemoryRefundRepository(paymentsOutbox), serviceLog)
+    private val inventoryService = InventoryService(inventory, serviceLog) { at }
+    private val refundService = RefundService(unreachable, TopicRefundRepository(storeIn(paymentsLog)), serviceLog)
 
     /**
      * Every subscription that takes part in a return. A new [generation] makes new consumer groups,
@@ -89,7 +79,6 @@ class ReturnServiceTest {
      */
     private fun messaging(generation: String = "") =
         Messaging(
-            relays,
             subscriptions = listOf(
                 Subscription("inventory-from-sales$generation", salesLog, serviceLog) { inventoryService.handle(it) },
                 Subscription("payments-from-sales$generation", salesLog, serviceLog) { refundService.handle(it) },
@@ -142,7 +131,7 @@ class ReturnServiceTest {
     private suspend fun statusOf(orderId: OrderId): ReturnStatus? =
         orderRepository.findById(orderId)?.returns?.single()?.status
 
-    private fun refunds() = webhooks.sent().filterIsInstance<PaymentRefunded>()
+    private suspend fun refunds() = webhooks.sent().filterIsInstance<PaymentRefunded>()
 
     @Test
     fun testStartingAReturnOnlyRecordsItAndTheOtherContextsFinishIt() = runBlocking {
@@ -151,13 +140,13 @@ class ReturnServiceTest {
         val order = service.startReturn(orderId, mapOf(lamp to 2)).unwrap()
 
         assertEquals(ReturnStatus.Started, order.returns.single().status)
-        assertEquals(null, inventoryRepository.findItem(lamp))
+        assertEquals(null, inventory.findItem(lamp))
 
         running.runUntilSettled()
 
         assertEquals(ReturnStatus.Refunded(refunds().single().refundId), statusOf(orderId))
         assertEquals(Money.usd(2000).unwrap(), refunds().single().amount)
-        assertEquals(2, inventoryRepository.findItem(lamp)?.onHand)
+        assertEquals(2, inventory.findItem(lamp)?.onHand)
     }
 
     @Test
@@ -177,7 +166,7 @@ class ReturnServiceTest {
         running.runUntilSettled()
 
         assertEquals(ReturnStatus.Refunded(refunds().single().refundId), statusOf(orderId))
-        assertEquals(1, inventoryRepository.findItem(lamp)?.onHand)
+        assertEquals(1, inventory.findItem(lamp)?.onHand)
     }
 
     @Test
@@ -190,7 +179,7 @@ class ReturnServiceTest {
         messaging(generation = "-again").runUntilSettled()
 
         assertEquals(1, refunds().size)
-        assertEquals(2, inventoryRepository.findItem(lamp)?.onHand)
+        assertEquals(2, inventory.findItem(lamp)?.onHand)
         assertEquals(ReturnStatus.Refunded(refunds().single().refundId), statusOf(orderId))
     }
 
@@ -202,7 +191,7 @@ class ReturnServiceTest {
         running.runUntilSettled()
 
         assertEquals(ReturnStatus.RefundFailed, statusOf(orderId))
-        assertEquals(1, inventoryRepository.findItem(lamp)?.onHand)
+        assertEquals(1, inventory.findItem(lamp)?.onHand)
     }
 
     @Test

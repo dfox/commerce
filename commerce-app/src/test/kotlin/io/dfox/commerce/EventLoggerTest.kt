@@ -224,6 +224,7 @@ class EventLoggerTest {
                 sequenceNumber = 1,
                 createdAt = at,
                 reference = "checkout-1",
+                idempotencyKey = "checkout-1:authorize",
                 authorizationId = null,
                 error = PaymentDeclined(DeclineReason.INSUFFICIENT_FUNDS)
             )
@@ -242,6 +243,7 @@ class EventLoggerTest {
                 sequenceNumber = 1,
                 createdAt = at,
                 reference = "checkout-1",
+                idempotencyKey = "checkout-1:authorize",
                 authorizationId = null,
                 error = PaymentUnavailable
             )

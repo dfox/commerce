@@ -27,6 +27,9 @@ import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.domain.sales.published.SalesLine
 import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationLine
+import io.dfox.commerce.domain.inventory.ReservationRequest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
@@ -85,8 +88,15 @@ class TopicSpecsTest {
             price = Money.usd(1000).unwrap()
         )
 
+        val reservationId = ReservationId.random()
+        val requested = Reservation.request(
+            ReservationRequest(reservationId, holder = "cart-1", lines = listOf(ReservationLine(productId, 1)), expiresAt = at),
+            at
+        )
+
         assertKey(TopicSpecs.checkouts, started, key = checkoutId.toString())
         assertKey(TopicSpecs.products, created, key = productId.toString())
+        assertKey(TopicSpecs.reservations, requested, key = reservationId.toString())
     }
 
     @Test
@@ -95,6 +105,7 @@ class TopicSpecsTest {
             sequenceNumber = 1,
             createdAt = at,
             reference = null,
+            idempotencyKey = "authorize-1",
             authorizationId = null,
             error = PaymentDeclined(DeclineReason.INSUFFICIENT_FUNDS)
         )

@@ -1,0 +1,9 @@
+[ {
+  "type" : "record",
+  "name" : "InvalidPaymentMethod",
+  "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+  "fields" : [ {
+    "name" : "token",
+    "type" : "string"
+  } ]
+} ]

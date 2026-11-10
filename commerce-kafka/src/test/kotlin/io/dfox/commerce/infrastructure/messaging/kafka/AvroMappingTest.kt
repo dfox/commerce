@@ -13,6 +13,17 @@ import io.dfox.commerce.domain.catalog.published.ProductText
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.inventory.ReleaseReason
+import io.dfox.commerce.domain.inventory.StockPinned
+import io.dfox.commerce.domain.inventory.StockUnpinned
+import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationRequest
+import io.dfox.commerce.domain.inventory.ReservationLine
+import io.dfox.commerce.domain.inventory.ReservationEvent
+import io.dfox.commerce.domain.inventory.ReservationHeld
+import io.dfox.commerce.domain.inventory.ReservationPinned
+import io.dfox.commerce.domain.inventory.ReservationUnpinned
+import io.dfox.commerce.domain.inventory.ReservationCommitted
+import io.dfox.commerce.domain.inventory.ReservationReleased
 import io.dfox.commerce.domain.inventory.StockCommitted
 import io.dfox.commerce.domain.inventory.StockReceived
 import io.dfox.commerce.domain.inventory.StockReleased
@@ -33,6 +44,7 @@ import io.dfox.commerce.domain.payments.PaymentCaptured
 import io.dfox.commerce.domain.payments.PaymentDeclined
 import io.dfox.commerce.domain.payments.PaymentError
 import io.dfox.commerce.domain.payments.PaymentEvent
+import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.payments.PaymentFailed
 import io.dfox.commerce.domain.payments.PaymentRefunded
 import io.dfox.commerce.domain.payments.PaymentUnavailable
@@ -86,6 +98,7 @@ import java.util.Locale
 import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import io.dfox.commerce.avro.Money as AvroMoney
 import io.dfox.commerce.avro.payments.RefundSucceeded as AvroRefundSucceeded
@@ -241,9 +254,39 @@ class AvroMappingTest {
             listOf(
                 StockReceived(productId, sequenceNumber = 1, createdAt = at, quantity = 5),
                 StockRemoved(productId, sequenceNumber = 2, createdAt = at, quantity = 1),
-                StockReserved(productId, sequenceNumber = 3, createdAt = at, quantity = 2, reservationId),
+                StockReserved(productId, sequenceNumber = 3, createdAt = at, quantity = 2, reservationId, expiresAt = at + 10.minutes),
                 StockReturned(productId, sequenceNumber = 5, createdAt = at, quantity = 1, restockId),
-                StockCommitted(productId, sequenceNumber = 6, createdAt = at, quantity = 1, reservationId)
+                StockPinned(productId, sequenceNumber = 6, createdAt = at, quantity = 2, reservationId),
+                StockUnpinned(productId, sequenceNumber = 7, createdAt = at, quantity = 2, reservationId),
+                StockCommitted(productId, sequenceNumber = 8, createdAt = at, quantity = 1, reservationId)
+            ) + released
+        )
+    }
+
+    @Test
+    fun testReadsBackEveryReservationEventAndReleaseReason() {
+        val released = ReleaseReason.entries.map { reason ->
+            ReservationReleased(reservationId, sequenceNumber = 5, createdAt = at, reason)
+        }
+        val requested = Reservation.request(
+            ReservationRequest(
+                reservationId,
+                holder = cartId.toString(),
+                lines = listOf(ReservationLine(productId, 2), ReservationLine(ProductId.random(), 1)),
+                expiresAt = at + 10.minutes
+            ),
+            at
+        )
+
+        assertReadsBack(
+            ReservationAvro,
+            ReservationEvent::class,
+            listOf(
+                requested,
+                ReservationHeld(reservationId, sequenceNumber = 1, createdAt = at),
+                ReservationPinned(reservationId, sequenceNumber = 2, createdAt = at),
+                ReservationUnpinned(reservationId, sequenceNumber = 3, createdAt = at),
+                ReservationCommitted(reservationId, sequenceNumber = 4, createdAt = at)
             ) + released
         )
     }
@@ -261,18 +304,26 @@ class AvroMappingTest {
         )
         // The reference and authorization are only known for some failures
         val failed = errors.map { error ->
-            PaymentFailed(sequenceNumber = 5, createdAt = at, reference = null, authorizationId = null, error)
+            PaymentFailed(sequenceNumber = 5, createdAt = at, reference = null, idempotencyKey = "key_5", authorizationId = null, error = error)
         }
 
         assertReadsBack(
             PaymentWebhookAvro,
             PaymentEvent::class,
             listOf(
-                PaymentAuthorized(1, createdAt = at, reference = "ref_1", authorizationId = "auth_1", amount = twenty),
-                PaymentCaptured(2, createdAt = at, reference = "ref_1", authorizationId = "auth_1", captureId = "cap_1", amount = twenty),
-                PaymentVoided(3, createdAt = at, reference = "ref_1", authorizationId = "auth_1"),
-                PaymentRefunded(4, createdAt = at, reference = "ref_1", captureId = "cap_1", refundId = "re_1", amount = twenty),
-                PaymentFailed(5, createdAt = at, reference = "ref_1", authorizationId = "auth_1", PaymentUnavailable)
+                PaymentAuthorized(
+                    1,
+                    createdAt = at,
+                    reference = "ref_1",
+                    idempotencyKey = "key_1",
+                    authorizationId = "auth_1",
+                    amount = twenty,
+                    method = PaymentMethod("pm_card_visa")
+                ),
+                PaymentCaptured(2, createdAt = at, reference = "ref_1", idempotencyKey = "key_2", authorizationId = "auth_1", captureId = "cap_1", amount = twenty),
+                PaymentVoided(3, createdAt = at, reference = "ref_1", idempotencyKey = "key_3", authorizationId = "auth_1"),
+                PaymentRefunded(4, createdAt = at, reference = "ref_1", idempotencyKey = "key_4", captureId = "cap_1", refundId = "re_1", amount = twenty),
+                PaymentFailed(5, createdAt = at, reference = "ref_1", idempotencyKey = "key_5", authorizationId = "auth_1", error = PaymentUnavailable)
             ) + failed
         )
         assertEquals(PaymentError::class.sealedSubclasses.toSet(), errors.map { it::class }.toSet())

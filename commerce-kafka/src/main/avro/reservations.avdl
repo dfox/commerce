@@ -1,0 +1,53 @@
+/** A reservation across several products, on the reservations topic */
+@namespace("io.dfox.commerce.avro.reservations")
+protocol Reservations {
+    enum ReleaseReason {
+        REQUESTED,
+        EXPIRED
+    }
+
+    record ReservationLine {
+        uuid productId;
+        int quantity;
+    }
+
+    /** A reservation's first event, whose sequence number is always 0 */
+    record ReservationRequested {
+        uuid reservationId;
+        @logicalType("timestamp-nanos") long createdAt;
+        string holder;
+        array<ReservationLine> lines;
+        @logicalType("timestamp-nanos") long expiresAt;
+    }
+
+    record ReservationHeld {
+        uuid reservationId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+    }
+
+    record ReservationPinned {
+        uuid reservationId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+    }
+
+    record ReservationUnpinned {
+        uuid reservationId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+    }
+
+    record ReservationCommitted {
+        uuid reservationId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+    }
+
+    record ReservationReleased {
+        uuid reservationId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        ReleaseReason reason;
+    }
+}

@@ -36,6 +36,9 @@ abstract class EventLogContract {
         maxAttempts: Int = 3
     ): EventLog<TestMessage>
 
+    /** Publishes to several logs that [log] made, as one */
+    protected abstract fun transactions(): LogTransactions
+
     private val log by lazy { log() }
 
     private suspend fun publish(vararg texts: String, key: String = "a", log: EventLog<TestMessage> = this.log) =
@@ -196,6 +199,70 @@ abstract class EventLogContract {
 
         assertEquals(listOf("a1", "a2"), read.filter { it.key == "a" }.map { it.event.unwrap().text })
         assertEquals(listOf("b1"), read.filter { it.key == "b" }.map { it.event.unwrap().text })
+    }
+
+    @Test
+    fun testAChangeAndWhatItPublishesWithItEachReachTheirOwnLog() = runBlocking {
+        val sales = log()
+
+        AggregateLog(log, transactions()).record(
+            TestMessage("a", "placed"),
+            alsoPublish = listOf(Publication(sales, TestMessage("a", "sold")))
+        )
+
+        assertEquals(listOf("placed"), log.readAll().toList().map { it.event.unwrap().text })
+        assertEquals(listOf("sold"), sales.readAll().toList().map { it.event.unwrap().text })
+        assertEquals(listOf(listOf("sold")), sales.consumer("test").ready(1).texts())
+    }
+
+    @Test
+    fun testAChangeWithNothingElseToPublishNeedsNoTransaction() = runBlocking {
+        val noTransactions = object : LogTransactions {
+            override suspend fun publishTogether(change: AggregateChange) =
+                throw IllegalStateException("A transaction for one record")
+        }
+
+        AggregateLog(log, noTransactions).record(TestMessage("a", "a1"))
+
+        assertEquals(listOf("a1"), log.readAll().toList().map { it.event.unwrap().text })
+    }
+
+    @Test
+    fun testPublishingSaysWhereTheRecordWent() = runBlocking {
+        val first = log.publish(TestMessage("a", "a1"))
+        val second = log.publish(TestMessage("a", "a2"))
+
+        assertEquals(listOf(first, second), log.readAll().toList().map { it.position })
+        assertEquals(first.stream, second.stream)
+    }
+
+    @Test
+    fun testAPositionKeptAsTextIsReadBackAsTheSamePosition() = runBlocking {
+        val position = log.publish(TestMessage("a", "a1"))
+
+        assertEquals(position, log.positionOf(position.encoded()))
+    }
+
+    @Test
+    fun testReadingAfterPositionsReadsOnlyWhatCameAfterThemAndAStreamWithNoneFromItsStart() = runBlocking {
+        val a1 = log.publish(TestMessage("a", "a1"))
+        val _ = log.publish(TestMessage("a", "a2"))
+        val _ = log.publish(TestMessage("b", "b1"))
+
+        val read = log.readAll(after = listOf(a1)).toList()
+
+        assertEquals(listOf("a2"), read.filter { it.key == "a" }.map { it.event.unwrap().text })
+        assertEquals(listOf("b1"), read.filter { it.key == "b" }.map { it.event.unwrap().text })
+    }
+
+    @Test
+    fun testRecordingAChangeSaysWhereItsEventWentWithOrWithoutATransaction() = runBlocking {
+        val aggregate = AggregateLog(log, transactions())
+
+        val alone = aggregate.record(TestMessage("a", "a1"))
+        val together = aggregate.record(TestMessage("a", "a2"), alsoPublish = listOf(Publication(log(), TestMessage("a", "sold"))))
+
+        assertEquals(listOf(alone, together), log.readAll().toList().map { it.position })
     }
 
     @Test

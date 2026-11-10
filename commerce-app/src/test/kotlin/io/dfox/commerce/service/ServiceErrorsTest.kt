@@ -1,13 +1,11 @@
 package io.dfox.commerce.service
 
-import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
-import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutNotFound
-import io.dfox.commerce.infrastructure.sales.checkout.InMemoryCheckoutRepository
+import io.dfox.commerce.infrastructure.sales.checkout.TopicCheckoutRepository
 import io.dfox.commerce.domain.sales.cart.InvalidQuantity
 import io.dfox.commerce.domain.sales.cart.CartNotFound
 import io.dfox.commerce.domain.sales.cart.CartId
@@ -23,11 +21,11 @@ import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.catalog.product.saveNew
-import io.dfox.commerce.infrastructure.sales.cart.InMemoryCartRepository
-import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
-import io.dfox.commerce.infrastructure.sales.order.InMemoryOrderRepository
+import io.dfox.commerce.infrastructure.sales.cart.TopicCartRepository
+import io.dfox.commerce.infrastructure.inventory.testInventory
+import io.dfox.commerce.infrastructure.sales.order.TopicOrderRepository
 import io.dfox.commerce.infrastructure.reporting.InMemoryProductSalesReport
-import io.dfox.commerce.infrastructure.catalog.product.InMemoryProductRepository
+import io.dfox.commerce.infrastructure.catalog.product.TopicProductRepository
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -45,20 +43,19 @@ class ServiceErrorsTest {
     private val cartId = CartId.random()
     private val productId = ProductId.random()
 
-    private val cartRepository = InMemoryCartRepository()
-    private val productRepository = InMemoryProductRepository()
-    private val inventoryRepository = InMemoryInventoryRepository()
-    private val checkoutRepository = InMemoryCheckoutRepository()
-    private val salesOutbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
-    private val orderRepository = InMemoryOrderRepository(salesOutbox)
+    private val cartRepository = TopicCartRepository()
+    private val productRepository = TopicProductRepository()
+    private val inventory = testInventory()
+    private val checkoutRepository = TopicCheckoutRepository()
+    private val orderRepository = TopicOrderRepository()
     private val cartLog = RecordingServiceLog()
     private val checkoutLog = RecordingServiceLog()
     private val adminLog = RecordingServiceLog()
-    private val cartService = CartService(cartRepository, productRepository, inventoryRepository, checkoutRepository, cartLog)
+    private val cartService = CartService(cartRepository, productRepository, inventory, checkoutRepository, cartLog)
     private val checkoutService = CheckoutService(
         cartRepository,
         productRepository,
-        inventoryRepository,
+        inventory,
         checkoutRepository,
         orderRepository,
         paymentProcessor = FakePaymentProcessor(),
@@ -66,17 +63,17 @@ class ServiceErrorsTest {
     )
     private val adminService = AdminService(
         productRepository,
-        inventoryRepository,
+        inventory,
         orderRepository,
         productSales = InMemoryProductSalesReport(InMemoryEventLog(TopicSpecs.sales), RecordingServiceLog()),
-        subscriptions = Messaging(relays = emptyList(), subscriptions = emptyList()),
+        subscriptions = Messaging(subscriptions = emptyList()),
         serviceLog = adminLog
     )
 
     private suspend fun saveCartWithItem() {
         cartRepository.save(Cart.create(cartId, at)).unwrap()
         productRepository.saveNew(productId)
-        inventoryRepository.receive(productId, 5, at).unwrap()
+        inventory.receive(productId, 5, at).unwrap()
         val _ = cartService.addItem(cartId, productId, 1).unwrap().cart
     }
 

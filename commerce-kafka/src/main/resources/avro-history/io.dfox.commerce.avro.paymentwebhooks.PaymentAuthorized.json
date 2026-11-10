@@ -1,0 +1,43 @@
+[ {
+  "type" : "record",
+  "name" : "PaymentAuthorized",
+  "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+  "doc" : "method is the card's token, which decides what can happen to the payment later",
+  "fields" : [ {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "reference",
+    "type" : "string"
+  }, {
+    "name" : "idempotencyKey",
+    "type" : "string"
+  }, {
+    "name" : "authorizationId",
+    "type" : "string"
+  }, {
+    "name" : "amount",
+    "type" : {
+      "type" : "record",
+      "name" : "Money",
+      "namespace" : "io.dfox.commerce.avro",
+      "doc" : "An exact amount as a decimal string, such as \"20.00\", in an ISO 4217 currency, such as \"USD\"",
+      "fields" : [ {
+        "name" : "amount",
+        "type" : "string"
+      }, {
+        "name" : "currency",
+        "type" : "string"
+      } ]
+    }
+  }, {
+    "name" : "method",
+    "type" : "string"
+  } ]
+} ]

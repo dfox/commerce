@@ -1,0 +1,28 @@
+[ {
+  "type" : "record",
+  "name" : "CheckoutEnded",
+  "namespace" : "io.dfox.commerce.avro.checkouts",
+  "fields" : [ {
+    "name" : "checkoutId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "reason",
+    "type" : {
+      "type" : "enum",
+      "name" : "EndReason",
+      "symbols" : [ "CANCELLED", "EXPIRED", "CART_CHANGED" ]
+    }
+  } ]
+} ]

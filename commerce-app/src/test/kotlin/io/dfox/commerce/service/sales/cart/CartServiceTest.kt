@@ -4,7 +4,7 @@ import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
-import io.dfox.commerce.infrastructure.sales.checkout.InMemoryCheckoutRepository
+import io.dfox.commerce.infrastructure.sales.checkout.TopicCheckoutRepository
 import io.dfox.commerce.domain.sales.cart.QuantityLimitExceeded
 import io.dfox.commerce.domain.sales.cart.ItemNotInCart
 import io.dfox.commerce.domain.sales.cart.InvalidQuantity
@@ -27,11 +27,11 @@ import io.dfox.commerce.domain.sales.cart.CartItemAdded
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.sales.cart.CartRepositoryError
 import io.dfox.commerce.domain.sales.cart.CartVersionConflict
-import io.dfox.commerce.infrastructure.sales.cart.InMemoryCartRepository
-import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
-import io.dfox.commerce.infrastructure.catalog.product.InMemoryProductRepository
+import io.dfox.commerce.infrastructure.sales.cart.TopicCartRepository
+import io.dfox.commerce.infrastructure.inventory.testInventory
+import io.dfox.commerce.infrastructure.catalog.product.TopicProductRepository
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationRequest
 import io.dfox.commerce.domain.inventory.ReservationLine
 import io.dfox.commerce.service.now
 import io.dfox.commerce.domain.catalog.product.saveNew
@@ -53,12 +53,12 @@ class CartServiceTest {
     private val cartId = CartId.random()
     private val productA = ProductId.random()
     private val productB = ProductId.random()
-    private val cartRepository = InMemoryCartRepository()
-    private val productRepository = InMemoryProductRepository()
-    private val inventoryRepository = InMemoryInventoryRepository()
-    private val checkoutRepository = InMemoryCheckoutRepository()
+    private val cartRepository = TopicCartRepository()
+    private val productRepository = TopicProductRepository()
+    private val inventory = testInventory()
+    private val checkoutRepository = TopicCheckoutRepository()
     private val serviceLog = RecordingServiceLog()
-    private val service = CartService(cartRepository, productRepository, inventoryRepository, checkoutRepository, serviceLog)
+    private val service = CartService(cartRepository, productRepository, inventory, checkoutRepository, serviceLog)
 
     /** Rejects every save, as if another writer always got in after the service's read */
     private class ConflictingCartRepository(
@@ -88,7 +88,7 @@ class CartServiceTest {
 
     private suspend fun saveProduct(id: ProductId, name: String, stock: Int) {
         productRepository.saveNew(id, name)
-        inventoryRepository.receive(id, stock, now()).unwrap()
+        inventory.receive(id, stock, now()).unwrap()
     }
 
     /**
@@ -101,13 +101,13 @@ class CartServiceTest {
         quantity: Int,
         expiresIn: Duration = 10.minutes
     ): CheckoutId {
-        val reservation = Reservation(
+        val reservation = ReservationRequest(
             id = ReservationId.random(),
             holder = forCart.toString(),
             lines = listOf(ReservationLine(productId, quantity)),
             expiresAt = now() + expiresIn
         )
-        val reserved = inventoryRepository.reserve(reservation, now()).unwrap()
+        val reserved = inventory.reserve(reservation, now()).unwrap()
         val started = Checkout.create(
             CheckoutId.random(),
             cartId = forCart,
@@ -157,7 +157,7 @@ class CartServiceTest {
         )
 
         assertEquals(10, availability()[productA])
-        assertEquals(4, inventoryRepository.findItem(productA)?.reserved)
+        assertEquals(4, inventory.findItem(productA)?.reserved)
     }
 
     @Test
@@ -171,7 +171,7 @@ class CartServiceTest {
         )
 
         assertEquals(3, service.addItem(cartId, productB, 3).unwrap().cart.findItemByProductId(productB)?.quantity)
-        assertEquals(10, inventoryRepository.findItem(productB)?.reserved)
+        assertEquals(10, inventory.findItem(productB)?.reserved)
     }
 
     @Test
@@ -355,7 +355,7 @@ class CartServiceTest {
         // As cancelling does, apart from letting the cart go
         val checkout = assertNotNull(checkoutRepository.findById(checkoutId))
         checkoutRepository.save(checkout.cancel(now()).unwrap()).unwrap()
-        val _ = inventoryRepository.release(checkout.reservationId, now()).unwrap()
+        val _ = inventory.release(checkout.reservationId, now()).unwrap()
 
         // The cart hears that its checkout ended at version 3, then changes
         assertEquals(4, service.addItem(cartId, productB, 1).unwrap().cart.version)
@@ -424,7 +424,7 @@ class CartServiceTest {
             object : ProductRepository by productRepository {
                 override suspend fun findByIds(ids: Set<ProductId>) = productRepository.findByIds(ids - setOf(productA, productB))
             },
-            inventoryRepository,
+            inventory,
             checkoutRepository,
             serviceLog
         )
@@ -578,7 +578,7 @@ class CartServiceTest {
         val conflicted = CartService(
             ConflictingCartRepository(cartRepository),
             productRepository,
-            inventoryRepository,
+            inventory,
             checkoutRepository,
             serviceLog
         )

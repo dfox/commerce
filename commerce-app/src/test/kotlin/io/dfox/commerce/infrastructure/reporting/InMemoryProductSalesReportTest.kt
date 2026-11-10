@@ -37,8 +37,10 @@ class InMemoryProductSalesReportTest {
 
     private suspend fun revenue(): Money = withTimeout(5.seconds) { report.followRevenue().first() }
 
-    /** As sales' relay would put [event] in its log */
-    private suspend fun publish(event: SalesIntegrationEvent) = log.publish(event)
+    /** As sales' repositories would save [event] to its log */
+    private suspend fun publish(event: SalesIntegrationEvent) {
+        log.publish(event)
+    }
 
     @Test
     fun testKeepsUpAsItsSubscriptionRuns() = runBlocking {

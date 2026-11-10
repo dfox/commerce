@@ -9,6 +9,7 @@ import com.github.michaelbull.result.unwrap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 class InventoryItemTest {
@@ -25,14 +26,20 @@ class InventoryItemTest {
             quantity
         )
 
-    private fun reserved(sequenceNumber: Int, quantity: Int) =
+    private val expiresAt = at + 10.minutes
+
+    private fun reserved(sequenceNumber: Int, quantity: Int, reservationId: ReservationId = this.reservationId) =
         StockReserved(
             productId,
             sequenceNumber,
             createdAt = at,
             quantity,
-            reservationId
+            reservationId,
+            expiresAt
         )
+
+    private fun pinned(sequenceNumber: Int, quantity: Int) =
+        StockPinned(productId, sequenceNumber, createdAt = at, quantity, reservationId)
 
     private fun released(sequenceNumber: Int, quantity: Int) =
         StockReleased(
@@ -53,7 +60,7 @@ class InventoryItemTest {
             reservationId
         )
 
-    // Version 2, with 10 on hand and 4 reserved
+    // Version 2, with 10 on hand and 4 held for reservationId until expiresAt
     private fun partlyReservedItem() = InventoryItem.create(productId)
         .applyEvent(received(1, 10))
         .applyEvent(reserved(2, 4))
@@ -62,7 +69,7 @@ class InventoryItemTest {
         assertEquals(version, item.version)
         assertEquals(onHand, item.onHand)
         assertEquals(reserved, item.reserved)
-        assertEquals(onHand - reserved, item.available)
+        assertEquals(onHand - reserved, item.availableAt(at))
     }
 
     @Test
@@ -127,29 +134,29 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testStockReleasedDecreasesReserved() {
+    fun testStockReleasedGivesBackTheWholeHold() {
         assertStock(
-            item = partlyReservedItem().applyEvent(released(3, 3)),
+            item = partlyReservedItem().applyEvent(released(3, 4)),
             version = 3,
             onHand = 10,
-            reserved = 1
+            reserved = 0
         )
     }
 
     @Test
-    fun testStockCommittedDecreasesOnHandAndReserved() {
+    fun testStockCommittedSellsThePinnedHold() {
         assertStock(
-            item = partlyReservedItem().applyEvent(committed(3, 3)),
-            version = 3,
-            onHand = 7,
-            reserved = 1
+            item = partlyReservedItem().applyEvent(pinned(3, 4)).applyEvent(committed(4, 4)),
+            version = 4,
+            onHand = 6,
+            reserved = 0
         )
     }
 
     @Test
     fun testCanReserveEverythingAvailable() {
         assertStock(
-            item = partlyReservedItem().applyEvent(reserved(3, 6)),
+            item = partlyReservedItem().applyEvent(reserved(3, 6, ReservationId.random())),
             version = 3,
             onHand = 10,
             reserved = 10
@@ -159,7 +166,7 @@ class InventoryItemTest {
     @Test
     fun testRejectsReservingMoreThanAvailable() {
         assertFailsWith<IllegalStateException> {
-            partlyReservedItem().applyEvent(reserved(3, 7))
+            partlyReservedItem().applyEvent(reserved(3, 7, ReservationId.random()))
         }
     }
 
@@ -170,22 +177,67 @@ class InventoryItemTest {
             .applyEvent(reserved(2, Int.MAX_VALUE))
 
         assertFailsWith<IllegalStateException> {
-            item.applyEvent(reserved(3, 1))
+            item.applyEvent(reserved(3, 1, ReservationId.random()))
         }
     }
 
     @Test
-    fun testRejectsReleasingMoreThanReserved() {
+    fun testRejectsReleasingOtherThanWhatsHeld() {
         assertFailsWith<IllegalStateException> {
             partlyReservedItem().applyEvent(released(3, 5))
         }
     }
 
     @Test
-    fun testRejectsCommittingMoreThanReserved() {
+    fun testRejectsSellingAHoldThatIsntPinned() {
         assertFailsWith<IllegalStateException> {
-            partlyReservedItem().applyEvent(committed(3, 5))
+            partlyReservedItem().applyEvent(committed(3, 4))
         }
+    }
+
+    @Test
+    fun testAHoldThatHasRunOutCountsAsAvailableBeforeItsReleased() {
+        val item = partlyReservedItem()
+
+        assertEquals(4, item.reserved)
+        assertEquals(StockLevel(10, 0), item.stockAt(expiresAt))
+        assertEquals(10, item.availableAt(expiresAt))
+    }
+
+    @Test
+    fun testAPinnedHoldDoesntRunOut() {
+        val item = partlyReservedItem().applyEvent(pinned(3, 4))
+
+        assertEquals(6, item.availableAt(expiresAt + 1.minutes))
+    }
+
+    @Test
+    fun testHoldingForTheSameReservationAgainDoesNothing() {
+        assertEquals(null, partlyReservedItem().hold(reservationId, 4, expiresAt, at).unwrap())
+    }
+
+    @Test
+    fun testHoldingMoreThanIsAvailableIsAShortage() {
+        assertEquals(
+            InsufficientStock(listOf(StockShortage(productId, 7, 6))),
+            partlyReservedItem().hold(ReservationId.random(), 7, expiresAt, at).getError()
+        )
+    }
+
+    @Test
+    fun testAHoldThatHasRunOutCantBePinned() {
+        assertEquals(
+            ReservationClosed(ReservationStatus.Released(ReleaseReason.EXPIRED)),
+            partlyReservedItem().pin(reservationId, expiresAt).getError()
+        )
+    }
+
+    @Test
+    fun testReleasingOrSellingAHoldThatsGoneDoesNothing() {
+        val other = ReservationId.random()
+
+        assertEquals(null, partlyReservedItem().release(other, ReleaseReason.REQUESTED, at))
+        assertEquals(null, partlyReservedItem().commit(other, at))
     }
 
     @Test
@@ -233,7 +285,7 @@ class InventoryItemTest {
         val updated = item.applyEvent(removed)
         assertEquals(4, updated.onHand)
         assertEquals(4, updated.reserved)
-        assertEquals(0, updated.available)
+        assertEquals(0, updated.availableAt(at))
     }
 
     @Test

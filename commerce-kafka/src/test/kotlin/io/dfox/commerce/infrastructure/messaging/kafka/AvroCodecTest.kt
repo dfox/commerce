@@ -47,24 +47,37 @@ class AvroCodecTest {
         assertEquals("Can't be read: unknown type java.lang.Runtime", reasonFor(headersNaming("java.lang.Runtime"), bytes))
     }
 
-    @Test
-    fun testARecordWrittenWithASchemaTheReaderDoesntHaveCantBeRead() {
-        // TestMessage as a newer writer might have it, with a field this reader has never seen
-        val newer = SchemaBuilder.record(AvroTestMessage.`SCHEMA$`.fullName).fields()
+    /** "a1" under key "a", written with a version of TestMessage that also has the int field [extra] */
+    private fun writtenWithAnotherVersion(extra: String): ByteArray {
+        val other = SchemaBuilder.record(AvroTestMessage.`SCHEMA$`.fullName).fields()
             .requiredString("key")
             .requiredString("text")
-            .requiredInt("priority")
+            .requiredInt(extra)
             .endRecord()
-        val record: GenericRecord = GenericData.Record(newer).apply {
+        val record: GenericRecord = GenericData.Record(other).apply {
             put("key", "a")
             put("text", "a1")
-            put("priority", 1)
+            put(extra, 1)
         }
-        val buffer = BinaryMessageEncoder<GenericRecord>(GenericData.get(), newer).encode(record)
-        val bytes = ByteArray(buffer.remaining()).also { buffer.get(it) }
+        val buffer = BinaryMessageEncoder<GenericRecord>(GenericData.get(), other).encode(record)
+        return ByteArray(buffer.remaining()).also { buffer.get(it) }
+    }
+
+    @Test
+    fun testARecordWrittenWithASchemaTheReaderDoesntHaveCantBeRead() {
+        // A newer writer's version, with a field this reader has never seen
+        val bytes = writtenWithAnotherVersion("region")
 
         val reason = reasonFor(headersNaming(AvroTestMessage::class.java.name), bytes)
 
         assertTrue(reason.startsWith("Can't be read as ${AvroTestMessage::class.java.name}"), reason)
+    }
+
+    @Test
+    fun testARecordWrittenWithAnEarlierRecordedVersionIsReadAsTheCurrentOne() {
+        // The test history has a version with a priority, which the current one dropped
+        val bytes = writtenWithAnotherVersion("priority")
+
+        assertEquals(message, AvroCodec.decode(headersNaming(AvroTestMessage::class.java.name), bytes).unwrap())
     }
 }

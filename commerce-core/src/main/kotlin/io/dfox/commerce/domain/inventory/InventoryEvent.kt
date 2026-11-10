@@ -29,12 +29,17 @@ data class StockRemoved(
     override val quantity: Int
 ): InventoryEvent
 
+/**
+ * [quantity] is held for [reservationId] until [expiresAt]. The product knows when its own hold
+ * runs out, so the stock comes back on its own, even if nothing records the reservation's end.
+ */
 data class StockReserved(
     override val productId: ProductId,
     override val sequenceNumber: Int,
     override val createdAt: Instant,
     override val quantity: Int,
-    val reservationId: ReservationId
+    val reservationId: ReservationId,
+    val expiresAt: Instant
 ): InventoryEvent
 
 /** [quantity] came back under [restockId], such as from a customer's return, so it's back on hand */
@@ -53,6 +58,24 @@ data class StockReleased(
     override val quantity: Int,
     val reservationId: ReservationId,
     val reason: ReleaseReason
+): InventoryEvent
+
+/** The hold for [reservationId] stops expiring, because its holder is buying it */
+data class StockPinned(
+    override val productId: ProductId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    override val quantity: Int,
+    val reservationId: ReservationId
+): InventoryEvent
+
+/** The hold for [reservationId] can expire again, such as after a payment that didn't go through */
+data class StockUnpinned(
+    override val productId: ProductId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    override val quantity: Int,
+    val reservationId: ReservationId
 ): InventoryEvent
 
 data class StockCommitted(

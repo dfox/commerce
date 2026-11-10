@@ -6,6 +6,8 @@ import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.inventory.ReleaseReason
 import io.dfox.commerce.domain.inventory.StockCommitted
+import io.dfox.commerce.domain.inventory.StockPinned
+import io.dfox.commerce.domain.inventory.StockUnpinned
 import io.dfox.commerce.domain.inventory.StockReceived
 import io.dfox.commerce.domain.inventory.StockReleased
 import io.dfox.commerce.domain.inventory.StockRemoved
@@ -17,6 +19,8 @@ import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.stock.ReleaseReason as AvroReleaseReason
 import io.dfox.commerce.avro.stock.StockCommitted as AvroStockCommitted
+import io.dfox.commerce.avro.stock.StockPinned as AvroStockPinned
+import io.dfox.commerce.avro.stock.StockUnpinned as AvroStockUnpinned
 import io.dfox.commerce.avro.stock.StockReceived as AvroStockReceived
 import io.dfox.commerce.avro.stock.StockReleased as AvroStockReleased
 import io.dfox.commerce.avro.stock.StockRemoved as AvroStockRemoved
@@ -41,6 +45,21 @@ internal object StockAvro : AvroMapping<InventoryEvent> {
                 .setQuantity(event.quantity)
                 .build()
             is StockReserved -> AvroStockReserved.newBuilder()
+                .setProductId(event.productId.value.toAvro())
+                .setSequenceNumber(event.sequenceNumber)
+                .setCreatedAt(event.createdAt.toAvro())
+                .setQuantity(event.quantity)
+                .setReservationId(event.reservationId.value.toAvro())
+                .setExpiresAt(event.expiresAt.toAvro())
+                .build()
+            is StockPinned -> AvroStockPinned.newBuilder()
+                .setProductId(event.productId.value.toAvro())
+                .setSequenceNumber(event.sequenceNumber)
+                .setCreatedAt(event.createdAt.toAvro())
+                .setQuantity(event.quantity)
+                .setReservationId(event.reservationId.value.toAvro())
+                .build()
+            is StockUnpinned -> AvroStockUnpinned.newBuilder()
                 .setProductId(event.productId.value.toAvro())
                 .setSequenceNumber(event.sequenceNumber)
                 .setCreatedAt(event.createdAt.toAvro())
@@ -91,6 +110,25 @@ internal object StockAvro : AvroMapping<InventoryEvent> {
             )
             is AvroStockReserved -> Ok(
                 StockReserved(
+                    productId = ProductId(record.productId.toUuid()),
+                    sequenceNumber = record.sequenceNumber,
+                    createdAt = record.createdAt.toInstant(),
+                    quantity = record.quantity,
+                    reservationId = ReservationId(record.reservationId.toUuid()),
+                    expiresAt = record.expiresAt.toInstant()
+                )
+            )
+            is AvroStockPinned -> Ok(
+                StockPinned(
+                    productId = ProductId(record.productId.toUuid()),
+                    sequenceNumber = record.sequenceNumber,
+                    createdAt = record.createdAt.toInstant(),
+                    quantity = record.quantity,
+                    reservationId = ReservationId(record.reservationId.toUuid())
+                )
+            )
+            is AvroStockUnpinned -> Ok(
+                StockUnpinned(
                     productId = ProductId(record.productId.toUuid()),
                     sequenceNumber = record.sequenceNumber,
                     createdAt = record.createdAt.toInstant(),

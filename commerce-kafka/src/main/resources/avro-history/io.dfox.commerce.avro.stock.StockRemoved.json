@@ -1,0 +1,24 @@
+[ {
+  "type" : "record",
+  "name" : "StockRemoved",
+  "namespace" : "io.dfox.commerce.avro.stock",
+  "fields" : [ {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "quantity",
+    "type" : "int"
+  } ]
+} ]

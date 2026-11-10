@@ -8,14 +8,17 @@ Application code doesn't log. Everything it does goes to a topic, as it would on
 
 | Topic | Holds | Written by | Carries |
 |---|---|---|---|
-| `sales`, `inventory`, `payments` | Each context's integration events, keyed by their own `key` | Repositories, through an outbox | The events |
-| `carts`, `checkouts`, `orders`, `products`, `stock` | Each aggregate's domain events, keyed by its ID | Repositories, through an outbox | The events |
-| `payment-webhooks` | What the payment processor did, and each call it refused, keyed by reference | The processor, which queues them as a vendor queues webhooks | The events |
+| `sales`, `payments` | Each context's integration events, keyed by their own `key` | Repositories, with the change that causes them. A refund's outcome is saved in `payments` itself | The events |
+| `inventory` | Inventory's integration events, keyed by their own `key`. A finished restock is saved here itself | The restock repository | The events |
+| `carts`, `checkouts`, `orders`, `products` | Each aggregate's domain events, keyed by its ID. They're where the aggregates are saved | Repositories | The events |
+| `stock` | Each product's stock events, keyed by product. They're where its stock is saved | The inventory repository | The events |
+| `reservations` | How far each reservation across products has got, keyed by reservation | The reservation repository | The events |
+| `payment-webhooks` | What the payment processor did, and each call it refused, keyed by reference. They're also the processor's own records | The processor, one for each call it answers | The events |
 | `operations` | Services' events and every error they return, keyed by the service's name | Services, through the `ServiceLog` port | `OperationRecord`, with its payload as JSON |
 
 Each topic's name and key are a `TopicSpec`, and `TopicSpecs` has one for each.
 
-**A repository puts its events in an outbox under the same lock as the save**, so an event is only sent once it really was saved, and with a database none would be lost if the process stopped before it was sent. Unlike a `SharedFlow`, which drops events when a subscriber falls behind, a topic keeps them until each reader has got to them.
+**Saving an event is publishing it**: the topic is where the event is saved, and if a change must also reach another context's topic, such as an order telling sales it was placed, both are written in one transaction. The payment processor saves each call the same way, as the one webhook it sends for it, naming the call's idempotency key, so its records and its answers to repeated calls are rebuilt from its webhooks. The event log in the UI doesn't show the `reservations` topic, since each product's stock events already show what was held, pinned, sold and released. See [Processes](processes.md#topics). Unlike a `SharedFlow`, which drops events when a subscriber falls behind, a topic keeps them until each reader has got to them.
 
 **Services report through a port.** `ServiceLog` is an interface in `service`, with `recordEvent` and `recordError`, and every service takes one. `TopicServiceLog` in infrastructure writes to the operations topic. There's no change to write an error with, so it goes straight to the topic rather than through an outbox. If the topic can't take it, it goes to the application's logger instead, because losing a report mustn't fail the request.
 
@@ -72,7 +75,7 @@ The pure fold and the interface, `ProductSalesReport`, are in `service.reporting
 
 ## Integration events on the wire
 
-In memory, a topic holds each event as the object it is, so nothing is written down. A broker needs bytes, so on Kafka, `KafkaEventLog` writes every event as Avro with `AvroCodec`. It uses Avro's single-object encoding, which puts a fingerprint of the writer's schema in front of the bytes, and names the record's type in a `commerce.type` header, so a reader knows which generated class to read it as. A reader only knows the schemas it was built with, and a record written with any other fails to decode. There's no schema registry: every context is in one process, built from the same IDL, so a registry would add a server without adding a check. Separately deployed services would want one, to share schemas and refuse an incompatible change.
+In memory, a topic holds each event as the object it is, so nothing is written down. A broker needs bytes, so on Kafka, `KafkaEventLog` writes every event as Avro with `AvroCodec`. It uses Avro's single-object encoding, which puts a fingerprint of the writer's schema in front of the bytes, and names the record's type in a `commerce.type` header, so a reader knows which generated class to read it as. A reader knows the schemas it was built with, and every earlier version of them, and a record written with any other fails to decode. There's no schema registry: every context is in one process, built from the same IDL, so a registry would add a server without adding a check. Separately deployed services would want one, to share schemas and refuse an incompatible change.
 
 - **The schemas are the contract.** Each topic's records are declared in Avro IDL in `commerce-kafka/src/main/avro`, one file per topic, such as `sales.avdl`, with shared types such as `Money` in `common.avdl`. `GenerateAvro`, a task in `build-logic`, turns them into Java classes under `io.dfox.commerce.avro`. Changing a schema changes what other readers can read, so it's a visible change rather than a renamed property.
 - **Each event is its own record type**, so its schema can change on its own, and a topic holds several types, as a sealed family does.
@@ -80,4 +83,5 @@ In memory, a topic holds each event as the object it is, so nothing is written d
 - **Values keep their meaning.** IDs use Avro's `uuid` type and times its `timestamp-nanos`, so nothing is rounded. Money is a record of a decimal string and a currency, such as `{"amount": "20.00", "currency": "USD"}`, because Avro's own decimals fix their places in the schema, and the places depend on the currency. Product text is a map keyed by language tag, such as `es-MX`.
 - **Operations share one schema.** `OperationRecord` carries a JSON payload, so a new service error needs no schema.
 - **Avro only builds classes it trusts** when it reads a record, so that bytes from a topic can't name any class. `trustEventClasses()` adds the generated package, and `AvroCodec` only loads a class named in a header if it's in that package.
+- **Every schema an event was written with stays readable.** The topics keep events for good, so `commerce-kafka/src/main/resources/avro-history` holds every version of each record that has been released, one file per record. `./gradlew :commerce-kafka:recordSchemas` adds the current ones, and `AvroCodec` reads a record written with any of them as the current class. `SchemaHistoryTest` fails if a schema has changed without being recorded, or if the current schema can't read an earlier version, such as when a field is added without a default.
 - **`AvroMappingTest` writes every event as Avro bytes and reads it back**, checking that each family has an example of every type, and every enum value and payment error is covered.

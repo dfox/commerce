@@ -1,0 +1,37 @@
+[ {
+  "type" : "record",
+  "name" : "StockReserved",
+  "namespace" : "io.dfox.commerce.avro.stock",
+  "doc" : "Held until expiresAt, unless it's pinned first",
+  "fields" : [ {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "quantity",
+    "type" : "int"
+  }, {
+    "name" : "reservationId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "expiresAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  } ]
+} ]

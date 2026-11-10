@@ -4,6 +4,7 @@ import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
+import com.fasterxml.jackson.databind.ObjectMapper
 import org.apache.avro.Schema
 import org.apache.avro.message.BinaryMessageDecoder
 import org.apache.avro.message.BinaryMessageEncoder
@@ -16,8 +17,9 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Writes records as Avro's single-object encoding, which puts a fingerprint of the writer's schema
  * in front of the bytes, and names the record's type in a header, so a reader knows which class to
- * read it as. Both sides have the generated classes, so no registry is needed: a reader only knows
- * the schemas it was built with, and a record written with any other fails to decode.
+ * read it as. Both sides have the generated classes, so no registry is needed. The topics keep
+ * every record for good, so a reader also knows every earlier version of each schema, from the
+ * history that `recordSchemas` keeps, and a record written with any other fails to decode.
  *
  * A registry is what lets separately deployed services share schemas and refuse an incompatible
  * change. Every context here is in one process, built from the same IDL, so it would add a server
@@ -37,6 +39,8 @@ internal object AvroCodec {
     private val encoders = ConcurrentHashMap<Schema, BinaryMessageEncoder<SpecificRecord>>()
 
     private val decoders = ConcurrentHashMap<String, BinaryMessageDecoder<Any>>()
+
+    private val json = ObjectMapper()
 
     /** [record]'s bytes, adding its type to [headers] */
     fun encode(record: SpecificRecord, headers: Headers): ByteArray {
@@ -68,8 +72,16 @@ internal object AvroCodec {
     private fun decoderFor(type: String): BinaryMessageDecoder<Any>? =
         decoders[type] ?: classOf(type)?.let { recordClass ->
             val model = SpecificData.getForClass(recordClass)
-            BinaryMessageDecoder<Any>(model, model.getSchema(recordClass)).also { decoders[type] = it }
+            BinaryMessageDecoder<Any>(model, model.getSchema(recordClass))
+                .apply { historyOf(type).forEach { schema -> addSchema(schema) } }
+                .also { decoders[type] = it }
         }
+
+    /** Every version of [type]'s schema that has been recorded, or none if it has no history */
+    private fun historyOf(type: String): List<Schema> =
+        AvroCodec::class.java.getResourceAsStream("/avro-history/$type.json")
+            ?.use { stream -> json.readTree(stream).map { version -> Schema.Parser().parse(version.toString()) } }
+            .orEmpty()
 
     // The package is checked before loading, so a header can't make any other class load
     private fun classOf(type: String): Class<*>? =

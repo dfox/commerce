@@ -12,7 +12,7 @@ import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.sales.cart.CheckoutInProgress
 import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
-import io.dfox.commerce.domain.inventory.InventoryRepository
+import io.dfox.commerce.service.inventory.Inventory
 import kotlin.time.Instant
 
 /**
@@ -28,7 +28,7 @@ internal suspend fun releaseEndedCheckout(
     cart: Cart,
     cartRepository: CartRepository,
     checkoutRepository: CheckoutRepository,
-    inventoryRepository: InventoryRepository,
+    inventory: Inventory,
     at: Instant
 ): Result<Cart, CartError> {
     val held = cart.heldCheckout ?: return Ok(cart)
@@ -51,7 +51,7 @@ internal suspend fun releaseEndedCheckout(
     }
     // Releasing again does nothing, so this is also right for stock that the sweep released. An
     // ended checkout never pinned or committed its stock, so nothing else can refuse.
-    inventoryRepository.release(checkout.reservationId, at).onErr { error ->
+    inventory.release(checkout.reservationId, at).onErr { error ->
         throw IllegalStateException("Could not release ${checkout.reservationId} for ended checkout ${checkout.id}: $error")
     }
 

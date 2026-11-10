@@ -1,0 +1,27 @@
+[ {
+  "type" : "record",
+  "name" : "ReturnRestocked",
+  "namespace" : "io.dfox.commerce.avro.orders",
+  "fields" : [ {
+    "name" : "orderId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "returnId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  } ]
+} ]

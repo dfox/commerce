@@ -49,6 +49,11 @@ sealed interface CheckoutServiceError : ServiceError {
         override val createdAt: Instant,
         override val cause: Exception
     ): ServiceFailure, CheckoutServiceError
+
+    data class CompletionRecoveryFailed(
+        override val createdAt: Instant,
+        override val cause: Exception
+    ): ServiceFailure, CheckoutServiceError
 }
 
 /** [products] holds every product in the checkout, which includes every short one */

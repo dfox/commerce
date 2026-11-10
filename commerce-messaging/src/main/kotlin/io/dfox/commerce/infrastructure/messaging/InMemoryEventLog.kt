@@ -18,7 +18,27 @@ import kotlin.time.Instant
 
 /** A record's partition, and its offset in that partition, as Kafka has */
 data class PartitionOffset(val partition: Int, val offset: Long) : LogPosition {
+    override val stream: String
+        get() = "p$partition"
+
+    override fun encoded(): String = "$partition@$offset"
+
     override fun toString() = "p$partition@$offset"
+
+    companion object {
+        private val ENCODED = Regex("(\\d+)@(\\d+)")
+
+        /**
+         * The position that [encoded] names, as [encoded] wrote it
+         *
+         * @throws IllegalArgumentException if it isn't one, which indicates a bug
+         */
+        fun parse(encoded: String): PartitionOffset {
+            val (partition, offset) = ENCODED.matchEntire(encoded)?.destructured
+                ?: throw IllegalArgumentException("Not a partition and offset: $encoded")
+            return PartitionOffset(partition.toInt(), offset.toLong())
+        }
+    }
 }
 
 /**
@@ -52,22 +72,27 @@ class InMemoryEventLog<E : Any>(
     // How many records it has ever had, which only goes up, for readers waiting for the next one
     private val published = MutableStateFlow(0L)
 
-    override suspend fun publish(event: E) {
+    @IgnorableReturnValue
+    override suspend fun publish(event: E): LogPosition {
         val key = spec.key(event)
-        lock.withLock {
+        return lock.withLock {
             val partition = key.hashCode().absoluteValue % partitionCount
-            val _ = partitions[partition].append(key, event, partition)
+            val record = partitions[partition].append(key, event, partition)
             published.value += 1
+            record.position
         }
     }
+
+    override fun positionOf(encoded: String): LogPosition = PartitionOffset.parse(encoded)
 
     override fun consumer(group: String): EventConsumer<E> = Consumer(group)
 
     // The lock is only held for each batch, so publishing carries on while a slow collector reads
-    override fun readAll(): Flow<LogRecord<E>> = flow {
+    override fun readAll(after: Collection<LogPosition>): Flow<LogRecord<E>> = flow {
+        val starts = startsAfter(after)
         val ends = lock.withLock { partitions.map { it.end } }
         partitions.forEachIndexed { partition, records ->
-            var next = 0L
+            var next = starts[partition] ?: 0L
             do {
                 val batch = lock.withLock {
                     // Retention may have dropped records it hadn't reached yet
@@ -95,6 +120,14 @@ class InMemoryEventLog<E : Any>(
             val _ = published.first { it > seen }
         }
     }
+
+    /** The offset to start each partition from, just after its position in [after], if it has one */
+    private fun startsAfter(after: Collection<LogPosition>): Map<Int, Long> =
+        after.associate { position ->
+            val (partition, offset) = position as? PartitionOffset
+                ?: throw IllegalArgumentException("$position isn't a position in $name")
+            partition to offset + 1
+        }
 
     /** One partition's records, from offset [start], which is above 0 once retention has dropped some */
     private inner class Partition {

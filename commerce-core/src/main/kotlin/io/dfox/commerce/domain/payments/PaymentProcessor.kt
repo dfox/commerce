@@ -42,6 +42,12 @@ interface PaymentProcessor {
 
     suspend fun void(authorizationId: String, idempotencyKey: String): Result<Unit, PaymentError>
 
+    /**
+     * The money taken for the payment the caller named [reference], or null if none was taken, as
+     * a vendor lets a caller search its payments by their own reference
+     */
+    suspend fun findCapture(reference: String): Result<Capture?, PaymentError>
+
     /** Gives back [amount] of what [captureId] took. [reference] is the caller's name for the refund. */
     suspend fun refund(
         captureId: String,

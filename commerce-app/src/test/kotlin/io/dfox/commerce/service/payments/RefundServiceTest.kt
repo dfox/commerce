@@ -16,9 +16,8 @@ import io.dfox.commerce.domain.payments.published.RefundSucceeded
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.RefundRequested
 import io.dfox.commerce.domain.sales.published.ReturnId
-import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
-import io.dfox.commerce.infrastructure.payments.InMemoryRefundRepository
+import io.dfox.commerce.infrastructure.payments.TopicRefundRepository
 import io.dfox.commerce.infrastructure.payments.paid
 import io.dfox.commerce.infrastructure.payments.refundFailingCard
 import io.dfox.commerce.service.payments.RefundServiceError.PaymentRefused
@@ -29,20 +28,24 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.events
+import io.dfox.commerce.infrastructure.messaging.storeIn
 
 class RefundServiceTest {
 
     private val webhooks = webhooks()
-    private val processor = FakePaymentProcessor(webhooks)
-    private val outbox = InMemoryOutbox<PaymentsIntegrationEvent>("payments")
+    private val processor = FakePaymentProcessor(storeIn(webhooks))
+    private val paymentsLog = InMemoryEventLog(TopicSpecs.payments)
     private val amount = Money.usd(1000).unwrap()
 
-    private fun service(payments: PaymentProcessor = processor) = RefundService(payments, InMemoryRefundRepository(outbox), RecordingServiceLog())
+    private fun service(payments: PaymentProcessor = processor) = RefundService(payments, TopicRefundRepository(storeIn(paymentsLog)), RecordingServiceLog())
 
     private suspend fun requestFor(captureId: String) =
         RefundRequested(OrderId.random(), ReturnId.random(), captureId, amount)
 
-    private suspend fun published() = outbox.findPending().map { it.event }
+    private suspend fun published() = paymentsLog.events()
 
     @Test
     fun testRefundsOnceAndPublishesItHoweverOftenItIsAsked() = runBlocking {

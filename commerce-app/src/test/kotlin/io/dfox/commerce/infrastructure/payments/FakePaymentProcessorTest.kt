@@ -11,6 +11,9 @@ import io.dfox.commerce.domain.payments.AuthorizationNotFound
 import io.dfox.commerce.domain.payments.DeclineReason
 import io.dfox.commerce.domain.payments.InvalidPaymentMethod
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import io.dfox.commerce.infrastructure.messaging.storeIn
 import io.dfox.commerce.domain.payments.PaymentDeclined
 import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.payments.PaymentAuthorized
@@ -29,7 +32,7 @@ class FakePaymentProcessorTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val webhooks = webhooks()
-    private val processor = FakePaymentProcessor(webhooks) { at }
+    private val processor = FakePaymentProcessor(storeIn(webhooks)) { at }
     private val amount = Money.usd(1999).unwrap()
 
     private companion object {
@@ -139,13 +142,16 @@ class FakePaymentProcessorTest {
                     sequenceNumber = 1,
                     createdAt = at,
                     reference = REFERENCE,
+                    idempotencyKey = "authorize",
                     authorizationId = authorization.id,
-                    amount
+                    amount,
+                    method = succeedingCard
                 ),
                 PaymentCaptured(
                     sequenceNumber = 2,
                     createdAt = at,
                     reference = REFERENCE,
+                    idempotencyKey = "capture",
                     authorizationId = authorization.id,
                     captureId = capture.id,
                     amount
@@ -188,6 +194,7 @@ class FakePaymentProcessorTest {
                     sequenceNumber = 3,
                     createdAt = at,
                     reference = REFERENCE,
+                    idempotencyKey = "declined",
                     authorizationId = null,
                     error = PaymentDeclined(DeclineReason.CARD_DECLINED)
                 ),
@@ -195,6 +202,7 @@ class FakePaymentProcessorTest {
                     sequenceNumber = 4,
                     createdAt = at,
                     reference = REFERENCE,
+                    idempotencyKey = "capture after void",
                     authorizationId = authorization.id,
                     error = AuthorizationClosed(authorization.id)
                 ),
@@ -202,6 +210,7 @@ class FakePaymentProcessorTest {
                     sequenceNumber = 5,
                     createdAt = at,
                     reference = null,
+                    idempotencyKey = "unknown",
                     authorizationId = "auth_unknown",
                     error = AuthorizationNotFound("auth_unknown")
                 )
@@ -223,6 +232,7 @@ class FakePaymentProcessorTest {
                 sequenceNumber = 3,
                 createdAt = at,
                 reference = "return-1",
+                idempotencyKey = "refund",
                 captureId = capture.id,
                 refundId = refund.id,
                 amount = part
@@ -264,6 +274,46 @@ class FakePaymentProcessorTest {
         assertEquals(
             CaptureNotFound("cap_unknown"),
             processor.refund("cap_unknown", amount, reference = "return-1", idempotencyKey = "unknown").getError()
+        )
+    }
+
+    @Test
+    fun testAnotherCopyRebuiltFromItsWebhooksAnswersAsTheFirstDid() = runBlocking {
+        val authorization = authorized()
+        val capture = processor.capture(authorization.id, "capture").unwrap()
+        val failing = processor.paid(amount, refundFailingCard)
+        val _ = processor.refund(capture.id, Money.usd(500).unwrap(), reference = "return-1", idempotencyKey = "refund").unwrap()
+        val sent = webhooks.sent().size
+
+        val rebuilt = FakePaymentProcessor(storeIn(webhooks)) { at }
+
+        assertEquals(FakePaymentProcessor.Status.CAPTURED, rebuilt.findStatus(authorization.id))
+        // The same call gets the same answer, and sends nothing
+        assertEquals(capture, rebuilt.capture(authorization.id, "capture").unwrap())
+        assertEquals(sent, webhooks.sent().size)
+        // It knows the card, and how much of the capture is left
+        assertEquals(RefundRefused(failing.id), rebuilt.refund(failing.id, amount, "return-2", "refund 2").getError())
+        assertEquals(
+            RefundExceedsCapture(capture.id, refundable = Money.usd(1499).unwrap(), requested = amount),
+            rebuilt.refund(capture.id, amount, "return-3", "refund 3").getError()
+        )
+        assertEquals(sent + 3, rebuilt.refund(capture.id, Money.usd(1499).unwrap(), "return-4", "refund 4").let { webhooks.sent().size })
+    }
+
+    @Test
+    fun testARefundReadBeforeItsCaptureStillCounts() = runBlocking {
+        val capture = processor.paid(amount)
+        val _ = processor.refund(capture.id, Money.usd(500).unwrap(), reference = "return-1", idempotencyKey = "refund").unwrap()
+        // A refund has a reference of its own, so on a topic it can be read before its capture
+        val refundFirst = webhooks.sent().sortedBy { it !is PaymentRefunded }
+        val reordered = InMemoryEventLog(TopicSpecs.paymentWebhooks, partitionCount = 1)
+        refundFirst.forEach { reordered.publish(it) }
+
+        val rebuilt = FakePaymentProcessor(storeIn(reordered)) { at }
+
+        assertEquals(
+            RefundExceedsCapture(capture.id, refundable = Money.usd(1499).unwrap(), requested = amount),
+            rebuilt.refund(capture.id, amount, "return-2", "refund 2").getError()
         )
     }
 }

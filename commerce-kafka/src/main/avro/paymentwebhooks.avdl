@@ -43,18 +43,22 @@ protocol PaymentWebhooks {
         string captureId;
     }
 
+    /** method is the card's token, which decides what can happen to the payment later */
     record PaymentAuthorized {
         int sequenceNumber;
         @logicalType("timestamp-nanos") long createdAt;
         string reference;
+        string idempotencyKey;
         string authorizationId;
         io.dfox.commerce.avro.Money amount;
+        string method;
     }
 
     record PaymentCaptured {
         int sequenceNumber;
         @logicalType("timestamp-nanos") long createdAt;
         string reference;
+        string idempotencyKey;
         string authorizationId;
         string captureId;
         io.dfox.commerce.avro.Money amount;
@@ -64,6 +68,7 @@ protocol PaymentWebhooks {
         int sequenceNumber;
         @logicalType("timestamp-nanos") long createdAt;
         string reference;
+        string idempotencyKey;
         string authorizationId;
     }
 
@@ -71,6 +76,7 @@ protocol PaymentWebhooks {
         int sequenceNumber;
         @logicalType("timestamp-nanos") long createdAt;
         string reference;
+        string idempotencyKey;
         string captureId;
         string refundId;
         io.dfox.commerce.avro.Money amount;
@@ -81,6 +87,7 @@ protocol PaymentWebhooks {
         int sequenceNumber;
         @logicalType("timestamp-nanos") long createdAt;
         union { null, string } reference = null;
+        string idempotencyKey;
         union { null, string } authorizationId = null;
         union {
             PaymentDeclined,

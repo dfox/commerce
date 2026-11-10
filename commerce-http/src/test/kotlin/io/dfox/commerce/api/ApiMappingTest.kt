@@ -107,6 +107,7 @@ class ApiMappingTest {
                 sequenceNumber = 4,
                 createdAt = at,
                 reference = "checkout-1",
+                idempotencyKey = "void-1",
                 authorizationId = "auth_1"
             ).toApi()
         )
@@ -118,8 +119,9 @@ class ApiMappingTest {
             sequenceNumber = 1,
             createdAt = at,
             reference = null,
+            idempotencyKey = "capture-1",
             authorizationId = "auth_1",
-            error
+            error = error
         ).toApi() as Event.PaymentFailed
 
         assertEquals("DECLINED" to "EXPIRED_CARD", failed(PaymentDeclined(DeclineReason.EXPIRED_CARD)).let { it.error to it.reason })

@@ -1,7 +1,5 @@
 package io.dfox.commerce.http
 
-import io.dfox.commerce.infrastructure.messaging.Outboxes
-import io.dfox.commerce.infrastructure.messaging.recorded
 import io.dfox.commerce.infrastructure.messaging.types
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.checkout.CheckoutEnded
@@ -12,7 +10,7 @@ import io.dfox.commerce.domain.sales.checkout.EndReason
 import io.dfox.commerce.domain.catalog.product.ProductNotFound as DomainProductNotFound
 import io.dfox.commerce.domain.inventory.ReservationNotFound
 import io.dfox.commerce.domain.sales.cart.CartNotFound as DomainCartNotFound
-import io.dfox.commerce.infrastructure.catalog.product.InMemoryProductRepository
+import io.dfox.commerce.infrastructure.catalog.product.TopicProductRepository
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.published.OrderId
@@ -39,9 +37,9 @@ import io.dfox.commerce.domain.sales.cart.CartEvent
 import io.dfox.commerce.domain.sales.cart.CartItemQuantityUpdated
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.sales.cart.CartRepositoryError
-import io.dfox.commerce.infrastructure.sales.cart.InMemoryCartRepository
+import io.dfox.commerce.infrastructure.sales.cart.TopicCartRepository
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationRequest
 import io.dfox.commerce.domain.inventory.ReservationLine
 import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.domain.catalog.product.changePrice
@@ -92,6 +90,9 @@ import io.dfox.commerce.api.ProductChange as ApiProductChange
 import io.dfox.commerce.api.Revenue as ApiRevenue
 import io.dfox.commerce.api.Stock as ApiStock
 import io.dfox.commerce.domain.Page
+import io.dfox.commerce.infrastructure.messaging.Topics
+import io.dfox.commerce.infrastructure.messaging.AggregateLog
+import io.dfox.commerce.infrastructure.messaging.events
 
 class ServerTest {
 
@@ -103,7 +104,7 @@ class ServerTest {
 
     /** Runs an action just before the next save, as if another writer got in after the caller's read */
     private class InterleavingCartRepository(
-        private val delegate: CartRepository = InMemoryCartRepository()
+        private val delegate: CartRepository = TopicCartRepository()
     ) : CartRepository by delegate {
 
         var beforeNextSave: (suspend () -> Unit)? = null
@@ -118,7 +119,7 @@ class ServerTest {
 
     /** Hides products from [findByIds], as if they had gone since the checkout started */
     private class HidingProductRepository(
-        private val delegate: ProductRepository = InMemoryProductRepository()
+        private val delegate: ProductRepository = TopicProductRepository()
     ) : ProductRepository by delegate {
 
         var hidden: Set<ProductId> = emptySet()
@@ -129,8 +130,8 @@ class ServerTest {
 
     /**
      * The app with this test's cart. A repository or processor that's left out is the usual one,
-     * writing to the outbox that the event stream is relayed from. One that's passed in has its
-     * own, so its events don't reach the stream.
+     * writing to the topic that the event stream reads. One that's passed in has its own, so its
+     * events don't reach the stream.
      */
     private fun serverTest(
         repository: CartRepository? = null,
@@ -138,12 +139,12 @@ class ServerTest {
         paymentProcessor: PaymentProcessor? = null,
         block: suspend ApplicationTestBuilder.(Dependencies) -> Unit
     ) = testApplication {
-        val outboxes = Outboxes()
+        val topics = Topics()
         val dependencies = Dependencies(
-            outboxes = outboxes,
-            cartRepository = repository ?: InMemoryCartRepository(outboxes.carts),
-            productRepository = productRepository ?: InMemoryProductRepository(outboxes.products),
-            paymentProcessor = paymentProcessor ?: FakePaymentProcessor(outboxes.paymentWebhooks)
+            topics = topics,
+            cartRepository = repository ?: TopicCartRepository(AggregateLog(topics.carts, topics.transactions)),
+            productRepository = productRepository ?: TopicProductRepository(AggregateLog(topics.products, topics.transactions)),
+            paymentProcessor = paymentProcessor ?: FakePaymentProcessor(AggregateLog(topics.paymentWebhooks, topics.transactions))
         )
 
         application {
@@ -205,7 +206,7 @@ class ServerTest {
     private suspend fun Dependencies.saveProduct(id: ProductId, name: String = "Product $id", stock: Int = 100) {
         productRepository.saveNew(id, name)
         if (stock > 0) {
-            inventoryRepository.receive(id, stock, createdAt).unwrap()
+            inventory.receive(id, stock, createdAt).unwrap()
         }
     }
 
@@ -220,13 +221,13 @@ class ServerTest {
         expiresIn: Duration = 10.minutes,
         holdCart: Boolean = true
     ): CheckoutId {
-        val reservation = Reservation(
+        val reservation = ReservationRequest(
             id = ReservationId.random(),
             holder = forCart.toString(),
             lines = listOf(ReservationLine(productId, quantity)),
             expiresAt = now() + expiresIn
         )
-        val _ = inventoryRepository.reserve(reservation, now()).unwrap()
+        val _ = inventory.reserve(reservation, now()).unwrap()
         val started = Checkout.create(
             CheckoutId.random(),
             cartId = forCart,
@@ -716,21 +717,21 @@ class ServerTest {
     fun `get products counts expired stock as available without releasing it`() = serverTest { dependencies ->
         val product = ProductId.random()
         dependencies.saveProduct(product, "Limited Lamp", 7)
-        val reservation = Reservation(
+        val reservation = ReservationRequest(
             id = ReservationId.random(),
             holder = "cart-1",
             lines = listOf(ReservationLine(product, 2)),
             expiresAt = now() - 1.minutes
         )
-        val _ = dependencies.inventoryRepository.reserve(reservation, now()).unwrap()
+        val _ = dependencies.inventory.reserve(reservation, now()).unwrap()
 
         val products = client.get("/products").toProducts()
 
         assertEquals(7, products.single { it.id == product.value }.available)
-        assertEquals(2, dependencies.inventoryRepository.findItem(product)?.reserved)
+        assertEquals(2, dependencies.inventory.findItem(product)?.reserved)
         assertEquals(
             ReservationStatus.Active,
-            dependencies.inventoryRepository.findReservation(reservation.id)?.status
+            dependencies.inventory.findReservation(reservation.id)?.status
         )
     }
 
@@ -817,7 +818,8 @@ class ServerTest {
         // receipts. Products are kept in order, but the partitions are interleaved however they arrive.
         sseClient.sse("/events") {
             val _ = incoming
-                .filter { it.id?.startsWith("inventory:") == true }
+                // A heartbeat has no data, but the client gives it the last event's ID, as SSE says
+                .filter { it.data != null && it.id?.startsWith("inventory:") == true }
                 .first { event ->
                     received.add(event)
                     val ids = received.map { it.id }
@@ -1971,8 +1973,8 @@ class ServerTest {
             ),
             checkout.items
         )
-        assertEquals(1, dependencies.inventoryRepository.findItem(productA)?.reserved)
-        assertEquals(2, dependencies.inventoryRepository.findItem(productB)?.reserved)
+        assertEquals(1, dependencies.inventory.findItem(productA)?.reserved)
+        assertEquals(2, dependencies.inventory.findItem(productB)?.reserved)
     }
 
     private suspend fun Dependencies.changePrice(id: ProductId, cents: Long) {
@@ -2035,7 +2037,7 @@ class ServerTest {
         val first = startCheckout()
 
         assertEquals(first, startCheckout())
-        assertEquals(1, dependencies.inventoryRepository.findItem(productA)?.reserved)
+        assertEquals(1, dependencies.inventory.findItem(productA)?.reserved)
     }
 
     @Test
@@ -2082,7 +2084,7 @@ class ServerTest {
             """,
             response
         )
-        assertEquals(0, dependencies.inventoryRepository.findItem(productA)?.reserved)
+        assertEquals(0, dependencies.inventory.findItem(productA)?.reserved)
     }
 
     @Test
@@ -2120,7 +2122,7 @@ class ServerTest {
         assertEquals("COMMITTED", response.toCheckout().status)
         assertEquals(emptyList(), client.get("/cart/$cartId").toCart().items)
 
-        val item = assertNotNull(dependencies.inventoryRepository.findItem(productA))
+        val item = assertNotNull(dependencies.inventory.findItem(productA))
         assertEquals(Cart.MAX_QUANTITY - 1, item.onHand)
         assertEquals(0, item.reserved)
     }
@@ -2134,7 +2136,7 @@ class ServerTest {
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals(first, response.toCheckout())
-        assertEquals(Cart.MAX_QUANTITY - 1, dependencies.inventoryRepository.findItem(productA)?.onHand)
+        assertEquals(Cart.MAX_QUANTITY - 1, dependencies.inventory.findItem(productA)?.onHand)
     }
 
     @Test
@@ -2213,7 +2215,7 @@ class ServerTest {
                 ).unwrap()
             }
             assertEquals(HttpStatusCode.Conflict, client.post("/cart/$cartId/checkout").status)
-            val ended = recorded(dependencies.topics.checkouts, dependencies.outboxes.checkouts)
+            val ended = dependencies.topics.checkouts.events()
                 .filterIsInstance<CheckoutEnded>()
                 .single { it.reason == EndReason.CART_CHANGED }
 
@@ -2238,7 +2240,7 @@ class ServerTest {
                 assertEquals(setOf(productA.toString(), productB.toString()), body["productIds"].map { it.asText() }.toSet())
             }
             assertEquals(HttpStatusCode.NotFound, client.get("/cart/$cartId/checkout").status)
-            assertEquals(0, dependencies.inventoryRepository.findItem(productA)?.reserved)
+            assertEquals(0, dependencies.inventory.findItem(productA)?.reserved)
         }
     }
 
@@ -2259,7 +2261,7 @@ class ServerTest {
             assertEquals("ACTIVE", client.get("/cart/$cartId/checkout").toCheckout().status)
             assertEquals(
                 emptyList(),
-                recorded(dependencies.topics.paymentWebhooks, dependencies.outboxes.paymentWebhooks)
+                dependencies.topics.paymentWebhooks.events()
             )
             assertEquals(emptyList(), dependencies.orderRepository.findPage(after = null, Page.SIZE).items)
         }
@@ -2294,7 +2296,7 @@ class ServerTest {
 
         assertEquals(HttpStatusCode.Conflict, response.status)
         assertErrorBody("""{"code":"CHECKOUT_EXPIRED"}""", response)
-        assertEquals(0, dependencies.inventoryRepository.findItem(productA)?.reserved)
+        assertEquals(0, dependencies.inventory.findItem(productA)?.reserved)
         assertEquals(2, client.get("/cart/$cartId").toCart().items.size)
     }
 
@@ -2319,7 +2321,7 @@ class ServerTest {
 
             assertEquals(HttpStatusCode.Conflict, response.status)
             assertErrorBody("""{"code":"CART_CHANGED"}""", response)
-            assertEquals(0, dependencies.inventoryRepository.findItem(productA)?.reserved)
+            assertEquals(0, dependencies.inventory.findItem(productA)?.reserved)
             assertEquals(HttpStatusCode.NotFound, client.get("/cart/$cartId/checkout").status)
 
             // Nothing holds the cart, so the shopper can start again with what it now holds
@@ -2357,7 +2359,7 @@ class ServerTest {
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals("CANCELLED", response.toCheckout().status)
-        assertEquals(0, dependencies.inventoryRepository.findItem(productA)?.reserved)
+        assertEquals(0, dependencies.inventory.findItem(productA)?.reserved)
         assertEquals(HttpStatusCode.OK, patchQuantity(body = """{"quantity":5}""").status)
     }
 

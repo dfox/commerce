@@ -1,0 +1,12 @@
+[ {
+  "type" : "record",
+  "name" : "StockRestocked",
+  "namespace" : "io.dfox.commerce.avro.inventory",
+  "fields" : [ {
+    "name" : "restockId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  } ]
+} ]

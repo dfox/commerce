@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.fold
 
 /**
  * How much of each product has sold, less what was refunded, folded from what sales publishes. It's
- * a read model, so it can be thrown away and built again from sales' outbox at any time. [orders] and
+ * a read model, so it can be thrown away and built again from sales' log at any time. [orders] and
  * [refunds] are those already counted, so an event seen twice, such as in a rebuild and then live,
  * is only counted once.
  */

@@ -2,6 +2,7 @@ package io.dfox.commerce.infrastructure.messaging
 
 import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.inventory.InventoryEvent
+import io.dfox.commerce.domain.inventory.ReservationEvent
 import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
 import io.dfox.commerce.domain.payments.PaymentEvent
 import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
@@ -30,6 +31,8 @@ object TopicSpecs {
     val products = TopicSpec<ProductEvent>("products") { it.productId.toString() }
 
     val stock = TopicSpec<InventoryEvent>("stock") { it.productId.toString() }
+
+    val reservations = TopicSpec<ReservationEvent>("reservations") { it.reservationId.toString() }
 
     /** A payment's webhooks are kept in order by its reference, and the few without one together */
     val paymentWebhooks = TopicSpec<PaymentEvent>("payment-webhooks") { it.reference ?: UNREFERENCED }

@@ -4,19 +4,27 @@ import io.dfox.commerce.domain.sales.cart.CartId
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartRepository
-import io.dfox.commerce.infrastructure.sales.cart.InMemoryCartRepository
-import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
-import io.dfox.commerce.infrastructure.catalog.product.InMemoryProductRepository
+import io.dfox.commerce.infrastructure.sales.cart.TopicCartRepository
+import io.dfox.commerce.infrastructure.inventory.TopicInventoryRepository
+import io.dfox.commerce.infrastructure.inventory.TopicReservationRepository
+import io.dfox.commerce.infrastructure.inventory.TopicRestockRepository
+import io.dfox.commerce.domain.inventory.ReservationRepository
+import io.dfox.commerce.domain.inventory.RestockRepository
+import io.dfox.commerce.service.inventory.Inventory
+import io.dfox.commerce.infrastructure.catalog.product.TopicProductRepository
 import io.dfox.commerce.domain.inventory.InventoryRepository
+import io.dfox.commerce.domain.catalog.product.DuplicateSku
+import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
 import io.dfox.commerce.domain.catalog.product.Product
+import com.github.michaelbull.result.getError
 import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
 import io.dfox.commerce.domain.sales.order.OrderRepository
 import io.dfox.commerce.domain.payments.PaymentProcessor
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.service.now
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
-import io.dfox.commerce.infrastructure.sales.checkout.InMemoryCheckoutRepository
-import io.dfox.commerce.infrastructure.sales.order.InMemoryOrderRepository
+import io.dfox.commerce.infrastructure.sales.checkout.TopicCheckoutRepository
+import io.dfox.commerce.infrastructure.sales.order.TopicOrderRepository
 import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.infrastructure.reporting.InMemoryProductSalesReport
 import io.dfox.commerce.service.backoffice.AdminService
@@ -28,7 +36,6 @@ import io.dfox.commerce.service.payments.RefundService
 import io.dfox.commerce.domain.payments.RefundRepository
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.Messaging
-import io.dfox.commerce.infrastructure.messaging.Outboxes
 import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.messaging.TopicDomainEventFeed
 import io.dfox.commerce.infrastructure.messaging.TopicServiceLog
@@ -37,34 +44,41 @@ import io.dfox.commerce.domain.IntegrationEvent
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceLog
 import com.github.michaelbull.result.Result
-import io.dfox.commerce.infrastructure.payments.InMemoryRefundRepository
+import io.dfox.commerce.infrastructure.payments.TopicRefundRepository
+import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import java.math.BigDecimal
 import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Every component, wired by hand. Every change goes to an outbox with the change, and a relay
- * sends it from there to its topic. Subscriptions carry what's in one context's topic to the
+ * Every component, wired by hand. A repository saves each change to its topic, which is the record
+ * of truth, and the payment processor saves each call as the webhook it sends. Subscriptions carry what's in one context's topic to the
  * contexts that react to it, services report to the operations topic, and the logger and the
  * event log in the UI read the topics. See [Topics].
  */
 open class Dependencies(
     val topics: Topics = Topics(),
-    val outboxes: Outboxes = Outboxes(),
-    val cartRepository: CartRepository = InMemoryCartRepository(outboxes.carts),
-    val productRepository: ProductRepository = InMemoryProductRepository(outboxes.products),
-    val inventoryRepository: InventoryRepository = InMemoryInventoryRepository(outboxes.inventory, outboxes.stock),
-    val checkoutRepository: CheckoutRepository = InMemoryCheckoutRepository(outboxes.sales, outboxes.checkouts),
-    val orderRepository: OrderRepository = InMemoryOrderRepository(outboxes.sales, outboxes.orders),
-    val refundRepository: RefundRepository = InMemoryRefundRepository(outboxes.payments),
-    val paymentProcessor: PaymentProcessor = FakePaymentProcessor(outboxes.paymentWebhooks),
+    val cartRepository: CartRepository = TopicCartRepository(AggregateLog(topics.carts, topics.transactions)),
+    val productRepository: ProductRepository = TopicProductRepository(AggregateLog(topics.products, topics.transactions)),
+    val inventoryRepository: InventoryRepository = TopicInventoryRepository(AggregateLog(topics.stock, topics.transactions)),
+    val reservationRepository: ReservationRepository =
+        TopicReservationRepository(AggregateLog(topics.reservations, topics.transactions)),
+    val restockRepository: RestockRepository = TopicRestockRepository(AggregateLog(topics.inventory, topics.transactions)),
+    val checkoutRepository: CheckoutRepository =
+        TopicCheckoutRepository(AggregateLog(topics.checkouts, topics.transactions), topics.sales),
+    val orderRepository: OrderRepository = TopicOrderRepository(AggregateLog(topics.orders, topics.transactions), topics.sales),
+    val refundRepository: RefundRepository = TopicRefundRepository(AggregateLog(topics.payments, topics.transactions)),
+    val paymentProcessor: PaymentProcessor = FakePaymentProcessor(AggregateLog(topics.paymentWebhooks, topics.transactions)),
     jobInterval: Duration = 5.seconds
 ) {
+    /** Inventory's steps across products, which the services share */
+    val inventory = Inventory(inventoryRepository, reservationRepository, restockRepository)
+
     val cartService = CartService(
         cartRepository,
         productRepository,
-        inventoryRepository,
+        inventory,
         checkoutRepository,
         serviceLog = serviceLog("cart")
     )
@@ -72,7 +86,7 @@ open class Dependencies(
     val checkoutService = CheckoutService(
         cartRepository,
         productRepository,
-        inventoryRepository,
+        inventory,
         checkoutRepository,
         orderRepository,
         paymentProcessor,
@@ -81,7 +95,7 @@ open class Dependencies(
 
     val returnService = ReturnService(orderRepository, serviceLog("return"))
 
-    val inventoryService = InventoryService(inventoryRepository, serviceLog("inventory"))
+    val inventoryService = InventoryService(inventory, serviceLog("inventory"))
 
     val refundService = RefundService(paymentProcessor, refundRepository, serviceLog("refund"))
 
@@ -89,7 +103,6 @@ open class Dependencies(
 
     /** Who reacts to what. Each subscription is its own consumer group, so each keeps its own place. */
     val messaging = Messaging(
-        relays = outboxes.relaysTo(topics),
         subscriptions = listOf(
             subscription("inventory-from-sales", topics.sales, inventoryService::handle),
             subscription("payments-from-sales", topics.sales, refundService::handle),
@@ -101,7 +114,7 @@ open class Dependencies(
 
     val adminService = AdminService(
         productRepository,
-        inventoryRepository,
+        inventory,
         orderRepository,
         productSales,
         messaging,
@@ -125,6 +138,10 @@ open class Dependencies(
         val _ = cartService.updateSnapshots()
     }
 
+    val completionRecovery = PeriodicJob(jobInterval) {
+        val _ = checkoutService.recoverCompletions()
+    }
+
     val reservationExpiry = PeriodicJob(jobInterval) {
         val _ = checkoutService.expireReservations()
     }
@@ -143,6 +160,12 @@ open class Dependencies(
         handle = handle
     )
 
+    /**
+     * Seeds the shop the first time it starts, and builds the sales again. Everything else is
+     * saved in its topic and rebuilt from it, so a later start finds the seed data already there:
+     * a product whose SKU or ID is taken was seeded before, with its stock, and is passed over,
+     * which also finishes a seed that stopped part way.
+     */
     init {
         val cartId = CartId.of("9044d7c4-7bea-4370-b9a5-cb6461b67ca2").unwrap()
 
@@ -155,13 +178,23 @@ open class Dependencies(
                     price = BigDecimal.valueOf(product.priceMinorUnits, 2),
                     createdAt = now()
                 ).unwrap()
-                productRepository.save(created).unwrap()
-                Fixtures.stockBySku[product.sku]?.let { quantity ->
-                    inventoryRepository.receive(product.id, quantity, now()).unwrap()
+                val saved = productRepository.save(created)
+                val error = saved.getError()
+                if (error !is DuplicateSku && error !is ProductAlreadyExists) {
+                    saved.unwrap()
+                    Fixtures.stockBySku[product.sku]?.let { quantity ->
+                        inventory.receive(product.id, quantity, now()).unwrap()
+                    }
                 }
             }
 
-            cartRepository.save(Cart.create(cartId, now())).unwrap()
+            if (cartRepository.findCart(cartId) == null) {
+                cartRepository.save(Cart.create(cartId, now())).unwrap()
+            }
+
+            // The sales are only held in memory, but their subscription carries on from where it
+            // got to, so they're built from every sale before it starts
+            val _ = productSales.rebuild()
         }
     }
 }

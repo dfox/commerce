@@ -1,0 +1,6 @@
+[ {
+  "type" : "record",
+  "name" : "PaymentUnavailable",
+  "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+  "fields" : [ ]
+} ]

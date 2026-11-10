@@ -20,7 +20,25 @@ protocol Stock {
         int quantity;
     }
 
+    /** Held until expiresAt, unless it's pinned first */
     record StockReserved {
+        uuid productId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        int quantity;
+        uuid reservationId;
+        @logicalType("timestamp-nanos") long expiresAt;
+    }
+
+    record StockPinned {
+        uuid productId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        int quantity;
+        uuid reservationId;
+    }
+
+    record StockUnpinned {
         uuid productId;
         int sequenceNumber;
         @logicalType("timestamp-nanos") long createdAt;

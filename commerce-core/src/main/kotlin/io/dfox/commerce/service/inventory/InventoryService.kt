@@ -6,7 +6,7 @@ import com.github.michaelbull.result.map
 import com.github.michaelbull.result.mapError
 import com.github.michaelbull.result.onErr
 import com.github.michaelbull.result.recoverIf
-import io.dfox.commerce.domain.inventory.InventoryRepository
+import io.dfox.commerce.service.inventory.Inventory
 import io.dfox.commerce.domain.inventory.StockAlreadyReturned
 import io.dfox.commerce.domain.sales.published.CheckoutPaid
 import io.dfox.commerce.domain.sales.published.RefundIssued
@@ -25,7 +25,7 @@ import kotlin.time.Instant
  * a way that's harmless the second time.
  */
 class InventoryService(
-    private val inventoryRepository: InventoryRepository,
+    private val inventory: Inventory,
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
@@ -38,7 +38,7 @@ class InventoryService(
 
     /** The same restock is refused the second time, which means it already happened */
     private suspend fun restock(event: ReturnAccepted): Result<Unit, InventoryServiceError> =
-        inventoryRepository
+        inventory
             .returnStock(
                 event.restockId,
                 quantities = event.lines.associate { line -> line.productId to line.quantity },
@@ -49,7 +49,7 @@ class InventoryService(
 
     /** Committing a committed reservation does nothing, so this is safe to repeat */
     private suspend fun commit(event: CheckoutPaid): Result<Unit, InventoryServiceError> =
-        inventoryRepository.commit(event.reservationId, clock())
+        inventory.commit(event.reservationId, clock())
             .map { }
             .mapError(::InventoryRefused)
 }

@@ -2,15 +2,20 @@ package io.dfox.commerce.infrastructure.messaging.kafka
 
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.EventLogContract
+import io.dfox.commerce.infrastructure.messaging.LogTransactions
+import io.dfox.commerce.infrastructure.messaging.Publication
 import io.dfox.commerce.infrastructure.messaging.TestMessage
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.toList
 import org.apache.kafka.clients.producer.ProducerRecord
 import org.apache.kafka.common.TopicPartition
 import java.time.Duration as JavaDuration
+import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -25,6 +30,13 @@ class KafkaEventLogTest : EventLogContract() {
 
     private val topicName = "test-${Uuid.random()}"
 
+    private val transactions = KafkaTransactions(connection)
+
+    override fun transactions(): LogTransactions = transactions
+
+    @AfterTest
+    fun closeTransactions() = transactions.close()
+
     override fun log(retryDelay: Duration, maxRetryDelay: Duration, maxAttempts: Int): EventLog<TestMessage> =
         log(name = "test-${Uuid.random()}", retryDelay, maxRetryDelay, maxAttempts)
 
@@ -32,18 +44,42 @@ class KafkaEventLogTest : EventLogContract() {
         name: String,
         retryDelay: Duration = 1.seconds,
         maxRetryDelay: Duration = 4.seconds,
-        maxAttempts: Int = 3
+        maxAttempts: Int = 3,
+        mapping: AvroMapping<TestMessage> = TestMessageAvro
     ): KafkaEventLog<TestMessage> {
         connection.createTopic(connection.topicName(name))
         return KafkaEventLog(
             TestMessage.spec(name),
-            TestMessageAvro,
+            mapping,
             connection,
             retryDelay = retryDelay,
             maxRetryDelay = maxRetryDelay,
             maxAttempts = maxAttempts,
             clock = { time }
         )
+    }
+
+    /** Simulates a record that can't be written, which fails a transaction part way through */
+    private fun refusing(text: String) =
+        object : AvroMapping<TestMessage> by TestMessageAvro {
+            override fun toAvro(event: TestMessage) =
+                if (event.text == text) throw IllegalStateException("Can't write $text") else TestMessageAvro.toAvro(event)
+        }
+
+    @Test
+    fun testATransactionThatFailsPartWayPublishesNothingAndTheNextOneGoesThrough() = runBlocking {
+        val orders = log(topicName)
+        val sales = log(name = "test-${Uuid.random()}", mapping = refusing("unwritable"))
+        val aggregate = AggregateLog(orders, transactions)
+
+        // The order is sent before the sale fails, so only aborting keeps it from being seen
+        val _ = assertFailsWith<IllegalStateException> {
+            aggregate.record(TestMessage("a", "placed"), listOf(Publication(sales, TestMessage("a", "unwritable"))))
+        }
+        aggregate.record(TestMessage("a", "placed again"), listOf(Publication(sales, TestMessage("a", "sold"))))
+
+        assertEquals(listOf("placed again"), orders.readAll().toList().map { it.event.unwrap().text })
+        assertEquals(listOf("sold"), sales.readAll().toList().map { it.event.unwrap().text })
     }
 
     @Test

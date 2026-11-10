@@ -1,4 +1,4 @@
-# A broker for running the application on Kafka:
+# A broker and a store for running the application on Kafka and Redis:
 #
 #   ./start.sh
 #
@@ -7,9 +7,42 @@
 #   docker compose up -d
 #   KAFKA_BOOTSTRAP_SERVERS=localhost:9092 ./gradlew run
 #
-# It keeps everything in its container, so `docker compose down` forgets it all.
+# The topics are the record of truth, and Redis keeps the repositories' copy of them, so both are
+# kept in volumes, which outlive `docker compose down`. `docker compose down -v` deletes them.
 services:
   kafka:
     image: apache/kafka:4.4.0
     ports:
       - "9092:9092"
+    # Setting any of these replaces the image's own settings, so they're all here. Only the data
+    # directory differs, since the image's default is in /tmp, where a volume can't be written.
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+
+  redis:
+    image: redis:8.2
+    ports:
+      - "6379:6379"
+    # Each write goes to an append-only file, flushed every second. A second lost in a crash is
+    # read again from the topics, since the store records how far through them it has got.
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - redis-data:/data
+
+volumes:
+  kafka-data:
+  redis-data:

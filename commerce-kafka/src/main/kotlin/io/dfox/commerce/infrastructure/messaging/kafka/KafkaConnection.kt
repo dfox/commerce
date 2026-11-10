@@ -2,13 +2,17 @@ package io.dfox.commerce.infrastructure.messaging.kafka
 
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.apache.kafka.clients.admin.Admin
+import org.apache.kafka.clients.admin.AlterConfigOp
+import org.apache.kafka.clients.admin.ConfigEntry
 import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.consumer.ConsumerConfig
 import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerConfig
 import org.apache.kafka.clients.producer.ProducerRecord
+import org.apache.kafka.clients.producer.RecordMetadata
 import org.apache.kafka.common.TopicPartition
+import org.apache.kafka.common.config.ConfigResource
 import org.apache.kafka.common.errors.TopicExistsException
 import org.apache.kafka.common.serialization.ByteArrayDeserializer
 import org.apache.kafka.common.serialization.ByteArraySerializer
@@ -42,6 +46,20 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
         ByteArraySerializer()
     )
 
+    /**
+     * A producer for transactions. Its ID is the application's, so a second copy of the
+     * application that starts one fences off this one's, which a broker requires of a transaction.
+     */
+    fun transactionalProducer(): KafkaProducer<String, ByteArray> =
+        KafkaProducer(
+            mapOf(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
+                ProducerConfig.TRANSACTIONAL_ID_CONFIG to "${config.prefix}writer"
+            ),
+            StringSerializer(),
+            ByteArraySerializer()
+        ).apply { initTransactions() }
+
     /** The broker's name for [name], such as "commerce.sales" */
     fun topicName(name: String): String = config.prefix + name
 
@@ -51,6 +69,7 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
     /**
      * A consumer in [group], or in none if it's null, as reading everything or following needs.
      * It commits only when told to, and a group with nothing committed starts at the beginning.
+     * It reads only committed records, so it sees all of a transaction or none of it.
      */
     fun consumer(group: String?): KafkaConsumer<String, ByteArray> =
         KafkaConsumer(
@@ -58,6 +77,7 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
                 put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, config.bootstrapServers)
                 put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)
                 put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
+                put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
                 group?.let { put(ConsumerConfig.GROUP_ID_CONFIG, groupId(it)) }
             },
             StringDeserializer(),
@@ -65,18 +85,18 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
         )
 
     /** Returns once the broker has [record], or throws if it refused it */
-    suspend fun send(record: ProducerRecord<String, ByteArray>) {
+    @IgnorableReturnValue
+    suspend fun send(record: ProducerRecord<String, ByteArray>): RecordMetadata =
         suspendCancellableCoroutine { continuation ->
-            val _ = producer.send(record) { _, error ->
+            val _ = producer.send(record) { metadata, error ->
                 if (error == null) {
-                    continuation.resume(Unit)
+                    continuation.resume(metadata)
                 }
                 else {
                     continuation.resumeWithException(error)
                 }
             }
         }
-    }
 
     /** Every partition of [topic], which must exist */
     fun partitionsOf(topic: String): List<TopicPartition> =
@@ -108,6 +128,13 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
                 Thread.sleep(CREATE_RETRY.inWholeMilliseconds)
             }
         }
+    }
+
+    /** Sets [configs] on [topic], such as how long it keeps records, whether it was just made or not */
+    fun configureTopic(topic: String, configs: Map<String, String>) {
+        val resource = ConfigResource(ConfigResource.Type.TOPIC, topic)
+        val changes = configs.map { (name, value) -> AlterConfigOp(ConfigEntry(name, value), AlterConfigOp.OpType.SET) }
+        admin.incrementalAlterConfigs(mapOf(resource to changes)).all().get()
     }
 
     /** Deletes every topic and consumer group under the prefix, and waits until they're gone */

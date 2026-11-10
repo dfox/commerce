@@ -1,11 +1,8 @@
 package io.dfox.commerce.service.backoffice
 
 import io.dfox.commerce.service.RecordingServiceLog
-import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
-import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.Messaging
-import io.dfox.commerce.infrastructure.messaging.OutboxRelay
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.domain.inventory.StockLimitExceeded
 import io.dfox.commerce.domain.inventory.InvalidStockQuantity
@@ -27,8 +24,8 @@ import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.service.backoffice.AdminServiceError.*
-import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
-import io.dfox.commerce.infrastructure.sales.order.InMemoryOrderRepository
+import io.dfox.commerce.infrastructure.inventory.testInventory
+import io.dfox.commerce.infrastructure.sales.order.TopicOrderRepository
 import io.dfox.commerce.infrastructure.reporting.InMemoryProductSalesReport
 import io.dfox.commerce.domain.sales.order.Order
 import io.dfox.commerce.domain.sales.published.OrderId
@@ -36,12 +33,12 @@ import io.dfox.commerce.domain.sales.order.OrderLine
 import io.dfox.commerce.domain.sales.order.OrderPlaced
 import io.dfox.commerce.domain.catalog.product.ProductChange.PriceChanged
 import io.dfox.commerce.domain.catalog.product.changePrice
-import io.dfox.commerce.infrastructure.catalog.product.InMemoryProductRepository
+import io.dfox.commerce.infrastructure.catalog.product.TopicProductRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.catalog.product.ProductRepositoryError
-import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationRequest
 import io.dfox.commerce.domain.inventory.ReservationLine
 import io.dfox.commerce.domain.inventory.StockLevel
 import io.dfox.commerce.domain.catalog.product.saveNew
@@ -62,7 +59,7 @@ class AdminServiceTest {
 
     /** Runs an action just before the next save, as if another writer got in after the caller's read */
     private class InterleavingProductRepository(
-        private val delegate: ProductRepository = InMemoryProductRepository()
+        private val delegate: ProductRepository = TopicProductRepository()
     ) : ProductRepository by delegate {
 
         var beforeNextSave: (suspend () -> Unit)? = null
@@ -76,18 +73,16 @@ class AdminServiceTest {
     }
 
     private val productRepository = InterleavingProductRepository()
-    private val inventoryRepository = InMemoryInventoryRepository()
-    private val salesOutbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
-    private val orderRepository = InMemoryOrderRepository(salesOutbox)
+    private val inventory = testInventory()
     private val salesLog = InMemoryEventLog(TopicSpecs.sales)
-    private val salesRelay = OutboxRelay(salesOutbox, salesLog)
+    private val orderRepository = TopicOrderRepository(sales = salesLog)
     private val serviceLog = RecordingServiceLog()
     private val service = AdminService(
         productRepository,
-        inventoryRepository,
+        inventory,
         orderRepository,
         productSales = InMemoryProductSalesReport(salesLog, RecordingServiceLog()),
-        subscriptions = Messaging(relays = emptyList(), subscriptions = emptyList()),
+        subscriptions = Messaging(subscriptions = emptyList()),
         serviceLog
     ) { time }
 
@@ -111,17 +106,17 @@ class AdminServiceTest {
 
     private suspend fun saveProduct(stock: Int = 10) {
         productRepository.saveNew(id, name = "Lamp")
-        inventoryRepository.receive(id, stock, time).unwrap()
+        inventory.receive(id, stock, time).unwrap()
     }
 
     private suspend fun reserve(quantity: Int) {
-        val reservation = Reservation(
+        val reservation = ReservationRequest(
             id = ReservationId.random(),
             holder = "cart-1",
             lines = listOf(ReservationLine(id, quantity)),
             expiresAt = startedAt + 10.minutes
         )
-        val _ = inventoryRepository.reserve(reservation, time).unwrap()
+        val _ = inventory.reserve(reservation, time).unwrap()
     }
 
     private suspend fun stock() =
@@ -161,7 +156,7 @@ class AdminServiceTest {
         time = startedAt + 11.minutes
 
         assertEquals(StockLevel(10, 0), stock())
-        assertEquals(3, inventoryRepository.findItem(id)?.reserved)
+        assertEquals(3, inventory.findItem(id)?.reserved)
     }
 
     @Test
@@ -305,7 +300,7 @@ class AdminServiceTest {
     fun testStockChangesReportUnknownProductAndChangeNothing() = runBlocking {
         assertEquals(ProductRefused(ProductNotFound(id)), service.receiveStock(id, 5).getError())
         assertEquals(ProductRefused(ProductNotFound(id)), service.removeStock(id, 5).getError())
-        assertEquals(null, inventoryRepository.findItem(id))
+        assertEquals(null, inventory.findItem(id))
     }
 
     @Test
@@ -367,10 +362,9 @@ class AdminServiceTest {
         assertEquals(ProductRefused(ProductNotFound(id)), service.findProductHistory(id).getError())
     }
 
-    /** Saves [order], and sends what it publishes to sales' log, where a rebuild reads it */
+    /** Saves [order], which publishes its sale to sales' log, where a rebuild reads it */
     private suspend fun recordSale(order: OrderPlaced) {
         orderRepository.save(order).unwrap()
-        val _ = salesRelay.runOnce()
     }
 
     @Test

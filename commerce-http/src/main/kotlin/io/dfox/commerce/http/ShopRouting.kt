@@ -159,7 +159,7 @@ private suspend fun RoutingCall.respondCheckoutServiceError(error: CheckoutServi
         // The checkout exists, but completing it conflicts with what's now in the catalog
         is CheckoutServiceError.ProductsNotFound ->
             respond(HttpStatusCode.Conflict, ApiError.ProductsNotFound(error.productIds.map { it.value }))
-        is CheckoutServiceError.CheckoutExpiryFailed ->
+        is CheckoutServiceError.CheckoutExpiryFailed, is CheckoutServiceError.CompletionRecoveryFailed ->
             throw IllegalStateException("Background failure returned to a request: $error")
     }
 }

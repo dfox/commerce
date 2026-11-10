@@ -1,0 +1,23 @@
+package io.dfox.commerce.domain.inventory
+
+import io.dfox.commerce.domain.Page
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import com.github.michaelbull.result.Result
+import kotlin.time.Instant
+
+interface ReservationRepository {
+    suspend fun findReservation(id: ReservationId): Reservation?
+
+    /**
+     * Up to [size] reservations that are holding or held and whose time has run out at [at],
+     * soonest first, starting after [after], or with the soonest if it's null
+     */
+    suspend fun findDue(at: Instant, after: ReservationCursor?, size: Int): Page<Reservation, ReservationCursor>
+
+    /**
+     * Saves [event] if the reservation is still at the version it was decided from. A new one is
+     * refused with [ActiveReservationExists] if its holder has another that's open when it's
+     * requested, which no one reservation could check on its own.
+     */
+    suspend fun save(event: ReservationEvent): Result<Unit, ReservationRepositoryError>
+}

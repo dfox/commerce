@@ -1,0 +1,54 @@
+[ {
+  "type" : "record",
+  "name" : "ProductUpdated",
+  "namespace" : "io.dfox.commerce.avro.products",
+  "fields" : [ {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "translations",
+    "type" : {
+      "type" : "map",
+      "values" : {
+        "type" : "record",
+        "name" : "ProductText",
+        "namespace" : "io.dfox.commerce.avro",
+        "doc" : "A product's name and description in one language",
+        "fields" : [ {
+          "name" : "name",
+          "type" : "string"
+        }, {
+          "name" : "description",
+          "type" : "string"
+        } ]
+      }
+    }
+  }, {
+    "name" : "price",
+    "type" : {
+      "type" : "record",
+      "name" : "Money",
+      "namespace" : "io.dfox.commerce.avro",
+      "doc" : "An exact amount as a decimal string, such as \"20.00\", in an ISO 4217 currency, such as \"USD\"",
+      "fields" : [ {
+        "name" : "amount",
+        "type" : "string"
+      }, {
+        "name" : "currency",
+        "type" : "string"
+      } ]
+    }
+  } ]
+} ]

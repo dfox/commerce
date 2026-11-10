@@ -1,0 +1,9 @@
+[ {
+  "type" : "record",
+  "name" : "AuthorizationNotFound",
+  "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+  "fields" : [ {
+    "name" : "authorizationId",
+    "type" : "string"
+  } ]
+} ]

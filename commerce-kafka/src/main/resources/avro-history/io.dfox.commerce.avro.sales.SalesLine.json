@@ -1,0 +1,31 @@
+[ {
+  "type" : "record",
+  "name" : "SalesLine",
+  "namespace" : "io.dfox.commerce.avro.sales",
+  "doc" : "What [quantity] of a product cost, at the price the order paid",
+  "fields" : [ {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "quantity",
+    "type" : "int"
+  }, {
+    "name" : "lineTotal",
+    "type" : {
+      "type" : "record",
+      "name" : "Money",
+      "namespace" : "io.dfox.commerce.avro",
+      "doc" : "An exact amount as a decimal string, such as \"20.00\", in an ISO 4217 currency, such as \"USD\"",
+      "fields" : [ {
+        "name" : "amount",
+        "type" : "string"
+      }, {
+        "name" : "currency",
+        "type" : "string"
+      } ]
+    }
+  } ]
+} ]

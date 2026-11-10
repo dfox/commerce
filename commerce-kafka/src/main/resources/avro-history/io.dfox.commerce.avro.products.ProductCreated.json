@@ -1,0 +1,55 @@
+[ {
+  "type" : "record",
+  "name" : "ProductCreated",
+  "namespace" : "io.dfox.commerce.avro.products",
+  "doc" : "A product's first event, whose sequence number is always 0. Its text is keyed by language tag.",
+  "fields" : [ {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "sku",
+    "type" : "string"
+  }, {
+    "name" : "translations",
+    "type" : {
+      "type" : "map",
+      "values" : {
+        "type" : "record",
+        "name" : "ProductText",
+        "namespace" : "io.dfox.commerce.avro",
+        "doc" : "A product's name and description in one language",
+        "fields" : [ {
+          "name" : "name",
+          "type" : "string"
+        }, {
+          "name" : "description",
+          "type" : "string"
+        } ]
+      }
+    }
+  }, {
+    "name" : "price",
+    "type" : {
+      "type" : "record",
+      "name" : "Money",
+      "namespace" : "io.dfox.commerce.avro",
+      "doc" : "An exact amount as a decimal string, such as \"20.00\", in an ISO 4217 currency, such as \"USD\"",
+      "fields" : [ {
+        "name" : "amount",
+        "type" : "string"
+      }, {
+        "name" : "currency",
+        "type" : "string"
+      } ]
+    }
+  } ]
+} ]

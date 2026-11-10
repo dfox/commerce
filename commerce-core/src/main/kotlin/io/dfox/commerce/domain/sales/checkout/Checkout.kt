@@ -26,7 +26,8 @@ data class Checkout private constructor(
     val reservationId: ReservationId,
     val lines: List<CheckoutLine>,
     val expiresAt: Instant,
-    val status: CheckoutStatus
+    val status: CheckoutStatus,
+    val completionBeganAt: Instant? = null
 ) {
     init {
         if (lines.isEmpty()) {
@@ -77,6 +78,13 @@ data class Checkout private constructor(
     /** Each product bought, once, since no line repeats one */
     val productIds: Set<ProductId>
         get() = lines.map { it.productId }.toSet()
+
+    /**
+     * Whether it has been being paid for since before [at], which means the request paying for it
+     * has stopped, if [at] is long enough ago that any request would have finished
+     */
+    fun isCompletingSince(at: Instant): Boolean =
+        status == CheckoutStatus.Completing && completionBeganAt != null && completionBeganAt <= at
 
     /** Expiry is decided by the time, so a checkout is expired from [expiresAt], before anything records it */
     fun isExpiredAt(at: Instant): Boolean =
@@ -179,8 +187,10 @@ data class Checkout private constructor(
         return when (event) {
             is CheckoutStarted ->
                 throw IllegalStateException("Cannot apply CheckoutStarted to existing checkout")
-            is CheckoutCompletionBegan -> move(from = CheckoutStatus.Active, to = CheckoutStatus.Completing)
-            is CheckoutCompletionAbandoned -> move(from = CheckoutStatus.Completing, to = CheckoutStatus.Active)
+            is CheckoutCompletionBegan ->
+                move(from = CheckoutStatus.Active, to = CheckoutStatus.Completing).copy(completionBeganAt = event.createdAt)
+            is CheckoutCompletionAbandoned ->
+                move(from = CheckoutStatus.Completing, to = CheckoutStatus.Active).copy(completionBeganAt = null)
             is CheckoutCompleted -> move(from = CheckoutStatus.Completing, to = CheckoutStatus.Completed)
             is CheckoutEnded -> move(from = CheckoutStatus.Active, to = CheckoutStatus.Ended(event.reason))
         }

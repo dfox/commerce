@@ -11,8 +11,8 @@ This page gives the design in brief. The [`docs/`](docs) folder explains each pa
 | Task | Description |
 |---|---|
 | `./gradlew run` | Run the server. The shop is at http://localhost:8080/ and the admin page at http://localhost:8080/admin |
-| `./start.sh` | Run the server with its topics on Kafka. It starts the broker with `docker compose up -d`, waits for it, and runs `KAFKA_BOOTSTRAP_SERVERS=localhost:9092 ./gradlew run`. Every topic is emptied when the server starts, since the repositories start empty. `COMMERCE_KAFKA_RESET=false` keeps them |
-| `./gradlew check` | Run every module's tests, the architecture rules and the frontend's tests and type check. The Kafka tests start a broker in Docker, so Docker must be running |
+| `./start.sh` | Run the server with its topics on Kafka. It starts the broker and Redis with `docker compose up -d`, waits for them, and runs `KAFKA_BOOTSTRAP_SERVERS=localhost:9092 ./gradlew run`. Everything is saved in the topics and kept between starts. `COMMERCE_KAFKA_RESET=true` starts afresh, and `docker compose down -v` deletes the broker's data |
+| `./gradlew check` | Run every module's tests, the architecture rules and the frontend's tests and type check. The Kafka and Redis tests start them in Docker, so Docker must be running |
 | `./gradlew build` | Build the project |
 
 Gradle downloads Node and builds the frontend itself, so nothing else needs installing. See [Build and test](docs/build-and-test.md) for working on the frontend.
@@ -25,9 +25,9 @@ Gradle downloads Node and builds the frontend itself, so nothing else needs inst
 | **[Aggregates decide, then apply](docs/domain.md#deciding-is-separate-from-applying).** A method returns an event, and `applyEvent` turns it into a new immutable object. | Every change is recorded as it happened, and replaying history uses the same code as a live change. | Two steps for each change. |
 | **[The core is pure, and the compiler enforces it](#architecture).** `domain` and `service` are in a module with no framework, logging or clock. | The business logic can be tested directly, and infrastructure can be swapped. | Wiring is done by hand in `Dependencies`. |
 | **[Errors are `Result`s, and exceptions are bugs](docs/errors.md).** Anything a caller can cause is an error class. | Every failure is in the type, and an exhaustive `when` at each layer means a new error can't be forgotten. | Each service wraps each domain error family. |
-| **[Nothing logs, everything goes through a broker](docs/events.md).** Repositories put saved events in an outbox that's relayed to a topic, and services report their events and errors to an operations topic. The topics work as Kafka or Pulsar topics would. | The logs, the event log in the UI, the other contexts and the read models all read topics, so nothing is lost when a reader falls behind, and a broker could replace the in-memory one. | More moving parts, and the logs and the UI see a change a moment after it happens. |
+| **[Nothing logs, everything goes through a broker](docs/events.md).** Repositories save their events to topics, which are becoming the store of record, and services report their events and errors to an operations topic. The topics work as Kafka or Pulsar topics would. | The logs, the event log in the UI, the other contexts and the read models all read topics, so nothing is lost when a reader falls behind, and a broker could replace the in-memory one. | More moving parts, and the logs and the UI see a change a moment after it happens. |
 | **[A product's history comes from its events](docs/domain.md#products-prices-and-languages).** The admin page shows every version of a product and what changed in each, rebuilt with the same code as a live change. | Auditing comes for free, since nothing extra is stored. | Each view of the history replays the product's events. |
-| **[Returns are choreographed](docs/processes.md).** Each context reacts to the others' integration events, which an outbox records with each change, a relay puts in the context's log, and subscriptions deliver at least once. The log works as a Kafka or Pulsar topic would, so a broker could replace it. Checkout stays orchestrated, so both patterns can be compared. | Nothing coordinates a return, every step is safe to repeat, and a return finishes after a failure or a lost signal. | The flow is spread across contexts, and the admin sees a return finish a moment after asking for it. |
+| **[Returns are choreographed](docs/processes.md).** Each context reacts to the others' integration events, which are saved with the change that causes them, in one transaction where they go to another topic, and subscriptions deliver at least once. The log works as a Kafka or Pulsar topic would, so a broker could replace it. Checkout stays orchestrated, so both patterns can be compared. | Nothing coordinates a return, every step is safe to repeat, and a return finishes after a failure or a lost signal. | The flow is spread across contexts, and the admin sees a return finish a moment after asking for it. |
 | **[Sales are a read model that can be rebuilt](docs/events.md#sales-a-read-model-that-can-be-rebuilt).** `ProductSales` is folded from what sales publishes, and the admin page can throw it away and build it again. | It shows that a read model is disposable, and that applying an event twice must be harmless. | It can lag the latest order. |
 | **[A cart shows what changed since each item was added](docs/domain.md#what-changed-since-it-was-added).** A cart item records its product's version, and the cart compares that version, loaded from its events, with the current one. The shopper can dismiss the changes, which records the version they were shown. | Changes are worked out from history rather than stored, so nothing has to react when a product is edited. | Every cart read rebuilds one past version per item. |
 | **[Adding to a cart holds nothing](docs/checkout.md#adding-to-a-cart-holds-nothing).** Stock is only reserved when a checkout starts. | Abandoned carts can't lock up inventory. | A shopper can find out at checkout that an item has sold out. |
@@ -43,7 +43,7 @@ Gradle downloads Node and builds the frontend itself, so nothing else needs inst
 | Absent | How the application behaves instead |
 |---|---|
 | Real payment | `FakePaymentProcessor` decides each payment from a test card's token. No money moves. |
-| Persistence | Every repository is in memory, so a restart resets everything. |
+| A database | Kafka is the store: every aggregate is saved as its events in its topic, and rebuilt from them at start. Run in memory, a restart resets everything. |
 | Users and authentication | There is one seeded cart, and its ID is hard-coded in `App.tsx`. Anyone who can reach the server can use `/admin`. |
 | Discounts, tax, shipping and other currencies | A checkout's total is its unit prices times its quantities, in USD. |
 | Deleting products | Carts and reservations refer to products, so products stay. Removing all of a product's stock stops new sales. |
@@ -60,8 +60,10 @@ The application is split into Gradle modules, so each layer can only use what it
 | `commerce-core` | `domain`: aggregates, events, errors, and repository and payment interfaces<br>`service`: `CartService`, `CheckoutService`, `AdminService` | `commerce-validation`, `kotlin-result`, coroutines |
 | `commerce-messaging` | `infrastructure.messaging`: the broker-neutral port, `EventLog` and `EventConsumer`, and `InMemoryEventLog`. Its test fixtures hold `EventLogContract`, which every log must pass | `commerce-core` |
 | `commerce-kafka` | `infrastructure.messaging.kafka`: `KafkaTopics`, a `KafkaEventLog` for each topic, with each topic's events as Avro from the IDL in `src/main/avro` | `commerce-messaging`, Kafka, Avro |
+| `commerce-store` | `infrastructure.store`: the `Store` port, where repositories will keep their copy of the topics, and `InMemoryStore`. Its test fixtures hold `StoreContract`, which every store must pass | coroutines |
+| `commerce-redis` | `infrastructure.store.redis`: `RedisStore`, the store on Redis | `commerce-store`, Lettuce |
 | `commerce-http` | `http`: routes and serialization<br>`api`: wire types and domain-to-wire mapping<br>the React frontend's build | `commerce-core`, Ktor, Jackson |
-| `commerce-app` | `infrastructure`: in-memory repositories, the fake payment processor, periodic jobs, the relays and subscriptions, and the sales read model with its revenue total<br>`Dependencies`, `Fixtures`, `EventLogger`, `main` | All of the above, Netty, logback |
+| `commerce-app` | `infrastructure`: repositories that save to topics, the fake payment processor, periodic jobs, the subscriptions, and the sales read model with its revenue total<br>`Dependencies`, `Fixtures`, `EventLogger`, `main` | All of the above, Netty, logback |
 
 - **`commerce-core` has no framework or infrastructure.** It can't log, use Ktor, read a repository's implementation or schedule work. It uses coroutines only because its functions suspend and its events are flows. `now()` in `service/Clock.kt` is its only access to the clock.
 - **`commerce-http` never sees infrastructure.** Each route makes one service call and converts what it returns to wire types with `toApi`. Where a response needs several aggregates, the service returns a view, such as `CartView`, so lookups and money arithmetic stay out of the HTTP layer. The wire types are separate from the domain ones, so the API can differ from the model.
@@ -77,26 +79,25 @@ Within `domain`, `service` and `infrastructure`, packages are grouped by [bounde
 |---|---|---|---|---|
 | Catalog | `catalog.product` | `Product` | | `InMemoryProductRepository` |
 | | `catalog.published` | `ProductId`, `Sku`, `ProductTranslations` | | |
-| Inventory | `inventory` | `InventoryItem`, `Reservation` | `InventoryService` | `InMemoryInventoryRepository` |
+| Inventory | `inventory` | `InventoryItem`, `Reservation` | `InventoryService`, and `Inventory`, which runs steps across products | `TopicInventoryRepository`, `TopicReservationRepository`, `TopicRestockRepository` |
 | | `inventory.published` | `ReservationId`, `RestockId`, `InventoryIntegrationEvent` | | |
 | Sales | `sales.cart` | `Cart` | `CartService` | `InMemoryCartRepository` |
 | | `sales.checkout` | `Checkout` | `CheckoutService` | `InMemoryCheckoutRepository` |
 | | `sales.order` | `Order` | `ReturnService` | `InMemoryOrderRepository` |
 | | `sales.published` | `OrderId`, `ReturnId`, `CheckoutId`, `SalesIntegrationEvent` | | |
-| Payments | `payments` | `PaymentProcessor`, `RefundRepository` | `RefundService` | `FakePaymentProcessor`, `InMemoryRefundRepository` |
+| Payments | `payments` | `PaymentProcessor`, `RefundRepository` | `RefundService` | `FakePaymentProcessor`, `TopicRefundRepository` |
 | | `payments.published` | `PaymentsIntegrationEvent` | | |
 | Reporting | `reporting` | | `ProductSales`, `ProductSalesReport` | `InMemoryProductSalesReport` |
 | Back office | `backoffice` | | `AdminService` | |
-| Every context | the root | `IntegrationEvent` | `ServiceLog`, `DomainEventFeed`, `SubscriptionMonitor`, `MessagingStatus` | `messaging`: `Topics`, `TopicSpecs`, `Outboxes`, `OutboxRelay`, `Subscription`, `TopicServiceLog`, `TopicDomainEventFeed`, and in `commerce-messaging`, `EventLog` and `InMemoryEventLog` |
+| Every context | the root | `IntegrationEvent` | `ServiceLog`, `DomainEventFeed`, `SubscriptionMonitor`, `MessagingStatus` | `messaging`: `Topics`, `TopicSpecs`, `TopicRepository`, `Subscription`, `TopicServiceLog`, `TopicDomainEventFeed`, and in `commerce-messaging`, `EventLog`, `InMemoryEventLog` and `AggregateLog` |
 
 ### How a change travels
 
 ```
 App.tsx ──HTTP──▶ ShopRouting.kt ──▶ CartService / CheckoutService ──▶ aggregate decides an event
                                                                             │
-                                                     repository saves it, and puts it in its outbox
+                                               repository saves it to its topic, such as carts
                                                                             │
-                                                          OutboxRelay ──▶ topic, such as carts
                                                                             │
    EventLog.tsx ◀──SSE── EventRouting.kt ◀── DomainEventFeed follows it ◀───┤
                                                                             └──▶ EventLogger (logback)
@@ -106,8 +107,8 @@ App.tsx ──HTTP──▶ ShopRouting.kt ──▶ CartService / CheckoutServi
 
 - **Commands** go through an aggregate that decides what happened, producing an event that's then saved.
 - **Queries** read from the repositories and compose read models, such as a cart with its product details, or a product with its availability.
-- **Domain events** are copied to a topic for each aggregate, which the event log in the UI follows. The repositories stay the store of record.
-- **Integration events** carry what one context tells the others. They're written to the context's outbox with each change, relayed to its topic, and delivered by subscriptions, which is how reporting is kept up to date and how returns are [choreographed](docs/processes.md).
+- **Domain events** are saved to a topic for each aggregate, which is where the aggregate is stored, and which the event log in the UI follows.
+- **Integration events** carry what one context tells the others. They're saved with the change that causes them, and delivered by subscriptions, which is how reporting is kept up to date and how returns are [choreographed](docs/processes.md).
 
 Apart from the sales, there's no separate read store: reads and writes share a repository. The sales show what a separate one involves: it's built from events, can be rebuilt, and can lag. Carts are fully event sourced, rebuilt from their events on top of a snapshot, while the other aggregates also keep their current state. [How aggregates are stored](docs/domain.md#how-aggregates-are-stored) has the detail.
 
@@ -134,10 +135,10 @@ After each action the shop reloads the cart, its checkout and the products, whet
 |---|---|
 | [Domain model](docs/domain.md) | Aggregates, decide and apply, always-valid objects, validation, money, products and languages, stock |
 | [Bounded contexts](docs/contexts.md) | The contexts, the map between them, the shared kernel and the rule that checks it |
-| [Processes across contexts](docs/processes.md) | Orchestration and choreography, outboxes, topics, subscriptions, what reacts to what, and moving to Kafka or Pulsar |
+| [Processes across contexts](docs/processes.md) | Orchestration and choreography, topics as the store, subscriptions, what reacts to what, and moving to Kafka or Pulsar |
 | [Checkout](docs/checkout.md) | The checkout and its reservation, starting and completing, payment, idempotency, expiry |
 | [Returns](docs/returns.md) | Returning items, making every step safe to repeat, resuming, and refusals |
-| [Concurrency](docs/concurrency.md) | Why carts and products are optimistic and inventory is locked |
+| [Concurrency](docs/concurrency.md) | Why most aggregates are optimistic and a product's stock is locked |
 | [Errors](docs/errors.md) | `Result` versus exceptions, and how errors pass through the layers |
 | [Events, logging and projections](docs/events.md) | How every change reaches a topic, and how topics are logged, streamed over SSE and projected into revenue and sales |
 | [HTTP API](docs/http-api.md) | Routes, status codes, `ApiError` and languages |
@@ -148,13 +149,13 @@ After each action the shop reloads the cart, its checkout and the products, whet
 
 These are gaps and inconsistencies found in the code and accepted for now. Throughout these documents, reasoning marked *(inferred)* is a reading of the code rather than a stated intent, so treat it as a question to check.
 
-### Before real payment or persistence
+### Before real payment
 
 1. **A hold can be left on the card.** If capturing fails after authorizing, or an authorization timed out but went through, the hold stays until the card's issuer drops it, because nothing voids it, and the next attempt has a new key.
-2. **A completing checkout can get stuck.** `NonCancellable` handles caller cancellation only. An exception or crash between recording `CheckoutCompletionBegan` and `CheckoutCompleted` would leave the checkout `Completing` and its reservation pinned forever, and could leave money taken with no order, because nothing sweeps that state. Retrying returns `CheckoutInProgress`, so it can't recover either. This can't outlive a restart while everything is in memory, but it could with a database. Returns show the alternatives: [choreography](docs/processes.md), where each step is recorded and published so the next one can't be missed.
-3. **Cart save, order save and the checkout's completion aren't atomic.** A crash between them could empty the cart with no order, or place an order whose checkout never completes, so its stock is never sold. Once the checkout completes, selling the stock can't be missed, because `CheckoutPaid` is in the outbox. This is the same recovery problem as item 2.
-4. **The inventory lock is global.** All stock operations are serialized, and availability checks scan every open reservation. A database implementation should lock more narrowly.
-5. **A bug part way through an inventory change leaves what it had written.** `change { … }` only throws for a bug, but whatever the block wrote stays, and its events aren't published, whereas a database transaction would roll back. Nothing reachable through the repository can throw part way today.
+2. **A checkout left completing takes 5 minutes to recover.** If the request paying for a checkout stops part way, `recoverCompletions` finishes the sale if the money was taken, or reopens the checkout if not, but only once it began paying 5 minutes ago, and until then its cart and stock are held. A request that really is still paying after 5 minutes would be treated as stopped *(inferred: nothing here is that slow, but a real processor's slowest call would set the wait)*. Returns show the alternative: [choreography](docs/processes.md), where each step is recorded and published so the next one can't be missed.
+3. **Cart save, order save and the checkout's completion aren't atomic.** A crash between them could empty the cart with no order, or place an order whose checkout never completes, so its stock is never sold. Once the checkout completes, selling the stock can't be missed, because `CheckoutPaid` is saved with it in one transaction. A crash part way is finished by the recovery in item 2.
+4. **Holding stock across products isn't atomic.** A reservation holds product by product, so another shopper can see stock held for a moment by a reservation that's about to find a shortage and give it back. A reservation that stops part way gives its stock back when its holds run out, and the sweep records it.
+5. **A release that stops part way leaves holds behind.** The sweep only reads reservations that are holding or held, so one recorded as released with some holds left keeps them until it's released again. They stop counting once they run out, so no stock is lost, but they stay among the product's holds. A pin or unpin that stops part way happens while a checkout is being paid for, so the recovery in item 2 finishes it.
 6. **`/admin` has no authentication**, and the server listens on all interfaces. `adminRoutes` keeps every admin route in one place for when that changes.
 7. **Deleting a product would leave a cart that can't be fixed.** Cart and checkout operations report every missing product as a 409 `PRODUCTS_NOT_FOUND` before anything is reserved or charged, but the shop can't then show the cart, so the shopper can't remove those items. Adding deletion would need a way to show such lines as unavailable, or to retire products instead.
 
@@ -191,14 +192,14 @@ These are gaps and inconsistencies found in the code and accepted for now. Throu
 
 ### Choreography
 
-24. **Nothing survives a restart.** The outboxes are in memory, and so are the topics unless Kafka is configured. On Kafka, the topics and each group's place would survive, but the repositories wouldn't, so every topic and group is deleted when the server starts. With a database too, the reset could go, and a restarted subscription would carry on from its group's committed position, handling a few events twice, which every handler allows for.
+24. **Startup reads every topic.** On Kafka, everything survives a restart, but each repository is rebuilt by reading its whole topic, and the whole state is held in memory, so starting takes longer as the topics grow. Snapshots in OpenSearch, each saying where in its topic it was taken, are planned so that startup only reads what came after. In memory, nothing survives a restart.
 25. **Nothing replays a parked event.** An event that fails 10 times is set aside so the rest can go on, and reported as `EventParked` to the operations topic, and the Subscriptions view counts it. On Kafka it's also copied to a topic of its own, such as `commerce.sales.inventory-from-sales.parked`, with why it failed in its headers, but nothing reads that topic yet. A consumer's attempts and its parked count are kept in memory, so they start again after a restart.
 26. **A long outage parks events.** A failing event is retried with a delay that doubles up to 30 seconds, and parked after 10 attempts, about 80 seconds in. A refund waiting on a processor that's down for longer is parked, and needs a person, as in item 25.
 27. **Views lag behind the request that changed them.** A return comes back `STARTED`, and a paid checkout's stock shows as held rather than sold for a moment. The admin's orders reload while a return is unfinished, but other views don't.
 28. **A rebuild holds up live sales, and the sales remember every order.** `readAll` streams the topic a batch at a time, so the events needn't fit in memory, but the rebuild holds the report's lock until it has read them all, so the subscription waits. `ProductSales` also keeps the ID of every order and return it has counted, so that seeing one twice is harmless, which grows with the business. A real read model would keep those in its store, or only for as long as a duplicate could arrive.
 29. **Only one copy of a subscription can run.** Both logs hand a group every partition. On Kafka, the consumer is assigned them rather than joining the group, which avoids waiting on a rebalance, so two servers would each read everything. Joining the group would share the partitions out, at the cost of handling a rebalance part way through a retry.
-30. **Schemas have no registry and no compatibility rule.** On Kafka, each record carries a fingerprint of the schema it was written with, and a reader only knows the schemas it was built with. Every context is in one process and built from the same IDL, so that's always the same schema. A changed schema would make records already on a topic unreadable unless the old schema were kept for the reader too. A record that can't be read is retried and then parked, and the event log in the UI leaves it out and reports `EventDecodeFailed`. Separately deployed services would want a schema registry, such as Apicurio, to share schemas and refuse a change that old records can't be read with. In memory, nothing is written down, so nothing checks a change at all.
-31. **The fake processor's webhooks go through an outbox.** A real vendor delivers webhooks over HTTP, at least once and sometimes out of order. Here they're queued under the processor's lock and relayed in order, which is kinder than the real thing.
+30. **Schemas have no registry.** On Kafka, each record carries a fingerprint of the schema it was written with. A reader knows every version of each schema that `recordSchemas` has recorded, and `SchemaHistoryTest` refuses a change that the current schema couldn't read old records with. That only holds while every context is built from the same IDL. Separately deployed services would want a schema registry, such as Apicurio, to share schemas between them. A record that can't be read is retried and then parked, and the event log in the UI leaves it out and reports `EventDecodeFailed`. In memory, nothing is written down, so nothing checks a change at all.
+31. **The fake processor's webhooks are its own records.** A real vendor keeps its own database and delivers webhooks over HTTP, at least once and sometimes out of order. Here the processor saves each call as the webhook it sends, straight to the topic, so it's delivered once, in order, as soon as it's saved, which is kinder than the real thing. A webhook only reaches the topic, never sales directly.
 32. **The Kafka log commits after every record.** Acknowledging a record waits for the broker to record the group's new place. That keeps redelivery after a crash to one record, at the cost of a round trip each, where committing a batch would be faster.
 33. **There's no way to find one product among many.** The admin's products come a page at a time in SKU order, so finding one means paging through to it. A real catalog would want a search by SKU or name.
-34. **Some reads still return everything.** A product's past versions and its history are rebuilt from its creation, so they grow with its edits, where a cart replays only what's after its snapshot. Products would need snapshots of their own if one were edited very often. See [How aggregates are stored](docs/domain.md#how-aggregates-are-stored). Inventory's sweep still checks every open reservation under its one lock, as in item 4, and `findOpen` looks through every checkout for the cart's, where a database would use an index.
+34. **Some reads still return everything.** A product's past versions and its history are rebuilt from its creation, so they grow with its edits, where a cart replays only what's after its snapshot. Products would need snapshots of their own if one were edited very often. See [How aggregates are stored](docs/domain.md#how-aggregates-are-stored). `findOpen` looks through every checkout for the cart's, where a database would use an index.

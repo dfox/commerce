@@ -1,0 +1,9 @@
+[ {
+  "type" : "record",
+  "name" : "RefundRejected",
+  "namespace" : "io.dfox.commerce.avro.payments",
+  "fields" : [ {
+    "name" : "reference",
+    "type" : "string"
+  } ]
+} ]

@@ -14,6 +14,7 @@ import io.dfox.commerce.domain.payments.PaymentCaptured
 import io.dfox.commerce.domain.payments.PaymentDeclined
 import io.dfox.commerce.domain.payments.PaymentError
 import io.dfox.commerce.domain.payments.PaymentEvent
+import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.payments.PaymentFailed
 import io.dfox.commerce.domain.payments.PaymentRefunded
 import io.dfox.commerce.domain.payments.PaymentUnavailable
@@ -46,13 +47,16 @@ internal object PaymentWebhookAvro : AvroMapping<PaymentEvent> {
                 .setSequenceNumber(event.sequenceNumber)
                 .setCreatedAt(event.createdAt.toAvro())
                 .setReference(event.reference)
+                .setIdempotencyKey(event.idempotencyKey)
                 .setAuthorizationId(event.authorizationId)
                 .setAmount(event.amount.toAvro())
+                .setMethod(event.method.token)
                 .build()
             is PaymentCaptured -> AvroPaymentCaptured.newBuilder()
                 .setSequenceNumber(event.sequenceNumber)
                 .setCreatedAt(event.createdAt.toAvro())
                 .setReference(event.reference)
+                .setIdempotencyKey(event.idempotencyKey)
                 .setAuthorizationId(event.authorizationId)
                 .setCaptureId(event.captureId)
                 .setAmount(event.amount.toAvro())
@@ -61,12 +65,14 @@ internal object PaymentWebhookAvro : AvroMapping<PaymentEvent> {
                 .setSequenceNumber(event.sequenceNumber)
                 .setCreatedAt(event.createdAt.toAvro())
                 .setReference(event.reference)
+                .setIdempotencyKey(event.idempotencyKey)
                 .setAuthorizationId(event.authorizationId)
                 .build()
             is PaymentRefunded -> AvroPaymentRefunded.newBuilder()
                 .setSequenceNumber(event.sequenceNumber)
                 .setCreatedAt(event.createdAt.toAvro())
                 .setReference(event.reference)
+                .setIdempotencyKey(event.idempotencyKey)
                 .setCaptureId(event.captureId)
                 .setRefundId(event.refundId)
                 .setAmount(event.amount.toAvro())
@@ -75,6 +81,7 @@ internal object PaymentWebhookAvro : AvroMapping<PaymentEvent> {
                 .setSequenceNumber(event.sequenceNumber)
                 .setCreatedAt(event.createdAt.toAvro())
                 .setReference(event.reference)
+                .setIdempotencyKey(event.idempotencyKey)
                 .setAuthorizationId(event.authorizationId)
                 .setError(event.error.toAvro())
                 .build()
@@ -87,8 +94,10 @@ internal object PaymentWebhookAvro : AvroMapping<PaymentEvent> {
                     sequenceNumber = record.sequenceNumber,
                     createdAt = record.createdAt.toInstant(),
                     reference = record.reference,
+                    idempotencyKey = record.idempotencyKey,
                     authorizationId = record.authorizationId,
-                    amount
+                    amount,
+                    method = PaymentMethod(record.method)
                 )
             }
             is AvroPaymentCaptured -> record.amount.toMoney().map { amount ->
@@ -96,6 +105,7 @@ internal object PaymentWebhookAvro : AvroMapping<PaymentEvent> {
                     sequenceNumber = record.sequenceNumber,
                     createdAt = record.createdAt.toInstant(),
                     reference = record.reference,
+                    idempotencyKey = record.idempotencyKey,
                     authorizationId = record.authorizationId,
                     captureId = record.captureId,
                     amount
@@ -106,6 +116,7 @@ internal object PaymentWebhookAvro : AvroMapping<PaymentEvent> {
                     sequenceNumber = record.sequenceNumber,
                     createdAt = record.createdAt.toInstant(),
                     reference = record.reference,
+                    idempotencyKey = record.idempotencyKey,
                     authorizationId = record.authorizationId
                 )
             )
@@ -114,6 +125,7 @@ internal object PaymentWebhookAvro : AvroMapping<PaymentEvent> {
                     sequenceNumber = record.sequenceNumber,
                     createdAt = record.createdAt.toInstant(),
                     reference = record.reference,
+                    idempotencyKey = record.idempotencyKey,
                     captureId = record.captureId,
                     refundId = record.refundId,
                     amount
@@ -124,6 +136,7 @@ internal object PaymentWebhookAvro : AvroMapping<PaymentEvent> {
                     sequenceNumber = record.sequenceNumber,
                     createdAt = record.createdAt.toInstant(),
                     reference = record.reference,
+                    idempotencyKey = record.idempotencyKey,
                     authorizationId = record.authorizationId,
                     error
                 )

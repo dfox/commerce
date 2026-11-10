@@ -3,7 +3,7 @@ package io.dfox.commerce.service.inventory
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductId
-import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationRequest
 import io.dfox.commerce.domain.inventory.ReservationLine
 import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
@@ -16,21 +16,25 @@ import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.ReturnAccepted
 import io.dfox.commerce.domain.sales.published.ReturnId
 import io.dfox.commerce.domain.sales.published.SalesLine
-import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
-import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
+import io.dfox.commerce.infrastructure.inventory.testInventory
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.minutes
 import io.dfox.commerce.service.RecordingServiceLog
 import kotlin.time.Instant
+import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.storeIn
+import io.dfox.commerce.infrastructure.messaging.events
+import io.dfox.commerce.infrastructure.inventory.TopicRestockRepository
 
 class InventoryServiceTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val lamp = ProductId.random()
-    private val outbox = InMemoryOutbox<InventoryIntegrationEvent>("inventory")
-    private val repository = InMemoryInventoryRepository(outbox)
+    private val inventoryLog = InMemoryEventLog(TopicSpecs.inventory)
+    private val repository = testInventory(restocks = TopicRestockRepository(storeIn(inventoryLog)))
     private val service = InventoryService(repository, RecordingServiceLog()) { at }
 
     private fun accepted(quantity: Int): ReturnAccepted {
@@ -51,13 +55,13 @@ class InventoryServiceTest {
         service.handle(accepted).unwrap()
 
         assertEquals(2, repository.findItem(lamp)?.onHand)
-        assertEquals(listOf(StockRestocked(accepted.restockId)), outbox.findPending().map { it.event })
+        assertEquals(listOf(StockRestocked(accepted.restockId)), inventoryLog.events())
     }
 
     @Test
     fun testSellsWhatAPaidCheckoutHeldOnceHoweverOftenItHearsOfIt() = runBlocking {
         repository.receive(lamp, 5, at).unwrap()
-        val reservation = Reservation(
+        val reservation = ReservationRequest(
             ReservationId.random(),
             holder = "cart-1",
             lines = listOf(ReservationLine(lamp, 2)),

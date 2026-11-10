@@ -4,11 +4,6 @@ import { httpError } from "./apiError";
 import i18n, { apiFetch } from "./i18n";
 
 // Matches Messaging.kt, Subscription.kt and their neighbours on the server
-type Relay = {
-  source: string;
-  pending: number;
-};
-
 type PartitionProgress = {
   partition: number;
   handled: number;
@@ -25,7 +20,6 @@ type Subscription = {
 };
 
 type Messaging = {
-  relays: Relay[];
   subscriptions: Subscription[];
 };
 
@@ -44,9 +38,9 @@ async function fetchMessaging(signal: AbortSignal): Promise<Messaging> {
   return response.json();
 }
 
-// Each context's events wait in its outbox until a relay puts them in its log, and the other
-// contexts react to them through subscriptions to that log. Either can lag, and refreshing every
-// second shows them catch up, such as just after a return or a sale.
+// Each context's events are saved in its log, and the other contexts react to them through
+// subscriptions to that log. A subscription can lag, and refreshing every second shows it catch
+// up, such as just after a return or a sale.
 export function SubscriptionsTable({ onError }: { onError: (message: string) => void }) {
   const { t } = useTranslation();
   const [state, setState] = useState<SubscriptionsState>({ status: "loading" });
@@ -87,23 +81,6 @@ export function SubscriptionsTable({ onError }: { onError: (message: string) => 
   return (
     <div className="scrollable">
       <p>{t("admin.subscriptionsIntro")}</p>
-      <table>
-        <caption>{t("admin.outboxes")}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{t("admin.log")}</th>
-            <th scope="col" className="number">{t("admin.pending")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {state.messaging.relays.map((relay) => (
-            <tr key={relay.source}>
-              <td>{relay.source}</td>
-              <td className="number">{relay.pending}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
       <table>
         <caption>{t("admin.subscriptions")}</caption>
         <thead>

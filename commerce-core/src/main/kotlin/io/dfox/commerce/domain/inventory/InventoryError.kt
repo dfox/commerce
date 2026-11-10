@@ -25,14 +25,30 @@ data class StockLimitExceeded(
 data class InsufficientStock(val shortages: List<StockShortage>): InventoryError
 
 /** The restock has already happened, which a repeated step can find */
-data class StockAlreadyReturned(val restockId: RestockId): InventoryError
+data class StockAlreadyReturned(val restockId: RestockId): RestockRepositoryError
 
-data class ReservationNotFound(val reservationId: ReservationId): InventoryError
+data class ReservationNotFound(val reservationId: ReservationId): ReservationRepositoryError
 
 /** The reservation has already been committed or released. */
 data class ReservationClosed(val status: ReservationStatus): InventoryError
 
 /** The reservation is pinned, because its holder is buying it, so it can't be released */
-data class ReservationPinned(val reservationId: ReservationId): InventoryError
+data class ReservationBeingBought(val reservationId: ReservationId): InventoryError
 
-data class ActiveReservationExists(val existing: Reservation): InventoryError
+/** The holder already has a reservation that's holding or held, and hasn't run out */
+data class ActiveReservationExists(val existing: Reservation): ReservationRepositoryError
+
+/** What saving a reservation can refuse */
+sealed interface ReservationRepositoryError : InventoryError
+
+data class ReservationAlreadyExists(val reservationId: ReservationId): ReservationRepositoryError
+
+/** The reservation changed since [expected], when the change was decided */
+data class ReservationVersionConflict(
+    val reservationId: ReservationId,
+    val expected: Int,
+    val actual: Int
+): ReservationRepositoryError
+
+/** What recording a finished restock can refuse */
+sealed interface RestockRepositoryError : InventoryError

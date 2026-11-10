@@ -1,0 +1,9 @@
+[ {
+  "type" : "record",
+  "name" : "RefundRefused",
+  "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+  "fields" : [ {
+    "name" : "captureId",
+    "type" : "string"
+  } ]
+} ]

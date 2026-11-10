@@ -1,0 +1,30 @@
+[ {
+  "type" : "record",
+  "name" : "CheckoutLine",
+  "namespace" : "io.dfox.commerce.avro.checkouts",
+  "fields" : [ {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "quantity",
+    "type" : "int"
+  }, {
+    "name" : "unitPrice",
+    "type" : {
+      "type" : "record",
+      "name" : "Money",
+      "namespace" : "io.dfox.commerce.avro",
+      "doc" : "An exact amount as a decimal string, such as \"20.00\", in an ISO 4217 currency, such as \"USD\"",
+      "fields" : [ {
+        "name" : "amount",
+        "type" : "string"
+      }, {
+        "name" : "currency",
+        "type" : "string"
+      } ]
+    }
+  } ]
+} ]

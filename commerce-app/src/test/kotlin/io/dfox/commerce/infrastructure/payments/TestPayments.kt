@@ -6,7 +6,10 @@ import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.payments.Capture
 import io.dfox.commerce.domain.payments.PaymentEvent
 import io.dfox.commerce.domain.payments.PaymentMethod
-import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.events
 import kotlin.uuid.Uuid
 
 /** A card that the fake processor always accepts */
@@ -23,8 +26,11 @@ suspend fun FakePaymentProcessor.paid(amount: Money, method: PaymentMethod = suc
         .unwrap()
 }
 
-/** Where a test's processor queues its webhooks */
-fun webhooks() = InMemoryOutbox<PaymentEvent>("payment-webhooks")
+/** Where a test's processor sends its webhooks, which are also its records */
+fun webhooks() = InMemoryEventLog(TopicSpecs.paymentWebhooks)
 
-/** Every webhook queued here, in order */
-fun InMemoryOutbox<PaymentEvent>.sent(): List<PaymentEvent> = findPending().map { it.event }
+/**
+ * Every webhook sent here, in the order the processor sent them. The topic only keeps a payment's
+ * own in order, so they're put back in the processor's order.
+ */
+suspend fun EventLog<PaymentEvent>.sent(): List<PaymentEvent> = events().sortedBy { it.sequenceNumber }

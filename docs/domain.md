@@ -22,15 +22,16 @@ So an aggregate only ever changes through events, and replaying a log uses the s
 
 ## How aggregates are stored
 
-Every aggregate changes only through events, but the repositories keep them in different ways:
+Every aggregate changes only through events. Every aggregate is saved as its events in its topic, which is the record of truth, and each repository holds a copy in memory, built from its topic and changed only once the topic has an event. What each copy holds differs:
 
 | Aggregate | Stored as |
 |---|---|
 | `Cart` | Its events only. A read rebuilds the cart from them, on top of a snapshot |
 | `Product` | Its events and its current state, so any past version can be rebuilt with `findVersion` |
-| `InventoryItem` | Its events, which are the stock ledger, and its current state |
+| `InventoryItem` | One product's stock: its events, which are the product's ledger, and its current stock and holds |
+| `Reservation` | Its current state, rebuilt from the `reservations` topic |
 | `Order` | Its events, in the order they were saved, and its current state |
-| `Checkout` | Its current state only. Its events are copied to the `checkouts` topic, but the repository doesn't keep them |
+| `Checkout` | Its current state only. Its events are in the `checkouts` topic, which is what it's rebuilt from |
 
 - **Carts are fully event sourced.** A cart read finds the latest snapshot and replays only the events saved since. A periodic job, `CartService.updateSnapshots`, brings the snapshots up to date every 5 seconds, so a cart doesn't replay its whole history each time it's read. Reads are correct with an old snapshot, so a snapshot that fails to update is reported and tried again on the next run.
 - **The others keep their current state as well**, so a read doesn't replay anything. Their events are kept for what needs the history: a product's past versions, the stock ledger, and rebuilding the sales from every order event.
@@ -129,22 +130,43 @@ A cart item records the version of its product when it was added, on `CartItemAd
 
 ## Stock
 
-Every stock change is an event on the product's ledger:
+Each product's stock is its own aggregate, `InventoryItem`, and every change is an event on that product's ledger. A product holds stock for each reservation separately, as a `Hold` with its quantity, when it runs out, and whether it's pinned:
 
 ```
-available = onHand − reserved
+available at a time = onHand − every hold that's pinned or hasn't run out by then
 ```
 
-| Event | `onHand` | `reserved` |
+| Event | `onHand` | Holds |
 |---|---|---|
-| `StockReceived` | + quantity | |
+| `StockReceived`, `StockReturned` | + quantity | |
 | `StockRemoved` | − quantity | |
-| `StockReserved` | | + quantity |
-| `StockReleased` | | − quantity |
-| `StockCommitted` | − quantity | − quantity |
+| `StockReserved` | | adds a hold until `expiresAt` |
+| `StockPinned`, `StockUnpinned` | | the hold stops, or starts again, running out |
+| `StockReleased` | | removes the hold |
+| `StockCommitted` | − quantity | removes the pinned hold, which is sold |
+
+**A hold runs out on its own.** Expiry is logical first: once its time has passed, a hold that isn't pinned stops counting against what's available, so its stock can be held for someone else or removed, though it stays among the product's holds until something releases it. It can't be pinned or sold any more. Nothing has to fire on time for stock to come back.
+
+## Reservations are a process across products
+
+Each product is its own aggregate, and a transaction may only hold one aggregate's change, so holding stock for a cart of several products can't be one change. A `Reservation` is a small aggregate of its own, on the `reservations` topic, that records how far each step has got, and `service.inventory.Inventory` runs the steps:
+
+| Step | Recorded on the reservation | Then each product |
+|---|---|---|
+| Reserve | `ReservationRequested` (`Holding`), and `ReservationHeld` (`Active`) once every product holds its part | Holds its line, in the same order every time. If one is short, the holds already taken are released and the reservation is `Released` |
+| Pin, before paying | `ReservationPinned` | Pins its hold, so it can't run out while it's bought |
+| Unpin, after a payment that failed | `ReservationUnpinned` | Unpins its hold |
+| Commit, once paid | `ReservationCommitted`, last | Sells its pinned hold |
+| Release, or expire | `ReservationReleased` with its reason | Releases its hold |
+
+- **The decision comes first**, so a step that stopped part way can be found and finished, except committing, which records the reservation last, so it's repeated until it's done.
+- **Every product's part can be repeated.** Holding for the same reservation again, or releasing or selling a hold that's gone, does nothing.
+- **A crash part way strands nothing for long.** Each hold runs out at the reservation's time, and the sweep releases reservations that are due, including one that stopped while `Holding`.
+- **A holder may have one open reservation**, which no one reservation can check, so the reservation repository claims the holder before saving a new one, as the product repository claims a SKU. A pinned reservation is being bought, so it doesn't count.
+- **Returns** put stock back product by product under the restock ID, passing over a product that already took its part back, and record `StockRestocked` once at the end, in the `inventory` topic, which is also what tells sales. A return that stopped part way finishes when it's tried again.
 
 **Admins change stock by an amount.** An admin receives or removes a quantity rather than setting a total. Setting a total from a form that's been open for a while would overwrite any sale made in the meantime, whereas an amount can't lose one, and it's what the ledger records anyway.
 
-**Only available stock can be removed**, so a checkout always gets what it holds. `remove` releases due reservations first, and asking for too much returns `InsufficientStock`. Removing stock that's in someone's cart is allowed, because a cart holds nothing, and checkout then reports the shortage.
+**Only available stock can be removed**, so a checkout always gets what it holds. Stock whose hold has run out is available, and asking for too much returns `InsufficientStock`. Removing stock that's in someone's cart is allowed, because a cart holds nothing, and checkout then reports the shortage.
 
 

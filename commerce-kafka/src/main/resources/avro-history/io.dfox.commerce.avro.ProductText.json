@@ -1,0 +1,13 @@
+[ {
+  "type" : "record",
+  "name" : "ProductText",
+  "namespace" : "io.dfox.commerce.avro",
+  "doc" : "A product's name and description in one language",
+  "fields" : [ {
+    "name" : "name",
+    "type" : "string"
+  }, {
+    "name" : "description",
+    "type" : "string"
+  } ]
+} ]

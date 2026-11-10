@@ -1,0 +1,36 @@
+[ {
+  "type" : "record",
+  "name" : "RefundRequested",
+  "namespace" : "io.dfox.commerce.avro.sales",
+  "fields" : [ {
+    "name" : "orderId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "returnId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "captureId",
+    "type" : "string"
+  }, {
+    "name" : "amount",
+    "type" : {
+      "type" : "record",
+      "name" : "Money",
+      "namespace" : "io.dfox.commerce.avro",
+      "doc" : "An exact amount as a decimal string, such as \"20.00\", in an ISO 4217 currency, such as \"USD\"",
+      "fields" : [ {
+        "name" : "amount",
+        "type" : "string"
+      }, {
+        "name" : "currency",
+        "type" : "string"
+      } ]
+    }
+  } ]
+} ]

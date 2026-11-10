@@ -42,7 +42,9 @@ export type LogEvent =
   | (CheckoutEvent & { type: "CheckoutEnded"; reason: "CANCELLED" | "EXPIRED" | "CART_CHANGED" })
   | (StockEvent & { type: "StockReceived" })
   | (StockEvent & { type: "StockRemoved" })
-  | (StockEvent & { type: "StockReserved"; reservationId: string })
+  | (StockEvent & { type: "StockReserved"; reservationId: string; expiresAt: string })
+  | (StockEvent & { type: "StockPinned"; reservationId: string })
+  | (StockEvent & { type: "StockUnpinned"; reservationId: string })
   | (StockEvent & {
       type: "StockReleased";
       reservationId: string;
@@ -201,6 +203,8 @@ function EventDetails({ event }: { event: LogEvent }) {
     case "StockReceived":
     case "StockRemoved":
     case "StockReserved":
+    case "StockPinned":
+    case "StockUnpinned":
     case "StockCommitted":
       return <EventFields fields={[[t("eventLog.details.quantity"), event.quantity]]} />;
     case "CartCheckoutStarted":

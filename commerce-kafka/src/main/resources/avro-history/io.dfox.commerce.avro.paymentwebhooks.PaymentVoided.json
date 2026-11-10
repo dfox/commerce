@@ -1,0 +1,24 @@
+[ {
+  "type" : "record",
+  "name" : "PaymentVoided",
+  "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+  "fields" : [ {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "reference",
+    "type" : "string"
+  }, {
+    "name" : "idempotencyKey",
+    "type" : "string"
+  }, {
+    "name" : "authorizationId",
+    "type" : "string"
+  } ]
+} ]

@@ -12,7 +12,8 @@ import io.ktor.server.plugins.autohead.*
 
 fun main(args: Array<String>) {
     val kafka = kafkaConfig()?.let { config ->
-        KafkaTopics.open(config, reset = System.getenv("COMMERCE_KAFKA_RESET") != "false")
+        // The topics are the store, so they're kept unless a fresh start is asked for
+        KafkaTopics.open(config, reset = System.getenv("COMMERCE_KAFKA_RESET") == "true")
     }
 
     embeddedServer(Netty, port = 8080) {
@@ -23,6 +24,7 @@ fun main(args: Array<String>) {
         val _ = dependencies.eventLogger.launchIn(this)
         val _ = dependencies.cartSnapshotUpdates.launchIn(this)
         val _ = dependencies.reservationExpiry.launchIn(this)
+        val _ = dependencies.completionRecovery.launchIn(this)
         val _ = dependencies.messaging.launchIn(this)
         monitor.subscribe(ApplicationStopped) { kafka?.close() }
 
@@ -51,6 +53,8 @@ private fun topicsOn(kafka: KafkaTopics): Topics =
         orders = kafka.orders,
         products = kafka.products,
         stock = kafka.stock,
+        reservations = kafka.reservations,
         paymentWebhooks = kafka.paymentWebhooks,
-        operations = kafka.operations
+        operations = kafka.operations,
+        transactions = kafka.transactions
     )

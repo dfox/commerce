@@ -1,0 +1,13 @@
+[ {
+  "type" : "record",
+  "name" : "PaymentDeclined",
+  "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+  "fields" : [ {
+    "name" : "reason",
+    "type" : {
+      "type" : "enum",
+      "name" : "DeclineReason",
+      "symbols" : [ "CARD_DECLINED", "INSUFFICIENT_FUNDS", "EXPIRED_CARD", "PROCESSING_ERROR" ]
+    }
+  } ]
+} ]

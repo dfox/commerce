@@ -22,7 +22,7 @@
 | `POST /admin/orders/{id}/returns` | Start returning items from an order, as `{"lines":[{"productId":…,"quantity":1}]}`. Returns 201 with the order, with the return `STARTED`, and how many of each line can still come back. Inventory, payments and sales finish it on their own a moment later. See [Returns](returns.md). |
 | `GET /admin/sales` | Units sold and revenue for each product that has sold, best seller first, and how many orders they're counted from. It can be a moment behind the latest order. |
 | `POST /admin/sales/rebuild` | Throw the sales away and build them again from everything in sales' log, and return them |
-| `GET /admin/subscriptions` | How far events have got between contexts: how many wait in each outbox, and for each subscription its progress in each partition, its backlog, how many events were parked, and its latest error |
+| `GET /admin/subscriptions` | How far events have got between contexts: for each subscription, its progress in each partition, its backlog, how many events were parked, and its latest error |
 | `GET /admin/products` | A page of products in SKU order, with their versions and stock levels |
 | `GET /admin/products/{id}` | One product with its version and stock levels, or 404 |
 | `POST /admin/products` | Create a product, with no stock. Returns 201. |

@@ -1,0 +1,9 @@
+[ {
+  "type" : "record",
+  "name" : "CaptureNotFound",
+  "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+  "fields" : [ {
+    "name" : "captureId",
+    "type" : "string"
+  } ]
+} ]

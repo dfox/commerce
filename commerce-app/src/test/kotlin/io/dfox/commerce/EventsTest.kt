@@ -13,8 +13,8 @@ import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.sales.cart.CartCreated
 import io.dfox.commerce.domain.sales.cart.CartRepository
-import io.dfox.commerce.infrastructure.sales.cart.InMemoryCartRepository
-import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
+import io.dfox.commerce.infrastructure.sales.cart.TopicCartRepository
+import io.dfox.commerce.infrastructure.inventory.testInventory
 import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.sales.order.Order
@@ -38,6 +38,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import io.dfox.commerce.infrastructure.inventory.failingSweeps
 
 /** What reaches the topics once [Dependencies] has wired everything together */
 class EventsTest {
@@ -117,15 +118,12 @@ class EventsTest {
 
     @Test
     fun testErrorsFromBackgroundJobsReachTheOperationsTopic() = runBlocking {
-        val cartRepository = object : CartRepository by InMemoryCartRepository() {
+        val cartRepository = object : CartRepository by TopicCartRepository() {
             override suspend fun updateSnapshots(): SnapshotUpdates = throw IllegalStateException("Update failed")
-        }
-        val inventoryRepository = object : InventoryRepository by InMemoryInventoryRepository() {
-            override suspend fun expireReservations(at: Instant): Int = throw IllegalStateException("Sweep failed")
         }
         val dependencies = Dependencies(
             cartRepository = cartRepository,
-            inventoryRepository = inventoryRepository,
+            reservationRepository = failingSweeps(IllegalStateException("Sweep failed")),
             jobInterval = 1.milliseconds
         )
 
@@ -139,7 +137,7 @@ class EventsTest {
 
     @Test
     fun testABackgroundFailureIsReportedOnce() = runBlocking {
-        val cartRepository = object : CartRepository by InMemoryCartRepository() {
+        val cartRepository = object : CartRepository by TopicCartRepository() {
             override suspend fun updateSnapshots(): SnapshotUpdates = throw IllegalStateException("Update failed")
         }
         val dependencies = Dependencies(cartRepository = cartRepository)
@@ -156,7 +154,7 @@ class EventsTest {
         val burst = 1000
 
         repeat(burst) {
-            dependencies.inventoryRepository.receive(productId, 1, now()).unwrap()
+            dependencies.inventory.receive(productId, 1, now()).unwrap()
         }
         dependencies.messaging.runUntilSettled()
 

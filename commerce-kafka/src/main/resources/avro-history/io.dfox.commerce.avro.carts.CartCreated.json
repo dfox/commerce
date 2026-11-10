@@ -1,0 +1,19 @@
+[ {
+  "type" : "record",
+  "name" : "CartCreated",
+  "namespace" : "io.dfox.commerce.avro.carts",
+  "doc" : "A cart's first event, whose sequence number is always 0",
+  "fields" : [ {
+    "name" : "cartId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  } ]
+} ]

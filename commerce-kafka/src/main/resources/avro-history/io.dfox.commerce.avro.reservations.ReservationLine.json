@@ -1,0 +1,15 @@
+[ {
+  "type" : "record",
+  "name" : "ReservationLine",
+  "namespace" : "io.dfox.commerce.avro.reservations",
+  "fields" : [ {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "quantity",
+    "type" : "int"
+  } ]
+} ]

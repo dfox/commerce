@@ -26,6 +26,8 @@
             <option value="$PROJECT_DIR$/commerce-http" />
             <option value="$PROJECT_DIR$/commerce-kafka" />
             <option value="$PROJECT_DIR$/commerce-messaging" />
+            <option value="$PROJECT_DIR$/commerce-redis" />
+            <option value="$PROJECT_DIR$/commerce-store" />
             <option value="$PROJECT_DIR$/commerce-validation" />
           </set>
         </option>

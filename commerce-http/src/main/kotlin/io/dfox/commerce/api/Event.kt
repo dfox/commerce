@@ -46,6 +46,8 @@ import io.dfox.commerce.domain.inventory.StockReceived
 import io.dfox.commerce.domain.inventory.StockReleased
 import io.dfox.commerce.domain.inventory.StockRemoved
 import io.dfox.commerce.domain.inventory.StockReserved
+import io.dfox.commerce.domain.inventory.StockPinned
+import io.dfox.commerce.domain.inventory.StockUnpinned
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -131,13 +133,31 @@ sealed class Event(val type: String) {
         val quantity: Int
     ): Event("StockRemoved")
 
+    /** [expiresAt] is when the hold runs out unless it's pinned */
     data class StockReserved(
         val productId: Uuid,
         override val sequenceNumber: Int,
         override val createdAt: Instant,
         val quantity: Int,
-        val reservationId: Uuid
+        val reservationId: Uuid,
+        val expiresAt: Instant
     ): Event("StockReserved")
+
+    data class StockPinned(
+        val productId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val quantity: Int,
+        val reservationId: Uuid
+    ): Event("StockPinned")
+
+    data class StockUnpinned(
+        val productId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val quantity: Int,
+        val reservationId: Uuid
+    ): Event("StockUnpinned")
 
     /** [reason] is REQUESTED or EXPIRED */
     data class StockReleased(
@@ -385,6 +405,23 @@ fun InventoryEvent.toApi(): Event =
             )
         is StockReserved ->
             Event.StockReserved(
+                productId = productId.value,
+                sequenceNumber,
+                createdAt,
+                quantity,
+                reservationId = reservationId.value,
+                expiresAt
+            )
+        is StockPinned ->
+            Event.StockPinned(
+                productId = productId.value,
+                sequenceNumber,
+                createdAt,
+                quantity,
+                reservationId = reservationId.value
+            )
+        is StockUnpinned ->
+            Event.StockUnpinned(
                 productId = productId.value,
                 sequenceNumber,
                 createdAt,

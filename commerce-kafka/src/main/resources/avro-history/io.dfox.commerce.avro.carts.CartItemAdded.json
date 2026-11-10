@@ -1,0 +1,33 @@
+[ {
+  "type" : "record",
+  "name" : "CartItemAdded",
+  "namespace" : "io.dfox.commerce.avro.carts",
+  "fields" : [ {
+    "name" : "cartId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "productVersion",
+    "type" : "int"
+  }, {
+    "name" : "quantity",
+    "type" : "int"
+  } ]
+} ]

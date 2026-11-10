@@ -8,6 +8,7 @@ import io.dfox.commerce.infrastructure.messaging.EventConsumer
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.EventParked
+import io.dfox.commerce.infrastructure.messaging.LogPosition
 import io.dfox.commerce.infrastructure.messaging.LogRecord
 import io.dfox.commerce.infrastructure.messaging.PartitionOffset
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
@@ -56,10 +57,19 @@ internal class KafkaEventLog<E : Any>(
 
     private val topic = connection.topicName(spec.name)
 
-    override suspend fun publish(event: E) {
+    @IgnorableReturnValue
+    override suspend fun publish(event: E): LogPosition {
+        val sent = connection.send(recordOf(event))
+        return PartitionOffset(sent.partition(), sent.offset())
+    }
+
+    override fun positionOf(encoded: String): LogPosition = PartitionOffset.parse(encoded)
+
+    /** [event] as a record for this topic, written as Avro */
+    fun recordOf(event: E): ProducerRecord<String, ByteArray> {
         val headers = RecordHeaders()
         val value = AvroCodec.encode(mapping.toAvro(event), headers)
-        connection.send(ProducerRecord(topic, null, spec.key(event), value, headers))
+        return ProducerRecord(topic, null, spec.key(event), value, headers)
     }
 
     override fun consumer(group: String): EventConsumer<E> = Consumer(group)
@@ -69,12 +79,17 @@ internal class KafkaEventLog<E : Any>(
      * can bring back records past a partition's end, which are left out, and a partition that's
      * reached its end is paused so that it stops fetching while the others catch up.
      */
-    override fun readAll(): Flow<LogRecord<E>> =
+    override fun readAll(after: Collection<LogPosition>): Flow<LogRecord<E>> =
         flow {
             connection.consumer(group = null).use { consumer ->
                 val partitions = connection.partitionsOf(topic)
                 consumer.assign(partitions)
                 consumer.seekToBeginning(partitions)
+                // A partition with a position starts just after it, and the rest from the beginning
+                after.forEach { position ->
+                    val (partition, offset) = partitionOffsetOf(position)
+                    consumer.seek(partition, offset + 1)
+                }
                 val ends = consumer.endOffsets(partitions)
                 while (partitions.any { consumer.position(it) < ends.getValue(it) }) {
                     consumer.pause(partitions.filter { consumer.position(it) >= ends.getValue(it) })
@@ -107,6 +122,13 @@ internal class KafkaEventLog<E : Any>(
                 }
             }
         }.flowOn(Dispatchers.IO.limitedParallelism(1))
+
+    /** The partition and offset that [position] names in this topic */
+    private fun partitionOffsetOf(position: LogPosition): Pair<TopicPartition, Long> {
+        val (partition, offset) = position as? PartitionOffset
+            ?: throw IllegalArgumentException("$position isn't a position in $name")
+        return TopicPartition(topic, partition) to offset
+    }
 
     /**
      * [record] as a record of events. Its bytes come from outside the process, so anything that goes

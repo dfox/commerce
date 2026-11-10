@@ -1,0 +1,64 @@
+[ {
+  "type" : "record",
+  "name" : "ReturnRefunded",
+  "namespace" : "io.dfox.commerce.avro.orders",
+  "fields" : [ {
+    "name" : "orderId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "returnId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "refundId",
+    "type" : "string"
+  }, {
+    "name" : "lines",
+    "type" : {
+      "type" : "array",
+      "items" : {
+        "type" : "record",
+        "name" : "ReturnLine",
+        "fields" : [ {
+          "name" : "productId",
+          "type" : {
+            "type" : "string",
+            "logicalType" : "uuid"
+          }
+        }, {
+          "name" : "quantity",
+          "type" : "int"
+        }, {
+          "name" : "unitPrice",
+          "type" : {
+            "type" : "record",
+            "name" : "Money",
+            "namespace" : "io.dfox.commerce.avro",
+            "doc" : "An exact amount as a decimal string, such as \"20.00\", in an ISO 4217 currency, such as \"USD\"",
+            "fields" : [ {
+              "name" : "amount",
+              "type" : "string"
+            }, {
+              "name" : "currency",
+              "type" : "string"
+            } ]
+          }
+        } ]
+      }
+    }
+  } ]
+} ]

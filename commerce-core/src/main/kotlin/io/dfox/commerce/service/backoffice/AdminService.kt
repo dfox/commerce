@@ -8,7 +8,7 @@ import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.inventory.InventoryError
-import io.dfox.commerce.domain.inventory.InventoryRepository
+import io.dfox.commerce.service.inventory.Inventory
 import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.domain.sales.order.Order
 import io.dfox.commerce.domain.sales.order.OrderCursor
@@ -23,7 +23,7 @@ import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsuffic
 
 class AdminService(
     private val productRepository: ProductRepository,
-    private val inventoryRepository: InventoryRepository,
+    private val inventory: Inventory,
     private val orderRepository: OrderRepository,
     private val productSales: ProductSalesReport,
     private val subscriptions: SubscriptionMonitor,
@@ -33,7 +33,7 @@ class AdminService(
     /** A page of products in SKU order, after [after] or from the first, each with its stock */
     suspend fun findProducts(after: Sku? = null): Page<AdminProductView, Sku> {
         val products = productRepository.findPage(after, Page.SIZE)
-        val stock = inventoryRepository.findStock(products.items.map { it.id }.toSet(), clock())
+        val stock = inventory.findStock(products.items.map { it.id }.toSet(), clock())
         return products.map { product -> AdminProductView(product, stock.getValue(product.id)) }
     }
 
@@ -132,10 +132,10 @@ class AdminService(
             .map { withStock(product.applyEvent(event)) }
 
     suspend fun receiveStock(id: ProductId, quantity: Int): Result<AdminProductView, AdminServiceError> =
-        changeStock(id) { inventoryRepository.receive(id, quantity, clock()) }
+        changeStock(id) { inventory.receive(id, quantity, clock()) }
 
     suspend fun removeStock(id: ProductId, quantity: Int): Result<AdminProductView, AdminServiceError> =
-        changeStock(id) { inventoryRepository.remove(id, quantity, clock()) }
+        changeStock(id) { inventory.remove(id, quantity, clock()) }
 
     private suspend fun changeStock(
         id: ProductId,
@@ -187,7 +187,7 @@ class AdminService(
         productRepository.findById(id).toResultOr { ProductRefused(ProductNotFound(id)) }
 
     private suspend fun withStock(product: Product): AdminProductView {
-        val stock = inventoryRepository.findStock(setOf(product.id), clock())
+        val stock = inventory.findStock(setOf(product.id), clock())
         return AdminProductView(product, stock.getValue(product.id))
     }
 

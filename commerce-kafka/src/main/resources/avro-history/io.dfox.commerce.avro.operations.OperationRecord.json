@@ -1,0 +1,23 @@
+[ {
+  "type" : "record",
+  "name" : "OperationRecord",
+  "namespace" : "io.dfox.commerce.avro.operations",
+  "doc" : "Only people read these, so the message itself is JSON in [payload], and [type] says what it is",
+  "fields" : [ {
+    "name" : "type",
+    "type" : "string"
+  }, {
+    "name" : "level",
+    "type" : "string"
+  }, {
+    "name" : "source",
+    "type" : "string"
+  }, {
+    "name" : "payload",
+    "type" : "string"
+  }, {
+    "name" : "stackTrace",
+    "type" : [ "null", "string" ],
+    "default" : null
+  } ]
+} ]

@@ -6,6 +6,7 @@ import com.github.michaelbull.result.*
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CartEmpty
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CartRefused
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutExpiryFailed
+import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CompletionRecoveryFailed
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutRefused
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutStarting
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.PaymentRefused
@@ -14,6 +15,7 @@ import io.dfox.commerce.domain.sales.cart.*
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.sales.checkout.*
 import io.dfox.commerce.domain.inventory.*
+import io.dfox.commerce.service.inventory.Inventory
 import io.dfox.commerce.domain.inventory.published.*
 import io.dfox.commerce.domain.sales.order.*
 import io.dfox.commerce.domain.payments.*
@@ -41,7 +43,7 @@ import io.dfox.commerce.service.now
 class CheckoutService(
     private val cartRepository: CartRepository,
     private val productRepository: ProductRepository,
-    private val inventoryRepository: InventoryRepository,
+    private val inventory: Inventory,
     private val checkoutRepository: CheckoutRepository,
     private val orderRepository: OrderRepository,
     private val paymentProcessor: PaymentProcessor,
@@ -78,7 +80,7 @@ class CheckoutService(
             cart = found,
             cartRepository,
             checkoutRepository,
-            inventoryRepository,
+            inventory,
             at
         )
             .mapError(::CartRefused)
@@ -99,13 +101,13 @@ class CheckoutService(
         products: Map<ProductId, Product>,
         at: Instant
     ): Result<Checkout, CheckoutServiceError> {
-        val reservation = Reservation(
+        val request = ReservationRequest(
             id = ReservationId.random(),
             holder = cart.id.toString(),
             lines = cart.items.map { item -> ReservationLine(item.productId, item.quantity) },
             expiresAt = at + holdDuration
         )
-        return inventoryRepository.reserve(reservation, at).mapBoth(
+        return inventory.reserve(request, at).mapBoth(
             success = { reserved -> recordAndHold(cart, reserved, products, at) },
             failure = { error -> reservationRefused(cart.id, error, products) }
         )
@@ -123,8 +125,9 @@ class CheckoutService(
                 checkoutRepository.findOpen(cartId)?.let { Ok(it) } ?: Err(CheckoutStarting(cartId))
             is RepositoryInsufficientStock -> Err(error.toServiceError(products))
             // Reserving only refuses for those two reasons
-            is ReservationNotFound, is ReservationClosed, is ReservationPinned, is InvalidStockQuantity,
-            is RepositoryStockLimitExceeded, is StockAlreadyReturned ->
+            is ReservationNotFound, is ReservationClosed, is ReservationBeingBought, is InvalidStockQuantity,
+            is RepositoryStockLimitExceeded, is StockAlreadyReturned, is ReservationAlreadyExists,
+            is ReservationVersionConflict ->
                 throw IllegalStateException("Unexpected error reserving for cart $cartId: $error")
         }
 
@@ -167,7 +170,7 @@ class CheckoutService(
             throw IllegalStateException("Could not end checkout ${checkout.id}, which this request started: $error")
         }
         val _ = save(checkout, ended)
-        inventoryRepository.release(checkout.reservationId, at).onErr { error ->
+        inventory.release(checkout.reservationId, at).onErr { error ->
             throw IllegalStateException("Could not release reservation ${checkout.reservationId}, which this request made: $error")
         }
     }
@@ -218,7 +221,7 @@ class CheckoutService(
      * attempt as if it had expired.
      */
     private suspend fun pinStock(completing: Checkout, at: Instant): Result<Checkout, CheckoutServiceError> =
-        inventoryRepository.pin(completing.reservationId, at).mapBoth(
+        inventory.pin(completing.reservationId, at).mapBoth(
             success = { Ok(completing) },
             failure = { error ->
                 if (error !is ReservationClosed) {
@@ -286,7 +289,7 @@ class CheckoutService(
         checkout: Checkout,
         error: CheckoutServiceError
     ): Result<Checkout, CheckoutServiceError> {
-        inventoryRepository.unpin(checkout.reservationId).onErr { inventoryError ->
+        inventory.unpin(checkout.reservationId).onErr { inventoryError ->
             throw IllegalStateException("Could not unpin ${checkout.reservationId} for checkout ${checkout.id}: $inventoryError")
         }
         val _ = abandonCompletion(checkout)
@@ -310,15 +313,18 @@ class CheckoutService(
         val cart = cartRepository.findCart(checkout.cartId)
             ?: throw IllegalStateException("Cart not found: ${checkout.cartId}")
 
-        val held = cart.heldBy(checkout.id)
-            ?: throw IllegalStateException("Checkout ${checkout.id} doesn't hold cart ${cart.id}")
-
-        cartRepository.save(held.checkOut(clock())).onErr { error ->
-            throw IllegalStateException("Could not check out cart ${cart.id}, which only its checkout can change: $error")
+        // A completing checkout holds its cart until it checks it out, so a cart it doesn't hold
+        // was checked out by a request that stopped part way, which recovery finishes
+        cart.heldBy(checkout.id)?.let { held ->
+            cartRepository.save(held.checkOut(clock())).onErr { error ->
+                throw IllegalStateException("Could not check out cart ${cart.id}, which only its checkout can change: $error")
+            }
         }
 
-        orderRepository.save(placeOrder(checkout, products, captureId)).onErr { error ->
-            throw IllegalStateException("Could not place order ${checkout.id}, whose ID only this checkout uses: $error")
+        if (orderRepository.findById(OrderId(checkout.id.value)) == null) {
+            orderRepository.save(placeOrder(checkout, products, captureId)).onErr { error ->
+                throw IllegalStateException("Could not place order ${checkout.id}, whose ID only this checkout uses: $error")
+            }
         }
 
         // Completing publishes CheckoutPaid, and inventory sells the pinned stock when it hears of
@@ -380,7 +386,7 @@ class CheckoutService(
      */
     private suspend fun releaseStockAndCart(checkout: Checkout, at: Instant) {
         // Releasing again does nothing, and an ended checkout never pinned or sold its stock
-        inventoryRepository.release(checkout.reservationId, at).onErr { error ->
+        inventory.release(checkout.reservationId, at).onErr { error ->
             throw IllegalStateException("Could not release ${checkout.reservationId} for ended checkout ${checkout.id}: $error")
         }
         val held = cartRepository.findCart(checkout.cartId)?.heldBy(checkout.id) ?: return
@@ -396,7 +402,7 @@ class CheckoutService(
     suspend fun expireReservations(): List<ServiceEvent> {
         val at = clock()
         return try {
-            val _ = inventoryRepository.expireReservations(at)
+            val _ = inventory.expireReservations(at)
             val expired = expireDue(at)
             if (expired > 0) {
                 val event = CheckoutsExpired(at, expired)
@@ -432,12 +438,95 @@ class CheckoutService(
     }
 
     /**
+     * Settles checkouts left completing by a request that stopped part way, such as when the server
+     * stopped, which nothing else would ever finish: the checkout would hold its cart, and its
+     * stock would stay pinned, for good. A checkout counts once it began paying [RECOVERY_AFTER]
+     * ago, long after any request would have finished. The processor says whether its money was
+     * taken: if so, the sale is finished, and if not, its stock is unpinned and it's active again,
+     * to be paid for or to expire. What happened is reported as well as returned, and a failure is
+     * reported rather than thrown, so the next run tries again.
+     */
+    suspend fun recoverCompletions(): List<ServiceEvent> {
+        val at = clock()
+        return try {
+            val recovered = checkoutRepository.findCompleting(since = at - RECOVERY_AFTER).mapNotNull { recover(it, at) }
+            if (recovered.isEmpty()) {
+                emptyList()
+            }
+            else {
+                val event = CompletionsRecovered(
+                    at,
+                    completed = recovered.count { it == Recovered.COMPLETED },
+                    abandoned = recovered.count { it == Recovered.ABANDONED }
+                )
+                serviceLog.recordEvent(event)
+                listOf(event)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val failed = CompletionRecoveryFailed(at, e)
+            serviceLog.recordError(failed)
+            listOf(failed)
+        }
+    }
+
+    private enum class Recovered { COMPLETED, ABANDONED }
+
+    /** How [checkout] was settled, or null if the processor can't say yet, so the next run asks again */
+    private suspend fun recover(checkout: Checkout, at: Instant): Recovered? =
+        paymentProcessor.findCapture(checkout.id.toString()).mapBoth(
+            success = { capture ->
+                if (capture != null) {
+                    finishPaid(checkout, capture.id, at)
+                    Recovered.COMPLETED
+                }
+                else {
+                    abandonUnpaid(checkout, at)
+                    Recovered.ABANDONED
+                }
+            },
+            failure = { null }
+        )
+
+    /**
+     * The money was taken, which only happens once every product's hold is pinned, so the sale is
+     * finished from wherever the request stopped
+     */
+    private suspend fun finishPaid(checkout: Checkout, captureId: String, at: Instant) {
+        inventory.finishStep(checkout.reservationId, at).onErr { error ->
+            throw IllegalStateException("Could not finish pinning ${checkout.reservationId} for paid checkout ${checkout.id}: $error")
+        }
+        // Products can't be deleted, so a checkout's products are always there
+        val products = findProducts(checkout.cartId, checkout.productIds).getOrElse { error ->
+            throw IllegalStateException("Paid checkout ${checkout.id} can't find its products: $error")
+        }
+        val _ = finishCompletion(checkout, products, captureId)
+    }
+
+    /** No money was taken, so the stock is unpinned, finishing an unpin that stopped part way, and paying can begin again */
+    private suspend fun abandonUnpaid(checkout: Checkout, at: Instant) {
+        val reservation = inventory.findReservation(checkout.reservationId)
+        val unpinned = if (reservation?.status == ReservationStatus.Pinned) {
+            inventory.unpin(checkout.reservationId)
+        }
+        else {
+            inventory.finishStep(checkout.reservationId, at)
+        }
+        unpinned.onErr { error ->
+            throw IllegalStateException("Could not unpin ${checkout.reservationId} for unpaid checkout ${checkout.id}: $error")
+        }
+        // A conflict means the request finished after all, which leaves the checkout as it said
+        val _ = checkoutRepository.save(paying(checkout).abandon(clock()))
+    }
+
+    /**
      * Records that a due checkout expired and returns its stock, rather than leaving both for the
      * sweep. If another request changed the checkout first, its stock is left to that request.
      */
     private suspend fun expireAndRelease(checkout: Checkout, at: Instant) {
         if (expire(checkout, at)) {
-            inventoryRepository.release(checkout.reservationId, at).onErr { error ->
+            inventory.release(checkout.reservationId, at).onErr { error ->
                 throw IllegalStateException("Could not release ${checkout.reservationId} for expired checkout ${checkout.id}: $error")
             }
         }
@@ -493,4 +582,10 @@ class CheckoutService(
 
     private suspend fun <T> Result<T, CheckoutServiceError>.publishError(): Result<T, CheckoutServiceError> =
         onErr { error -> serviceLog.recordError(error) }
+
+    private companion object {
+        // Far longer than any request takes to pay, so a checkout still completing after it was left
+        // by a request that stopped. With a real processor, its slowest call would decide this.
+        val RECOVERY_AFTER = 5.minutes
+    }
 }

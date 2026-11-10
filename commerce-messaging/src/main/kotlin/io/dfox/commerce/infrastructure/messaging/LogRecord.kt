@@ -4,9 +4,20 @@ import com.github.michaelbull.result.Result
 
 /**
  * Where a record is in its log. Only the log that made it understands it, as Kafka has an offset
- * in a partition and Pulsar has a MessageId, so everything else passes it back unread.
+ * in a partition and Pulsar has a MessageId, so everything else passes it back unread. It can be
+ * kept as text, which its log reads back with [EventLog.positionOf], such as by a store that
+ * remembers how far it has got through a log.
  */
-interface LogPosition
+interface LogPosition {
+    /**
+     * The part of the log that records are kept in order within, such as a Kafka partition, so
+     * that the latest position in each part says how far a reader has got through the log
+     */
+    val stream: String
+
+    /** This position as text, which only its log can read */
+    fun encoded(): String
+}
 
 /**
  * One record in [log], under [key]. Its [event] is an error if the log couldn't read it, such as

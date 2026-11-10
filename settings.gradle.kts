@@ -40,6 +40,8 @@ include(
     "commerce-core",
     "commerce-messaging",
     "commerce-kafka",
+    "commerce-store",
+    "commerce-redis",
     "commerce-http",
     "commerce-app"
 )
