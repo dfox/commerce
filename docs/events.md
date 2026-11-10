@@ -54,19 +54,17 @@ SSE fits because the data only flows from server to client, and it works over pl
 - **No `Last-Event-ID` resume:** a reconnecting client gets each topic's newest records again and removes duplicates. Events beyond that window are missed, which suits a diagnostic log *(inferred)*. Positions would make resuming possible, but an ID would have to hold a position for every partition of six topics.
 - **The default language:** product text in events is in `en`, because the stream is diagnostic and browsers can't set headers on an `EventSource`.
 
-## Revenue
-
-`RevenueService` shows how an event stream can project data from across the system. Its `revenue` subscription sums every `SaleRecorded` in sales' log, less each `RefundIssued`, into a running total that `GET /admin/revenue` streams to the admin page as orders are placed. It counts each sale and refund once, because a subscription can deliver an event twice.
-
 ## Sales, a read model that can be rebuilt
 
-`ProductSales` counts the units sold and the money taken for each product, less what was [refunded](returns.md#whats-reported). It's a separate read model rather than something the repositories hold, which shows three things that the revenue total doesn't:
+`ProductSales` counts the units sold and the money taken for each product, less what was [refunded](returns.md#whats-reported). It's a separate read model rather than something the repositories hold, which shows three things:
 
-- **It can be thrown away and built again.** It's built from sales' log, which holds every `SaleRecorded` and `RefundIssued`, each order's in the order they were published, and `ProductSales.replay` folds them from nothing. The admin page's "Rebuild from events" button, `POST /admin/sales/rebuild`, does exactly that, and the result is the same as keeping up live, because a read model holds nothing that the events don't. A rebuild publishes `SalesRebuilt` on `AdminService.serviceEvents`, so it's logged.
+- **It can be thrown away and built again.** It's built from sales' log, which holds every `SaleRecorded` and `RefundIssued`, each order's in the order they were published, and `ProductSales.replay` folds them from nothing. The admin page's "Rebuild from events" button, `POST /admin/sales/rebuild`, does exactly that, and the result is the same as keeping up live, because a read model holds nothing that the events don't. A rebuild reports `SalesRebuilt` to the operations topic, so it's logged.
 - **Applying an event twice is harmless.** `ProductSales` remembers the sales and refunds it has counted and ignores one it has already seen. That matters because its [subscription](processes.md) delivers each event at least once, and a rebuild can read an event that the subscription then reaches too. A lock keeps a rebuild and a live event from overlapping part way.
 - **It can lag.** The `product-sales` subscription hears of a sale after it's saved, so `GET /admin/sales` can be a moment behind, and the Subscriptions view shows by how much. This is the eventual consistency that a separate read store brings. `testFindSalesLagsUntilTheReadModelCatchesUp` shows it directly.
 
-The pure fold and the interface, `ProductSalesReport`, are in `service.reporting`, so `AdminService` reads the sales the same way it reads a repository. Keeping it up to date needs a coroutine, so the implementation is in `infrastructure.reporting`, beside `RevenueService`.
+**The revenue total comes from the same sales.** `ProductSales.revenue` adds up every product's revenue, which is the money made from orders less refunds. `ProductSalesReport.followRevenue` gives the current total and then each change, and `GET /admin/revenue` streams it to the admin page through `AdminService.followRevenue`. A sale's total is the sum of its lines, so the total always agrees with the per-product figures, and a rebuild resets both.
+
+The pure fold and the interface, `ProductSalesReport`, are in `service.reporting`, so `AdminService` reads the sales the same way it reads a repository. Keeping it up to date needs a coroutine, so the implementation, `InMemoryProductSalesReport`, is in `infrastructure.reporting`. It keeps the sales in a `StateFlow`, which is what lets the revenue be followed.
 
 ## Integration events on the wire
 

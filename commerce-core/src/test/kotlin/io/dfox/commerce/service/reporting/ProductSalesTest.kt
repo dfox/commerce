@@ -39,6 +39,7 @@ class ProductSalesTest {
         assertEquals(ProductSalesLine(3, Money.usd(3200).unwrap()), sales.byProduct[lamp])
         assertEquals(ProductSalesLine(1, Money.usd(25000).unwrap()), sales.byProduct[desk])
         assertEquals(2, sales.orders.size)
+        assertEquals(Money.usd(28200).unwrap(), sales.revenue)
     }
 
     @Test
@@ -60,6 +61,7 @@ class ProductSalesTest {
     fun testHasNothingWithNoEvents() {
         assertEquals(ProductSales.EMPTY, ProductSales.replay(emptyList()))
         assertEquals(emptyMap(), ProductSales.EMPTY.byProduct)
+        assertEquals(Money.zero(Money.USD), ProductSales.EMPTY.revenue)
     }
 
     @Test
@@ -71,5 +73,6 @@ class ProductSalesTest {
         val sales = ProductSales.replay(listOf(sale, refund, refund))
 
         assertEquals(ProductSalesLine(2, Money.usd(2000).unwrap()), sales.byProduct[lamp])
+        assertEquals(Money.usd(2000).unwrap(), sales.revenue)
     }
 }

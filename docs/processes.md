@@ -56,8 +56,7 @@ Integration events aren't the only thing on the broker. Everything the applicati
 | `payments-from-sales` | Sales | Refunds on `RefundRequested`, and publishes `RefundSucceeded` or `RefundRejected` |
 | `sales-from-inventory` | Inventory | Records that a return is restocked on `StockRestocked`, which publishes `RefundRequested` |
 | `sales-from-payments` | Payments | Records a return as refunded, or its refund as failed |
-| `product-sales` | Sales | Keeps the [sales read model](events.md#sales-a-read-model-that-can-be-rebuilt) up to date from `SaleRecorded` and `RefundIssued` |
-| `revenue` | Sales | Keeps the revenue total up to date from the same events |
+| `product-sales` | Sales | Keeps the [sales read model](events.md#sales-a-read-model-that-can-be-rebuilt), and the revenue total it adds up to, up to date from `SaleRecorded` and `RefundIssued` |
 
 The handlers are ordinary service methods, such as `InventoryService.handle` and `ReturnService.handle`, that return a `Result`, so services stay pure. The subscriptions that call them are in infrastructure, and `Dependencies` wires them up.
 

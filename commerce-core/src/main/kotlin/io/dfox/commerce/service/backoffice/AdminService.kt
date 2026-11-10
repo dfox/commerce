@@ -1,5 +1,7 @@
 package io.dfox.commerce.service.backoffice
 
+import io.dfox.commerce.domain.Money
+import kotlinx.coroutines.flow.Flow
 import com.github.michaelbull.result.*
 import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -41,6 +43,9 @@ class AdminService(
 
     /** What each product has sold, as the read model has it, which can lag the latest orders */
     suspend fun findSales(): SalesView = viewOf(productSales.findSales())
+
+    /** The money made so far, less refunds, and then each new total. It lags the orders as the sales do. */
+    fun followRevenue(): Flow<Money> = productSales.followRevenue()
 
     /**
      * Builds the sales again from every order event, which gives the same result as keeping them

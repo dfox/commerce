@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.reporting
 
+import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.sales.published.CheckoutPaid
 import io.dfox.commerce.domain.sales.published.OrderId
@@ -27,6 +28,10 @@ data class ProductSales private constructor(
 
         fun replay(events: List<SalesIntegrationEvent>): ProductSales = events.fold(EMPTY, ProductSales::apply)
     }
+
+    /** The money made from every product, less refunds, which is nothing before the first sale */
+    val revenue: Money
+        get() = byProduct.values.fold(Money.zero(Money.USD)) { total, line -> total + line.revenue }
 
     fun apply(event: SalesIntegrationEvent): ProductSales =
         when (event) {

@@ -57,7 +57,7 @@ The application is split into Gradle modules, so each layer can only use what it
 | `commerce-validation` | `validation`: validation functions and their errors | `kotlin-result` |
 | `commerce-core` | `domain`: aggregates, events, errors, and repository and payment interfaces<br>`service`: `CartService`, `CheckoutService`, `AdminService` | `commerce-validation`, `kotlin-result`, coroutines |
 | `commerce-http` | `http`: routes and serialization<br>`api`: wire types and domain-to-wire mapping<br>the React frontend's build | `commerce-core`, Ktor, Jackson |
-| `commerce-app` | `infrastructure`: in-memory repositories, the fake payment processor, periodic jobs, the revenue projection and the sales read model<br>`Dependencies`, `Fixtures`, `EventLogger`, `main` | All of the above, Netty, logback |
+| `commerce-app` | `infrastructure`: in-memory repositories, the fake payment processor, periodic jobs, and the sales read model with its revenue total<br>`Dependencies`, `Fixtures`, `EventLogger`, `main` | All of the above, Netty, logback |
 
 - **`commerce-core` has no framework or infrastructure.** It can't log, use Ktor, read a repository's implementation or schedule work. It uses coroutines only because its functions suspend and its events are flows. `now()` in `service/Clock.kt` is its only access to the clock.
 - **`commerce-http` never sees infrastructure.** Each route makes one service call and converts what it returns to wire types with `toApi`. Where a response needs several aggregates, the service returns a view, such as `CartView`, so lookups and money arithmetic stay out of the HTTP layer. The wire types are separate from the domain ones, so the API can differ from the model.
@@ -80,7 +80,7 @@ Within `domain`, `service` and `infrastructure`, packages are grouped by [bounde
 | | `sales.published` | `OrderId`, `ReturnId`, `CheckoutId`, `SalesIntegrationEvent` | | |
 | Payments | `payments` | `PaymentProcessor`, `RefundRepository` | `RefundService` | `FakePaymentProcessor`, `InMemoryRefundRepository` |
 | | `payments.published` | `PaymentsIntegrationEvent` | | |
-| Reporting | `reporting` | | `ProductSales`, `ProductSalesReport` | `RevenueService`, `InMemoryProductSalesReport` |
+| Reporting | `reporting` | | `ProductSales`, `ProductSalesReport` | `InMemoryProductSalesReport` |
 | Back office | `backoffice` | | `AdminService` | |
 | Every context | the root | `IntegrationEvent` | `ServiceLog`, `DomainEventFeed`, `SubscriptionMonitor`, `MessagingStatus` | `messaging`: `Topics`, `Outboxes`, `OutboxRelay`, `InMemoryEventLog`, `Subscription`, `EventCodec`, `TopicServiceLog`, `TopicDomainEventFeed` |
 

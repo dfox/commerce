@@ -18,7 +18,6 @@ import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
 import io.dfox.commerce.infrastructure.sales.checkout.InMemoryCheckoutRepository
 import io.dfox.commerce.infrastructure.sales.order.InMemoryOrderRepository
 import io.dfox.commerce.infrastructure.PeriodicJob
-import io.dfox.commerce.infrastructure.reporting.RevenueService
 import io.dfox.commerce.infrastructure.reporting.InMemoryProductSalesReport
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.sales.cart.CartService
@@ -90,8 +89,6 @@ open class Dependencies(
 
     val productSales = InMemoryProductSalesReport(topics.sales, serviceLog("product-sales"))
 
-    val revenueService = RevenueService(topics.sales, serviceLog("revenue"))
-
     /** Who reacts to what. Each subscription is its own consumer group, so each keeps its own place. */
     val messaging = Messaging(
         relays = outboxes.relaysTo(topics),
@@ -100,8 +97,7 @@ open class Dependencies(
             subscription("payments-from-sales", topics.sales, EventCodecs.sales, refundService::handle),
             subscription("sales-from-inventory", topics.inventory, EventCodecs.inventory, returnService::handle),
             subscription("sales-from-payments", topics.payments, EventCodecs.payments, returnService::handle),
-            productSales.subscription,
-            revenueService.subscription
+            productSales.subscription
         )
     )
 

@@ -37,7 +37,6 @@ import io.dfox.commerce.api.Revenue
 import io.dfox.commerce.api.UpdateProduct
 import io.dfox.commerce.api.toApi
 import io.dfox.commerce.api.toInput
-import io.dfox.commerce.domain.Money
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.backoffice.AdminServiceError
 import io.dfox.commerce.service.backoffice.AdminProductView
@@ -49,14 +48,12 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.sse.*
 import io.ktor.sse.*
-import kotlinx.coroutines.flow.Flow
 import kotlin.time.Duration.Companion.seconds
 
 /** Every route that changes the catalog or stock, in one place for when authentication is added */
 fun Route.adminRoutes(
     adminService: AdminService,
-    returnService: ReturnService,
-    revenue: Flow<Money>
+    returnService: ReturnService
 ) {
     // Each message is the whole total, so a slow client skipping one still ends up correct
     sse("/admin/revenue") {
@@ -65,7 +62,7 @@ fun Route.adminRoutes(
             event = ServerSentEvent(comments = "heartbeat")
         }
 
-        revenue.collect { total ->
+        adminService.followRevenue().collect { total ->
             send(ServerSentEvent(data = commerceObjectMapper.writeValueAsString(Revenue(total.toApi()))))
         }
     }

@@ -45,6 +45,7 @@ import io.dfox.commerce.domain.inventory.Reservation
 import io.dfox.commerce.domain.inventory.ReservationLine
 import io.dfox.commerce.domain.inventory.StockLevel
 import io.dfox.commerce.domain.catalog.product.saveNew
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -386,6 +387,19 @@ class AdminServiceTest {
         assertEquals(listOf(other, id), sales.products.map { it.product.id })
         assertEquals(listOf(3, 1), sales.products.map { it.unitsSold })
         assertEquals(Money.usd(3000).unwrap(), sales.products[0].revenue)
+    }
+
+    @Test
+    fun testRevenueIsTheTotalOfTheSalesAfterARebuild() = runBlocking {
+        val other = ProductId.random()
+        saveProduct()
+        productRepository.saveNew(other, name = "Desk")
+        recordSale(placed(1, listOf(id, other)))
+        recordSale(placed(2, listOf(other)))
+
+        val _ = service.rebuildSales()
+
+        assertEquals(Money.usd(4000).unwrap(), service.followRevenue().first())
     }
 
     @Test

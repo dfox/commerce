@@ -3,7 +3,6 @@ package io.dfox.commerce.http
 import io.dfox.commerce.service.DomainEventFeed
 import io.dfox.commerce.api.ApiError
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
-import io.dfox.commerce.domain.Money
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.sales.order.ReturnService
 import io.dfox.commerce.service.sales.cart.CartService
@@ -15,7 +14,6 @@ import io.ktor.server.http.content.*
 import io.ktor.server.routing.*
 import io.ktor.server.sse.*
 import io.ktor.server.util.*
-import kotlinx.coroutines.flow.Flow
 import java.text.Collator
 import java.util.Locale
 import kotlin.uuid.Uuid
@@ -45,8 +43,7 @@ fun Application.configureRouting(
     checkoutService: CheckoutService,
     adminService: AdminService,
     returnService: ReturnService,
-    eventFeed: DomainEventFeed,
-    revenue: Flow<Money>
+    eventFeed: DomainEventFeed
 ) {
     install(SSE)
 
@@ -55,7 +52,7 @@ fun Application.configureRouting(
         staticResources("/admin", "static", index = "admin.html")
 
         shopRoutes(cartService, checkoutService)
-        adminRoutes(adminService, returnService, revenue)
+        adminRoutes(adminService, returnService)
         eventRoutes(eventFeed)
     }
 }

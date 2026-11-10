@@ -152,8 +152,7 @@ class ServerTest {
                 checkoutService = dependencies.checkoutService,
                 adminService = dependencies.adminService,
                 returnService = dependencies.returnService,
-            eventFeed = dependencies.eventFeed,
-                revenue = dependencies.revenueService.total
+                eventFeed = dependencies.eventFeed
             )
         }
 
@@ -194,8 +193,7 @@ class ServerTest {
                 checkoutService = dependencies.checkoutService,
                 adminService = dependencies.adminService,
                 returnService = dependencies.returnService,
-            eventFeed = dependencies.eventFeed,
-                revenue = dependencies.revenueService.total
+                eventFeed = dependencies.eventFeed
             )
         }
 

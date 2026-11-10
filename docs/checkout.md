@@ -72,7 +72,7 @@ The order is deliberate, "so that a failure can't lose a sale, strand stock or t
 - **Failures after the payment are bugs.** A failing cart save, order save or checkout save throws an `IllegalStateException` naming the guarantee it relied on, such as that only the checkout can change a cart it holds.
 - **A declined card makes the checkout active again**, still holding its stock and prices, so the shopper can try another card. If it's past its expiry by then, it expires as usual.
 
-Afterwards, `RevenueService` adds the `OrderPlaced` to its running total, which the admin page receives live.
+Afterwards, the `product-sales` subscription hears of `SaleRecorded` and adds it to the sales and the revenue total, which the admin page receives live.
 
 ## Payment
 

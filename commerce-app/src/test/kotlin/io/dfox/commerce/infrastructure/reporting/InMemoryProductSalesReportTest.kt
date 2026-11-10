@@ -4,15 +4,20 @@ import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.domain.sales.published.RefundIssued
+import io.dfox.commerce.domain.sales.published.ReturnId
 import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.domain.sales.published.SalesLine
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.EventCodecs
 import io.dfox.commerce.service.RecordingServiceLog
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.seconds
 
 class InMemoryProductSalesReportTest {
 
@@ -26,6 +31,11 @@ class InMemoryProductSalesReportTest {
     }
 
     private suspend fun unitsSold() = report.findSales().byProduct[productId]?.unitsSold
+
+    private fun refundOf(sale: SaleRecorded): RefundIssued =
+        RefundIssued(sale.orderId, ReturnId.random(), lines = sale.lines, amount = sale.total)
+
+    private suspend fun revenue(): Money = withTimeout(5.seconds) { report.followRevenue().first() }
 
     /** As sales' relay would put [event] in its log */
     private suspend fun publish(event: SalesIntegrationEvent) = log.publish(event.key, EventCodecs.sales.encode(event))
@@ -63,5 +73,35 @@ class InMemoryProductSalesReportTest {
         val _ = report.subscription.runOnce()
         assertEquals(2, unitsSold())
         assertEquals(1, report.findSales().orders.size)
+    }
+
+    @Test
+    fun testRevenueStartsAtZero() = runBlocking {
+        assertEquals(Money.zero(Money.USD), revenue())
+    }
+
+    @Test
+    fun testRevenueAddsEachSaleAndTakesOffEachRefundOnce() = runBlocking {
+        val sale = sale(1)
+        publish(sale)
+        publish(sale(3))
+        publish(refundOf(sale))
+        publish(sale)
+
+        val _ = report.subscription.runOnce()
+
+        assertEquals(Money.usd(3000).unwrap(), revenue())
+    }
+
+    @Test
+    fun testARebuildBringsTheRevenueUpToDateToo() = runBlocking {
+        publish(sale(2))
+        val _ = report.subscription.runOnce()
+        assertEquals(Money.usd(2000).unwrap(), revenue())
+
+        publish(sale(1))
+        val _ = report.rebuild()
+
+        assertEquals(Money.usd(3000).unwrap(), revenue())
     }
 }

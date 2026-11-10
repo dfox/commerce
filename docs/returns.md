@@ -39,7 +39,7 @@ A subscription only moves on once a handler succeeds, so an event can be handled
 | Refunding | `RefundService` leaves a request alone if its outcome is already recorded, and the refund's idempotency key is the return's ID, so the processor can't pay out twice either |
 | Recording a step | `ReturnService` leaves a return alone if it has already moved past the step, and the order's version refuses a second recording |
 
-`ProductSales` and `RevenueService` count each sale and refund once, for the same reason, on the read side. `testEveryEventDeliveredAgainChangesNothing` handles every event a second time from the beginning, as after a restart, and checks that nothing changes.
+`ProductSales` counts each sale and refund once, and the revenue total is worked out from it, for the same reason, on the read side. `testEveryEventDeliveredAgainChangesNothing` handles every event a second time from the beginning, as after a restart, and checks that nothing changes.
 
 ## Carrying on after a failure
 
@@ -53,5 +53,5 @@ The fake processor refuses every refund of a payment made with `pm_card_refundFa
 
 ## What's reported
 
-- **Refunds reduce sales and revenue.** Both take a refund off when they hear of `RefundIssued`, which carries the lines and amount so that neither has to look the return up. A return whose refund failed isn't taken off, because no money went back.
+- **Refunds reduce sales and revenue.** The sales take a refund off when they hear of `RefundIssued`, which carries the lines and amount so that they don't have to look the return up, and the revenue total follows. A return whose refund failed isn't taken off, because no money went back.
 - **The admin's orders show each return and its status**, and reload every second while any return is unfinished. Each line says how many can still come back, from `Order.returnableQuantity`. A return whose refund failed still counts, since its items came back.
