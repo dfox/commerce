@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.cfg.JsonNodeFeature
 import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer
+import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.domain.payments.PaymentFailed
@@ -26,10 +27,11 @@ import java.util.Locale
 private interface TypedError
 
 /**
- * How the application's own messages are written as JSON: domain events, and services' events and
- * errors. Only this application reads them, so they're written by reflection, unlike integration
- * events, which are a contract between contexts. Each is written in the envelope
- * `{"type", "level", "key", "payload"}`, where the level says how a log should treat it.
+ * How messages are written as JSON for people to read: in the application's log, and as the
+ * payload of an [OperationRecord]. This isn't how events travel between contexts, which is up to
+ * each [EventLog], so they're written by reflection with no annotations in the domain. Each is
+ * written in the envelope `{"type", "level", "key", "payload"}`, where the level says how a log
+ * should treat it.
  */
 object JsonMessages {
 
@@ -37,9 +39,7 @@ object JsonMessages {
     // rather than its payload, some reservation and checkout statuses have no fields for JSON to
     // show, and a locale is written as its tag, such as es-MX, as the API writes it.
     val mapper: ObjectMapper = commerceObjectMapper.copy()
-        // A computed property, such as an order's total, is written for people to read but isn't read back
-        .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-        // Money is held to its currency's places, so 10.00 must be read back as 10.00, not 10.0
+        // An operation's payload is read back to be logged, so 10.00 must stay 10.00, not 10.0
         .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
         .configure(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES, false)
         .registerModule(
@@ -48,6 +48,7 @@ object JsonMessages {
                 addSerializer(ReservationStatus::class.java, ToStringSerializer(ReservationStatus::class.java))
                 addSerializer(CheckoutStatus::class.java, ToStringSerializer(CheckoutStatus::class.java))
                 addSerializer(LogPosition::class.java, ToStringSerializer(LogPosition::class.java))
+                addSerializer(LogRecord::class.java, LogRecordSerializer)
                 addSerializer(Locale::class.java, object : JsonSerializer<Locale>() {
                     override fun serialize(value: Locale, generator: JsonGenerator, provider: SerializerProvider) {
                         generator.writeString(value.toLanguageTag())
@@ -72,16 +73,36 @@ object JsonMessages {
             else -> "INFO"
         }
 
-    /** [message] in its envelope, with a failure's stack trace beside its payload */
-    fun encode(message: Any, key: String): String {
-        val envelope = mapper.createObjectNode()
+    /** [message] in its envelope, under [key] */
+    fun envelope(message: Any, key: String): ObjectNode =
+        mapper.createObjectNode()
             .put("type", message.javaClass.simpleName)
             .put("level", levelOf(message))
             .put("key", key)
-            .set<ObjectNode>("payload", mapper.valueToTree<JsonNode>(message))
-        if (message is ServiceFailure) {
-            envelope.put("stackTrace", message.cause.stackTraceToString())
-        }
-        return envelope.toString()
+            .set("payload", mapper.valueToTree<JsonNode>(message))
+
+    /** A service's event or error, reported by [source], with a failure's stack trace beside its payload */
+    fun operation(message: Any, source: String): OperationRecord =
+        OperationRecord(
+            type = message.javaClass.simpleName,
+            level = levelOf(message),
+            source,
+            payload = mapper.writeValueAsString(message),
+            stackTrace = (message as? ServiceFailure)?.cause?.stackTraceToString()
+        )
+}
+
+/** A record as a person needs to find it: where it is, and its event or why it couldn't be read */
+private object LogRecordSerializer : JsonSerializer<LogRecord<*>>() {
+    override fun serialize(value: LogRecord<*>, generator: JsonGenerator, provider: SerializerProvider) {
+        generator.writeStartObject()
+        generator.writeStringField("log", value.log)
+        generator.writeStringField("position", value.position.toString())
+        generator.writeStringField("key", value.key)
+        value.event.mapBoth(
+            success = { event -> provider.defaultSerializeField("event", event, generator) },
+            failure = { error -> generator.writeStringField("unreadable", error.reason) }
+        )
+        generator.writeEndObject()
     }
 }

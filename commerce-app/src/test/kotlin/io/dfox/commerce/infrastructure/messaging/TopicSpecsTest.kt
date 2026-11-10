@@ -1,6 +1,5 @@
 package io.dfox.commerce.infrastructure.messaging
 
-import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.product.ProductCreated
@@ -32,7 +31,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
 
-class EventCodecTest {
+class TopicSpecsTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val orderId = OrderId.random()
@@ -41,14 +40,10 @@ class EventCodecTest {
     private val twenty = Money.usd(2000).unwrap()
     private val lines = listOf(SalesLine(productId, quantity = 2, lineTotal = twenty))
 
-    /** Writes [event] and reads it back, checking the key it's kept in order by */
-    private fun <E : Any> roundTrip(codec: EventCodec<E>, event: E, key: String) {
-        assertEquals(key, codec.keyOf(event))
-        assertEquals(event, codec.decode(codec.encode(event)).unwrap())
-    }
+    private fun <E : Any> assertKey(spec: TopicSpec<E>, event: E, key: String) = assertEquals(key, spec.key(event))
 
     @Test
-    fun testReadsBackEverySalesEventAsItWasWritten() {
+    fun testKeysSalesEventsByTheirOrderOrCheckout() {
         val events: List<SalesIntegrationEvent> = listOf(
             SaleRecorded(orderId, lines, total = twenty),
             ReturnAccepted(orderId, returnId, RestockId.random(), lines),
@@ -56,22 +51,22 @@ class EventCodecTest {
             RefundIssued(orderId, returnId, lines, amount = twenty)
         )
 
-        events.forEach { event -> roundTrip(EventCodecs.sales, event, key = orderId.toString()) }
+        events.forEach { event -> assertKey(TopicSpecs.sales, event, key = orderId.toString()) }
         val checkoutId = CheckoutId.random()
-        roundTrip(EventCodecs.sales, CheckoutPaid(checkoutId, ReservationId.random()), key = checkoutId.toString())
+        assertKey(TopicSpecs.sales, CheckoutPaid(checkoutId, ReservationId.random()), key = checkoutId.toString())
     }
 
     @Test
-    fun testReadsBackInventoryAndPaymentsEvents() {
+    fun testKeysInventoryAndPaymentsEventsByTheirOwnKey() {
         val restockId = RestockId.random()
 
-        roundTrip(EventCodecs.inventory, StockRestocked(restockId), key = restockId.toString())
-        roundTrip(EventCodecs.payments, RefundSucceeded("ref_1", "re_1", Money.usd(1050).unwrap()), key = "ref_1")
-        roundTrip(EventCodecs.payments, RefundRejected("ref_1"), key = "ref_1")
+        assertKey(TopicSpecs.inventory, StockRestocked(restockId), key = restockId.toString())
+        assertKey(TopicSpecs.payments, RefundSucceeded("ref_1", "re_1", Money.usd(1050).unwrap()), key = "ref_1")
+        assertKey(TopicSpecs.payments, RefundRejected("ref_1"), key = "ref_1")
     }
 
     @Test
-    fun testReadsBackDomainEventsWithPrivateConstructorsAndExactMoney() {
+    fun testKeysDomainEventsByTheirAggregate() {
         val checkoutId = CheckoutId.random()
         val started = CheckoutStarted(
             checkoutId,
@@ -90,12 +85,12 @@ class EventCodecTest {
             price = Money.usd(1000).unwrap()
         )
 
-        roundTrip(EventCodecs.checkouts, started, key = checkoutId.toString())
-        roundTrip(EventCodecs.products, created, key = productId.toString())
+        assertKey(TopicSpecs.checkouts, started, key = checkoutId.toString())
+        assertKey(TopicSpecs.products, created, key = productId.toString())
     }
 
     @Test
-    fun testReadsBackANestedErrorAndKeysAWebhookWithNoReferenceTogether() {
+    fun testKeysWebhooksWithNoReferenceTogether() {
         val failed = PaymentFailed(
             sequenceNumber = 1,
             createdAt = at,
@@ -104,18 +99,11 @@ class EventCodecTest {
             error = PaymentDeclined(DeclineReason.INSUFFICIENT_FUNDS)
         )
 
-        roundTrip(EventCodecs.paymentWebhooks, failed, key = "unreferenced")
+        assertKey(TopicSpecs.paymentWebhooks, failed, key = "unreferenced")
     }
 
     @Test
-    fun testRefusesATypeThatIsntInTheFamily() {
-        val json = EventCodecs.inventory.encode(StockRestocked(RestockId.random()))
-
-        assertEquals(EventDecodeFailed("Unknown event StockRestocked"), EventCodecs.sales.decode(json).getError())
-    }
-
-    @Test
-    fun testRefusesSomethingThatIsntJson() {
-        assertEquals(true, EventCodecs.sales.decode("not json").getError()?.reason?.startsWith("Can't be read"))
+    fun testKeysAnOperationByTheServiceThatReportedIt() {
+        assertKey(TopicSpecs.operations, JsonMessages.operation(StockRestocked(RestockId.random()), source = "cart"), key = "cart")
     }
 }

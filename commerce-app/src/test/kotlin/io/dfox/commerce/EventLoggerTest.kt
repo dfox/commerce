@@ -2,10 +2,13 @@ package io.dfox.commerce
 
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
-import io.dfox.commerce.infrastructure.messaging.EventCodecs
 import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.infrastructure.messaging.EventParked
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.JsonMessages
+import io.dfox.commerce.infrastructure.messaging.TopicSpec
+import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.UnreadableRecordLog
 import io.dfox.commerce.domain.sales.checkout.CheckoutClosed
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
 import io.dfox.commerce.domain.sales.checkout.EndReason
@@ -37,6 +40,7 @@ import io.dfox.commerce.service.sales.cart.CartServiceError.CartRefused
 import io.dfox.commerce.service.backoffice.AdminServiceError.InvalidProduct
 import io.dfox.commerce.service.sales.cart.CartSnapshotsUpdated
 import io.dfox.commerce.service.ServiceError
+import io.dfox.commerce.service.ServiceEvent
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutRefused
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutExpiryFailed
 import io.dfox.commerce.validation.Required
@@ -57,14 +61,17 @@ class EventLoggerTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
-    /** Logs [messages], each written as the application writes them to a topic */
+    /** Logs [messages] as the application puts them on a topic: a service's as an operation, and an event as it is */
     private fun logged(vararg messages: Any): List<ILoggingEvent> =
-        loggedFrom(InMemoryEventLog("operations", partitionCount = 1)) { log ->
-            messages.forEach { message -> log.publish("test", JsonMessages.encode(message, key = "test")) }
+        loggedFrom(InMemoryEventLog(TopicSpec<Any>("test") { "test" }, partitionCount = 1)) { log ->
+            messages.forEach { message ->
+                val reported = message is ServiceEvent || message is ServiceError
+                log.publish(if (reported) JsonMessages.operation(message, source = "test") else message)
+            }
         }
 
     /** What the logger logs from [log], once [publish] has put records in it */
-    private fun loggedFrom(log: EventLog, publish: suspend (EventLog) -> Unit): List<ILoggingEvent> = runBlocking {
+    private fun <E : Any> loggedFrom(log: EventLog<E>, publish: suspend (EventLog<E>) -> Unit): List<ILoggingEvent> = runBlocking {
         val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger") as Logger
         val appender = ListAppender<ILoggingEvent>().apply { start() }
         logger.addAppender(appender)
@@ -285,15 +292,31 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testARecordThatIsntAnEnvelopeIsLoggedAsTextAndLoggingContinues() {
-        val logged = loggedFrom(InMemoryEventLog("operations", partitionCount = 1)) { log ->
-            log.publish("test", "Not JSON")
-            log.publish("test", JsonMessages.encode(CartSnapshotsUpdated(at, 1), key = "test"))
+    fun testARecordThatCantBeReadIsLoggedAsAWarningAndLoggingContinues() {
+        val operations = InMemoryEventLog(TopicSpecs.operations, partitionCount = 1)
+        val logged = loggedFrom(UnreadableRecordLog(operations, key = "broken", reason = "Unknown event")) { log ->
+            log.publish(JsonMessages.operation(CartSnapshotsUpdated(at, 1), source = "broken"))
+            log.publish(JsonMessages.operation(CartSnapshotsUpdated(at, 2), source = "test"))
         }
 
         assertEquals(Level.WARN, logged[0].level)
-        assertEquals("operations p0@0: Not JSON", logged[0].formattedMessage)
+        assertEquals("operations p0@0 can't be read: Unknown event", logged[0].formattedMessage)
         assertEquals("CartSnapshotsUpdated", logged[1].json()["type"].asText())
+    }
+
+    @Test
+    fun testLogsWhereAParkedRecordIsAndWhatItHeld() = runBlocking {
+        val event = StockRestocked(RestockId.random())
+        val log = InMemoryEventLog(TopicSpecs.inventory, partitionCount = 1)
+        log.publish(event)
+        val record = log.readAll().single()
+
+        val json = logged(EventParked(at, group = "test", record, attempts = 10, lastError = "Down")).single().json()
+
+        assertEquals("inventory", json["payload"]["record"]["log"].asText())
+        assertEquals("p0@0", json["payload"]["record"]["position"].asText())
+        assertEquals(event.key, json["payload"]["record"]["key"].asText())
+        assertEquals(event.restockId.toString(), json["payload"]["record"]["event"]["restockId"].asText())
     }
 
     @Test
@@ -313,8 +336,8 @@ class EventLoggerTest {
         val restockId = RestockId.random()
         val event = StockRestocked(restockId)
 
-        val logged = loggedFrom(InMemoryEventLog("inventory", partitionCount = 1)) { log ->
-            log.publish(event.key, EventCodecs.inventory.encode(event))
+        val logged = loggedFrom(InMemoryEventLog(TopicSpecs.inventory, partitionCount = 1)) { log ->
+            log.publish(event)
         }.single()
 
         assertEquals(Level.INFO, logged.level)

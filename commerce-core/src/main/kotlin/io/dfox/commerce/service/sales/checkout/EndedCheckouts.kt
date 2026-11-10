@@ -1,4 +1,4 @@
-package io.dfox.commerce.service.sales.cart
+package io.dfox.commerce.service.sales.checkout
 
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok

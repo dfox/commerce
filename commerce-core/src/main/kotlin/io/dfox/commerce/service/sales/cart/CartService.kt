@@ -11,7 +11,6 @@ import io.dfox.commerce.service.sales.cart.CartServiceError.ProductsNotFound
 import io.dfox.commerce.domain.sales.cart.*
 import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
 import io.dfox.commerce.domain.inventory.*
-import io.dfox.commerce.domain.inventory.published.*
 import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.*
 import kotlinx.coroutines.CancellationException
@@ -23,6 +22,7 @@ import io.dfox.commerce.service.ServiceEvent
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.findEvery
 import io.dfox.commerce.service.now
+import io.dfox.commerce.service.sales.checkout.releaseEndedCheckout
 
 class CartService(
     private val cartRepository: CartRepository,
@@ -186,7 +186,7 @@ class CartService(
                         changes = product.changesSince(findAsAdded(item), price)
                     )
                 }
-                CartView(cart, items, items.map { it.lineTotal }.reduceOrNull(Money::plus))
+                CartView(cart, items, items.map { it.lineTotal }.fold(Money.zero(Money.USD), Money::plus))
             }
 
     /**

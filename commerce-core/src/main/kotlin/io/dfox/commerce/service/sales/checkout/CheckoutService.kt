@@ -31,7 +31,6 @@ import io.dfox.commerce.service.ServiceEvent
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.findEvery
 import io.dfox.commerce.service.now
-import io.dfox.commerce.service.sales.cart.releaseEndedCheckout
 
 /**
  * Takes a cart through checkout. The checkout decides what can happen, such as whether it can

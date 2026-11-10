@@ -1,0 +1,96 @@
+/** What the payment processor did, on the payment-webhooks topic */
+@namespace("io.dfox.commerce.avro.paymentwebhooks")
+protocol PaymentWebhooks {
+    import idl "common.avdl";
+
+    enum DeclineReason {
+        CARD_DECLINED,
+        INSUFFICIENT_FUNDS,
+        EXPIRED_CARD,
+        PROCESSING_ERROR
+    }
+
+    record PaymentDeclined {
+        DeclineReason reason;
+    }
+
+    record InvalidPaymentMethod {
+        string token;
+    }
+
+    record PaymentUnavailable {
+    }
+
+    record AuthorizationNotFound {
+        string authorizationId;
+    }
+
+    record AuthorizationClosed {
+        string authorizationId;
+    }
+
+    record CaptureNotFound {
+        string captureId;
+    }
+
+    record RefundExceedsCapture {
+        string captureId;
+        io.dfox.commerce.avro.Money refundable;
+        io.dfox.commerce.avro.Money requested;
+    }
+
+    record RefundRefused {
+        string captureId;
+    }
+
+    record PaymentAuthorized {
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        string reference;
+        string authorizationId;
+        io.dfox.commerce.avro.Money amount;
+    }
+
+    record PaymentCaptured {
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        string reference;
+        string authorizationId;
+        string captureId;
+        io.dfox.commerce.avro.Money amount;
+    }
+
+    record PaymentVoided {
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        string reference;
+        string authorizationId;
+    }
+
+    record PaymentRefunded {
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        string reference;
+        string captureId;
+        string refundId;
+        io.dfox.commerce.avro.Money amount;
+    }
+
+    /** A call the processor refused or couldn't complete, and why */
+    record PaymentFailed {
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        union { null, string } reference = null;
+        union { null, string } authorizationId = null;
+        union {
+            PaymentDeclined,
+            InvalidPaymentMethod,
+            PaymentUnavailable,
+            AuthorizationNotFound,
+            AuthorizationClosed,
+            CaptureNotFound,
+            RefundExceedsCapture,
+            RefundRefused
+        } error;
+    }
+}

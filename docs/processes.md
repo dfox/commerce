@@ -21,7 +21,7 @@ Choreography needs events to arrive, but a `SharedFlow` can drop them, and nothi
 | **Integration events** | Each context publishes a small, stable set of public events, separate from its internal domain events | `SalesIntegrationEvent`, `InventoryIntegrationEvent` and `PaymentsIntegrationEvent`, in each context's `published` package |
 | **Transactional outbox** | An event is written in the same step as the change it describes, so neither can happen without the other | Each context's repositories append to its `Outbox` under the same lock as the save, as a database transaction would write both |
 | **A relay** | Copies an outbox to its topic, in order, and marks each event sent only once the topic has it | `OutboxRelay`, one per outbox |
-| **A partitioned log** | Holds a context's events as JSON for anyone to read. Events with the same key keep their order. | `EventLog`, with `InMemoryEventLog` working as a Kafka topic with two partitions |
+| **A partitioned log** | Holds a context's events for anyone to read. Events with the same key keep their order. | `EventLog`, with `InMemoryEventLog` working as a Kafka topic with two partitions |
 | **Consumer groups** | Each subscriber reads at its own pace, and the log remembers how far each has got | `EventConsumer`, one group per `Subscription` |
 | **Idempotent handlers** | An event is marked handled only after it's handled, so it can arrive twice, and handling it twice must be harmless | Each handler checks whether its work has already happened |
 
@@ -31,18 +31,18 @@ Choreography needs events to arrive, but a `SharedFlow` can drop them, and nothi
 
 **A consumer says what happened, and the log decides what to do.** `Subscription` polls, decodes and handles each record, then calls `acknowledge` or `retryLater`. The retry policy is the log's: a record is tried again 200ms later, then 400ms, and so on, doubling up to 30 seconds. After 10 failures in a row, which is about 80 seconds, the log parks it so that the records behind it can go on, and the subscription reports `EventParked` to the operations topic for a person to look at. A record that can't be decoded fails the same way. A handler that throws is a bug, so it's reported as `SubscriptionHandlerFailed`, and its record is tried again like any other.
 
-**Waking up is only a hint.** A relay waits for its outbox to fill and a subscription for its log to grow, but both also poll every second, so a missed signal costs a second at most, never an event.
+**Waking up is only a hint.** A relay waits for its outbox to fill, and a subscription asks its consumer to wait for a record to arrive or be due again, as Kafka's `poll` does. Both also poll every second, so a missed signal costs a second at most, never an event.
 
 ## Topics
 
 Integration events aren't the only thing on the broker. Everything the application does goes to one of four kinds of topic, which share the same machinery but play different parts. [Events, logging and projections](events.md#every-change-goes-to-a-topic) has the detail.
 
-| Kind | Topics | Key | Encoding | Read by |
+| Kind | Topics | Key | Carries | Read by |
 |---|---|---|---|---|
-| **Integration** | `sales`, `inventory`, `payments` | The order, restock or reference | Jackson, from the classes in each context's `published` package | Other contexts, the read models, the logger |
-| **Domain events** | `carts`, `checkouts`, `orders`, `products`, `stock` | The aggregate's ID | Jackson | `/events`, the logger |
-| **Webhooks** | `payment-webhooks` | The payment's reference | Jackson | `/events`, the logger |
-| **Operations** | `operations` | The service's name | Jackson, written only | The logger |
+| **Integration** | `sales`, `inventory`, `payments` | The order, restock or reference | The classes in each context's `published` package | Other contexts, the read models, the logger |
+| **Domain events** | `carts`, `checkouts`, `orders`, `products`, `stock` | The aggregate's ID | Each aggregate's events | `/events`, the logger |
+| **Webhooks** | `payment-webhooks` | The payment's reference | `PaymentEvent` | `/events`, the logger |
+| **Operations** | `operations` | The service's name | `OperationRecord`, written only | The logger |
 
 **The repositories stay the store of record, and topics are copies.** A repository saves an aggregate's events and checks its version, and its outbox carries a copy to the topic. Using the broker as the event store instead would mean no version check per aggregate, since a topic can't refuse a write that conflicts, and loading one cart would mean reading a whole partition. That's a well-known trap, so the two jobs stay apart.
 
@@ -94,7 +94,8 @@ Some choices make the move easier:
 
 - **Positions are opaque.** `LogPosition` is only passed back to the log that made it, because a Kafka offset is a number in a partition, and a Pulsar `MessageId` isn't a number at all.
 - **The consumer reports outcomes rather than moving a checkpoint.** Kafka and Pulsar retry in different ways, so `Subscription` only says whether a record was handled, and the log carries that out.
-- **Records are JSON in an envelope.** A broker carries bytes, so every message is written by Jackson from its class, as described in [Integration events on the wire](events.md#integration-events-on-the-wire).
+- **Logs carry events, not bytes.** Encoding belongs to the log, so a broker's log can use its own format, such as Avro, and the in-memory log needn't encode at all. A record the log can't read still arrives, as an `EventDecodeFailed`, so it's retried and parked rather than lost. See [Integration events on the wire](events.md#integration-events-on-the-wire).
+- **One contract for every log.** `EventLogContract`, in `commerce-messaging`'s test fixtures, says what a log must do, partition by partition, so a broker's log can be held to the same rules as the one the other tests use.
 - **Status is a backlog.** Both brokers report how far behind a consumer is, but neither has one global position to compare, so the panel shows a backlog and each partition's progress.
 
 What would still need work *(inferred)*: versioned schemas, such as with a schema registry, once the contexts are deployed separately and can't change together, consumer rebalancing when a subscription runs on more than one server, and replaying parked records.

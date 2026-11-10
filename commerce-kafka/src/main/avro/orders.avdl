@@ -1,0 +1,60 @@
+/** An order's events, on the orders topic */
+@namespace("io.dfox.commerce.avro.orders")
+protocol Orders {
+    import idl "common.avdl";
+
+    /** What was bought, as it was then, with its text keyed by language tag, such as "es-MX" */
+    record OrderLine {
+        uuid productId;
+        string sku;
+        map<io.dfox.commerce.avro.ProductText> translations;
+        int quantity;
+        io.dfox.commerce.avro.Money unitPrice;
+    }
+
+    record ReturnLine {
+        uuid productId;
+        int quantity;
+        io.dfox.commerce.avro.Money unitPrice;
+    }
+
+    /** An order's first event, whose sequence number is always 0 */
+    record OrderPlaced {
+        uuid orderId;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid cartId;
+        array<OrderLine> lines;
+        string captureId;
+    }
+
+    record ReturnStarted {
+        uuid orderId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid returnId;
+        array<ReturnLine> lines;
+    }
+
+    record ReturnRestocked {
+        uuid orderId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid returnId;
+    }
+
+    record ReturnRefunded {
+        uuid orderId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid returnId;
+        string refundId;
+        array<ReturnLine> lines;
+    }
+
+    record ReturnRefundFailed {
+        uuid orderId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid returnId;
+    }
+}

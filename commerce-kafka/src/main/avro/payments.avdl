@@ -1,0 +1,15 @@
+/** Payments' integration events, on the payments topic */
+@namespace("io.dfox.commerce.avro.payments")
+protocol Payments {
+    import idl "common.avdl";
+
+    record RefundSucceeded {
+        string reference;
+        string refundId;
+        io.dfox.commerce.avro.Money amount;
+    }
+
+    record RefundRejected {
+        string reference;
+    }
+}

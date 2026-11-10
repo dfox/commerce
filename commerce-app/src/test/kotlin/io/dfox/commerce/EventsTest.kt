@@ -42,7 +42,7 @@ import kotlin.time.Instant
 class EventsTest {
 
     /** Waits until [log] has a record of [type], as one written in the background will */
-    private suspend fun EventLog.await(type: String) =
+    private suspend fun EventLog<*>.await(type: String) =
         withTimeout(10.seconds) {
             while (type !in types()) {
                 delay(5)

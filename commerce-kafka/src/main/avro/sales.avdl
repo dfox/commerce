@@ -1,0 +1,44 @@
+/** Sales' integration events, on the sales topic */
+@namespace("io.dfox.commerce.avro.sales")
+protocol Sales {
+    import idl "common.avdl";
+
+    /** What [quantity] of a product cost, at the price the order paid */
+    record SalesLine {
+        uuid productId;
+        int quantity;
+        io.dfox.commerce.avro.Money lineTotal;
+    }
+
+    record SaleRecorded {
+        uuid orderId;
+        array<SalesLine> lines;
+        io.dfox.commerce.avro.Money total;
+    }
+
+    record CheckoutPaid {
+        uuid checkoutId;
+        uuid reservationId;
+    }
+
+    record ReturnAccepted {
+        uuid orderId;
+        uuid returnId;
+        uuid restockId;
+        array<SalesLine> lines;
+    }
+
+    record RefundRequested {
+        uuid orderId;
+        uuid returnId;
+        string captureId;
+        io.dfox.commerce.avro.Money amount;
+    }
+
+    record RefundIssued {
+        uuid orderId;
+        uuid returnId;
+        array<SalesLine> lines;
+        io.dfox.commerce.avro.Money amount;
+    }
+}

@@ -1,0 +1,53 @@
+/** A checkout's events, on the checkouts topic */
+@namespace("io.dfox.commerce.avro.checkouts")
+protocol Checkouts {
+    import idl "common.avdl";
+
+    enum EndReason {
+        CANCELLED,
+        EXPIRED,
+        CART_CHANGED
+    }
+
+    record CheckoutLine {
+        uuid productId;
+        int quantity;
+        io.dfox.commerce.avro.Money unitPrice;
+    }
+
+    /** A checkout's first event, whose sequence number is always 0 */
+    record CheckoutStarted {
+        uuid checkoutId;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid cartId;
+        int cartVersion;
+        uuid reservationId;
+        array<CheckoutLine> lines;
+        @logicalType("timestamp-nanos") long expiresAt;
+    }
+
+    record CheckoutCompletionBegan {
+        uuid checkoutId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+    }
+
+    record CheckoutCompletionAbandoned {
+        uuid checkoutId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+    }
+
+    record CheckoutCompleted {
+        uuid checkoutId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+    }
+
+    record CheckoutEnded {
+        uuid checkoutId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        EndReason reason;
+    }
+}

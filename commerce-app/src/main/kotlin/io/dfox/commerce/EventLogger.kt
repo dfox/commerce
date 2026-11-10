@@ -1,18 +1,16 @@
 package io.dfox.commerce
 
-import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.node.ObjectNode
+import com.github.michaelbull.result.mapBoth
+import io.dfox.commerce.infrastructure.messaging.EventConsumer
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.JsonMessages
 import io.dfox.commerce.infrastructure.messaging.LogRecord
+import io.dfox.commerce.infrastructure.messaging.OperationRecord
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -22,35 +20,38 @@ private val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger")
 /**
  * Logs every record in [logs], as the consumer group "logger". This is the only logging in the
  * application's own code, because its state and actions all go to a topic. Each record is logged
- * at the level its envelope gives, as its envelope with its log and position, and a failure's
- * stack trace follows the JSON. Being a group, it carries on where it left off, as it would
- * after a restart with a broker.
+ * as JSON in its envelope, with its log and position, at the level the envelope gives, and a
+ * failure's stack trace follows the JSON. Being a group, it carries on where it left off, as it
+ * would after a restart with a broker.
  */
 class EventLogger(
-    private val logs: List<EventLog>,
+    logs: List<EventLog<*>>,
     private val pollInterval: Duration = 1.seconds
 ) {
-    private val consumers = logs.map { it.consumer(GROUP) }
+    private val consumers: List<EventConsumer<*>> = logs.map { it.consumer(GROUP) }
 
     /** Logs everything that's waiting, and returns how many it logged */
-    suspend fun runOnce(): Int =
-        consumers.sumOf { consumer ->
-            val records = consumer.poll(BATCH_SIZE).flatten()
-            records.forEach { record ->
-                log(record)
-                consumer.acknowledge(record)
-            }
-            records.size
-        }
+    suspend fun runOnce(): Int = consumers.sumOf { consumer -> logBatch(consumer, Duration.ZERO) }
 
-    /** Keeps logging until [scope] is cancelled, waking when a log grows, or polling */
+    /** Keeps logging until [scope] is cancelled, reading each log side by side, as a broker would */
     fun launchIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.Default) {
-        while (true) {
-            val seen = logs.map { it.size.value }
-            val _ = runOnce()
-            val grown = logs.mapIndexed { index, log -> log.size.filter { it > seen[index] } }
-            val _ = withTimeoutOrNull(pollInterval) { merge(*grown.toTypedArray()).first() }
+        consumers.forEach { consumer ->
+            launch {
+                while (true) {
+                    val _ = logBatch(consumer, pollInterval)
+                }
+            }
         }
+    }
+
+    /** Logs what [consumer] has ready, waiting up to [wait] for something, and returns how many */
+    private suspend fun <E : Any> logBatch(consumer: EventConsumer<E>, wait: Duration): Int {
+        val records = consumer.poll(BATCH_SIZE, wait).flatten()
+        records.forEach { record ->
+            log(record)
+            consumer.acknowledge(record)
+        }
+        return records.size
     }
 
     private companion object {
@@ -59,18 +60,29 @@ class EventLogger(
     }
 }
 
-private fun log(record: LogRecord) {
-    val envelope = try {
-        JsonMessages.mapper.readTree(record.value) as? ObjectNode
-    } catch (_: JsonProcessingException) {
-        null
+private fun log(record: LogRecord<*>) {
+    record.event.mapBoth(
+        success = { event -> log(record, envelopeOf(event, record.key)) },
+        // A record that can't be read must not stop everything after it from being logged
+        failure = { error -> logger.warn("${record.log} ${record.position} can't be read: ${error.reason}") }
+    )
+}
+
+/** An operation was written as JSON by the service that reported it, and anything else is written here */
+private fun envelopeOf(event: Any, key: String): ObjectNode =
+    if (event is OperationRecord) {
+        JsonMessages.mapper.createObjectNode()
+            .put("type", event.type)
+            .put("level", event.level)
+            .put("key", key)
+            .set<ObjectNode>("payload", JsonMessages.mapper.readTree(event.payload))
+            .apply { event.stackTrace?.let { put("stackTrace", it) } }
     }
-    if (envelope == null) {
-        // A record that isn't an envelope must not stop everything after it from being logged
-        logger.warn("${record.log} ${record.position}: ${record.value}")
-        return
+    else {
+        JsonMessages.envelope(event, key)
     }
-    // An integration event has no level, since it's a fact for other contexts rather than a report
+
+private fun log(record: LogRecord<*>, envelope: ObjectNode) {
     val level = envelope.remove("level")?.asText()
     val stackTrace = envelope.remove("stackTrace")?.asText()
     val json = JsonMessages.mapper.createObjectNode()

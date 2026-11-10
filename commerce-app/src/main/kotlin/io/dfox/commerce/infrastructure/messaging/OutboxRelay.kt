@@ -13,15 +13,14 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Sends what's waiting in [outbox] to [log], in order, encoded by [codec]. An event is marked sent
+ * Sends what's waiting in [outbox] to [log], in order. An event is marked sent
  * only after the log has it, so one can be sent twice if the relay stops in between, which the
  * subscribers allow for. With a database and a broker, this would be Debezium reading the outbox
  * table, or a poller.
  */
 class OutboxRelay<E : Any>(
     private val outbox: InMemoryOutbox<E>,
-    private val log: EventLog,
-    private val codec: EventCodec<E>,
+    private val log: EventLog<E>,
     private val pollInterval: Duration = 1.seconds
 ) {
     private val lock = Mutex()
@@ -31,7 +30,7 @@ class OutboxRelay<E : Any>(
         lock.withLock {
             val pending = outbox.findPending()
             pending.forEach { entry ->
-                log.publish(codec.keyOf(entry.event), codec.encode(entry.event))
+                log.publish(entry.event)
                 outbox.markSent(entry.id)
             }
             pending.size

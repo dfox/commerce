@@ -56,11 +56,14 @@ The application is split into Gradle modules, so each layer can only use what it
 |---|---|---|
 | `commerce-validation` | `validation`: validation functions and their errors | `kotlin-result` |
 | `commerce-core` | `domain`: aggregates, events, errors, and repository and payment interfaces<br>`service`: `CartService`, `CheckoutService`, `AdminService` | `commerce-validation`, `kotlin-result`, coroutines |
+| `commerce-messaging` | `infrastructure.messaging`: the broker-neutral port, `EventLog` and `EventConsumer`, and `InMemoryEventLog`. Its test fixtures hold `EventLogContract`, which every log must pass | `commerce-core` |
+| `commerce-kafka` | `infrastructure.messaging.kafka`: each topic's events as Avro, from the IDL in `src/main/avro`. The log on Kafka is still to come | `commerce-messaging`, Avro |
 | `commerce-http` | `http`: routes and serialization<br>`api`: wire types and domain-to-wire mapping<br>the React frontend's build | `commerce-core`, Ktor, Jackson |
-| `commerce-app` | `infrastructure`: in-memory repositories, the fake payment processor, periodic jobs, and the sales read model with its revenue total<br>`Dependencies`, `Fixtures`, `EventLogger`, `main` | All of the above, Netty, logback |
+| `commerce-app` | `infrastructure`: in-memory repositories, the fake payment processor, periodic jobs, the relays and subscriptions, and the sales read model with its revenue total<br>`Dependencies`, `Fixtures`, `EventLogger`, `main` | All of the above, Netty, logback |
 
 - **`commerce-core` has no framework or infrastructure.** It can't log, use Ktor, read a repository's implementation or schedule work. It uses coroutines only because its functions suspend and its events are flows. `now()` in `service/Clock.kt` is its only access to the clock.
 - **`commerce-http` never sees infrastructure.** Each route makes one service call and converts what it returns to wire types with `toApi`. Where a response needs several aggregates, the service returns a view, such as `CartView`, so lookups and money arithmetic stay out of the HTTP layer. The wire types are separate from the domain ones, so the API can differ from the model.
+- **`commerce-messaging` is the seam for a broker.** Logs carry events as objects, and how they're written down is each log's own business, so the in-memory log doesn't write them at all and service tests need no broker. A broker's log only has to pass the same `EventLogContract`.
 - **`commerce-app` puts it together.** `Dependencies` is a plain class that builds the repositories and services, taking repositories as default arguments so tests can swap one. It seeds the data from `Fixtures` through the same events as anything else.
 - **`SourceRulesTest` checks what the compiler can't**, such as no `var` in the domain and no `unwrap` in main code. See [Build and test](docs/build-and-test.md#architecture-rules).
 
@@ -82,7 +85,7 @@ Within `domain`, `service` and `infrastructure`, packages are grouped by [bounde
 | | `payments.published` | `PaymentsIntegrationEvent` | | |
 | Reporting | `reporting` | | `ProductSales`, `ProductSalesReport` | `InMemoryProductSalesReport` |
 | Back office | `backoffice` | | `AdminService` | |
-| Every context | the root | `IntegrationEvent` | `ServiceLog`, `DomainEventFeed`, `SubscriptionMonitor`, `MessagingStatus` | `messaging`: `Topics`, `Outboxes`, `OutboxRelay`, `InMemoryEventLog`, `Subscription`, `EventCodec`, `TopicServiceLog`, `TopicDomainEventFeed` |
+| Every context | the root | `IntegrationEvent` | `ServiceLog`, `DomainEventFeed`, `SubscriptionMonitor`, `MessagingStatus` | `messaging`: `Topics`, `TopicSpecs`, `Outboxes`, `OutboxRelay`, `Subscription`, `TopicServiceLog`, `TopicDomainEventFeed`, and in `commerce-messaging`, `EventLog` and `InMemoryEventLog` |
 
 ### How a change travels
 
@@ -102,7 +105,7 @@ App.tsx ──HTTP──▶ ShopRouting.kt ──▶ CartService / CheckoutServi
 - **Commands** go through an aggregate that decides what happened, producing an event that's then saved.
 - **Queries** read from the repositories and compose read models, such as a cart with its product details, or a product with its availability.
 - **Domain events** are copied to a topic for each aggregate, which the event log in the UI follows. The repositories stay the store of record.
-- **Integration events** carry what one context tells the others. They're written to the context's outbox with each change, relayed as JSON to its topic, and delivered by subscriptions, which is how reporting is kept up to date and how returns are [choreographed](docs/processes.md).
+- **Integration events** carry what one context tells the others. They're written to the context's outbox with each change, relayed to its topic, and delivered by subscriptions, which is how reporting is kept up to date and how returns are [choreographed](docs/processes.md).
 
 Apart from the sales, there's no separate read store: reads and writes share a repository. The sales show what a separate one involves: it's built from events, can be rebuilt, and can lag. Carts are fully event sourced, rebuilt from their events on top of a snapshot, while the other aggregates also keep their current state. [How aggregates are stored](docs/domain.md#how-aggregates-are-stored) has the detail.
 

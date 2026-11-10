@@ -408,6 +408,14 @@ class CartServiceTest {
     }
 
     @Test
+    fun testAnEmptyCartTotalsZero() = runBlocking {
+        saveCart()
+        val view = service.removeItem(cartId, productA).unwrap()
+
+        assertEquals(Money.zero(Money.USD), view.total)
+    }
+
+    @Test
     fun testFindCartReportsEveryProductThatIsMissing() = runBlocking {
         saveCart()
         val _ = service.addItem(cartId, productB, 1).unwrap()

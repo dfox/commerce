@@ -38,6 +38,8 @@ rootProject.name = "commerce"
 include(
     "commerce-validation",
     "commerce-core",
+    "commerce-messaging",
+    "commerce-kafka",
     "commerce-http",
     "commerce-app"
 )

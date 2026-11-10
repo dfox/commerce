@@ -6,24 +6,28 @@ Application code doesn't log. Everything it does goes to a topic, as it would on
 
 ## Every change goes to a topic
 
-| Topic | Holds | Written by | Encoded by |
+| Topic | Holds | Written by | Carries |
 |---|---|---|---|
-| `sales`, `inventory`, `payments` | Each context's integration events, keyed by their own `key` | Repositories, through an outbox | `EventCodecs` |
-| `carts`, `checkouts`, `orders`, `products`, `stock` | Each aggregate's domain events, keyed by its ID | Repositories, through an outbox | `EventCodecs` |
-| `payment-webhooks` | What the payment processor did, and each call it refused, keyed by reference | The processor, which queues them as a vendor queues webhooks | `EventCodecs` |
-| `operations` | Services' events and every error they return, keyed by the service's name | Services, through the `ServiceLog` port | `JsonMessages` |
+| `sales`, `inventory`, `payments` | Each context's integration events, keyed by their own `key` | Repositories, through an outbox | The events |
+| `carts`, `checkouts`, `orders`, `products`, `stock` | Each aggregate's domain events, keyed by its ID | Repositories, through an outbox | The events |
+| `payment-webhooks` | What the payment processor did, and each call it refused, keyed by reference | The processor, which queues them as a vendor queues webhooks | The events |
+| `operations` | Services' events and every error they return, keyed by the service's name | Services, through the `ServiceLog` port | `OperationRecord`, with its payload as JSON |
+
+Each topic's name and key are a `TopicSpec`, and `TopicSpecs` has one for each.
 
 **A repository puts its events in an outbox under the same lock as the save**, so an event is only sent once it really was saved, and with a database none would be lost if the process stopped before it was sent. Unlike a `SharedFlow`, which drops events when a subscriber falls behind, a topic keeps them until each reader has got to them.
 
 **Services report through a port.** `ServiceLog` is an interface in `service`, with `recordEvent` and `recordError`, and every service takes one. `TopicServiceLog` in infrastructure writes to the operations topic. There's no change to write an error with, so it goes straight to the topic rather than through an outbox. If the topic can't take it, it goes to the application's logger instead, because losing a report mustn't fail the request.
 
-**Every message is written by Jackson from its class.** `JsonMessages` writes each one in the envelope `{"type", "level", "key", "payload"}`, and a failure adds its `stackTrace`. It needs no annotations in the domain. An `EventCodec` reads an event back as the type its envelope names, from its family's sealed subclasses, such as every `SalesIntegrationEvent`, and `EventCodecs` has one for each topic. Computed properties, such as an order's `total`, are written for people to read and ignored when read back. The operations topic is only written, since only the logger reads it.
+**A topic carries events, and how they're written down is up to its log.** `EventLog<E>` publishes and delivers events as objects, so `InMemoryEventLog` keeps them as they are and never encodes them. A broker's log encodes them in its own format, so the format never reaches the services, the handlers or their tests. A record a log can't read arrives as an `EventDecodeFailed`, so it's retried and then parked like any other failure.
+
+**An operation is written as JSON when it's reported.** There are many kinds of service event and error, and only people read them, so rather than each being its own type on the wire, `TopicServiceLog` turns each into an `OperationRecord`. That holds its `type`, its `level`, the reporting service as its `source`, the message as a JSON `payload` written by Jackson from its class, and a failure's `stackTrace`. The operations topic is only written, since only the logger reads it.
 
 **The operations topic keeps only the newest 10,000 records in each partition**, because every refused request adds one. The others keep everything, as the repositories do.
 
 ## Logging
 
-`EventLogger` reads every topic as the consumer group `logger` and writes each record to logback as JSON under the `io.dfox.commerce.EventLogger` logger. That's the only logging in the application's own code. Ktor still logs its own errors.
+`EventLogger` reads every topic as the consumer group `logger`, one coroutine for each, and writes each record to logback as JSON under the `io.dfox.commerce.EventLogger` logger. `JsonMessages` writes each event in the envelope `{"type", "level", "key", "payload"}` by reflection, with no annotations in the domain, and an operation's envelope is built from its record. That's the only logging in the application's own code. Ktor still logs its own errors.
 
 | Message | Topic | Level |
 |---|---|---|
@@ -36,7 +40,7 @@ Application code doesn't log. Everything it does goes to a topic, as it would on
 
 A caller's error is a warning because the caller caused it and has already been told. A background failure has no caller, so the log is the only place it appears.
 
-The level is decided when a message is written, and goes in its envelope, since the logger only sees JSON. Each line is the envelope with the record's topic and position, such as `{"type":"StockReceived","log":"stock","position":"p0@12","key":"…","payload":{…}}`. Being a consumer group, the logger carries on from where it got to, so with a broker it would pick up after a restart, and topics are logged side by side rather than in one global order.
+An operation's level is decided when it's reported, and an event's when it's logged. Each line is the envelope with the record's topic and position, such as `{"type":"StockReceived","log":"stock","position":"p0@12","key":"…","payload":{…}}`. Being a consumer group, the logger carries on from where it got to, so with a broker it would pick up after a restart, and topics are logged side by side rather than in one global order.
 
 ## The event stream over SSE
 
@@ -68,13 +72,12 @@ The pure fold and the interface, `ProductSalesReport`, are in `service.reporting
 
 ## Integration events on the wire
 
-A context's topic holds its integration events as JSON, so another context could read them without sharing any code. They're written like any other message:
+In memory, a topic holds each event as the object it is, so nothing is written down. A broker needs bytes, so `commerce-kafka` writes every topic's events as Avro. Its log on Kafka, with schemas registered in Apicurio, isn't built yet, but the schemas and the mappings to and from them are.
 
-```json
-{"type": "SaleRecorded", "level": "INFO", "key": "<order ID>", "payload": {"orderId": "…", "lines": […], "total": {"amount": 20.00, "currency": "USD"}}}
-```
-
-- **The classes are the contract.** The JSON follows each event's class in its context's `published` package, so changing a published event changes what's on the topic. That's simpler than writing each payload by hand, at the cost of nothing keeping the shape stable on its own *(inferred)*: a renamed property changes the contract quietly, and a record written before the change can no longer be read.
-- **A type a reader doesn't know returns `EventDecodeFailed`**, so the record is tried again and then parked rather than misread.
-- **Money keeps its decimal places.** Its amount is written as a number, such as `20.00`, and read back exactly, since `Money` refuses `20.0` for dollars.
-- **`EventCodecTest` reads each integration event back as it was written**, along with domain events that have private constructors, exact money and nested errors.
+- **The schemas are the contract.** Each topic's records are declared in Avro IDL in `commerce-kafka/src/main/avro`, one file per topic, such as `sales.avdl`, with shared types such as `Money` in `common.avdl`. `GenerateAvro`, a task in `build-logic`, turns them into Java classes under `io.dfox.commerce.avro`. Changing a schema changes what other readers can read, so it's a visible change rather than a renamed property.
+- **Each event is its own record type**, so its schema can change on its own, and a topic holds several types, as a sealed family does.
+- **A mapping per family converts both ways.** `SalesAvro` and the others are internal to `commerce-kafka`. Writing matches the sealed family exhaustively, so a new event doesn't build until it has a record. Reading checks each value as the domain does, such as `Money.of` and `Sku.of`, and returns `EventDecodeFailed` for a value it refuses or a type the family doesn't have.
+- **Values keep their meaning.** IDs use Avro's `uuid` type and times its `timestamp-nanos`, so nothing is rounded. Money is a record of a decimal string and a currency, such as `{"amount": "20.00", "currency": "USD"}`, because Avro's own decimals fix their places in the schema, and the places depend on the currency. Product text is a map keyed by language tag, such as `es-MX`.
+- **Operations share one schema.** `OperationRecord` carries a JSON payload, so a new service error needs no schema.
+- **Avro only builds classes it trusts** when it reads a record, so that bytes from a topic can't name any class. `trustEventClasses()` adds the generated package.
+- **`AvroMappingTest` writes every event as Avro bytes and reads it back**, checking that each family has an example of every type, and every enum value and payment error is covered.

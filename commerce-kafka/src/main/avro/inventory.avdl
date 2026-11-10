@@ -1,0 +1,7 @@
+/** Inventory's integration events, on the inventory topic */
+@namespace("io.dfox.commerce.avro.inventory")
+protocol Inventory {
+    record StockRestocked {
+        uuid restockId;
+    }
+}

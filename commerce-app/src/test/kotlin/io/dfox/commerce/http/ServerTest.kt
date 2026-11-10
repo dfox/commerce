@@ -1,7 +1,6 @@
 package io.dfox.commerce.http
 
 import io.dfox.commerce.infrastructure.messaging.Outboxes
-import io.dfox.commerce.infrastructure.messaging.EventCodecs
 import io.dfox.commerce.infrastructure.messaging.recorded
 import io.dfox.commerce.infrastructure.messaging.types
 import io.dfox.commerce.domain.sales.checkout.Checkout
@@ -1951,11 +1950,11 @@ class ServerTest {
     }
 
     @Test
-    fun `an empty cart has no total`() = serverTest {
+    fun `an empty cart totals zero`() = serverTest {
         val _ = client.delete("/cart/$cartId/items/$productA")
         val response = client.delete("/cart/$cartId/items/$productB")
 
-        assertNull(response.toCart().total)
+        assertEquals(ApiMoney("0.00", "USD"), response.toCart().total)
     }
 
     @Test
@@ -2172,7 +2171,7 @@ class ServerTest {
                 ).unwrap()
             }
             assertEquals(HttpStatusCode.Conflict, client.post("/cart/$cartId/checkout").status)
-            val ended = recorded(dependencies.topics.checkouts, dependencies.outboxes.checkouts, EventCodecs.checkouts)
+            val ended = recorded(dependencies.topics.checkouts, dependencies.outboxes.checkouts)
                 .filterIsInstance<CheckoutEnded>()
                 .single { it.reason == EndReason.CART_CHANGED }
 
@@ -2218,7 +2217,7 @@ class ServerTest {
             assertEquals("ACTIVE", client.get("/cart/$cartId/checkout").toCheckout().status)
             assertEquals(
                 emptyList(),
-                recorded(dependencies.topics.paymentWebhooks, dependencies.outboxes.paymentWebhooks, EventCodecs.paymentWebhooks)
+                recorded(dependencies.topics.paymentWebhooks, dependencies.outboxes.paymentWebhooks)
             )
             assertEquals(emptyList(), dependencies.orderRepository.findAll())
         }

@@ -1,24 +1,34 @@
 package io.dfox.commerce.infrastructure.messaging
 
+import io.dfox.commerce.domain.catalog.product.ProductEvent
+import io.dfox.commerce.domain.inventory.InventoryEvent
+import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
+import io.dfox.commerce.domain.payments.PaymentEvent
+import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
+import io.dfox.commerce.domain.sales.cart.CartEvent
+import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
+import io.dfox.commerce.domain.sales.order.OrderEvent
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+
 /**
  * Every topic on the broker. Each context's integration events are a contract with the others,
  * each family of domain events is the record of what its aggregates did, and operations holds
  * what services did and the errors they returned, for the people running the application.
  */
 class Topics(
-    val sales: EventLog = InMemoryEventLog("sales"),
-    val inventory: EventLog = InMemoryEventLog("inventory"),
-    val payments: EventLog = InMemoryEventLog("payments"),
-    val carts: EventLog = InMemoryEventLog("carts"),
-    val checkouts: EventLog = InMemoryEventLog("checkouts"),
-    val orders: EventLog = InMemoryEventLog("orders"),
-    val products: EventLog = InMemoryEventLog("products"),
-    val stock: EventLog = InMemoryEventLog("stock"),
-    val paymentWebhooks: EventLog = InMemoryEventLog("payment-webhooks"),
+    val sales: EventLog<SalesIntegrationEvent> = InMemoryEventLog(TopicSpecs.sales),
+    val inventory: EventLog<InventoryIntegrationEvent> = InMemoryEventLog(TopicSpecs.inventory),
+    val payments: EventLog<PaymentsIntegrationEvent> = InMemoryEventLog(TopicSpecs.payments),
+    val carts: EventLog<CartEvent> = InMemoryEventLog(TopicSpecs.carts),
+    val checkouts: EventLog<CheckoutEvent> = InMemoryEventLog(TopicSpecs.checkouts),
+    val orders: EventLog<OrderEvent> = InMemoryEventLog(TopicSpecs.orders),
+    val products: EventLog<ProductEvent> = InMemoryEventLog(TopicSpecs.products),
+    val stock: EventLog<InventoryEvent> = InMemoryEventLog(TopicSpecs.stock),
+    val paymentWebhooks: EventLog<PaymentEvent> = InMemoryEventLog(TopicSpecs.paymentWebhooks),
     // Every refused request adds to it, so it keeps only the newest
-    val operations: EventLog = InMemoryEventLog("operations", retention = OPERATIONS_RETENTION)
+    val operations: EventLog<OperationRecord> = InMemoryEventLog(TopicSpecs.operations, retention = OPERATIONS_RETENTION)
 ) {
-    val all: List<EventLog> =
+    val all: List<EventLog<*>> =
         listOf(sales, inventory, payments, carts, checkouts, orders, products, stock, paymentWebhooks, operations)
 
     private companion object {

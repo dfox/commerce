@@ -11,7 +11,7 @@ import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.OutboxRelay
 import io.dfox.commerce.infrastructure.messaging.Subscription
-import io.dfox.commerce.infrastructure.messaging.EventCodecs
+import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.service.inventory.InventoryService
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.*
@@ -98,14 +98,14 @@ class CheckoutServiceTest {
     private val salesOutbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
     private val checkoutRepository = InMemoryCheckoutRepository(salesOutbox)
 
-    private val salesLog = InMemoryEventLog("sales")
+    private val salesLog = InMemoryEventLog(TopicSpecs.sales)
     private val serviceLog = RecordingServiceLog()
 
     /** How inventory sells paid-for stock: it hears of each paid checkout through sales' log */
     private val inventoryReactions = Messaging(
-        relays = listOf(OutboxRelay(salesOutbox, salesLog, EventCodecs.sales)),
+        relays = listOf(OutboxRelay(salesOutbox, salesLog)),
         subscriptions = listOf(
-            Subscription("inventory-from-sales", salesLog, EventCodecs.sales, serviceLog) { event ->
+            Subscription("inventory-from-sales", salesLog, serviceLog) { event ->
                 InventoryService(inventoryRepository, serviceLog) { time }.handle(event)
             }
         )

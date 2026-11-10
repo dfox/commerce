@@ -1,0 +1,334 @@
+package io.dfox.commerce.infrastructure.messaging.kafka
+
+import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.catalog.product.ProductCreated
+import io.dfox.commerce.domain.catalog.product.ProductEvent
+import io.dfox.commerce.domain.catalog.product.ProductUpdated
+import io.dfox.commerce.domain.catalog.product.sku
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductText
+import io.dfox.commerce.domain.catalog.published.ProductTranslations
+import io.dfox.commerce.domain.inventory.InventoryEvent
+import io.dfox.commerce.domain.inventory.ReleaseReason
+import io.dfox.commerce.domain.inventory.StockCommitted
+import io.dfox.commerce.domain.inventory.StockReceived
+import io.dfox.commerce.domain.inventory.StockReleased
+import io.dfox.commerce.domain.inventory.StockRemoved
+import io.dfox.commerce.domain.inventory.StockReserved
+import io.dfox.commerce.domain.inventory.StockReturned
+import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import io.dfox.commerce.domain.inventory.published.RestockId
+import io.dfox.commerce.domain.inventory.published.StockRestocked
+import io.dfox.commerce.domain.payments.AuthorizationClosed
+import io.dfox.commerce.domain.payments.AuthorizationNotFound
+import io.dfox.commerce.domain.payments.CaptureNotFound
+import io.dfox.commerce.domain.payments.DeclineReason
+import io.dfox.commerce.domain.payments.InvalidPaymentMethod
+import io.dfox.commerce.domain.payments.PaymentAuthorized
+import io.dfox.commerce.domain.payments.PaymentCaptured
+import io.dfox.commerce.domain.payments.PaymentDeclined
+import io.dfox.commerce.domain.payments.PaymentError
+import io.dfox.commerce.domain.payments.PaymentEvent
+import io.dfox.commerce.domain.payments.PaymentFailed
+import io.dfox.commerce.domain.payments.PaymentRefunded
+import io.dfox.commerce.domain.payments.PaymentUnavailable
+import io.dfox.commerce.domain.payments.PaymentVoided
+import io.dfox.commerce.domain.payments.RefundExceedsCapture
+import io.dfox.commerce.domain.payments.RefundRefused
+import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
+import io.dfox.commerce.domain.payments.published.RefundRejected
+import io.dfox.commerce.domain.payments.published.RefundSucceeded
+import io.dfox.commerce.domain.sales.cart.CartCheckedOut
+import io.dfox.commerce.domain.sales.cart.CartCheckoutEnded
+import io.dfox.commerce.domain.sales.cart.CartCheckoutStarted
+import io.dfox.commerce.domain.sales.cart.CartCreated
+import io.dfox.commerce.domain.sales.cart.CartEvent
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.cart.CartItemAdded
+import io.dfox.commerce.domain.sales.cart.CartItemProductVersionChanged
+import io.dfox.commerce.domain.sales.cart.CartItemQuantityUpdated
+import io.dfox.commerce.domain.sales.cart.CartItemRemoved
+import io.dfox.commerce.domain.sales.checkout.CheckoutCompleted
+import io.dfox.commerce.domain.sales.checkout.CheckoutCompletionAbandoned
+import io.dfox.commerce.domain.sales.checkout.CheckoutCompletionBegan
+import io.dfox.commerce.domain.sales.checkout.CheckoutEnded
+import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
+import io.dfox.commerce.domain.sales.checkout.CheckoutLine
+import io.dfox.commerce.domain.sales.checkout.CheckoutStarted
+import io.dfox.commerce.domain.sales.checkout.EndReason
+import io.dfox.commerce.domain.sales.order.OrderEvent
+import io.dfox.commerce.domain.sales.order.OrderLine
+import io.dfox.commerce.domain.sales.order.OrderPlaced
+import io.dfox.commerce.domain.sales.order.ReturnLine
+import io.dfox.commerce.domain.sales.order.ReturnRefundFailed
+import io.dfox.commerce.domain.sales.order.ReturnRefunded
+import io.dfox.commerce.domain.sales.order.ReturnRestocked
+import io.dfox.commerce.domain.sales.order.ReturnStarted
+import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.sales.published.CheckoutPaid
+import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.domain.sales.published.RefundIssued
+import io.dfox.commerce.domain.sales.published.RefundRequested
+import io.dfox.commerce.domain.sales.published.ReturnAccepted
+import io.dfox.commerce.domain.sales.published.ReturnId
+import io.dfox.commerce.domain.sales.published.SaleRecorded
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.domain.sales.published.SalesLine
+import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
+import io.dfox.commerce.infrastructure.messaging.OperationRecord
+import org.apache.avro.io.DecoderFactory
+import org.apache.avro.io.EncoderFactory
+import org.apache.avro.specific.SpecificData
+import org.apache.avro.specific.SpecificDatumReader
+import org.apache.avro.specific.SpecificDatumWriter
+import org.apache.avro.specific.SpecificRecord
+import java.io.ByteArrayOutputStream
+import java.util.Locale
+import kotlin.reflect.KClass
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Instant
+import io.dfox.commerce.avro.Money as AvroMoney
+import io.dfox.commerce.avro.payments.RefundSucceeded as AvroRefundSucceeded
+
+class AvroMappingTest {
+
+    // Nanoseconds, which a time must keep to be read back equal
+    private val at = Instant.parse("2026-01-01T12:00:00.123456789Z")
+    private val productId = ProductId.random()
+    private val cartId = CartId.random()
+    private val checkoutId = CheckoutId.random()
+    private val orderId = OrderId.random()
+    private val returnId = ReturnId.random()
+    private val reservationId = ReservationId.random()
+    private val restockId = RestockId.random()
+    private val twenty = Money.usd(2000).unwrap()
+    private val salesLines = listOf(SalesLine(productId, quantity = 2, lineTotal = twenty))
+    private val returnLines = listOf(ReturnLine(productId, quantity = 1, unitPrice = twenty))
+    private val translations = ProductTranslations.of(
+        mapOf(
+            ProductTranslations.DEFAULT_LOCALE to ProductText.of("Lamp", "A lamp").unwrap(),
+            Locale.forLanguageTag("es-MX") to ProductText.of("Lámpara", "Una lámpara").unwrap()
+        )
+    ).unwrap()
+
+    /**
+     * Writes [event] as Avro bytes and reads them back, as a consumer would, with only the schema
+     * the bytes were written with and the generated classes
+     */
+    private fun <E : Any> AvroMapping<E>.read(event: E): Result<E, EventDecodeFailed> {
+        trustEventClasses()
+        val record = toAvro(event)
+        val model = SpecificData.getForSchema(record.schema)
+        val bytes = ByteArrayOutputStream().use { out ->
+            val encoder = EncoderFactory.get().binaryEncoder(out, null)
+            SpecificDatumWriter<SpecificRecord>(record.schema, model).write(record, encoder)
+            encoder.flush()
+            out.toByteArray()
+        }
+        val decoder = DecoderFactory.get().binaryDecoder(bytes, null)
+        return fromAvro(SpecificDatumReader<Any>(record.schema, record.schema, model).read(null, decoder))
+    }
+
+    /** Every event in [events] is read back as it was written, and there's one of each type in [family] */
+    private fun <E : Any> assertReadsBack(mapping: AvroMapping<E>, family: KClass<E>, events: List<E>) {
+        events.forEach { event -> assertEquals(event, mapping.read(event).unwrap()) }
+        assertEquals(family.sealedSubclasses.toSet(), events.map { it::class }.toSet())
+    }
+
+    @Test
+    fun testReadsBackEverySalesEvent() {
+        assertReadsBack(
+            SalesAvro,
+            SalesIntegrationEvent::class,
+            listOf(
+                SaleRecorded(orderId, salesLines, total = twenty),
+                CheckoutPaid(checkoutId, reservationId),
+                ReturnAccepted(orderId, returnId, restockId, salesLines),
+                RefundRequested(orderId, returnId, captureId = "cap_1", amount = twenty),
+                RefundIssued(orderId, returnId, salesLines, amount = twenty)
+            )
+        )
+    }
+
+    @Test
+    fun testReadsBackEveryInventoryAndPaymentsEvent() {
+        assertReadsBack(InventoryAvro, InventoryIntegrationEvent::class, listOf(StockRestocked(restockId)))
+        assertReadsBack(
+            PaymentsAvro,
+            PaymentsIntegrationEvent::class,
+            listOf(RefundSucceeded("ref_1", "re_1", Money.usd(1050).unwrap()), RefundRejected("ref_1"))
+        )
+    }
+
+    @Test
+    fun testReadsBackEveryCartEvent() {
+        assertReadsBack(
+            CartAvro,
+            CartEvent::class,
+            listOf(
+                CartCreated(cartId, at),
+                CartItemAdded(cartId, sequenceNumber = 1, createdAt = at, productId, productVersion = 2, quantity = 3),
+                CartItemQuantityUpdated(cartId, sequenceNumber = 2, createdAt = at, productId, quantity = 4),
+                CartItemProductVersionChanged(cartId, sequenceNumber = 3, createdAt = at, productId, productVersion = 3),
+                CartItemRemoved(cartId, sequenceNumber = 4, createdAt = at, productId),
+                CartCheckoutStarted(cartId, sequenceNumber = 5, createdAt = at, checkoutId),
+                CartCheckoutEnded(cartId, sequenceNumber = 6, createdAt = at, checkoutId),
+                CartCheckedOut(cartId, sequenceNumber = 7, createdAt = at, checkoutId)
+            )
+        )
+    }
+
+    @Test
+    fun testReadsBackEveryCheckoutEventAndEndReason() {
+        val started = CheckoutStarted(
+            checkoutId,
+            createdAt = at,
+            cartId,
+            cartVersion = 2,
+            reservationId,
+            lines = listOf(CheckoutLine(productId, 2, twenty)),
+            expiresAt = at
+        )
+        val ended = EndReason.entries.map { reason ->
+            CheckoutEnded(checkoutId, sequenceNumber = 2, createdAt = at, reason)
+        }
+
+        assertReadsBack(
+            CheckoutAvro,
+            CheckoutEvent::class,
+            listOf(
+                started,
+                CheckoutCompletionBegan(checkoutId, sequenceNumber = 1, createdAt = at),
+                CheckoutCompletionAbandoned(checkoutId, sequenceNumber = 2, createdAt = at),
+                CheckoutCompleted(checkoutId, sequenceNumber = 2, createdAt = at)
+            ) + ended
+        )
+    }
+
+    @Test
+    fun testReadsBackEveryOrderEventWithEachTranslation() {
+        val placed = OrderPlaced(
+            orderId,
+            createdAt = at,
+            cartId,
+            lines = listOf(OrderLine(productId, sku("KIT-1"), translations, quantity = 2, unitPrice = twenty)),
+            captureId = "cap_1"
+        )
+
+        assertReadsBack(
+            OrderAvro,
+            OrderEvent::class,
+            listOf(
+                placed,
+                ReturnStarted(orderId, sequenceNumber = 1, createdAt = at, returnId, returnLines),
+                ReturnRestocked(orderId, sequenceNumber = 2, createdAt = at, returnId),
+                ReturnRefunded(orderId, sequenceNumber = 3, createdAt = at, returnId, refundId = "re_1", returnLines),
+                ReturnRefundFailed(orderId, sequenceNumber = 3, createdAt = at, returnId)
+            )
+        )
+    }
+
+    @Test
+    fun testReadsBackEveryProductEvent() {
+        assertReadsBack(
+            ProductAvro,
+            ProductEvent::class,
+            listOf(
+                ProductCreated(productId, createdAt = at, sku("KIT-1"), translations, price = twenty),
+                ProductUpdated(productId, sequenceNumber = 1, createdAt = at, translations, price = twenty)
+            )
+        )
+    }
+
+    @Test
+    fun testReadsBackEveryStockEventAndReleaseReason() {
+        val released = ReleaseReason.entries.map { reason ->
+            StockReleased(productId, sequenceNumber = 4, createdAt = at, quantity = 1, reservationId, reason)
+        }
+
+        assertReadsBack(
+            StockAvro,
+            InventoryEvent::class,
+            listOf(
+                StockReceived(productId, sequenceNumber = 1, createdAt = at, quantity = 5),
+                StockRemoved(productId, sequenceNumber = 2, createdAt = at, quantity = 1),
+                StockReserved(productId, sequenceNumber = 3, createdAt = at, quantity = 2, reservationId),
+                StockReturned(productId, sequenceNumber = 5, createdAt = at, quantity = 1, restockId),
+                StockCommitted(productId, sequenceNumber = 6, createdAt = at, quantity = 1, reservationId)
+            ) + released
+        )
+    }
+
+    @Test
+    fun testReadsBackEveryPaymentEventAndEachReasonForFailing() {
+        val errors: List<PaymentError> = DeclineReason.entries.map(::PaymentDeclined) + listOf(
+            InvalidPaymentMethod("tok_bad"),
+            PaymentUnavailable,
+            AuthorizationNotFound("auth_1"),
+            AuthorizationClosed("auth_1"),
+            CaptureNotFound("cap_1"),
+            RefundExceedsCapture("cap_1", refundable = twenty, requested = Money.usd(2500).unwrap()),
+            RefundRefused("cap_1")
+        )
+        // The reference and authorization are only known for some failures
+        val failed = errors.map { error ->
+            PaymentFailed(sequenceNumber = 5, createdAt = at, reference = null, authorizationId = null, error)
+        }
+
+        assertReadsBack(
+            PaymentWebhookAvro,
+            PaymentEvent::class,
+            listOf(
+                PaymentAuthorized(1, createdAt = at, reference = "ref_1", authorizationId = "auth_1", amount = twenty),
+                PaymentCaptured(2, createdAt = at, reference = "ref_1", authorizationId = "auth_1", captureId = "cap_1", amount = twenty),
+                PaymentVoided(3, createdAt = at, reference = "ref_1", authorizationId = "auth_1"),
+                PaymentRefunded(4, createdAt = at, reference = "ref_1", captureId = "cap_1", refundId = "re_1", amount = twenty),
+                PaymentFailed(5, createdAt = at, reference = "ref_1", authorizationId = "auth_1", PaymentUnavailable)
+            ) + failed
+        )
+        assertEquals(PaymentError::class.sealedSubclasses.toSet(), errors.map { it::class }.toSet())
+    }
+
+    @Test
+    fun testReadsBackAnOperationWithOrWithoutAStackTrace() {
+        val reported = OperationRecord(type = "CartRefused", level = "WARN", source = "cart", payload = "{}", stackTrace = null)
+        val failed = reported.copy(type = "CheckoutExpiryFailed", level = "ERROR", stackTrace = "java.lang.IllegalStateException")
+
+        assertEquals(reported, OperationAvro.read(reported).unwrap())
+        assertEquals(failed, OperationAvro.read(failed).unwrap())
+    }
+
+    @Test
+    fun testKeepsMoneyToItsCurrencysPlaces() {
+        val record = SalesAvro.toAvro(SaleRecorded(orderId, salesLines, total = twenty)) as io.dfox.commerce.avro.sales.SaleRecorded
+
+        assertEquals("20.00", record.total.amount)
+        assertEquals("USD", record.total.currency)
+    }
+
+    @Test
+    fun testRefusesMoneyTheDomainWouldRefuse() {
+        val record = AvroRefundSucceeded.newBuilder()
+            .setReference("ref_1")
+            .setRefundId("re_1")
+            .setAmount(AvroMoney.newBuilder().setAmount("10.001").setCurrency("USD").build())
+            .build()
+
+        assertEquals(true, PaymentsAvro.fromAvro(record).getError()?.reason?.startsWith("Invalid money 10.001 USD"))
+    }
+
+    @Test
+    fun testRefusesARecordOfAnotherFamily() {
+        val record = InventoryAvro.toAvro(StockRestocked(restockId))
+
+        assertEquals(
+            EventDecodeFailed("Unknown event io.dfox.commerce.avro.inventory.StockRestocked"),
+            SalesAvro.fromAvro(record).getError()
+        )
+    }
+}

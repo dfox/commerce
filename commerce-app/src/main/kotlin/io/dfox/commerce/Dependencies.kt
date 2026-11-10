@@ -26,8 +26,6 @@ import io.dfox.commerce.service.sales.order.ReturnService
 import io.dfox.commerce.service.inventory.InventoryService
 import io.dfox.commerce.service.payments.RefundService
 import io.dfox.commerce.domain.payments.RefundRepository
-import io.dfox.commerce.infrastructure.messaging.EventCodecs
-import io.dfox.commerce.infrastructure.messaging.EventCodec
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.Outboxes
@@ -93,10 +91,10 @@ open class Dependencies(
     val messaging = Messaging(
         relays = outboxes.relaysTo(topics),
         subscriptions = listOf(
-            subscription("inventory-from-sales", topics.sales, EventCodecs.sales, inventoryService::handle),
-            subscription("payments-from-sales", topics.sales, EventCodecs.sales, refundService::handle),
-            subscription("sales-from-inventory", topics.inventory, EventCodecs.inventory, returnService::handle),
-            subscription("sales-from-payments", topics.payments, EventCodecs.payments, returnService::handle),
+            subscription("inventory-from-sales", topics.sales, inventoryService::handle),
+            subscription("payments-from-sales", topics.sales, refundService::handle),
+            subscription("sales-from-inventory", topics.inventory, returnService::handle),
+            subscription("sales-from-payments", topics.payments, returnService::handle),
             productSales.subscription
         )
     )
@@ -136,13 +134,11 @@ open class Dependencies(
 
     private fun <E : IntegrationEvent> subscription(
         name: String,
-        log: EventLog,
-        codec: EventCodec<E>,
+        log: EventLog<E>,
         handle: suspend (E) -> Result<Unit, ServiceError>
     ) = Subscription(
         name,
         log,
-        codec,
         serviceLog = serviceLog(name),
         handle = handle
     )

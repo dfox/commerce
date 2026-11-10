@@ -13,9 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -24,7 +22,7 @@ import kotlin.time.Instant
 data class SubscriptionHandlerFailed(
     override val createdAt: Instant,
     val subscription: String,
-    val record: LogRecord,
+    val record: LogRecord<*>,
     override val cause: Exception
 ): ServiceFailure
 
@@ -36,8 +34,7 @@ data class SubscriptionHandlerFailed(
  */
 class Subscription<E : IntegrationEvent>(
     val name: String,
-    private val log: EventLog,
-    private val codec: EventCodec<E>,
+    private val log: EventLog<E>,
     private val serviceLog: ServiceLog,
     private val pollInterval: Duration = 1.seconds,
     private val clock: () -> Instant = ::now,
@@ -49,13 +46,14 @@ class Subscription<E : IntegrationEvent>(
     data class Run(val handled: Int, val failed: Boolean)
 
     /**
-     * Handles what's ready, up to [batchSize] from each partition. A failure stops the rest of its
-     * partition, so that records with the same key are never handled out of order.
+     * Handles what's ready, up to [batchSize] from each partition, waiting up to [wait] if nothing
+     * is. A failure stops the rest of its partition, so that records with the same key are never
+     * handled out of order.
      */
-    suspend fun runOnce(batchSize: Int = 100): Run {
+    suspend fun runOnce(batchSize: Int = 100, wait: Duration = Duration.ZERO): Run {
         var handled = 0
         var failed = false
-        for (records in consumer.poll(batchSize)) {
+        for (records in consumer.poll(batchSize, wait)) {
             for (record in records) {
                 val error = attempt(record)
                 if (error == null) {
@@ -85,23 +83,19 @@ class Subscription<E : IntegrationEvent>(
     }
 
     /**
-     * Keeps handling events until [scope] is cancelled. It waits for the log to grow, or for a
-     * record to be due again, but those are only hints: it polls every [pollInterval] as well.
+     * Keeps handling events until [scope] is cancelled. The log wakes it when a record arrives or
+     * is due again, but that's only a hint: it polls every [pollInterval] as well.
      */
     fun launchIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.Default) {
         while (true) {
-            val seen = log.size.value
-            val _ = runOnce()
-            val untilRetry = consumer.nextRetryAt()?.let { it - clock() }?.coerceAtLeast(Duration.ZERO)
-            val wait = untilRetry?.coerceAtMost(pollInterval) ?: pollInterval
-            val _ = withTimeoutOrNull(wait) { log.size.first { it > seen } }
+            val _ = runOnce(wait = pollInterval)
         }
     }
 
     /** Why handling [record] failed, or null if it succeeded. A record that can't be read fails too. */
-    private suspend fun attempt(record: LogRecord): String? =
+    private suspend fun attempt(record: LogRecord<E>): String? =
         try {
-            codec.decode(record.value).andThen { event -> handle(event) }.getError()?.toString()
+            record.event.andThen { event -> handle(event) }.getError()?.toString()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

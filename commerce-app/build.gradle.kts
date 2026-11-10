@@ -12,12 +12,14 @@ application {
 dependencies {
     implementation(project(":commerce-validation"))
     implementation(project(":commerce-core"))
+    implementation(project(":commerce-messaging"))
     implementation(project(":commerce-http"))
     implementation(ktorLibs.server.netty)
     implementation(ktorLibs.server.autoHeadResponse)
     implementation(libs.logback.classic)
 
     testImplementation(testFixtures(project(":commerce-core")))
+    testImplementation(testFixtures(project(":commerce-messaging")))
     testImplementation(ktorLibs.server.testHost)
     // SourceRulesTest reads every module's code as Kotlin declarations
     testImplementation(libs.konsist)

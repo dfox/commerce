@@ -3,6 +3,7 @@ package io.dfox.commerce.service
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutNotFound
@@ -67,7 +68,7 @@ class ServiceErrorsTest {
         productRepository,
         inventoryRepository,
         orderRepository,
-        productSales = InMemoryProductSalesReport(InMemoryEventLog("sales"), RecordingServiceLog()),
+        productSales = InMemoryProductSalesReport(InMemoryEventLog(TopicSpecs.sales), RecordingServiceLog()),
         subscriptions = Messaging(relays = emptyList(), subscriptions = emptyList()),
         serviceLog = adminLog
     )

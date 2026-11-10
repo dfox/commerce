@@ -38,19 +38,26 @@ class SubscriptionTest {
             Ok(Unit)
         }
 
+    // Keys that tests give events, so that two can share one, or go to partitions a test knows
+    private val keys = mutableMapOf<InventoryIntegrationEvent, String>()
+
     // A failed record can be tried again straight away
     private fun log(maxAttempts: Int = 3) =
-        InMemoryEventLog("inventory", retryDelay = Duration.ZERO, maxAttempts = maxAttempts, clock = { at })
+        InMemoryEventLog(
+            TopicSpec<InventoryIntegrationEvent>("inventory") { event -> keys[event] ?: event.key },
+            retryDelay = Duration.ZERO,
+            maxAttempts = maxAttempts,
+            clock = { at }
+        )
 
     private val log = log()
 
     private val serviceLog = RecordingServiceLog()
 
-    private fun subscription(log: EventLog = this.log) =
+    private fun subscription(log: EventLog<InventoryIntegrationEvent> = this.log) =
         Subscription(
             name = "test",
             log,
-            EventCodecs.inventory,
             serviceLog,
             pollInterval = 50.milliseconds,
             clock = { at }
@@ -61,8 +68,14 @@ class SubscriptionTest {
     private fun restocked() = StockRestocked(RestockId.random())
 
     /** Puts [event] in [log] under [key], which is the event's own unless a test needs two to share one */
-    private suspend fun publish(event: InventoryIntegrationEvent, key: String = event.key, log: EventLog = this.log) =
-        log.publish(key, EventCodecs.inventory.encode(event))
+    private suspend fun publish(
+        event: InventoryIntegrationEvent,
+        key: String = event.key,
+        log: EventLog<InventoryIntegrationEvent> = this.log
+    ) {
+        keys[event] = key
+        log.publish(event)
+    }
 
     @Test
     fun testHandlesEachEventOnceAndRemembersWhereItGotTo() = runBlocking {
@@ -131,26 +144,25 @@ class SubscriptionTest {
         assertEquals(listOf<InventoryIntegrationEvent>(after), handled)
         assertEquals(1, subscription.status().parked)
         val parked = assertIs<EventParked>(serviceLog.events.single())
-        assertEquals(poison, EventCodecs.inventory.decode(parked.record.value).unwrap())
+        assertEquals(poison, parked.record.event.unwrap())
         assertEquals(2, parked.attempts)
     }
 
     @Test
     fun testARecordThatCantBeReadIsTriedAgainLikeAnyFailure() = runBlocking {
-        log.publish("key", """{"type":"StockVanished","level":"INFO","key":"key","payload":{}}""")
+        publish(restocked(), key = "unreadable")
+        val subscription = subscription(UnreadableRecordLog(log, key = "unreadable", reason = "Unknown event StockVanished"))
 
-        assertEquals(Subscription.Run(0, failed = true), subscription().runOnce())
-        assertEquals(
-            EventDecodeFailed("Unknown event StockVanished").toString(),
-            subscription().status().lastError
-        )
+        assertEquals(Subscription.Run(0, failed = true), subscription.runOnce())
+        assertEquals(EventDecodeFailed("Unknown event StockVanished").toString(), subscription.status().lastError)
+        assertEquals(emptyList(), handled)
     }
 
     @Test
     fun testAHandlerThatThrowsIsReportedAndTriedAgain() = runBlocking {
         publish(restocked())
         var calls = 0
-        val subscription = Subscription("throwing", log, EventCodecs.inventory, serviceLog, clock = { at }) {
+        val subscription = Subscription("throwing", log, serviceLog, clock = { at }) {
             calls += 1
             if (calls == 1) throw IllegalStateException("Bug") else Ok(Unit)
         }

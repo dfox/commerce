@@ -10,7 +10,7 @@ import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.domain.sales.published.SalesLine
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
-import io.dfox.commerce.infrastructure.messaging.EventCodecs
+import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.service.RecordingServiceLog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -22,7 +22,7 @@ import kotlin.time.Duration.Companion.seconds
 class InMemoryProductSalesReportTest {
 
     private val productId = ProductId.random()
-    private val log = InMemoryEventLog("sales")
+    private val log = InMemoryEventLog(TopicSpecs.sales)
     private val report = InMemoryProductSalesReport(log, RecordingServiceLog())
 
     private fun sale(quantity: Int): SaleRecorded {
@@ -38,7 +38,7 @@ class InMemoryProductSalesReportTest {
     private suspend fun revenue(): Money = withTimeout(5.seconds) { report.followRevenue().first() }
 
     /** As sales' relay would put [event] in its log */
-    private suspend fun publish(event: SalesIntegrationEvent) = log.publish(event.key, EventCodecs.sales.encode(event))
+    private suspend fun publish(event: SalesIntegrationEvent) = log.publish(event)
 
     @Test
     fun testKeepsUpAsItsSubscriptionRuns() = runBlocking {

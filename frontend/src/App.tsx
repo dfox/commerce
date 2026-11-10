@@ -31,7 +31,7 @@ type CartItem = {
 type Cart = {
   id: string;
   items: CartItem[];
-  total: Money | null;
+  total: Money;
 };
 
 type CartState =
@@ -283,7 +283,7 @@ export function App() {
                 />
               </div>
             )}
-            {state.status === "loaded" && checkout === null && state.cart.total !== null && (
+            {state.status === "loaded" && checkout === null && state.cart.items.length > 0 && (
               <div className="checkout">
                 <CheckoutTotal total={state.cart.total} />
                 <ActionButton

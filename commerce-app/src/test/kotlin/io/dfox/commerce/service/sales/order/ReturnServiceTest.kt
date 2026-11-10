@@ -24,7 +24,7 @@ import io.dfox.commerce.domain.sales.order.ReturnExceedsPurchase
 import io.dfox.commerce.domain.sales.order.ReturnStatus
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
-import io.dfox.commerce.infrastructure.messaging.EventCodecs
+import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.infrastructure.messaging.Messaging
@@ -68,13 +68,13 @@ class ReturnServiceTest {
     private val inventoryOutbox = InMemoryOutbox<InventoryIntegrationEvent>("inventory")
     private val paymentsOutbox = InMemoryOutbox<PaymentsIntegrationEvent>("payments")
     // A failed event can be tried again straight away, so runUntilSettled doesn't have to wait
-    private val salesLog = InMemoryEventLog("sales", retryDelay = Duration.ZERO)
-    private val inventoryLog = InMemoryEventLog("inventory", retryDelay = Duration.ZERO)
-    private val paymentsLog = InMemoryEventLog("payments", retryDelay = Duration.ZERO)
+    private val salesLog = InMemoryEventLog(TopicSpecs.sales, retryDelay = Duration.ZERO)
+    private val inventoryLog = InMemoryEventLog(TopicSpecs.inventory, retryDelay = Duration.ZERO)
+    private val paymentsLog = InMemoryEventLog(TopicSpecs.payments, retryDelay = Duration.ZERO)
     private val relays = listOf(
-        OutboxRelay(salesOutbox, salesLog, EventCodecs.sales),
-        OutboxRelay(inventoryOutbox, inventoryLog, EventCodecs.inventory),
-        OutboxRelay(paymentsOutbox, paymentsLog, EventCodecs.payments)
+        OutboxRelay(salesOutbox, salesLog),
+        OutboxRelay(inventoryOutbox, inventoryLog),
+        OutboxRelay(paymentsOutbox, paymentsLog)
     )
     private val orderRepository = InMemoryOrderRepository(salesOutbox)
     private val inventoryRepository = InMemoryInventoryRepository(inventoryOutbox)
@@ -91,10 +91,10 @@ class ReturnServiceTest {
         Messaging(
             relays,
             subscriptions = listOf(
-                Subscription("inventory-from-sales$generation", salesLog, EventCodecs.sales, serviceLog) { inventoryService.handle(it) },
-                Subscription("payments-from-sales$generation", salesLog, EventCodecs.sales, serviceLog) { refundService.handle(it) },
-                Subscription("sales-from-inventory$generation", inventoryLog, EventCodecs.inventory, serviceLog) { service.handle(it) },
-                Subscription("sales-from-payments$generation", paymentsLog, EventCodecs.payments, serviceLog) { service.handle(it) }
+                Subscription("inventory-from-sales$generation", salesLog, serviceLog) { inventoryService.handle(it) },
+                Subscription("payments-from-sales$generation", salesLog, serviceLog) { refundService.handle(it) },
+                Subscription("sales-from-inventory$generation", inventoryLog, serviceLog) { service.handle(it) },
+                Subscription("sales-from-payments$generation", paymentsLog, serviceLog) { service.handle(it) }
             )
         )
 

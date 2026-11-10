@@ -1,0 +1,55 @@
+/** A product's stock changing, on the stock topic */
+@namespace("io.dfox.commerce.avro.stock")
+protocol Stock {
+    enum ReleaseReason {
+        REQUESTED,
+        EXPIRED
+    }
+
+    record StockReceived {
+        uuid productId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        int quantity;
+    }
+
+    record StockRemoved {
+        uuid productId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        int quantity;
+    }
+
+    record StockReserved {
+        uuid productId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        int quantity;
+        uuid reservationId;
+    }
+
+    record StockReturned {
+        uuid productId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        int quantity;
+        uuid restockId;
+    }
+
+    record StockReleased {
+        uuid productId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        int quantity;
+        uuid reservationId;
+        ReleaseReason reason;
+    }
+
+    record StockCommitted {
+        uuid productId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        int quantity;
+        uuid reservationId;
+    }
+}

@@ -4,6 +4,10 @@ kotlinx-coroutines = "1.11.0"
 kotlin-result = "2.3.1"
 logback = "1.6.3"
 konsist = "0.18.1"
+avro = "1.12.2"
+kafka = "4.4.0"
+apicurio = "3.3.4"
+testcontainers = "2.0.5"
 
 [libraries]
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -11,6 +15,12 @@ kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-c
 kotlin-result = { module = "com.michael-bull.kotlin-result:kotlin-result", version.ref = "kotlin-result" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 konsist = { module = "com.lemonappdev:konsist", version.ref = "konsist" }
+avro = { module = "org.apache.avro:avro", version.ref = "avro" }
+avro-compiler = { module = "org.apache.avro:avro-compiler", version.ref = "avro" }
+avro-idl = { module = "org.apache.avro:avro-idl", version.ref = "avro" }
+kafka-clients = { module = "org.apache.kafka:kafka-clients", version.ref = "kafka" }
+apicurio-serde-avro = { module = "io.apicurio:apicurio-registry-avro-serde-kafka", version.ref = "apicurio" }
+testcontainers-kafka = { module = "org.testcontainers:testcontainers-kafka", version.ref = "testcontainers" }
 
 [plugins]
 node = { id = "com.github.node-gradle.node", version = "7.1.0" }

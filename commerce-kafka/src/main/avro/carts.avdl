@@ -1,0 +1,62 @@
+/** A cart's events, on the carts topic */
+@namespace("io.dfox.commerce.avro.carts")
+protocol Carts {
+    /** A cart's first event, whose sequence number is always 0 */
+    record CartCreated {
+        uuid cartId;
+        @logicalType("timestamp-nanos") long createdAt;
+    }
+
+    record CartItemAdded {
+        uuid cartId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid productId;
+        int productVersion;
+        int quantity;
+    }
+
+    record CartItemQuantityUpdated {
+        uuid cartId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid productId;
+        int quantity;
+    }
+
+    record CartItemProductVersionChanged {
+        uuid cartId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid productId;
+        int productVersion;
+    }
+
+    record CartItemRemoved {
+        uuid cartId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid productId;
+    }
+
+    record CartCheckoutStarted {
+        uuid cartId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid checkoutId;
+    }
+
+    record CartCheckoutEnded {
+        uuid cartId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid checkoutId;
+    }
+
+    record CartCheckedOut {
+        uuid cartId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid checkoutId;
+    }
+}

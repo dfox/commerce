@@ -19,31 +19,31 @@ import kotlinx.coroutines.flow.mapNotNull
  * reported to [serviceLog], since one bad record mustn't end the view.
  */
 class TopicDomainEventFeed(
-    private val carts: EventLog,
-    private val checkouts: EventLog,
-    private val orders: EventLog,
-    private val products: EventLog,
-    private val stock: EventLog,
-    private val payments: EventLog,
+    private val carts: EventLog<CartEvent>,
+    private val checkouts: EventLog<CheckoutEvent>,
+    private val orders: EventLog<OrderEvent>,
+    private val products: EventLog<ProductEvent>,
+    private val stock: EventLog<InventoryEvent>,
+    private val payments: EventLog<PaymentEvent>,
     private val serviceLog: ServiceLog,
     private val recent: Int = RECENT
 ) : DomainEventFeed {
 
-    override fun carts(): Flow<CartEvent> = follow(carts, EventCodecs.carts)
+    override fun carts(): Flow<CartEvent> = follow(carts)
 
-    override fun checkouts(): Flow<CheckoutEvent> = follow(checkouts, EventCodecs.checkouts)
+    override fun checkouts(): Flow<CheckoutEvent> = follow(checkouts)
 
-    override fun orders(): Flow<OrderEvent> = follow(orders, EventCodecs.orders)
+    override fun orders(): Flow<OrderEvent> = follow(orders)
 
-    override fun products(): Flow<ProductEvent> = follow(products, EventCodecs.products)
+    override fun products(): Flow<ProductEvent> = follow(products)
 
-    override fun stock(): Flow<InventoryEvent> = follow(stock, EventCodecs.stock)
+    override fun stock(): Flow<InventoryEvent> = follow(stock)
 
-    override fun payments(): Flow<PaymentEvent> = follow(payments, EventCodecs.paymentWebhooks)
+    override fun payments(): Flow<PaymentEvent> = follow(payments)
 
-    private fun <E : Any> follow(log: EventLog, codec: EventCodec<E>): Flow<E> =
+    private fun <E : Any> follow(log: EventLog<E>): Flow<E> =
         log.follow(recent).mapNotNull { record ->
-            codec.decode(record.value).onErr { error -> serviceLog.recordError(error) }.get()
+            record.event.onErr { error -> serviceLog.recordError(error) }.get()
         }
 
     private companion object {

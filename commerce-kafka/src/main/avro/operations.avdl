@@ -1,0 +1,12 @@
+/** What services did and the errors they returned, on the operations topic */
+@namespace("io.dfox.commerce.avro.operations")
+protocol Operations {
+    /** Only people read these, so the message itself is JSON in [payload], and [type] says what it is */
+    record OperationRecord {
+        string type;
+        string level;
+        string source;
+        string payload;
+        union { null, string } stackTrace = null;
+    }
+}

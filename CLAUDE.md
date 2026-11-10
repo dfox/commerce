@@ -18,6 +18,8 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > |---|---|---|
 > | `commerce-validation` | `validation` | `kotlin-result` |
 > | `commerce-core` | `domain`, `service` | `commerce-validation`, `kotlin-result`, coroutines |
+| `commerce-messaging` | `infrastructure.messaging`: the `EventLog` port and `InMemoryEventLog` | `commerce-core` |
+| `commerce-kafka` | `infrastructure.messaging.kafka`: events as Avro, and the log on Kafka | `commerce-messaging`, Avro |
 > | `commerce-http` | `http`, `api`, frontend build | `commerce-core`, Ktor, Jackson |
 > | `commerce-app` | `infrastructure`, `Dependencies`, `Fixtures`, `EventLogger`, `main` | everything |
 >
@@ -59,7 +61,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > - If only a particular caller may perform an operation, express that with a type rather than a check, as `Cart.heldBy(checkoutId)` returns a `HeldCart`, and `Checkout.completing` a `CompletingCheckout`, whose methods can't fail.
 > - Use `@ConsistentCopyVisibility` on data classes with private constructors, so `copy` can't get around them.
 >
-> **Events** are past-tense facts in a sealed interface per aggregate, such as `CartEvent` with `CartItemAdded`, `CartItemQuantityUpdated` and `CartCheckedOut`. Each event is a `data class` carrying the aggregate's ID, `sequenceNumber`, `createdAt` and only the fields that describe the change. A creation event fixes its sequence number at 0 with a private primary constructor. Every family extends `DomainEvent` (enforced).
+> **Events** are past-tense facts in a sealed interface per aggregate, such as `CartEvent` with `CartItemAdded`, `CartItemQuantityUpdated` and `CartCheckedOut`. Each event is a `data class` carrying the aggregate's ID, `sequenceNumber`, `createdAt` and only the fields that describe the change. A creation event fixes its sequence number at 0 with a private primary constructor. Every family extends `DomainEvent` (enforced). A new or changed event also needs its record in the topic's Avro IDL in `commerce-kafka/src/main/avro`, and a case in both directions of its family's mapping, such as `CartAvro`. Writing is exhaustive, so the compiler points to it, and `AvroMappingTest` checks every type has an example.
 >
 > **Errors** are a sealed interface per area, such as `CartError`, extending `DomainError` (enforced), with one `data class` or `data object` per case. Name them as the condition: `InvalidQuantity`, `ItemNotInCart`, `CheckoutInProgress`, `CartVersionConflict`. Carry the values a caller needs to explain the error, such as `QuantityLimitExceeded(productId, existingQuantity, requestedQuantity)`. A repository's errors, such as `CartRepositoryError`, extend the area's error type.
 >
@@ -108,8 +110,9 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 >
 > - Implementations are named for what they are: `InMemoryXRepository`, `FakePaymentProcessor`. Each lives in the package matching its domain context and area, such as `infrastructure.sales.checkout`.
 > - Put an event in its outbox only once it's really saved, under the same lock as the save, as a database transaction would write both. A relay sends it to its topic.
-> - Every message on a topic is written by Jackson from its class, through `JsonMessages`, and read back by the `EventCodec` for its family in `EventCodecs`. Don't write codecs by hand. Changing a published event's properties changes what other contexts read, so treat it as a contract change.
-> - Messaging code in `infrastructure.messaging` must stay broker-neutral: positions are opaque `LogPosition`s, consumers report outcomes with `acknowledge` and `retryLater`, and the log owns the retry policy. See `docs/processes.md`.
+> - An `EventLog<E>` carries events as objects, and encoding them is the log's own business: `InMemoryEventLog` doesn't encode at all. Each topic's name and key are a `TopicSpec` in `TopicSpecs`. Operations go on their topic as `OperationRecord`s, whose payload `JsonMessages` writes as JSON, and `JsonMessages` also writes what `EventLogger` logs. Changing a published event's properties changes what other contexts read, so treat it as a contract change.
+> - Messaging code in `infrastructure.messaging` must stay broker-neutral: positions are opaque `LogPosition`s, consumers report outcomes with `acknowledge` and `retryLater`, waiting happens inside `poll`, and the log owns the retry policy. A record the log can't read arrives as an `EventDecodeFailed`. See `docs/processes.md`.
+> - Every log must pass `EventLogContract` in `commerce-messaging`'s test fixtures. Add a rule there when a log gains a behaviour that others rely on.
 > - Return error classes for anything a caller can cause, such as a version conflict or duplicate SKU. Throw only for bugs.
 > - Follow each repository's concurrency strategy and keep its reasoning: carts, products, checkouts and orders are optimistic per aggregate, checked inside `ConcurrentHashMap.compute`, and a checkout's version check is what lets only one request pay for it; inventory is one coroutine `Mutex`, with every write going through `change { … }` and its `Change` inner class.
 > - Wire new components in `Dependencies` by hand, as default constructor arguments where tests may want to swap them. Seed data goes in `Fixtures` and is saved through the same events as anything else.
@@ -124,7 +127,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > - Put each test in the lowest module that has what it needs. Domain and validation tests sit beside their code in `commerce-core` and `commerce-validation`. Service, infrastructure and `ServerTest` tests are in `commerce-app`, because they use the in-memory repositories. Shared product helpers are in `commerce-core`'s `testFixtures`.
 > - Use fixed times (`Instant.parse("2026-01-01T12:00:00Z")`) and inject a clock into services, so expiry and races are set up exactly. Use `XId.random()` for IDs.
 > - `unwrap` is fine in tests for a setup step that must succeed. Check errors with `getError()` and compare to the expected error value.
-> - Check what a service reports with `RecordingServiceLog`, and what reached a topic or outbox with `findPending()`, `readAll()` or the `recorded` and `types` helpers. Tests that drive messaging call `runUntilSettled()` on `Messaging`, and give logs a zero `retryDelay` so a retry is due at once.
+> - Check what a service reports with `RecordingServiceLog`, and what reached a topic or outbox with `findPending()`, `readAll()` or the `recorded` and `types` helpers. Simulate a record that can't be read with `UnreadableRecordLog`. Tests that drive messaging call `runUntilSettled()` on `Messaging`, and give logs a zero `retryDelay` so a retry is due at once.
 > - Build fakes by delegation with a KDoc saying what they simulate, such as `private class ConflictingCartRepository(private val delegate: CartRepository) : CartRepository by delegate`.
 > - Small private helpers that build a known state are welcome, with a comment giving that state, such as `// Version 2, holding 1 of productA and 2 of productB`.
 > - When you add a design rule that the compiler can't check, add it to `SourceRulesTest` using Konsist, with a KDoc saying why and an `additionalMessage` saying what to do instead.

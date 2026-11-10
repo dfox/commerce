@@ -5,7 +5,6 @@ import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.Subscription
-import io.dfox.commerce.infrastructure.messaging.EventCodecs
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.reporting.ProductSales
 import io.dfox.commerce.service.reporting.ProductSalesReport
@@ -24,14 +23,14 @@ import kotlinx.coroutines.sync.withLock
  * that's in both is harmless.
  */
 class InMemoryProductSalesReport(
-    private val salesLog: EventLog,
+    private val salesLog: EventLog<SalesIntegrationEvent>,
     serviceLog: ServiceLog
 ) : ProductSalesReport {
     private val lock = Mutex()
 
     private val sales = MutableStateFlow(ProductSales.EMPTY)
 
-    val subscription = Subscription("product-sales", salesLog, EventCodecs.sales, serviceLog) { event ->
+    val subscription = Subscription("product-sales", salesLog, serviceLog) { event ->
         lock.withLock { sales.value = sales.value.apply(event) }
         Ok(Unit)
     }
@@ -47,10 +46,10 @@ class InMemoryProductSalesReport(
     // Most events change no product's revenue, such as a return being accepted
     override fun followRevenue(): Flow<Money> = sales.map { it.revenue }.distinctUntilChanged()
 
-    /** Sales' log was written by its codec, so a record it can't read means the log is corrupt */
+    /** Every reader knows sales' events, so a record that can't be read means the log is corrupt */
     private suspend fun readAll(): List<SalesIntegrationEvent> =
         salesLog.readAll().map { record ->
-            EventCodecs.sales.decode(record.value).getOrElse { error ->
+            record.event.getOrElse { error ->
                 throw IllegalStateException("${record.log} ${record.position} can't be read: ${error.reason}")
             }
         }

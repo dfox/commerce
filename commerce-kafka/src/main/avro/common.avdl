@@ -1,0 +1,15 @@
+/** Types that several topics share */
+@namespace("io.dfox.commerce.avro")
+protocol Common {
+    /** An exact amount as a decimal string, such as "20.00", in an ISO 4217 currency, such as "USD" */
+    record Money {
+        string amount;
+        string currency;
+    }
+
+    /** A product's name and description in one language */
+    record ProductText {
+        string name;
+        string description;
+    }
+}

@@ -6,7 +6,7 @@ import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.OutboxRelay
-import io.dfox.commerce.infrastructure.messaging.EventCodecs
+import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.domain.inventory.StockLimitExceeded
 import io.dfox.commerce.domain.inventory.InvalidStockQuantity
 import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
@@ -79,8 +79,8 @@ class AdminServiceTest {
     private val inventoryRepository = InMemoryInventoryRepository()
     private val salesOutbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
     private val orderRepository = InMemoryOrderRepository(salesOutbox)
-    private val salesLog = InMemoryEventLog("sales")
-    private val salesRelay = OutboxRelay(salesOutbox, salesLog, EventCodecs.sales)
+    private val salesLog = InMemoryEventLog(TopicSpecs.sales)
+    private val salesRelay = OutboxRelay(salesOutbox, salesLog)
     private val serviceLog = RecordingServiceLog()
     private val service = AdminService(
         productRepository,

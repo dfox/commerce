@@ -15,8 +15,8 @@ import kotlin.time.Duration.Companion.seconds
 class OutboxRelayTest {
 
     private val outbox = InMemoryOutbox<InventoryIntegrationEvent>("inventory")
-    private val log = InMemoryEventLog("inventory")
-    private val relay = OutboxRelay(outbox, log, EventCodecs.inventory)
+    private val log = InMemoryEventLog(TopicSpecs.inventory)
+    private val relay = OutboxRelay(outbox, log)
 
     private fun restocked() = StockRestocked(RestockId.random())
 
@@ -30,7 +30,7 @@ class OutboxRelayTest {
 
         val records = log.readAll()
         assertEquals(events.map { it.key }.toSet(), records.map { it.key }.toSet())
-        assertEquals(events.toSet(), records.map { EventCodecs.inventory.decode(it.value).unwrap() }.toSet())
+        assertEquals(events.toSet(), records.map { it.event.unwrap() }.toSet())
         assertEquals(0, relay.status().pending)
     }
 
@@ -41,7 +41,7 @@ class OutboxRelayTest {
         val _ = relay.runOnce()
         assertEquals(0, relay.runOnce())
 
-        assertEquals(1, log.size.value)
+        assertEquals(1, log.readAll().size)
     }
 
     @Test
@@ -51,7 +51,7 @@ class OutboxRelayTest {
         outbox.append(restocked())
 
         withTimeout(5.seconds) {
-            while (log.size.value < 1) {
+            while (log.readAll().isEmpty()) {
                 delay(5)
             }
         }

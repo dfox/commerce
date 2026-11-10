@@ -2,6 +2,7 @@ package io.dfox.commerce.infrastructure.messaging
 
 import io.dfox.commerce.service.PartitionProgress
 import io.dfox.commerce.service.ServiceEvent
+import kotlin.time.Duration
 import kotlin.time.Instant
 
 /**
@@ -9,26 +10,25 @@ import kotlin.time.Instant
  * how to carry that out: Kafka commits an offset or seeks back, Pulsar acknowledges or negatively
  * acknowledges, and each has its own way to retry and to park a record that keeps failing.
  */
-interface EventConsumer {
+interface EventConsumer<E : Any> {
     val group: String
 
     /**
-     * Records that the group hasn't finished, up to [max]. Each list must be handled in order,
-     * such as one partition's records, so a failure stops the rest of its list.
+     * Records that the group hasn't finished, up to [max] from each partition. Each list must be
+     * handled in order, such as one partition's records, so a failure stops the rest of its list.
+     * A record that's neither acknowledged nor retried comes again on the next poll. If nothing is
+     * ready, it waits up to [wait] for a record to arrive or for one to be due again.
      */
-    suspend fun poll(max: Int): List<List<LogRecord>>
+    suspend fun poll(max: Int, wait: Duration = Duration.ZERO): List<List<LogRecord<E>>>
 
     /** [record] was handled, so it won't be delivered again */
-    suspend fun acknowledge(record: LogRecord)
+    suspend fun acknowledge(record: LogRecord<E>)
 
     /**
      * [record] failed, for [reason], so it's delivered again later. After too many failures the
      * log parks it, so that the records behind it can go on, and says so.
      */
-    suspend fun retryLater(record: LogRecord, reason: String): EventParked?
-
-    /** When a record that's waiting to be tried again is due, or null if none is */
-    suspend fun nextRetryAt(): Instant?
+    suspend fun retryLater(record: LogRecord<E>, reason: String): EventParked?
 
     suspend fun progress(): ConsumerProgress
 }
@@ -48,7 +48,7 @@ data class ConsumerProgress(
 data class EventParked(
     override val createdAt: Instant,
     val group: String,
-    val record: LogRecord,
+    val record: LogRecord<*>,
     val attempts: Int,
     val lastError: String
 ): ServiceEvent

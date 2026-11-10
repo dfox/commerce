@@ -29,14 +29,14 @@ class Outboxes {
     /** A relay from each outbox to its topic */
     fun relaysTo(topics: Topics): List<OutboxRelay<*>> =
         listOf(
-            OutboxRelay(sales, topics.sales, EventCodecs.sales),
-            OutboxRelay(inventory, topics.inventory, EventCodecs.inventory),
-            OutboxRelay(payments, topics.payments, EventCodecs.payments),
-            OutboxRelay(carts, topics.carts, EventCodecs.carts),
-            OutboxRelay(checkouts, topics.checkouts, EventCodecs.checkouts),
-            OutboxRelay(orders, topics.orders, EventCodecs.orders),
-            OutboxRelay(products, topics.products, EventCodecs.products),
-            OutboxRelay(stock, topics.stock, EventCodecs.stock),
-            OutboxRelay(paymentWebhooks, topics.paymentWebhooks, EventCodecs.paymentWebhooks)
+            OutboxRelay(sales, topics.sales),
+            OutboxRelay(inventory, topics.inventory),
+            OutboxRelay(payments, topics.payments),
+            OutboxRelay(carts, topics.carts),
+            OutboxRelay(checkouts, topics.checkouts),
+            OutboxRelay(orders, topics.orders),
+            OutboxRelay(products, topics.products),
+            OutboxRelay(stock, topics.stock),
+            OutboxRelay(paymentWebhooks, topics.paymentWebhooks)
         )
 }
