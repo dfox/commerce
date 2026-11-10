@@ -11,7 +11,7 @@ This page gives the design in brief. The [`docs/`](docs) folder explains each pa
 | Task | Description |
 |---|---|
 | `./gradlew run` | Run the server. The shop is at http://localhost:8080/ and the admin page at http://localhost:8080/admin |
-| `docker compose up -d`, then `KAFKA_BOOTSTRAP_SERVERS=localhost:9092 ./gradlew run` | Run the server with its topics on Kafka. Every topic is emptied when the server starts, since the repositories start empty. `COMMERCE_KAFKA_RESET=false` keeps them |
+| `./start.sh` | Run the server with its topics on Kafka. It starts the broker with `docker compose up -d`, waits for it, and runs `KAFKA_BOOTSTRAP_SERVERS=localhost:9092 ./gradlew run`. Every topic is emptied when the server starts, since the repositories start empty. `COMMERCE_KAFKA_RESET=false` keeps them |
 | `./gradlew check` | Run every module's tests, the architecture rules and the frontend's tests and type check. The Kafka tests start a broker in Docker, so Docker must be running |
 | `./gradlew build` | Build the project |
 

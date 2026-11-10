@@ -1,5 +1,9 @@
 # A broker for running the application on Kafka:
 #
+#   ./start.sh
+#
+# which runs these, waiting for the broker in between:
+#
 #   docker compose up -d
 #   KAFKA_BOOTSTRAP_SERVERS=localhost:9092 ./gradlew run
 #
