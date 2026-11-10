@@ -1,5 +1,9 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.infrastructure.messaging.Outboxes
+import io.dfox.commerce.infrastructure.messaging.EventCodecs
+import io.dfox.commerce.infrastructure.messaging.recorded
+import io.dfox.commerce.infrastructure.messaging.types
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.checkout.CheckoutEnded
 import io.dfox.commerce.domain.sales.published.CheckoutId
@@ -121,13 +125,24 @@ class ServerTest {
             delegate.findByIds(ids - hidden)
     }
 
+    /**
+     * The app with this test's cart. A repository or processor that's left out is the usual one,
+     * writing to the outbox that the event stream is relayed from. One that's passed in has its
+     * own, so its events don't reach the stream.
+     */
     private fun serverTest(
-        repository: CartRepository = InMemoryCartRepository(),
-        productRepository: ProductRepository = InMemoryProductRepository(),
-        paymentProcessor: PaymentProcessor = FakePaymentProcessor(),
+        repository: CartRepository? = null,
+        productRepository: ProductRepository? = null,
+        paymentProcessor: PaymentProcessor? = null,
         block: suspend ApplicationTestBuilder.(Dependencies) -> Unit
     ) = testApplication {
-        val dependencies = Dependencies(repository, productRepository, paymentProcessor = paymentProcessor)
+        val outboxes = Outboxes()
+        val dependencies = Dependencies(
+            outboxes = outboxes,
+            cartRepository = repository ?: InMemoryCartRepository(outboxes.carts),
+            productRepository = productRepository ?: InMemoryProductRepository(outboxes.products),
+            paymentProcessor = paymentProcessor ?: FakePaymentProcessor(outboxes.paymentWebhooks)
+        )
 
         application {
             configureSerialization()
@@ -137,6 +152,7 @@ class ServerTest {
                 checkoutService = dependencies.checkoutService,
                 adminService = dependencies.adminService,
                 returnService = dependencies.returnService,
+            eventFeed = dependencies.eventFeed,
                 revenue = dependencies.revenueService.total
             )
         }
@@ -178,6 +194,7 @@ class ServerTest {
                 checkoutService = dependencies.checkoutService,
                 adminService = dependencies.adminService,
                 returnService = dependencies.returnService,
+            eventFeed = dependencies.eventFeed,
                 revenue = dependencies.revenueService.total
             )
         }
@@ -790,35 +807,38 @@ class ServerTest {
     fun `events replays recent stock changes and streams new ones`() = serverTest { dependencies ->
         val received = mutableListOf<ServerSentEvent>()
         val sseClient = createClient { install(SSE) }
+        var started = false
 
-        // The replay holds this test's 2 stock receipts and the last 3 seeded ones
+        // The replay holds the newest stock events in each partition, which include this test's 2
+        // receipts. Products are kept in order, but the partitions are interleaved however they arrive.
         sseClient.sse("/events") {
-            incoming
+            val _ = incoming
                 .filter { it.id?.startsWith("inventory:") == true }
-                .take(7)
-                .collect { event ->
+                .first { event ->
                     received.add(event)
-                    if (received.size == 5) {
+                    val ids = received.map { it.id }
+                    if (!started && "inventory:$productA:1" in ids && "inventory:$productB:1" in ids) {
+                        started = true
                         val _ = startCheckout()
                     }
+                    received.count { it.eventType == "StockReserved" } == 2
                 }
         }
 
-        assertEquals(
-            listOf("inventory:$productA:1", "inventory:$productB:1"),
-            received.subList(3, 5).map { it.id }
-        )
-        assertEquals("StockReceived", received[4].eventType)
+        val receipts = received.filter { it.id == "inventory:$productA:1" || it.id == "inventory:$productB:1" }
+        assertEquals(listOf("StockReceived", "StockReceived"), receipts.map { it.eventType })
 
         val checkout = dependencies.checkoutService.findActive(cartId)
-        val reserved = received.takeLast(2)
+        val reserved = received.filter { it.eventType == "StockReserved" }
         assertEquals(
-            listOf("inventory:$productA:2", "inventory:$productB:2"),
-            reserved.map { it.id }
+            setOf("inventory:$productA:2", "inventory:$productB:2"),
+            reserved.map { it.id }.toSet()
         )
-        assertEquals(listOf("StockReserved", "StockReserved"), reserved.map { it.eventType })
 
-        val event = commerceObjectMapper.readValue(reserved.last().data, ApiEvent.StockReserved::class.java)
+        val event = commerceObjectMapper.readValue(
+            reserved.single { it.id == "inventory:$productB:2" }.data,
+            ApiEvent.StockReserved::class.java
+        )
         assertEquals("StockReserved", event.type)
         assertEquals(productB.value, event.productId)
         assertEquals(2, event.sequenceNumber)
@@ -903,17 +923,18 @@ class ServerTest {
     @Test
     fun `events are sent as one kind of message with their type in the data`() = serverTest {
         val received = mutableListOf<ServerSentEvent>()
+        val types = setOf("CartCreated", "CartItemAdded", "StockReceived", "ProductCreated")
 
-        // The replay holds 4 cart events, and the last 5 stock and product events
+        // The replay holds the cart's events, and the newest stock and product events in each
+        // partition, which arrive in no particular order
         createClient { install(SSE) }.sse("/events") {
-            incoming.filter { it.data != null }.take(14).collect { received.add(it) }
+            val _ = incoming.filter { it.data != null }.first { event ->
+                received.add(event)
+                received.map { it.eventType }.toSet() == types
+            }
         }
 
         assertEquals(setOf(null), received.map { it.event }.toSet())
-        assertEquals(
-            setOf("CartCreated", "CartItemAdded", "StockReceived", "ProductCreated"),
-            received.map { it.eventType }.toSet()
-        )
     }
 
     @Test
@@ -956,17 +977,15 @@ class ServerTest {
             .single { it.id == id.value }
 
     @Test
-    fun `failed requests reach the event stream`() = serverTest { dependencies ->
+    fun `failed requests reach the operations topic`() = serverTest { dependencies ->
         val unknown = Uuid.random()
 
         val _ = client.get("/cart/$unknown")
         val _ = client.post("/checkout/$unknown/cancel")
         val _ = sendJson(HttpMethod.Post, "/admin/products/$unknown/stock/receive", """{"quantity":1}""")
 
-        val errors = listOf(CartRefused(DomainCartNotFound(CartId(unknown))), CheckoutRefused(CheckoutNotFound(CheckoutId(unknown))), ProductRefused(DomainProductNotFound(ProductId(unknown))))
-        errors.forEach { error ->
-            val _ = withTimeout(10.seconds) { dependencies.events.first { it == error } }
-        }
+        val errors = dependencies.topics.operations.types()
+        assertEquals(listOf("CartRefused", "CheckoutRefused", "ProductRefused"), errors.sorted())
     }
 
     private fun revenueOf(event: ServerSentEvent): ApiRevenue =
@@ -1408,7 +1427,7 @@ class ServerTest {
             """{"problems":[{"field":"translations.en_US","tag":"en_US","error":"MALFORMED_LANGUAGE_TAG"}],"code":"INVALID_PRODUCT"}""",
             response.bodyAsText()
         )
-        assertTrue(dependencies.adminService.errors.replayCache.single() is AdminServiceError.InvalidProduct)
+        assertEquals(listOf("InvalidProduct"), dependencies.topics.operations.types())
     }
 
     @Test
@@ -2155,7 +2174,7 @@ class ServerTest {
                 ).unwrap()
             }
             assertEquals(HttpStatusCode.Conflict, client.post("/cart/$cartId/checkout").status)
-            val ended = dependencies.checkoutRepository.events.replayCache
+            val ended = recorded(dependencies.topics.checkouts, dependencies.outboxes.checkouts, EventCodecs.checkouts)
                 .filterIsInstance<CheckoutEnded>()
                 .single { it.reason == EndReason.CART_CHANGED }
 
@@ -2199,7 +2218,10 @@ class ServerTest {
             assertEquals("PRODUCTS_NOT_FOUND", body["code"].asText())
             assertEquals(setOf(productA.toString(), productB.toString()), body["productIds"].map { it.asText() }.toSet())
             assertEquals("ACTIVE", client.get("/cart/$cartId/checkout").toCheckout().status)
-            assertEquals(emptyList(), dependencies.paymentProcessor.events.replayCache)
+            assertEquals(
+                emptyList(),
+                recorded(dependencies.topics.paymentWebhooks, dependencies.outboxes.paymentWebhooks, EventCodecs.paymentWebhooks)
+            )
             assertEquals(emptyList(), dependencies.orderRepository.findAll())
         }
     }

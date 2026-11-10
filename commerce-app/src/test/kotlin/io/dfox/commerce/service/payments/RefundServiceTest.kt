@@ -22,6 +22,9 @@ import io.dfox.commerce.infrastructure.payments.InMemoryRefundRepository
 import io.dfox.commerce.infrastructure.payments.paid
 import io.dfox.commerce.infrastructure.payments.refundFailingCard
 import io.dfox.commerce.service.payments.RefundServiceError.PaymentRefused
+import io.dfox.commerce.infrastructure.payments.sent
+import io.dfox.commerce.infrastructure.payments.webhooks
+import io.dfox.commerce.service.RecordingServiceLog
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,11 +32,12 @@ import kotlin.test.assertIs
 
 class RefundServiceTest {
 
-    private val processor = FakePaymentProcessor()
+    private val webhooks = webhooks()
+    private val processor = FakePaymentProcessor(webhooks)
     private val outbox = InMemoryOutbox<PaymentsIntegrationEvent>("payments")
     private val amount = Money.usd(1000).unwrap()
 
-    private fun service(payments: PaymentProcessor = processor) = RefundService(payments, InMemoryRefundRepository(outbox))
+    private fun service(payments: PaymentProcessor = processor) = RefundService(payments, InMemoryRefundRepository(outbox), RecordingServiceLog())
 
     private suspend fun requestFor(captureId: String) =
         RefundRequested(OrderId.random(), ReturnId.random(), captureId, amount)
@@ -48,7 +52,7 @@ class RefundServiceTest {
         service.handle(request).unwrap()
         service.handle(request).unwrap()
 
-        assertEquals(1, processor.events.replayCache.count { it is PaymentRefunded })
+        assertEquals(1, webhooks.sent().count { it is PaymentRefunded })
         val succeeded = assertIs<RefundSucceeded>(published().single())
         assertEquals(request.returnId.toString(), succeeded.reference)
         assertEquals(amount, succeeded.amount)

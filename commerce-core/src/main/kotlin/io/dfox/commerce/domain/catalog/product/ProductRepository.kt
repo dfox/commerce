@@ -2,12 +2,8 @@ package io.dfox.commerce.domain.catalog.product
 
 import io.dfox.commerce.domain.catalog.published.ProductId
 import com.github.michaelbull.result.Result
-import kotlinx.coroutines.flow.SharedFlow
 
 interface ProductRepository {
-    /** Saved events, starting with some recent ones for each new subscriber */
-    val events: SharedFlow<ProductEvent>
-
     suspend fun findAll(): List<Product>
     suspend fun findById(id: ProductId): Product?
     suspend fun findByIds(ids: Set<ProductId>): Map<ProductId, Product>

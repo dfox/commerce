@@ -5,7 +5,8 @@ import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.Subscription
-import io.dfox.commerce.infrastructure.sales.SalesEventCodec
+import io.dfox.commerce.infrastructure.messaging.EventCodecs
+import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.reporting.ProductSales
 import io.dfox.commerce.service.reporting.ProductSalesReadModel
 import kotlinx.coroutines.sync.Mutex
@@ -17,13 +18,14 @@ import kotlinx.coroutines.sync.withLock
  * and [ProductSales] counting each order once means an event that's in both is harmless.
  */
 class InMemoryProductSalesReadModel(
-    private val salesLog: EventLog
+    private val salesLog: EventLog,
+    serviceLog: ServiceLog
 ) : ProductSalesReadModel {
     private val lock = Mutex()
 
     private var sales = ProductSales.EMPTY
 
-    val subscription = Subscription("product-sales", salesLog, SalesEventCodec) { event ->
+    val subscription = Subscription("product-sales", salesLog, EventCodecs.sales, serviceLog) { event ->
         lock.withLock { sales = sales.apply(event) }
         Ok(Unit)
     }
@@ -39,7 +41,7 @@ class InMemoryProductSalesReadModel(
     /** Sales' log was written by its codec, so a record it can't read means the log is corrupt */
     private suspend fun readAll(): List<SalesIntegrationEvent> =
         salesLog.readAll().map { record ->
-            SalesEventCodec.decode(record.value).getOrElse { error ->
+            EventCodecs.sales.decode(record.value).getOrElse { error ->
                 throw IllegalStateException("${record.log} ${record.position} can't be read: ${error.reason}")
             }
         }

@@ -20,20 +20,33 @@ Choreography needs events to arrive, but a `SharedFlow` can drop them, and nothi
 |---|---|---|
 | **Integration events** | Each context publishes a small, stable set of public events, separate from its internal domain events | `SalesIntegrationEvent`, `InventoryIntegrationEvent` and `PaymentsIntegrationEvent`, in each context's `published` package |
 | **Transactional outbox** | An event is written in the same step as the change it describes, so neither can happen without the other | Each context's repositories append to its `Outbox` under the same lock as the save, as a database transaction would write both |
-| **A relay** | Copies the outbox to the context's log, in order, and marks each event sent only once the log has it | `OutboxRelay`, one per context |
+| **A relay** | Copies an outbox to its topic, in order, and marks each event sent only once the topic has it | `OutboxRelay`, one per outbox |
 | **A partitioned log** | Holds a context's events as JSON for anyone to read. Events with the same key keep their order. | `EventLog`, with `InMemoryEventLog` working as a Kafka topic with two partitions |
 | **Consumer groups** | Each subscriber reads at its own pace, and the log remembers how far each has got | `EventConsumer`, one group per `Subscription` |
 | **Idempotent handlers** | An event is marked handled only after it's handled, so it can arrive twice, and handling it twice must be harmless | Each handler checks whether its work has already happened |
 
-**Infrastructure owns the plumbing.** Everything here is in `infrastructure.messaging`, and the domain only knows `IntegrationEvent` and its `key`. Services only see `SubscriptionMonitor`, which reports `MessagingStatus`.
+**Infrastructure owns the plumbing.** Everything here is in `infrastructure.messaging`, and the domain only knows `IntegrationEvent` and its `key`. Services only see three ports: `SubscriptionMonitor`, which reports `MessagingStatus`, `ServiceLog`, which they report to, and `DomainEventFeed`, which `/events` reads.
 
 **Each event has a key**, such as its order's ID, and the log keeps events with the same key in order. So a return's `ReturnAccepted` and `RefundIssued` stay in order, while events about different orders can be handled side by side. A failure only holds up its own partition.
 
-**A consumer says what happened, and the log decides what to do.** `Subscription` polls, decodes and handles each record, then calls `acknowledge` or `retryLater`. The retry policy is the log's: a record is tried again 200ms later, then 400ms, and so on, doubling up to 30 seconds. After 10 failures in a row, which is about 80 seconds, the log parks it so that the records behind it can go on, and `EventParked` is logged for a person to look at. A record that can't be decoded fails the same way. A handler that throws is a bug, so it's logged as `SubscriptionHandlerFailed`, and its record is tried again like any other.
+**A consumer says what happened, and the log decides what to do.** `Subscription` polls, decodes and handles each record, then calls `acknowledge` or `retryLater`. The retry policy is the log's: a record is tried again 200ms later, then 400ms, and so on, doubling up to 30 seconds. After 10 failures in a row, which is about 80 seconds, the log parks it so that the records behind it can go on, and the subscription reports `EventParked` to the operations topic for a person to look at. A record that can't be decoded fails the same way. A handler that throws is a bug, so it's reported as `SubscriptionHandlerFailed`, and its record is tried again like any other.
 
 **Waking up is only a hint.** A relay waits for its outbox to fill and a subscription for its log to grow, but both also poll every second, so a missed signal costs a second at most, never an event.
 
-**Every domain event is still published as before.** `/events` and the event log in the UI show domain events, which are the detailed, internal record. Each record in a log is logged with its log and position, but isn't streamed to the UI.
+## Topics
+
+Integration events aren't the only thing on the broker. Everything the application does goes to one of four kinds of topic, which share the same machinery but play different parts. [Events, logging and projections](events.md#every-change-goes-to-a-topic) has the detail.
+
+| Kind | Topics | Key | Encoding | Read by |
+|---|---|---|---|---|
+| **Integration** | `sales`, `inventory`, `payments` | The order, restock or reference | Jackson, from the classes in each context's `published` package | Other contexts, the read models, the logger |
+| **Domain events** | `carts`, `checkouts`, `orders`, `products`, `stock` | The aggregate's ID | Jackson | `/events`, the logger |
+| **Webhooks** | `payment-webhooks` | The payment's reference | Jackson | `/events`, the logger |
+| **Operations** | `operations` | The service's name | Jackson, written only | The logger |
+
+**The repositories stay the store of record, and topics are copies.** A repository saves an aggregate's events and checks its version, and its outbox carries a copy to the topic. Using the broker as the event store instead would mean no version check per aggregate, since a topic can't refuse a write that conflicts, and loading one cart would mean reading a whole partition. That's a well-known trap, so the two jobs stay apart.
+
+**Every reader is either a group or a follower.** Subscriptions and the logger are consumer groups, so each keeps its place and sees every record at least once. The event log in the UI follows each topic from its newest records with `EventLog.follow`, belonging to no group, because a live view only needs what's happening now.
 
 ## Who reacts to what
 
@@ -57,7 +70,7 @@ Choreography is eventually consistent, so the admin page's **Subscriptions** vie
 - **The flow is harder to follow**, because no one place describes it. The diagrams in [Returns](returns.md) and the table above are the price.
 - **The dependencies point the other way.** Inventory now reacts to sales' events, so it depends on sales' `published` package, which it never did when sales called it. See [Bounded contexts](contexts.md).
 - **Views can be a moment behind.** A return comes back from the request with only its first step done, and stock stays held, not sold, for a moment after a checkout completes.
-- **Nothing here survives a restart.** The outboxes, the logs and each group's place in them are in memory, so a restart loses them all. With a database and a broker they'd be durable, and a restarted subscription would carry on from its group's committed position, handling a few events twice, which idempotent handlers make harmless.
+- **Nothing here survives a restart.** The outboxes, the topics and each group's place in them are in memory, so a restart loses them all. With a database and a broker they'd be durable, and a restarted subscription would carry on from its group's committed position, handling a few events twice, which idempotent handlers make harmless.
 
 ## From in memory to Kafka or Pulsar
 
@@ -67,7 +80,10 @@ The messaging is shaped so that a broker can replace the in-memory log without c
 |---|---|---|
 | `InMemoryOutbox` | An outbox table, written in the same transaction as the aggregate | The same |
 | `OutboxRelay` | Debezium reading the outbox table, or a poller | Debezium, or Pulsar's own CDC connector |
-| `InMemoryEventLog` with two partitions | A topic per context, partitioned by key | A partitioned topic, or Key_Shared subscriptions |
+| `InMemoryEventLog` with two partitions | A topic, partitioned by key | A partitioned topic, or Key_Shared subscriptions |
+| `retention` on the operations topic | `retention.bytes` or `retention.ms` | A retention policy |
+| `follow` for a live view | A consumer with no group, assigned every partition and seeking near the end | A non-durable reader |
+| `TopicServiceLog` | A producer with `acks=1`, since a lost report doesn't fail a request | A producer, sending without waiting |
 | `PartitionOffset` | A partition and offset | A `MessageId` |
 | A consumer group's committed offsets | `commitSync` for each partition | Acknowledgements, kept by the broker |
 | `retryLater` and backoff | Pause the partition and seek back, or a retry topic | Negative acknowledgement with a redelivery backoff |
@@ -79,7 +95,7 @@ Some choices make the move easier:
 
 - **Positions are opaque.** `LogPosition` is only passed back to the log that made it, because a Kafka offset is a number in a partition, and a Pulsar `MessageId` isn't a number at all.
 - **The consumer reports outcomes rather than moving a checkpoint.** Kafka and Pulsar retry in different ways, so `Subscription` only says whether a record was handled, and the log carries that out.
-- **Records are JSON with a version.** A broker carries bytes, so each context's codec writes its events by hand, as described in [Integration events on the wire](events.md#integration-events-on-the-wire).
+- **Records are JSON in an envelope.** A broker carries bytes, so every message is written by Jackson from its class, as described in [Integration events on the wire](events.md#integration-events-on-the-wire).
 - **Status is a backlog.** Both brokers report how far behind a consumer is, but neither has one global position to compare, so the panel shows a backlog and each partition's progress.
 
-What would still need work *(inferred)*: a schema registry or contract tests run across services, consumer rebalancing when a subscription runs on more than one server, and replaying parked records.
+What would still need work *(inferred)*: versioned schemas, such as with a schema registry, once the contexts are deployed separately and can't change together, consumer rebalancing when a subscription runs on more than one server, and replaying parked records.

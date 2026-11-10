@@ -14,11 +14,9 @@ import io.dfox.commerce.domain.sales.published.RefundRequested
 import io.dfox.commerce.domain.sales.published.ReturnAccepted
 import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
-import io.dfox.commerce.service.eventFlow
+import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.inventory.InventoryServiceError.InventoryRefused
 import io.dfox.commerce.service.now
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlin.time.Instant
 
 /**
@@ -28,18 +26,15 @@ import kotlin.time.Instant
  */
 class InventoryService(
     private val inventoryRepository: InventoryRepository,
+    private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
-    private val _errors = eventFlow<InventoryServiceError>()
-
-    val errors: SharedFlow<InventoryServiceError> = _errors.asSharedFlow()
-
     suspend fun handle(event: SalesIntegrationEvent): Result<Unit, InventoryServiceError> =
         when (event) {
             is ReturnAccepted -> restock(event)
             is CheckoutPaid -> commit(event)
             is SaleRecorded, is RefundRequested, is RefundIssued -> Ok(Unit)
-        }.onErr { error -> _errors.tryEmit(error) }
+        }.onErr { error -> serviceLog.recordError(error) }
 
     /** The same restock is refused the second time, which means it already happened */
     private suspend fun restock(event: ReturnAccepted): Result<Unit, InventoryServiceError> =

@@ -24,7 +24,7 @@ Gradle downloads Node and builds the frontend itself, so nothing else needs inst
 | **[Aggregates decide, then apply](docs/domain.md#deciding-is-separate-from-applying).** A method returns an event, and `applyEvent` turns it into a new immutable object. | Every change is recorded as it happened, and replaying history uses the same code as a live change. | Two steps for each change. |
 | **[The core is pure, and the compiler enforces it](#architecture).** `domain` and `service` are in a module with no framework, logging or clock. | The business logic can be tested directly, and infrastructure can be swapped. | Wiring is done by hand in `Dependencies`. |
 | **[Errors are `Result`s, and exceptions are bugs](docs/errors.md).** Anything a caller can cause is an error class. | Every failure is in the type, and an exhaustive `when` at each layer means a new error can't be forgotten. | Each service wraps each domain error family. |
-| **[Nothing logs, everything is published](docs/events.md).** Repositories publish saved events, and services publish their errors. | One stream feeds the logs, the event log in the UI and projections such as revenue. | Seed data, and failures outside the services, aren't on the stream. |
+| **[Nothing logs, everything goes through a broker](docs/events.md).** Repositories put saved events in an outbox that's relayed to a topic, and services report their events and errors to an operations topic. The topics work as Kafka or Pulsar topics would. | The logs, the event log in the UI, the other contexts and the read models all read topics, so nothing is lost when a reader falls behind, and a broker could replace the in-memory one. | More moving parts, and the logs and the UI see a change a moment after it happens. |
 | **[A product's history comes from its events](docs/domain.md#products-prices-and-languages).** The admin page shows every version of a product and what changed in each, rebuilt with the same code as a live change. | Auditing comes for free, since nothing extra is stored. | Each view of the history replays the product's events. |
 | **[Returns are choreographed](docs/processes.md).** Each context reacts to the others' integration events, which an outbox records with each change, a relay puts in the context's log, and subscriptions deliver at least once. The log works as a Kafka or Pulsar topic would, so a broker could replace it. Checkout stays orchestrated, so both patterns can be compared. | Nothing coordinates a return, every step is safe to repeat, and a return finishes after a failure or a lost signal. | The flow is spread across contexts, and the admin sees a return finish a moment after asking for it. |
 | **[Sales are a read model that can be rebuilt](docs/events.md#sales-a-read-model-that-can-be-rebuilt).** `ProductSales` is folded from what sales publishes, and the admin page can throw it away and build it again. | It shows that a read model is disposable, and that applying an event twice must be harmless. | It can lag the latest order. |
@@ -82,24 +82,27 @@ Within `domain`, `service` and `infrastructure`, packages are grouped by [bounde
 | | `payments.published` | `PaymentsIntegrationEvent` | | |
 | Reporting | `reporting` | | `ProductSales`, `ProductSalesReadModel` | `RevenueService`, `InMemoryProductSalesReadModel` |
 | Back office | `backoffice` | | `AdminService` | |
-| Every context | the root | `IntegrationEvent` | `SubscriptionMonitor`, `MessagingStatus` | `messaging`: `InMemoryOutbox`, `OutboxRelay`, `InMemoryEventLog`, `Subscription`, `JsonEventCodec` |
+| Every context | the root | `IntegrationEvent` | `ServiceLog`, `DomainEventFeed`, `SubscriptionMonitor`, `MessagingStatus` | `messaging`: `Topics`, `Outboxes`, `OutboxRelay`, `InMemoryEventLog`, `Subscription`, `EventCodec`, `TopicServiceLog`, `TopicDomainEventFeed` |
 
 ### How a change travels
 
 ```
 App.tsx ──HTTP──▶ ShopRouting.kt ──▶ CartService / CheckoutService ──▶ aggregate decides an event
                                                                             │
-   EventLog.tsx ◀──SSE── EventRouting.kt ◀── repository's events flow ◀── repository saves it
-                                                  │
-                                                  └──▶ EventLogger (logback)
+                                                     repository saves it, and puts it in its outbox
+                                                                            │
+                                                          OutboxRelay ──▶ topic, such as carts
+                                                                            │
+   EventLog.tsx ◀──SSE── EventRouting.kt ◀── DomainEventFeed follows it ◀───┤
+                                                                            └──▶ EventLogger (logback)
 ```
 
 ### How far CQRS goes
 
 - **Commands** go through an aggregate that decides what happened, producing an event that's then saved.
 - **Queries** read from the repositories and compose read models, such as a cart with its product details, or a product with its availability.
-- **Published events** are streamed to subscribers. The event log in the UI, `RevenueService` and the sales read model are projections of them.
-- **Integration events** carry what one context tells the others. They're written to the context's outbox with each change, relayed as versioned JSON to its log, and delivered by subscriptions, which is how reporting is kept up to date and how returns are [choreographed](docs/processes.md).
+- **Domain events** are copied to a topic for each aggregate, which the event log in the UI follows. The repositories stay the store of record.
+- **Integration events** carry what one context tells the others. They're written to the context's outbox with each change, relayed as JSON to its topic, and delivered by subscriptions, which is how reporting is kept up to date and how returns are [choreographed](docs/processes.md).
 
 Apart from the sales, there's no separate read store: reads and writes share a repository. The sales show what a separate one involves: it's built from events, can be rebuilt, and can lag. Carts are fully event sourced, rebuilt from their events on top of a snapshot, while the other aggregates also keep their current state. [How aggregates are stored](docs/domain.md#how-aggregates-are-stored) has the detail.
 
@@ -126,12 +129,12 @@ After each action the shop reloads the cart, its checkout and the products, whet
 |---|---|
 | [Domain model](docs/domain.md) | Aggregates, decide and apply, always-valid objects, validation, money, products and languages, stock |
 | [Bounded contexts](docs/contexts.md) | The contexts, the map between them, the shared kernel and the rule that checks it |
-| [Processes across contexts](docs/processes.md) | Orchestration and choreography, outboxes, logs, subscriptions, what reacts to what, and moving to Kafka or Pulsar |
+| [Processes across contexts](docs/processes.md) | Orchestration and choreography, outboxes, topics, subscriptions, what reacts to what, and moving to Kafka or Pulsar |
 | [Checkout](docs/checkout.md) | The checkout and its reservation, starting and completing, payment, idempotency, expiry |
 | [Returns](docs/returns.md) | Returning items, making every step safe to repeat, resuming, and refusals |
 | [Concurrency](docs/concurrency.md) | Why carts and products are optimistic and inventory is locked |
 | [Errors](docs/errors.md) | `Result` versus exceptions, and how errors pass through the layers |
-| [Events, logging and projections](docs/events.md) | How events are published, logged, streamed over SSE and projected into revenue and sales |
+| [Events, logging and projections](docs/events.md) | How every change reaches a topic, and how topics are logged, streamed over SSE and projected into revenue and sales |
 | [HTTP API](docs/http-api.md) | Routes, status codes, `ApiError` and languages |
 | [Frontend](docs/frontend.md) | The shop and admin pages, state, errors, the event log, i18n and accessibility |
 | [Build and test](docs/build-and-test.md) | How Gradle builds the frontend, the tests, the architecture rules and coverage |
@@ -161,9 +164,9 @@ These are gaps and inconsistencies found in the code and accepted for now. Throu
 ### Events and logging
 
 13. **`api.Event` and `LogEvent` are kept in step by hand**, as are `ApiError` and `apiError.ts`. Each side's compiler catches a missing case on its own side, but nothing checks that the two match.
-14. **The event stream has no overall order.** Each flow is in order, but merged flows can interleave, such as a `StockReceived` before its `ProductCreated`. A client connecting to `/events` gets up to 35 replayed events, 5 from each of seven flows, in no order across them. Each event's `createdAt` shows when it happened.
-15. **The log can miss events.** A subscriber more than 1024 events behind a flow loses the oldest, and whatever is buffered when the process stops can be lost. Most seed data is saved before the logger subscribes, so only the last 5 events of each flow are logged at startup.
-16. **Failures outside the services aren't on the event stream, by design.** A malformed ID or body gets its 400 before any service runs. Ktor logs its own errors.
+14. **The event stream and the logs have no overall order.** Each aggregate's events are in order, but topics and partitions interleave, such as a `StockReceived` before its `ProductCreated`. A client connecting to `/events` gets up to 60 recent events, 5 from each partition of six topics, in no order across them. Each event's `createdAt` shows when it happened.
+15. **A report that the operations topic can't take goes to logback instead.** Losing it mustn't fail a request, so `TopicServiceLog` catches the failure. In memory a publish can't fail, but with a broker this is where an outage would show. The operations topic also keeps only the newest 10,000 records in each partition, so a logger that falls further behind skips the rest.
+16. **Failures outside the services aren't on any topic, by design.** A malformed ID or body gets its 400 before any service runs. Ktor logs its own errors.
 
 ### Build
 
@@ -183,9 +186,11 @@ These are gaps and inconsistencies found in the code and accepted for now. Throu
 
 ### Choreography
 
-24. **Outboxes and logs don't survive a restart.** They're in memory, as is each consumer group's place. With a database and a broker they'd be durable, and a restarted subscription would carry on from its group's committed position, handling a few events twice, which every handler allows for.
-25. **A parked event only gets a log line.** An event that fails 10 times is set aside so the rest can go on, and logged as `EventParked`, and the Subscriptions view counts it. Nothing replays it, which a real system would do from a dead-letter queue once the cause is fixed.
+24. **Outboxes and topics don't survive a restart.** They're in memory, as is each consumer group's place. With a database and a broker they'd be durable, and a restarted subscription would carry on from its group's committed position, handling a few events twice, which every handler allows for.
+25. **A parked event only gets a log line.** An event that fails 10 times is set aside so the rest can go on, and reported as `EventParked` to the operations topic, and the Subscriptions view counts it. Nothing replays it, which a real system would do from a dead-letter queue once the cause is fixed.
 26. **A long outage parks events.** A failing event is retried with a delay that doubles up to 30 seconds, and parked after 10 attempts, about 80 seconds in. A refund waiting on a processor that's down for longer is parked, and needs a person, as in item 25.
 27. **Views lag behind the request that changed them.** A return comes back `STARTED`, and a paid checkout's stock shows as held rather than sold for a moment. The admin's orders reload while a return is unfinished, but other views don't.
-28. **A rebuild reads the whole log at once.** `readAll` returns every record, which is fine in memory. Against a broker it would read with a new consumer group, a batch at a time.
+28. **A rebuild reads the whole topic at once.** `readAll` returns every record, which is fine in memory. Against a broker it would read with a new consumer group, a batch at a time.
 29. **Only one copy of a subscription can run.** The in-memory log hands a group every partition. With a broker, several servers in one group would each get some partitions, and the broker would move them as servers come and go.
+30. **Topics are written by reflection, with no versions.** Renaming a property in an event changes what's on its topic, including the integration events other contexts read. A record written before the rename can't be read afterwards: a subscription retries it and then parks it, and the event log in the UI leaves it out and reports `EventDecodeFailed`. That's fine while every context ships together, but separately deployed services would need versioned schemas.
+31. **The fake processor's webhooks go through an outbox.** A real vendor delivers webhooks over HTTP, at least once and sometimes out of order. Here they're queued under the processor's lock and relayed in order, which is kinder than the real thing.

@@ -1,27 +1,24 @@
 package io.dfox.commerce.infrastructure.sales.cart
 
 import io.dfox.commerce.domain.sales.cart.*
-import io.dfox.commerce.service.eventFlow
 import com.github.michaelbull.result.Err
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.Outbox
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.get
 import com.github.michaelbull.result.getError
-import com.github.michaelbull.result.onOk
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
-class InMemoryCartRepository : CartRepository {
+/** Each saved event goes to [eventOutbox] in the same step, inside [ConcurrentHashMap.compute] */
+class InMemoryCartRepository(
+    private val eventOutbox: Outbox<CartEvent> = InMemoryOutbox("carts")
+) : CartRepository {
 
     private val snapshots = ConcurrentHashMap<CartId, Cart>()
     private val eventsByCart = ConcurrentHashMap<CartId, CopyOnWriteArrayList<CartEvent>>()
-
-    private val _events = eventFlow<CartEvent>()
-
-    override val events: SharedFlow<CartEvent> = _events.asSharedFlow()
 
     override suspend fun findCart(id: CartId): Cart? {
         // Read the snapshot first: snapshots are only built from saved events, so
@@ -53,6 +50,7 @@ class InMemoryCartRepository : CartRepository {
                 else {
                     val newEvents = CopyOnWriteArrayList<CartEvent>()
                     newEvents.add(event)
+                    eventOutbox.append(event)
                     newEvents
                 }
             }
@@ -65,6 +63,7 @@ class InMemoryCartRepository : CartRepository {
                 if (version == event.sequenceNumber - 1) {
                     Cart.checkEvent(event)
                     entityEvents.add(event)
+                    eventOutbox.append(event)
                 }
                 else {
                     result = Err(
@@ -75,10 +74,7 @@ class InMemoryCartRepository : CartRepository {
             }
         }
 
-        // Emit outside compute so that subscribers never run while holding the map's lock
-        return result.onOk {
-            _events.tryEmit(event)
-        }
+        return result
     }
 
     override suspend fun updateSnapshots(): SnapshotUpdates {

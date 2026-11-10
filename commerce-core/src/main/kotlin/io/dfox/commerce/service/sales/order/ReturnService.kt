@@ -15,11 +15,9 @@ import io.dfox.commerce.domain.sales.order.OrderRepository
 import io.dfox.commerce.domain.sales.order.ReturnStatus
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.ReturnId
-import io.dfox.commerce.service.eventFlow
+import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.now
 import io.dfox.commerce.service.sales.order.ReturnServiceError.OrderRefused
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlin.time.Instant
 
 /**
@@ -30,12 +28,9 @@ import kotlin.time.Instant
  */
 class ReturnService(
     private val orderRepository: OrderRepository,
+    private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
-    private val _errors = eventFlow<ReturnServiceError>()
-
-    val errors: SharedFlow<ReturnServiceError> = _errors.asSharedFlow()
-
     /**
      * Starts a return of [quantities] of each product, which publishes it for inventory. The rest
      * happens as the other contexts react, so the order comes back with the return just started.
@@ -72,8 +67,8 @@ class ReturnService(
             failure = { Ok(Unit) }
         ).publishError()
 
-    private fun <T> Result<T, ReturnServiceError>.publishError(): Result<T, ReturnServiceError> =
-        onErr { error -> _errors.tryEmit(error) }
+    private suspend fun <T> Result<T, ReturnServiceError>.publishError(): Result<T, ReturnServiceError> =
+        onErr { error -> serviceLog.recordError(error) }
 
     /**
      * Records the return's next step, if it's at [from]. One that has moved past it was handled

@@ -10,7 +10,8 @@ import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.domain.sales.published.SalesLine
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
-import io.dfox.commerce.infrastructure.sales.SalesEventCodec
+import io.dfox.commerce.infrastructure.messaging.EventCodecs
+import io.dfox.commerce.service.RecordingServiceLog
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,7 +19,7 @@ import kotlin.test.assertEquals
 class RevenueServiceTest {
 
     private val log = InMemoryEventLog("sales")
-    private val revenue = RevenueService(log)
+    private val revenue = RevenueService(log, RecordingServiceLog())
 
     private fun sale(minorUnits: Long): SaleRecorded {
         val total = Money.usd(minorUnits).unwrap()
@@ -29,7 +30,7 @@ class RevenueServiceTest {
         RefundIssued(sale.orderId, ReturnId.random(), lines = sale.lines, amount = sale.total)
 
     /** As sales' relay would put [event] in its log */
-    private suspend fun publish(event: SalesIntegrationEvent) = log.publish(event.key, SalesEventCodec.encode(event))
+    private suspend fun publish(event: SalesIntegrationEvent) = log.publish(event.key, EventCodecs.sales.encode(event))
 
     @Test
     fun testStartsAtZero() {

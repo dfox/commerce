@@ -8,7 +8,8 @@ import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.domain.sales.published.SalesLine
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
-import io.dfox.commerce.infrastructure.sales.SalesEventCodec
+import io.dfox.commerce.infrastructure.messaging.EventCodecs
+import io.dfox.commerce.service.RecordingServiceLog
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,7 +18,7 @@ class InMemoryProductSalesReadModelTest {
 
     private val productId = ProductId.random()
     private val log = InMemoryEventLog("sales")
-    private val readModel = InMemoryProductSalesReadModel(log)
+    private val readModel = InMemoryProductSalesReadModel(log, RecordingServiceLog())
 
     private fun sale(quantity: Int): SaleRecorded {
         val total = Money.usd(1000L * quantity).unwrap()
@@ -27,7 +28,7 @@ class InMemoryProductSalesReadModelTest {
     private suspend fun unitsSold() = readModel.findSales().byProduct[productId]?.unitsSold
 
     /** As sales' relay would put [event] in its log */
-    private suspend fun publish(event: SalesIntegrationEvent) = log.publish(event.key, SalesEventCodec.encode(event))
+    private suspend fun publish(event: SalesIntegrationEvent) = log.publish(event.key, EventCodecs.sales.encode(event))
 
     @Test
     fun testKeepsUpAsItsSubscriptionRuns() = runBlocking {

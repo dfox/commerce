@@ -24,20 +24,21 @@ import io.dfox.commerce.domain.sales.order.ReturnExceedsPurchase
 import io.dfox.commerce.domain.sales.order.ReturnStatus
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
-import io.dfox.commerce.infrastructure.inventory.InventoryEventCodec
+import io.dfox.commerce.infrastructure.messaging.EventCodecs
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.OutboxRelay
 import io.dfox.commerce.infrastructure.messaging.Subscription
-import io.dfox.commerce.infrastructure.payments.PaymentsEventCodec
-import io.dfox.commerce.infrastructure.sales.SalesEventCodec
 import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
 import io.dfox.commerce.infrastructure.payments.InMemoryRefundRepository
 import io.dfox.commerce.infrastructure.payments.paid
 import io.dfox.commerce.infrastructure.payments.refundFailingCard
+import io.dfox.commerce.infrastructure.payments.sent
 import io.dfox.commerce.infrastructure.payments.succeedingCard
+import io.dfox.commerce.infrastructure.payments.webhooks
+import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.infrastructure.sales.order.InMemoryOrderRepository
 import io.dfox.commerce.service.inventory.InventoryService
 import io.dfox.commerce.service.payments.RefundService
@@ -58,7 +59,9 @@ class ReturnServiceTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val lamp = ProductId.random()
-    private val processor = FakePaymentProcessor { at }
+    private val webhooks = webhooks()
+    private val processor = FakePaymentProcessor(webhooks) { at }
+    private val serviceLog = RecordingServiceLog()
     private val unreachable = UnreachablePaymentProcessor(processor, down = false)
 
     private val salesOutbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
@@ -69,16 +72,16 @@ class ReturnServiceTest {
     private val inventoryLog = InMemoryEventLog("inventory", retryDelay = Duration.ZERO)
     private val paymentsLog = InMemoryEventLog("payments", retryDelay = Duration.ZERO)
     private val relays = listOf(
-        OutboxRelay(salesOutbox, salesLog, SalesEventCodec),
-        OutboxRelay(inventoryOutbox, inventoryLog, InventoryEventCodec),
-        OutboxRelay(paymentsOutbox, paymentsLog, PaymentsEventCodec)
+        OutboxRelay(salesOutbox, salesLog, EventCodecs.sales),
+        OutboxRelay(inventoryOutbox, inventoryLog, EventCodecs.inventory),
+        OutboxRelay(paymentsOutbox, paymentsLog, EventCodecs.payments)
     )
     private val orderRepository = InMemoryOrderRepository(salesOutbox)
     private val inventoryRepository = InMemoryInventoryRepository(inventoryOutbox)
 
-    private val service = ReturnService(orderRepository) { at }
-    private val inventoryService = InventoryService(inventoryRepository) { at }
-    private val refundService = RefundService(unreachable, InMemoryRefundRepository(paymentsOutbox))
+    private val service = ReturnService(orderRepository, serviceLog) { at }
+    private val inventoryService = InventoryService(inventoryRepository, serviceLog) { at }
+    private val refundService = RefundService(unreachable, InMemoryRefundRepository(paymentsOutbox), serviceLog)
 
     /**
      * Every subscription that takes part in a return. A new [generation] makes new consumer groups,
@@ -88,10 +91,10 @@ class ReturnServiceTest {
         Messaging(
             relays,
             subscriptions = listOf(
-                Subscription("inventory-from-sales$generation", salesLog, SalesEventCodec) { inventoryService.handle(it) },
-                Subscription("payments-from-sales$generation", salesLog, SalesEventCodec) { refundService.handle(it) },
-                Subscription("sales-from-inventory$generation", inventoryLog, InventoryEventCodec) { service.handle(it) },
-                Subscription("sales-from-payments$generation", paymentsLog, PaymentsEventCodec) { service.handle(it) }
+                Subscription("inventory-from-sales$generation", salesLog, EventCodecs.sales, serviceLog) { inventoryService.handle(it) },
+                Subscription("payments-from-sales$generation", salesLog, EventCodecs.sales, serviceLog) { refundService.handle(it) },
+                Subscription("sales-from-inventory$generation", inventoryLog, EventCodecs.inventory, serviceLog) { service.handle(it) },
+                Subscription("sales-from-payments$generation", paymentsLog, EventCodecs.payments, serviceLog) { service.handle(it) }
             )
         )
 
@@ -139,7 +142,7 @@ class ReturnServiceTest {
     private suspend fun statusOf(orderId: OrderId): ReturnStatus? =
         orderRepository.findById(orderId)?.returns?.single()?.status
 
-    private fun refunds() = processor.events.replayCache.filterIsInstance<PaymentRefunded>()
+    private fun refunds() = webhooks.sent().filterIsInstance<PaymentRefunded>()
 
     @Test
     fun testStartingAReturnOnlyRecordsItAndTheOtherContextsFinishIt() = runBlocking {
@@ -209,7 +212,7 @@ class ReturnServiceTest {
 
         val error = OrderRefused(ReturnExceedsPurchase(lamp, returnable = 1, requested = 2))
         assertEquals(error, service.startReturn(orderId, mapOf(lamp to 2)).getError())
-        assertEquals(error, service.errors.replayCache.last())
+        assertEquals(error, serviceLog.errors.last())
         assertEquals(1, assertNotNull(orderRepository.findById(orderId)).returns.size)
     }
 

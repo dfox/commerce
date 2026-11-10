@@ -2,9 +2,10 @@ package io.dfox.commerce
 
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
-import io.dfox.commerce.infrastructure.inventory.InventoryEventCodec
-import io.dfox.commerce.infrastructure.messaging.LogRecord
-import io.dfox.commerce.infrastructure.messaging.PartitionOffset
+import io.dfox.commerce.infrastructure.messaging.EventCodecs
+import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import io.dfox.commerce.infrastructure.messaging.JsonMessages
 import io.dfox.commerce.domain.sales.checkout.CheckoutClosed
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
 import io.dfox.commerce.domain.sales.checkout.EndReason
@@ -41,7 +42,6 @@ import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutExpi
 import io.dfox.commerce.validation.Required
 import io.dfox.commerce.validation.FieldInvalid
 import io.dfox.commerce.validation.MissingKey
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
 import java.util.Locale
@@ -50,25 +50,35 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class EventLoggerTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
-    private fun logged(vararg messages: Any): List<ILoggingEvent> = runBlocking {
+    /** Logs [messages], each written as the application writes them to a topic */
+    private fun logged(vararg messages: Any): List<ILoggingEvent> =
+        loggedFrom(InMemoryEventLog("operations", partitionCount = 1)) { log ->
+            messages.forEach { message -> log.publish("test", JsonMessages.encode(message, key = "test")) }
+        }
+
+    /** What the logger logs from [log], once [publish] has put records in it */
+    private fun loggedFrom(log: EventLog, publish: suspend (EventLog) -> Unit): List<ILoggingEvent> = runBlocking {
         val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger") as Logger
         val appender = ListAppender<ILoggingEvent>().apply { start() }
         logger.addAppender(appender)
         try {
-            launchEventLogger(flowOf(*messages)).join()
+            publish(log)
+            val _ = EventLogger(listOf(log)).runOnce()
             appender.list.toList()
         } finally {
             logger.detachAppender(appender)
         }
     }
 
-    private fun ILoggingEvent.json(): JsonNode = commerceObjectMapper.readTree(formattedMessage)
+    /** The JSON on the first line, ahead of any stack trace */
+    private fun ILoggingEvent.json(): JsonNode = commerceObjectMapper.readTree(formattedMessage.lines().first())
 
     @Test
     fun testLogsEventsAsInfoInJsonWithTheirType() {
@@ -86,10 +96,10 @@ class EventLoggerTest {
         assertEquals(Level.INFO, logged.level)
         val json = logged.json()
         assertEquals("StockReceived", json["type"].asText())
-        assertEquals(productId.toString(), json["productId"].asText())
-        assertEquals(1, json["sequenceNumber"].asInt())
-        assertEquals("2026-01-01T12:00:00Z", json["createdAt"].asText())
-        assertEquals(3, json["quantity"].asInt())
+        assertEquals(productId.toString(), json["payload"]["productId"].asText())
+        assertEquals(1, json["payload"]["sequenceNumber"].asInt())
+        assertEquals("2026-01-01T12:00:00Z", json["payload"]["createdAt"].asText())
+        assertEquals(3, json["payload"]["quantity"].asInt())
     }
 
     @Test
@@ -102,7 +112,7 @@ class EventLoggerTest {
             createdAt = at
         ).unwrap()
 
-        assertEquals("KIT-1001", logged(created).single().json()["sku"].asText())
+        assertEquals("KIT-1001", logged(created).single().json()["payload"]["sku"].asText())
     }
 
     @Test
@@ -124,7 +134,7 @@ class EventLoggerTest {
             )
         ).single()
 
-        val price = logged.json()["price"]
+        val price = logged.json()["payload"]["price"]
         assertEquals(0, BigDecimal("25.00").compareTo(price["amount"].decimalValue()))
         assertEquals("USD", price["currency"].asText())
     }
@@ -145,7 +155,7 @@ class EventLoggerTest {
             )
         ).single()
 
-        assertEquals("Lámpara", logged.json()["translations"]["byLocale"]["es"]["name"].asText())
+        assertEquals("Lámpara", logged.json()["payload"]["translations"]["byLocale"]["es"]["name"].asText())
     }
 
     @Test
@@ -164,7 +174,7 @@ class EventLoggerTest {
             )
         ).single()
 
-        assertEquals("Lamparita", logged.json()["translations"]["byLocale"]["es-MX"]["name"].asText())
+        assertEquals("Lamparita", logged.json()["payload"]["translations"]["byLocale"]["es-MX"]["name"].asText())
     }
 
     @Test
@@ -175,8 +185,8 @@ class EventLoggerTest {
 
         assertEquals(Level.WARN, logged.level)
         assertEquals("CartRefused", logged.json()["type"].asText())
-        assertEquals("CartNotFound", logged.json()["error"]["type"].asText())
-        assertEquals(cartId.toString(), logged.json()["error"]["cartId"].asText())
+        assertEquals("CartNotFound", logged.json()["payload"]["error"]["type"].asText())
+        assertEquals(cartId.toString(), logged.json()["payload"]["error"]["cartId"].asText())
         assertNull(logged.throwableProxy)
     }
 
@@ -191,7 +201,7 @@ class EventLoggerTest {
             )
         ).single()
 
-        val errors = logged.json()["errors"]
+        val errors = logged.json()["payload"]["errors"]
         assertEquals(Level.WARN, logged.level)
         assertEquals("FieldInvalid", errors[0]["type"].asText())
         assertEquals("Required", errors[0]["error"]["error"]["error"]["type"].asText())
@@ -213,8 +223,8 @@ class EventLoggerTest {
 
         assertEquals(Level.WARN, logged.level)
         assertEquals("PaymentFailed", logged.json()["type"].asText())
-        assertEquals("PaymentDeclined", logged.json()["error"]["type"].asText())
-        assertEquals("INSUFFICIENT_FUNDS", logged.json()["error"]["reason"].asText())
+        assertEquals("PaymentDeclined", logged.json()["payload"]["error"]["type"].asText())
+        assertEquals("INSUFFICIENT_FUNDS", logged.json()["payload"]["error"]["reason"].asText())
     }
 
     @Test
@@ -229,7 +239,7 @@ class EventLoggerTest {
             )
         ).single()
 
-        assertEquals("PaymentUnavailable", logged.json()["error"]["type"].asText())
+        assertEquals("PaymentUnavailable", logged.json()["payload"]["error"]["type"].asText())
     }
 
     @Test
@@ -239,8 +249,8 @@ class EventLoggerTest {
         val logged = logged(ProductRefused(ProductVersionConflict(productId, 2, 2))).single()
 
         assertEquals("ProductRefused", logged.json()["type"].asText())
-        assertEquals("ProductVersionConflict", logged.json()["error"]["type"].asText())
-        assertEquals(productId.toString(), logged.json()["error"]["productId"].asText())
+        assertEquals("ProductVersionConflict", logged.json()["payload"]["error"]["type"].asText())
+        assertEquals(productId.toString(), logged.json()["payload"]["error"]["productId"].asText())
     }
 
     @Test
@@ -250,21 +260,21 @@ class EventLoggerTest {
             CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.EXPIRED)))
         )
 
-        assertEquals("CheckoutClosed", logged[0].json()["error"]["type"].asText())
-        assertEquals("Completed", logged[0].json()["error"]["status"].asText())
-        assertEquals("Ended(reason=EXPIRED)", logged[1].json()["error"]["status"].asText())
+        assertEquals("CheckoutClosed", logged[0].json()["payload"]["error"]["type"].asText())
+        assertEquals("Completed", logged[0].json()["payload"]["error"]["status"].asText())
+        assertEquals("Ended(reason=EXPIRED)", logged[1].json()["payload"]["error"]["status"].asText())
     }
 
     @Test
-    fun testLogsBackgroundFailuresAsErrorsWithTheStackTraceOutsideTheJson() {
+    fun testLogsBackgroundFailuresAsErrorsWithTheStackTraceAfterTheJson() {
         val logged = logged(CheckoutExpiryFailed(at, IllegalStateException("Sweep failed"))).single()
 
         assertEquals(Level.ERROR, logged.level)
-        assertEquals("Sweep failed", logged.throwableProxy.message)
         val json = logged.json()
         assertEquals("CheckoutExpiryFailed", json["type"].asText())
-        assertEquals("java.lang.IllegalStateException: Sweep failed", json["cause"].asText())
-        assertFalse(logged.formattedMessage.contains("stackTrace"))
+        assertEquals("java.lang.IllegalStateException: Sweep failed", json["payload"]["cause"].asText())
+        assertFalse(json.has("stackTrace"))
+        assertTrue(logged.formattedMessage.lines()[1].startsWith("java.lang.IllegalStateException: Sweep failed"))
     }
 
     @Test
@@ -275,46 +285,43 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsSomethingThatIsNotAnObject() {
-        assertEquals("\"Hello\"", logged("Hello").single().formattedMessage)
+    fun testARecordThatIsntAnEnvelopeIsLoggedAsTextAndLoggingContinues() {
+        val logged = loggedFrom(InMemoryEventLog("operations", partitionCount = 1)) { log ->
+            log.publish("test", "Not JSON")
+            log.publish("test", JsonMessages.encode(CartSnapshotsUpdated(at, 1), key = "test"))
+        }
+
+        assertEquals(Level.WARN, logged[0].level)
+        assertEquals("operations p0@0: Not JSON", logged[0].formattedMessage)
+        assertEquals("CartSnapshotsUpdated", logged[1].json()["type"].asText())
     }
 
     @Test
-    fun testMessageThatCannotBeConvertedIsLoggedAsTextAndLoggingContinues() {
-        class Unconvertible {
-            val value: String get() = throw IllegalStateException("No value")
-            override fun toString() = "Unconvertible"
-        }
-
-        val logged = logged(Unconvertible(), CartSnapshotsUpdated(at, 1))
-
-        assertEquals("Unconvertible", logged[0].formattedMessage)
-        assertEquals("CartSnapshotsUpdated", logged[1].json()["type"].asText())
+    fun testLeavesTheLevelOutOfTheJson() {
+        assertFalse(logged(CartSnapshotsUpdated(at, 1)).single().json().has("level"))
     }
 
     @Test
     fun testLogsMessagesInOrder() {
         val logged = logged(CartSnapshotsUpdated(at, 1), CartSnapshotsUpdated(at, 2))
 
-        assertEquals(listOf(1, 2), logged.map { it.json()["updated"].asInt() })
+        assertEquals(listOf(1, 2), logged.map { it.json()["payload"]["updated"].asInt() })
     }
 
     @Test
-    fun testLogsARecordAsItsEnvelopeWithWhereItIsInItsLog() {
+    fun testLogsAnIntegrationEventAsInfoWithWhereItIsInItsLog() {
         val restockId = RestockId.random()
         val event = StockRestocked(restockId)
-        val record = LogRecord(
-            log = "inventory",
-            position = PartitionOffset(partition = 1, offset = 7),
-            key = event.key,
-            value = InventoryEventCodec.encode(event)
-        )
 
-        val json = logged(record).single().json()
+        val logged = loggedFrom(InMemoryEventLog("inventory", partitionCount = 1)) { log ->
+            log.publish(event.key, EventCodecs.inventory.encode(event))
+        }.single()
 
+        assertEquals(Level.INFO, logged.level)
+        val json = logged.json()
         assertEquals("StockRestocked", json["type"].asText())
         assertEquals("inventory", json["log"].asText())
-        assertEquals("p1@7", json["position"].asText())
+        assertEquals("p0@0", json["position"].asText())
         assertEquals(restockId.toString(), json["payload"]["restockId"].asText())
     }
 }

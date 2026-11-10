@@ -1,118 +1,88 @@
 package io.dfox.commerce
 
-import com.fasterxml.jackson.annotation.JsonTypeInfo
-import com.fasterxml.jackson.core.JsonGenerator
 import com.fasterxml.jackson.core.JsonProcessingException
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.JsonSerializer
-import com.fasterxml.jackson.databind.SerializerProvider
-import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.databind.node.ObjectNode
-import com.fasterxml.jackson.databind.ser.std.ToStringSerializer
-import io.dfox.commerce.domain.DomainError
-import io.dfox.commerce.domain.payments.PaymentFailed
-import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
-import io.dfox.commerce.domain.inventory.ReservationStatus
-import io.dfox.commerce.http.commerceObjectMapper
-import io.dfox.commerce.infrastructure.messaging.LogPosition
+import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.infrastructure.messaging.JsonMessages
 import io.dfox.commerce.infrastructure.messaging.LogRecord
-import io.dfox.commerce.service.ServiceError
-import io.dfox.commerce.service.ServiceFailure
-import io.dfox.commerce.validation.ValidationError
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
-import java.util.Locale
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 private val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger")
 
-/** An error inside a message says which one it is, since several have the same fields or none */
-@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.PROPERTY, property = "type")
-private interface TypedError
-
-// These stay out of the domain as annotations. A failure's stack trace goes to logback rather than
-// into its JSON, some reservation and checkout statuses have no fields for JSON to show, and a locale is written
-// as its tag, such as es-MX, as the API writes it.
-private val eventMapper = commerceObjectMapper.copy().registerModule(
-    SimpleModule("eventLogger").apply {
-        addSerializer(Throwable::class.java, ToStringSerializer(Throwable::class.java))
-        addSerializer(ReservationStatus::class.java, ToStringSerializer(ReservationStatus::class.java))
-        addSerializer(CheckoutStatus::class.java, ToStringSerializer(CheckoutStatus::class.java))
-        addSerializer(LogPosition::class.java, ToStringSerializer(LogPosition::class.java))
-        addSerializer(Locale::class.java, object : JsonSerializer<Locale>() {
-            override fun serialize(value: Locale, generator: JsonGenerator, provider: SerializerProvider) {
-                generator.writeString(value.toLanguageTag())
-            }
-        })
-        addKeySerializer(Locale::class.java, object : JsonSerializer<Locale>() {
-            override fun serialize(value: Locale, generator: JsonGenerator, provider: SerializerProvider) {
-                generator.writeFieldName(value.toLanguageTag())
-            }
-        })
-        setMixInAnnotation(ValidationError::class.java, TypedError::class.java)
-        setMixInAnnotation(DomainError::class.java, TypedError::class.java)
-    }
-)
-
 /**
- * The message as JSON, with a type because most messages don't say what they are. A record from
- * an event log is written as its envelope, which names its type, with where it is in its log.
+ * Logs every record in [logs], as the consumer group "logger". This is the only logging in the
+ * application's own code, because its state and actions all go to a topic. Each record is logged
+ * at the level its envelope gives, as its envelope with its log and position, and a failure's
+ * stack trace follows the JSON. Being a group, it carries on where it left off, as it would
+ * after a restart with a broker.
  */
-private fun toJson(message: Any): String =
-    try {
-        if (message is LogRecord) {
-            recordJson(message)
+class EventLogger(
+    private val logs: List<EventLog>,
+    private val pollInterval: Duration = 1.seconds
+) {
+    private val consumers = logs.map { it.consumer(GROUP) }
+
+    /** Logs everything that's waiting, and returns how many it logged */
+    suspend fun runOnce(): Int =
+        consumers.sumOf { consumer ->
+            val records = consumer.poll(BATCH_SIZE).flatten()
+            records.forEach { record ->
+                log(record)
+                consumer.acknowledge(record)
+            }
+            records.size
         }
-        else {
-            messageJson(message)
+
+    /** Keeps logging until [scope] is cancelled, waking when a log grows, or polling */
+    fun launchIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.Default) {
+        while (true) {
+            val seen = logs.map { it.size.value }
+            val _ = runOnce()
+            val grown = logs.mapIndexed { index, log -> log.size.filter { it > seen[index] } }
+            val _ = withTimeoutOrNull(pollInterval) { merge(*grown.toTypedArray()).first() }
         }
-    } catch (e: IllegalArgumentException) {
-        // A message that can't be converted must not stop everything after it from being logged
-        "$message"
-    } catch (e: JsonProcessingException) {
-        "$message"
     }
 
-private fun messageJson(message: Any): String {
-    val json = eventMapper.valueToTree<JsonNode>(message)
-    return if (json is ObjectNode) {
-        eventMapper.createObjectNode().put("type", message.javaClass.simpleName).setAll<ObjectNode>(json).toString()
-    }
-    else {
-        json.toString()
+    private companion object {
+        const val GROUP = "logger"
+        const val BATCH_SIZE = 100
     }
 }
 
-private fun recordJson(record: LogRecord): String {
-    val envelope = eventMapper.readTree(record.value)
-    return if (envelope is ObjectNode) {
-        eventMapper.createObjectNode()
-            .set<ObjectNode>("type", envelope["type"])
-            .put("log", record.log)
-            .put("position", record.position.toString())
-            .setAll<ObjectNode>(envelope)
-            .toString()
+private fun log(record: LogRecord) {
+    val envelope = try {
+        JsonMessages.mapper.readTree(record.value) as? ObjectNode
+    } catch (_: JsonProcessingException) {
+        null
     }
-    else {
-        record.value
+    if (envelope == null) {
+        // A record that isn't an envelope must not stop everything after it from being logged
+        logger.warn("${record.log} ${record.position}: ${record.value}")
+        return
     }
-}
-
-/**
- * Logs everything on [events], until this scope is cancelled. This is the only logging in the
- * application's own code, because its state and actions are all published. Events are info, errors
- * that a caller caused are warnings, and failures in background work are errors with their cause.
- */
-fun CoroutineScope.launchEventLogger(events: Flow<Any>): Job = launch(Dispatchers.Default) {
-    events.collect { message ->
-        when (message) {
-            // This comes first because a failure can also be a service's error
-            is ServiceFailure -> logger.error(toJson(message), message.cause)
-            is ServiceError, is PaymentFailed -> logger.warn(toJson(message))
-            else -> logger.info(toJson(message))
-        }
+    // An integration event has no level, since it's a fact for other contexts rather than a report
+    val level = envelope.remove("level")?.asText()
+    val stackTrace = envelope.remove("stackTrace")?.asText()
+    val json = JsonMessages.mapper.createObjectNode()
+        .set<ObjectNode>("type", envelope["type"])
+        .put("log", record.log)
+        .put("position", record.position.toString())
+        .setAll<ObjectNode>(envelope)
+        .toString()
+    val message = if (stackTrace == null) json else "$json\n$stackTrace"
+    when (level) {
+        "ERROR" -> logger.error(message)
+        "WARN" -> logger.warn(message)
+        else -> logger.info(message)
     }
 }

@@ -1,11 +1,12 @@
 package io.dfox.commerce.service.backoffice
 
+import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.OutboxRelay
-import io.dfox.commerce.infrastructure.sales.SalesEventCodec
+import io.dfox.commerce.infrastructure.messaging.EventCodecs
 import io.dfox.commerce.domain.inventory.StockLimitExceeded
 import io.dfox.commerce.domain.inventory.InvalidStockQuantity
 import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
@@ -78,13 +79,15 @@ class AdminServiceTest {
     private val salesOutbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
     private val orderRepository = InMemoryOrderRepository(salesOutbox)
     private val salesLog = InMemoryEventLog("sales")
-    private val salesRelay = OutboxRelay(salesOutbox, salesLog, SalesEventCodec)
+    private val salesRelay = OutboxRelay(salesOutbox, salesLog, EventCodecs.sales)
+    private val serviceLog = RecordingServiceLog()
     private val service = AdminService(
         productRepository,
         inventoryRepository,
         orderRepository,
-        productSales = InMemoryProductSalesReadModel(salesLog),
-        subscriptions = Messaging(relays = emptyList(), subscriptions = emptyList())
+        productSales = InMemoryProductSalesReadModel(salesLog, RecordingServiceLog()),
+        subscriptions = Messaging(relays = emptyList(), subscriptions = emptyList()),
+        serviceLog
     ) { time }
 
     /** An order for [quantity] of each product at $10.00 each */
@@ -336,13 +339,6 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testPublishesProductEventsFromTheRepository() = runBlocking {
-        val created = service.createProduct("SKU-1", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).unwrap()
-
-        assertEquals(created.product.id, assertNotNull(service.events.replayCache.single()).productId)
-    }
-
-    @Test
     fun testFindProductHistoryGivesEachVersionWithWhatChanged() = runBlocking {
         saveProduct()
         productRepository.changePrice(id, 1200)
@@ -393,12 +389,12 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testRebuildSalesPublishesThatItRebuilt() = runBlocking {
+    fun testRebuildSalesReportsThatItRebuilt() = runBlocking {
         saveProduct()
         recordSale(placed(1, listOf(id)))
 
         val _ = service.rebuildSales()
 
-        assertEquals(listOf(SalesRebuilt(time, 1)), service.serviceEvents.replayCache)
+        assertEquals(listOf(SalesRebuilt(time, 1)), serviceLog.events)
     }
 }

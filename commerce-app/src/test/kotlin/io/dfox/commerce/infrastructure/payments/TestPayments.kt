@@ -4,7 +4,9 @@ import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.payments.Capture
+import io.dfox.commerce.domain.payments.PaymentEvent
 import io.dfox.commerce.domain.payments.PaymentMethod
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import kotlin.uuid.Uuid
 
 /** A card that the fake processor always accepts */
@@ -20,3 +22,9 @@ suspend fun FakePaymentProcessor.paid(amount: Money, method: PaymentMethod = suc
         .andThen { authorization -> capture(authorization.id, "$key:capture") }
         .unwrap()
 }
+
+/** Where a test's processor queues its webhooks */
+fun webhooks() = InMemoryOutbox<PaymentEvent>("payment-webhooks")
+
+/** Every webhook queued here, in order */
+fun InMemoryOutbox<PaymentEvent>.sent(): List<PaymentEvent> = findPending().map { it.event }

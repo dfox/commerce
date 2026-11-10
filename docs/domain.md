@@ -30,11 +30,11 @@ Every aggregate changes only through events, but the repositories keep them in d
 | `Product` | Its events and its current state, so any past version can be rebuilt with `findVersion` |
 | `InventoryItem` | Its events, which are the stock ledger, and its current state |
 | `Order` | Its events, in the order they were saved, and its current state |
-| `Checkout` | Its current state only. Its events are published, but not kept |
+| `Checkout` | Its current state only. Its events are copied to the `checkouts` topic, but the repository doesn't keep them |
 
 - **Carts are fully event sourced.** A cart read finds the latest snapshot and replays only the events saved since. A periodic job, `CartService.updateSnapshots`, brings the snapshots up to date every 5 seconds, so a cart doesn't replay its whole history each time it's read. Reads are correct with an old snapshot, so a snapshot that fails to update is reported and tried again on the next run.
 - **The others keep their current state as well**, so a read doesn't replay anything. Their events are kept for what needs the history: a product's past versions, the stock ledger, and rebuilding the sales from every order event.
-- **Checkouts keep nothing but their state**, because nothing reads a checkout's history yet. Its events still go on the event stream, so the log and `/events` see every change.
+- **Checkouts keep nothing but their state**, because nothing reads a checkout's history yet. Its events still go to the `checkouts` topic, so the log and `/events` see every change.
 
 ## Objects are always valid
 

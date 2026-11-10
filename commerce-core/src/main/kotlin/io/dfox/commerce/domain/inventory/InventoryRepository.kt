@@ -4,14 +4,10 @@ import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import com.github.michaelbull.result.Result
-import kotlinx.coroutines.flow.SharedFlow
 import kotlin.time.Instant
 
 /** Each method that changes stock is atomic, so it maps to one database transaction. */
 interface InventoryRepository {
-    /** Saved events, starting with some recent ones for each new subscriber */
-    val events: SharedFlow<InventoryEvent>
-
     /** The product's stock, or null if it has never had any */
     suspend fun findItem(productId: ProductId): InventoryItem?
 

@@ -28,7 +28,8 @@ import kotlin.test.assertNull
 class FakePaymentProcessorTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
-    private val processor = FakePaymentProcessor { at }
+    private val webhooks = webhooks()
+    private val processor = FakePaymentProcessor(webhooks) { at }
     private val amount = Money.usd(1999).unwrap()
 
     private companion object {
@@ -150,7 +151,7 @@ class FakePaymentProcessorTest {
                     amount
                 )
             ),
-            processor.events.replayCache
+            webhooks.sent()
         )
         assertEquals(REFERENCE, authorization.reference)
     }
@@ -162,8 +163,8 @@ class FakePaymentProcessorTest {
         processor.void(authorization.id, "void").unwrap()
         processor.void(authorization.id, "void").unwrap()
 
-        assertEquals(listOf(1, 2), processor.events.replayCache.map { it.sequenceNumber })
-        assertIs<PaymentVoided>(processor.events.replayCache.last())
+        assertEquals(listOf(1, 2), webhooks.sent().map { it.sequenceNumber })
+        assertIs<PaymentVoided>(webhooks.sent().last())
         Unit
     }
 
@@ -205,7 +206,7 @@ class FakePaymentProcessorTest {
                     error = AuthorizationNotFound("auth_unknown")
                 )
             ),
-            processor.errors.replayCache
+            webhooks.sent().filterIsInstance<PaymentFailed>()
         )
     }
 
@@ -226,7 +227,7 @@ class FakePaymentProcessorTest {
                 refundId = refund.id,
                 amount = part
             ),
-            processor.events.replayCache.last()
+            webhooks.sent().last()
         )
     }
 
@@ -238,7 +239,7 @@ class FakePaymentProcessorTest {
         val again = processor.refund(capture.id, amount, reference = "return-1", idempotencyKey = "refund").unwrap()
 
         assertEquals(first, again)
-        assertEquals(1, processor.events.replayCache.count { it is PaymentRefunded })
+        assertEquals(1, webhooks.sent().count { it is PaymentRefunded })
     }
 
     @Test

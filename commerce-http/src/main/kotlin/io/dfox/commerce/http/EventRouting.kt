@@ -7,9 +7,7 @@ import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.sales.order.OrderEvent
 import io.dfox.commerce.domain.payments.PaymentEvent
 import io.dfox.commerce.domain.catalog.product.ProductEvent
-import io.dfox.commerce.service.backoffice.AdminService
-import io.dfox.commerce.service.sales.cart.CartService
-import io.dfox.commerce.service.sales.checkout.CheckoutService
+import io.dfox.commerce.service.DomainEventFeed
 import io.ktor.server.routing.*
 import io.ktor.server.sse.*
 import io.ktor.sse.*
@@ -19,11 +17,7 @@ import kotlin.time.Duration.Companion.seconds
 import io.dfox.commerce.api.Event as ApiEvent
 
 /** The domain's events, from every context, for the event log in the UI */
-fun Route.eventRoutes(
-    cartService: CartService,
-    checkoutService: CheckoutService,
-    adminService: AdminService
-) {
+fun Route.eventRoutes(eventFeed: DomainEventFeed) {
     sse("/events") {
         heartbeat {
             period = 15.seconds
@@ -32,13 +26,12 @@ fun Route.eventRoutes(
 
         // Each flow is converted before the merge, by its own family's exhaustive mapping
         merge(
-            cartService.events.map { it.toServerSentEvent() },
-            checkoutService.events.map { it.toServerSentEvent() },
-            checkoutService.checkoutEvents.map { it.toServerSentEvent() },
-            adminService.events.map { it.toServerSentEvent() },
-            checkoutService.orderEvents.map { it.toServerSentEvent() },
-            checkoutService.paymentEvents.map { it.toServerSentEvent() },
-            checkoutService.paymentErrors.map { it.toServerSentEvent() }
+            eventFeed.carts().map { it.toServerSentEvent() },
+            eventFeed.stock().map { it.toServerSentEvent() },
+            eventFeed.checkouts().map { it.toServerSentEvent() },
+            eventFeed.products().map { it.toServerSentEvent() },
+            eventFeed.orders().map { it.toServerSentEvent() },
+            eventFeed.payments().map { it.toServerSentEvent() }
         )
             .collect { event -> send(event) }
     }

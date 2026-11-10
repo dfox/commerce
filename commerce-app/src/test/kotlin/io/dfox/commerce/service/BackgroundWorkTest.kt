@@ -51,9 +51,10 @@ class BackgroundWorkTest {
     private val inventoryRepository = InMemoryInventoryRepository()
     private val checkoutRepository = InMemoryCheckoutRepository()
     private val cause = IllegalStateException("Failed")
+    private val serviceLog = RecordingServiceLog()
 
     private fun cartService(repository: CartRepository) =
-        CartService(repository, productRepository, inventoryRepository, checkoutRepository) { startedAt }
+        CartService(repository, productRepository, inventoryRepository, checkoutRepository, serviceLog) { startedAt }
 
     private fun checkoutService(repository: InventoryRepository) =
         CheckoutService(
@@ -62,7 +63,8 @@ class BackgroundWorkTest {
             inventoryRepository = repository,
             checkoutRepository,
             orderRepository = InMemoryOrderRepository(),
-            paymentProcessor = FakePaymentProcessor()
+            paymentProcessor = FakePaymentProcessor(),
+            serviceLog = serviceLog
         ) { sweptAt }
 
     private fun failingCarts(failure: Exception) = object : CartRepository by InMemoryCartRepository() {
@@ -106,7 +108,7 @@ class BackgroundWorkTest {
     }
 
     @Test
-    fun testUpdateSnapshotsPublishesEachOnOneFlowOnly() = runBlocking {
+    fun testUpdateSnapshotsReportsEachAsAnEventOrAnErrorOnly() = runBlocking {
         val cartId = CartId.random()
         val repository = object : CartRepository by InMemoryCartRepository() {
             override suspend fun updateSnapshots() = SnapshotUpdates(1, mapOf(cartId to cause))
@@ -115,42 +117,42 @@ class BackgroundWorkTest {
 
         val _ = service.updateSnapshots()
 
-        assertEquals(listOf<CartServiceEvent>(CartSnapshotsUpdated(startedAt, 1)), service.serviceEvents.replayCache)
-        assertEquals(listOf<CartServiceError>(CartSnapshotFailed(startedAt, cartId, cause)), service.errors.replayCache)
+        assertEquals(listOf<CartServiceEvent>(CartSnapshotsUpdated(startedAt, 1)), serviceLog.events)
+        assertEquals(listOf<CartServiceError>(CartSnapshotFailed(startedAt, cartId, cause)), serviceLog.errors)
     }
 
     @Test
-    fun testUpdateSnapshotsPublishesARunThatFailed() = runBlocking {
+    fun testUpdateSnapshotsReportsARunThatFailed() = runBlocking {
         val service = cartService(failingCarts(cause))
 
         val _ = service.updateSnapshots()
 
-        assertEquals(emptyList(), service.serviceEvents.replayCache)
-        assertEquals(listOf<CartServiceError>(CartSnapshotUpdatesFailed(startedAt, cause)), service.errors.replayCache)
+        assertEquals(emptyList(), serviceLog.events)
+        assertEquals(listOf<CartServiceError>(CartSnapshotUpdatesFailed(startedAt, cause)), serviceLog.errors)
     }
 
     @Test
-    fun testARunWithNothingToDoPublishesNothing() = runBlocking {
+    fun testARunWithNothingToDoReportsNothing() = runBlocking {
         val cartService = cartService(InMemoryCartRepository())
         val checkoutService = checkoutService(inventoryRepository)
 
         val _ = cartService.updateSnapshots()
         val _ = checkoutService.expireReservations()
 
-        assertEquals(emptyList(), cartService.serviceEvents.replayCache)
-        assertEquals(emptyList(), cartService.errors.replayCache)
-        assertEquals(emptyList(), checkoutService.serviceEvents.replayCache)
-        assertEquals(emptyList(), checkoutService.errors.replayCache)
+        assertEquals(emptyList(), serviceLog.events)
+        assertEquals(emptyList(), serviceLog.errors)
+        assertEquals(emptyList(), serviceLog.events)
+        assertEquals(emptyList(), serviceLog.errors)
     }
 
     @Test
-    fun testExpireReservationsPublishesAFailureAsAnErrorOnly() = runBlocking {
+    fun testExpireReservationsReportsAFailureAsAnErrorOnly() = runBlocking {
         val service = checkoutService(failingInventory(cause))
 
         val _ = service.expireReservations()
 
-        assertEquals(emptyList(), service.serviceEvents.replayCache)
-        assertEquals(listOf<CheckoutServiceError>(CheckoutExpiryFailed(sweptAt, cause)), service.errors.replayCache)
+        assertEquals(emptyList(), serviceLog.events)
+        assertEquals(listOf<CheckoutServiceError>(CheckoutExpiryFailed(sweptAt, cause)), serviceLog.errors)
     }
 
     @Test
@@ -186,7 +188,7 @@ class BackgroundWorkTest {
         val service = checkoutService(inventoryRepository)
 
         assertEquals(listOf<ServiceEvent>(CheckoutsExpired(sweptAt, 1)), service.expireReservations())
-        assertEquals(listOf<CheckoutServiceEvent>(CheckoutsExpired(sweptAt, 1)), service.serviceEvents.replayCache)
+        assertEquals(listOf<CheckoutServiceEvent>(CheckoutsExpired(sweptAt, 1)), serviceLog.events)
         assertEquals(CheckoutStatus.Ended(EndReason.EXPIRED), checkoutRepository.findById(checkoutId)?.status)
         assertEquals(
             ReservationStatus.Released(ReleaseReason.EXPIRED),

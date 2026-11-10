@@ -22,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.minutes
+import io.dfox.commerce.service.RecordingServiceLog
 import kotlin.time.Instant
 
 class InventoryServiceTest {
@@ -30,7 +31,7 @@ class InventoryServiceTest {
     private val lamp = ProductId.random()
     private val outbox = InMemoryOutbox<InventoryIntegrationEvent>("inventory")
     private val repository = InMemoryInventoryRepository(outbox)
-    private val service = InventoryService(repository) { at }
+    private val service = InventoryService(repository, RecordingServiceLog()) { at }
 
     private fun accepted(quantity: Int): ReturnAccepted {
         val returnId = ReturnId.random()

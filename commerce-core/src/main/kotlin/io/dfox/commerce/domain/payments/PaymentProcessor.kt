@@ -1,7 +1,6 @@
 package io.dfox.commerce.domain.payments
 
 import com.github.michaelbull.result.Result
-import kotlinx.coroutines.flow.SharedFlow
 import io.dfox.commerce.domain.Money
 
 /**
@@ -27,16 +26,11 @@ data class Refund(val id: String, val captureId: String, val amount: Money)
  * authorise and capture, and Braintree's authorize and settle. Authorizing holds money on the card,
  * and capturing takes it, so a sale can be checked before any money moves. Voiding releases the
  * hold, and refunding gives back some or all of what was captured. Every call takes an idempotency key, and repeating a call with the same key returns the
- * first result rather than doing it again, so a call that timed out can be retried safely. A
- * repeated call publishes nothing, because nothing happened again.
+ * first result rather than doing it again, so a call that timed out can be retried safely. Like a
+ * vendor, it sends what it did, and each call it refused, as webhooks, as [PaymentEvent]s. A
+ * repeated call sends nothing, because nothing happened again.
  */
 interface PaymentProcessor {
-    /** What it did, starting with some recent events for each new subscriber */
-    val events: SharedFlow<PaymentEvent>
-
-    /** Each call that it refused or couldn't complete, as well as being returned to the caller */
-    val errors: SharedFlow<PaymentFailed>
-
     suspend fun authorize(
         amount: Money,
         method: PaymentMethod,

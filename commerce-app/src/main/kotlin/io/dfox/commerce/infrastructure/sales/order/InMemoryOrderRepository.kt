@@ -5,11 +5,7 @@ import io.dfox.commerce.domain.sales.published.ReturnId
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.onOk
 import io.dfox.commerce.domain.sales.order.*
-import io.dfox.commerce.service.eventFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import java.util.concurrent.ConcurrentHashMap
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
@@ -17,18 +13,16 @@ import io.dfox.commerce.infrastructure.messaging.Outbox
 
 /**
  * Orders are locked optimistically, as carts are: a change is saved only if the order is still at
- * the version it was decided from, which is checked inside [ConcurrentHashMap.compute]. What other
- * contexts should hear of a change goes to sales' [outbox] in the same step.
+ * the version it was decided from, which is checked inside [ConcurrentHashMap.compute]. Each
+ * saved event goes to [eventOutbox], and what other contexts should hear of it to sales' [outbox],
+ * in the same step.
  */
 class InMemoryOrderRepository(
-    private val outbox: Outbox<SalesIntegrationEvent> = InMemoryOutbox("sales")
+    private val outbox: Outbox<SalesIntegrationEvent> = InMemoryOutbox("sales"),
+    private val eventOutbox: Outbox<OrderEvent> = InMemoryOutbox("orders")
 ) : OrderRepository {
 
     private val ordersById = ConcurrentHashMap<OrderId, Order>()
-
-    private val _events = eventFlow<OrderEvent>()
-
-    override val events: SharedFlow<OrderEvent> = _events.asSharedFlow()
 
     override suspend fun findAll(): List<Order> =
         ordersById.values.sortedByDescending { it.placedAt }
@@ -63,17 +57,15 @@ class InMemoryOrderRepository(
             else {
                 order.applyEvent(event)
             }
-            // Under the order's lock, so its integration events are in the outbox in sequence,
-            // and only once saved, so the outbox never holds one for a refused change
+            // Under the order's lock, so its events are in the outboxes in sequence, and only
+            // once saved, so an outbox never holds one for a refused change
             if (result.isOk && saved != null) {
+                eventOutbox.append(event)
                 saved.integrationEventFor(event)?.let { outbox.append(it) }
             }
             saved
         }
 
-        // Emit outside compute so that subscribers never run while holding the map's lock
-        return result.onOk {
-            _events.tryEmit(event)
-        }
+        return result
     }
 }

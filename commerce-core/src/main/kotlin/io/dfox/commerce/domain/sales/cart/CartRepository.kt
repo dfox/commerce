@@ -1,7 +1,6 @@
 package io.dfox.commerce.domain.sales.cart
 
 import com.github.michaelbull.result.Result
-import kotlinx.coroutines.flow.SharedFlow
 
 /** How many snapshots changed, and why any carts' snapshots could not be updated */
 data class SnapshotUpdates(
@@ -10,9 +9,6 @@ data class SnapshotUpdates(
 )
 
 interface CartRepository {
-    /** Saved events, starting with some recent ones for each new subscriber */
-    val events: SharedFlow<CartEvent>
-
     suspend fun findCart(id: CartId): Cart?
 
     /**

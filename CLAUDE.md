@@ -10,7 +10,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 
 > You're working on a small e-commerce application that demonstrates Domain Driven Design, event sourcing and lightweight CQRS. It's a teaching example, so clarity matters more than features, and every design choice should be easy to see in the code. Read `README.md` before making changes: it summarises the design decisions and lists known gaps that are accepted on purpose. The `docs/` folder explains each area in detail, so read the document for the area you're changing.
 >
-> **Stack.** Kotlin on JVM 21, built with Gradle (Kotlin DSL, a `build-logic` convention plugin, version catalogs in `gradle/`). Ktor with Netty and Jackson for HTTP. `kotlin-result` (`com.github.michaelbull.result`) for errors. Coroutines and `SharedFlow` for events. React 19 with strict TypeScript, esbuild and Node's built-in test runner in `frontend/`, built by Gradle. There's no database, message bus or DI framework: everything is in memory and wired by hand in `Dependencies`.
+> **Stack.** Kotlin on JVM 21, built with Gradle (Kotlin DSL, a `build-logic` convention plugin, version catalogs in `gradle/`). Ktor with Netty and Jackson for HTTP. `kotlin-result` (`com.github.michaelbull.result`) for errors. Coroutines for concurrency, and an in-memory broker in `infrastructure.messaging` for events, shaped like Kafka or Pulsar. React 19 with strict TypeScript, esbuild and Node's built-in test runner in `frontend/`, built by Gradle. There's no database, real broker or DI framework: everything is in memory and wired by hand in `Dependencies`.
 >
 > **Modules and layers.** The compiler enforces these boundaries, so don't work around them by adding dependencies:
 >
@@ -34,7 +34,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > 4. **Objects are always valid.** Value objects and aggregates have private constructors and a validating factory (`of`, `create`, `parse`) that returns a `Result`. Once one exists, code may assume it's valid.
 > 5. **The domain is immutable and changes only through events.** No `var` and no mutable collections in `domain` (enforced). A change is decided by a method that returns `Result<Event, Error>` and applied by `applyEvent`, which returns a new object.
 > 6. **Time is passed in.** Domain methods take an `Instant`. `now()` in `service/Clock.kt` is the only place that reads the clock (enforced), and services take a `clock: () -> Instant = ::now`.
-> 7. **Everything is published.** Repositories publish saved events on a `SharedFlow`. Services publish every error they return on an `errors` flow, and their own events on `serviceEvents`. Every flow comes from `eventFlow()`. Application code doesn't log: `EventLogger` logs the merged stream. Errors raised by Ktor itself can just go to Ktor's logger.
+> 7. **Everything goes through a topic.** Repositories put each saved event in an outbox under the same lock as the save, and a relay sends it to its topic. Services report every error they return, and their own events, to a `ServiceLog`, which writes to the operations topic. Application code doesn't log: `EventLogger` reads every topic as a consumer group and logs it. Errors raised by Ktor itself can just go to Ktor's logger. See `docs/processes.md#topics`.
 >
 > **Deliberately out of scope.** Don't add these as part of other work, and avoid choices that would make them harder later: authentication for `/admin`, deleting products (products must never be deletable), notices pushed to shoppers when a product changes (the cart already shows changes when it's read), real payment, persistence. If a task seems to need one, ask.
 >
@@ -68,7 +68,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > - A value class wrapping a `String` must have a private constructor and a factory `fun of(value: String): Result<X, ValidationError>` (enforced). Compose checks from the `validation` package with `andThen` and finish with `.map(::X)`, as `Sku.of` does. Put limits in the companion as constants, such as `MAX_LENGTH`.
 > - Multi-field input is validated with `collect(field(X::prop, check), …) { a, b, c -> … }`, so every problem is reported at once. Prefer `field(KProperty, …)` over a string name.
 >
-> **Repositories** are interfaces in the domain package, in the language of the domain: `findX` returns `X?`, `findEvents(id, fromSequenceNumber)`, `save(event): Result<Unit, XRepositoryError>`, and `val events: SharedFlow<XEvent>`. Functions are `suspend`. Document what's returned for edge cases, such as an empty list for an unknown ID.
+> **Repositories** are interfaces in the domain package, in the language of the domain: `findX` returns `X?`, `findEvents(id, fromSequenceNumber)`, and `save(event): Result<Unit, XRepositoryError>`. Functions are `suspend`. Repositories don't publish: the infrastructure behind them puts saved events in an outbox. Document what's returned for edge cases, such as an empty list for an unknown ID.
 >
 > **Money** is `domain.Money`, always held to its currency's decimal places. Use `Money.of`/`usd` to make one from input and `Money.zero` when it can't fail. Never use floating point for money.
 
@@ -78,13 +78,13 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 
 > You're changing a service, in `commerce-core/src/main/kotlin/io/dfox/commerce/service`.
 >
-> - A service is a class named `XService`, taking repository interfaces and `clock: () -> Instant = ::now` in its constructor. It loads aggregates, asks them to decide, saves the events and returns domain objects or views. It holds no business rules that belong on an aggregate.
+> - A service is a class named `XService`, taking repository interfaces, a `serviceLog: ServiceLog` and `clock: () -> Instant = ::now` in its constructor. It loads aggregates, asks them to decide, saves the events and returns domain objects or views. It holds no business rules that belong on an aggregate.
 > - When a caller needs more than one aggregate, such as a cart with its products, the service puts them together in a view named `XView` (`CartView`, `ProductView`, `CheckoutView`, `AdminProductView`), in its own file in the service's package. A view holds domain values, including any totals worked out from them, and never a language or wire format. Don't add separate query methods for a route to combine.
-> - Expose the repository's events as `val events = xRepository.events`. Publish the service's own errors and events through a private `_errors = eventFlow<XServiceError>()` and `_serviceEvents = eventFlow<XServiceEvent>()`, exposed with `asSharedFlow()`.
-> - **Every error a public method returns is also published**, through a small extension such as `private fun <T> Result<T, XServiceError>.publishError() = onErr { _errors.tryEmit(it) }`.
+> - Report the service's own events with `serviceLog.recordEvent`. Don't expose a repository's events: `/events` reads the domain topics through `DomainEventFeed`.
+> - **Every error a public method returns is also reported**, through a small extension such as `private suspend fun <T> Result<T, XServiceError>.publishError() = onErr { error -> serviceLog.recordError(error) }`.
 > - Errors are one sealed interface per service, `XServiceError : ServiceError`, in `XServiceError.kt`, with every case nested inside it. Pass a domain error on unchanged inside one wrapper per domain family, named `XRefused`, such as `CartRefused(val error: CartError)`. Add cases of the service's own only for what the domain can't say, such as `CartEmpty` or `ProductsNotFound`. Where a nested name collides with a domain one, import the domain's under an alias, such as `RepositoryInsufficientStock`.
 > - Chain results with `toResultOr`, `andThen`, `map` and `mapError` rather than nested `when`s. Keep each step a small private function with a KDoc saying what it decides.
-> - Background work is an ordinary method, such as `updateSnapshots()` or `expireReservations()`, that does one run, publishes what happened and returns it. It catches `Exception` (rethrowing `CancellationException`) and reports it as a `ServiceFailure` case named `XFailed`, holding `createdAt` and `cause`. The timer belongs to `PeriodicJob` in infrastructure, never the service.
+> - Background work is an ordinary method, such as `updateSnapshots()` or `expireReservations()`, that does one run, reports what happened and returns it. It catches `Exception` (rethrowing `CancellationException`) and reports it as a `ServiceFailure` case named `XFailed`, holding `createdAt` and `cause`. The timer belongs to `PeriodicJob` in infrastructure, never the service.
 > - If a wrapped domain error can't happen for this operation, throw `IllegalStateException` saying why rather than inventing a recovery.
 
 ---
@@ -107,7 +107,9 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > You're changing infrastructure, in `commerce-app/src/main/kotlin/io/dfox/commerce/infrastructure`.
 >
 > - Implementations are named for what they are: `InMemoryXRepository`, `FakePaymentProcessor`. Each lives in the package matching its domain context and area, such as `infrastructure.sales.checkout`.
-> - Publish an event only after it's really saved, using a flow from `eventFlow()`.
+> - Put an event in its outbox only once it's really saved, under the same lock as the save, as a database transaction would write both. A relay sends it to its topic.
+> - Every message on a topic is written by Jackson from its class, through `JsonMessages`, and read back by the `EventCodec` for its family in `EventCodecs`. Don't write codecs by hand. Changing a published event's properties changes what other contexts read, so treat it as a contract change.
+> - Messaging code in `infrastructure.messaging` must stay broker-neutral: positions are opaque `LogPosition`s, consumers report outcomes with `acknowledge` and `retryLater`, and the log owns the retry policy. See `docs/processes.md`.
 > - Return error classes for anything a caller can cause, such as a version conflict or duplicate SKU. Throw only for bugs.
 > - Follow each repository's concurrency strategy and keep its reasoning: carts, products, checkouts and orders are optimistic per aggregate, checked inside `ConcurrentHashMap.compute`, and a checkout's version check is what lets only one request pay for it; inventory is one coroutine `Mutex`, with every write going through `change { … }` and its `Change` inner class.
 > - Wire new components in `Dependencies` by hand, as default constructor arguments where tests may want to swap them. Seed data goes in `Fixtures` and is saved through the same events as anything else.
@@ -122,6 +124,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > - Put each test in the lowest module that has what it needs. Domain and validation tests sit beside their code in `commerce-core` and `commerce-validation`. Service, infrastructure and `ServerTest` tests are in `commerce-app`, because they use the in-memory repositories. Shared product helpers are in `commerce-core`'s `testFixtures`.
 > - Use fixed times (`Instant.parse("2026-01-01T12:00:00Z")`) and inject a clock into services, so expiry and races are set up exactly. Use `XId.random()` for IDs.
 > - `unwrap` is fine in tests for a setup step that must succeed. Check errors with `getError()` and compare to the expected error value.
+> - Check what a service reports with `RecordingServiceLog`, and what reached a topic or outbox with `findPending()`, `readAll()` or the `recorded` and `types` helpers. Tests that drive messaging call `runUntilSettled()` on `Messaging`, and give logs a zero `retryDelay` so a retry is due at once.
 > - Build fakes by delegation with a KDoc saying what they simulate, such as `private class ConflictingCartRepository(private val delegate: CartRepository) : CartRepository by delegate`.
 > - Small private helpers that build a known state are welcome, with a comment giving that state, such as `// Version 2, holding 1 of productA and 2 of productB`.
 > - When you add a design rule that the compiler can't check, add it to `SourceRulesTest` using Konsist, with a KDoc saying why and an `additionalMessage` saying what to do instead.
@@ -164,8 +167,7 @@ These are the conventions visible in the existing Kotlin code. Formatting follow
 | `else` placement | In domain and infrastructure code, `else` goes on its own line after the closing brace: `}` then `else {` |
 | Long argument lists | One argument per line, with a trailing parenthesis on its own line. A call with more than 3 arguments names each one, except where the value is a same-named variable: `productId`, not `productId = productId`. Varargs such as `listOf` and generated code are exempt |
 | Lambdas | Name the parameter when it helps, such as `items.filterNot { item -> … }`. Use `it` for short obvious cases |
-| Backing flows | `private val _errors` exposed as `val errors = _errors.asSharedFlow()` |
-| Constants | `const val` in a `companion object` or at file level, in SCREAMING_SNAKE: `MAX_QUANTITY`, `EVENT_REPLAY_SIZE` |
+| Constants | `const val` in a `companion object` or at file level, in SCREAMING_SNAKE: `MAX_QUANTITY`, `OPERATIONS_RETENTION` |
 | Queries | `findX` for reads (`findCart`, `findAvailability`, `findEvery`) |
 | Factories | `of` for value objects, `create` / `applyCreate` for aggregates, `parse` for structured input, `random()` for IDs |
 | Changes | Verbs for decisions (`addItem`, `startCheckout`, `receive`), `applyEvent` / `applyXxx` for applying |

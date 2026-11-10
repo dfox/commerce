@@ -1,12 +1,17 @@
 package io.dfox.commerce.service.sales.checkout
 
+import io.dfox.commerce.domain.payments.PaymentFailed
+import io.dfox.commerce.domain.sales.order.OrderEvent
+import io.dfox.commerce.infrastructure.payments.sent
+import io.dfox.commerce.infrastructure.payments.webhooks
+import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.OutboxRelay
 import io.dfox.commerce.infrastructure.messaging.Subscription
-import io.dfox.commerce.infrastructure.sales.SalesEventCodec
+import io.dfox.commerce.infrastructure.messaging.EventCodecs
 import io.dfox.commerce.service.inventory.InventoryService
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.*
@@ -94,18 +99,21 @@ class CheckoutServiceTest {
     private val checkoutRepository = InMemoryCheckoutRepository(salesOutbox)
 
     private val salesLog = InMemoryEventLog("sales")
+    private val serviceLog = RecordingServiceLog()
 
     /** How inventory sells paid-for stock: it hears of each paid checkout through sales' log */
     private val inventoryReactions = Messaging(
-        relays = listOf(OutboxRelay(salesOutbox, salesLog, SalesEventCodec)),
+        relays = listOf(OutboxRelay(salesOutbox, salesLog, EventCodecs.sales)),
         subscriptions = listOf(
-            Subscription("inventory-from-sales", salesLog, SalesEventCodec) { event ->
-                InventoryService(inventoryRepository) { time }.handle(event)
+            Subscription("inventory-from-sales", salesLog, EventCodecs.sales, serviceLog) { event ->
+                InventoryService(inventoryRepository, serviceLog) { time }.handle(event)
             }
         )
     )
-    private val orderRepository = InMemoryOrderRepository()
-    private val paymentProcessor = FakePaymentProcessor()
+    private val orderEvents = InMemoryOutbox<OrderEvent>("orders")
+    private val orderRepository = InMemoryOrderRepository(eventOutbox = orderEvents)
+    private val webhooks = webhooks()
+    private val paymentProcessor = FakePaymentProcessor(webhooks)
     private val cartRepository = InterleavingCartRepository()
     private val service = CheckoutService(
         cartRepository,
@@ -114,7 +122,8 @@ class CheckoutServiceTest {
         checkoutRepository,
         orderRepository,
         paymentProcessor,
-        holdDuration
+        holdDuration,
+        serviceLog = serviceLog
     ) { time }
 
     /** Runs an action just before the next save, as if something happened during completion */
@@ -314,7 +323,8 @@ class CheckoutServiceTest {
             checkoutRepository,
             orderRepository,
             paymentProcessor,
-            holdDuration
+            holdDuration,
+            serviceLog = serviceLog
         ) { time }
     }
 
@@ -332,7 +342,7 @@ class CheckoutServiceTest {
         assertEquals(cartId, order.cartId)
         assertEquals(startedAt, order.placedAt)
         assertEquals(Money.usd(5000).unwrap(), order.total)
-        assertEquals(1, orderRepository.events.replayCache.size)
+        assertEquals(1, orderEvents.pending.value)
     }
 
     @Test
@@ -362,7 +372,8 @@ class CheckoutServiceTest {
         checkoutRepository,
         orderRepository,
         paymentProcessor,
-        holdDuration
+        holdDuration,
+        serviceLog = serviceLog
     ) { time }
 
     @Test
@@ -430,7 +441,7 @@ class CheckoutServiceTest {
         assertCartChanged(service.start(cartId).getError())
 
         assertEquals(emptyList(), orderRepository.findAll())
-        assertEquals(emptyList(), orderRepository.events.replayCache)
+        assertEquals(emptyList(), orderEvents.findPending())
     }
 
     @Test
@@ -472,7 +483,8 @@ class CheckoutServiceTest {
             checkoutRepository,
             orderRepository,
             paymentProcessor,
-            holdDuration
+            holdDuration,
+            serviceLog = serviceLog
         ) { time }
 
         assertEquals(
@@ -678,7 +690,7 @@ class CheckoutServiceTest {
 
     /** Changes the cart as another request would, with its own clock */
     private fun cartService(checkouts: CheckoutRepository = checkoutRepository, at: Instant) =
-        CartService(cartRepository, productRepository, inventoryRepository, checkouts) { at }
+        CartService(cartRepository, productRepository, inventoryRepository, checkouts, serviceLog) { at }
 
     @Test
     fun testCompleteFailsAfterACartChangeLetGoOfTheExpiredCheckout() = runBlocking {
@@ -693,7 +705,7 @@ class CheckoutServiceTest {
             CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.EXPIRED))),
             service.complete(checkout.id, succeedingCard).getError()
         )
-        assertEquals(emptyList(), paymentProcessor.events.replayCache)
+        assertEquals(emptyList(), paymentEvents())
         assertEquals(emptyList(), orderRepository.findAll())
         assertStock(productA, 5, 0)
         assertStock(productB, 5, 0)
@@ -932,7 +944,8 @@ class CheckoutServiceTest {
         assertStock(productA, 3, 0)
     }
 
-    private fun paymentEvents() = paymentProcessor.events.replayCache
+    /** What the processor did, leaving out each call it refused */
+    private fun paymentEvents() = webhooks.sent().filterNot { it is PaymentFailed }
 
     @Test
     fun testCompleteHoldsThenTakesTheCheckoutsTotal() = runBlocking {
@@ -978,7 +991,7 @@ class CheckoutServiceTest {
         assertEquals(checkout.id, cartRepository.findCart(cartId)?.checkoutId)
         assertEquals(emptyList(), orderRepository.findAll())
         assertEquals(emptyList(), paymentEvents())
-        val declined = paymentProcessor.errors.replayCache.single()
+        val declined = webhooks.sent().filterIsInstance<PaymentFailed>().single()
         assertEquals(ProcessorPaymentDeclined(DeclineReason.INSUFFICIENT_FUNDS), declined.error)
         assertEquals(checkout.id.toString(), declined.reference)
 
@@ -1011,7 +1024,8 @@ class CheckoutServiceTest {
             checkoutRepository,
             orderRepository,
             paymentProcessor = unavailable,
-            holdDuration
+            holdDuration,
+            serviceLog = serviceLog
         ) { time }
         val checkout = down.start(cartId).unwrap().checkout
 

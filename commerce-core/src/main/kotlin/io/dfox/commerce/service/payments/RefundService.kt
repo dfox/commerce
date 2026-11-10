@@ -24,10 +24,8 @@ import io.dfox.commerce.domain.sales.published.RefundRequested
 import io.dfox.commerce.domain.sales.published.ReturnAccepted
 import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
-import io.dfox.commerce.service.eventFlow
+import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.payments.RefundServiceError.PaymentRefused
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 
 /**
  * Payments' part in returns: it refunds what sales asks for, and records what came of it, which
@@ -35,18 +33,15 @@ import kotlinx.coroutines.flow.asSharedFlow
  */
 class RefundService(
     private val paymentProcessor: PaymentProcessor,
-    private val refundRepository: RefundRepository
+    private val refundRepository: RefundRepository,
+    private val serviceLog: ServiceLog
 ) {
-    private val _errors = eventFlow<RefundServiceError>()
-
-    val errors: SharedFlow<RefundServiceError> = _errors.asSharedFlow()
-
     /** Handles one of sales' events, of which only a refund request matters here */
     suspend fun handle(event: SalesIntegrationEvent): Result<Unit, RefundServiceError> =
         when (event) {
             is RefundRequested -> refund(event)
             is SaleRecorded, is CheckoutPaid, is ReturnAccepted, is RefundIssued -> Ok(Unit)
-        }.onErr { error -> _errors.tryEmit(error) }
+        }.onErr { error -> serviceLog.recordError(error) }
 
     /**
      * The request can arrive twice, so one that already has an outcome is left alone, and the

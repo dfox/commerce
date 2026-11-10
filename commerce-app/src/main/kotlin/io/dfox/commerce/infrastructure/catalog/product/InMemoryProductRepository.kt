@@ -3,24 +3,21 @@ package io.dfox.commerce.infrastructure.catalog.product
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.onOk
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.Outbox
 import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.*
-import io.dfox.commerce.service.eventFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import java.util.concurrent.ConcurrentHashMap
 
-class InMemoryProductRepository : ProductRepository {
+/** Each saved event goes to [eventOutbox] in the same step, inside [ConcurrentHashMap.compute] */
+class InMemoryProductRepository(
+    private val eventOutbox: Outbox<ProductEvent> = InMemoryOutbox("products")
+) : ProductRepository {
 
     private class Stored(val product: Product, val events: List<ProductEvent>)
 
     private val storedById = ConcurrentHashMap<ProductId, Stored>()
     private val idsBySku = ConcurrentHashMap<Sku, ProductId>()
-
-    private val _events = eventFlow<ProductEvent>()
-
-    override val events: SharedFlow<ProductEvent> = _events.asSharedFlow()
 
     override suspend fun findAll(): List<Product> =
         storedById.values.map { it.product }.sortedBy { it.name }
@@ -57,6 +54,7 @@ class InMemoryProductRepository : ProductRepository {
                 event is ProductCreated -> {
                     val product = Product.applyCreate(event)
                     if (idsBySku.putIfAbsent(event.sku, id) == null) {
+                        eventOutbox.append(event)
                         Stored(product, listOf(event))
                     }
                     else {
@@ -74,13 +72,13 @@ class InMemoryProductRepository : ProductRepository {
                     )
                     stored
                 }
-                else -> Stored(stored.product.applyEvent(event), stored.events + event)
+                else -> {
+                    eventOutbox.append(event)
+                    Stored(stored.product.applyEvent(event), stored.events + event)
+                }
             }
         }
 
-        // Emit outside compute so that subscribers never run while holding the map's lock
-        return result.onOk {
-            _events.tryEmit(event)
-        }
+        return result
     }
 }

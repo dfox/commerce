@@ -1,0 +1,204 @@
+package io.dfox.commerce.infrastructure.messaging
+
+import io.dfox.commerce.service.PartitionProgress
+import io.dfox.commerce.service.now
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.math.absoluteValue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+
+/** A record's partition, and its offset in that partition, as Kafka has */
+data class PartitionOffset(val partition: Int, val offset: Long) : LogPosition {
+    override fun toString() = "p$partition@$offset"
+}
+
+/**
+ * A log in memory that works as Kafka does. Records are split across [partitionCount] partitions
+ * by key, so only records with the same key keep their order, and each group has a committed
+ * offset per partition. A record that fails is tried again after [retryDelay], doubling up to
+ * [maxRetryDelay], and is parked after [maxAttempts], which rides out an outage of a minute or so.
+ * With a [retention], each partition keeps only its newest records, and a group that falls
+ * further behind than that skips the rest, as Kafka's retention does.
+ */
+class InMemoryEventLog(
+    override val name: String,
+    private val partitionCount: Int = 2,
+    private val retention: Int? = null,
+    private val retryDelay: Duration = 200.milliseconds,
+    private val maxRetryDelay: Duration = 30.seconds,
+    private val maxAttempts: Int = 10,
+    private val clock: () -> Instant = ::now
+) : EventLog {
+
+    // Guards the partitions and every group's place in them
+    private val lock = Mutex()
+
+    private val partitions = List(partitionCount) { Partition() }
+
+    private val groups = mutableMapOf<String, Group>()
+
+    private val _size = MutableStateFlow(0L)
+
+    override val size: StateFlow<Long> = _size.asStateFlow()
+
+    override suspend fun publish(key: String, value: String) {
+        lock.withLock {
+            val partition = key.hashCode().absoluteValue % partitionCount
+            val _ = partitions[partition].append(key, value, partition)
+            _size.value += 1
+        }
+    }
+
+    override fun consumer(group: String): EventConsumer = Consumer(group)
+
+    override suspend fun readAll(): List<LogRecord> = lock.withLock { partitions.flatMap { it.records } }
+
+    override fun follow(recent: Int): Flow<LogRecord> = flow {
+        val next = lock.withLock { partitions.map { (it.end - recent).coerceAtLeast(it.start) }.toLongArray() }
+        while (true) {
+            val seen = size.value
+            val records = lock.withLock {
+                partitions.flatMapIndexed { partition, records ->
+                    val read = records.from(next[partition], Int.MAX_VALUE)
+                    next[partition] = records.end
+                    read
+                }
+            }
+            records.forEach { emit(it) }
+            val _ = size.first { it > seen }
+        }
+    }
+
+    /** One partition's records, from offset [start], which is above 0 once retention has dropped some */
+    private inner class Partition {
+        val records = ArrayDeque<LogRecord>()
+        var start = 0L
+
+        val end: Long
+            get() = start + records.size
+
+        fun append(key: String, value: String, partition: Int): LogRecord {
+            val record = LogRecord(
+                log = name,
+                position = PartitionOffset(partition, end),
+                key,
+                value
+            )
+            records.addLast(record)
+            if (retention != null && records.size > retention) {
+                val _ = records.removeFirst()
+                start += 1
+            }
+            return record
+        }
+
+        /** Up to [max] records from [offset], or from the oldest one kept if that's gone */
+        fun from(offset: Long, max: Int): List<LogRecord> {
+            val first = (offset - start).coerceIn(0, records.size.toLong()).toInt()
+            val last = (first.toLong() + max).coerceAtMost(records.size.toLong()).toInt()
+            return records.subList(first, last).toList()
+        }
+    }
+
+    /** Where a group has got in each partition, and what's waiting to be tried again */
+    private inner class Group {
+        val committed = LongArray(partitionCount)
+        val attempts = IntArray(partitionCount)
+        val retryAt = arrayOfNulls<Instant>(partitionCount)
+        var parked = 0
+        var lastError: String? = null
+
+        /** The next offset to read in [partition], past anything retention dropped */
+        fun next(partition: Int): Long = committed[partition].coerceAtLeast(partitions[partition].start)
+    }
+
+    private inner class Consumer(override val group: String) : EventConsumer {
+
+        private fun state(): Group = groups.getOrPut(group) { Group() }
+
+        override suspend fun poll(max: Int): List<List<LogRecord>> =
+            lock.withLock {
+                val state = state()
+                val at = clock()
+                partitions.indices
+                    .filter { partition -> state.retryAt[partition]?.let { at >= it } ?: true }
+                    .map { partition -> partitions[partition].from(state.next(partition), max) }
+                    .filter { it.isNotEmpty() }
+            }
+
+        override suspend fun acknowledge(record: LogRecord) {
+            lock.withLock {
+                val state = state()
+                val position = positionOf(record)
+                if (position.offset != state.next(position.partition)) {
+                    throw IllegalStateException("$group acknowledged $position out of order")
+                }
+                state.committed[position.partition] = position.offset + 1
+                state.attempts[position.partition] = 0
+                state.retryAt[position.partition] = null
+                if (state.retryAt.all { it == null }) {
+                    state.lastError = null
+                }
+            }
+        }
+
+        override suspend fun retryLater(record: LogRecord, reason: String): EventParked? =
+            lock.withLock {
+                val state = state()
+                val partition = positionOf(record).partition
+                val attempts = state.attempts[partition] + 1
+                state.lastError = reason
+                if (attempts >= maxAttempts) {
+                    state.committed[partition] = positionOf(record).offset + 1
+                    state.attempts[partition] = 0
+                    state.retryAt[partition] = null
+                    state.parked += 1
+                    EventParked(
+                        createdAt = clock(),
+                        group,
+                        record,
+                        attempts,
+                        lastError = reason
+                    )
+                }
+                else {
+                    state.attempts[partition] = attempts
+                    state.retryAt[partition] = clock() + backoff(attempts)
+                    null
+                }
+            }
+
+        override suspend fun nextRetryAt(): Instant? = lock.withLock { state().retryAt.filterNotNull().minOrNull() }
+
+        override suspend fun progress(): ConsumerProgress =
+            lock.withLock {
+                val state = state()
+                val progress = partitions.indices.map { partition ->
+                    PartitionProgress(partition, handled = state.next(partition), end = partitions[partition].end)
+                }
+                ConsumerProgress(
+                    backlog = progress.sumOf { it.end - it.handled },
+                    parked = state.parked,
+                    lastError = state.lastError,
+                    partitions = progress
+                )
+            }
+
+        /** Twice as long after each failure of the same record, up to [maxRetryDelay] */
+        private fun backoff(attempts: Int): Duration =
+            (retryDelay * (1 shl (attempts - 1).coerceIn(0, 20))).coerceAtMost(maxRetryDelay)
+
+        private fun positionOf(record: LogRecord): PartitionOffset =
+            record.position as? PartitionOffset
+                ?: throw IllegalStateException("${record.position} isn't a position in $name")
+    }
+}

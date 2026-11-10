@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.sales.order
 
+
 import io.dfox.commerce.domain.sales.published.ReturnAccepted
 import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
@@ -17,7 +18,6 @@ import io.dfox.commerce.domain.catalog.published.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,7 +30,8 @@ class InMemoryOrderRepositoryTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val outbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
-    private val repository = InMemoryOrderRepository(outbox)
+    private val events = InMemoryOutbox<OrderEvent>("orders")
+    private val repository = InMemoryOrderRepository(outbox, events)
 
     private suspend fun published() = outbox.findPending().map { it.event }
 
@@ -97,25 +98,17 @@ class InMemoryOrderRepositoryTest {
         }.awaitAll()
 
         assertEquals(1, results.count { it.isOk })
-        assertEquals(1, repository.events.replayCache.size)
+        assertEquals(1, events.pending.value)
     }
 
     @Test
-    fun testPublishesOnlySavedEvents() = runBlocking {
+    fun testPutsOnlySavedEventsInItsOutbox() = runBlocking {
         val id = OrderId.random()
         val first = placed(id)
         repository.save(first).unwrap()
         val _ = repository.save(placed(id)).getError()
 
-        assertEquals(listOf<OrderEvent>(first), repository.events.replayCache)
-    }
-
-    @Test
-    fun testNewSubscriberGetsRecentEvents() = runBlocking {
-        val event = placed()
-        repository.save(event).unwrap()
-
-        assertEquals(event, repository.events.first())
+        assertEquals(listOf<OrderEvent>(first), events.findPending().map { it.event })
     }
 
     @Test

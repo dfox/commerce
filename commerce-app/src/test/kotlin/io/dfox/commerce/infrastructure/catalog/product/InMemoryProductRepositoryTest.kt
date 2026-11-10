@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.catalog.product
 
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.*
 import io.dfox.commerce.domain.catalog.product.*
@@ -9,9 +10,6 @@ import com.github.michaelbull.result.unwrap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,7 +22,8 @@ class InMemoryProductRepositoryTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val id = ProductId.random()
-    private val repository = InMemoryProductRepository()
+    private val outbox = InMemoryOutbox<ProductEvent>("products")
+    private val repository = InMemoryProductRepository(outbox)
 
     private fun created(id: ProductId = this.id, sku: String = "SKU-1", name: String = "Lamp") =
         Product.create(
@@ -142,7 +141,7 @@ class InMemoryProductRepositoryTest {
     }
 
     @Test
-    fun testPublishesOnlySavedEvents() = runBlocking {
+    fun testPutsOnlySavedEventsInItsOutbox() = runBlocking {
         val created = created()
         repository.save(created).unwrap()
         val _ = repository.save(created(ProductId.random())).getError()
@@ -150,15 +149,7 @@ class InMemoryProductRepositoryTest {
         val first = updated(1)
         repository.save(first).unwrap()
 
-        assertEquals(listOf<ProductEvent>(created, first), repository.events.take(2).toList())
-    }
-
-    @Test
-    fun testNewSubscriberGetsRecentEvents() = runBlocking {
-        val created = created()
-        repository.save(created).unwrap()
-
-        assertEquals(created, repository.events.first())
+        assertEquals(listOf<ProductEvent>(created, first), outbox.findPending().map { it.event })
     }
 
     @Test

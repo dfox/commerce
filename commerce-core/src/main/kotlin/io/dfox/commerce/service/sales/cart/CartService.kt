@@ -15,14 +15,12 @@ import io.dfox.commerce.domain.inventory.published.*
 import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlin.time.Instant
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.sales.cart.Cart.CartItem
 import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.ServiceEvent
-import io.dfox.commerce.service.eventFlow
+import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.findEvery
 import io.dfox.commerce.service.now
 
@@ -31,18 +29,9 @@ class CartService(
     private val productRepository: ProductRepository,
     private val inventoryRepository: InventoryRepository,
     private val checkoutRepository: CheckoutRepository,
+    private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
-    val events: SharedFlow<CartEvent> = cartRepository.events
-
-    private val _errors = eventFlow<CartServiceError>()
-
-    val errors: SharedFlow<CartServiceError> = _errors.asSharedFlow()
-
-    private val _serviceEvents = eventFlow<CartServiceEvent>()
-
-    val serviceEvents: SharedFlow<CartServiceEvent> = _serviceEvents.asSharedFlow()
-
     /** Every product, with how many of each are available */
     suspend fun findProducts(): List<ProductView> {
         val products = productRepository.findAll()
@@ -109,7 +98,7 @@ class CartService(
     /**
      * Brings the cart snapshots up to date. Reads are still correct with old snapshots, so a
      * failure is reported rather than thrown, and the next run tries again. What happened is
-     * published as well as returned.
+     * reported as well as returned.
      */
     suspend fun updateSnapshots(): List<ServiceEvent> {
         val at = clock()
@@ -118,17 +107,17 @@ class CartService(
             val updated = if (updates.updated > 0) listOf(CartSnapshotsUpdated(at, updates.updated)) else emptyList()
             val failed = updates.failures.map { (cartId, e) -> CartSnapshotFailed(at, cartId, e) }
             updated.forEach { event ->
-                val _ = _serviceEvents.tryEmit(event)
+                serviceLog.recordEvent(event)
             }
             failed.forEach { error ->
-                val _ = _errors.tryEmit(error)
+                serviceLog.recordError(error)
             }
             updated + failed
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val failed = CartSnapshotUpdatesFailed(at, e)
-            val _ = _errors.tryEmit(failed)
+            serviceLog.recordError(failed)
             listOf(failed)
         }
     }
@@ -140,8 +129,8 @@ class CartService(
     ): Result<CartView, CartServiceError> =
         tryToChangeCart(cartId, change).andThen { cart -> viewOf(cart) }.publishError()
 
-    private fun <T> Result<T, CartServiceError>.publishError(): Result<T, CartServiceError> =
-        onErr { error -> _errors.tryEmit(error) }
+    private suspend fun <T> Result<T, CartServiceError>.publishError(): Result<T, CartServiceError> =
+        onErr { error -> serviceLog.recordError(error) }
 
     /** The cart itself refuses a change while a checkout holds it, and its version makes that atomic */
     private suspend fun tryToChangeCart(

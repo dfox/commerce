@@ -6,21 +6,22 @@ import io.dfox.commerce.domain.inventory.*
 import io.dfox.commerce.domain.inventory.published.*
 import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.infrastructure.messaging.Outbox
-import io.dfox.commerce.service.eventFlow
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.combine
 import com.github.michaelbull.result.map
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Instant
 
-/** What other contexts should hear of a change goes to inventory's [outbox], under the same lock */
+/**
+ * Each change's events go to [eventOutbox], and what other contexts should hear of it to
+ * [outbox], under the same lock
+ */
 class InMemoryInventoryRepository(
-    private val outbox: Outbox<InventoryIntegrationEvent> = InMemoryOutbox("inventory")
+    private val outbox: Outbox<InventoryIntegrationEvent> = InMemoryOutbox("inventory"),
+    private val eventOutbox: Outbox<InventoryEvent> = InMemoryOutbox("stock")
 ) : InventoryRepository {
 
     // Guards all of the state below, which makes a change to several products atomic
@@ -30,10 +31,6 @@ class InMemoryInventoryRepository(
     private val reservations = HashMap<ReservationId, Reservation>()
     // A pinned reservation is being bought, so it doesn't stop its holder reserving again
     private val activeReservationIdsByHolder = HashMap<String, ReservationId>()
-
-    private val _events = eventFlow<InventoryEvent>()
-
-    override val events: SharedFlow<InventoryEvent> = _events.asSharedFlow()
 
     override suspend fun findItem(productId: ProductId): InventoryItem? =
         mutex.withLock { items[productId] }
@@ -235,19 +232,17 @@ class InMemoryInventoryRepository(
         change { expireDueReservations(at) }
 
     /**
-     * Runs a change under the lock, then emits its events. A block only throws for a bug, and
-     * whatever it wrote before throwing stays written, which a database transaction would undo.
+     * Runs a change under the lock, which puts its events in [eventOutbox] before letting go. A
+     * block only throws for a bug, and whatever it wrote before throwing stays written, which a
+     * database transaction would undo.
      */
-    private suspend fun <T> change(block: Change.() -> T): T {
-        val change = Change()
-        val result = mutex.withLock { change.block() }
-
-        // Emit outside the lock so that subscribers never run while holding it
-        change.newEvents.forEach { event ->
-            val _ = _events.tryEmit(event)
+    private suspend fun <T> change(block: Change.() -> T): T =
+        mutex.withLock {
+            val change = Change()
+            val result = change.block()
+            change.newEvents.forEach { event -> eventOutbox.append(event) }
+            result
         }
-        return result
-    }
 
     private fun findOpenReservation(holder: String): Reservation? =
         activeReservationIdsByHolder[holder]?.let { reservations[it] }

@@ -14,7 +14,7 @@ fun main(args: Array<String>) {
         install(AutoHeadResponse)
 
         val dependencies = Dependencies()
-        val _ = launchEventLogger(dependencies.events)
+        val _ = dependencies.eventLogger.launchIn(this)
         val _ = dependencies.cartSnapshotUpdates.launchIn(this)
         val _ = dependencies.reservationExpiry.launchIn(this)
         val _ = dependencies.messaging.launchIn(this)
@@ -24,6 +24,7 @@ fun main(args: Array<String>) {
             checkoutService = dependencies.checkoutService,
             adminService = dependencies.adminService,
             returnService = dependencies.returnService,
+            eventFeed = dependencies.eventFeed,
             revenue = dependencies.revenueService.total
         )
 

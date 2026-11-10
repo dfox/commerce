@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.inventory
 
+
 import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -12,8 +13,6 @@ import com.github.michaelbull.result.unwrap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlin.test.Test
@@ -32,7 +31,8 @@ class InMemoryInventoryRepositoryTest {
     private val expiresAt = at + 10.minutes
     private val afterExpiry = expiresAt + 1.minutes
 
-    private val repository = InMemoryInventoryRepository()
+    private val events = InMemoryOutbox<InventoryEvent>("stock")
+    private val repository = InMemoryInventoryRepository(eventOutbox = events)
 
     private fun reservationOf(
         vararg lines: Pair<ProductId, Int>,
@@ -641,7 +641,7 @@ class InMemoryInventoryRepositoryTest {
     }
 
     @Test
-    fun testEventsAreEmittedInOrder() = runBlocking {
+    fun testEventsGoToTheOutboxInOrder() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val reservation = pinned(reservationOf(productA to 2))
         repository.commit(reservation.id, at).assertOk()
@@ -669,12 +669,12 @@ class InMemoryInventoryRepositoryTest {
                     reservationId = reservation.id
                 )
             ),
-            repository.events.take(3).toList()
+            events.findPending().map { it.event }
         )
     }
 
     @Test
-    fun testRejectedChangesEmitNoEvents() = runBlocking {
+    fun testRejectedChangesPutNoEventsInTheOutbox() = runBlocking {
         repository.receive(productA, 1, at).assertOk()
 
         assertInventoryError(
@@ -691,7 +691,7 @@ class InMemoryInventoryRepositoryTest {
                     quantity = 1
                 )
             ),
-            repository.events.replayCache
+            events.findPending().map { it.event }
         )
     }
 

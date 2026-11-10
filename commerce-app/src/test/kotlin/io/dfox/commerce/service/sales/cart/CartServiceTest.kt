@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.sales.cart
 
+import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
@@ -36,8 +37,6 @@ import io.dfox.commerce.service.now
 import io.dfox.commerce.domain.catalog.product.saveNew
 import io.dfox.commerce.domain.catalog.product.changePrice
 import io.dfox.commerce.domain.catalog.product.ProductChange.PriceChanged
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -47,7 +46,6 @@ import kotlin.test.assertIs
 import io.dfox.commerce.domain.sales.cart.CartCheckoutEnded
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
-import io.dfox.commerce.service.EVENT_REPLAY_SIZE
 import io.dfox.commerce.service.ProductShortage
 
 class CartServiceTest {
@@ -59,7 +57,8 @@ class CartServiceTest {
     private val productRepository = InMemoryProductRepository()
     private val inventoryRepository = InMemoryInventoryRepository()
     private val checkoutRepository = InMemoryCheckoutRepository()
-    private val service = CartService(cartRepository, productRepository, inventoryRepository, checkoutRepository)
+    private val serviceLog = RecordingServiceLog()
+    private val service = CartService(cartRepository, productRepository, inventoryRepository, checkoutRepository, serviceLog)
 
     /** Rejects every save, as if another writer always got in after the service's read */
     private class ConflictingCartRepository(
@@ -418,12 +417,13 @@ class CartServiceTest {
                 override suspend fun findByIds(ids: Set<ProductId>) = productRepository.findByIds(ids - setOf(productA, productB))
             },
             inventoryRepository,
-            checkoutRepository
+            checkoutRepository,
+            serviceLog
         )
 
         val error = ProductsNotFound(cartId, setOf(productA, productB))
         assertEquals(error, missing.findCart(cartId).getError())
-        assertEquals(error, missing.errors.replayCache.last())
+        assertEquals(error, serviceLog.errors.last())
     }
 
     @Test
@@ -571,54 +571,14 @@ class CartServiceTest {
             ConflictingCartRepository(cartRepository),
             productRepository,
             inventoryRepository,
-            checkoutRepository
+            checkoutRepository,
+            serviceLog
         )
         val expected = CartRefused(CartVersionConflict(cartId, 2, 2))
 
         assertEquals(expected, conflicted.addItem(cartId, productB, 1).getError())
         assertEquals(expected, conflicted.changeItemQuantity(cartId, productA, 5).getError())
         assertEquals(expected, conflicted.removeItem(cartId, productA).getError())
-    }
-
-    @Test
-    fun testEventsPublishesSavedEvents() = runBlocking {
-        saveCart()
-
-        val missingProduct = ProductId.random()
-
-        assertEquals(2, service.addItem(cartId, productB, 2).unwrap().cart.version)
-        assertEquals(
-            CartRefused(ItemNotInCart(missingProduct)),
-            service.removeItem(cartId, missingProduct).getError()
-        )
-
-        val events = service.events.take(3).toList()
-        assertEquals(listOf(0, 1, 2), events.map { it.sequenceNumber })
-        assertEquals(3, service.events.replayCache.size)
-    }
-
-    @Test
-    fun testEventsKeepsOnlyRecentEventsForNewSubscribers() = runBlocking {
-        val created = Cart.create(cartId, now())
-        cartRepository.save(created).unwrap()
-        (1..EVENT_REPLAY_SIZE).forEach { sequenceNumber ->
-            cartRepository.save(
-                CartItemAdded(
-                    id = cartId,
-                    sequenceNumber,
-                    createdAt = now(),
-                    productId = ProductId.random(),
-                    productVersion = 0,
-                    quantity = 1
-                )
-            ).unwrap()
-        }
-
-        val replayed = service.events.replayCache
-
-        assertEquals(EVENT_REPLAY_SIZE, replayed.size)
-        assertEquals(1, replayed.first().sequenceNumber)
-        assertEquals(EVENT_REPLAY_SIZE, replayed.last().sequenceNumber)
     }
 
     @Test

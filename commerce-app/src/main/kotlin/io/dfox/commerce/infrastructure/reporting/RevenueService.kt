@@ -12,7 +12,8 @@ import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.Subscription
-import io.dfox.commerce.infrastructure.sales.SalesEventCodec
+import io.dfox.commerce.infrastructure.messaging.EventCodecs
+import io.dfox.commerce.service.ServiceLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,7 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * The money made from orders, less refunds, kept up to date from what sales publishes. A
  * subscription can hand it an event twice, so it counts each sale and refund once.
  */
-class RevenueService(salesLog: EventLog) {
+class RevenueService(salesLog: EventLog, serviceLog: ServiceLog) {
     private val counted = mutableSetOf<OrderId>()
 
     private val refunded = mutableSetOf<ReturnId>()
@@ -31,7 +32,7 @@ class RevenueService(salesLog: EventLog) {
     /** The current total and then each new one */
     val total: StateFlow<Money> = _total.asStateFlow()
 
-    val subscription = Subscription("revenue", salesLog, SalesEventCodec) { event -> Ok(apply(event)) }
+    val subscription = Subscription("revenue", salesLog, EventCodecs.sales, serviceLog) { event -> Ok(apply(event)) }
 
     private fun apply(event: SalesIntegrationEvent) {
         when (event) {

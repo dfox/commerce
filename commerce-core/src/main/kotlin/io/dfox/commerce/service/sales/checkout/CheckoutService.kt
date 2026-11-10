@@ -20,8 +20,6 @@ import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -30,7 +28,7 @@ import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsufficientStock
 import io.dfox.commerce.domain.inventory.StockLimitExceeded as RepositoryStockLimitExceeded
 import io.dfox.commerce.service.ServiceEvent
-import io.dfox.commerce.service.eventFlow
+import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.findEvery
 import io.dfox.commerce.service.now
 import io.dfox.commerce.service.sales.cart.releaseEndedCheckout
@@ -48,26 +46,9 @@ class CheckoutService(
     private val orderRepository: OrderRepository,
     private val paymentProcessor: PaymentProcessor,
     private val holdDuration: Duration = 10.minutes,
+    private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
-    val events: SharedFlow<InventoryEvent> = inventoryRepository.events
-
-    val checkoutEvents: SharedFlow<CheckoutEvent> = checkoutRepository.events
-
-    val orderEvents: SharedFlow<OrderEvent> = orderRepository.events
-
-    val paymentEvents: SharedFlow<PaymentEvent> = paymentProcessor.events
-
-    val paymentErrors: SharedFlow<PaymentFailed> = paymentProcessor.errors
-
-    private val _errors = eventFlow<CheckoutServiceError>()
-
-    val errors: SharedFlow<CheckoutServiceError> = _errors.asSharedFlow()
-
-    private val _serviceEvents = eventFlow<CheckoutServiceEvent>()
-
-    val serviceEvents: SharedFlow<CheckoutServiceEvent> = _serviceEvents.asSharedFlow()
-
     suspend fun findActive(cartId: CartId): CheckoutView? =
         findOpen(cartId, clock())?.let { viewOf(it) }
 
@@ -410,7 +391,7 @@ class CheckoutService(
     /**
      * Records the checkouts that have expired, and releases expired stock. Checkouts are still
      * checked for expiry when used, so a failure is reported rather than thrown, and the next run
-     * tries again. What happened is published as well as returned.
+     * tries again. What happened is reported as well as returned.
      */
     suspend fun expireReservations(): List<ServiceEvent> {
         val at = clock()
@@ -419,7 +400,7 @@ class CheckoutService(
             val expired = checkoutRepository.findDue(at).count { checkout -> expire(checkout, at) }
             if (expired > 0) {
                 val event = CheckoutsExpired(at, expired)
-                val _ = _serviceEvents.tryEmit(event)
+                serviceLog.recordEvent(event)
                 listOf(event)
             }
             else {
@@ -429,7 +410,7 @@ class CheckoutService(
             throw e
         } catch (e: Exception) {
             val failed = CheckoutExpiryFailed(at, e)
-            val _ = _errors.tryEmit(failed)
+            serviceLog.recordError(failed)
             listOf(failed)
         }
     }
@@ -494,6 +475,6 @@ class CheckoutService(
     private suspend fun viewOf(checkout: Checkout): CheckoutView =
         CheckoutView(checkout, productRepository.findByIds(checkout.productIds))
 
-    private fun <T> Result<T, CheckoutServiceError>.publishError(): Result<T, CheckoutServiceError> =
-        onErr { error -> _errors.tryEmit(error) }
+    private suspend fun <T> Result<T, CheckoutServiceError>.publishError(): Result<T, CheckoutServiceError> =
+        onErr { error -> serviceLog.recordError(error) }
 }

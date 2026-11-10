@@ -1,5 +1,6 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.service.DomainEventFeed
 import io.dfox.commerce.api.ApiError
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.Money
@@ -44,6 +45,7 @@ fun Application.configureRouting(
     checkoutService: CheckoutService,
     adminService: AdminService,
     returnService: ReturnService,
+    eventFeed: DomainEventFeed,
     revenue: Flow<Money>
 ) {
     install(SSE)
@@ -54,7 +56,7 @@ fun Application.configureRouting(
 
         shopRoutes(cartService, checkoutService)
         adminRoutes(adminService, returnService, revenue)
-        eventRoutes(cartService, checkoutService, adminService)
+        eventRoutes(eventFeed)
     }
 }
 

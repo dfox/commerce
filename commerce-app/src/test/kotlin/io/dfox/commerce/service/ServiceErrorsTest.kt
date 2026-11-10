@@ -50,21 +50,26 @@ class ServiceErrorsTest {
     private val checkoutRepository = InMemoryCheckoutRepository()
     private val salesOutbox = InMemoryOutbox<SalesIntegrationEvent>("sales")
     private val orderRepository = InMemoryOrderRepository(salesOutbox)
-    private val cartService = CartService(cartRepository, productRepository, inventoryRepository, checkoutRepository)
+    private val cartLog = RecordingServiceLog()
+    private val checkoutLog = RecordingServiceLog()
+    private val adminLog = RecordingServiceLog()
+    private val cartService = CartService(cartRepository, productRepository, inventoryRepository, checkoutRepository, cartLog)
     private val checkoutService = CheckoutService(
         cartRepository,
         productRepository,
         inventoryRepository,
         checkoutRepository,
         orderRepository,
-        paymentProcessor = FakePaymentProcessor()
+        paymentProcessor = FakePaymentProcessor(),
+        serviceLog = checkoutLog
     )
     private val adminService = AdminService(
         productRepository,
         inventoryRepository,
         orderRepository,
-        productSales = InMemoryProductSalesReadModel(InMemoryEventLog("sales")),
-        subscriptions = Messaging(relays = emptyList(), subscriptions = emptyList())
+        productSales = InMemoryProductSalesReadModel(InMemoryEventLog("sales"), RecordingServiceLog()),
+        subscriptions = Messaging(relays = emptyList(), subscriptions = emptyList()),
+        serviceLog = adminLog
     )
 
     private suspend fun saveCartWithItem() {
@@ -75,7 +80,7 @@ class ServiceErrorsTest {
     }
 
     @Test
-    fun testCartServicePublishesWhatItReturns() = runBlocking {
+    fun testCartServiceReportsWhatItReturns() = runBlocking {
         val notFound = cartService.findCart(cartId).getError()
         val notFoundToChange = cartService.addItem(cartId, productId, 1).getError()
         cartRepository.save(Cart.create(cartId, at)).unwrap()
@@ -85,15 +90,15 @@ class ServiceErrorsTest {
         val notInCartToChange = cartService.changeItemQuantity(cartId, productId, 1).getError()
 
         assertEquals(
-            listOf(notFound, notFoundToChange, invalid, notInCart, notInCartToChange),
-            cartService.errors.replayCache
+            listOf<ServiceError?>(notFound, notFoundToChange, invalid, notInCart, notInCartToChange),
+            cartLog.errors
         )
         assertEquals(CartServiceError.CartRefused(CartNotFound(cartId)), notFound)
         assertEquals(CartServiceError.CartRefused(InvalidQuantity(0)), invalid)
     }
 
     @Test
-    fun testCheckoutServicePublishesWhatItReturns() = runBlocking {
+    fun testCheckoutServiceReportsWhatItReturns() = runBlocking {
         val unknown = CheckoutId.random()
 
         val cartNotFound = checkoutService.start(cartId).getError()
@@ -101,14 +106,14 @@ class ServiceErrorsTest {
         val notFoundToCancel = checkoutService.cancel(unknown).getError()
 
         assertEquals(
-            listOf(cartNotFound, notFoundToComplete, notFoundToCancel),
-            checkoutService.errors.replayCache
+            listOf<ServiceError?>(cartNotFound, notFoundToComplete, notFoundToCancel),
+            checkoutLog.errors
         )
         assertEquals(CheckoutServiceError.CheckoutRefused(CheckoutNotFound(unknown)), notFoundToCancel)
     }
 
     @Test
-    fun testAdminServicePublishesWhatItReturns() = runBlocking {
+    fun testAdminServiceReportsWhatItReturns() = runBlocking {
         val invalid = adminService.createProduct("", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).getError()
         val notFoundToUpdate = adminService.updateProduct(
             id = productId,
@@ -120,14 +125,14 @@ class ServiceErrorsTest {
         val notFoundToRemove = adminService.removeStock(productId, 1).getError()
 
         assertEquals(
-            listOf(invalid, notFoundToUpdate, notFoundToReceive, notFoundToRemove),
-            adminService.errors.replayCache
+            listOf<ServiceError?>(invalid, notFoundToUpdate, notFoundToReceive, notFoundToRemove),
+            adminLog.errors
         )
         assertEquals(AdminServiceError.InvalidProduct(listOf(FieldInvalid("sku", PatternMismatch("\\S+", "")))), invalid)
     }
 
     @Test
-    fun testSuccessPublishesNoError() = runBlocking {
+    fun testSuccessReportsNoError() = runBlocking {
         saveCartWithItem()
         val checkout = checkoutService.start(cartId).unwrap().checkout
         val _ = checkoutService.complete(checkout.id, succeedingCard).unwrap().checkout
@@ -135,9 +140,9 @@ class ServiceErrorsTest {
         val _ = adminService.createProduct("NEW", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).unwrap()
         val _ = adminService.receiveStock(productId, 1).unwrap()
 
-        assertEquals(emptyList(), cartService.errors.replayCache)
-        assertEquals(emptyList(), checkoutService.errors.replayCache)
-        assertEquals(emptyList(), adminService.errors.replayCache)
+        assertEquals(emptyList(), cartLog.errors)
+        assertEquals(emptyList(), checkoutLog.errors)
+        assertEquals(emptyList(), adminLog.errors)
     }
 
     @Test
@@ -146,6 +151,6 @@ class ServiceErrorsTest {
         val first = checkoutService.start(cartId).unwrap().checkout
 
         assertEquals(first, checkoutService.start(cartId).unwrap().checkout)
-        assertEquals(emptyList(), checkoutService.errors.replayCache)
+        assertEquals(emptyList(), checkoutLog.errors)
     }
 }

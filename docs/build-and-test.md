@@ -7,7 +7,7 @@
 Gradle owns the whole build, including the frontend, so there's no separate frontend step:
 
 - **Every module applies `commerce.kotlin`**, a convention plugin in `build-logic` that sets the JVM toolchain, the return-value checker, warnings as errors, JaCoCo and `kotlin.test`. Versions are in `gradle/libs.versions.toml`, with Ktor's in its own catalog.
-- **`api` dependencies are for what a module's public types expose**, such as `commerce-core`'s `Result` and `SharedFlow`, and `implementation` for everything else.
+- **`api` dependencies are for what a module's public types expose**, such as `commerce-core`'s `Result` and `Flow`, and `implementation` for everything else.
 - **The frontend belongs to `commerce-http`**, whose routes serve it. The `node-gradle` plugin downloads a pinned Node, `buildFrontend` runs `tsc --noEmit` and esbuild, and `processResources` copies the output to `static`, where Ktor serves it from the classpath.
 - **No dependency runs an install script.** npm blocks them unless `allowScripts` in `package.json` approves them. esbuild's is denied there, which also stops npm warning about it: its native binary comes from an `@esbuild/<platform>` package in the lockfile, so its `postinstall` would only check that binary again.
 - **The build is cached.** Parallel builds, the build cache and the configuration cache are on, and the npm tasks declare their inputs and outputs, so an unchanged `./gradlew check` takes a second or two.

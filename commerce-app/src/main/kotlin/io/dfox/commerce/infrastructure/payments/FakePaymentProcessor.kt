@@ -26,10 +26,9 @@ import io.dfox.commerce.domain.payments.Refund
 import io.dfox.commerce.domain.payments.RefundExceedsCapture
 import io.dfox.commerce.domain.payments.RefundRefused
 import io.dfox.commerce.domain.payments.PaymentVoided
-import io.dfox.commerce.service.eventFlow
+import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
+import io.dfox.commerce.infrastructure.messaging.Outbox
 import io.dfox.commerce.service.now
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Instant
@@ -37,9 +36,12 @@ import kotlin.uuid.Uuid
 
 /**
  * Stands in for a card processor. Like a vendor's test mode, it decides each payment from the
- * token, which is named after one of Stripe's test payment methods, and moves no real money.
+ * token, which is named after one of Stripe's test payment methods, and moves no real money. It
+ * queues a webhook for each thing it does in [webhooks], under its lock, as a vendor queues them
+ * to be delivered once the call has finished.
  */
 class FakePaymentProcessor(
+    private val webhooks: Outbox<PaymentEvent> = InMemoryOutbox("payment-webhooks"),
     private val clock: () -> Instant = ::now
 ) : PaymentProcessor {
 
@@ -64,14 +66,6 @@ class FakePaymentProcessor(
     private val results = mutableMapOf<String, Result<Any, PaymentError>>()
 
     private var sequenceNumber = 0
-
-    private val _events = eventFlow<PaymentEvent>()
-
-    override val events: SharedFlow<PaymentEvent> = _events.asSharedFlow()
-
-    private val _errors = eventFlow<PaymentFailed>()
-
-    override val errors: SharedFlow<PaymentFailed> = _errors.asSharedFlow()
 
     override suspend fun authorize(
         amount: Money,
@@ -198,20 +192,22 @@ class FakePaymentProcessor(
     private fun next(): Int = ++sequenceNumber
 
     private fun publish(event: PaymentEvent) {
-        val _ = _events.tryEmit(event)
+        webhooks.append(event)
     }
 
     private fun fail(reference: String?, authorizationId: String?, error: PaymentError) {
-        val _ = _errors.tryEmit(PaymentFailed(
-            sequenceNumber = next(),
-            createdAt = clock(),
-            reference,
-            authorizationId,
-            error
-        ))
+        publish(
+            PaymentFailed(
+                sequenceNumber = next(),
+                createdAt = clock(),
+                reference,
+                authorizationId,
+                error
+            )
+        )
     }
 
-    /** Runs [call] the first time that [idempotencyKey] is used, under the lock, so that it publishes once */
+    /** Runs [call] the first time that [idempotencyKey] is used, under the lock, so that it queues its webhooks once */
     @Suppress("UNCHECKED_CAST")
     private suspend fun <T> once(
         idempotencyKey: String,

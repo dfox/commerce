@@ -11,13 +11,11 @@ import io.dfox.commerce.domain.inventory.published.*
 import io.dfox.commerce.domain.sales.order.*
 import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.*
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import java.math.BigDecimal
 import kotlin.time.Instant
 import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsufficientStock
 import io.dfox.commerce.service.ProductShortage
-import io.dfox.commerce.service.eventFlow
+import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.now
 import io.dfox.commerce.service.SubscriptionMonitor
 import io.dfox.commerce.service.MessagingStatus
@@ -30,18 +28,9 @@ class AdminService(
     private val orderRepository: OrderRepository,
     private val productSales: ProductSalesReadModel,
     private val subscriptions: SubscriptionMonitor,
+    private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
-    val events: SharedFlow<ProductEvent> = productRepository.events
-
-    private val _errors = eventFlow<AdminServiceError>()
-
-    val errors: SharedFlow<AdminServiceError> = _errors.asSharedFlow()
-
-    private val _serviceEvents = eventFlow<AdminServiceEvent>()
-
-    val serviceEvents: SharedFlow<AdminServiceEvent> = _serviceEvents.asSharedFlow()
-
     suspend fun findProducts(): List<AdminProductView> {
         val products = productRepository.findAll()
         val stock = inventoryRepository.findStock(products.map { it.id }.toSet(), clock())
@@ -65,7 +54,7 @@ class AdminService(
      */
     suspend fun rebuildSales(): SalesView {
         val sales = productSales.rebuild()
-        val _ = _serviceEvents.tryEmit(SalesRebuilt(clock(), sales.orders.size))
+        serviceLog.recordEvent(SalesRebuilt(clock(), sales.orders.size))
         return viewOf(sales)
     }
 
@@ -145,8 +134,8 @@ class AdminService(
     ): Result<AdminProductView, AdminServiceError> =
         tryToChangeStock(id, change).publishError()
 
-    private fun <T> Result<T, AdminServiceError>.publishError(): Result<T, AdminServiceError> =
-        onErr { error -> _errors.tryEmit(error) }
+    private suspend fun <T> Result<T, AdminServiceError>.publishError(): Result<T, AdminServiceError> =
+        onErr { error -> serviceLog.recordError(error) }
 
     private suspend fun tryToChangeStock(
         id: ProductId,
