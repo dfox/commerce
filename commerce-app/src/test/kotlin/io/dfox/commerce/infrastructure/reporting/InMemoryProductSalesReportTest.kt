@@ -14,18 +14,18 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class InMemoryProductSalesReadModelTest {
+class InMemoryProductSalesReportTest {
 
     private val productId = ProductId.random()
     private val log = InMemoryEventLog("sales")
-    private val readModel = InMemoryProductSalesReadModel(log, RecordingServiceLog())
+    private val report = InMemoryProductSalesReport(log, RecordingServiceLog())
 
     private fun sale(quantity: Int): SaleRecorded {
         val total = Money.usd(1000L * quantity).unwrap()
         return SaleRecorded(OrderId.random(), lines = listOf(SalesLine(productId, quantity, total)), total)
     }
 
-    private suspend fun unitsSold() = readModel.findSales().byProduct[productId]?.unitsSold
+    private suspend fun unitsSold() = report.findSales().byProduct[productId]?.unitsSold
 
     /** As sales' relay would put [event] in its log */
     private suspend fun publish(event: SalesIntegrationEvent) = log.publish(event.key, EventCodecs.sales.encode(event))
@@ -33,12 +33,12 @@ class InMemoryProductSalesReadModelTest {
     @Test
     fun testKeepsUpAsItsSubscriptionRuns() = runBlocking {
         publish(sale(2))
-        val _ = readModel.subscription.runOnce()
+        val _ = report.subscription.runOnce()
         assertEquals(2, unitsSold())
 
         publish(sale(3))
         assertEquals(2, unitsSold())
-        val _ = readModel.subscription.runOnce()
+        val _ = report.subscription.runOnce()
         assertEquals(5, unitsSold())
     }
 
@@ -46,22 +46,22 @@ class InMemoryProductSalesReadModelTest {
     fun testARebuildGivesTheSameSalesAsKeepingUp() = runBlocking {
         publish(sale(1))
         publish(sale(4))
-        val _ = readModel.subscription.runOnce()
-        val kept = readModel.findSales()
+        val _ = report.subscription.runOnce()
+        val kept = report.findSales()
 
-        assertEquals(kept, readModel.rebuild())
+        assertEquals(kept, report.rebuild())
     }
 
     @Test
     fun testARebuildCatchesUpBeforeTheSubscriptionAndNothingIsCountedTwice() = runBlocking {
         publish(sale(2))
 
-        val _ = readModel.rebuild()
+        val _ = report.rebuild()
         assertEquals(2, unitsSold())
 
         // The subscription then reaches the same event, which is already counted
-        val _ = readModel.subscription.runOnce()
+        val _ = report.subscription.runOnce()
         assertEquals(2, unitsSold())
-        assertEquals(1, readModel.findSales().orders.size)
+        assertEquals(1, report.findSales().orders.size)
     }
 }

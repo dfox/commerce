@@ -66,7 +66,7 @@ SSE fits because the data only flows from server to client, and it works over pl
 - **Applying an event twice is harmless.** `ProductSales` remembers the sales and refunds it has counted and ignores one it has already seen. That matters because its [subscription](processes.md) delivers each event at least once, and a rebuild can read an event that the subscription then reaches too. A lock keeps a rebuild and a live event from overlapping part way.
 - **It can lag.** The `product-sales` subscription hears of a sale after it's saved, so `GET /admin/sales` can be a moment behind, and the Subscriptions view shows by how much. This is the eventual consistency that a separate read store brings. `testFindSalesLagsUntilTheReadModelCatchesUp` shows it directly.
 
-The pure fold and the interface, `ProductSalesReadModel`, are in `service.reporting`, so `AdminService` reads the sales the same way it reads a repository. Keeping it up to date needs a coroutine, so the implementation is in `infrastructure.reporting`, beside `RevenueService`.
+The pure fold and the interface, `ProductSalesReport`, are in `service.reporting`, so `AdminService` reads the sales the same way it reads a repository. Keeping it up to date needs a coroutine, so the implementation is in `infrastructure.reporting`, beside `RevenueService`.
 
 ## Integration events on the wire
 

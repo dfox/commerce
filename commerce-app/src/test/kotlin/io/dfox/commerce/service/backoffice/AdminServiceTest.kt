@@ -29,7 +29,7 @@ import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.service.backoffice.AdminServiceError.*
 import io.dfox.commerce.infrastructure.inventory.InMemoryInventoryRepository
 import io.dfox.commerce.infrastructure.sales.order.InMemoryOrderRepository
-import io.dfox.commerce.infrastructure.reporting.InMemoryProductSalesReadModel
+import io.dfox.commerce.infrastructure.reporting.InMemoryProductSalesReport
 import io.dfox.commerce.domain.sales.order.Order
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.order.OrderLine
@@ -85,7 +85,7 @@ class AdminServiceTest {
         productRepository,
         inventoryRepository,
         orderRepository,
-        productSales = InMemoryProductSalesReadModel(salesLog, RecordingServiceLog()),
+        productSales = InMemoryProductSalesReport(salesLog, RecordingServiceLog()),
         subscriptions = Messaging(relays = emptyList(), subscriptions = emptyList()),
         serviceLog
     ) { time }

@@ -19,7 +19,7 @@ import io.dfox.commerce.infrastructure.sales.checkout.InMemoryCheckoutRepository
 import io.dfox.commerce.infrastructure.sales.order.InMemoryOrderRepository
 import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.infrastructure.reporting.RevenueService
-import io.dfox.commerce.infrastructure.reporting.InMemoryProductSalesReadModel
+import io.dfox.commerce.infrastructure.reporting.InMemoryProductSalesReport
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.sales.cart.CartService
 import io.dfox.commerce.service.sales.checkout.CheckoutService
@@ -88,7 +88,7 @@ open class Dependencies(
 
     val refundService = RefundService(paymentProcessor, refundRepository, serviceLog("refund"))
 
-    val productSales = InMemoryProductSalesReadModel(topics.sales, serviceLog("product-sales"))
+    val productSales = InMemoryProductSalesReport(topics.sales, serviceLog("product-sales"))
 
     val revenueService = RevenueService(topics.sales, serviceLog("revenue"))
 
@@ -96,14 +96,10 @@ open class Dependencies(
     val messaging = Messaging(
         relays = outboxes.relaysTo(topics),
         subscriptions = listOf(
-            subscription("inventory-from-sales", topics.sales, EventCodecs.sales) { event -> inventoryService.handle(event) },
-            subscription("payments-from-sales", topics.sales, EventCodecs.sales) { event -> refundService.handle(event) },
-            subscription("sales-from-inventory", topics.inventory, EventCodecs.inventory) { event ->
-                returnService.handle(event)
-            },
-            subscription("sales-from-payments", topics.payments, EventCodecs.payments) { event ->
-                returnService.handle(event)
-            },
+            subscription("inventory-from-sales", topics.sales, EventCodecs.sales, inventoryService::handle),
+            subscription("payments-from-sales", topics.sales, EventCodecs.sales, refundService::handle),
+            subscription("sales-from-inventory", topics.inventory, EventCodecs.inventory, returnService::handle),
+            subscription("sales-from-payments", topics.payments, EventCodecs.payments, returnService::handle),
             productSales.subscription,
             revenueService.subscription
         )

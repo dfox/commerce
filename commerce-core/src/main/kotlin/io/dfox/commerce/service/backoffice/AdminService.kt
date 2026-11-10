@@ -1,32 +1,26 @@
 package io.dfox.commerce.service.backoffice
 
 import com.github.michaelbull.result.*
-import io.dfox.commerce.service.backoffice.AdminServiceError.InsufficientStock
-import io.dfox.commerce.service.backoffice.AdminServiceError.InvalidProduct
-import io.dfox.commerce.service.backoffice.AdminServiceError.InventoryRefused
-import io.dfox.commerce.service.backoffice.AdminServiceError.ProductRefused
-import io.dfox.commerce.domain.sales.cart.*
-import io.dfox.commerce.domain.inventory.*
-import io.dfox.commerce.domain.inventory.published.*
-import io.dfox.commerce.domain.sales.order.*
 import io.dfox.commerce.domain.catalog.product.*
-import io.dfox.commerce.domain.catalog.published.*
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductTextInput
+import io.dfox.commerce.domain.inventory.InventoryError
+import io.dfox.commerce.domain.inventory.InventoryRepository
+import io.dfox.commerce.domain.sales.order.Order
+import io.dfox.commerce.domain.sales.order.OrderRepository
+import io.dfox.commerce.service.*
+import io.dfox.commerce.service.backoffice.AdminServiceError.*
+import io.dfox.commerce.service.reporting.ProductSales
+import io.dfox.commerce.service.reporting.ProductSalesReport
 import java.math.BigDecimal
 import kotlin.time.Instant
 import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsufficientStock
-import io.dfox.commerce.service.ProductShortage
-import io.dfox.commerce.service.ServiceLog
-import io.dfox.commerce.service.now
-import io.dfox.commerce.service.SubscriptionMonitor
-import io.dfox.commerce.service.MessagingStatus
-import io.dfox.commerce.service.reporting.ProductSales
-import io.dfox.commerce.service.reporting.ProductSalesReadModel
 
 class AdminService(
     private val productRepository: ProductRepository,
     private val inventoryRepository: InventoryRepository,
     private val orderRepository: OrderRepository,
-    private val productSales: ProductSalesReadModel,
+    private val productSales: ProductSalesReport,
     private val subscriptions: SubscriptionMonitor,
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now

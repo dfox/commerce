@@ -80,7 +80,7 @@ Within `domain`, `service` and `infrastructure`, packages are grouped by [bounde
 | | `sales.published` | `OrderId`, `ReturnId`, `CheckoutId`, `SalesIntegrationEvent` | | |
 | Payments | `payments` | `PaymentProcessor`, `RefundRepository` | `RefundService` | `FakePaymentProcessor`, `InMemoryRefundRepository` |
 | | `payments.published` | `PaymentsIntegrationEvent` | | |
-| Reporting | `reporting` | | `ProductSales`, `ProductSalesReadModel` | `RevenueService`, `InMemoryProductSalesReadModel` |
+| Reporting | `reporting` | | `ProductSales`, `ProductSalesReport` | `RevenueService`, `InMemoryProductSalesReport` |
 | Back office | `backoffice` | | `AdminService` | |
 | Every context | the root | `IntegrationEvent` | `ServiceLog`, `DomainEventFeed`, `SubscriptionMonitor`, `MessagingStatus` | `messaging`: `Topics`, `Outboxes`, `OutboxRelay`, `InMemoryEventLog`, `Subscription`, `EventCodec`, `TopicServiceLog`, `TopicDomainEventFeed` |
 

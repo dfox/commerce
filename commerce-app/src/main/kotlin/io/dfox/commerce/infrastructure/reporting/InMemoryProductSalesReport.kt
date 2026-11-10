@@ -8,7 +8,7 @@ import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.messaging.EventCodecs
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.reporting.ProductSales
-import io.dfox.commerce.service.reporting.ProductSalesReadModel
+import io.dfox.commerce.service.reporting.ProductSalesReport
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -17,10 +17,10 @@ import kotlinx.coroutines.sync.withLock
  * the whole log again, and can overlap the subscription, so the lock keeps each change whole,
  * and [ProductSales] counting each order once means an event that's in both is harmless.
  */
-class InMemoryProductSalesReadModel(
+class InMemoryProductSalesReport(
     private val salesLog: EventLog,
     serviceLog: ServiceLog
-) : ProductSalesReadModel {
+) : ProductSalesReport {
     private val lock = Mutex()
 
     private var sales = ProductSales.EMPTY
