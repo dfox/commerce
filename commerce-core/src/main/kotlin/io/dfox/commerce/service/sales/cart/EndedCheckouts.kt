@@ -5,6 +5,7 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getOrElse
 import com.github.michaelbull.result.map
+import com.github.michaelbull.result.onErr
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartError
 import io.dfox.commerce.domain.sales.cart.CartRepository
@@ -50,9 +51,10 @@ internal suspend fun releaseEndedCheckout(
     }
     // Releasing again does nothing, so this is also right for stock that the sweep released. An
     // ended checkout never pinned or committed its stock, so nothing else can refuse.
-    val _ = inventoryRepository.release(checkout.reservationId, at).getOrElse { error ->
+    inventoryRepository.release(checkout.reservationId, at).onErr { error ->
         throw IllegalStateException("Could not release ${checkout.reservationId} for ended checkout ${checkout.id}: $error")
     }
+
     val ended = held.endCheckout(at)
     return cartRepository.save(ended).map { cart.applyEvent(ended) }
 }

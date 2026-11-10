@@ -150,7 +150,7 @@ class CheckoutService(
             expiresAt = reservation.expiresAt,
             at
         )
-        checkoutRepository.save(started).getOrElse { error ->
+        checkoutRepository.save(started).onErr { error ->
             throw IllegalStateException("Could not save new checkout ${started.checkoutId}: $error")
         }
         val checkout = Checkout.applyStarted(started)
@@ -167,7 +167,7 @@ class CheckoutService(
             throw IllegalStateException("Could not end checkout ${checkout.id}, which this request started: $error")
         }
         val _ = save(checkout, ended)
-        val _ = inventoryRepository.release(checkout.reservationId, at).getOrElse { error ->
+        inventoryRepository.release(checkout.reservationId, at).onErr { error ->
             throw IllegalStateException("Could not release reservation ${checkout.reservationId}, which this request made: $error")
         }
     }
@@ -286,7 +286,7 @@ class CheckoutService(
         checkout: Checkout,
         error: CheckoutServiceError
     ): Result<Checkout, CheckoutServiceError> {
-        val _ = inventoryRepository.unpin(checkout.reservationId).getOrElse { inventoryError ->
+        inventoryRepository.unpin(checkout.reservationId).onErr { inventoryError ->
             throw IllegalStateException("Could not unpin ${checkout.reservationId} for checkout ${checkout.id}: $inventoryError")
         }
         val _ = abandonCompletion(checkout)
@@ -313,11 +313,11 @@ class CheckoutService(
         val held = cart.heldBy(checkout.id)
             ?: throw IllegalStateException("Checkout ${checkout.id} doesn't hold cart ${cart.id}")
 
-        cartRepository.save(held.checkOut(clock())).getOrElse { error ->
+        cartRepository.save(held.checkOut(clock())).onErr { error ->
             throw IllegalStateException("Could not check out cart ${cart.id}, which only its checkout can change: $error")
         }
 
-        orderRepository.save(placeOrder(checkout, products, captureId)).getOrElse { error ->
+        orderRepository.save(placeOrder(checkout, products, captureId)).onErr { error ->
             throw IllegalStateException("Could not place order ${checkout.id}, whose ID only this checkout uses: $error")
         }
 
@@ -380,7 +380,7 @@ class CheckoutService(
      */
     private suspend fun releaseStockAndCart(checkout: Checkout, at: Instant) {
         // Releasing again does nothing, and an ended checkout never pinned or sold its stock
-        val _ = inventoryRepository.release(checkout.reservationId, at).getOrElse { error ->
+        inventoryRepository.release(checkout.reservationId, at).onErr { error ->
             throw IllegalStateException("Could not release ${checkout.reservationId} for ended checkout ${checkout.id}: $error")
         }
         val held = cartRepository.findCart(checkout.cartId)?.heldBy(checkout.id) ?: return
@@ -421,7 +421,7 @@ class CheckoutService(
      */
     private suspend fun expireAndRelease(checkout: Checkout, at: Instant) {
         if (expire(checkout, at)) {
-            val _ = inventoryRepository.release(checkout.reservationId, at).getOrElse { error ->
+            inventoryRepository.release(checkout.reservationId, at).onErr { error ->
                 throw IllegalStateException("Could not release ${checkout.reservationId} for expired checkout ${checkout.id}: $error")
             }
         }
@@ -466,7 +466,7 @@ class CheckoutService(
 
     /** Saves a change that only this request can make, so a refusal is a bug */
     private suspend fun save(checkout: Checkout, event: CheckoutEvent): Checkout {
-        checkoutRepository.save(event).getOrElse { error ->
+        checkoutRepository.save(event).onErr { error ->
             throw IllegalStateException("Could not save ${event::class.simpleName} for checkout ${checkout.id}: $error")
         }
         return checkout.applyEvent(event)
