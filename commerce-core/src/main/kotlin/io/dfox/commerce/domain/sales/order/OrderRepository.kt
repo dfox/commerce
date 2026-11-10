@@ -2,11 +2,15 @@ package io.dfox.commerce.domain.sales.order
 
 import io.dfox.commerce.domain.sales.published.OrderId
 import com.github.michaelbull.result.Result
+import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.sales.published.ReturnId
 
 interface OrderRepository {
-    /** Every order, newest first */
-    suspend fun findAll(): List<Order>
+    /**
+     * Up to [size] orders, newest first, starting after [after], or with the newest if it's null.
+     * Orders placed since [after] was read come before it, so they aren't on later pages.
+     */
+    suspend fun findPage(after: OrderCursor?, size: Int): Page<Order, OrderCursor>
 
     suspend fun findById(id: OrderId): Order?
 

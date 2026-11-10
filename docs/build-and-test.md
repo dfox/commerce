@@ -22,6 +22,7 @@ Run `./gradlew run` in one terminal and `./gradlew -t :commerce-http:processReso
 
 - **Server tests** use `kotlin.test`. Domain and service tests call the code directly with in-memory repositories and an injected clock, so expiry and races can be set up exactly. `ServerTest` drives the HTTP API through Ktor's test host.
 - **Each test lives in the lowest module that has what it needs.** Domain and validation tests are beside their code. Service, infrastructure and HTTP tests need the in-memory repositories, so they're in `commerce-app`. Product helpers are `commerce-core`'s test fixtures. `commerce-messaging`'s test fixtures hold `EventLogContract`, which `InMemoryEventLogTest` runs, and `UnreadableRecordLog`, for testing what happens to a record that can't be read.
+- **The Kafka log is tested against a real broker.** `KafkaEventLogTest` runs the same `EventLogContract` against Kafka, started in Docker by Testcontainers. `KafkaTestBroker` starts it once for the whole run, and each test makes topics and groups with a prefix of its own, so tests never see each other's records. `check` needs Docker running for these, and nothing else does: every other test, including the services', uses the log in memory.
 - **Frontend tests** use Node's built-in test runner through the `testFrontend` task, so they need no test library. esbuild bundles each test first, because Node can't load JSX or JSON imports. There's no DOM, so they cover logic such as reading typed prices, ordering the event log and explaining API errors.
 
 ## Architecture rules

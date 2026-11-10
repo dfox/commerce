@@ -71,24 +71,28 @@ Choreography is eventually consistent, so the admin page's **Subscriptions** vie
 - **Views can be a moment behind.** A return comes back from the request with only its first step done, and stock stays held, not sold, for a moment after a checkout completes.
 - **Nothing here survives a restart.** The outboxes, the topics and each group's place in them are in memory, so a restart loses them all. With a database and a broker they'd be durable, and a restarted subscription would carry on from its group's committed position, handling a few events twice, which idempotent handlers make harmless.
 
-## From in memory to Kafka or Pulsar
+## On Kafka
 
-The messaging is shaped so that a broker can replace the in-memory log without changing the domain, the services or the handlers. Only `infrastructure.messaging` and `Dependencies` would change.
+The messaging is shaped so that a broker can replace the in-memory log without changing the domain, the services or the handlers. `commerce-kafka` does that for Kafka: `KafkaTopics` opens a `KafkaEventLog` for each topic, and `main` hands them to `Dependencies` in place of the in-memory ones when `KAFKA_BOOTSTRAP_SERVERS` is set. Nothing else changes, and every other test still uses the log in memory.
 
-| In memory | Kafka | Pulsar |
+| In memory | On Kafka, as built | On Pulsar, if it were built |
 |---|---|---|
-| `InMemoryOutbox` | An outbox table, written in the same transaction as the aggregate | The same |
-| `OutboxRelay` | Debezium reading the outbox table, or a poller | Debezium, or Pulsar's own CDC connector |
-| `InMemoryEventLog` with two partitions | A topic, partitioned by key | A partitioned topic, or Key_Shared subscriptions |
-| `retention` on the operations topic | `retention.bytes` or `retention.ms` | A retention policy |
+| `InMemoryOutbox` | The same, since there's no database. With one, an outbox table written in the same transaction as the aggregate | The same |
+| `OutboxRelay` | The same relay. `publish` returns once the broker has the record, from an idempotent producer waiting for every replica. With a database, Debezium reading the outbox table | Debezium, or Pulsar's own CDC connector |
+| `InMemoryEventLog` with two partitions | A topic with two partitions, keyed by `TopicSpec.key`, and named with a prefix, such as `commerce.sales` | A partitioned topic, or Key_Shared subscriptions |
+| `retention` on the operations topic | `retention.ms` of 7 days | A retention policy |
 | `follow` for a live view | A consumer with no group, assigned every partition and seeking near the end | A non-durable reader |
-| `TopicServiceLog` | A producer with `acks=1`, since a lost report doesn't fail a request | A producer, sending without waiting |
-| `PartitionOffset` | A partition and offset | A `MessageId` |
-| A consumer group's committed offsets | `commitSync` for each partition | Acknowledgements, kept by the broker |
-| `retryLater` and backoff | Pause the partition and seek back, or a retry topic | Negative acknowledgement with a redelivery backoff |
-| Parking after 10 attempts | A dead-letter topic | A dead-letter policy |
-| `readAll` for a rebuild | A new consumer group reading from the earliest offset | A reader from `MessageId.earliest` |
-| `progress` and the backlog | Consumer lag | Subscription backlog |
+| `TopicServiceLog` | The same, through the shared producer. A report the broker refuses goes to logback | A producer, sending without waiting |
+| `PartitionOffset` | The same: a partition and offset | A `MessageId` |
+| A consumer group's committed offsets | `commitSync` as each record is acknowledged | Acknowledgements, kept by the broker |
+| `retryLater` and backoff | The consumer pauses the partition, and seeks back to the record once it's due | Negative acknowledgement with a redelivery backoff |
+| Parking after 10 attempts | A copy on the group's parked topic, such as `commerce.sales.inventory-from-sales.parked`, saying why in its headers | A dead-letter policy |
+| `readAll` for a rebuild | A consumer with no group, reading every partition from the start, a poll at a time, up to the end offsets it found first | A reader from `MessageId.earliest` up to the last message ID it found first |
+| `progress` and the backlog | The group's place against each partition's end | Subscription backlog |
+
+**The topics are emptied at every start.** The repositories are in memory, so after a restart the topics would hold events about orders and carts that no longer exist, and the subscriptions would park them. `KafkaTopics.open` deletes every topic and group under its prefix first, unless `COMMERCE_KAFKA_RESET=false`.
+
+**A consumer reads every partition itself.** Each group's consumer is assigned every partition rather than joining the group, since one server reads each group, and joining would mean waiting on a rebalance. Kafka's consumer moves past what it returns, so before each poll it seeks back to the group's place, which makes a record that wasn't acknowledged come again, as the contract requires.
 
 Some choices make the move easier:
 
@@ -98,4 +102,4 @@ Some choices make the move easier:
 - **One contract for every log.** `EventLogContract`, in `commerce-messaging`'s test fixtures, says what a log must do, partition by partition, so a broker's log can be held to the same rules as the one the other tests use.
 - **Status is a backlog.** Both brokers report how far behind a consumer is, but neither has one global position to compare, so the panel shows a backlog and each partition's progress.
 
-What would still need work *(inferred)*: versioned schemas, such as with a schema registry, once the contexts are deployed separately and can't change together, consumer rebalancing when a subscription runs on more than one server, and replaying parked records.
+What would still need work *(inferred)*: a schema registry with a compatibility rule once the contexts are deployed separately and can't change together, joining consumer groups when a subscription runs on more than one server, replaying parked records, and a database, so that the topics needn't be emptied at every start.

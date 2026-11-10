@@ -23,7 +23,7 @@ class UnreadableRecordLog<E : Any>(
         }
     }
 
-    override suspend fun readAll(): List<LogRecord<E>> = delegate.readAll().map { it.unreadable() }
+    override fun readAll(): Flow<LogRecord<E>> = delegate.readAll().map { it.unreadable() }
 
     override fun follow(recent: Int): Flow<LogRecord<E>> = delegate.follow(recent).map { it.unreadable() }
 

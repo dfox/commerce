@@ -7,11 +7,14 @@ import { EventLog } from "./EventLog";
 import i18n, { apiFetch, DEFAULT_LANGUAGE, LANGUAGES } from "./i18n";
 import { formatMoney, formatMoneyInput, parseMoneyInput, type Money } from "./money";
 import { OrdersTable } from "./OrdersTable";
+import { pagePath, type Page } from "./paging";
 import { PageHeader } from "./PageHeader";
 import { ProductHistory } from "./ProductHistory";
 import { RevenuePanel } from "./RevenuePanel";
 import { SalesTable } from "./SalesTable";
+import { ShowMore } from "./ShowMore";
 import { SubscriptionsTable } from "./SubscriptionsTable";
+import { usePagedList } from "./usePagedList";
 
 // What prices are typed in, because the server sets the currency of a new price
 const STORE_CURRENCY = "USD";
@@ -31,11 +34,6 @@ type AdminProduct = {
   stock: { onHand: number; reserved: number; available: number };
 };
 
-type ProductsState =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "loaded"; products: AdminProduct[] };
-
 type Selection = { kind: "edit"; id: string } | { kind: "new" } | null;
 
 type RunAction = (action: () => Promise<void>) => Promise<void>;
@@ -46,8 +44,17 @@ type ProductFields = {
   price: string;
 };
 
-async function fetchProducts(signal?: AbortSignal): Promise<AdminProduct[]> {
-  const response = await apiFetch("/admin/products", { signal });
+async function fetchProducts(after: string | null, signal?: AbortSignal): Promise<Page<AdminProduct>> {
+  const response = await apiFetch(pagePath("/admin/products", after), { signal });
+  if (!response.ok) {
+    throw httpError(i18n.t("errors.loadProducts"), response);
+  }
+  return response.json();
+}
+
+// The product being edited can be on a page that isn't showing, so it's loaded on its own
+async function fetchProduct(id: string, signal?: AbortSignal): Promise<AdminProduct> {
+  const response = await apiFetch(`/admin/products/${id}`, { signal });
   if (!response.ok) {
     throw httpError(i18n.t("errors.loadProducts"), response);
   }
@@ -95,8 +102,8 @@ function changeStock(id: string, change: "receive" | "remove", quantity: number)
 
 export function AdminApp() {
   const { t } = useTranslation();
-  const [state, setState] = useState<ProductsState>({ status: "loading" });
   const [selection, setSelection] = useState<Selection>(null);
+  const [selected, setSelected] = useState<AdminProduct | null>(null);
   const [view, setView] = useState<View>("products");
   const [ordersVersion, setOrdersVersion] = useState(0);
   const [updating, setUpdating] = useState(false);
@@ -106,20 +113,26 @@ export function AdminApp() {
     document.title = t("admin.pageTitle");
   }, [t]);
 
+  const products = usePagedList(fetchProducts, 0, showError);
+  const { state } = products;
+  const selectedId = selection?.kind === "edit" ? selection.id : null;
+
   useEffect(() => {
+    if (selectedId === null) {
+      return;
+    }
     const controller = new AbortController();
 
-    fetchProducts(controller.signal)
-      .then((products) => setState({ status: "loaded", products }))
+    fetchProduct(selectedId, controller.signal)
+      .then(setSelected)
       .catch((error: Error) => {
         if (!controller.signal.aborted) {
-          setState({ status: "error", message: error.message });
           showError(error.message);
         }
       });
 
     return () => controller.abort();
-  }, [i18n.language]);
+  }, [selectedId, i18n.language]);
 
   // Reloads whether or not the action worked, because a failure usually means that the page
   // was out of date. For example, a checkout may have reserved the stock being removed.
@@ -133,7 +146,10 @@ export function AdminApp() {
     }
 
     try {
-      setState({ status: "loaded", products: await fetchProducts() });
+      await Promise.all([
+        products.reload(),
+        selectedId === null ? null : fetchProduct(selectedId).then(setSelected),
+      ]);
     } catch (error) {
       showError((error as Error).message);
     } finally {
@@ -141,10 +157,8 @@ export function AdminApp() {
     }
   }
 
-  const selected =
-    state.status === "loaded" && selection?.kind === "edit"
-      ? state.products.find((product) => product.id === selection.id)
-      : undefined;
+  // Until the newly selected product loads, the panel waits rather than showing the last one
+  const editing = selected !== null && selected.id === selectedId ? selected : undefined;
 
   return (
     <>
@@ -182,15 +196,18 @@ export function AdminApp() {
               <>
                 {state.status === "loading" && <p>{t("loading")}</p>}
                 {state.status === "error" && <p>{state.message}</p>}
-                {state.status === "loaded" && state.products.length === 0 && (
+                {state.status === "loaded" && state.items.length === 0 && (
                   <p>{t("products.empty")}</p>
                 )}
-                {state.status === "loaded" && state.products.length > 0 && (
-                  <ProductTable
-                    products={state.products}
-                    selectedId={selected?.id}
-                    onEdit={(id) => setSelection({ kind: "edit", id })}
-                  />
+                {state.status === "loaded" && state.items.length > 0 && (
+                  <>
+                    <ProductTable
+                      products={state.items}
+                      selectedId={selectedId ?? undefined}
+                      onEdit={(id) => setSelection({ kind: "edit", id })}
+                    />
+                    <ShowMore list={products} label={t("paging.showMoreProducts")} />
+                  </>
                 )}
               </>
             )}
@@ -207,11 +224,11 @@ export function AdminApp() {
                 onCreated={(id) => setSelection({ kind: "edit", id })}
               />
             )}
-            {selected && (
+            {editing && (
               // Keyed so that choosing another product starts from its values
               <ProductPanel
-                key={selected.id}
-                product={selected}
+                key={editing.id}
+                product={editing}
                 disabled={updating}
                 run={runAction}
                 onError={showError}

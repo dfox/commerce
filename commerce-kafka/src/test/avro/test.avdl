@@ -1,0 +1,8 @@
+/** What the contract tests publish, which says nothing about the domain */
+@namespace("io.dfox.commerce.avro.test")
+protocol Test {
+    record TestMessage {
+        string key;
+        string text;
+    }
+}

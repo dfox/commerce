@@ -21,6 +21,9 @@ import io.dfox.commerce.domain.payments.PaymentFailed
 import io.dfox.commerce.domain.payments.PaymentUnavailable
 import io.dfox.commerce.domain.payments.PaymentVoided
 import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.Sku
+import io.dfox.commerce.domain.sales.order.OrderCursor
+import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.catalog.published.ProductText as DomainProductText
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.product.ProductChange as DomainProductChange
@@ -31,6 +34,7 @@ import io.dfox.commerce.validation.NoLanguage
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Instant
 import io.dfox.commerce.domain.Money as DomainMoney
 
@@ -189,5 +193,23 @@ class ApiMappingTest {
             listOf(ProductChange.NameChanged("Lámpara", "Lámpara de mesa")),
             change.toApi(Locale.LanguageRange.parse("es-MX"))
         )
+    }
+
+    @Test
+    fun testACursorIsReadBackAsThePlaceItWasMadeFrom() {
+        val order = OrderCursor(Instant.parse("2026-01-01T12:00:00.123456789Z"), OrderId.random())
+        val sku = Sku.of("LAMP-01").unwrap()
+
+        assertEquals(order, orderCursor(order.toApi()))
+        assertEquals(sku, skuCursor(sku.toCursor()))
+    }
+
+    @Test
+    fun testACursorThatWasntMadeByTheServerIsntRead() {
+        listOf("not base64!", "", "bm8gc3BhY2U").forEach { cursor ->
+            assertNull(orderCursor(cursor), cursor)
+        }
+        // A SKU can't be blank, so one encoding nothing isn't a place
+        assertNull(skuCursor(""))
     }
 }

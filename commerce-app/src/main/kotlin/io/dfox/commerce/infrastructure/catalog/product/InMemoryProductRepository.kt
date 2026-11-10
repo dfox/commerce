@@ -7,9 +7,15 @@ import io.dfox.commerce.infrastructure.messaging.InMemoryOutbox
 import io.dfox.commerce.infrastructure.messaging.Outbox
 import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.*
+import io.dfox.commerce.domain.Page
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentSkipListMap
 
-/** Each saved event goes to [eventOutbox] in the same step, inside [ConcurrentHashMap.compute] */
+/**
+ * Each saved event goes to [eventOutbox] in the same step, inside [ConcurrentHashMap.compute]. The
+ * products are indexed by SKU in order, as a database index would keep them, so a page is read from
+ * its starting SKU rather than by sorting every product.
+ */
 class InMemoryProductRepository(
     private val eventOutbox: Outbox<ProductEvent> = InMemoryOutbox("products")
 ) : ProductRepository {
@@ -17,10 +23,13 @@ class InMemoryProductRepository(
     private class Stored(val product: Product, val events: List<ProductEvent>)
 
     private val storedById = ConcurrentHashMap<ProductId, Stored>()
-    private val idsBySku = ConcurrentHashMap<Sku, ProductId>()
+    private val idsBySku = ConcurrentSkipListMap<Sku, ProductId>()
 
-    override suspend fun findAll(): List<Product> =
-        storedById.values.map { it.product }.sortedBy { it.name }
+    // A SKU is claimed just before its product is stored, so one that has no product yet is skipped
+    override suspend fun findPage(after: Sku?, size: Int): Page<Product, Sku> {
+        val ids = if (after == null) idsBySku.values else idsBySku.tailMap(after, false).values
+        return Page.of(ids.asSequence().mapNotNull { id -> storedById[id]?.product }, size) { it.sku }
+    }
 
     override suspend fun findById(id: ProductId): Product? = storedById[id]?.product
 

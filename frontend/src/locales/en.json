@@ -54,6 +54,12 @@
     "addToCart": "Add to cart",
     "addItemToCart": "Add {{name}} to cart"
   },
+  "paging": {
+    "showMore": "Show more",
+    "allShown": "Everything is showing.",
+    "showMoreProducts": "Show more products",
+    "showMoreOrders": "Show more orders"
+  },
   "admin": {
     "title": "Admin",
     "revenue": "Revenue",

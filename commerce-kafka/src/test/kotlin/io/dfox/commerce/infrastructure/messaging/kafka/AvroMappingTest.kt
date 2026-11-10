@@ -80,13 +80,8 @@ import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.domain.sales.published.SalesLine
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import io.dfox.commerce.infrastructure.messaging.OperationRecord
-import org.apache.avro.io.DecoderFactory
-import org.apache.avro.io.EncoderFactory
-import org.apache.avro.specific.SpecificData
-import org.apache.avro.specific.SpecificDatumReader
-import org.apache.avro.specific.SpecificDatumWriter
-import org.apache.avro.specific.SpecificRecord
-import java.io.ByteArrayOutputStream
+import com.github.michaelbull.result.andThen
+import org.apache.kafka.common.header.internals.RecordHeaders
 import java.util.Locale
 import kotlin.reflect.KClass
 import kotlin.test.Test
@@ -116,22 +111,11 @@ class AvroMappingTest {
         )
     ).unwrap()
 
-    /**
-     * Writes [event] as Avro bytes and reads them back, as a consumer would, with only the schema
-     * the bytes were written with and the generated classes
-     */
+    /** Writes [event] as the bytes and headers a record would carry, and reads them back as a consumer would */
     private fun <E : Any> AvroMapping<E>.read(event: E): Result<E, EventDecodeFailed> {
-        trustEventClasses()
-        val record = toAvro(event)
-        val model = SpecificData.getForSchema(record.schema)
-        val bytes = ByteArrayOutputStream().use { out ->
-            val encoder = EncoderFactory.get().binaryEncoder(out, null)
-            SpecificDatumWriter<SpecificRecord>(record.schema, model).write(record, encoder)
-            encoder.flush()
-            out.toByteArray()
-        }
-        val decoder = DecoderFactory.get().binaryDecoder(bytes, null)
-        return fromAvro(SpecificDatumReader<Any>(record.schema, record.schema, model).read(null, decoder))
+        val headers = RecordHeaders()
+        val bytes = AvroCodec.encode(toAvro(event), headers)
+        return AvroCodec.decode(headers, bytes).andThen(::fromAvro)
     }
 
     /** Every event in [events] is read back as it was written, and there's one of each type in [family] */

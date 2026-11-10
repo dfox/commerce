@@ -4,7 +4,7 @@ import org.apache.avro.util.ClassSecurityValidator
 import org.apache.avro.util.ClassSecurityValidator.ClassSecurityPredicate
 
 /** Where the classes generated from the IDL are, which is part of each record's name */
-private const val EVENT_PACKAGE = "io.dfox.commerce.avro."
+internal const val EVENT_PACKAGE = "io.dfox.commerce.avro."
 
 /**
  * Avro only makes classes it trusts when it reads a record, so that bytes from a topic can't name

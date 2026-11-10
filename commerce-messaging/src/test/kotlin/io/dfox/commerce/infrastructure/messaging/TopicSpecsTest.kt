@@ -104,6 +104,8 @@ class TopicSpecsTest {
 
     @Test
     fun testKeysAnOperationByTheServiceThatReportedIt() {
-        assertKey(TopicSpecs.operations, JsonMessages.operation(StockRestocked(RestockId.random()), source = "cart"), key = "cart")
+        val operation = OperationRecord(type = "CartRefused", level = "WARN", source = "cart", payload = "{}", stackTrace = null)
+
+        assertKey(TopicSpecs.operations, operation, key = "cart")
     }
 }

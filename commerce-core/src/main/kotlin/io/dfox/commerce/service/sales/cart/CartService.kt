@@ -16,6 +16,7 @@ import io.dfox.commerce.domain.catalog.published.*
 import kotlinx.coroutines.CancellationException
 import kotlin.time.Instant
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.sales.cart.Cart.CartItem
 import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.ServiceEvent
@@ -32,10 +33,10 @@ class CartService(
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
-    /** Every product, with how many of each are available */
-    suspend fun findProducts(): List<ProductView> {
-        val products = productRepository.findAll()
-        val availability = findAvailability(products.map { it.id }.toSet())
+    /** A page of products in SKU order, after [after] or from the first, with how many of each are available */
+    suspend fun findProducts(after: Sku? = null): Page<ProductView, Sku> {
+        val products = productRepository.findPage(after, Page.SIZE)
+        val availability = findAvailability(products.items.map { it.id }.toSet())
         return products.map { product -> ProductView(product, availability.getValue(product.id)) }
     }
 

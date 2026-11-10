@@ -247,8 +247,8 @@ export function App() {
   );
   // Empty until the products load, which leaves the cart's controls for the server to decide
   const availability = new Map(
-    products.status === "loaded"
-      ? products.products.map((product): [string, number] => [product.id, product.available])
+    products.state.status === "loaded"
+      ? products.state.items.map((product): [string, number] => [product.id, product.available])
       : [],
   );
 
@@ -259,7 +259,7 @@ export function App() {
         <PageHeader title={t("appName")} link={{ href: "/admin", label: t("admin.title") }} />
         <div className="columns">
           <ProductList
-            state={products}
+            list={products}
             cartQuantities={cartQuantities}
             canAdd={canUpdate}
             onAdd={(productId) => runAction(() => addCartItem(CART_ID, productId))}

@@ -7,10 +7,15 @@ import io.dfox.commerce.validation.ValidationError
 import io.dfox.commerce.validation.matches
 import io.dfox.commerce.validation.maxLength
 
-/** A product's stock-keeping unit, which only [of] can make, so one that exists is valid */
+/**
+ * A product's stock-keeping unit, which only [of] can make, so one that exists is valid. SKUs
+ * sort by their characters' codes, so the order is the same in every language.
+ */
 @JvmInline
-value class Sku private constructor(val value: String) {
+value class Sku private constructor(val value: String) : Comparable<Sku> {
     override fun toString() = value
+
+    override fun compareTo(other: Sku): Int = value.compareTo(other.value)
 
     companion object {
         const val MAX_LENGTH = 64

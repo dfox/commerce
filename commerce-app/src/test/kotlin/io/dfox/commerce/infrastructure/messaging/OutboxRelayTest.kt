@@ -8,6 +8,7 @@ import io.dfox.commerce.service.RelayStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.toList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
@@ -28,7 +29,7 @@ class OutboxRelayTest {
         assertEquals(RelayStatus(source = "inventory", pending = 2), relay.status())
         assertEquals(2, relay.runOnce())
 
-        val records = log.readAll()
+        val records = log.readAll().toList()
         assertEquals(events.map { it.key }.toSet(), records.map { it.key }.toSet())
         assertEquals(events.toSet(), records.map { it.event.unwrap() }.toSet())
         assertEquals(0, relay.status().pending)
@@ -41,7 +42,7 @@ class OutboxRelayTest {
         val _ = relay.runOnce()
         assertEquals(0, relay.runOnce())
 
-        assertEquals(1, log.readAll().size)
+        assertEquals(1, log.readAll().toList().size)
     }
 
     @Test
@@ -51,7 +52,7 @@ class OutboxRelayTest {
         outbox.append(restocked())
 
         withTimeout(5.seconds) {
-            while (log.readAll().isEmpty()) {
+            while (log.readAll().toList().isEmpty()) {
                 delay(5)
             }
         }

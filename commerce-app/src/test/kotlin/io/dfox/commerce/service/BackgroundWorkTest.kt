@@ -18,6 +18,11 @@ import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.Page
+import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
+import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
+import io.dfox.commerce.domain.sales.checkout.CheckoutVersionConflict
+import com.github.michaelbull.result.Err
 import io.dfox.commerce.domain.inventory.ReleaseReason
 import io.dfox.commerce.domain.inventory.Reservation
 import io.dfox.commerce.domain.inventory.ReservationLine
@@ -29,10 +34,12 @@ import io.dfox.commerce.infrastructure.sales.order.InMemoryOrderRepository
 import io.dfox.commerce.infrastructure.catalog.product.InMemoryProductRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import io.dfox.commerce.service.sales.cart.CartService
 import io.dfox.commerce.service.sales.cart.CartServiceError
@@ -56,12 +63,15 @@ class BackgroundWorkTest {
     private fun cartService(repository: CartRepository) =
         CartService(repository, productRepository, inventoryRepository, checkoutRepository, serviceLog) { startedAt }
 
-    private fun checkoutService(repository: InventoryRepository) =
+    private fun checkoutService(
+        repository: InventoryRepository,
+        checkouts: CheckoutRepository = checkoutRepository
+    ) =
         CheckoutService(
             cartRepository = InMemoryCartRepository(),
             productRepository,
             inventoryRepository = repository,
-            checkoutRepository,
+            checkoutRepository = checkouts,
             orderRepository = InMemoryOrderRepository(),
             paymentProcessor = FakePaymentProcessor(),
             serviceLog = serviceLog
@@ -69,6 +79,32 @@ class BackgroundWorkTest {
 
     private fun failingCarts(failure: Exception) = object : CartRepository by InMemoryCartRepository() {
         override suspend fun updateSnapshots(): SnapshotUpdates = throw failure
+    }
+
+    /** Simulates another request changing [refused] first, so that its expiry is never saved */
+    private class RefusingCheckoutRepository(
+        private val delegate: CheckoutRepository,
+        private val refused: CheckoutId
+    ) : CheckoutRepository by delegate {
+        override suspend fun save(event: CheckoutEvent) =
+            if (event.checkoutId == refused) Err(CheckoutVersionConflict(refused, expected = 0, actual = 1)) else delegate.save(event)
+    }
+
+    /** A checkout with no stock behind it, due to expire at [expiresAt] */
+    private suspend fun startCheckout(expiresAt: Instant = startedAt + 10.minutes): CheckoutId {
+        val id = CheckoutId.random()
+        checkoutRepository.save(
+            Checkout.create(
+                id,
+                cartId = CartId.random(),
+                cartVersion = 1,
+                reservationId = ReservationId.random(),
+                lines = listOf(CheckoutLine(ProductId.random(), 1, Money.usd(1000).unwrap())),
+                expiresAt = expiresAt,
+                at = startedAt
+            )
+        ).unwrap()
+        return id
     }
 
     private fun failingInventory(failure: Exception) = object : InventoryRepository by inventoryRepository {
@@ -211,5 +247,27 @@ class BackgroundWorkTest {
         val _ = assertFailsWith<CancellationException> {
             checkoutService(failingInventory(CancellationException("Cancelled"))).expireReservations()
         }
+    }
+
+    @Test
+    fun testExpireReservationsReadsEveryBatchOfDueCheckouts() = runBlocking {
+        val ids = List(Page.SIZE * 2 + 1) { startCheckout() }
+
+        assertEquals(listOf<ServiceEvent>(CheckoutsExpired(sweptAt, ids.size)), checkoutService(inventoryRepository).expireReservations())
+        assertEquals(emptyList(), checkoutRepository.findDue(sweptAt, after = null, Page.SIZE).items)
+    }
+
+    @Test
+    fun testACheckoutThatCantBeExpiredDoesntHoldUpTheRest() = runBlocking {
+        // The soonest to expire, so it's first in the first batch, and stays due after every batch
+        val refused = startCheckout(expiresAt = startedAt + 5.minutes)
+        repeat(Page.SIZE) { val _ = startCheckout() }
+        val service = checkoutService(inventoryRepository, RefusingCheckoutRepository(checkoutRepository, refused))
+
+        // Rereading the refused checkout instead of moving past it would never finish
+        val events = withTimeout(10.seconds) { service.expireReservations() }
+
+        assertEquals(listOf<ServiceEvent>(CheckoutsExpired(sweptAt, Page.SIZE)), events)
+        assertEquals(listOf(refused), checkoutRepository.findDue(sweptAt, after = null, Page.SIZE).items.map { it.id })
     }
 }

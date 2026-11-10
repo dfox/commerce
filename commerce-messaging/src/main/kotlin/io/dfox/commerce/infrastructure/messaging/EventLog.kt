@@ -19,8 +19,13 @@ interface EventLog<E : Any> {
     /** A consumer in [group], which reads from the start the first time */
     fun consumer(group: String): EventConsumer<E>
 
-    /** Every record it still holds, for building a read model again from the start */
-    suspend fun readAll(): List<LogRecord<E>>
+    /**
+     * Every record it still holds, for building a read model again from the start. Records are read
+     * a batch at a time as they're collected, so a long topic needn't fit in memory. It stops at the
+     * end each partition had when collecting began, so it always finishes, and leaves anything
+     * published after that to a consumer.
+     */
+    fun readAll(): Flow<LogRecord<E>>
 
     /**
      * Up to [recent] records from the end of each partition, and then each new one, for as long as

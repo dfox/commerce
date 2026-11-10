@@ -1,0 +1,72 @@
+package io.dfox.commerce.infrastructure.messaging.kafka
+
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.cart.CartItemAdded
+import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.domain.sales.published.SaleRecorded
+import io.dfox.commerce.domain.sales.published.SalesLine
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.toList
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+
+class KafkaTopicsTest {
+
+    private val config = KafkaTestBroker.config()
+
+    @Test
+    fun testAnEventGoesThroughTheBrokerAndComesBackAsItWas() = runBlocking {
+        val productId = ProductId.random()
+        val sale = SaleRecorded(
+            OrderId.random(),
+            lines = listOf(SalesLine(productId, quantity = 2, lineTotal = Money.usd(2000).unwrap())),
+            total = Money.usd(2000).unwrap()
+        )
+        val added = CartItemAdded(
+            CartId.random(),
+            sequenceNumber = 1,
+            createdAt = Instant.parse("2026-01-01T12:00:00.123456789Z"),
+            productId,
+            productVersion = 0,
+            quantity = 2
+        )
+
+        KafkaTopics.open(config, reset = true).use { topics ->
+            topics.sales.publish(sale)
+            topics.carts.publish(added)
+
+            assertEquals(listOf(sale), topics.sales.readAll().toList().map { it.event.unwrap() })
+            assertEquals(listOf(added), topics.carts.readAll().toList().map { it.event.unwrap() })
+        }
+    }
+
+    @Test
+    fun testResettingDeletesWhatEachTopicAndGroupHadBefore() = runBlocking {
+        val sale = SaleRecorded(OrderId.random(), lines = emptyList(), total = Money.usd(0).unwrap())
+        KafkaTopics.open(config, reset = true).use { topics ->
+            topics.sales.publish(sale)
+            val consumer = topics.sales.consumer("reader")
+            val _ = consumer.poll(max = 10, wait = 5.seconds)
+        }
+
+        KafkaTopics.open(config, reset = true).use { topics ->
+            assertEquals(emptyList(), topics.sales.readAll().toList())
+            assertEquals(0, topics.sales.consumer("reader").progress().backlog)
+        }
+    }
+
+    @Test
+    fun testOpeningWithoutAResetKeepsWhatWasThere() = runBlocking {
+        val sale = SaleRecorded(OrderId.random(), lines = emptyList(), total = Money.usd(0).unwrap())
+        KafkaTopics.open(config, reset = true).use { topics -> topics.sales.publish(sale) }
+
+        KafkaTopics.open(config, reset = false).use { topics ->
+            assertEquals(listOf(sale), topics.sales.readAll().toList().map { it.event.unwrap() })
+        }
+    }
+}

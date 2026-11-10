@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 import { httpError } from "./apiError";
 import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
+import { pagePath, type Page } from "./paging";
+import { ShowMore } from "./ShowMore";
+import { usePagedList, type PagedList } from "./usePagedList";
 
 type Product = {
   id: string;
@@ -14,13 +16,8 @@ type Product = {
   available: number;
 };
 
-export type ProductsState =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "loaded"; products: Product[] };
-
-async function fetchProducts(signal: AbortSignal): Promise<Product[]> {
-  const response = await apiFetch("/products", { signal });
+async function fetchProducts(after: string | null, signal?: AbortSignal): Promise<Page<Product>> {
+  const response = await apiFetch(pagePath("/products", after), { signal });
   if (!response.ok) {
     throw httpError(i18n.t("errors.loadProducts"), response);
   }
@@ -28,34 +25,17 @@ async function fetchProducts(signal: AbortSignal): Promise<Product[]> {
 }
 
 // Changing the version reloads the products, because their availability may have changed
-export function useProducts(version: number, onError: (message: string) => void): ProductsState {
-  const [state, setState] = useState<ProductsState>({ status: "loading" });
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    fetchProducts(controller.signal)
-      .then((products) => setState({ status: "loaded", products }))
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) {
-          setState({ status: "error", message: error.message });
-          onError(error.message);
-        }
-      });
-
-    return () => controller.abort();
-  }, [version, i18n.language]);
-
-  return state;
+export function useProducts(version: number, onError: (message: string) => void): PagedList<Product> {
+  return usePagedList(fetchProducts, version, onError);
 }
 
 export function ProductList({
-  state,
+  list,
   cartQuantities,
   canAdd,
   onAdd,
 }: {
-  state: ProductsState;
+  list: PagedList<Product>;
   // How many of each product the cart holds. Adding to a cart doesn't reserve stock, so this is
   // shown beside what's available rather than subtracted from it.
   cartQuantities: Map<string, number>;
@@ -63,16 +43,17 @@ export function ProductList({
   onAdd: (productId: string) => void;
 }) {
   const { t } = useTranslation();
+  const { state } = list;
 
   return (
     <section>
       <h2>{t("products.title")}</h2>
       {state.status === "loading" && <p>{t("loading")}</p>}
       {state.status === "error" && <p>{state.message}</p>}
-      {state.status === "loaded" && state.products.length === 0 && (
+      {state.status === "loaded" && state.items.length === 0 && (
         <p>{t("products.empty")}</p>
       )}
-      {state.status === "loaded" && state.products.length > 0 && (
+      {state.status === "loaded" && state.items.length > 0 && (
         <div className="scrollable">
           <table>
             <thead>
@@ -87,7 +68,7 @@ export function ProductList({
               </tr>
             </thead>
             <tbody>
-              {state.products.map((product) => (
+              {state.items.map((product) => (
                 <tr key={product.id}>
                   <td>{product.sku}</td>
                   <td>{product.name}</td>
@@ -115,6 +96,7 @@ export function ProductList({
               ))}
             </tbody>
           </table>
+          <ShowMore list={list} label={t("paging.showMoreProducts")} />
         </div>
       )}
     </section>

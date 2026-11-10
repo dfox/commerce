@@ -11,6 +11,7 @@ import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutStar
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.PaymentRefused
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.ProductsNotFound
 import io.dfox.commerce.domain.sales.cart.*
+import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.sales.checkout.*
 import io.dfox.commerce.domain.inventory.*
 import io.dfox.commerce.domain.inventory.published.*
@@ -396,7 +397,7 @@ class CheckoutService(
         val at = clock()
         return try {
             val _ = inventoryRepository.expireReservations(at)
-            val expired = checkoutRepository.findDue(at).count { checkout -> expire(checkout, at) }
+            val expired = expireDue(at)
             if (expired > 0) {
                 val event = CheckoutsExpired(at, expired)
                 serviceLog.recordEvent(event)
@@ -412,6 +413,22 @@ class CheckoutService(
             serviceLog.recordError(failed)
             listOf(failed)
         }
+    }
+
+    /**
+     * How many due checkouts were recorded as expired, read a batch at a time so that a backlog
+     * never has to be held at once. Each batch starts after the last checkout of the one before,
+     * so one that another request changed first is passed over rather than read again.
+     */
+    private suspend fun expireDue(at: Instant): Int {
+        var expired = 0
+        var after: CheckoutCursor? = null
+        do {
+            val due = checkoutRepository.findDue(at, after, Page.SIZE)
+            expired += due.items.count { checkout -> expire(checkout, at) }
+            after = due.next
+        } while (after != null)
+        return expired
     }
 
     /**

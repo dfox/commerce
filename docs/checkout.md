@@ -130,6 +130,8 @@ A checkout and its reservation both expire at `expiresAt`, 10 minutes after the 
 | `cancel` | Records `EXPIRED` rather than `CANCELLED` for a due checkout |
 | Background sweep | `CheckoutService.expireReservations` releases due reservations and records due checkouts as expired within 5 seconds |
 
+The sweep reads due checkouts a batch of `Page.SIZE` at a time, soonest to expire first, so a backlog never has to be held at once. Each batch starts after the last checkout of the one before, by when it expires and its ID, so a checkout that another request changed first, such as one being paid for, is passed over rather than read again, and the sweep always finishes. The in-memory repository keeps active checkouts indexed by when they expire, so it reads only those that are due.
+
 Correctness never depends on the sweep: its job is to make the records catch up. Queries stay pure reads, so a query never writes. A completing checkout never counts as expired, because `isExpiredAt` is only true for `Active`, and its reservation is pinned for the same reason.
 
 In the shop, when the countdown reaches zero, the page reloads to ask the server, because the two clocks can differ.

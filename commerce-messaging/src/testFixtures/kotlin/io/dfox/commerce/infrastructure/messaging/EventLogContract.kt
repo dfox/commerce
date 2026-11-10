@@ -179,7 +179,23 @@ abstract class EventLogContract {
         publish("a1")
         publish("b1", key = "b")
 
-        assertEquals(setOf("a1", "b1"), log.readAll().map { it.event.unwrap().text }.toSet())
+        assertEquals(setOf("a1", "b1"), log.readAll().toList().map { it.event.unwrap().text }.toSet())
+    }
+
+    @Test
+    fun testReadingEveryRecordStopsAtTheEndTheLogHadWhenItBegan() = runBlocking {
+        publish("a1", "a2")
+        publish("b1", key = "b")
+
+        // a3 is published part way through, so it's past the end the read began with
+        val read = withTimeout(10.seconds) {
+            log.readAll()
+                .onEach { record -> if (record.event.unwrap().text == "a1") publish("a3") }
+                .toList()
+        }
+
+        assertEquals(listOf("a1", "a2"), read.filter { it.key == "a" }.map { it.event.unwrap().text })
+        assertEquals(listOf("b1"), read.filter { it.key == "b" }.map { it.event.unwrap().text })
     }
 
     @Test
@@ -202,10 +218,12 @@ abstract class EventLogContract {
         publish("a1", "a2", "a3")
 
         // a4 is published once following has begun, so it can't be counted among the most recent
-        val followed = log.follow(recent = 2)
-            .onEach { record -> if (record.event.unwrap().text == "a2") publish("a4") }
-            .take(3)
-            .toList()
+        val followed = withTimeout(10.seconds) {
+            log.follow(recent = 2)
+                .onEach { record -> if (record.event.unwrap().text == "a2") publish("a4") }
+                .take(3)
+                .toList()
+        }
 
         assertEquals(listOf("a2", "a3", "a4"), followed.map { it.event.unwrap().text })
     }
@@ -216,6 +234,6 @@ abstract class EventLogContract {
 
         log.publish(message)
 
-        assertEquals(message, log.readAll().single().event.unwrap())
+        assertEquals(message, log.readAll().toList().single().event.unwrap())
     }
 }

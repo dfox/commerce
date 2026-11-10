@@ -1,4 +1,4 @@
-// The event logs on Kafka, with events written as Avro and their schemas kept in Apicurio
+// The event logs on Kafka, with events written as Avro
 plugins {
     id("commerce.kotlin")
 }
@@ -9,17 +9,30 @@ val generateAvro = tasks.register<GenerateAvro>("generateAvro") {
     output = layout.buildDirectory.dir("generated/sources/avro")
 }
 
+val generateTestAvro = tasks.register<GenerateAvro>("generateTestAvro") {
+    description = "Generates Java classes from the tests' Avro IDL."
+    source = layout.projectDirectory.dir("src/test/avro")
+    output = layout.buildDirectory.dir("generated/sources/avro-test")
+}
+
 sourceSets.main {
     java.srcDir(generateAvro)
 }
 
+sourceSets.test {
+    java.srcDir(generateTestAvro)
+}
+
 dependencies {
     api(project(":commerce-messaging"))
-    // Only this module sees Avro, so nothing else can depend on the wire format
+    // Only this module sees Kafka and Avro, so nothing else can depend on the broker or the wire format
     implementation(libs.avro)
+    implementation(libs.kafka.clients)
 
     testImplementation(testFixtures(project(":commerce-messaging")))
     testImplementation(testFixtures(project(":commerce-core")))
+    // The log is tested against a real broker, in a container
+    testImplementation(libs.testcontainers.kafka)
     // Checks that the tests have an example of every event in each family
     testImplementation(kotlin("reflect"))
 }

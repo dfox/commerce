@@ -10,7 +10,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 
 > You're working on a small e-commerce application that demonstrates Domain Driven Design, event sourcing and lightweight CQRS. It's a teaching example, so clarity matters more than features, and every design choice should be easy to see in the code. Read `README.md` before making changes: it summarises the design decisions and lists known gaps that are accepted on purpose. The `docs/` folder explains each area in detail, so read the document for the area you're changing.
 >
-> **Stack.** Kotlin on JVM 21, built with Gradle (Kotlin DSL, a `build-logic` convention plugin, version catalogs in `gradle/`). Ktor with Netty and Jackson for HTTP. `kotlin-result` (`com.github.michaelbull.result`) for errors. Coroutines for concurrency, and an in-memory broker in `infrastructure.messaging` for events, shaped like Kafka or Pulsar. React 19 with strict TypeScript, esbuild and Node's built-in test runner in `frontend/`, built by Gradle. There's no database, real broker or DI framework: everything is in memory and wired by hand in `Dependencies`.
+> **Stack.** Kotlin on JVM 21, built with Gradle (Kotlin DSL, a `build-logic` convention plugin, version catalogs in `gradle/`). Ktor with Netty and Jackson for HTTP. `kotlin-result` (`com.github.michaelbull.result`) for errors. Coroutines for concurrency, and an in-memory broker in `infrastructure.messaging` for events, shaped like Kafka or Pulsar, which Kafka with Avro replaces when `KAFKA_BOOTSTRAP_SERVERS` is set. React 19 with strict TypeScript, esbuild and Node's built-in test runner in `frontend/`, built by Gradle. There's no database or DI framework: everything is in memory unless Kafka is configured, and wired by hand in `Dependencies`.
 >
 > **Modules and layers.** The compiler enforces these boundaries, so don't work around them by adding dependencies:
 >
@@ -18,8 +18,8 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > |---|---|---|
 > | `commerce-validation` | `validation` | `kotlin-result` |
 > | `commerce-core` | `domain`, `service` | `commerce-validation`, `kotlin-result`, coroutines |
-| `commerce-messaging` | `infrastructure.messaging`: the `EventLog` port and `InMemoryEventLog` | `commerce-core` |
-| `commerce-kafka` | `infrastructure.messaging.kafka`: events as Avro, and the log on Kafka | `commerce-messaging`, Avro |
+> | `commerce-messaging` | `infrastructure.messaging`: the `EventLog` port and `InMemoryEventLog` | `commerce-core` |
+> | `commerce-kafka` | `infrastructure.messaging.kafka`: events as Avro, and the log on Kafka | `commerce-messaging`, Avro |
 > | `commerce-http` | `http`, `api`, frontend build | `commerce-core`, Ktor, Jackson |
 > | `commerce-app` | `infrastructure`, `Dependencies`, `Fixtures`, `EventLogger`, `main` | everything |
 >
@@ -41,7 +41,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > **Deliberately out of scope.** Don't add these as part of other work, and avoid choices that would make them harder later: authentication for `/admin`, deleting products (products must never be deletable), notices pushed to shoppers when a product changes (the cart already shows changes when it's read), real payment, persistence. If a task seems to need one, ask.
 >
 > **Working practices.**
-> - Run `./gradlew check` before saying a change is done. It runs every module's tests, the architecture rules in `SourceRulesTest` and the frontend's tests and type check.
+> - Run `./gradlew check` before saying a change is done. It runs every module's tests, the architecture rules in `SourceRulesTest` and the frontend's tests and type check. `commerce-kafka`'s tests start Kafka with Testcontainers, so they need Docker.
 > - The server listens on port 8080, which is hard-coded. The user may have their own server running there. Before driving the app, check the port with `curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://localhost:8080/products` (`000` means free). Never send writes to a server you didn't start.
 > - Keep `README.md` and `docs/` up to date when behaviour or design changes. The README holds the summary and the known gaps, and each document in `docs/` holds the detail for its area. Mark any reasoning you're guessing at as *(inferred)*, and add anything you find but don't fix to "Known gaps and open questions".
 > - Match the surrounding code: its comment density, naming and idioms. Make the smallest change that does the job well, and don't refactor unrelated code.
@@ -70,7 +70,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > - A value class wrapping a `String` must have a private constructor and a factory `fun of(value: String): Result<X, ValidationError>` (enforced). Compose checks from the `validation` package with `andThen` and finish with `.map(::X)`, as `Sku.of` does. Put limits in the companion as constants, such as `MAX_LENGTH`.
 > - Multi-field input is validated with `collect(field(X::prop, check), …) { a, b, c -> … }`, so every problem is reported at once. Prefer `field(KProperty, …)` over a string name.
 >
-> **Repositories** are interfaces in the domain package, in the language of the domain: `findX` returns `X?`, `findEvents(id, fromSequenceNumber)`, and `save(event): Result<Unit, XRepositoryError>`. Functions are `suspend`. Repositories don't publish: the infrastructure behind them puts saved events in an outbox. Document what's returned for edge cases, such as an empty list for an unknown ID.
+> **Repositories** are interfaces in the domain package, in the language of the domain: `findX` returns `X?`, `findEvents(id, fromSequenceNumber)`, and `save(event): Result<Unit, XRepositoryError>`. Functions are `suspend`. A list that can grow without limit is read with `findPage(after, size)`, returning a `Page` that starts after the last item's place, such as a `Sku` or an `OrderCursor`, never with a `findAll`. Repositories don't publish: the infrastructure behind them puts saved events in an outbox. Document what's returned for edge cases, such as an empty list for an unknown ID.
 >
 > **Money** is `domain.Money`, always held to its currency's decimal places. Use `Money.of`/`usd` to make one from input and `Money.zero` when it can't fail. Never use floating point for money.
 
@@ -112,7 +112,8 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > - Put an event in its outbox only once it's really saved, under the same lock as the save, as a database transaction would write both. A relay sends it to its topic.
 > - An `EventLog<E>` carries events as objects, and encoding them is the log's own business: `InMemoryEventLog` doesn't encode at all. Each topic's name and key are a `TopicSpec` in `TopicSpecs`. Operations go on their topic as `OperationRecord`s, whose payload `JsonMessages` writes as JSON, and `JsonMessages` also writes what `EventLogger` logs. Changing a published event's properties changes what other contexts read, so treat it as a contract change.
 > - Messaging code in `infrastructure.messaging` must stay broker-neutral: positions are opaque `LogPosition`s, consumers report outcomes with `acknowledge` and `retryLater`, waiting happens inside `poll`, and the log owns the retry policy. A record the log can't read arrives as an `EventDecodeFailed`. See `docs/processes.md`.
-> - Every log must pass `EventLogContract` in `commerce-messaging`'s test fixtures. Add a rule there when a log gains a behaviour that others rely on.
+> - Every log must pass `EventLogContract` in `commerce-messaging`'s test fixtures, which `InMemoryEventLogTest` and `KafkaEventLogTest` both run. Add a rule there when a log gains a behaviour that others rely on.
+> - Kafka and Avro stay inside `commerce-kafka`, as `implementation` dependencies, and its mappings and `KafkaEventLog` are internal. The rest of the application only sees `KafkaTopics`, whose properties are `EventLog`s.
 > - Return error classes for anything a caller can cause, such as a version conflict or duplicate SKU. Throw only for bugs.
 > - Follow each repository's concurrency strategy and keep its reasoning: carts, products, checkouts and orders are optimistic per aggregate, checked inside `ConcurrentHashMap.compute`, and a checkout's version check is what lets only one request pay for it; inventory is one coroutine `Mutex`, with every write going through `change { … }` and its `Change` inner class.
 > - Wire new components in `Dependencies` by hand, as default constructor arguments where tests may want to swap them. Seed data goes in `Fixtures` and is saved through the same events as anything else.
@@ -141,7 +142,8 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 >
 > - React 19 function components and hooks, strict TypeScript, plain CSS. Don't add a router, state library or data-fetching library: `useState`, `useEffect` and `fetch` are enough. The shop (`main.tsx`) and the admin page (`admin.tsx`) are separate bundles.
 > - **The server is the source of truth.** After every action, reload what it could have affected, whether or not it worked, and ignore mutation responses. Don't predict state or do money arithmetic on the client: format what the server sends with `formatMoney`, and use `parseMoneyInput` for typed prices, which keeps them as exact decimal strings.
-> - Model loading state as a discriminated union on `status` (`loading`, `error`, `loaded`). Cancel requests with `AbortController` in effect cleanups. Make requests through `apiFetch`, which sends `Accept-Language`.
+> - A list the server pages is read with `usePagedList` and shown with `ShowMore`, and reloads through it, so it keeps as many items as it showed.
+- Model loading state as a discriminated union on `status` (`loading`, `error`, `loaded`). Cancel requests with `AbortController` in effect cleanups. Make requests through `apiFetch`, which sends `Accept-Language`.
 > - Exhaustive `switch`es over union types, such as `ApiError` codes and `LogEvent` types, so a new case is a compile error.
 > - All user-facing text goes through i18next with keys in `src/locales/en.json` and `es.json`. Keys are type-checked from `en.json`, so add every key to both files.
 > - Accessibility is a requirement: use `ActionButton` (`aria-disabled`, not `disabled`), move focus deliberately when a focused element is removed, use `role="alert"`, `role="status"` and `role="log"` for live regions, and give icon-like buttons specific labels.

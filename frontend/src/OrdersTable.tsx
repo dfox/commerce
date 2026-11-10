@@ -4,6 +4,9 @@ import { ActionButton } from "./ActionButton";
 import { httpError, responseError } from "./apiError";
 import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
+import { pagePath, type Page } from "./paging";
+import { ShowMore } from "./ShowMore";
+import { usePagedList } from "./usePagedList";
 
 // Matches Order.kt and OrderReturn.kt on the server
 type OrderLine = {
@@ -33,15 +36,10 @@ type Order = {
   returns: OrderReturn[];
 };
 
-type OrdersState =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "loaded"; orders: Order[] };
-
 const RETURN_REFRESH_MS = 1000;
 
-async function fetchOrders(signal: AbortSignal): Promise<Order[]> {
-  const response = await apiFetch("/admin/orders", { signal });
+async function fetchOrders(after: string | null, signal?: AbortSignal): Promise<Page<Order>> {
+  const response = await apiFetch(pagePath("/admin/orders", after), { signal });
   if (!response.ok) {
     throw httpError(i18n.t("errors.loadOrders"), response);
   }
@@ -68,40 +66,29 @@ export function OrdersTable({
   onError: (message: string) => void;
 }) {
   const { t } = useTranslation();
-  const [state, setState] = useState<OrdersState>({ status: "loading" });
+  const list = usePagedList(fetchOrders, version, onError);
+  const { state } = list;
   const [returningId, setReturningId] = useState<string | null>(null);
-  const [reloads, setReloads] = useState(0);
   const [updating, setUpdating] = useState(false);
 
-  useEffect(() => {
-    const controller = new AbortController();
-
-    fetchOrders(controller.signal)
-      .then((orders) => setState({ status: "loaded", orders }))
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) {
-          setState({ status: "error", message: error.message });
-          onError(error.message);
-        }
-      });
-
-    return () => controller.abort();
-  }, [version, reloads, i18n.language]);
+  function reload() {
+    list.reload().catch((error: Error) => onError(error.message));
+  }
 
   // A return is finished by the other contexts after the request, so the orders reload until
   // every return has got to the end
   const unfinished =
     state.status === "loaded" &&
-    state.orders.some((order) =>
+    state.items.some((order) =>
       order.returns.some((orderReturn) => orderReturn.status === "STARTED" || orderReturn.status === "RESTOCKED"),
     );
   useEffect(() => {
     if (!unfinished) {
       return;
     }
-    const timer = setTimeout(() => setReloads((count) => count + 1), RETURN_REFRESH_MS);
+    const timer = setTimeout(reload, RETURN_REFRESH_MS);
     return () => clearTimeout(timer);
-  }, [unfinished, reloads]);
+  }, [unfinished, state]);
 
   // The form and its focused button go away, so focus goes back to the button that opened it
   function closeReturn(orderId: string) {
@@ -119,7 +106,7 @@ export function OrdersTable({
       onError((error as Error).message);
     } finally {
       setUpdating(false);
-      setReloads((count) => count + 1);
+      reload();
     }
   }
 
@@ -129,7 +116,7 @@ export function OrdersTable({
   if (state.status === "error") {
     return <p>{state.message}</p>;
   }
-  if (state.orders.length === 0) {
+  if (state.items.length === 0) {
     return <p>{t("admin.noOrders")}</p>;
   }
 
@@ -146,7 +133,7 @@ export function OrdersTable({
           </tr>
         </thead>
         <tbody>
-          {state.orders.map((order) => (
+          {state.items.map((order) => (
             <OrderRows
               key={order.id}
               order={order}
@@ -160,6 +147,7 @@ export function OrdersTable({
           ))}
         </tbody>
       </table>
+      <ShowMore list={list} label={t("paging.showMoreOrders")} />
     </div>
   );
 }

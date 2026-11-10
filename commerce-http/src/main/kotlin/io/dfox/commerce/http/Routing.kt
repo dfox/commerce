@@ -2,7 +2,6 @@ package io.dfox.commerce.http
 
 import io.dfox.commerce.service.DomainEventFeed
 import io.dfox.commerce.api.ApiError
-import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.sales.order.ReturnService
 import io.dfox.commerce.service.sales.cart.CartService
@@ -10,11 +9,11 @@ import io.dfox.commerce.service.sales.checkout.CheckoutService
 import io.dfox.commerce.service.ProductShortage
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.http.content.*
 import io.ktor.server.routing.*
 import io.ktor.server.sse.*
 import io.ktor.server.util.*
-import java.text.Collator
 import java.util.Locale
 import kotlin.uuid.Uuid
 
@@ -32,11 +31,12 @@ internal fun RoutingCall.languages(): List<Locale.LanguageRange> {
     }
 }
 
-/** Sorted for the language that the names are in, where accented letters have their own rules */
-internal fun <T> List<T>.sortedByName(languages: List<Locale.LanguageRange>, name: (T) -> String): List<T> {
-    val locale = languages.firstOrNull()?.let { Locale.forLanguageTag(it.range) } ?: ProductTranslations.DEFAULT_LOCALE
-    return sortedWith(compareBy(Collator.getInstance(locale), name))
-}
+/**
+ * Where the page asked for starts, from the `after` query parameter read by [cursor], or null for
+ * the first page. One that can't be read fails the request with 400, as a malformed ID does.
+ */
+internal fun <C> RoutingCall.after(cursor: (String) -> C?): C? =
+    request.queryParameters["after"]?.let { after -> cursor(after) ?: throw BadRequestException("Unreadable cursor: $after") }
 
 fun Application.configureRouting(
     cartService: CartService,

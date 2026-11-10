@@ -13,6 +13,7 @@ import io.dfox.commerce.domain.inventory.StockLimitExceeded
 import io.dfox.commerce.domain.sales.order.InvalidReturnQuantity
 import io.dfox.commerce.domain.sales.order.NothingToReturn
 import io.dfox.commerce.domain.sales.order.OrderAlreadyExists
+import io.dfox.commerce.domain.sales.order.OrderCursor
 import io.dfox.commerce.domain.sales.order.OrderError
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.order.OrderNotFound
@@ -22,6 +23,7 @@ import io.dfox.commerce.domain.sales.order.ReturnExceedsPurchase
 import io.dfox.commerce.domain.sales.order.ReturnNotFound
 import io.dfox.commerce.domain.sales.order.UnexpectedReturnStatus
 import io.dfox.commerce.domain.catalog.product.DuplicateSku
+import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
 import io.dfox.commerce.domain.catalog.product.ProductError
 import io.dfox.commerce.domain.catalog.product.ProductNotFound
@@ -35,7 +37,10 @@ import io.dfox.commerce.api.StartReturn
 import io.dfox.commerce.api.toQuantities
 import io.dfox.commerce.api.Revenue
 import io.dfox.commerce.api.UpdateProduct
+import io.dfox.commerce.api.orderCursor
+import io.dfox.commerce.api.skuCursor
 import io.dfox.commerce.api.toApi
+import io.dfox.commerce.api.toCursor
 import io.dfox.commerce.api.toInput
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.backoffice.AdminServiceError
@@ -68,7 +73,10 @@ fun Route.adminRoutes(
     }
 
     get("/admin/orders") {
-        call.respond(adminService.findOrders().map { it.toApi(call.languages()) })
+        val languages = call.languages()
+        val orders = adminService.findOrders(call.after(::orderCursor))
+
+        call.respond(orders.toApi(OrderCursor::toApi) { it.toApi(languages) })
     }
 
     post("/admin/orders/{id}/returns") {
@@ -97,7 +105,9 @@ fun Route.adminRoutes(
         get {
             val languages = call.languages()
 
-            call.respond(adminService.findProducts().map { it.toApi(languages) }.sortedByName(languages) { it.name })
+            val products = adminService.findProducts(call.after(::skuCursor))
+
+            call.respond(products.toApi(Sku::toCursor) { it.toApi(languages) })
         }
 
         post {
@@ -111,6 +121,12 @@ fun Route.adminRoutes(
                 ),
                 HttpStatusCode.Created
             )
+        }
+
+        get("/{id}") {
+            val id = call.pathId("id", ::ProductId)
+
+            call.respondProduct(adminService.findProduct(id))
         }
 
         get("/{id}/history") {

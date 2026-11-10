@@ -6,7 +6,7 @@
 
 | Method and path | Purpose |
 |---|---|
-| `GET /products` | All products sorted by name in the language asked for, with availability |
+| `GET /products` | A page of products in SKU order, with availability. See [Long lists come in pages](#long-lists-come-in-pages). |
 | `GET /cart/{id}` | The cart with product details |
 | `POST /cart/{id}/items` | Add a product, summing with any existing quantity |
 | `PATCH /cart/{id}/items/{productId}` | Set an absolute quantity |
@@ -18,12 +18,13 @@
 | `POST /checkout/{id}/cancel` | Cancel. Safe to retry. |
 | `GET /events` | SSE stream of domain events. See [Events](events.md#the-event-stream-over-sse). |
 | `GET /admin/revenue` | SSE stream of the money made from orders |
-| `GET /admin/orders` | All orders, newest first, each with its returns |
+| `GET /admin/orders` | A page of orders, newest first, each with its returns |
 | `POST /admin/orders/{id}/returns` | Start returning items from an order, as `{"lines":[{"productId":…,"quantity":1}]}`. Returns 201 with the order, with the return `STARTED`, and how many of each line can still come back. Inventory, payments and sales finish it on their own a moment later. See [Returns](returns.md). |
 | `GET /admin/sales` | Units sold and revenue for each product that has sold, best seller first, and how many orders they're counted from. It can be a moment behind the latest order. |
 | `POST /admin/sales/rebuild` | Throw the sales away and build them again from everything in sales' log, and return them |
 | `GET /admin/subscriptions` | How far events have got between contexts: how many wait in each outbox, and for each subscription its progress in each partition, its backlog, how many events were parked, and its latest error |
-| `GET /admin/products` | All products with their versions and stock levels |
+| `GET /admin/products` | A page of products in SKU order, with their versions and stock levels |
+| `GET /admin/products/{id}` | One product with its version and stock levels, or 404 |
 | `POST /admin/products` | Create a product, with no stock. Returns 201. |
 | `PUT /admin/products/{id}` | Change a product's translations and price, sending the version that was read |
 | `GET /admin/products/{id}/history` | Every version of the product, oldest first, each with what changed from the one before, in the request's language |
@@ -34,6 +35,15 @@
 Checkout actions are `POST` sub-resources such as `/complete` and `/cancel`, because they're commands rather than state replacements *(inferred)*. Mutations return the full updated cart or checkout.
 
 The `api` package has its own wire types, separate from the domain ones. Each route makes one service call and converts what it returns with `toApi`. Where a response needs more than one aggregate, the service returns a view that holds everything it needs: `CartView` and `CartItemView` (the cart with its products, line totals, total and changes), `ProductView` (a product with its availability), `CheckoutView` (a checkout with its products) and `AdminProductView` (a product with its stock). Views hold domain values, so `toApi` only picks the request's language and formats IDs and money. IDs are UUIDs, and money is a decimal string with its currency.
+
+## Long lists come in pages
+
+The product and order lists could grow without limit, so each returns a page of at most 50, as `{"items":[…],"next":"…"}`. To get the following page, the client sends `next` back as `?after=…`, and `next` is null on the last page.
+
+- **A page starts after a place, not after a count.** `next` is the last item's place in the list's order: its SKU for products, and when it was placed and its ID for orders. An item added since doesn't shift later pages, so nothing is shown twice or skipped, and a database could read a page straight from an index. An offset would do neither.
+- **The order is fixed.** Products are in SKU order rather than by name, because a name's order depends on the language, and each language would need its own index. Orders are newest first, with the ID breaking a tie between two placed at the same moment.
+- **`next` is opaque.** It's base64, so that a client passes it on rather than building one, which leaves the server free to change what's inside. One that can't be read is a 400 with an empty body, as a malformed ID is.
+- **The server picks the page size**, `Page.SIZE`, so there's no limit to check. A client that wants more makes more requests.
 
 Each cart item has a `changes` list saying what's different about the product since it was added, in the request's language, such as `{"type":"PRICE_CHANGED","from":{"amount":"45.00","currency":"USD"},"to":{"amount":"39.00","currency":"USD"}}`. The types are `PRICE_CHANGED`, `NAME_CHANGED` and `DESCRIPTION_CHANGED`, and the list is empty if nothing has changed. `frontend/src/productChange.ts` mirrors the type.
 

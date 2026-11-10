@@ -3,6 +3,7 @@ package io.dfox.commerce.infrastructure.messaging
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.service.PartitionProgress
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.toList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration
@@ -63,12 +64,20 @@ class InMemoryEventLogTest : EventLogContract() {
     }
 
     @Test
+    fun testReadingEveryRecordCarriesOnPastTheFirstBatch() = runBlocking {
+        val texts = List(InMemoryEventLog.READ_BATCH * 2 + 1) { "a$it" }
+        texts.forEach { log.publish(TestMessage("a", it)) }
+
+        assertEquals(texts, log.readAll().toList().map { it.event.unwrap().text })
+    }
+
+    @Test
     fun testWithRetentionKeepsOnlyTheNewestAndAGroupBehindSkipsWhatsGone() = runBlocking {
         val log = InMemoryEventLog(TestMessage.spec("operations"), partitionCount = 1, retention = 2)
         val consumer = log.consumer("test")
         listOf("a1", "a2", "a3").forEach { log.publish(TestMessage("a", it)) }
 
-        assertEquals(listOf("a2", "a3"), log.readAll().map { it.event.unwrap().text })
+        assertEquals(listOf("a2", "a3"), log.readAll().toList().map { it.event.unwrap().text })
         assertEquals(listOf(listOf("a2", "a3")), consumer.pollTexts())
         assertEquals(PartitionProgress(partition = 0, handled = 1, end = 3), consumer.progress().partitions.single())
     }

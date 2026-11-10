@@ -125,16 +125,27 @@ class AdminServiceTest {
     }
 
     private suspend fun stock() =
-        service.findProducts().single { it.product.id == id }.stock
+        service.findProducts().items.single { it.product.id == id }.stock
+
+    @Test
+    fun testFindProductFindsOneWithItsStockAndReportsAnUnknownOne() = runBlocking {
+        saveProduct()
+        reserve(3)
+        val unknown = ProductId.random()
+
+        assertEquals(StockLevel(10, 3), service.findProduct(id).unwrap().stock)
+        assertEquals(ProductRefused(ProductNotFound(unknown)), service.findProduct(unknown).getError())
+        assertEquals(listOf(ProductRefused(ProductNotFound(unknown))), serviceLog.errors)
+    }
 
     @Test
     fun testFindProductsIncludesStockAndZeroForNoStock() = runBlocking {
         saveProduct()
         reserve(3)
         val unstocked = ProductId.random()
-        productRepository.saveNew(unstocked, name = "Unstocked")
+        productRepository.saveNew(unstocked, name = "Unstocked", sku = "unstocked")
 
-        val products = service.findProducts()
+        val products = service.findProducts().items
 
         assertEquals(listOf("Lamp", "Unstocked"), products.map { it.product.name })
         assertEquals(StockLevel(10, 3), products[0].stock)

@@ -1,0 +1,292 @@
+package io.dfox.commerce.infrastructure.messaging.kafka
+
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.andThen
+import io.dfox.commerce.infrastructure.messaging.ConsumerProgress
+import io.dfox.commerce.infrastructure.messaging.EventConsumer
+import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
+import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.infrastructure.messaging.EventParked
+import io.dfox.commerce.infrastructure.messaging.LogRecord
+import io.dfox.commerce.infrastructure.messaging.PartitionOffset
+import io.dfox.commerce.infrastructure.messaging.TopicSpec
+import io.dfox.commerce.service.PartitionProgress
+import io.dfox.commerce.service.now
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
+import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.apache.kafka.clients.consumer.KafkaConsumer
+import org.apache.kafka.clients.consumer.OffsetAndMetadata
+import org.apache.kafka.clients.producer.ProducerRecord
+import org.apache.kafka.common.TopicPartition
+import org.apache.kafka.common.header.internals.RecordHeaders
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlin.time.toJavaDuration
+
+/**
+ * [spec]'s topic on Kafka, with each event written as Avro by [mapping] and [AvroCodec]. The topic
+ * must already exist.
+ *
+ * Kafka has no retries of its own, so each consumer keeps them, as the log in memory does: a
+ * record that fails is tried again after [retryDelay], doubling up to [maxRetryDelay], and after
+ * [maxAttempts] it's parked on a topic of its own, named for the topic and group, such as
+ * "commerce.sales.inventory-from-sales.parked". Attempts are only counted in memory, so a restart
+ * starts them again.
+ */
+internal class KafkaEventLog<E : Any>(
+    private val spec: TopicSpec<E>,
+    private val mapping: AvroMapping<E>,
+    private val connection: KafkaConnection,
+    private val retryDelay: Duration = 200.milliseconds,
+    private val maxRetryDelay: Duration = 30.seconds,
+    private val maxAttempts: Int = 10,
+    private val clock: () -> Instant = ::now
+) : EventLog<E> {
+
+    override val name: String = spec.name
+
+    private val topic = connection.topicName(spec.name)
+
+    override suspend fun publish(event: E) {
+        val headers = RecordHeaders()
+        val value = AvroCodec.encode(mapping.toAvro(event), headers)
+        connection.send(ProducerRecord(topic, null, spec.key(event), value, headers))
+    }
+
+    override fun consumer(group: String): EventConsumer<E> = Consumer(group)
+
+    /**
+     * Each poll is one batch, and the next isn't fetched until the collector has taken it. A poll
+     * can bring back records past a partition's end, which are left out, and a partition that's
+     * reached its end is paused so that it stops fetching while the others catch up.
+     */
+    override fun readAll(): Flow<LogRecord<E>> =
+        flow {
+            connection.consumer(group = null).use { consumer ->
+                val partitions = connection.partitionsOf(topic)
+                consumer.assign(partitions)
+                consumer.seekToBeginning(partitions)
+                val ends = consumer.endOffsets(partitions)
+                while (partitions.any { consumer.position(it) < ends.getValue(it) }) {
+                    consumer.pause(partitions.filter { consumer.position(it) >= ends.getValue(it) })
+                    val records = consumer.poll(READ_POLL.toJavaDuration())
+                    partitions.forEach { partition ->
+                        records.records(partition)
+                            .filter { it.offset() < ends.getValue(partition) }
+                            .forEach { emit(read(it)) }
+                    }
+                }
+            }
+        }.flowOn(Dispatchers.IO.limitedParallelism(1))
+
+    // A consumer may be used by one thread at a time, which a dispatcher limited to one gives it
+    override fun follow(recent: Int): Flow<LogRecord<E>> =
+        flow {
+            connection.consumer(group = null).use { consumer ->
+                val partitions = connection.partitionsOf(topic)
+                consumer.assign(partitions)
+                val starts = consumer.beginningOffsets(partitions)
+                val ends = consumer.endOffsets(partitions)
+                partitions.forEach { partition ->
+                    consumer.seek(partition, maxOf(starts.getValue(partition), ends.getValue(partition) - recent))
+                }
+                // A poll blocks rather than suspends, so a quiet topic would otherwise never notice
+                // that its collector has gone, and would keep its consumer and thread for good
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    consumer.poll(FOLLOW_POLL.toJavaDuration()).forEach { emit(read(it)) }
+                }
+            }
+        }.flowOn(Dispatchers.IO.limitedParallelism(1))
+
+    /**
+     * [record] as a record of events. Its bytes come from outside the process, so anything that goes
+     * wrong reading them, from bytes that aren't Avro to a schema this reader doesn't have, is a
+     * failure to decode, which the consumer retries and then parks.
+     */
+    private fun read(record: ConsumerRecord<String, ByteArray>): LogRecord<E> =
+        LogRecord(
+            log = name,
+            position = PartitionOffset(record.partition(), record.offset()),
+            key = record.key(),
+            event = decode(record)
+        )
+
+    private fun decode(record: ConsumerRecord<String, ByteArray>): Result<E, EventDecodeFailed> =
+        try {
+            record.value()
+                ?.let { value -> AvroCodec.decode(record.headers(), value).andThen(mapping::fromAvro) }
+                ?: Err(EventDecodeFailed("Empty record"))
+        } catch (e: Exception) {
+            Err(EventDecodeFailed("Can't be read: $e"))
+        }
+
+    /**
+     * One group's place in the topic. It's assigned every partition rather than joining the group,
+     * since one process reads each group, and that keeps it from waiting on a rebalance. Its state
+     * is only touched on its own dispatcher, one call at a time, as Kafka's consumer requires.
+     */
+    private inner class Consumer(override val group: String) : EventConsumer<E> {
+
+        private val dispatcher = Dispatchers.IO.limitedParallelism(1)
+
+        private val consumer: KafkaConsumer<String, ByteArray> = connection.consumer(group)
+
+        private val partitions = connection.partitionsOf(topic)
+
+        // The next offset to deliver in each partition, which is one past the last acknowledged
+        private val next: MutableMap<TopicPartition, Long>
+
+        private val attempts = mutableMapOf<TopicPartition, Int>()
+
+        private val retryAt = mutableMapOf<TopicPartition, Instant>()
+
+        // The last poll's records as they arrived, so that a parked one can be copied as it was
+        private val polled = mutableMapOf<TopicPartition, List<ConsumerRecord<String, ByteArray>>>()
+
+        private var parked = 0
+
+        private var lastError: String? = null
+
+        init {
+            consumer.assign(partitions)
+            val committed = consumer.committed(partitions.toSet())
+            val starts = consumer.beginningOffsets(partitions)
+            next = partitions.associateWith { partition ->
+                committed[partition]?.offset() ?: starts.getValue(partition)
+            }.toMutableMap()
+            next.forEach { (partition, offset) -> consumer.seek(partition, offset) }
+        }
+
+        /**
+         * A record that wasn't acknowledged is read again, by seeking back to the group's place
+         * before polling, since Kafka's consumer has already moved past it
+         */
+        override suspend fun poll(max: Int, wait: Duration): List<List<LogRecord<E>>> =
+            withContext(dispatcher) {
+                val at = clock()
+                val (due, waiting) = partitions.partition { partition -> retryAt[partition]?.let { at >= it } ?: true }
+                consumer.pause(waiting)
+                consumer.resume(due)
+                due.forEach { partition ->
+                    if (consumer.position(partition) != next.getValue(partition)) {
+                        consumer.seek(partition, next.getValue(partition))
+                    }
+                }
+                val untilRetry = waiting.mapNotNull { retryAt[it] }.minOrNull()?.let { it - at }
+                val timeout = untilRetry?.let { minOf(wait, it) } ?: wait
+                val records = consumer.poll(timeout.coerceAtLeast(Duration.ZERO).toJavaDuration())
+                polled.clear()
+                due.mapNotNull { partition ->
+                    val received = records.records(partition).take(max)
+                    // Retention dropped what the group hadn't reached, so it carries on from the oldest left
+                    received.firstOrNull()?.offset()?.let { first ->
+                        if (first > next.getValue(partition)) {
+                            next[partition] = first
+                        }
+                    }
+                    polled[partition] = received
+                    received.map { read(it) }.takeIf { it.isNotEmpty() }
+                }
+            }
+
+        override suspend fun acknowledge(record: LogRecord<E>) {
+            withContext(dispatcher) {
+                val (partition, offset) = positionOf(record)
+                if (offset != next.getValue(partition)) {
+                    throw IllegalStateException("$group acknowledged ${record.position} out of order")
+                }
+                moveFrom(partition, offset)
+            }
+        }
+
+        override suspend fun retryLater(record: LogRecord<E>, reason: String): EventParked? =
+            withContext(dispatcher) {
+                val (partition, offset) = positionOf(record)
+                val tries = (attempts[partition] ?: 0) + 1
+                lastError = reason
+                if (tries >= maxAttempts) {
+                    park(partition, offset, reason, tries)
+                    moveFrom(partition, offset)
+                    parked += 1
+                    EventParked(
+                        createdAt = clock(),
+                        group,
+                        record,
+                        attempts = tries,
+                        lastError = reason
+                    )
+                }
+                else {
+                    attempts[partition] = tries
+                    retryAt[partition] = clock() + backoff(tries)
+                    null
+                }
+            }
+
+        override suspend fun progress(): ConsumerProgress =
+            withContext(dispatcher) {
+                val ends = consumer.endOffsets(partitions)
+                val progress = partitions.sortedBy { it.partition() }.map { partition ->
+                    PartitionProgress(partition.partition(), handled = next.getValue(partition), end = ends.getValue(partition))
+                }
+                ConsumerProgress(
+                    backlog = progress.sumOf { it.end - it.handled },
+                    parked = parked,
+                    lastError = lastError,
+                    partitions = progress
+                )
+            }
+
+        /** Commits past [offset] in [partition], so the group won't see it again */
+        private fun moveFrom(partition: TopicPartition, offset: Long) {
+            consumer.commitSync(mapOf(partition to OffsetAndMetadata(offset + 1)))
+            next[partition] = offset + 1
+            val _ = attempts.remove(partition)
+            val _ = retryAt.remove(partition)
+            if (retryAt.isEmpty()) {
+                lastError = null
+            }
+        }
+
+        /** Copies the record at [offset] to the group's parked topic as it arrived, saying why it's there */
+        private suspend fun park(partition: TopicPartition, offset: Long, reason: String, tries: Int) {
+            val record = polled[partition]?.firstOrNull { it.offset() == offset }
+                ?: throw IllegalStateException("$group parked ${partition}@$offset, which the last poll didn't return")
+            val parkedTopic = "$topic.$group.parked"
+            connection.createTopic(parkedTopic)
+            val headers = RecordHeaders(record.headers().toArray())
+                .add(PARKED_FROM, "$partition@$offset".toByteArray())
+                .add(PARKED_REASON, reason.toByteArray())
+                .add(PARKED_ATTEMPTS, tries.toString().toByteArray())
+            connection.send(ProducerRecord(parkedTopic, null, record.key(), record.value(), headers))
+        }
+
+        /** Twice as long after each failure of the same record, up to [maxRetryDelay] */
+        private fun backoff(attempts: Int): Duration =
+            (retryDelay * (1 shl (attempts - 1).coerceIn(0, 20))).coerceAtMost(maxRetryDelay)
+
+        private fun positionOf(record: LogRecord<E>): Pair<TopicPartition, Long> {
+            val position = record.position as? PartitionOffset
+                ?: throw IllegalStateException("${record.position} isn't a position in $name")
+            return TopicPartition(topic, position.partition) to position.offset
+        }
+    }
+
+    private companion object {
+        val READ_POLL = 100.milliseconds
+        val FOLLOW_POLL = 500.milliseconds
+        const val PARKED_FROM = "commerce.parked.from"
+        const val PARKED_REASON = "commerce.parked.reason"
+        const val PARKED_ATTEMPTS = "commerce.parked.attempts"
+    }
+}

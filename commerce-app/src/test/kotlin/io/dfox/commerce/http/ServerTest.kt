@@ -26,6 +26,7 @@ import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.payments.PaymentProcessor
 import io.dfox.commerce.domain.catalog.product.toInput
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.fasterxml.jackson.module.kotlin.jacksonTypeRef
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.Dependencies
@@ -83,12 +84,14 @@ import io.dfox.commerce.api.CheckoutItem as ApiCheckoutItem
 import io.dfox.commerce.api.Event as ApiEvent
 import io.dfox.commerce.api.Money as ApiMoney
 import io.dfox.commerce.api.Product as ApiProduct
+import io.dfox.commerce.api.Page as ApiPage
 import io.dfox.commerce.api.Order as ApiOrder
 import io.dfox.commerce.api.OrderLine as ApiOrderLine
 import io.dfox.commerce.api.ProductText as ApiProductText
 import io.dfox.commerce.api.ProductChange as ApiProductChange
 import io.dfox.commerce.api.Revenue as ApiRevenue
 import io.dfox.commerce.api.Stock as ApiStock
+import io.dfox.commerce.domain.Page
 
 class ServerTest {
 
@@ -260,8 +263,12 @@ class ServerTest {
     /** Cancelling ignores a body, so the same request can complete or cancel */
     private val succeedingCardBody = """{"paymentMethod":"${FakePaymentProcessor.SUCCEEDS}"}"""
 
-    private suspend fun HttpResponse.toProducts(): List<ApiProduct> =
-        commerceObjectMapper.readValue(bodyAsText(), Array<ApiProduct>::class.java).toList()
+    /** A page of a list, read as what the client gets */
+    private suspend inline fun <reified T> HttpResponse.toPage(): ApiPage<T> =
+        commerceObjectMapper.readValue(bodyAsText(), jacksonTypeRef<ApiPage<T>>())
+
+    // Each test has fewer products than a page holds, so the first page has them all
+    private suspend fun HttpResponse.toProducts(): List<ApiProduct> = toPage<ApiProduct>().items
 
     private suspend fun HttpResponse.toCart(): ApiCart = jacksonObjectMapper()
         .registerModule(commerceJacksonModule)
@@ -679,8 +686,8 @@ class ServerTest {
         assertEquals(HttpStatusCode.OK, response.status)
 
         val products = response.toProducts()
-        val names = products.map { it.name }
-        assertEquals(names.sorted(), names)
+        val skus = products.map { it.sku }
+        assertEquals(skus.sorted(), skus)
         assertEquals(
             ApiProduct(
                 id = product.value,
@@ -969,9 +976,7 @@ class ServerTest {
         }
 
     private suspend fun ApplicationTestBuilder.adminProduct(id: ProductId): ApiAdminProduct =
-        commerceObjectMapper
-            .readValue(client.get("/admin/products").bodyAsText(), Array<ApiAdminProduct>::class.java)
-            .single { it.id == id.value }
+        client.get("/admin/products").toPage<ApiAdminProduct>().items.single { it.id == id.value }
 
     @Test
     fun `failed requests reach the operations topic`() = serverTest { dependencies ->
@@ -1044,11 +1049,11 @@ class ServerTest {
         }
 
         assertEquals(ApiRevenue(ApiMoney("30.00", "USD")), revenueOf(received.single()))
-        assertEquals(1, dependencies.orderRepository.findAll().size)
+        assertEquals(1, dependencies.orderRepository.findPage(after = null, Page.SIZE).items.size)
     }
 
     private suspend fun ApplicationTestBuilder.adminOrders(): List<ApiOrder> =
-        commerceObjectMapper.readValue(client.get("/admin/orders").bodyAsText(), Array<ApiOrder>::class.java).toList()
+        client.get("/admin/orders").toPage<ApiOrder>().items
 
     @Test
     fun `admin orders is empty before any sale`() = serverTest {
@@ -1234,8 +1239,8 @@ class ServerTest {
     }
 
     @Test
-    fun `products sort by their name in the language asked for`() = serverTest { dependencies ->
-        listOf("Zapato" to "A", "Árbol" to "B", "Barco" to "C").forEachIndexed { index, (spanish, english) ->
+    fun `products are in SKU order whatever the language`() = serverTest { dependencies ->
+        listOf("Zapato" to "C", "Árbol" to "A", "Barco" to "B").forEachIndexed { index, (spanish, english) ->
             val _ = dependencies.adminService.createProduct(
                 "SORT-$index",
                 ProductTranslations.of(
@@ -1251,10 +1256,37 @@ class ServerTest {
         fun names(products: List<ApiProduct>) = products.filter { it.sku.startsWith("SORT-") }.map { it.name }
 
         assertEquals(
-            listOf("Árbol", "Barco", "Zapato"),
+            listOf("Zapato", "Árbol", "Barco"),
             names(client.get("/products") { header(HttpHeaders.AcceptLanguage, "es") }.toProducts())
         )
-        assertEquals(listOf("A", "B", "C"), names(client.get("/products").toProducts()))
+        assertEquals(listOf("C", "A", "B"), names(client.get("/products").toProducts()))
+    }
+
+    @Test
+    fun `following next reads every product once, a page at a time`() = serverTest { dependencies ->
+        repeat(Page.SIZE + 5) { index ->
+            dependencies.productRepository.saveNew(ProductId.random(), sku = "PAGE-${index.toString().padStart(3, '0')}")
+        }
+
+        val first = client.get("/products").toPage<ApiProduct>()
+        val next = assertNotNull(first.next)
+        val second = client.get("/products") { parameter("after", next) }.toPage<ApiProduct>()
+
+        assertEquals(Page.SIZE, first.items.size)
+        assertNull(second.next)
+        val skus = (first.items + second.items).map { it.sku }
+        assertEquals(skus.sorted(), skus)
+        assertEquals(skus.distinct(), skus)
+        assertTrue(skus.containsAll(List(Page.SIZE + 5) { "PAGE-${it.toString().padStart(3, '0')}" }))
+    }
+
+    @Test
+    fun `a cursor that can't be read is a bad request`() = serverTest {
+        listOf("/products", "/admin/products", "/admin/orders").forEach { path ->
+            val response = client.get(path) { parameter("after", "not a cursor!") }
+
+            assertEquals(HttpStatusCode.BadRequest, response.status, path)
+        }
     }
 
     @Test
@@ -1290,8 +1322,7 @@ class ServerTest {
         translate(productA)
 
         val response = client.get("/admin/products") { header(HttpHeaders.AcceptLanguage, "es") }
-        val product = commerceObjectMapper.readValue(response.bodyAsText(), Array<ApiAdminProduct>::class.java)
-            .single { it.id == productA.value }
+        val product = response.toPage<ApiAdminProduct>().items.single { it.id == productA.value }
 
         assertEquals("Lámpara", product.name)
         assertEquals(
@@ -1476,6 +1507,17 @@ class ServerTest {
     @Test
     fun `root still serves the shop rather than the admin page`() = serverTest {
         assertTrue(client.get("/").bodyAsText().contains("/main.js"))
+    }
+
+    @Test
+    fun `get admin product finds one product, and 404 for one that doesn't exist`() = serverTest {
+        val response = client.get("/admin/products/$productA")
+        val unknown = client.get("/admin/products/${ProductId.random()}")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(productA.value, response.toAdminProduct().id)
+        assertEquals(HttpStatusCode.NotFound, unknown.status)
+        assertEquals("", unknown.bodyAsText())
     }
 
     @Test
@@ -1665,7 +1707,7 @@ class ServerTest {
 
         assertEquals(ApiMoney(price, "USD"), item.unitPrice)
         assertEquals(ApiMoney("123456789012345698.99", "USD"), adminOrders().single().total)
-        assertEquals(1, dependencies.orderRepository.findAll().size)
+        assertEquals(1, dependencies.orderRepository.findPage(after = null, Page.SIZE).items.size)
     }
 
     @Test
@@ -2219,7 +2261,7 @@ class ServerTest {
                 emptyList(),
                 recorded(dependencies.topics.paymentWebhooks, dependencies.outboxes.paymentWebhooks)
             )
-            assertEquals(emptyList(), dependencies.orderRepository.findAll())
+            assertEquals(emptyList(), dependencies.orderRepository.findPage(after = null, Page.SIZE).items)
         }
     }
 

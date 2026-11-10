@@ -1,0 +1,28 @@
+/**
+ * Matches Page.kt on the server: part of a long list. `next` is passed back as `after` to get the
+ * page that follows, and is null on the last page. It's opaque, so it's never read or built here.
+ */
+export type Page<T> = { items: T[]; next: string | null };
+
+/** `path` asking for the page after `after`, or for the first page if it's null */
+export function pagePath(path: string, after: string | null): string {
+  return after === null ? path : `${path}?after=${encodeURIComponent(after)}`;
+}
+
+/**
+ * Reads pages from the first until there are at least `count` items or no more pages, so that a
+ * list reloaded after an action still shows as many items as it did. The list may have changed
+ * in between, so it can end up with a few more or fewer.
+ */
+export async function loadPages<T>(
+  fetchPage: (after: string | null) => Promise<Page<T>>,
+  count: number,
+): Promise<Page<T>> {
+  let page = await fetchPage(null);
+  let items = page.items;
+  while (items.length < count && page.next !== null) {
+    page = await fetchPage(page.next);
+    items = [...items, ...page.items];
+  }
+  return { items, next: page.next };
+}

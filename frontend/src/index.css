@@ -299,6 +299,13 @@ tr.has-returns > td {
   overflow: auto;
 }
 
+/* Below a list, which the next page is added to */
+.show-more {
+  display: flex;
+  justify-content: center;
+  margin: 0.5rem 0 0;
+}
+
 /* Fill the window, with the lists scrolling in the space above the event log */
 @media (min-width: 64rem) and (min-height: 40rem) {
   main {

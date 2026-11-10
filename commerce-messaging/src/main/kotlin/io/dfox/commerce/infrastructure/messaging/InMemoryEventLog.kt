@@ -63,7 +63,22 @@ class InMemoryEventLog<E : Any>(
 
     override fun consumer(group: String): EventConsumer<E> = Consumer(group)
 
-    override suspend fun readAll(): List<LogRecord<E>> = lock.withLock { partitions.flatMap { it.records } }
+    // The lock is only held for each batch, so publishing carries on while a slow collector reads
+    override fun readAll(): Flow<LogRecord<E>> = flow {
+        val ends = lock.withLock { partitions.map { it.end } }
+        partitions.forEachIndexed { partition, records ->
+            var next = 0L
+            do {
+                val batch = lock.withLock {
+                    // Retention may have dropped records it hadn't reached yet
+                    next = next.coerceAtLeast(records.start)
+                    records.from(next, (ends[partition] - next).coerceIn(0, READ_BATCH.toLong()).toInt())
+                }
+                next += batch.size
+                batch.forEach { emit(it) }
+            } while (batch.isNotEmpty())
+        }
+    }
 
     override fun follow(recent: Int): Flow<LogRecord<E>> = flow {
         val next = lock.withLock { partitions.map { (it.end - recent).coerceAtLeast(it.start) }.toLongArray() }
@@ -214,5 +229,10 @@ class InMemoryEventLog<E : Any>(
         private fun positionOf(record: LogRecord<E>): PartitionOffset =
             record.position as? PartitionOffset
                 ?: throw IllegalStateException("${record.position} isn't a position in $name")
+    }
+
+    internal companion object {
+        /** How many records [readAll] takes from a partition under the lock at once */
+        const val READ_BATCH = 500
     }
 }

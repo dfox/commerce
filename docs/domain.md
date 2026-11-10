@@ -34,6 +34,17 @@ Every aggregate changes only through events, but the repositories keep them in d
 
 - **Carts are fully event sourced.** A cart read finds the latest snapshot and replays only the events saved since. A periodic job, `CartService.updateSnapshots`, brings the snapshots up to date every 5 seconds, so a cart doesn't replay its whole history each time it's read. Reads are correct with an old snapshot, so a snapshot that fails to update is reported and tried again on the next run.
 - **The others keep their current state as well**, so a read doesn't replay anything. Their events are kept for what needs the history: a product's past versions, the stock ledger, and rebuilding the sales from every order event.
+- **An aggregate's events grow with its own life, not with the business.** A list of carts or orders can grow without limit, so it comes in pages, but `findEvents` reads one aggregate's events, which stay as many as that one aggregate's changes. That's why it still returns a list, and how each kind keeps it short:
+
+  | Aggregate | What reads its events | What keeps that short |
+  |---|---|---|
+  | `Cart` | Every read | A snapshot, so only the events since are replayed |
+  | `Product` | `findVersion`, once per cart item on each cart read, and the admin's product history | Nothing yet. A product has as many events as it's had edits, and both replay from its creation |
+  | `InventoryItem` | Nothing outside the repository's tests | Its current state is kept, so its ledger, which grows with every sale, is never replayed |
+  | `Order` | Nothing outside the repository's tests | An order changes only through returns |
+
+  A product edited very often is the one that would grow, and the answer is the one carts have: a snapshot every so many versions, so a past version is rebuilt from the nearest snapshot before it rather than from the start. Paging the product history wouldn't help on its own, because building even the newest page needs every event before it. For now, a product's edits are few enough that replaying them is cheap *(inferred)*.
+- **Lists are read a page at a time.** `ProductRepository.findPage` and `OrderRepository.findPage` return a `Page` that starts after a given place, a SKU or an `OrderCursor`, rather than every product or order. The in-memory repositories keep a sorted index for this, as a database would.
 - **Checkouts keep nothing but their state**, because nothing reads a checkout's history yet. Its events still go to the `checkouts` topic, so the log and `/events` see every change.
 
 ## Objects are always valid
@@ -98,7 +109,7 @@ Domain methods take an `Instant` rather than reading the clock, so they stay pur
 - **Prices** are `Money` in USD, held to the currency's decimal places and never floating point. They have no upper limit. Over the wire, money is a decimal string, such as `{"amount":"30.00","currency":"USD"}`.
 - **A cart always shows current prices.** Starting a checkout fixes them for as long as the checkout lasts. See [Checkout](checkout.md#prices-are-fixed-when-a-checkout-starts).
 - **Name and description are translated.** Every product must have the default language, `en`. Each translation needs both a name and a description. A translation's language tag is read strictly, so a malformed tag is reported as one of the product's problems rather than quietly trimmed, and tags that mean the same locale, such as `es-MX` and `es-mx`, are reported as duplicates.
-- **A SKU can't change**, and products can't be deleted.
+- **A SKU can't change**, and products can't be deleted. SKUs sort by their characters' codes, which is the order the product lists are in, the same in every language.
 - **An edit is versioned.** The admin sends the version it read, and a stale save is refused with `ProductVersionConflict` rather than overwriting someone else's change.
 - **Every version can be seen.** `Product.versions(events)` gives the product as it was after each of its events, using the same `applyEvent` as a live change, and `Product.replay` is the last of them. `AdminService.findProductHistory` pairs each version with `changesSince` the one before, which the admin page shows as the product's history. Nothing extra is stored for this, because the events already are the history.
 - **Orders keep every translation as it was** when they were placed, so a later rename can't rewrite past sales.

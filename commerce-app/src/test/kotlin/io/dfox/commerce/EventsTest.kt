@@ -30,6 +30,7 @@ import io.dfox.commerce.infrastructure.messaging.types
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.toList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -100,7 +101,7 @@ class EventsTest {
         assertEquals(CartRefused(DomainCartNotFound(unknownCart)), cartError)
         assertEquals(CheckoutRefused(CheckoutNotFound(unknownCheckout)), checkoutError)
         assertEquals(ProductRefused(DomainProductNotFound(unknownProduct)), adminError)
-        val records = dependencies.topics.operations.readAll()
+        val records = dependencies.topics.operations.readAll().toList()
         assertEquals(setOf("cart", "checkout", "admin"), records.map { it.key }.toSet())
         assertEquals(listOf("CartRefused", "CheckoutRefused", "ProductRefused"), dependencies.topics.operations.types().sorted())
     }
@@ -159,7 +160,7 @@ class EventsTest {
         }
         dependencies.messaging.runUntilSettled()
 
-        assertEquals(burst, dependencies.topics.stock.readAll().count { it.key == productId.toString() })
+        assertEquals(burst, dependencies.topics.stock.readAll().toList().count { it.key == productId.toString() })
     }
 
     @Test

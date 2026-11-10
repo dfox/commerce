@@ -13,6 +13,7 @@ dependencies {
     implementation(project(":commerce-validation"))
     implementation(project(":commerce-core"))
     implementation(project(":commerce-messaging"))
+    implementation(project(":commerce-kafka"))
     implementation(project(":commerce-http"))
     implementation(ktorLibs.server.netty)
     implementation(ktorLibs.server.autoHeadResponse)

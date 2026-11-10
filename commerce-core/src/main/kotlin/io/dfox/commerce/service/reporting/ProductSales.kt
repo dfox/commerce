@@ -10,6 +10,8 @@ import io.dfox.commerce.domain.sales.published.ReturnAccepted
 import io.dfox.commerce.domain.sales.published.ReturnId
 import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.fold
 
 /**
  * How much of each product has sold, less what was refunded, folded from what sales publishes. It's
@@ -26,7 +28,8 @@ data class ProductSales private constructor(
     companion object {
         val EMPTY = ProductSales(emptyMap(), emptySet(), emptySet())
 
-        fun replay(events: List<SalesIntegrationEvent>): ProductSales = events.fold(EMPTY, ProductSales::apply)
+        /** Folds [events] as they arrive, so only the sales are held, however many events there are */
+        suspend fun replay(events: Flow<SalesIntegrationEvent>): ProductSales = events.fold(EMPTY, ProductSales::apply)
     }
 
     /** The money made from every product, less refunds, which is nothing before the first sale */

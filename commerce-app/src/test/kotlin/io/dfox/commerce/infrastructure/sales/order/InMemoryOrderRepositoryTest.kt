@@ -67,16 +67,43 @@ class InMemoryOrderRepositoryTest {
     }
 
     @Test
-    fun testFindAllReturnsNewestFirst() = runBlocking {
+    fun testPagesAreNewestFirst() = runBlocking {
         val oldest = placed(placedAt = at)
         val newest = placed(placedAt = at + 2.minutes)
         val middle = placed(placedAt = at + 1.minutes)
         listOf(oldest, newest, middle).forEach { repository.save(it).unwrap() }
 
-        assertEquals(
-            listOf(newest.orderId, middle.orderId, oldest.orderId),
-            repository.findAll().map { it.id }
-        )
+        val first = repository.findPage(after = null, size = 2)
+        val last = repository.findPage(first.next, size = 2)
+
+        assertEquals(listOf(newest.orderId, middle.orderId), first.items.map { it.id })
+        assertEquals(OrderCursor(middle.createdAt, middle.orderId), first.next)
+        assertEquals(listOf(oldest.orderId), last.items.map { it.id })
+        assertNull(last.next)
+    }
+
+    @Test
+    fun testOrdersPlacedAtTheSameMomentAreEachOnExactlyOnePage() = runBlocking {
+        val orders = List(5) { placed(placedAt = at) }
+        orders.forEach { repository.save(it).unwrap() }
+
+        val first = repository.findPage(after = null, size = 2)
+        val second = repository.findPage(first.next, size = 2)
+        val last = repository.findPage(second.next, size = 2)
+
+        val read = (first.items + second.items + last.items).map { it.id }
+        assertEquals(orders.map { it.orderId }.toSet(), read.toSet())
+        assertEquals(5, read.size)
+    }
+
+    @Test
+    fun testAnOrderPlacedAfterTheFirstPageIsntOnTheNext() = runBlocking {
+        listOf(at, at + 1.minutes).forEach { repository.save(placed(placedAt = it)).unwrap() }
+        val first = repository.findPage(after = null, size = 1)
+
+        repository.save(placed(placedAt = at + 2.minutes)).unwrap()
+
+        assertEquals(1, repository.findPage(first.next, size = 10).items.size)
     }
 
     @Test

@@ -47,6 +47,7 @@ import io.dfox.commerce.validation.Required
 import io.dfox.commerce.validation.FieldInvalid
 import io.dfox.commerce.validation.MissingKey
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.toList
 import org.slf4j.LoggerFactory
 import java.util.Locale
 import java.math.BigDecimal
@@ -309,7 +310,7 @@ class EventLoggerTest {
         val event = StockRestocked(RestockId.random())
         val log = InMemoryEventLog(TopicSpecs.inventory, partitionCount = 1)
         log.publish(event)
-        val record = log.readAll().single()
+        val record = log.readAll().toList().single()
 
         val json = logged(EventParked(at, group = "test", record, attempts = 10, lastError = "Down")).single().json()
 

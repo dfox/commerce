@@ -47,7 +47,7 @@ class InMemoryProductSalesReport(
     override fun followRevenue(): Flow<Money> = sales.map { it.revenue }.distinctUntilChanged()
 
     /** Every reader knows sales' events, so a record that can't be read means the log is corrupt */
-    private suspend fun readAll(): List<SalesIntegrationEvent> =
+    private fun readAll(): Flow<SalesIntegrationEvent> =
         salesLog.readAll().map { record ->
             record.event.getOrElse { error ->
                 throw IllegalStateException("${record.log} ${record.position} can't be read: ${error.reason}")

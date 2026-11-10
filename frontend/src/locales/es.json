@@ -54,6 +54,12 @@
     "addToCart": "Añadir al carrito",
     "addItemToCart": "Añadir {{name}} al carrito"
   },
+  "paging": {
+    "showMore": "Mostrar más",
+    "allShown": "Se muestra todo.",
+    "showMoreProducts": "Mostrar más productos",
+    "showMoreOrders": "Mostrar más pedidos"
+  },
   "admin": {
     "title": "Administración",
     "revenue": "Ingresos",

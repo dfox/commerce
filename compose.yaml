@@ -1,0 +1,11 @@
+# A broker for running the application on Kafka:
+#
+#   docker compose up -d
+#   KAFKA_BOOTSTRAP_SERVERS=localhost:9092 ./gradlew run
+#
+# It keeps everything in its container, so `docker compose down` forgets it all.
+services:
+  kafka:
+    image: apache/kafka:4.4.0
+    ports:
+      - "9092:9092"

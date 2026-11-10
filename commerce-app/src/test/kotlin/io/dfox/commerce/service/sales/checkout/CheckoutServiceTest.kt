@@ -82,6 +82,7 @@ import kotlin.time.Instant
 import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.sales.cart.CartService
 import io.dfox.commerce.service.sales.cart.CartServiceError
+import io.dfox.commerce.domain.Page
 
 class CheckoutServiceTest {
 
@@ -337,7 +338,7 @@ class CheckoutServiceTest {
         val _ = service.complete(checkout.id, succeedingCard).unwrap().checkout
         val _ = service.complete(checkout.id, succeedingCard).unwrap().checkout
 
-        val order = orderRepository.findAll().single()
+        val order = orderRepository.findPage(after = null, Page.SIZE).items.single()
         assertEquals(checkout.id.value, order.id.value)
         assertEquals(cartId, order.cartId)
         assertEquals(startedAt, order.placedAt)
@@ -354,7 +355,7 @@ class CheckoutServiceTest {
 
         productRepository.save(product.update(ProductTranslations.default("Renamed", "New").unwrap().toInput(), cents(1), time).unwrap()).unwrap()
 
-        val line = orderRepository.findAll().single().lines.single { it.productId == productA }
+        val line = orderRepository.findPage(after = null, Page.SIZE).items.single().lines.single { it.productId == productA }
         assertEquals("Product A", line.translations.defaultText().name)
         assertEquals(product.sku, line.sku)
         assertEquals(2, line.quantity)
@@ -414,7 +415,7 @@ class CheckoutServiceTest {
         assertEquals(checkout.id, cartRepository.findCart(cartId)?.checkoutId)
         assertCartUntouched()
         assertEquals(emptyList(), paymentEvents())
-        assertEquals(emptyList(), orderRepository.findAll())
+        assertEquals(emptyList(), orderRepository.findPage(after = null, Page.SIZE).items)
         // Nothing changed, so the checkout can still complete once its products can be found
         assertEquals(CheckoutStatus.Completed, service.complete(checkout.id, succeedingCard).unwrap().checkout.status)
     }
@@ -440,7 +441,7 @@ class CheckoutServiceTest {
         changeCartBeforeNextSave()
         assertCartChanged(service.start(cartId).getError())
 
-        assertEquals(emptyList(), orderRepository.findAll())
+        assertEquals(emptyList(), orderRepository.findPage(after = null, Page.SIZE).items)
         assertEquals(emptyList(), orderEvents.findPending())
     }
 
@@ -706,7 +707,7 @@ class CheckoutServiceTest {
             service.complete(checkout.id, succeedingCard).getError()
         )
         assertEquals(emptyList(), paymentEvents())
-        assertEquals(emptyList(), orderRepository.findAll())
+        assertEquals(emptyList(), orderRepository.findPage(after = null, Page.SIZE).items)
         assertStock(productA, 5, 0)
         assertStock(productB, 5, 0)
     }
@@ -989,7 +990,7 @@ class CheckoutServiceTest {
         assertStock(productA, 5, 2)
         assertCartUntouched()
         assertEquals(checkout.id, cartRepository.findCart(cartId)?.checkoutId)
-        assertEquals(emptyList(), orderRepository.findAll())
+        assertEquals(emptyList(), orderRepository.findPage(after = null, Page.SIZE).items)
         assertEquals(emptyList(), paymentEvents())
         val declined = webhooks.sent().filterIsInstance<PaymentFailed>().single()
         assertEquals(ProcessorPaymentDeclined(DeclineReason.INSUFFICIENT_FUNDS), declined.error)

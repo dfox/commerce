@@ -130,7 +130,7 @@ class CartServiceTest {
 
     /** How many of each product are available, as the shop shows them */
     private suspend fun availability() =
-        service.findProducts().associate { view -> view.product.id to view.available }
+        service.findProducts().items.associate { view -> view.product.id to view.available }
 
     /** What's changed about [productId] since the cart recorded its version */
     private suspend fun changesTo(productId: ProductId) =

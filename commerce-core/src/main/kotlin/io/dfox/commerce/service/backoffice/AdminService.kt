@@ -1,6 +1,7 @@
 package io.dfox.commerce.service.backoffice
 
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.Page
 import kotlinx.coroutines.flow.Flow
 import com.github.michaelbull.result.*
 import io.dfox.commerce.domain.catalog.product.*
@@ -8,7 +9,9 @@ import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.inventory.InventoryError
 import io.dfox.commerce.domain.inventory.InventoryRepository
+import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.domain.sales.order.Order
+import io.dfox.commerce.domain.sales.order.OrderCursor
 import io.dfox.commerce.domain.sales.order.OrderRepository
 import io.dfox.commerce.service.*
 import io.dfox.commerce.service.backoffice.AdminServiceError.*
@@ -27,11 +30,18 @@ class AdminService(
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
-    suspend fun findProducts(): List<AdminProductView> {
-        val products = productRepository.findAll()
-        val stock = inventoryRepository.findStock(products.map { it.id }.toSet(), clock())
+    /** A page of products in SKU order, after [after] or from the first, each with its stock */
+    suspend fun findProducts(after: Sku? = null): Page<AdminProductView, Sku> {
+        val products = productRepository.findPage(after, Page.SIZE)
+        val stock = inventoryRepository.findStock(products.items.map { it.id }.toSet(), clock())
         return products.map { product -> AdminProductView(product, stock.getValue(product.id)) }
     }
+
+    /** One product with its stock, wherever it falls in the pages */
+    suspend fun findProduct(id: ProductId): Result<AdminProductView, AdminServiceError> =
+        loadProduct(id)
+            .map { product -> withStock(product) }
+            .publishError()
 
     /** Every version the product has had, oldest first, each with what changed from the one before */
     suspend fun findProductHistory(id: ProductId): Result<List<ProductVersionView>, AdminServiceError> =
@@ -60,8 +70,8 @@ class AdminService(
     /** How far events have got between contexts, which shows where any are stuck */
     suspend fun findMessaging(): MessagingStatus = subscriptions.findStatus()
 
-    /** Every order, newest first */
-    suspend fun findOrders(): List<Order> = orderRepository.findAll()
+    /** A page of orders, newest first, after [after] or from the newest */
+    suspend fun findOrders(after: OrderCursor? = null): Page<Order, OrderCursor> = orderRepository.findPage(after, Page.SIZE)
 
     suspend fun createProduct(
         sku: String,
@@ -103,7 +113,7 @@ class AdminService(
         texts: Map<String, ProductTextInput>,
         price: BigDecimal
     ): Result<AdminProductView, AdminServiceError> =
-        findProduct(id)
+        loadProduct(id)
             // Checked first, so that fixing a stale form's mistakes doesn't then find it out of date.
             // It's the conflict that saving would find, since the change was made from [version].
             .toErrorIf({ product -> product.version != version }) { product ->
@@ -141,7 +151,7 @@ class AdminService(
         change: suspend () -> Result<Unit, InventoryError>
     ): Result<AdminProductView, AdminServiceError> =
         // Inventory accepts any ID, because it knows nothing about products
-        findProduct(id).andThen { product ->
+        loadProduct(id).andThen { product ->
             change()
                 .mapError { error -> stockRefused(product, error) }
                 .map { withStock(product) }
@@ -173,7 +183,7 @@ class AdminService(
         )
     }
 
-    private suspend fun findProduct(id: ProductId): Result<Product, AdminServiceError> =
+    private suspend fun loadProduct(id: ProductId): Result<Product, AdminServiceError> =
         productRepository.findById(id).toResultOr { ProductRefused(ProductNotFound(id)) }
 
     private suspend fun withStock(product: Product): AdminProductView {
