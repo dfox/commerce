@@ -83,7 +83,7 @@ A record that a subscription fails to handle 10 times is set aside, so that the 
 |---|---|
 | `inventory-from-sales` | Committing a committed reservation does nothing, and a pinned one can't be released, so a paid one is still there to commit. A restock is keyed by its `RestockId`, so it happens once. |
 | `payments-from-sales` | A reference that already has a refund is left alone, and the processor's idempotency key keeps it from paying twice |
-| `sales-from-inventory`, `sales-from-payments` | A return only moves on from the step the event is for |
+| `sales-from-inventory`, `sales-from-payments` | A return that has passed the event's step was handled before, so it's left alone. One that hasn't reached it yet refuses the event, so it's tried again rather than dropped. |
 
 **A dead letter halts its process where it is.** Each step of a return is caused by the one before, so nothing after a dead letter can have happened yet, and replaying it carries the process on. To keep records with the same key in order, a dead letter can't be replayed while an older one from the same subscription with the same key is waiting.
 
@@ -95,7 +95,7 @@ A record that a subscription fails to handle 10 times is set aside, so that the 
 
 - **It couldn't be read.** A reader in one build knows every schema it has recorded, so this means a record from a newer version, such as after a rollback. Deploying a version that knows the schema, and replaying, fixes it.
 - **It was read, but the handler refused it.** The fix belongs in the code: a handler that's wrong, or a mapping that turns an older meaning of an event into the current one, which a replay then goes through. The stored record is never edited, since events are kept for good.
-- **Its meaning changed but not its shape.** Nothing fails, so there's no dead letter at all. That has to be caught before deploying, by treating a change to a published event as a contract change ([known gap 38](../README.md#choreography)).
+- **Its meaning changed but not its shape.** Nothing fails, so there's no dead letter at all. That has to be caught before deploying, by treating a change to a published event as a contract change ([known gap 37](../README.md#choreography)).
 
 ## Trade-offs
 

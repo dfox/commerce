@@ -13,4 +13,17 @@ sealed interface ReturnStatus {
 
     /** The processor refused the refund for good, so a person has to sort it out */
     data object RefundFailed : ReturnStatus
+
+    /**
+     * Whether a return at this status has got further than one at [other]. Refunded and
+     * RefundFailed are both the end, so neither is past the other.
+     */
+    fun isPast(other: ReturnStatus): Boolean = step() > other.step()
+
+    private fun step(): Int =
+        when (this) {
+            Started -> 0
+            Restocked -> 1
+            is Refunded, RefundFailed -> 2
+        }
 }

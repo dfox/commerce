@@ -1,6 +1,7 @@
 package io.dfox.commerce.service.sales.order
 
 import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
@@ -9,6 +10,9 @@ import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
+import io.dfox.commerce.domain.inventory.published.RestockId
+import io.dfox.commerce.domain.inventory.published.StockRestocked
+import io.dfox.commerce.domain.payments.published.RefundSucceeded
 import io.dfox.commerce.domain.payments.PaymentError
 import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.payments.PaymentProcessor
@@ -22,6 +26,7 @@ import io.dfox.commerce.domain.sales.order.OrderNotFound
 import io.dfox.commerce.domain.sales.order.ReturnExceedsPurchase
 import io.dfox.commerce.domain.sales.order.ReturnRequestReused
 import io.dfox.commerce.domain.sales.order.ReturnStatus
+import io.dfox.commerce.domain.sales.order.UnexpectedReturnStatus
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
@@ -183,6 +188,23 @@ class ReturnServiceTest {
         assertEquals(1, refunds().size)
         assertEquals(2, inventory.findItem(lamp)?.onHand)
         assertEquals(ReturnStatus.Refunded(refunds().single().refundId), statusOf(orderId))
+    }
+
+    @Test
+    fun testAnEventForAStepTheReturnHasntReachedIsRefusedSoItsTriedAgainRatherThanDropped() = runBlocking {
+        val orderId = placeOrder()
+        val returnId = service.startReturn(orderId, Uuid.random(), mapOf(lamp to 1)).unwrap().returns.single().id
+        val early = RefundSucceeded(returnId.toString(), "re_1", Money.usd(1000).unwrap())
+
+        assertEquals(Err(OrderRefused(UnexpectedReturnStatus(returnId, ReturnStatus.Started))), service.handle(early))
+        assertEquals(ReturnStatus.Started, statusOf(orderId))
+
+        service.handle(StockRestocked(RestockId(returnId.value))).unwrap()
+
+        assertEquals(Ok(Unit), service.handle(early))
+        assertEquals(ReturnStatus.Refunded("re_1"), statusOf(orderId))
+        // Once it has moved past a step, an event for it was handled before, so it's left alone
+        assertEquals(Ok(Unit), service.handle(StockRestocked(RestockId(returnId.value))))
     }
 
     @Test

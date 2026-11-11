@@ -201,6 +201,18 @@ class OrderTest {
     }
 
     @Test
+    fun testAReturnsStepsComeInOrderAndBothWaysOfEndingAreTheEnd() {
+        val refunded = ReturnStatus.Refunded("re_1")
+
+        assertEquals(true, ReturnStatus.Restocked.isPast(ReturnStatus.Started))
+        assertEquals(true, refunded.isPast(ReturnStatus.Restocked))
+        assertEquals(true, ReturnStatus.RefundFailed.isPast(ReturnStatus.Started))
+        assertEquals(false, ReturnStatus.Started.isPast(ReturnStatus.Restocked))
+        assertEquals(false, ReturnStatus.Restocked.isPast(ReturnStatus.Restocked))
+        assertEquals(false, refunded.isPast(ReturnStatus.RefundFailed))
+    }
+
+    @Test
     fun testARefusedRefundEndsTheReturnButItsItemsStillCountAsReturned() {
         val started = returning()
         val restocked = started.applyEvent(started.recordRestocked(returnId, at).unwrap())

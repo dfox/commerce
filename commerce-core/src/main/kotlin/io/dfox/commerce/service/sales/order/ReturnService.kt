@@ -84,7 +84,9 @@ class ReturnService(
 
     /**
      * Records the return's next step, if it's at [from]. One that has moved past it was handled
-     * before, and one that isn't on any order isn't sales'. A version conflict is returned, so the
+     * before, and one that isn't on any order isn't sales'. One that hasn't reached it yet is
+     * refused as the order refuses it, so the event is tried again rather than dropped, and becomes
+     * a dead letter if the return never gets there. A version conflict is returned too, so the
      * event is handled again.
      */
     private suspend fun advance(
@@ -93,7 +95,7 @@ class ReturnService(
         decide: (Order, ReturnId) -> Result<OrderEvent, OrderError>
     ): Result<Unit, ReturnServiceError> {
         val order = orderRepository.findByReturn(returnId) ?: return Ok(Unit)
-        if (order.findReturn(returnId)?.status != from) {
+        if (order.findReturn(returnId)?.status?.isPast(from) == true) {
             return Ok(Unit)
         }
         return record(order) { decide(it, returnId) }.map { }
