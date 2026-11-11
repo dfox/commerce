@@ -51,6 +51,8 @@ Integration events aren't the only thing on the broker. Everything the applicati
 
 A save changes the copy only once the topic has the event. If the topic doesn't confirm it, or the caller stops waiting, the event may or may not be there, so the projection runs again before that aggregate is used again. With no outbox between a save and its topic, there's no gap in which an event that was saved can be lost before it's sent.
 
+**A read catches up with the topic first.** A save publishes to other contexts in the same transaction as its own event, and only then writes the event to its copy, so another context can hear of the change before the copy shows it. If its handler then read the copy, it would find the state before the change, such as a return not yet restocked when its refund comes back. So every read runs the projection up to the topic's end first, which the save that caused the event has already reached, and reads waiting together share a run. [Known gap 33](../README.md#choreography) has the cost.
+
 **Every reader is either a group or a follower.** Subscriptions and the logger are consumer groups, so each keeps its place and sees every record at least once. The event log in the UI follows each topic from its newest records with `EventLog.follow`, belonging to no group, because a live view only needs what's happening now.
 
 ## Who reacts to what

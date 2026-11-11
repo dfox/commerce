@@ -127,6 +127,18 @@ class EventSourcedRepositoryProjectionTest {
     }
 
     @Test
+    fun testAReadSeesAnEventThatReachedTheTopicBeforeTheRepositoryProjectedIt() = runBlocking {
+        val counts = MessageCounts(log, store)
+        counts.save(message("a"))
+
+        // As a save's event is, between its transaction committing, which lets other contexts
+        // hear of it, and the projection writing it to the store
+        log.publish(message("a"))
+
+        assertEquals(2, counts.findCount("a"))
+    }
+
+    @Test
     fun testEventsReadTogetherAreWrittenOnceEachBatchWithEachValueAsTheLastLeftIt() = runBlocking {
         repeat(5) { log.publish(message("a")) }
 

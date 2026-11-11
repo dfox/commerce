@@ -13,7 +13,7 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * A repository whose aggregates are saved as events in a topic, which is the record of truth, and
  * whose copy of them is kept in a [store], so that it needn't fit in memory and survives a
- * restart. Reads go to the store.
+ * restart. Reads go to the store, once it has caught up with the topic.
  *
  * Only the topic's projection writes what the topic holds to the store. It reads the topic in
  * order from where the store says it got to, applies a batch of events at a time with [apply], and
@@ -27,6 +27,11 @@ import kotlin.time.Duration.Companion.seconds
  * event, and waits for the projection to write it, so the next read sees it and saves to the same
  * aggregate take turns. Saves that wait together share one run of the projection. Only one copy of
  * the application may write, since the topic itself can't refuse a stale event.
+ *
+ * A read runs the projection first too, so it sees every event the topic had when it was asked,
+ * not only those saved by this repository. A save publishes to other logs before its own copy has
+ * its event, so another context can hear of the change straight away, and its handler would
+ * otherwise read a copy that doesn't show it yet. Reads waiting together share a run, as saves do.
  *
  * If recording or projecting fails, or the caller stops waiting, the topic may have the event
  * while the store doesn't, so that aggregate can't be trusted until the projection has run again,
@@ -62,7 +67,7 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
 
     /** Runs [block] once the store has caught up with the topic, for a read that needs no lock */
     protected suspend fun <T> read(block: suspend () -> T): T {
-        load()
+        project()
         return block()
     }
 
@@ -71,7 +76,7 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
      * waits for the store to catch up again first if it can't be trusted
      */
     protected suspend fun <T> read(key: K, block: suspend () -> T): T {
-        load()
+        project()
         if (key in unsure) {
             withLock(key) {}
         }
