@@ -13,7 +13,7 @@ The domain is split into bounded contexts: parts that each have their own model 
 | **Sales** | `sales.cart`, `sales.checkout`, `sales.order` | Shopping, buying and returning: carts, the `Checkout` that fixes prices and decides whether a purchase can go ahead, and orders with their returns |
 | **Payments** | `payments` | Taking and refunding money, in the language of card processors' APIs |
 
-Each context is a package under `domain`, and the same names group `service` and `infrastructure`, such as `service.sales.checkout` and `infrastructure.sales.checkout`. Reporting, such as revenue and product sales, is a read side built from sales' events, in `service.reporting` and `infrastructure.reporting`. `AdminService` serves the admin page across contexts, so it's in `service.backoffice` rather than in any one of them.
+Each context is a package under `domain`, and the same names group `service` and `infrastructure`, such as `service.sales.checkout` and `infrastructure.sales.checkout`. Reporting, such as revenue and product sales, is a read side built from sales' events, in `service.reporting` and `infrastructure.reporting`. `AdminService` serves the admin page across contexts, so it's in `service.backoffice` rather than in any one of them. Dead letters, in `domain.operations.deadletter`, are about running the application rather than the business, so operations isn't a context either, and no context depends on it. See [Dead letters](processes.md#dead-letters).
 
 ## The map
 

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { httpError } from "./apiError";
+import { ActionButton } from "./ActionButton";
+import { httpError, responseError } from "./apiError";
+import { DeadLettersTable } from "./DeadLettersTable";
 import i18n, { apiFetch } from "./i18n";
 
 // Matches Messaging.kt, Subscription.kt and their neighbours on the server
@@ -23,6 +25,13 @@ type Messaging = {
   subscriptions: Subscription[];
 };
 
+// Matches ReplayRun.kt on the server
+type ReplayRun = {
+  replayed: number;
+  failed: number;
+  skipped: number;
+};
+
 type SubscriptionsState =
   | { status: "loading" }
   | { status: "error"; message: string }
@@ -38,12 +47,32 @@ async function fetchMessaging(signal: AbortSignal): Promise<Messaging> {
   return response.json();
 }
 
+async function replayAll(subscription: string): Promise<ReplayRun> {
+  const response = await apiFetch(`/admin/subscriptions/${encodeURIComponent(subscription)}/replay`, {
+    method: "POST",
+  });
+  if (!response.ok) {
+    throw await responseError(response, i18n.t("errors.replayAll"));
+  }
+  return response.json();
+}
+
 // Each context's events are saved in its log, and the other contexts react to them through
 // subscriptions to that log. A subscription can lag, and refreshing every second shows it catch
 // up, such as just after a return or a sale.
 export function SubscriptionsTable({ onError }: { onError: (message: string) => void }) {
   const { t } = useTranslation();
   const [state, setState] = useState<SubscriptionsState>({ status: "loading" });
+  // Changes whenever the dead letters may have, so their list is read again
+  const [deadLettersVersion, setDeadLettersVersion] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [replaying, setReplaying] = useState(false);
+
+  const waiting =
+    state.status === "loaded"
+      ? state.messaging.subscriptions.reduce((total, subscription) => total + subscription.deadLetters, 0)
+      : 0;
+  useEffect(() => setDeadLettersVersion((version) => version + 1), [waiting]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -70,6 +99,20 @@ export function SubscriptionsTable({ onError }: { onError: (message: string) => 
       controller.abort();
     };
   }, [i18n.language]);
+
+  // The list is read again whether or not the replay worked, as after any other action
+  async function replayAllFrom(subscription: string) {
+    setReplaying(true);
+    try {
+      const run = await replayAll(subscription);
+      setNotice(i18n.t("admin.replayRun", { subscription, ...run }));
+    } catch (error) {
+      onError((error as Error).message);
+    } finally {
+      setReplaying(false);
+      setDeadLettersVersion((version) => version + 1);
+    }
+  }
 
   if (state.status === "loading") {
     return <p>{t("loading")}</p>;
@@ -104,12 +147,27 @@ export function SubscriptionsTable({ onError }: { onError: (message: string) => 
                 ))}
               </td>
               <td className="number">{subscription.backlog}</td>
-              <td className="number">{subscription.deadLetters}</td>
+              <td className="number">
+                {subscription.deadLetters}
+                {subscription.deadLetters > 0 && (
+                  <div>
+                    <ActionButton
+                      disabled={replaying}
+                      aria-label={t("admin.replayAllLabel", { subscription: subscription.name })}
+                      onClick={() => void replayAllFrom(subscription.name)}
+                    >
+                      {t("admin.replayAll")}
+                    </ActionButton>
+                  </div>
+                )}
+              </td>
               <td>{subscription.lastError ?? "—"}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      <p role="status">{notice}</p>
+      <DeadLettersTable version={deadLettersVersion} onChanged={setNotice} onError={onError} />
     </div>
   );
 }

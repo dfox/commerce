@@ -1,0 +1,21 @@
+[ {
+  "type" : "record",
+  "name" : "DeadLetterReplayed",
+  "namespace" : "io.dfox.commerce.avro.deadletters",
+  "fields" : [ {
+    "name" : "deadLetterId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  } ]
+} ]

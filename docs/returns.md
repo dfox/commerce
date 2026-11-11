@@ -43,7 +43,7 @@ The sales report counts each sale and refund once, by its place in sales' log, a
 
 ## Carrying on after a failure
 
-If the processor is unavailable, `RefundService` returns an error, the `payments-from-sales` subscription asks the log to try the event again, and it's tried again, a little later each time, until it goes through. An outage of more than about 80 seconds makes it a dead letter, for a person to deal with. The return waits at `RESTOCKED`, and the Subscriptions view shows the event in the subscription's backlog, with its latest error. `testAReturnWaitsForAnUnavailableProcessorAndFinishesWhenItIsBack` shows it.
+If the processor is unavailable, `RefundService` returns an error, the `payments-from-sales` subscription asks the log to try the event again, and it's tried again, a little later each time, until it goes through. An outage of more than about 80 seconds makes it a dead letter, for a person to replay from the Subscriptions view once the processor is back. See [Dead letters](processes.md#dead-letters). The return waits at `RESTOCKED`, and the Subscriptions view shows the event in the subscription's backlog, with its latest error. `testAReturnWaitsForAnUnavailableProcessorAndFinishesWhenItIsBack` shows it.
 
 ## A refused refund isn't undone
 

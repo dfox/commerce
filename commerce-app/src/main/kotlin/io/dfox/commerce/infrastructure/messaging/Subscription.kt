@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.messaging
 
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.getError
@@ -7,7 +9,7 @@ import io.dfox.commerce.domain.IntegrationEvent
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceFailure
 import io.dfox.commerce.service.ServiceLog
-import io.dfox.commerce.service.SubscriptionStatus
+import io.dfox.commerce.service.backoffice.ReplayFailure
 import io.dfox.commerce.service.now
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -26,16 +28,27 @@ data class SubscriptionHandlerFailed(
     override val cause: Exception
 ): ServiceFailure
 
+/** The log set a record aside, but recording it as a dead letter failed, which is a bug or an outage */
+data class DeadLetterRecordFailed(
+    override val createdAt: Instant,
+    val subscription: String,
+    val record: LogRecord<*>,
+    override val cause: Exception
+): ServiceFailure
+
 /**
  * Hands each event in [log] to [handle], as the consumer group [name]. It says only what happened
  * to each record, handled or to be tried again, and the log decides how: when to retry, and when
- * to set one that keeps failing aside as a dead letter. Every event can arrive more than once, so [handle] must be safe
- * to run twice. A handler that throws, and a record that becomes a dead letter, are reported to [serviceLog].
+ * to set one that keeps failing aside as a dead letter, which goes to [deadLetters] for a person to
+ * look at. Every event can arrive more than once, or be replayed long after, so [handle] must be
+ * safe to run twice and must check the current state. A handler that throws, and a record that
+ * becomes a dead letter, are reported to [serviceLog].
  */
 class Subscription<E : IntegrationEvent> private constructor(
     val name: String,
     private val log: EventLog<E>,
     private val serviceLog: ServiceLog,
+    private val deadLetters: DeadLetterRecorder,
     private val pollInterval: Duration,
     private val clock: () -> Instant,
     private val handle: suspend (LogRecord<E>, E) -> Result<Unit, ServiceError>
@@ -44,10 +57,11 @@ class Subscription<E : IntegrationEvent> private constructor(
         name: String,
         log: EventLog<E>,
         serviceLog: ServiceLog,
+        deadLetters: DeadLetterRecorder = DeadLetterRecorder.NONE,
         pollInterval: Duration = 1.seconds,
         clock: () -> Instant = ::now,
         handle: suspend (E) -> Result<Unit, ServiceError>
-    ) : this(name, log, serviceLog, pollInterval, clock, { _: LogRecord<E>, event: E -> handle(event) })
+    ) : this(name, log, serviceLog, deadLetters, pollInterval, clock, { _: LogRecord<E>, event: E -> handle(event) })
 
     private val consumer = log.consumer(name)
 
@@ -70,7 +84,7 @@ class Subscription<E : IntegrationEvent> private constructor(
                     handled += 1
                 }
                 else {
-                    consumer.retryLater(record, error)?.let { deadLetter -> serviceLog.recordEvent(deadLetter) }
+                    consumer.retryLater(record, error)?.let { deadLettered -> setAside(deadLettered) }
                     failed = true
                     break
                 }
@@ -79,17 +93,21 @@ class Subscription<E : IntegrationEvent> private constructor(
         return Run(handled, failed)
     }
 
-    suspend fun status(): SubscriptionStatus {
-        val progress = consumer.progress()
-        return SubscriptionStatus(
-            name,
-            source = log.name,
-            backlog = progress.backlog,
-            deadLetters = progress.deadLetters,
-            lastError = progress.lastError,
-            partitions = progress.partitions
-        )
+    /**
+     * Reads the record at [position] in its log afresh and handles it once, for a person replaying
+     * a dead letter. It's neither retried nor acknowledged, since the group has moved past it.
+     */
+    suspend fun replay(position: String): Result<Unit, ReplayFailure> {
+        val record = log.read(log.positionOf(position)) ?: return Err(ReplayFailure("${log.name} no longer holds $position"))
+        return attempt(record)?.let { reason -> Err(ReplayFailure(reason)) } ?: Ok(Unit)
     }
+
+    /** The log this reads, such as "sales" */
+    val source: String
+        get() = log.name
+
+    /** How far it has got through [source] */
+    suspend fun progress(): ConsumerProgress = consumer.progress()
 
     /**
      * Keeps handling events until [scope] is cancelled. The log wakes it when a record arrives or
@@ -98,6 +116,21 @@ class Subscription<E : IntegrationEvent> private constructor(
     fun launchIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.Default) {
         while (true) {
             val _ = runOnce(wait = pollInterval)
+        }
+    }
+
+    /**
+     * Reports that the log set [deadLettered]'s record aside, and records it as a dead letter. The
+     * log has already moved past it, so if recording fails, the report is all that's left of it.
+     */
+    private suspend fun setAside(deadLettered: EventDeadLettered) {
+        serviceLog.recordEvent(deadLettered)
+        try {
+            deadLetters.record(deadLettered)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            serviceLog.recordEvent(DeadLetterRecordFailed(clock(), name, deadLettered.record, cause = e))
         }
     }
 
@@ -127,7 +160,8 @@ class Subscription<E : IntegrationEvent> private constructor(
             name: String,
             log: EventLog<E>,
             serviceLog: ServiceLog,
+            deadLetters: DeadLetterRecorder,
             handle: suspend (LogRecord<E>, E) -> Result<Unit, ServiceError>
-        ): Subscription<E> = Subscription(name, log, serviceLog, 1.seconds, ::now, handle)
+        ): Subscription<E> = Subscription(name, log, serviceLog, deadLetters, 1.seconds, ::now, handle)
     }
 }

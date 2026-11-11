@@ -12,6 +12,13 @@ import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductText
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.inventory.InventoryEvent
+import io.dfox.commerce.domain.operations.deadletter.DeadLetter
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterDismissed
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterEvent
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterId
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterReplayFailed
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterReplayed
+import io.dfox.commerce.domain.operations.deadletter.DismissalReason
 import io.dfox.commerce.domain.inventory.ReleaseReason
 import io.dfox.commerce.domain.inventory.StockPinned
 import io.dfox.commerce.domain.inventory.StockUnpinned
@@ -287,6 +294,35 @@ class AvroMappingTest {
                 ReservationUnpinned(reservationId, sequenceNumber = 3, createdAt = at),
                 ReservationCommitted(reservationId, sequenceNumber = 4, createdAt = at)
             ) + released
+        )
+    }
+
+    @Test
+    fun testReadsBackEveryDeadLetterEventWithOrWithoutTheEventsType() {
+        val deadLetterId = DeadLetterId.random()
+        // A record that couldn't be read has no type
+        val deadLettered = listOf("ReturnAccepted", null).map { eventType ->
+            DeadLetter.create(
+                deadLetterId,
+                subscription = "inventory-from-sales",
+                source = "sales",
+                position = "1@42",
+                key = "order-1",
+                eventType,
+                reason = "InventoryRefused",
+                attempts = 10,
+                at = at
+            )
+        }
+
+        assertReadsBack(
+            DeadLetterAvro,
+            DeadLetterEvent::class,
+            deadLettered + listOf(
+                DeadLetterReplayFailed(deadLetterId, sequenceNumber = 1, createdAt = at, reason = "Can't be read"),
+                DeadLetterReplayed(deadLetterId, sequenceNumber = 2, createdAt = at),
+                DeadLetterDismissed(deadLetterId, sequenceNumber = 2, createdAt = at, reason = DismissalReason.of("Refunded by hand").unwrap())
+            )
         )
     }
 

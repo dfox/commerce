@@ -35,6 +35,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.TimeSource
 import kotlin.time.toJavaDuration
 
 /**
@@ -49,9 +50,8 @@ internal const val TYPE_HEADER = "commerce.type"
  *
  * Kafka has no retries of its own, so each consumer keeps them, as the log in memory does: a
  * record that fails is tried again after [retryDelay], doubling up to [maxRetryDelay], and after
- * [maxAttempts] it's copied as a dead letter to a topic of its own, named for the topic and group,
- * such as "commerce.sales.inventory-from-sales.dead-letters". Attempts are only counted in memory, so a restart
- * starts them again.
+ * [maxAttempts] the group moves past it, leaving it in the topic, which keeps every record, for a
+ * replay to read. Attempts are only counted in memory, so a restart starts them again.
  */
 internal class KafkaEventLog<E : Any>(
     private val spec: TopicSpec<E>,
@@ -92,6 +92,32 @@ internal class KafkaEventLog<E : Any>(
         val value = AvroCodec.encode(record)
         return ProducerRecord(topic, null, spec.key(event), value, headers)
     }
+
+    // Its own consumer, since a replay is rare, and the kept reader may be part way through a read
+    override suspend fun read(position: LogPosition): LogRecord<E>? =
+        withContext(Dispatchers.IO) {
+            val (partition, offset) = partitionOffsetOf(position)
+            connection.consumer(group = null).use { consumer ->
+                consumer.assign(listOf(partition))
+                val start = consumer.beginningOffsets(listOf(partition)).getValue(partition)
+                val end = consumer.endOffsets(listOf(partition)).getValue(partition)
+                if (offset !in start..<end) {
+                    return@use null
+                }
+                consumer.seek(partition, offset)
+                // A transaction's marker or an aborted record is never returned, so the first
+                // record that comes back may be past the one asked for
+                val deadline = TimeSource.Monotonic.markNow() + READ_WAIT
+                var records = consumer.poll(READ_POLL.toJavaDuration()).records(partition)
+                while (records.isEmpty() && consumer.position(partition) <= offset) {
+                    if (deadline.hasPassedNow()) {
+                        throw IllegalStateException("$name didn't return $position within $READ_WAIT")
+                    }
+                    records = consumer.poll(READ_POLL.toJavaDuration()).records(partition)
+                }
+                records.firstOrNull()?.takeIf { it.offset() == offset }?.let(::read)
+            }
+        }
 
     override fun consumer(group: String): EventConsumer<E> = Consumer(group)
 
@@ -224,11 +250,6 @@ internal class KafkaEventLog<E : Any>(
 
         private val retryAt = mutableMapOf<TopicPartition, Instant>()
 
-        // The last poll's records as they arrived, so that a dead letter can be copied as it was
-        private val polled = mutableMapOf<TopicPartition, List<ConsumerRecord<String, ByteArray>>>()
-
-        private var deadLetters = 0
-
         private var lastError: String? = null
 
         init {
@@ -259,7 +280,6 @@ internal class KafkaEventLog<E : Any>(
                 val untilRetry = waiting.mapNotNull { retryAt[it] }.minOrNull()?.let { it - at }
                 val timeout = untilRetry?.let { minOf(wait, it) } ?: wait
                 val records = consumer.poll(timeout.coerceAtLeast(Duration.ZERO).toJavaDuration())
-                polled.clear()
                 due.mapNotNull { partition ->
                     val received = records.records(partition).take(max)
                     // Retention dropped what the group hadn't reached, so it carries on from the oldest left
@@ -268,7 +288,11 @@ internal class KafkaEventLog<E : Any>(
                             next[partition] = first
                         }
                     }
-                    polled[partition] = received
+                    // A transaction's commit marker takes an offset but is never delivered, so when
+                    // only markers are left, the group moves past them rather than stay one behind
+                    if (received.isEmpty() && consumer.position(partition) > next.getValue(partition)) {
+                        skipTo(partition, consumer.position(partition))
+                    }
                     received.map { read(it) }.takeIf { it.isNotEmpty() }
                 }
             }
@@ -289,9 +313,7 @@ internal class KafkaEventLog<E : Any>(
                 val tries = (attempts[partition] ?: 0) + 1
                 lastError = reason
                 if (tries >= maxAttempts) {
-                    deadLetter(partition, offset, reason, tries)
                     moveFrom(partition, offset)
-                    deadLetters += 1
                     EventDeadLettered(
                         createdAt = clock(),
                         group,
@@ -315,34 +337,23 @@ internal class KafkaEventLog<E : Any>(
                 }
                 ConsumerProgress(
                     backlog = progress.sumOf { it.end - it.handled },
-                    deadLetters = deadLetters,
                     lastError = lastError,
                     partitions = progress
                 )
             }
 
         /** Commits past [offset] in [partition], so the group won't see it again */
-        private fun moveFrom(partition: TopicPartition, offset: Long) {
-            consumer.commitSync(mapOf(partition to OffsetAndMetadata(offset + 1)))
-            next[partition] = offset + 1
+        private fun moveFrom(partition: TopicPartition, offset: Long) = skipTo(partition, offset + 1)
+
+        /** Commits [offset] as the group's place in [partition] */
+        private fun skipTo(partition: TopicPartition, offset: Long) {
+            consumer.commitSync(mapOf(partition to OffsetAndMetadata(offset)))
+            next[partition] = offset
             val _ = attempts.remove(partition)
             val _ = retryAt.remove(partition)
             if (retryAt.isEmpty()) {
                 lastError = null
             }
-        }
-
-        /** Copies the record at [offset] to the group's dead-letter topic as it arrived, saying why it's there */
-        private suspend fun deadLetter(partition: TopicPartition, offset: Long, reason: String, tries: Int) {
-            val record = polled[partition]?.firstOrNull { it.offset() == offset }
-                ?: throw IllegalStateException("$group gave up on ${partition}@$offset, which the last poll didn't return")
-            val deadLetterTopic = "$topic.$group.dead-letters"
-            connection.createTopic(deadLetterTopic)
-            val headers = RecordHeaders(record.headers().toArray())
-                .add(DEAD_LETTER_FROM, "$partition@$offset".toByteArray())
-                .add(DEAD_LETTER_REASON, reason.toByteArray())
-                .add(DEAD_LETTER_ATTEMPTS, tries.toString().toByteArray())
-            connection.send(ProducerRecord(deadLetterTopic, null, record.key(), record.value(), headers))
         }
 
         /** Twice as long after each failure of the same record, up to [maxRetryDelay] */
@@ -359,8 +370,8 @@ internal class KafkaEventLog<E : Any>(
     private companion object {
         val READ_POLL = 100.milliseconds
         val FOLLOW_POLL = 500.milliseconds
-        const val DEAD_LETTER_FROM = "commerce.dead-letter.from"
-        const val DEAD_LETTER_REASON = "commerce.dead-letter.reason"
-        const val DEAD_LETTER_ATTEMPTS = "commerce.dead-letter.attempts"
+
+        /** How long reading one record waits for the broker, which is a moment on a healthy one */
+        val READ_WAIT = 10.seconds
     }
 }

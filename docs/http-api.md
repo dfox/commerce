@@ -22,7 +22,11 @@
 | `POST /admin/orders/{id}/returns` | Start returning items from an order, as `{"requestId":…,"lines":[{"productId":…,"quantity":1}]}`, where `requestId` is a UUID the client makes once and sends again with any retry. Returns 201 with the order, with the return `STARTED`, and how many of each line can still come back. The same request sent again returns the order without starting a second return, and sent again with other items is 409 `RETURN_REQUEST_REUSED`. Inventory, payments and sales finish it on their own a moment later. See [Returns](returns.md). |
 | `GET /admin/sales` | Units sold and revenue for each product that has sold, best seller first, and how many orders they're counted from. It can be a moment behind the latest order. |
 | `POST /admin/sales/rebuild` | Throw the sales away and build them again from everything in sales' log, and return them |
-| `GET /admin/subscriptions` | How far events have got between contexts: for each subscription, its progress in each partition, its backlog, how many events became dead letters, and its latest error |
+| `GET /admin/subscriptions` | How far events have got between contexts: for each subscription, its progress in each partition, its backlog, how many of its dead letters are waiting, and its latest error |
+| `POST /admin/subscriptions/{name}/replay` | Replay every dead letter waiting from the subscription, oldest first, and say how many were replayed, failed again, or were left behind an older one with the same key that failed |
+| `GET /admin/dead-letters` | A page of the dead letters that are waiting, oldest first, each with where its record is and why it failed. See [Dead letters](processes.md#dead-letters). |
+| `POST /admin/dead-letters/{id}/replay` | Hand the record to its subscription again, and return the dead letter, replayed. 409 `REPLAY_FAILED` with the reason if it fails again, which leaves it waiting, and 409 `EARLIER_DEAD_LETTER_WAITING` if an older one with the same key has to be dealt with first. |
+| `POST /admin/dead-letters/{id}/dismiss` | Set it aside for good, as `{"reason":…}`, without handling it. 400 `INVALID_DISMISSAL` without a reason. |
 | `GET /admin/products` | A page of products in SKU order, with their versions and stock levels |
 | `GET /admin/products/{id}` | One product with its version and stock levels, or 404 |
 | `POST /admin/products` | Create a product, with no stock. Returns 201. |

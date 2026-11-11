@@ -62,6 +62,20 @@ sealed class ApiError(val code: String) {
 
     data class StockLimitExceeded(val onHand: Int, val received: Int): ApiError("STOCK_LIMIT_EXCEEDED")
 
+    /** It has already been replayed or dismissed */
+    data object DeadLetterClosed: ApiError("DEAD_LETTER_CLOSED")
+
+    /** Someone else replayed or dismissed it at the same moment */
+    data object DeadLetterChanged: ApiError("DEAD_LETTER_CHANGED")
+
+    /** [earlierId] is waiting with the same key, so it has to be dealt with first */
+    data class EarlierDeadLetterWaiting(val earlierId: Uuid): ApiError("EARLIER_DEAD_LETTER_WAITING")
+
+    /** Replaying it failed, for [reason], in the words of whatever failed, so it's still waiting */
+    data class ReplayFailed(val reason: String): ApiError("REPLAY_FAILED")
+
+    data class InvalidDismissal(val problems: List<FieldProblem>): ApiError("INVALID_DISMISSAL")
+
     data class Shortage(
         val productId: Uuid,
         val name: String,

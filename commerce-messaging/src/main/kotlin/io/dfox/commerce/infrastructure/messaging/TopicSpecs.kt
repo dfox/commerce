@@ -4,6 +4,7 @@ import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.inventory.ReservationEvent
 import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterEvent
 import io.dfox.commerce.domain.payments.PaymentEvent
 import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
 import io.dfox.commerce.domain.sales.cart.CartEvent
@@ -36,6 +37,8 @@ object TopicSpecs {
 
     /** A payment's webhooks are kept in order by its reference, and the few without one together */
     val paymentWebhooks = TopicSpec<PaymentEvent>("payment-webhooks") { it.reference ?: UNREFERENCED }
+
+    val deadLetters = TopicSpec<DeadLetterEvent>("dead-letters") { it.deadLetterId.toString() }
 
     val operations = TopicSpec<OperationRecord>("operations") { it.source }
 

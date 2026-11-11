@@ -58,7 +58,8 @@
     "showMore": "Show more",
     "allShown": "Everything is showing.",
     "showMoreProducts": "Show more products",
-    "showMoreOrders": "Show more orders"
+    "showMoreOrders": "Show more orders",
+    "showMoreDeadLetters": "Show more dead letters"
   },
   "admin": {
     "title": "Admin",
@@ -128,7 +129,29 @@
     "partitionProgress": "Partition {{partition}}: {{handled}} of {{end}}",
     "backlog": "Backlog",
     "deadLetters": "Dead letters",
-    "lastError": "Last error"
+    "lastError": "Last error",
+    "deadLettersTitle": "Dead letters waiting",
+    "deadLettersIntro": "A record that a subscription failed to handle ten times is set aside here, so the records behind it can go on. Look at why it failed, then replay it, which hands it to the subscription again, or dismiss it with a reason. A replay goes through the subscription's own checks, so a record that no longer fits is refused rather than applied.",
+    "noDeadLetters": "No dead letters are waiting.",
+    "deadLetteredAt": "Set aside",
+    "record": "Record",
+    "recordAt": "{{source}} {{position}}, key {{key}}",
+    "unreadableRecord": "Couldn't be read",
+    "whyItFailed": "Why it failed",
+    "attempts": "{{count}} attempts",
+    "failedReplays_one": "Replayed {{count}} time without success",
+    "failedReplays_other": "Replayed {{count}} times without success",
+    "replay": "Replay",
+    "replayLabel": "Replay dead letter {{id}}",
+    "dismiss": "Dismiss",
+    "dismissLabel": "Dismiss dead letter {{id}}",
+    "dismissalReason": "Why it shouldn't be handled",
+    "cancelDismiss": "Cancel",
+    "replayAll": "Replay all",
+    "replayAllLabel": "Replay every dead letter from {{subscription}}",
+    "replayRun": "{{subscription}}: {{replayed}} replayed, {{failed}} failed again, {{skipped}} left behind an earlier one",
+    "deadLetterReplayed": "Dead letter {{id}} was replayed",
+    "deadLetterDismissed": "Dead letter {{id}} was dismissed"
   },
   "eventLog": {
     "title": "Event log",
@@ -250,6 +273,14 @@
     "returnRequestReused": "This return was already started with other items. Close the form and start a new one",
     "returnExceedsPurchase_one": "Only {{count}} of an item can still be returned",
     "returnExceedsPurchase_other": "Only {{count}} of an item can still be returned",
-    "loadSubscriptions": "Could not load the subscriptions"
+    "loadSubscriptions": "Could not load the subscriptions",
+    "loadDeadLetters": "Could not load the dead letters",
+    "replayDeadLetter": "Could not replay the dead letter",
+    "dismissDeadLetter": "Could not dismiss the dead letter",
+    "replayAll": "Could not replay the dead letters",
+    "deadLetterClosed": "This dead letter has already been replayed or dismissed",
+    "deadLetterChanged": "Someone else dealt with this dead letter at the same moment",
+    "earlierDeadLetterWaiting": "Dead letter {{id}} has the same key and is older, so deal with it first",
+    "replayFailed": "The replay failed: {{reason}}"
   }
 }

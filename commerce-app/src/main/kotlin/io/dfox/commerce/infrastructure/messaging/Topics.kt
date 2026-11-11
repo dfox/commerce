@@ -4,6 +4,7 @@ import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.inventory.ReservationEvent
 import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterEvent
 import io.dfox.commerce.domain.payments.PaymentEvent
 import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
 import io.dfox.commerce.domain.sales.cart.CartEvent
@@ -13,8 +14,9 @@ import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 
 /**
  * Every topic on the broker. Each context's integration events are a contract with the others,
- * each family of domain events is the record of what its aggregates did, and operations holds
- * what services did and the errors they returned, for the people running the application.
+ * each family of domain events is the record of what its aggregates did, dead letters are what
+ * the subscriptions gave up on and what people did about them, and operations holds what services
+ * did and the errors they returned, for the people running the application.
  * [transactions] publishes to several of them as one, for an aggregate's change that others must
  * hear of in the same step.
  */
@@ -29,12 +31,26 @@ class Topics(
     val stock: EventLog<InventoryEvent> = InMemoryEventLog(TopicSpecs.stock),
     val reservations: EventLog<ReservationEvent> = InMemoryEventLog(TopicSpecs.reservations),
     val paymentWebhooks: EventLog<PaymentEvent> = InMemoryEventLog(TopicSpecs.paymentWebhooks),
+    val deadLetters: EventLog<DeadLetterEvent> = InMemoryEventLog(TopicSpecs.deadLetters),
     // Every refused request adds to it, so it keeps only the newest
     val operations: EventLog<OperationRecord> = InMemoryEventLog(TopicSpecs.operations, retention = OPERATIONS_RETENTION),
     val transactions: LogTransactions = InMemoryLogTransactions
 ) {
     val all: List<EventLog<*>> =
-        listOf(sales, inventory, payments, carts, checkouts, orders, products, stock, reservations, paymentWebhooks, operations)
+        listOf(
+            sales,
+            inventory,
+            payments,
+            carts,
+            checkouts,
+            orders,
+            products,
+            stock,
+            reservations,
+            paymentWebhooks,
+            deadLetters,
+            operations
+        )
 
     private companion object {
         const val OPERATIONS_RETENTION = 10_000

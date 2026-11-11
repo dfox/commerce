@@ -1,0 +1,39 @@
+/** What happened to each record a subscription gave up on, on the dead-letters topic */
+@namespace("io.dfox.commerce.avro.deadletters")
+protocol DeadLetters {
+    /**
+     * A dead letter's first event, whose sequence number is always 0. position is where the record
+     * is in source, as the log wrote it, and eventType is null if the record couldn't be read.
+     */
+    record DeadLettered {
+        uuid deadLetterId;
+        @logicalType("timestamp-nanos") long createdAt;
+        string subscription;
+        string source;
+        string position;
+        string key;
+        union { null, string } eventType = null;
+        string reason;
+        int attempts;
+    }
+
+    record DeadLetterReplayed {
+        uuid deadLetterId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+    }
+
+    record DeadLetterReplayFailed {
+        uuid deadLetterId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        string reason;
+    }
+
+    record DeadLetterDismissed {
+        uuid deadLetterId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        string reason;
+    }
+}

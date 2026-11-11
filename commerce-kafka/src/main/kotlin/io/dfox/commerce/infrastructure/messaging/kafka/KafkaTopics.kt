@@ -4,6 +4,7 @@ import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.inventory.ReservationEvent
 import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterEvent
 import io.dfox.commerce.domain.payments.PaymentEvent
 import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
 import io.dfox.commerce.domain.sales.cart.CartEvent
@@ -13,6 +14,7 @@ import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.avro.AvroMapping
 import io.dfox.commerce.infrastructure.avro.CartAvro
 import io.dfox.commerce.infrastructure.avro.CheckoutAvro
+import io.dfox.commerce.infrastructure.avro.DeadLetterAvro
 import io.dfox.commerce.infrastructure.avro.InventoryAvro
 import io.dfox.commerce.infrastructure.avro.OperationAvro
 import io.dfox.commerce.infrastructure.avro.OrderAvro
@@ -52,6 +54,7 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
     val stock: EventLog<InventoryEvent> = log(TopicSpecs.stock, StockAvro)
     val reservations: EventLog<ReservationEvent> = log(TopicSpecs.reservations, ReservationAvro)
     val paymentWebhooks: EventLog<PaymentEvent> = log(TopicSpecs.paymentWebhooks, PaymentWebhookAvro)
+    val deadLetters: EventLog<DeadLetterEvent> = log(TopicSpecs.deadLetters, DeadLetterAvro)
     val operations: EventLog<OperationRecord> = log(TopicSpecs.operations, OperationAvro)
 
     private fun <E : Any> log(spec: TopicSpec<E>, mapping: AvroMapping<E>): EventLog<E> =
@@ -103,7 +106,8 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
             TopicSpecs.products,
             TopicSpecs.stock,
             TopicSpecs.reservations,
-            TopicSpecs.paymentWebhooks
+            TopicSpecs.paymentWebhooks,
+            TopicSpecs.deadLetters
         )
     }
 }

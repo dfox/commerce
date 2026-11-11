@@ -54,6 +54,7 @@ fun main(args: Array<String>) {
             checkoutService = dependencies.checkoutService,
             adminService = dependencies.adminService,
             returnService = dependencies.returnService,
+            deadLetterService = dependencies.deadLetterService,
             eventFeed = dependencies.eventFeed
         )
 
@@ -79,6 +80,7 @@ private fun topicsOn(kafka: KafkaTopics): Topics =
         stock = kafka.stock,
         reservations = kafka.reservations,
         paymentWebhooks = kafka.paymentWebhooks,
+        deadLetters = kafka.deadLetters,
         operations = kafka.operations,
         transactions = kafka.transactions
     )

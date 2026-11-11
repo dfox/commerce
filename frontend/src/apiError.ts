@@ -64,7 +64,12 @@ type ApiError =
   | { code: "PAYMENT_DECLINED"; reason: DeclineReason }
   | { code: "INVALID_PAYMENT_METHOD" }
   | { code: "PAYMENT_UNAVAILABLE" }
-  | { code: "PRODUCTS_NOT_FOUND"; productIds: string[] };
+  | { code: "PRODUCTS_NOT_FOUND"; productIds: string[] }
+  | { code: "DEAD_LETTER_CLOSED" }
+  | { code: "DEAD_LETTER_CHANGED" }
+  | { code: "EARLIER_DEAD_LETTER_WAITING"; earlierId: string }
+  | { code: "REPLAY_FAILED"; reason: string }
+  | { code: "INVALID_DISMISSAL"; problems: FieldProblem[] };
 
 function shortageMessage({ name, available }: Shortage): string {
   return available === 0
@@ -90,6 +95,9 @@ function fieldLabel(field: string): string {
   }
   if (first === "price") {
     return i18n.t("products.price");
+  }
+  if (first === "reason") {
+    return i18n.t("admin.dismissalReason");
   }
   return field;
 }
@@ -183,6 +191,17 @@ function apiErrorMessage(error: Exclude<ApiError, { code: "INVALID_PRODUCT" }>):
       return i18n.t("errors.paymentUnavailable");
     case "PRODUCTS_NOT_FOUND":
       return i18n.t("errors.productsNotFound", { count: error.productIds.length });
+    case "DEAD_LETTER_CLOSED":
+      return i18n.t("errors.deadLetterClosed");
+    case "DEAD_LETTER_CHANGED":
+      return i18n.t("errors.deadLetterChanged");
+    case "EARLIER_DEAD_LETTER_WAITING":
+      return i18n.t("errors.earlierDeadLetterWaiting", { id: error.earlierId.slice(0, 8) });
+    // The reason is the server's own words, such as a handler's error, so it's shown as it is
+    case "REPLAY_FAILED":
+      return i18n.t("errors.replayFailed", { reason: error.reason });
+    case "INVALID_DISMISSAL":
+      return error.problems.map(problemMessage).join(i18n.t("errors.shortageSeparator"));
   }
 }
 

@@ -1,0 +1,65 @@
+[ {
+  "type" : "record",
+  "name" : "DeadLetter",
+  "namespace" : "io.dfox.commerce.avro.stored",
+  "doc" : "closedAt is set unless it's WAITING, and dismissalReason only when it's DISMISSED",
+  "fields" : [ {
+    "name" : "deadLetterId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "version",
+    "type" : "int"
+  }, {
+    "name" : "subscription",
+    "type" : "string"
+  }, {
+    "name" : "source",
+    "type" : "string"
+  }, {
+    "name" : "position",
+    "type" : "string"
+  }, {
+    "name" : "key",
+    "type" : "string"
+  }, {
+    "name" : "eventType",
+    "type" : [ "null", "string" ],
+    "default" : null
+  }, {
+    "name" : "reason",
+    "type" : "string"
+  }, {
+    "name" : "attempts",
+    "type" : "int"
+  }, {
+    "name" : "failedReplays",
+    "type" : "int"
+  }, {
+    "name" : "deadLetteredAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "status",
+    "type" : {
+      "type" : "enum",
+      "name" : "DeadLetterStatus",
+      "symbols" : [ "WAITING", "REPLAYED", "DISMISSED" ]
+    }
+  }, {
+    "name" : "closedAt",
+    "type" : [ "null", {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    } ],
+    "default" : null
+  }, {
+    "name" : "dismissalReason",
+    "type" : [ "null", "string" ],
+    "default" : null
+  } ]
+} ]

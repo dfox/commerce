@@ -24,6 +24,12 @@ interface EventLog<E : Any> {
      */
     fun positionOf(encoded: String): LogPosition
 
+    /**
+     * The record at [position], or null if the log no longer holds one there, such as one that
+     * retention dropped. It belongs to no group, so reading it moves no one's place.
+     */
+    suspend fun read(position: LogPosition): LogRecord<E>?
+
     /** A consumer in [group], which reads from the start the first time */
     fun consumer(group: String): EventConsumer<E>
 

@@ -58,7 +58,8 @@
     "showMore": "Mostrar más",
     "allShown": "Se muestra todo.",
     "showMoreProducts": "Mostrar más productos",
-    "showMoreOrders": "Mostrar más pedidos"
+    "showMoreOrders": "Mostrar más pedidos",
+    "showMoreDeadLetters": "Mostrar más cartas muertas"
   },
   "admin": {
     "title": "Administración",
@@ -130,7 +131,29 @@
     "partitionProgress": "Partición {{partition}}: {{handled}} de {{end}}",
     "backlog": "Pendientes",
     "deadLetters": "Mensajes fallidos",
-    "lastError": "Último error"
+    "lastError": "Último error",
+    "deadLettersTitle": "Cartas muertas en espera",
+    "deadLettersIntro": "Un registro que una suscripción no pudo procesar tras diez intentos se aparta aquí, para que los registros que vienen detrás puedan seguir. Mira por qué falló y luego vuelve a enviarlo, lo que se lo entrega de nuevo a la suscripción, o descártalo indicando un motivo. Al reenviarlo pasa por las comprobaciones de la propia suscripción, así que un registro que ya no encaja se rechaza en lugar de aplicarse.",
+    "noDeadLetters": "No hay cartas muertas en espera.",
+    "deadLetteredAt": "Apartada",
+    "record": "Registro",
+    "recordAt": "{{source}} {{position}}, clave {{key}}",
+    "unreadableRecord": "No se pudo leer",
+    "whyItFailed": "Por qué falló",
+    "attempts": "{{count}} intentos",
+    "failedReplays_one": "Reenviada {{count}} vez sin éxito",
+    "failedReplays_other": "Reenviada {{count}} veces sin éxito",
+    "replay": "Reenviar",
+    "replayLabel": "Reenviar la carta muerta {{id}}",
+    "dismiss": "Descartar",
+    "dismissLabel": "Descartar la carta muerta {{id}}",
+    "dismissalReason": "Por qué no debe procesarse",
+    "cancelDismiss": "Cancelar",
+    "replayAll": "Reenviar todas",
+    "replayAllLabel": "Reenviar todas las cartas muertas de {{subscription}}",
+    "replayRun": "{{subscription}}: {{replayed}} reenviadas, {{failed}} fallaron de nuevo, {{skipped}} esperan detrás de una anterior",
+    "deadLetterReplayed": "Se reenvió la carta muerta {{id}}",
+    "deadLetterDismissed": "Se descartó la carta muerta {{id}}"
   },
   "eventLog": {
     "title": "Registro de eventos",
@@ -257,6 +280,14 @@
     "returnExceedsPurchase_one": "Solo se puede devolver {{count}} unidad más de un artículo",
     "returnExceedsPurchase_many": "Solo se pueden devolver {{count}} unidades más de un artículo",
     "returnExceedsPurchase_other": "Solo se pueden devolver {{count}} unidades más de un artículo",
-    "loadSubscriptions": "No se pudieron cargar las suscripciones"
+    "loadSubscriptions": "No se pudieron cargar las suscripciones",
+    "loadDeadLetters": "No se pudieron cargar las cartas muertas",
+    "replayDeadLetter": "No se pudo reenviar la carta muerta",
+    "dismissDeadLetter": "No se pudo descartar la carta muerta",
+    "replayAll": "No se pudieron reenviar las cartas muertas",
+    "deadLetterClosed": "Esta carta muerta ya se reenvió o se descartó",
+    "deadLetterChanged": "Otra persona se ocupó de esta carta muerta al mismo tiempo",
+    "earlierDeadLetterWaiting": "La carta muerta {{id}} tiene la misma clave y es anterior, así que ocúpate de ella primero",
+    "replayFailed": "El reenvío falló: {{reason}}"
   }
 }

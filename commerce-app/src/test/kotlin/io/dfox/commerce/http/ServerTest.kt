@@ -83,6 +83,7 @@ import io.dfox.commerce.api.Event as ApiEvent
 import io.dfox.commerce.api.Money as ApiMoney
 import io.dfox.commerce.api.Product as ApiProduct
 import io.dfox.commerce.api.Page as ApiPage
+import io.dfox.commerce.api.DeadLetter as ApiDeadLetter
 import io.dfox.commerce.api.Order as ApiOrder
 import io.dfox.commerce.api.OrderLine as ApiOrderLine
 import io.dfox.commerce.api.ProductText as ApiProductText
@@ -155,6 +156,7 @@ class ServerTest {
                 checkoutService = dependencies.checkoutService,
                 adminService = dependencies.adminService,
                 returnService = dependencies.returnService,
+                deadLetterService = dependencies.deadLetterService,
                 eventFeed = dependencies.eventFeed
             )
         }
@@ -196,6 +198,7 @@ class ServerTest {
                 checkoutService = dependencies.checkoutService,
                 adminService = dependencies.adminService,
                 returnService = dependencies.returnService,
+                deadLetterService = dependencies.deadLetterService,
                 eventFeed = dependencies.eventFeed
             )
         }
@@ -2412,5 +2415,53 @@ class ServerTest {
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals(listOf(productA.value), response.toCart().items.map { it.productId })
         assertEquals(1, startCheckout().items.size)
+    }
+
+    @Test
+    fun `a dead letter is listed, says why its replay failed, and can be dismissed only with a reason`() = serverTest { dependencies ->
+        val deadLetter = dependencies.deadLetterService.record(
+            subscription = "retired",
+            source = "sales",
+            position = "0@0",
+            key = "order-1",
+            eventType = "SaleRecorded",
+            reason = "Refused",
+            attempts = 10
+        ).unwrap()
+
+        val listed = client.get("/admin/dead-letters").toPage<ApiDeadLetter>().items
+        val replay = client.post("/admin/dead-letters/${deadLetter.id}/replay")
+        val unexplained = sendJson(HttpMethod.Post, "/admin/dead-letters/${deadLetter.id}/dismiss", """{"reason":" "}""")
+        val dismissed = sendJson(HttpMethod.Post, "/admin/dead-letters/${deadLetter.id}/dismiss", """{"reason":"Retired"}""")
+        val again = client.post("/admin/dead-letters/${deadLetter.id}/replay")
+
+        assertEquals(listOf(deadLetter.id.value), listed.map { it.id })
+        assertEquals(HttpStatusCode.Conflict, replay.status)
+        assertErrorBody("""{"code":"REPLAY_FAILED","reason":"No subscription is named retired"}""", replay)
+        assertEquals(HttpStatusCode.BadRequest, unexplained.status)
+        assertErrorBody("""{"problems":[{"field":"reason","error":"REQUIRED"}],"code":"INVALID_DISMISSAL"}""", unexplained)
+        assertEquals(HttpStatusCode.OK, dismissed.status)
+        assertEquals("DISMISSED", commerceObjectMapper.readValue(dismissed.bodyAsText(), ApiDeadLetter::class.java).status)
+        assertEquals(HttpStatusCode.Conflict, again.status)
+        assertErrorBody("""{"code":"DEAD_LETTER_CLOSED"}""", again)
+        assertEquals(HttpStatusCode.NotFound, client.post("/admin/dead-letters/${Uuid.random()}/replay").status)
+    }
+
+    @Test
+    fun `replaying a subscription's dead letters says what came of them`() = serverTest { dependencies ->
+        val _ = dependencies.deadLetterService.record(
+            subscription = "retired",
+            source = "sales",
+            position = "0@0",
+            key = "order-1",
+            eventType = "SaleRecorded",
+            reason = "Refused",
+            attempts = 10
+        ).unwrap()
+
+        val response = client.post("/admin/subscriptions/retired/replay")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(commerceObjectMapper.readTree("""{"replayed":0,"failed":1,"skipped":0}"""), commerceObjectMapper.readTree(response.bodyAsText()))
     }
 }

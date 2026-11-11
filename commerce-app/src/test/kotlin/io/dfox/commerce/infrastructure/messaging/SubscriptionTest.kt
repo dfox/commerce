@@ -9,6 +9,7 @@ import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.service.ServiceError
+import io.dfox.commerce.service.backoffice.ReplayFailure
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -54,11 +55,14 @@ class SubscriptionTest {
 
     private val serviceLog = RecordingServiceLog()
 
+    private val deadLettered = mutableListOf<EventDeadLettered>()
+
     private fun subscription(log: EventLog<InventoryIntegrationEvent> = this.log) =
         Subscription(
             name = "test",
             log,
             serviceLog,
+            deadLetters = { deadLettered.add(it) },
             pollInterval = 50.milliseconds,
             clock = { at }
         ) {
@@ -90,8 +94,8 @@ class SubscriptionTest {
         assertEquals(Subscription.Run(0, failed = false), subscription.runOnce())
 
         assertEquals(listOf<InventoryIntegrationEvent>(first, second), handled)
-        assertEquals(0, subscription.status().backlog)
-        assertEquals(2, subscription.status().partitions.sumOf { it.handled })
+        assertEquals(0, subscription.progress().backlog)
+        assertEquals(2, subscription.progress().partitions.sumOf { it.handled })
     }
 
     @Test
@@ -104,14 +108,14 @@ class SubscriptionTest {
         val subscription = subscription()
 
         assertEquals(Subscription.Run(0, failed = true), subscription.runOnce())
-        assertEquals(2, subscription.status().backlog)
-        assertEquals("Refused", subscription.status().lastError)
+        assertEquals(2, subscription.progress().backlog)
+        assertEquals("Refused", subscription.progress().lastError)
 
         failing.clear()
         val _ = subscription.runOnce()
 
         assertEquals(listOf<InventoryIntegrationEvent>(stuck, after), handled)
-        assertEquals(null, subscription.status().lastError)
+        assertEquals(null, subscription.progress().lastError)
     }
 
     @Test
@@ -142,10 +146,55 @@ class SubscriptionTest {
         val _ = subscription.runOnce()
 
         assertEquals(listOf<InventoryIntegrationEvent>(after), handled)
-        assertEquals(1, subscription.status().deadLetters)
-        val deadLetter = assertIs<EventDeadLettered>(serviceLog.events.single())
+        val deadLetter = deadLettered.single()
+        assertEquals(deadLetter, serviceLog.events.single())
         assertEquals(poison, deadLetter.record.event.unwrap())
         assertEquals(2, deadLetter.attempts)
+    }
+
+    @Test
+    fun testADeadLetterThatCantBeRecordedIsStillReportedAndTheRestGoOn() = runBlocking {
+        val log = log(maxAttempts = 1)
+        val poison = restocked()
+        val after = restocked()
+        publish(poison, key = "same", log)
+        publish(after, key = "same", log)
+        failing.add(poison)
+        val subscription = Subscription("unrecorded", log, serviceLog, deadLetters = { throw IllegalStateException("Down") }) {
+            handle(it)
+        }
+
+        val _ = subscription.runOnce()
+        val _ = subscription.runOnce()
+
+        assertEquals(listOf<InventoryIntegrationEvent>(after), handled)
+        assertEquals(listOf(EventDeadLettered::class, DeadLetterRecordFailed::class), serviceLog.events.map { it::class })
+    }
+
+    @Test
+    fun testReplayingHandlesTheRecordAtAPositionAgainWithoutMovingTheGroup() = runBlocking {
+        val event = restocked()
+        val position = log.publish(event)
+        val subscription = subscription()
+        val _ = subscription.runOnce()
+
+        assertEquals(Ok(Unit), subscription.replay(position.encoded()))
+
+        assertEquals(listOf<InventoryIntegrationEvent>(event, event), handled)
+        assertEquals(0, subscription.progress().backlog)
+    }
+
+    @Test
+    fun testAReplayThatFailsSaysWhyAndIsntTriedAgain() = runBlocking {
+        val event = restocked()
+        val position = log.publish(event)
+        failing.add(event)
+        val subscription = subscription()
+
+        assertEquals(Err(ReplayFailure("Refused")), subscription.replay(position.encoded()))
+        // The group hasn't reached it, and hasn't heard of the failure
+        assertEquals(1, subscription.progress().backlog)
+        assertEquals(null, subscription.progress().lastError)
     }
 
     @Test
@@ -154,7 +203,7 @@ class SubscriptionTest {
         val subscription = subscription(UnreadableRecordLog(log, key = "unreadable", reason = "Unknown event StockVanished"))
 
         assertEquals(Subscription.Run(0, failed = true), subscription.runOnce())
-        assertEquals(EventDecodeFailed("Unknown event StockVanished").toString(), subscription.status().lastError)
+        assertEquals(EventDecodeFailed("Unknown event StockVanished").toString(), subscription.progress().lastError)
         assertEquals(emptyList(), handled)
     }
 

@@ -88,6 +88,14 @@ class InMemoryEventLog<E : Any>(
 
     override fun positionOf(encoded: String): LogPosition = PartitionOffset.parse(encoded)
 
+    override suspend fun read(position: LogPosition): LogRecord<E>? {
+        val (partition, offset) = position as? PartitionOffset
+            ?: throw IllegalArgumentException("$position isn't a position in $name")
+        return lock.withLock {
+            partitions.getOrNull(partition)?.takeIf { offset >= it.start }?.from(offset, 1)?.singleOrNull()
+        }
+    }
+
     override fun consumer(group: String): EventConsumer<E> = Consumer(group)
 
     // The lock is only held for each batch, so publishing carries on while a slow collector reads
@@ -168,7 +176,6 @@ class InMemoryEventLog<E : Any>(
         val committed = LongArray(partitionCount)
         val attempts = IntArray(partitionCount)
         val retryAt = arrayOfNulls<Instant>(partitionCount)
-        var deadLetters = 0
         var lastError: String? = null
 
         /** The next offset to read in [partition], past anything retention dropped */
@@ -228,7 +235,6 @@ class InMemoryEventLog<E : Any>(
                     state.committed[partition] = positionOf(record).offset + 1
                     state.attempts[partition] = 0
                     state.retryAt[partition] = null
-                    state.deadLetters += 1
                     EventDeadLettered(
                         createdAt = clock(),
                         group,
@@ -252,7 +258,6 @@ class InMemoryEventLog<E : Any>(
                 }
                 ConsumerProgress(
                     backlog = progress.sumOf { it.end - it.handled },
-                    deadLetters = state.deadLetters,
                     lastError = state.lastError,
                     partitions = progress
                 )

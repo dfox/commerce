@@ -115,6 +115,30 @@ protocol Stored {
         @logicalType("timestamp-nanos") long requestedAt = 0;
     }
 
+    enum DeadLetterStatus {
+        WAITING,
+        REPLAYED,
+        DISMISSED
+    }
+
+    /** closedAt is set unless it's WAITING, and dismissalReason only when it's DISMISSED */
+    record DeadLetter {
+        uuid deadLetterId;
+        int version;
+        string subscription;
+        string source;
+        string position;
+        string key;
+        union { null, string } eventType = null;
+        string reason;
+        int attempts;
+        int failedReplays;
+        @logicalType("timestamp-nanos") long deadLetteredAt;
+        DeadLetterStatus status;
+        union { null, @logicalType("timestamp-nanos") long } closedAt = null;
+        union { null, string } dismissalReason = null;
+    }
+
     /** One product's sales, which a store keeps under the product's ID */
     record ProductSalesLine {
         int unitsSold;

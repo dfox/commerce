@@ -8,6 +8,7 @@ import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.LogPosition
 import io.dfox.commerce.infrastructure.messaging.LogRecord
+import io.dfox.commerce.infrastructure.messaging.DeadLetterRecorder
 import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
@@ -38,7 +39,8 @@ import kotlin.uuid.Uuid
 class StoredProductSalesReport(
     private val salesLog: EventLog<SalesIntegrationEvent>,
     serviceLog: ServiceLog,
-    private val store: Store = InMemoryStore()
+    private val store: Store = InMemoryStore(),
+    deadLetters: DeadLetterRecorder = DeadLetterRecorder.NONE
 ) : ProductSalesReport {
     private val lock = Mutex()
 
@@ -49,7 +51,7 @@ class StoredProductSalesReport(
     // touched under the lock, and null when a failed write leaves it unknown.
     private var reached: Map<String, LogPosition>? = null
 
-    val subscription = Subscription.withRecords("product-sales", salesLog, serviceLog) { record, event ->
+    val subscription = Subscription.withRecords("product-sales", salesLog, serviceLog, deadLetters) { record, event ->
         lock.withLock { count(record, event) }
         Ok(Unit)
     }

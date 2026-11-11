@@ -147,12 +147,22 @@ abstract class EventLogContract {
         }
 
         assertEquals(listOf(listOf("a2")), consumer.ready(1).texts())
-        assertEquals(1, consumer.progress().deadLetters)
+        assertEquals(poison, log.read(poison.position))
         assertEquals(listOf(null, null), outcomes.take(2))
         val deadLetter = assertNotNull(outcomes.last())
         assertEquals(poison, deadLetter.record)
         assertEquals(3, deadLetter.attempts)
         assertEquals("Unreadable", deadLetter.lastError)
+    }
+
+    @Test
+    fun testReadingAPositionGivesItsRecordWithoutMovingAnyGroup() = runBlocking {
+        val first = log.publish(TestMessage("a", "a1"))
+        publish("a2")
+        val consumer = log.consumer("test")
+
+        assertEquals("a1", log.read(first)?.event?.unwrap()?.text)
+        assertEquals(listOf(listOf("a1", "a2")), consumer.ready(2).texts())
     }
 
     @Test
@@ -215,6 +225,25 @@ abstract class EventLogContract {
         assertEquals(listOf("placed"), log.readAll().toList().map { it.event.unwrap().text })
         assertEquals(listOf("sold"), sales.readAll().toList().map { it.event.unwrap().text })
         assertEquals(listOf(listOf("sold")), sales.consumer("test").ready(1).texts())
+    }
+
+    @Test
+    fun testAConsumerThatHandledEverythingPublishedTogetherHasNoBacklog() = runBlocking {
+        val sales = log()
+        AggregateLog(log, transactions()).record(
+            TestMessage("a", "placed"),
+            alsoPublish = listOf(Publication(sales, TestMessage("a", "sold")))
+        )
+        val consumer = sales.consumer("test")
+
+        consumer.acknowledge(consumer.ready(1).single().single())
+
+        // A broker may only notice that it has reached the end on a later poll
+        withTimeout(10.seconds) {
+            while (consumer.progress().backlog > 0) {
+                assertEquals(emptyList(), consumer.poll(max = 10, wait = 100.milliseconds))
+            }
+        }
     }
 
     @Test

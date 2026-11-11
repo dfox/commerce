@@ -10,6 +10,24 @@ function jsonResponse(body: unknown, status = 409): Response {
 }
 
 describe("responseError", () => {
+  test("shows why a replay failed in the server's own words", async () => {
+    const error = await responseError(
+      jsonResponse({ code: "REPLAY_FAILED", reason: "OrderRefused(error=OrderVersionConflict)" }),
+      "Could not replay the dead letter",
+    );
+
+    assert.equal(error.message, "The replay failed: OrderRefused(error=OrderVersionConflict)");
+  });
+
+  test("names the dismissal reason's field when it's missing", async () => {
+    const error = await responseError(
+      jsonResponse({ code: "INVALID_DISMISSAL", problems: [{ field: "reason", error: "REQUIRED" }] }, 400),
+      "Could not dismiss the dead letter",
+    );
+
+    assert.equal(error.message, "Why it shouldn't be handled is required");
+  });
+
   test("explains every shortage together", async () => {
     const error = await responseError(
       jsonResponse({

@@ -4,7 +4,8 @@ import io.dfox.commerce.service.SubscriptionStatus
 
 /**
  * How far one context's subscription to another's events has got. [backlog] is how many events
- * it has still to handle, and [lastError] is why its latest attempt failed, if it did.
+ * it has still to handle, [deadLetters] how many it gave up on are waiting for a person, and
+ * [lastError] is why its latest attempt failed, if it did.
  */
 data class Subscription(
     val name: String,

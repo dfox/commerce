@@ -26,7 +26,8 @@ interface EventConsumer<E : Any> {
 
     /**
      * [record] failed, for [reason], so it's delivered again later. After too many failures the
-     * log sets it aside as a dead letter, so that the records behind it can go on, and says so.
+     * log sets it aside as a dead letter, so that the records behind it can go on, and says so,
+     * leaving the record where it is in the log, for a person to look at and replay.
      */
     suspend fun retryLater(record: LogRecord<E>, reason: String): EventDeadLettered?
 
@@ -36,14 +37,13 @@ interface EventConsumer<E : Any> {
 /** How far a group has got: [backlog] records still to handle, of which [partitions] has the detail */
 data class ConsumerProgress(
     val backlog: Long,
-    val deadLetters: Int,
     val lastError: String?,
     val partitions: List<PartitionProgress>
 )
 
 /**
  * A record failed [attempts] times, so the log set it aside, and the group moved past it. A
- * person has to look at it, which with a broker would be on a dead-letter topic.
+ * person has to look at it, so the subscription records it as a dead letter.
  */
 data class EventDeadLettered(
     override val createdAt: Instant,

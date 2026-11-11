@@ -72,4 +72,23 @@ class StoreCodecsTest {
         assertIs<ReturnStatus.Refunded>(returned?.status)
         assertEquals(1, dependencies.adminService.findSales().products.single().unitsSold)
     }
+
+    @Test
+    fun testADeadLetterAndItsSubscriptionsCountAreReadBackThroughTheirCodecs() = runBlocking {
+        val dependencies = Dependencies(store = EncodingStore())
+        val deadLetter = dependencies.deadLetterService.record(
+            subscription = "inventory-from-sales",
+            source = "sales",
+            position = "0@0",
+            key = "order-1",
+            eventType = null,
+            reason = "Can't be read",
+            attempts = 10
+        ).unwrap()
+
+        val dismissed = dependencies.deadLetterService.dismiss(deadLetter.id, "Written by a newer version").unwrap()
+
+        assertEquals(dismissed, dependencies.deadLetterRepository.findDeadLetter(deadLetter.id))
+        assertEquals(emptyMap(), dependencies.deadLetterRepository.countWaiting())
+    }
 }

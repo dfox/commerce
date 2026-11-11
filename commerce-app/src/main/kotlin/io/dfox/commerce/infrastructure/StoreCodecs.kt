@@ -13,6 +13,7 @@ import io.dfox.commerce.infrastructure.avro.ProductAvro
 import io.dfox.commerce.infrastructure.avro.StockAvro
 import io.dfox.commerce.infrastructure.avro.StoredCartAvro
 import io.dfox.commerce.infrastructure.avro.StoredCheckoutAvro
+import io.dfox.commerce.infrastructure.avro.StoredDeadLetterAvro
 import io.dfox.commerce.infrastructure.avro.StoredInventoryItemAvro
 import io.dfox.commerce.infrastructure.avro.StoredMapping
 import io.dfox.commerce.infrastructure.avro.StoredMoneyAvro
@@ -25,6 +26,7 @@ import io.dfox.commerce.infrastructure.inventory.EventSourcedInventoryRepository
 import io.dfox.commerce.infrastructure.inventory.EventSourcedReservationRepository
 import io.dfox.commerce.infrastructure.inventory.EventSourcedRestockRepository
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
+import io.dfox.commerce.infrastructure.operations.deadletter.EventSourcedDeadLetterRepository
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
 import io.dfox.commerce.infrastructure.payments.EventSourcedRefundRepository
 import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
@@ -69,7 +71,9 @@ object StoreCodecs {
         state(FakePaymentProcessor.REFUNDED, StoredMoneyAvro),
         event(FakePaymentProcessor.LATEST, PaymentWebhookAvro),
         state(StoredProductSalesReport.LINES, StoredProductSalesLineAvro),
-        number(StoredProductSalesReport.ORDERS)
+        number(StoredProductSalesReport.ORDERS),
+        state(EventSourcedDeadLetterRepository.DEAD_LETTERS, StoredDeadLetterAvro),
+        number(EventSourcedDeadLetterRepository.WAITING_COUNTS)
     )
 
     private fun <V : Any> state(spec: ValueSpec<V>, mapping: StoredMapping<V>) =

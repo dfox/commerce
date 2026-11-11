@@ -34,6 +34,8 @@ import io.dfox.commerce.service.sales.order.ReturnService
 import io.dfox.commerce.service.inventory.InventoryService
 import io.dfox.commerce.service.payments.RefundService
 import io.dfox.commerce.domain.payments.RefundRepository
+import io.dfox.commerce.infrastructure.messaging.DeadLetterRecorder
+import io.dfox.commerce.infrastructure.messaging.EventDeadLettered
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.Subscription
@@ -45,6 +47,10 @@ import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceLog
 import com.github.michaelbull.result.Result
 import io.dfox.commerce.infrastructure.payments.EventSourcedRefundRepository
+import io.dfox.commerce.infrastructure.operations.deadletter.EventSourcedDeadLetterRepository
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterRepository
+import io.dfox.commerce.service.backoffice.DeadLetterService
+import com.github.michaelbull.result.get
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
@@ -80,6 +86,8 @@ open class Dependencies(
         EventSourcedRefundRepository(AggregateLog(topics.payments, topics.transactions), store),
     val paymentProcessor: PaymentProcessor =
         FakePaymentProcessor(AggregateLog(topics.paymentWebhooks, topics.transactions), store),
+    val deadLetterRepository: DeadLetterRepository =
+        EventSourcedDeadLetterRepository(AggregateLog(topics.deadLetters, topics.transactions), store),
     jobInterval: Duration = 5.seconds
 ) {
     /** Inventory's steps across products, which the services share */
@@ -109,7 +117,11 @@ open class Dependencies(
 
     val refundService = RefundService(paymentProcessor, refundRepository, serviceLog("refund"))
 
-    val productSales = StoredProductSalesReport(topics.sales, serviceLog("product-sales"), store)
+    // The dead letter service replays through the subscriptions, which record what they give up
+    // on through the service, so they're given this, which only finds the service once one does
+    private val deadLetterRecorder = DeadLetterRecorder { deadLettered -> recordDeadLetter(deadLettered) }
+
+    val productSales = StoredProductSalesReport(topics.sales, serviceLog("product-sales"), store, deadLetterRecorder)
 
     /** Who reacts to what. Each subscription is its own consumer group, so each keeps its own place. */
     val messaging = Messaging(
@@ -119,8 +131,11 @@ open class Dependencies(
             subscription("sales-from-inventory", topics.inventory, returnService::handle),
             subscription("sales-from-payments", topics.payments, returnService::handle),
             productSales.subscription
-        )
+        ),
+        deadLetters = deadLetterRepository
     )
+
+    val deadLetterService = DeadLetterService(deadLetterRepository, replayer = messaging, serviceLog("dead-letters"))
 
     val adminService = AdminService(
         productRepository,
@@ -167,8 +182,22 @@ open class Dependencies(
         name,
         log,
         serviceLog = serviceLog(name),
+        deadLetters = deadLetterRecorder,
         handle = handle
     )
+
+    private suspend fun recordDeadLetter(deadLettered: EventDeadLettered) {
+        val record = deadLettered.record
+        val _ = deadLetterService.record(
+            subscription = deadLettered.group,
+            source = record.log,
+            position = record.position.encoded(),
+            key = record.key,
+            eventType = record.event.get()?.let { it::class.simpleName },
+            reason = deadLettered.lastError,
+            attempts = deadLettered.attempts
+        )
+    }
 
     /**
      * Seeds the shop the first time it starts, and builds the sales again. Everything else is

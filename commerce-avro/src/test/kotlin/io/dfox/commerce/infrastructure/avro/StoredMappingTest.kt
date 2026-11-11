@@ -12,6 +12,10 @@ import io.dfox.commerce.domain.inventory.Hold
 import io.dfox.commerce.domain.inventory.InventoryItem
 import io.dfox.commerce.domain.inventory.ReleaseReason
 import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.operations.deadletter.DeadLetter
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterId
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterStatus
+import io.dfox.commerce.domain.operations.deadletter.DismissalReason
 import io.dfox.commerce.domain.inventory.ReservationLine
 import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.domain.inventory.published.ReservationId
@@ -107,6 +111,33 @@ class StoredMappingTest {
                 cart.items.map { Cart.StoredItem(it.productId, it.productVersion, it.quantity, it.updatedAt) }
             )
         }
+    }
+
+    @Test
+    fun testADeadLetterIsReadBackAtEveryStatus() {
+        val statuses = listOf(
+            DeadLetterStatus.Waiting,
+            DeadLetterStatus.Replayed(at),
+            DeadLetterStatus.Dismissed(DismissalReason.of("Refunded by hand").unwrap(), at)
+        )
+        val deadLetters = statuses.map { status ->
+            DeadLetter.restore(
+                id = DeadLetterId.random(),
+                version = 2,
+                subscription = "sales-from-payments",
+                source = "payments",
+                position = "0@7",
+                key = "ret_1",
+                eventType = null,
+                reason = "Can't be read: unknown type",
+                attempts = 10,
+                failedReplays = 1,
+                deadLetteredAt = at,
+                status = status
+            )
+        }
+
+        deadLetters.forEach { deadLetter -> assertEquals(deadLetter, StoredDeadLetterAvro.read(deadLetter)) }
     }
 
     @Test

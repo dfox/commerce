@@ -1,0 +1,41 @@
+[ {
+  "type" : "record",
+  "name" : "DeadLettered",
+  "namespace" : "io.dfox.commerce.avro.deadletters",
+  "doc" : "A dead letter's first event, whose sequence number is always 0. position is where the record\nis in source, as the log wrote it, and eventType is null if the record couldn't be read.",
+  "fields" : [ {
+    "name" : "deadLetterId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "subscription",
+    "type" : "string"
+  }, {
+    "name" : "source",
+    "type" : "string"
+  }, {
+    "name" : "position",
+    "type" : "string"
+  }, {
+    "name" : "key",
+    "type" : "string"
+  }, {
+    "name" : "eventType",
+    "type" : [ "null", "string" ],
+    "default" : null
+  }, {
+    "name" : "reason",
+    "type" : "string"
+  }, {
+    "name" : "attempts",
+    "type" : "int"
+  } ]
+} ]

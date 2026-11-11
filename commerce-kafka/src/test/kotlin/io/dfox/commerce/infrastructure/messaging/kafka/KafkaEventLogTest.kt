@@ -1,11 +1,12 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
+import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
-import io.dfox.commerce.infrastructure.avro.AvroCodec
 import io.dfox.commerce.infrastructure.avro.AvroMapping
 import io.dfox.commerce.infrastructure.avro.TestMessageAvro
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
+import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.EventLogContract
 import io.dfox.commerce.infrastructure.messaging.LogTransactions
@@ -14,8 +15,6 @@ import io.dfox.commerce.infrastructure.messaging.TestMessage
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.toList
 import org.apache.kafka.clients.producer.ProducerRecord
-import org.apache.kafka.common.TopicPartition
-import java.time.Duration as JavaDuration
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
@@ -96,44 +95,21 @@ class KafkaEventLogTest : EventLogContract() {
     }
 
     @Test
-    fun testADeadLetterIsCopiedToTheGroupsDeadLetterTopicSayingWhy() = runBlocking {
-        val log = log(topicName, maxAttempts = 1)
-        log.publish(TestMessage("a", "poison"))
-        val consumer = log.consumer("giving-up")
-        val poison = withPolled { consumer.poll(max = 10, wait = 1.seconds).flatten() }.single()
+    fun testARecordThatCouldntBeReadIsReadAgainByItsPositionWithTheCodeRunningNow() = runBlocking {
+        val before = log(topicName, mapping = unreadable)
+        before.publish(TestMessage("a", "a1"))
+        val position = before.readAll().toList().single().position
 
-        val deadLetter = assertNotNull(consumer.retryLater(poison, "Unreadable"))
+        // The same topic, read by a later version that knows how to read the record
+        val after = log(topicName)
 
-        assertEquals(poison, deadLetter.record)
-        val copy = readDeadLetters("${connection.topicName(topicName)}.giving-up.dead-letters").single()
-        assertEquals("a", copy.key())
-        assertEquals("Unreadable", String(copy.headers().lastHeader("commerce.dead-letter.reason").value()))
-        val type = String(copy.headers().lastHeader(TYPE_HEADER).value())
-        assertEquals(TestMessage("a", "poison"), TestMessageAvro.fromAvro(AvroCodec.decode(type, copy.value()).unwrap()).unwrap())
+        assertNotNull(before.read(position)?.event?.getError())
+        assertEquals(TestMessage("a", "a1"), after.read(position)?.event?.unwrap())
     }
 
-    /** Polls until something arrives, since a broker can take a moment to deliver */
-    private suspend fun <T> withPolled(poll: suspend () -> List<T>): List<T> {
-        repeat(10) {
-            val records = poll()
-            if (records.isNotEmpty()) {
-                return records
-            }
-        }
-        return emptyList()
-    }
-
-    /** Everything on [topic], read from the start by a consumer in no group */
-    private fun readDeadLetters(topic: String) =
-        connection.consumer(group = null).use { consumer ->
-            val partitions = connection.partitionsOf(topic)
-            consumer.assign(partitions)
-            consumer.seekToBeginning(partitions)
-            val ends = consumer.endOffsets(partitions)
-            buildList {
-                while (partitions.any { partition: TopicPartition -> consumer.position(partition) < ends.getValue(partition) }) {
-                    addAll(consumer.poll(JavaDuration.ofMillis(100)))
-                }
-            }
+    /** Simulates a reader that doesn't know a record's schema, as an older version wouldn't */
+    private val unreadable =
+        object : AvroMapping<TestMessage> by TestMessageAvro {
+            override fun fromAvro(record: Any) = Err(EventDecodeFailed("Can't be read: unknown schema"))
         }
 }

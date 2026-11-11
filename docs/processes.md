@@ -24,23 +24,24 @@ Choreography needs events to arrive, but a `SharedFlow` can drop them, and nothi
 | **Consumer groups** | Each subscriber reads at its own pace, and the log remembers how far each has got | `EventConsumer`, one group per `Subscription` |
 | **Idempotent handlers** | An event is marked handled only after it's handled, so it can arrive twice, and handling it twice must be harmless | Each handler checks whether its work has already happened |
 
-**Infrastructure owns the plumbing.** Everything here is in `infrastructure.messaging`, and the domain only knows `IntegrationEvent` and its `key`. Services only see three ports: `SubscriptionMonitor`, which reports `MessagingStatus`, `ServiceLog`, which they report to, and `DomainEventFeed`, which `/events` reads.
+**Infrastructure owns the plumbing.** Everything here is in `infrastructure.messaging`, and the domain only knows `IntegrationEvent` and its `key`. Services only see four ports: `SubscriptionMonitor`, which reports `MessagingStatus`, `ServiceLog`, which they report to, `DomainEventFeed`, which `/events` reads, and `DeadLetterReplayer`, which hands a dead letter's record to its subscription again.
 
 **Each event has a key**, such as its order's ID, and the log keeps events with the same key in order. So a return's `ReturnAccepted` and `RefundIssued` stay in order, while events about different orders can be handled side by side. A failure only holds up its own partition.
 
-**A consumer says what happened, and the log decides what to do.** `Subscription` polls, decodes and handles each record, then calls `acknowledge` or `retryLater`. The retry policy is the log's: a record is tried again 200ms later, then 400ms, and so on, doubling up to 30 seconds. After 10 failures in a row, which is about 80 seconds, the log sets it aside as a dead letter so that the records behind it can go on, and the subscription reports `EventDeadLettered` to the operations topic for a person to look at. A record that can't be decoded fails the same way. A handler that throws is a bug, so it's reported as `SubscriptionHandlerFailed`, and its record is tried again like any other.
+**A consumer says what happened, and the log decides what to do.** `Subscription` polls, decodes and handles each record, then calls `acknowledge` or `retryLater`. The retry policy is the log's: a record is tried again 200ms later, then 400ms, and so on, doubling up to 30 seconds. After 10 failures in a row, which is about 80 seconds, the log sets it aside as a dead letter so that the records behind it can go on, and the subscription reports `EventDeadLettered` to the operations topic and records a `DeadLetter` for a person to look at, as [Dead letters](#dead-letters) describes. A record that can't be decoded fails the same way. A handler that throws is a bug, so it's reported as `SubscriptionHandlerFailed`, and its record is tried again like any other.
 
 **Waking up is only a hint.** A subscription asks its consumer to wait for a record to arrive or be due again, as Kafka's `poll` does, and also polls every second, so a missed signal costs a second at most, never an event.
 
 ## Topics
 
-Integration events aren't the only thing on the broker. Everything the application does goes to one of four kinds of topic, which share the same machinery but play different parts. [Events, logging and projections](events.md#every-change-goes-to-a-topic) has the detail.
+Integration events aren't the only thing on the broker. Everything the application does goes to one of five kinds of topic, which share the same machinery but play different parts. [Events, logging and projections](events.md#every-change-goes-to-a-topic) has the detail.
 
 | Kind | Topics | Key | Carries | Read by |
 |---|---|---|---|---|
 | **Integration** | `sales`, `inventory`, `payments` | The order, restock or reference | The classes in each context's `published` package | Other contexts, the read models, the logger |
 | **Domain events** | `carts`, `checkouts`, `orders`, `products`, `stock` | The aggregate's ID | Each aggregate's events | `/events`, the logger |
 | **Webhooks** | `payment-webhooks` | The payment's reference | `PaymentEvent` | `/events`, the logger |
+| **Dead letters** | `dead-letters` | The dead letter's ID | `DeadLetterEvent`: each record a subscription gave up on, and what a person did about it | The admin page, the logger |
 | **Operations** | `operations` | The service's name | `OperationRecord`, written only | The logger |
 
 **The topics are the store of record.** Products, carts, checkouts, orders, refunds, each product's stock, reservations and finished restocks are saved as their events in their topics, through a `EventSourcedRepository`, and each repository keeps a copy of its topic in a `Store`, built from the topic. The fake payment processor keeps its records the same way: each call it answers sends exactly one webhook, which is how it's saved, and its authorizations, captures, refunds and answers are built from them. Using a broker as an event store has two well-known problems, and this is how each is met:
@@ -67,6 +68,34 @@ The handlers are ordinary service methods, such as `InventoryService.handle` and
 ## Seeing it lag
 
 Choreography is eventually consistent, so the admin page's **Subscriptions** view shows, for each subscription, how far it has got in each partition, its backlog, how many of its events became dead letters, and its latest error. It refreshes every second. Starting a return, or paying for a checkout, shows the counts move and then settle.
+
+## Dead letters
+
+A record that a subscription fails to handle 10 times is set aside, so that the records behind it can go on. It's never replayed on its own: something failed ten times, so a person looks at why first. The Subscriptions view lists every dead letter that's waiting, oldest first, with its subscription, the event's type, where the record is, and why it failed.
+
+**A dead letter is an aggregate.** `DeadLetter`, in `domain.operations.deadletter`, is saved on the dead-letters topic like any other aggregate, so it survives a restart and every decision about it is kept. It goes from waiting to replayed or dismissed. A replay that fails is recorded too, and leaves it waiting with the new reason. Operations sits outside the four contexts, since it's about running the application rather than the business.
+
+**It holds where the record is, not a copy.** The source topics keep every record, so a replay reads the record afresh with `EventLog.read` and decodes it with the code that's running then. That's what lets a record that couldn't be read, such as one written with a schema this version doesn't have, be replayed once a version that has it is deployed.
+
+**A replay goes through the subscription's own handler.** `DeadLetterService.replay` hands the record to the subscription that gave up on it, once, through the `DeadLetterReplayer` port, which `Messaging` implements. It isn't published again, since every other group would get it a second time. Each handler already checks the current state, because any event can arrive twice, so a record that no longer fits is refused, and the admin sees why:
+
+| Subscription | What a late replay does |
+|---|---|
+| `inventory-from-sales` | Committing a committed reservation does nothing, and a pinned one can't be released, so a paid one is still there to commit. A restock is keyed by its `RestockId`, so it happens once. |
+| `payments-from-sales` | A reference that already has a refund is left alone, and the processor's idempotency key keeps it from paying twice |
+| `sales-from-inventory`, `sales-from-payments` | A return only moves on from the step the event is for |
+
+**A dead letter halts its process where it is.** Each step of a return is caused by the one before, so nothing after a dead letter can have happened yet, and replaying it carries the process on. To keep records with the same key in order, a dead letter can't be replayed while an older one from the same subscription with the same key is waiting.
+
+**Nothing is undone.** Replay never makes up for anything. If the business needs putting right, such as refunding an order whose stock is gone, that's a change of its own for a person to make, and the dead letter is dismissed with a reason saying so.
+
+**A subscription's dead letters can be replayed together**, oldest first, such as after an outage, or once a fix for why they failed is deployed. One that fails again holds back the rest with its key, which stay waiting.
+
+**Why a record failed decides what fixes it:**
+
+- **It couldn't be read.** A reader in one build knows every schema it has recorded, so this means a record from a newer version, such as after a rollback. Deploying a version that knows the schema, and replaying, fixes it.
+- **It was read, but the handler refused it.** The fix belongs in the code: a handler that's wrong, or a mapping that turns an older meaning of an event into the current one, which a replay then goes through. The stored record is never edited, since events are kept for good.
+- **Its meaning changed but not its shape.** Nothing fails, so there's no dead letter at all. That has to be caught before deploying, by treating a change to a published event as a contract change ([known gap 38](../README.md#choreography)).
 
 ## Trade-offs
 
@@ -102,13 +131,16 @@ The messaging is shaped so that a broker can replace the in-memory log without c
 | `PartitionOffset` | The same: a partition and offset | A `MessageId` |
 | A consumer group's committed offsets | `commitSync` as each record is acknowledged | Acknowledgements, kept by the broker |
 | `retryLater` and backoff | The consumer pauses the partition, and seeks back to the record once it's due | Negative acknowledgement with a redelivery backoff |
-| A dead letter after 10 attempts | A copy on the group's dead-letter topic, such as `commerce.sales.inventory-from-sales.dead-letters`, saying why in its headers | A dead-letter policy |
+| A dead letter after 10 attempts | The group commits past it, leaving the record in its topic, and the subscription records a `DeadLetter` with its position | A dead-letter policy |
+| `read` for a replay | A consumer in no group, assigned the record's partition and seeking to its offset | Reading a message by its `MessageId` |
 | `readAll` for a rebuild | A consumer with no group, reading every partition from the start, a poll at a time, up to the end offsets it found first | A reader from `MessageId.earliest` up to the last message ID it found first |
 | `progress` and the backlog | The group's place against each partition's end | Subscription backlog |
 
 **The topics are kept between starts**, since they're where everything is saved. The broker keeps its data in a volume, which outlives `docker compose down`. `COMMERCE_KAFKA_RESET=true` makes `KafkaTopics.open` delete every topic and group under its prefix first, for a fresh start, and the seed data is then made again.
 
 **A consumer reads every partition itself.** Each group's consumer is assigned every partition rather than joining the group, since one server reads each group, and joining would mean waiting on a rebalance. Kafka's consumer moves past what it returns, so before each poll it seeks back to the group's place, which makes a record that wasn't acknowledged come again, as the contract requires.
+
+**A transaction's marker counts as handled.** Committing a transaction writes a marker to each partition it touched, which takes an offset but is never delivered. When a poll finds only markers past the group's place, the consumer commits past them, or a partition whose last record was published in a transaction would always show a backlog of one.
 
 **A transaction holds one aggregate's change, and nothing else.** An aggregate is the only boundary the application keeps consistent at once. `AggregateLog.record(event, alsoPublish)` saves one aggregate's event, and only when that change must also reach other logs in the same step, such as an order telling sales it was placed, does it open a transaction. `LogTransactions` only takes an `AggregateChange`, which only `AggregateLog` can make, so nothing else can open one, and `SourceRulesTest` keeps `AggregateLog` to repositories. A change across aggregates, such as buying a cart, stays a process of separate saves. There's one transactional producer, whose ID is the application's, so transactions take turns, and a second copy of the application would fence off the first one's transactions. A save to one log alone isn't fenced, so only one copy may run, as [known gap 29](../README.md#choreography) says.
 
@@ -120,4 +152,4 @@ Some choices make the move easier:
 - **One contract for every log.** `EventLogContract`, in `commerce-messaging`'s test fixtures, says what a log must do, partition by partition, so a broker's log can be held to the same rules as the one the other tests use.
 - **Status is a backlog.** Both brokers report how far behind a consumer is, but neither has one global position to compare, so the panel shows a backlog and each partition's progress.
 
-What would still need work *(inferred)*: a schema registry with a compatibility rule once the contexts are deployed separately and can't change together, joining consumer groups when a subscription runs on more than one server, and replaying dead letters.
+What would still need work *(inferred)*: a schema registry with a compatibility rule once the contexts are deployed separately and can't change together, and joining consumer groups when a subscription runs on more than one server.

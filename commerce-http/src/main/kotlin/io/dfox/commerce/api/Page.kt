@@ -2,6 +2,8 @@ package io.dfox.commerce.api
 
 import com.github.michaelbull.result.getOr
 import io.dfox.commerce.domain.catalog.published.Sku
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterCursor
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterId
 import io.dfox.commerce.domain.sales.order.OrderCursor
 import io.dfox.commerce.domain.sales.published.OrderId
 import java.util.Base64
@@ -40,6 +42,18 @@ fun orderCursor(cursor: String): OrderCursor? =
     decode(cursor)?.split(" ")?.takeIf { it.size == 2 }?.let { (placedAt, orderId) ->
         try {
             OrderCursor(Instant.parse(placedAt), OrderId(Uuid.parse(orderId)))
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+fun DeadLetterCursor.toApi(): String = encode("$deadLetteredAt $deadLetterId")
+
+/** The dead letter's place in [cursor], or null if it can't be read */
+fun deadLetterCursor(cursor: String): DeadLetterCursor? =
+    decode(cursor)?.split(" ")?.takeIf { it.size == 2 }?.let { (deadLetteredAt, deadLetterId) ->
+        try {
+            DeadLetterCursor(Instant.parse(deadLetteredAt), DeadLetterId(Uuid.parse(deadLetterId)))
         } catch (_: IllegalArgumentException) {
             null
         }

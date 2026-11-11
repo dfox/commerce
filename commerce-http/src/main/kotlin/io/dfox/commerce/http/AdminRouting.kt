@@ -32,11 +32,22 @@ import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
 import io.dfox.commerce.domain.catalog.product.ProductError
 import io.dfox.commerce.domain.catalog.product.ProductNotFound
 import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterAlreadyExists
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterClosed
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterCursor
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterError
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterId
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterNotFound
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterVersionConflict
+import io.dfox.commerce.domain.operations.deadletter.EarlierDeadLetterWaiting
+import io.dfox.commerce.domain.operations.deadletter.DeadLetter
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.api.ApiError
 import io.dfox.commerce.api.ChangeStock
 import io.dfox.commerce.api.CreateProduct
+import io.dfox.commerce.api.DismissDeadLetter
+import io.dfox.commerce.api.deadLetterCursor
 import io.dfox.commerce.api.StartReturn
 import io.dfox.commerce.api.toQuantities
 import io.dfox.commerce.api.Revenue
@@ -49,6 +60,8 @@ import io.dfox.commerce.api.toInput
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.backoffice.AdminServiceError
 import io.dfox.commerce.service.backoffice.AdminProductView
+import io.dfox.commerce.service.backoffice.DeadLetterService
+import io.dfox.commerce.service.backoffice.DeadLetterServiceError
 import io.dfox.commerce.service.sales.order.ReturnService
 import io.dfox.commerce.service.sales.order.ReturnServiceError
 import io.ktor.http.*
@@ -56,13 +69,15 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.sse.*
+import io.ktor.server.util.*
 import io.ktor.sse.*
 import kotlin.time.Duration.Companion.seconds
 
 /** Every route that changes the catalog or stock, in one place for when authentication is added */
 fun Route.adminRoutes(
     adminService: AdminService,
-    returnService: ReturnService
+    returnService: ReturnService,
+    deadLetterService: DeadLetterService
 ) {
     // Each message is the whole total, so a slow client skipping one still ends up correct
     sse("/admin/revenue") {
@@ -95,6 +110,31 @@ fun Route.adminRoutes(
 
     get("/admin/subscriptions") {
         call.respond(adminService.findMessaging().toApi())
+    }
+
+    post("/admin/subscriptions/{name}/replay") {
+        val name = call.pathParameters.getOrFail("name")
+
+        call.respond(deadLetterService.replayWaiting(name).toApi())
+    }
+
+    get("/admin/dead-letters") {
+        val deadLetters = deadLetterService.findWaiting(call.after(::deadLetterCursor))
+
+        call.respond(deadLetters.toApi(DeadLetterCursor::toApi) { it.toApi() })
+    }
+
+    post("/admin/dead-letters/{id}/replay") {
+        val id = call.pathId("id", ::DeadLetterId)
+
+        call.respondDeadLetter(deadLetterService.replay(id))
+    }
+
+    post("/admin/dead-letters/{id}/dismiss") {
+        val reason = call.receive<DismissDeadLetter>().reason
+        val id = call.pathId("id", ::DeadLetterId)
+
+        call.respondDeadLetter(deadLetterService.dismiss(id, reason))
     }
 
     get("/admin/sales") {
@@ -221,6 +261,41 @@ private suspend fun RoutingCall.respondStockChangeError(error: InventoryError) {
         is InsufficientStock, is ActiveReservationExists, is ReservationClosed, is ReservationBeingBought,
         is ReservationNotFound, is StockAlreadyReturned, is ReservationAlreadyExists, is ReservationVersionConflict ->
             throw IllegalStateException("Changing stock can't be refused this way: $error")
+    }
+}
+
+private suspend fun RoutingCall.respondDeadLetter(result: Result<DeadLetter, DeadLetterServiceError>) {
+    result.mapBoth(
+        success = { deadLetter -> respond(deadLetter.toApi()) },
+        failure = { error -> respondDeadLetterServiceError(error) }
+    )
+}
+
+private suspend fun RoutingCall.respondDeadLetterServiceError(error: DeadLetterServiceError) {
+    when (error) {
+        is DeadLetterServiceError.DeadLetterRefused ->
+            respondDeadLetterError(error.error)
+        is DeadLetterServiceError.InvalidDismissalReason ->
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidDismissal(listOf(error.error).toApi()))
+        // The subscription refused it again, which conflicts with the state it found
+        is DeadLetterServiceError.ReplayFailed ->
+            respond(HttpStatusCode.Conflict, ApiError.ReplayFailed(error.reason))
+    }
+}
+
+private suspend fun RoutingCall.respondDeadLetterError(error: DeadLetterError) {
+    when (error) {
+        is DeadLetterNotFound ->
+            respond(HttpStatusCode.NotFound)
+        is DeadLetterClosed ->
+            respond(HttpStatusCode.Conflict, ApiError.DeadLetterClosed)
+        is EarlierDeadLetterWaiting ->
+            respond(HttpStatusCode.Conflict, ApiError.EarlierDeadLetterWaiting(error.earlier.value))
+        is DeadLetterVersionConflict ->
+            respond(HttpStatusCode.Conflict, ApiError.DeadLetterChanged)
+        // Only a subscription records a dead letter, each with a new random ID
+        is DeadLetterAlreadyExists ->
+            throw IllegalStateException("A dead letter can't be recorded twice: $error")
     }
 }
 
