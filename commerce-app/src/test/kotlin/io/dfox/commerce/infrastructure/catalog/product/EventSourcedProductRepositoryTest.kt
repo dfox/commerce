@@ -22,12 +22,12 @@ import io.dfox.commerce.infrastructure.messaging.events
 import io.dfox.commerce.infrastructure.messaging.FailingLog
 import io.dfox.commerce.infrastructure.messaging.storeIn
 
-class TopicProductRepositoryTest {
+class EventSourcedProductRepositoryTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val id = ProductId.random()
     private val products = InMemoryEventLog(TopicSpecs.products)
-    private val repository = TopicProductRepository(storeIn(products))
+    private val repository = EventSourcedProductRepository(storeIn(products))
 
     private fun created(id: ProductId = this.id, sku: String = "SKU-1", name: String = "Lamp") =
         Product.create(
@@ -210,7 +210,7 @@ class TopicProductRepositoryTest {
         repository.save(created()).unwrap()
         repository.save(updated(1, "Desk Lamp")).unwrap()
 
-        val rebuilt = TopicProductRepository(storeIn(products))
+        val rebuilt = EventSourcedProductRepository(storeIn(products))
 
         assertEquals(repository.findById(id), rebuilt.findById(id))
         assertEquals("Lamp", rebuilt.findVersion(id, 0)?.name)
@@ -220,7 +220,7 @@ class TopicProductRepositoryTest {
 
     @Test
     fun testAProductThatWasntRecordedGivesItsSkuBack() = runBlocking {
-        val refusing = TopicProductRepository(storeIn(FailingLog(products, lands = false)))
+        val refusing = EventSourcedProductRepository(storeIn(FailingLog(products, lands = false)))
 
         val _ = assertFailsWith<IllegalStateException> { refusing.save(created()) }
 

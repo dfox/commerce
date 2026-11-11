@@ -19,7 +19,7 @@ Choreography needs events to arrive, but a `SharedFlow` can drop them, and nothi
 | Pattern | What it does | Here |
 |---|---|---|
 | **Integration events** | Each context publishes a small, stable set of public events, separate from its internal domain events | `SalesIntegrationEvent`, `InventoryIntegrationEvent` and `PaymentsIntegrationEvent`, in each context's `published` package |
-| **The log as the store** | An event is saved by writing it to its topic, so there's no separate store for it to be copied from, and nothing to lose in between. An integration event is written in the same transaction as the change that causes it | `TopicRepository` and `AggregateLog`, with a transaction only when one aggregate's change goes to more than one topic |
+| **The log as the store** | An event is saved by writing it to its topic, so there's no separate store for it to be copied from, and nothing to lose in between. An integration event is written in the same transaction as the change that causes it | `EventSourcedRepository` and `AggregateLog`, with a transaction only when one aggregate's change goes to more than one topic |
 | **A partitioned log** | Holds a context's events for anyone to read. Events with the same key keep their order. | `EventLog`, with `InMemoryEventLog` working as a Kafka topic with two partitions |
 | **Consumer groups** | Each subscriber reads at its own pace, and the log remembers how far each has got | `EventConsumer`, one group per `Subscription` |
 | **Idempotent handlers** | An event is marked handled only after it's handled, so it can arrive twice, and handling it twice must be harmless | Each handler checks whether its work has already happened |
@@ -43,9 +43,9 @@ Integration events aren't the only thing on the broker. Everything the applicati
 | **Webhooks** | `payment-webhooks` | The payment's reference | `PaymentEvent` | `/events`, the logger |
 | **Operations** | `operations` | The service's name | `OperationRecord`, written only | The logger |
 
-**The topics are the store of record.** Products, carts, checkouts, orders, refunds, each product's stock, reservations and finished restocks are saved as their events in their topics, through a `TopicRepository`, and each repository keeps a copy of its topic in a `Store`, built from the topic. The fake payment processor keeps its records the same way: each call it answers sends exactly one webhook, which is how it's saved, and its authorizations, captures, refunds and answers are built from them. Using a broker as an event store has two well-known problems, and this is how each is met:
+**The topics are the store of record.** Products, carts, checkouts, orders, refunds, each product's stock, reservations and finished restocks are saved as their events in their topics, through a `EventSourcedRepository`, and each repository keeps a copy of its topic in a `Store`, built from the topic. The fake payment processor keeps its records the same way: each call it answers sends exactly one webhook, which is how it's saved, and its authorizations, captures, refunds and answers are built from them. Using a broker as an event store has two well-known problems, and this is how each is met:
 
-- **A topic can't refuse a write that conflicts.** So the version check happens against the store, holding the aggregate's lock until the store has the event. That's only safe with one copy of the application writing, which is [known gap 29](../README.md#choreography).
+- **A topic can't refuse a write that conflicts.** So the version check happens against the store, holding the aggregate's lock until the store has the event. That's only safe with one copy of the application writing, which is [known gap 36](../README.md#choreography), along with the plan for running several.
 - **Loading one aggregate would mean reading a whole partition.** So nothing is loaded from the topic one at a time: the store keeps every aggregate, and the projection carries it on from where it got to in the topic. Only a store that starts empty reads the whole topic.
 
 A save changes the copy only once the topic has the event. If the topic doesn't confirm it, or the caller stops waiting, the event may or may not be there, so the projection runs again before that aggregate is used again. With no outbox between a save and its topic, there's no gap in which an event that was saved can be lost before it's sent.
@@ -77,7 +77,7 @@ Choreography is eventually consistent, so the admin page's **Subscriptions** vie
 
 **A position can be kept, and read from.** `publish` says where a record went, a `LogPosition` can be written as text and read back by its own log with `positionOf`, and `readAll(after)` reads only what came after a set of positions, one for each stream, such as a partition. That's what lets a store remember how far through a topic its copy has got, and catch up from there.
 
-**A repository's copy is in a store.** `TopicRepository` keeps its copy in a `Store`, such as Redis, so it needn't fit in memory and survives a restart:
+**A repository's copy is in a store.** `EventSourcedRepository` keeps its copy in a `Store`, such as Redis, so it needn't fit in memory and survives a restart:
 
 - **Only the projection writes to the store.** It reads the topic in order with `readAll(after)`, from where the store says it got to, and hands each event to the repository's `apply`, which adds its changes to a `StoreBatch`. A batch reads through its own changes, so five events on one cart become one write of that cart.
 - **A batch is written with the positions it reached, in one go.** So the store never holds part of a batch, its positions only move forward, and a crash between batches costs nothing: the next run starts from the last batch written. A batch is written when nothing more is ready, or once it has `FLUSH_EVERY` (100) events, which is where catching up after a restart gains.

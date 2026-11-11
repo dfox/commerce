@@ -25,7 +25,7 @@ import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.service.backoffice.AdminServiceError.*
 import io.dfox.commerce.infrastructure.inventory.testInventory
-import io.dfox.commerce.infrastructure.sales.order.TopicOrderRepository
+import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
 import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
 import io.dfox.commerce.domain.sales.order.Order
 import io.dfox.commerce.domain.sales.published.OrderId
@@ -33,7 +33,7 @@ import io.dfox.commerce.domain.sales.order.OrderLine
 import io.dfox.commerce.domain.sales.order.OrderPlaced
 import io.dfox.commerce.domain.catalog.product.ProductChange.PriceChanged
 import io.dfox.commerce.domain.catalog.product.changePrice
-import io.dfox.commerce.infrastructure.catalog.product.TopicProductRepository
+import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.catalog.product.ProductRepository
@@ -59,7 +59,7 @@ class AdminServiceTest {
 
     /** Runs an action just before the next save, as if another writer got in after the caller's read */
     private class InterleavingProductRepository(
-        private val delegate: ProductRepository = TopicProductRepository()
+        private val delegate: ProductRepository = EventSourcedProductRepository()
     ) : ProductRepository by delegate {
 
         var beforeNextSave: (suspend () -> Unit)? = null
@@ -75,7 +75,7 @@ class AdminServiceTest {
     private val productRepository = InterleavingProductRepository()
     private val inventory = testInventory()
     private val salesLog = InMemoryEventLog(TopicSpecs.sales)
-    private val orderRepository = TopicOrderRepository(sales = salesLog)
+    private val orderRepository = EventSourcedOrderRepository(sales = salesLog)
     private val serviceLog = RecordingServiceLog()
     private val service = AdminService(
         productRepository,

@@ -7,7 +7,7 @@ import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.cart.CartItemAdded
 import io.dfox.commerce.domain.sales.cart.CartVersionConflict
-import io.dfox.commerce.infrastructure.sales.cart.TopicCartRepository
+import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,7 +15,7 @@ import kotlin.test.assertFailsWith
 import kotlin.time.Instant
 
 /** What every repository saved to a topic shares, tried on carts */
-class TopicRepositoryTest {
+class EventSourcedRepositoryTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val cartId = CartId.random()
@@ -33,15 +33,15 @@ class TopicRepositoryTest {
 
     @Test
     fun testARepositoryStartsFromWhatItsTopicHolds() = runBlocking {
-        TopicCartRepository(storeIn(carts)).save(Cart.create(cartId, at)).unwrap()
-        TopicCartRepository(storeIn(carts)).save(added(1)).unwrap()
+        EventSourcedCartRepository(storeIn(carts)).save(Cart.create(cartId, at)).unwrap()
+        EventSourcedCartRepository(storeIn(carts)).save(added(1)).unwrap()
 
-        assertEquals(1, TopicCartRepository(storeIn(carts)).findCart(cartId)?.version)
+        assertEquals(1, EventSourcedCartRepository(storeIn(carts)).findCart(cartId)?.version)
     }
 
     @Test
     fun testAnEventThatLandedWithoutAConfirmationIsFoundOnTheNextRead() = runBlocking {
-        val repository = TopicCartRepository(storeIn(FailingLog(carts, lands = true)))
+        val repository = EventSourcedCartRepository(storeIn(FailingLog(carts, lands = true)))
         val _ = assertFailsWith<IllegalStateException> { repository.save(Cart.create(cartId, at)) }
 
         // The copy wasn't changed, but the cart is read again from the topic, which has it
@@ -52,7 +52,7 @@ class TopicRepositoryTest {
 
     @Test
     fun testAnEventThatNeverLandedLeavesTheAggregateAsItWas() = runBlocking {
-        val repository = TopicCartRepository(storeIn(FailingLog(carts, lands = false)))
+        val repository = EventSourcedCartRepository(storeIn(FailingLog(carts, lands = false)))
         val _ = assertFailsWith<IllegalStateException> { repository.save(Cart.create(cartId, at)) }
 
         assertEquals(null, repository.findCart(cartId))

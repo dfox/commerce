@@ -36,10 +36,10 @@ class InventoryTest {
 
     private val stock = InMemoryEventLog(TopicSpecs.stock)
     private val inventoryLog = InMemoryEventLog(TopicSpecs.inventory)
-    private val items = TopicInventoryRepository(storeIn(stock))
+    private val items = EventSourcedInventoryRepository(storeIn(stock))
     private val repository = testInventory(
         items = items,
-        restocks = TopicRestockRepository(storeIn(inventoryLog))
+        restocks = EventSourcedRestockRepository(storeIn(inventoryLog))
     )
 
     private fun reservationOf(

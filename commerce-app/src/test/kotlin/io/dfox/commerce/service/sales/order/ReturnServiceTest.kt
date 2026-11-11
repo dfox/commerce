@@ -28,14 +28,14 @@ import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.inventory.testInventory
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
-import io.dfox.commerce.infrastructure.payments.TopicRefundRepository
+import io.dfox.commerce.infrastructure.payments.EventSourcedRefundRepository
 import io.dfox.commerce.infrastructure.payments.paid
 import io.dfox.commerce.infrastructure.payments.refundFailingCard
 import io.dfox.commerce.infrastructure.payments.sent
 import io.dfox.commerce.infrastructure.payments.succeedingCard
 import io.dfox.commerce.infrastructure.payments.webhooks
 import io.dfox.commerce.service.RecordingServiceLog
-import io.dfox.commerce.infrastructure.sales.order.TopicOrderRepository
+import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
 import io.dfox.commerce.service.inventory.InventoryService
 import io.dfox.commerce.service.payments.RefundService
 import io.dfox.commerce.service.payments.RefundServiceError
@@ -47,7 +47,7 @@ import kotlin.test.assertNotNull
 import kotlin.time.Duration
 import kotlin.time.Instant
 import io.dfox.commerce.infrastructure.messaging.storeIn
-import io.dfox.commerce.infrastructure.inventory.TopicRestockRepository
+import io.dfox.commerce.infrastructure.inventory.EventSourcedRestockRepository
 
 /**
  * Returns are choreographed, so these tests wire the three contexts together as Dependencies does,
@@ -66,12 +66,12 @@ class ReturnServiceTest {
     private val salesLog = InMemoryEventLog(TopicSpecs.sales, retryDelay = Duration.ZERO)
     private val inventoryLog = InMemoryEventLog(TopicSpecs.inventory, retryDelay = Duration.ZERO)
     private val paymentsLog = InMemoryEventLog(TopicSpecs.payments, retryDelay = Duration.ZERO)
-    private val orderRepository = TopicOrderRepository(sales = salesLog)
-    private val inventory = testInventory(restocks = TopicRestockRepository(storeIn(inventoryLog)))
+    private val orderRepository = EventSourcedOrderRepository(sales = salesLog)
+    private val inventory = testInventory(restocks = EventSourcedRestockRepository(storeIn(inventoryLog)))
 
     private val service = ReturnService(orderRepository, serviceLog) { at }
     private val inventoryService = InventoryService(inventory, serviceLog) { at }
-    private val refundService = RefundService(unreachable, TopicRefundRepository(storeIn(paymentsLog)), serviceLog)
+    private val refundService = RefundService(unreachable, EventSourcedRefundRepository(storeIn(paymentsLog)), serviceLog)
 
     /**
      * Every subscription that takes part in a return. A new [generation] makes new consumer groups,

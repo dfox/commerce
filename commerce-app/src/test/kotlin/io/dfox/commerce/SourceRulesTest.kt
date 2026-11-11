@@ -36,7 +36,7 @@ class SourceRulesTest {
      * An aggregate is the only boundary kept consistent at once, so only a repository saves through
      * an AggregateLog, one aggregate's change at a time. AggregateLog is what opens a transaction,
      * and nothing else can, since only it can make an AggregateChange. A class that keeps its own
-     * records as a TopicRepository, such as the fake payment processor, counts as one.
+     * records as a EventSourcedRepository, such as the fake payment processor, counts as one.
      */
     @Test
     fun testOnlyRepositoriesSaveThroughAnAggregateLog() {
@@ -45,7 +45,7 @@ class SourceRulesTest {
             .filter { it.nameWithExtension != "Dependencies.kt" }
             .assertTrue(additionalMessage = "Save an aggregate's change in its repository, which records it in the aggregate's log") { file ->
                 file.classes(includeNested = false).all { cls ->
-                    cls.name.endsWith("Repository") || cls.parents().any { it.name.startsWith("TopicRepository") }
+                    cls.name.endsWith("Repository") || cls.parents().any { it.name.startsWith("EventSourcedRepository") }
                 }
             }
     }

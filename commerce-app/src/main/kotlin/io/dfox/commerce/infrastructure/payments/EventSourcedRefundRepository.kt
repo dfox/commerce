@@ -11,7 +11,7 @@ import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
-import io.dfox.commerce.infrastructure.messaging.TopicRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
@@ -21,10 +21,10 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  * Each refund's outcome, by its reference. An outcome is what payments tells the other contexts,
  * so the payments topic is where it's saved, and saving it is publishing it.
  */
-class TopicRefundRepository(
+class EventSourcedRefundRepository(
     payments: AggregateLog<PaymentsIntegrationEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.payments), InMemoryLogTransactions),
     store: Store = InMemoryStore()
-) : TopicRepository<String, PaymentsIntegrationEvent>(payments, store, PaymentsIntegrationEvent::reference), RefundRepository {
+) : EventSourcedRepository<String, PaymentsIntegrationEvent>(payments, store, PaymentsIntegrationEvent::reference), RefundRepository {
 
     override suspend fun findByReference(reference: String): PaymentsIntegrationEvent? =
         read(reference) { store.find(OUTCOMES, reference) }

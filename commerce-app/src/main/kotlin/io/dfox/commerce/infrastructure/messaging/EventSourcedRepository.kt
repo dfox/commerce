@@ -32,7 +32,7 @@ import kotlin.time.Duration.Companion.seconds
  * while the store doesn't, so that aggregate can't be trusted until the projection has run again,
  * which happens before it's next used.
  */
-abstract class TopicRepository<K : Any, E : Any>(
+abstract class EventSourcedRepository<K : Any, E : Any>(
     protected val aggregates: AggregateLog<E>,
     protected val store: Store,
     private val keyOf: (E) -> K,

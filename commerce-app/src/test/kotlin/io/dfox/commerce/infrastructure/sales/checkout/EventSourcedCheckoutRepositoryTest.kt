@@ -20,11 +20,11 @@ import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
-class TopicCheckoutRepositoryTest {
+class EventSourcedCheckoutRepositoryTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val checkouts = InMemoryEventLog(TopicSpecs.checkouts)
-    private val repository = TopicCheckoutRepository(storeIn(checkouts))
+    private val repository = EventSourcedCheckoutRepository(storeIn(checkouts))
 
     /** A new checkout, started at [at], that expires at [expiresAt] */
     private suspend fun start(expiresAt: Instant): CheckoutId {
@@ -97,7 +97,7 @@ class TopicCheckoutRepositoryTest {
         val ended = start(at + 2.minutes)
         repository.save(assertNotNull(repository.findById(ended)).cancel(at).unwrap()).unwrap()
 
-        val rebuilt = TopicCheckoutRepository(storeIn(checkouts))
+        val rebuilt = EventSourcedCheckoutRepository(storeIn(checkouts))
 
         assertEquals(listOf(due), rebuilt.findDue(at + 5.minutes, after = null, size = 10).items.map { it.id })
     }

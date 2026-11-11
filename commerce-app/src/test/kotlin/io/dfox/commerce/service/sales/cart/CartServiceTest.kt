@@ -4,7 +4,7 @@ import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
-import io.dfox.commerce.infrastructure.sales.checkout.TopicCheckoutRepository
+import io.dfox.commerce.infrastructure.sales.checkout.EventSourcedCheckoutRepository
 import io.dfox.commerce.domain.sales.cart.QuantityLimitExceeded
 import io.dfox.commerce.domain.sales.cart.ItemNotInCart
 import io.dfox.commerce.domain.sales.cart.InvalidQuantity
@@ -27,9 +27,9 @@ import io.dfox.commerce.domain.sales.cart.CartItemAdded
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.sales.cart.CartRepositoryError
 import io.dfox.commerce.domain.sales.cart.CartVersionConflict
-import io.dfox.commerce.infrastructure.sales.cart.TopicCartRepository
+import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
 import io.dfox.commerce.infrastructure.inventory.testInventory
-import io.dfox.commerce.infrastructure.catalog.product.TopicProductRepository
+import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.inventory.ReservationRequest
 import io.dfox.commerce.domain.inventory.ReservationLine
@@ -53,10 +53,10 @@ class CartServiceTest {
     private val cartId = CartId.random()
     private val productA = ProductId.random()
     private val productB = ProductId.random()
-    private val cartRepository = TopicCartRepository()
-    private val productRepository = TopicProductRepository()
+    private val cartRepository = EventSourcedCartRepository()
+    private val productRepository = EventSourcedProductRepository()
     private val inventory = testInventory()
-    private val checkoutRepository = TopicCheckoutRepository()
+    private val checkoutRepository = EventSourcedCheckoutRepository()
     private val serviceLog = RecordingServiceLog()
     private val service = CartService(cartRepository, productRepository, inventory, checkoutRepository, serviceLog)
 

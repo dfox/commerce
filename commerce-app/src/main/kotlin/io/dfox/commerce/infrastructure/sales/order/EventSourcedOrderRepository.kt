@@ -15,7 +15,7 @@ import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.Publication
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
-import io.dfox.commerce.infrastructure.messaging.TopicRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
@@ -29,11 +29,11 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  * starting place rather than by sorting every order, and each return names its order, so finding
  * an order by a return reads one key.
  */
-class TopicOrderRepository(
+class EventSourcedOrderRepository(
     orders: AggregateLog<OrderEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.orders), InMemoryLogTransactions),
     private val sales: EventLog<SalesIntegrationEvent> = InMemoryEventLog(TopicSpecs.sales),
     store: Store = InMemoryStore()
-) : TopicRepository<OrderId, OrderEvent>(orders, store, OrderEvent::orderId), OrderRepository {
+) : EventSourcedRepository<OrderId, OrderEvent>(orders, store, OrderEvent::orderId), OrderRepository {
 
     override suspend fun findPage(after: OrderCursor?, size: Int): Page<Order, OrderCursor> =
         read {

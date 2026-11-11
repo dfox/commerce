@@ -11,7 +11,7 @@ import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.service.inventory.InventoryService
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.*
-import io.dfox.commerce.infrastructure.sales.checkout.TopicCheckoutRepository
+import io.dfox.commerce.infrastructure.sales.checkout.EventSourcedCheckoutRepository
 import io.dfox.commerce.domain.payments.InvalidPaymentMethod as ProcessorInvalidPaymentMethod
 import io.dfox.commerce.domain.inventory.ReservationNotFound
 import io.dfox.commerce.domain.inventory.ReservationClosed
@@ -38,10 +38,10 @@ import io.dfox.commerce.domain.sales.cart.CartItemAdded
 import io.dfox.commerce.domain.sales.cart.CartItemQuantityUpdated
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.sales.cart.CartRepositoryError
-import io.dfox.commerce.infrastructure.sales.cart.TopicCartRepository
+import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
 import io.dfox.commerce.infrastructure.inventory.testInventory
-import io.dfox.commerce.infrastructure.sales.order.TopicOrderRepository
-import io.dfox.commerce.infrastructure.catalog.product.TopicProductRepository
+import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
+import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
 import io.dfox.commerce.domain.inventory.InventoryError
 import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.Money
@@ -81,8 +81,8 @@ import io.dfox.commerce.service.sales.cart.CartServiceError
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.infrastructure.messaging.events
 import io.dfox.commerce.infrastructure.messaging.storeIn
-import io.dfox.commerce.infrastructure.inventory.TopicInventoryRepository
-import io.dfox.commerce.infrastructure.inventory.TopicReservationRepository
+import io.dfox.commerce.infrastructure.inventory.EventSourcedInventoryRepository
+import io.dfox.commerce.infrastructure.inventory.EventSourcedReservationRepository
 import io.dfox.commerce.domain.inventory.ReservationRepository
 import io.dfox.commerce.domain.inventory.ReservationEvent
 import io.dfox.commerce.domain.inventory.ReservationRepositoryError
@@ -102,12 +102,12 @@ class CheckoutServiceTest {
     private val afterExpiry = startedAt + holdDuration + 1.minutes
     private var time = startedAt
 
-    private val productRepository = TopicProductRepository()
-    private val items = TopicInventoryRepository()
-    private val reservations = TopicReservationRepository()
+    private val productRepository = EventSourcedProductRepository()
+    private val items = EventSourcedInventoryRepository()
+    private val reservations = EventSourcedReservationRepository()
     private val inventory = testInventory(items, reservations)
     private val salesLog = InMemoryEventLog(TopicSpecs.sales)
-    private val checkoutRepository = TopicCheckoutRepository(sales = salesLog)
+    private val checkoutRepository = EventSourcedCheckoutRepository(sales = salesLog)
     private val serviceLog = RecordingServiceLog()
 
     /** How inventory sells paid-for stock: it hears of each paid checkout through sales' log */
@@ -119,7 +119,7 @@ class CheckoutServiceTest {
         )
     )
     private val orderEvents = InMemoryEventLog(TopicSpecs.orders)
-    private val orderRepository = TopicOrderRepository(storeIn(orderEvents))
+    private val orderRepository = EventSourcedOrderRepository(storeIn(orderEvents))
     private val webhooks = webhooks()
     private val paymentProcessor = FakePaymentProcessor(storeIn(webhooks))
     private val cartRepository = InterleavingCartRepository()
@@ -136,7 +136,7 @@ class CheckoutServiceTest {
 
     /** Runs an action just before the next save, as if something happened during completion */
     private class InterleavingCartRepository(
-        private val delegate: CartRepository = TopicCartRepository()
+        private val delegate: CartRepository = EventSourcedCartRepository()
     ) : CartRepository by delegate {
 
         var beforeNextSave: (suspend () -> Unit)? = null

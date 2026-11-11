@@ -10,7 +10,7 @@ import io.dfox.commerce.domain.sales.checkout.EndReason
 import io.dfox.commerce.domain.catalog.product.ProductNotFound as DomainProductNotFound
 import io.dfox.commerce.domain.inventory.ReservationNotFound
 import io.dfox.commerce.domain.sales.cart.CartNotFound as DomainCartNotFound
-import io.dfox.commerce.infrastructure.catalog.product.TopicProductRepository
+import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.published.OrderId
@@ -37,7 +37,7 @@ import io.dfox.commerce.domain.sales.cart.CartEvent
 import io.dfox.commerce.domain.sales.cart.CartItemQuantityUpdated
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.sales.cart.CartRepositoryError
-import io.dfox.commerce.infrastructure.sales.cart.TopicCartRepository
+import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.inventory.ReservationRequest
 import io.dfox.commerce.domain.inventory.ReservationLine
@@ -104,7 +104,7 @@ class ServerTest {
 
     /** Runs an action just before the next save, as if another writer got in after the caller's read */
     private class InterleavingCartRepository(
-        private val delegate: CartRepository = TopicCartRepository()
+        private val delegate: CartRepository = EventSourcedCartRepository()
     ) : CartRepository by delegate {
 
         var beforeNextSave: (suspend () -> Unit)? = null
@@ -119,7 +119,7 @@ class ServerTest {
 
     /** Hides products from [findByIds], as if they had gone since the checkout started */
     private class HidingProductRepository(
-        private val delegate: ProductRepository = TopicProductRepository()
+        private val delegate: ProductRepository = EventSourcedProductRepository()
     ) : ProductRepository by delegate {
 
         var hidden: Set<ProductId> = emptySet()
@@ -142,8 +142,8 @@ class ServerTest {
         val topics = Topics()
         val dependencies = Dependencies(
             topics = topics,
-            cartRepository = repository ?: TopicCartRepository(AggregateLog(topics.carts, topics.transactions)),
-            productRepository = productRepository ?: TopicProductRepository(AggregateLog(topics.products, topics.transactions)),
+            cartRepository = repository ?: EventSourcedCartRepository(AggregateLog(topics.carts, topics.transactions)),
+            productRepository = productRepository ?: EventSourcedProductRepository(AggregateLog(topics.products, topics.transactions)),
             paymentProcessor = paymentProcessor ?: FakePaymentProcessor(AggregateLog(topics.paymentWebhooks, topics.transactions))
         )
 

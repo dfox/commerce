@@ -20,17 +20,17 @@ import io.dfox.commerce.infrastructure.avro.StoredOrderAvro
 import io.dfox.commerce.infrastructure.avro.StoredProductAvro
 import io.dfox.commerce.infrastructure.avro.StoredProductSalesLineAvro
 import io.dfox.commerce.infrastructure.avro.StoredReservationAvro
-import io.dfox.commerce.infrastructure.catalog.product.TopicProductRepository
-import io.dfox.commerce.infrastructure.inventory.TopicInventoryRepository
-import io.dfox.commerce.infrastructure.inventory.TopicReservationRepository
-import io.dfox.commerce.infrastructure.inventory.TopicRestockRepository
+import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
+import io.dfox.commerce.infrastructure.inventory.EventSourcedInventoryRepository
+import io.dfox.commerce.infrastructure.inventory.EventSourcedReservationRepository
+import io.dfox.commerce.infrastructure.inventory.EventSourcedRestockRepository
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
-import io.dfox.commerce.infrastructure.payments.TopicRefundRepository
+import io.dfox.commerce.infrastructure.payments.EventSourcedRefundRepository
 import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
-import io.dfox.commerce.infrastructure.sales.cart.TopicCartRepository
-import io.dfox.commerce.infrastructure.sales.checkout.TopicCheckoutRepository
-import io.dfox.commerce.infrastructure.sales.order.TopicOrderRepository
+import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
+import io.dfox.commerce.infrastructure.sales.checkout.EventSourcedCheckoutRepository
+import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
 import io.dfox.commerce.infrastructure.store.ValueSpec
 import io.dfox.commerce.infrastructure.store.redis.StoreCodec
 
@@ -45,22 +45,22 @@ import io.dfox.commerce.infrastructure.store.redis.StoreCodec
 object StoreCodecs {
 
     val all: List<StoreCodec<*>> = listOf(
-        state(TopicProductRepository.PRODUCTS, StoredProductAvro),
-        event(TopicProductRepository.EVENTS, ProductAvro),
-        state(TopicCartRepository.SNAPSHOTS, StoredCartAvro),
-        event(TopicCartRepository.EVENTS, CartAvro),
-        number(TopicCartRepository.VERSIONS),
-        state(TopicCheckoutRepository.CHECKOUTS, StoredCheckoutAvro),
-        text(TopicCheckoutRepository.OPEN_BY_CART),
-        state(TopicOrderRepository.ORDERS, StoredOrderAvro),
-        text(TopicOrderRepository.ORDER_IDS_BY_RETURN),
-        state(TopicInventoryRepository.ITEMS, StoredInventoryItemAvro),
-        event(TopicInventoryRepository.EVENTS, StockAvro),
-        event(TopicInventoryRepository.RETURNS, StockAvro),
-        state(TopicReservationRepository.RESERVATIONS, StoredReservationAvro),
-        text(TopicReservationRepository.LATEST_BY_HOLDER),
-        event(TopicRestockRepository.RESTOCKS, InventoryAvro),
-        event(TopicRefundRepository.OUTCOMES, PaymentsAvro),
+        state(EventSourcedProductRepository.PRODUCTS, StoredProductAvro),
+        event(EventSourcedProductRepository.EVENTS, ProductAvro),
+        state(EventSourcedCartRepository.SNAPSHOTS, StoredCartAvro),
+        event(EventSourcedCartRepository.EVENTS, CartAvro),
+        number(EventSourcedCartRepository.VERSIONS),
+        state(EventSourcedCheckoutRepository.CHECKOUTS, StoredCheckoutAvro),
+        text(EventSourcedCheckoutRepository.OPEN_BY_CART),
+        state(EventSourcedOrderRepository.ORDERS, StoredOrderAvro),
+        text(EventSourcedOrderRepository.ORDER_IDS_BY_RETURN),
+        state(EventSourcedInventoryRepository.ITEMS, StoredInventoryItemAvro),
+        event(EventSourcedInventoryRepository.EVENTS, StockAvro),
+        event(EventSourcedInventoryRepository.RETURNS, StockAvro),
+        state(EventSourcedReservationRepository.RESERVATIONS, StoredReservationAvro),
+        text(EventSourcedReservationRepository.LATEST_BY_HOLDER),
+        event(EventSourcedRestockRepository.RESTOCKS, InventoryAvro),
+        event(EventSourcedRefundRepository.OUTCOMES, PaymentsAvro),
         event(FakePaymentProcessor.ANSWERS, PaymentWebhookAvro),
         event(FakePaymentProcessor.AUTHORIZATIONS, PaymentWebhookAvro),
         event(FakePaymentProcessor.CLOSINGS, PaymentWebhookAvro),

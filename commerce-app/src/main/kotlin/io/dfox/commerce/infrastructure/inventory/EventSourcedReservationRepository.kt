@@ -11,7 +11,7 @@ import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
-import io.dfox.commerce.infrastructure.messaging.TopicRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.StripedLocks
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.store.InMemoryStore
@@ -28,11 +28,11 @@ import kotlin.time.Instant
  * new reservation also takes its holder's lock, from a set of its own, while it checks the
  * holder's latest reservation and is saved. With one writer, that's enough.
  */
-class TopicReservationRepository(
+class EventSourcedReservationRepository(
     reservations: AggregateLog<ReservationEvent> =
         AggregateLog(InMemoryEventLog(TopicSpecs.reservations), InMemoryLogTransactions),
     store: Store = InMemoryStore()
-) : TopicRepository<ReservationId, ReservationEvent>(reservations, store, ReservationEvent::reservationId), ReservationRepository {
+) : EventSourcedRepository<ReservationId, ReservationEvent>(reservations, store, ReservationEvent::reservationId), ReservationRepository {
 
     private val holderLocks = StripedLocks()
 

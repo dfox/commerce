@@ -17,7 +17,7 @@ import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.RefundRequested
 import io.dfox.commerce.domain.sales.published.ReturnId
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
-import io.dfox.commerce.infrastructure.payments.TopicRefundRepository
+import io.dfox.commerce.infrastructure.payments.EventSourcedRefundRepository
 import io.dfox.commerce.infrastructure.payments.paid
 import io.dfox.commerce.infrastructure.payments.refundFailingCard
 import io.dfox.commerce.service.payments.RefundServiceError.PaymentRefused
@@ -40,7 +40,7 @@ class RefundServiceTest {
     private val paymentsLog = InMemoryEventLog(TopicSpecs.payments)
     private val amount = Money.usd(1000).unwrap()
 
-    private fun service(payments: PaymentProcessor = processor) = RefundService(payments, TopicRefundRepository(storeIn(paymentsLog)), RecordingServiceLog())
+    private fun service(payments: PaymentProcessor = processor) = RefundService(payments, EventSourcedRefundRepository(storeIn(paymentsLog)), RecordingServiceLog())
 
     private suspend fun requestFor(captureId: String) =
         RefundRequested(OrderId.random(), ReturnId.random(), captureId, amount)

@@ -13,10 +13,10 @@ import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
 import io.dfox.commerce.infrastructure.messaging.storeIn
 
-class TopicRefundRepositoryTest {
+class EventSourcedRefundRepositoryTest {
 
     private val payments = InMemoryEventLog(TopicSpecs.payments)
-    private val repository = TopicRefundRepository(storeIn(payments))
+    private val repository = EventSourcedRefundRepository(storeIn(payments))
 
     @Test
     fun testRecordsAndPublishesAnOutcomeOnlyOnce() = runBlocking {

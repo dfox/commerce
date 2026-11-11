@@ -13,7 +13,7 @@ import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.sales.cart.CartCreated
 import io.dfox.commerce.domain.sales.cart.CartRepository
-import io.dfox.commerce.infrastructure.sales.cart.TopicCartRepository
+import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
 import io.dfox.commerce.infrastructure.inventory.testInventory
 import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.Money
@@ -118,7 +118,7 @@ class EventsTest {
 
     @Test
     fun testErrorsFromBackgroundJobsReachTheOperationsTopic() = runBlocking {
-        val cartRepository = object : CartRepository by TopicCartRepository() {
+        val cartRepository = object : CartRepository by EventSourcedCartRepository() {
             override suspend fun updateSnapshots(): SnapshotUpdates = throw IllegalStateException("Update failed")
         }
         val dependencies = Dependencies(
@@ -137,7 +137,7 @@ class EventsTest {
 
     @Test
     fun testABackgroundFailureIsReportedOnce() = runBlocking {
-        val cartRepository = object : CartRepository by TopicCartRepository() {
+        val cartRepository = object : CartRepository by EventSourcedCartRepository() {
             override suspend fun updateSnapshots(): SnapshotUpdates = throw IllegalStateException("Update failed")
         }
         val dependencies = Dependencies(cartRepository = cartRepository)

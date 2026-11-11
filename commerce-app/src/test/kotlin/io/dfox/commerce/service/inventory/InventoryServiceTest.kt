@@ -27,14 +27,14 @@ import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.storeIn
 import io.dfox.commerce.infrastructure.messaging.events
-import io.dfox.commerce.infrastructure.inventory.TopicRestockRepository
+import io.dfox.commerce.infrastructure.inventory.EventSourcedRestockRepository
 
 class InventoryServiceTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val lamp = ProductId.random()
     private val inventoryLog = InMemoryEventLog(TopicSpecs.inventory)
-    private val repository = testInventory(restocks = TopicRestockRepository(storeIn(inventoryLog)))
+    private val repository = testInventory(restocks = EventSourcedRestockRepository(storeIn(inventoryLog)))
     private val service = InventoryService(repository, RecordingServiceLog()) { at }
 
     private fun accepted(quantity: Int): ReturnAccepted {

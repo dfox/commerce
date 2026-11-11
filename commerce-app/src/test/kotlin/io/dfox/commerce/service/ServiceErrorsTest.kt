@@ -5,7 +5,7 @@ import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutNotFound
-import io.dfox.commerce.infrastructure.sales.checkout.TopicCheckoutRepository
+import io.dfox.commerce.infrastructure.sales.checkout.EventSourcedCheckoutRepository
 import io.dfox.commerce.domain.sales.cart.InvalidQuantity
 import io.dfox.commerce.domain.sales.cart.CartNotFound
 import io.dfox.commerce.domain.sales.cart.CartId
@@ -21,11 +21,11 @@ import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.catalog.product.saveNew
-import io.dfox.commerce.infrastructure.sales.cart.TopicCartRepository
+import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
 import io.dfox.commerce.infrastructure.inventory.testInventory
-import io.dfox.commerce.infrastructure.sales.order.TopicOrderRepository
+import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
 import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
-import io.dfox.commerce.infrastructure.catalog.product.TopicProductRepository
+import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -43,11 +43,11 @@ class ServiceErrorsTest {
     private val cartId = CartId.random()
     private val productId = ProductId.random()
 
-    private val cartRepository = TopicCartRepository()
-    private val productRepository = TopicProductRepository()
+    private val cartRepository = EventSourcedCartRepository()
+    private val productRepository = EventSourcedProductRepository()
     private val inventory = testInventory()
-    private val checkoutRepository = TopicCheckoutRepository()
-    private val orderRepository = TopicOrderRepository()
+    private val checkoutRepository = EventSourcedCheckoutRepository()
+    private val orderRepository = EventSourcedOrderRepository()
     private val cartLog = RecordingServiceLog()
     private val checkoutLog = RecordingServiceLog()
     private val adminLog = RecordingServiceLog()

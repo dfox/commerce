@@ -8,7 +8,7 @@ import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
-import io.dfox.commerce.infrastructure.messaging.TopicRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
@@ -27,10 +27,10 @@ import kotlin.uuid.Uuid
  * topic, so it's written by [updateSnapshots] rather than the projection, holding the cart's lock
  * so that no save of the cart is waiting on the projection meanwhile.
  */
-class TopicCartRepository(
+class EventSourcedCartRepository(
     carts: AggregateLog<CartEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.carts), InMemoryLogTransactions),
     store: Store = InMemoryStore()
-) : TopicRepository<CartId, CartEvent>(carts, store, CartEvent::id), CartRepository {
+) : EventSourcedRepository<CartId, CartEvent>(carts, store, CartEvent::id), CartRepository {
 
     override suspend fun findCart(id: CartId): Cart? = read(id) { rebuild(id) }
 

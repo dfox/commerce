@@ -14,7 +14,7 @@ import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.Publication
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
-import io.dfox.commerce.infrastructure.messaging.TopicRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
@@ -33,11 +33,11 @@ import kotlin.time.Instant
  * those being paid for are indexed too, so a stopped payment is found without reading every
  * checkout. Each cart names its open checkout, if it has one.
  */
-class TopicCheckoutRepository(
+class EventSourcedCheckoutRepository(
     checkouts: AggregateLog<CheckoutEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.checkouts), InMemoryLogTransactions),
     private val sales: EventLog<SalesIntegrationEvent> = InMemoryEventLog(TopicSpecs.sales),
     store: Store = InMemoryStore()
-) : TopicRepository<CheckoutId, CheckoutEvent>(checkouts, store, CheckoutEvent::checkoutId), CheckoutRepository {
+) : EventSourcedRepository<CheckoutId, CheckoutEvent>(checkouts, store, CheckoutEvent::checkoutId), CheckoutRepository {
 
     override suspend fun findById(id: CheckoutId): Checkout? = read(id) { store.find(CHECKOUTS, id.toString()) }
 

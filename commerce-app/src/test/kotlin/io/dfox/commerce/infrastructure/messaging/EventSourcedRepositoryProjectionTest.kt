@@ -16,7 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 /** How a repository keeps its copy of its topic in a store, tried on a count of each key's messages */
-class TopicRepositoryProjectionTest {
+class EventSourcedRepositoryProjectionTest {
 
     private val log = InMemoryEventLog(TestMessage.spec("messages"))
     private val store = WriteRecordingStore(InMemoryStore())
@@ -26,7 +26,7 @@ class TopicRepositoryProjectionTest {
         log: EventLog<TestMessage>,
         store: Store,
         flushEvery: Int = FLUSH_EVERY
-    ) : TopicRepository<String, TestMessage>(storeIn(log), store, TestMessage::key, flushEvery) {
+    ) : EventSourcedRepository<String, TestMessage>(storeIn(log), store, TestMessage::key, flushEvery) {
 
         suspend fun save(message: TestMessage) = withLock(message.key) { record(message) }
 

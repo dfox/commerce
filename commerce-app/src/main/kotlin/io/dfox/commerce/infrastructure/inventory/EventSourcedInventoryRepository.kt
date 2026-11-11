@@ -15,7 +15,7 @@ import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
-import io.dfox.commerce.infrastructure.messaging.TopicRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
@@ -28,10 +28,10 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  * don't wait. Each restock a product has taken back is kept under its own key too, so the same
  * restock can't come back twice without the item growing with every return.
  */
-class TopicInventoryRepository(
+class EventSourcedInventoryRepository(
     stock: AggregateLog<InventoryEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.stock), InMemoryLogTransactions),
     store: Store = InMemoryStore()
-) : TopicRepository<ProductId, InventoryEvent>(stock, store, InventoryEvent::productId), InventoryRepository {
+) : EventSourcedRepository<ProductId, InventoryEvent>(stock, store, InventoryEvent::productId), InventoryRepository {
 
     override suspend fun findItem(productId: ProductId): InventoryItem? =
         read(productId) { store.find(ITEMS, productId.toString()) }

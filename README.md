@@ -80,17 +80,17 @@ Within `domain`, `service` and `infrastructure`, packages are grouped by [bounde
 |---|---|---|---|---|
 | Catalog | `catalog.product` | `Product` | | `InMemoryProductRepository` |
 | | `catalog.published` | `ProductId`, `Sku`, `ProductTranslations` | | |
-| Inventory | `inventory` | `InventoryItem`, `Reservation` | `InventoryService`, and `Inventory`, which runs steps across products | `TopicInventoryRepository`, `TopicReservationRepository`, `TopicRestockRepository` |
+| Inventory | `inventory` | `InventoryItem`, `Reservation` | `InventoryService`, and `Inventory`, which runs steps across products | `EventSourcedInventoryRepository`, `EventSourcedReservationRepository`, `EventSourcedRestockRepository` |
 | | `inventory.published` | `ReservationId`, `RestockId`, `InventoryIntegrationEvent` | | |
 | Sales | `sales.cart` | `Cart` | `CartService` | `InMemoryCartRepository` |
 | | `sales.checkout` | `Checkout` | `CheckoutService` | `InMemoryCheckoutRepository` |
 | | `sales.order` | `Order` | `ReturnService` | `InMemoryOrderRepository` |
 | | `sales.published` | `OrderId`, `ReturnId`, `CheckoutId`, `SalesIntegrationEvent` | | |
-| Payments | `payments` | `PaymentProcessor`, `RefundRepository` | `RefundService` | `FakePaymentProcessor`, `TopicRefundRepository` |
+| Payments | `payments` | `PaymentProcessor`, `RefundRepository` | `RefundService` | `FakePaymentProcessor`, `EventSourcedRefundRepository` |
 | | `payments.published` | `PaymentsIntegrationEvent` | | |
 | Reporting | `reporting` | | `ProductSales`, `ProductSalesReport` | `StoredProductSalesReport` |
 | Back office | `backoffice` | | `AdminService` | |
-| Every context | the root | `IntegrationEvent` | `ServiceLog`, `DomainEventFeed`, `SubscriptionMonitor`, `MessagingStatus` | `messaging`: `Topics`, `TopicSpecs`, `TopicRepository`, `Subscription`, `TopicServiceLog`, `TopicDomainEventFeed`, and in `commerce-messaging`, `EventLog`, `InMemoryEventLog` and `AggregateLog` |
+| Every context | the root | `IntegrationEvent` | `ServiceLog`, `DomainEventFeed`, `SubscriptionMonitor`, `MessagingStatus` | `messaging`: `Topics`, `TopicSpecs`, `EventSourcedRepository`, `Subscription`, `TopicServiceLog`, `TopicDomainEventFeed`, and in `commerce-messaging`, `EventLog`, `InMemoryEventLog` and `AggregateLog` |
 
 ### How a change travels
 
@@ -205,3 +205,8 @@ These are gaps and inconsistencies found in the code and accepted for now. Throu
 33. **There's no way to find one product among many.** The admin's products come a page at a time in SKU order, so finding one means paging through to it. A real catalog would want a search by SKU or name.
 34. **Some reads still return everything.** A product's past versions and its history are rebuilt from its creation, so they grow with its edits, where a cart replays only what's after its snapshot. Products would need snapshots of their own if one were edited very often. See [How aggregates are stored](docs/domain.md#how-aggregates-are-stored). `findOpen` looks through every checkout for the cart's, where a database would use an index.
 35. **Every save reads its topic.** A save waits until the projection has read its event back from the topic, which on Kafka is a seek, a request for the end offsets and a fetch on the kept reader, so a checkout's dozen saves take a few hundred milliseconds more than writing alone. Saves waiting together share a run.
+36. **Only one server can run.** Everything that keeps writes in order assumes a single node: the per-aggregate locks, the locks that keep SKUs and reservation holders unique, the projection writing to Redis, the subscriptions (gap 29) and the periodic sweeps. With two nodes, two saves could each pass the same version check and both publish, which leaves two events with one sequence number and stops that topic's projection for good, and both nodes would project into Redis, counting additive values such as refunds twice. A Redis lock wouldn't be enough on its own: its lease can run out while its holder is paused, and a fencing token can't help, because the write lands in Kafka, which can't check one. The plan when more than one node is wanted:
+    - **Each partition gets one owner.** Nodes share out each topic's partitions through a consumer group, and a node saves to and projects only the aggregates in its own partitions. A request for another node's aggregate is sent on to its owner. Within the owner everything stays single-writer, so the locks and the projection are unchanged.
+    - **The broker fences a stale owner.** Each partition has its own transactional ID, so after a rebalance the broker refuses a write from the node that lost it, which is the fencing a lock can't give.
+    - **Uniqueness across partitions goes back to Redis claims.** A SKU or a reservation holder spans partitions, so it's claimed with `SET NX` before saving, which the `Store` port would offer again, having dropped claims while one node's locks were enough. The projection writes the claim too, so a rebuilt store has it.
+    - **Subscriptions and sweeps join groups,** so each event and each due item is handled by one node, which is gap 29's fix.

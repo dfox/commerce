@@ -11,7 +11,7 @@ import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
-import io.dfox.commerce.infrastructure.messaging.TopicRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.StripedLocks
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.store.InMemoryStore
@@ -27,10 +27,10 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  * also takes its SKU's lock, from a set of its own, while it checks the index and is saved. With
  * one writer, that's enough.
  */
-class TopicProductRepository(
+class EventSourcedProductRepository(
     products: AggregateLog<ProductEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.products), InMemoryLogTransactions),
     store: Store = InMemoryStore()
-) : TopicRepository<ProductId, ProductEvent>(products, store, ProductEvent::productId), ProductRepository {
+) : EventSourcedRepository<ProductId, ProductEvent>(products, store, ProductEvent::productId), ProductRepository {
 
     private val skuLocks = StripedLocks()
 

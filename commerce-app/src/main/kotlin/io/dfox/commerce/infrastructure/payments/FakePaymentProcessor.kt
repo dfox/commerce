@@ -28,7 +28,7 @@ import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
-import io.dfox.commerce.infrastructure.messaging.TopicRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.service.now
 import io.dfox.commerce.infrastructure.store.InMemoryStore
@@ -51,7 +51,7 @@ class FakePaymentProcessor(
         AggregateLog(InMemoryEventLog(TopicSpecs.paymentWebhooks), InMemoryLogTransactions),
     store: Store = InMemoryStore(),
     private val clock: () -> Instant = ::now
-) : TopicRepository<String, PaymentEvent>(webhooks, store, { ACCOUNT }), PaymentProcessor {
+) : EventSourcedRepository<String, PaymentEvent>(webhooks, store, { ACCOUNT }), PaymentProcessor {
 
     enum class Status {
         AUTHORIZED,

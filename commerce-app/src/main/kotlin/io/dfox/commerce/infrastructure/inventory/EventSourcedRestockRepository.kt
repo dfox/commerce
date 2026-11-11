@@ -13,7 +13,7 @@ import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
-import io.dfox.commerce.infrastructure.messaging.TopicRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
@@ -23,11 +23,11 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  * Each finished restock, by its ID. Finishing one is what inventory tells the other contexts, so
  * the inventory topic is where it's saved, and saving it is publishing it.
  */
-class TopicRestockRepository(
+class EventSourcedRestockRepository(
     inventory: AggregateLog<InventoryIntegrationEvent> =
         AggregateLog(InMemoryEventLog(TopicSpecs.inventory), InMemoryLogTransactions),
     store: Store = InMemoryStore()
-) : TopicRepository<RestockId, InventoryIntegrationEvent>(inventory, store, ::restockOf), RestockRepository {
+) : EventSourcedRepository<RestockId, InventoryIntegrationEvent>(inventory, store, ::restockOf), RestockRepository {
 
     override suspend fun findRestock(restockId: RestockId): StockRestocked? =
         read(restockId) { store.find(RESTOCKS, restockId.toString()) }

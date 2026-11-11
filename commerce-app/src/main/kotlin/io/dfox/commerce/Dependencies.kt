@@ -4,14 +4,14 @@ import io.dfox.commerce.domain.sales.cart.CartId
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartRepository
-import io.dfox.commerce.infrastructure.sales.cart.TopicCartRepository
-import io.dfox.commerce.infrastructure.inventory.TopicInventoryRepository
-import io.dfox.commerce.infrastructure.inventory.TopicReservationRepository
-import io.dfox.commerce.infrastructure.inventory.TopicRestockRepository
+import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
+import io.dfox.commerce.infrastructure.inventory.EventSourcedInventoryRepository
+import io.dfox.commerce.infrastructure.inventory.EventSourcedReservationRepository
+import io.dfox.commerce.infrastructure.inventory.EventSourcedRestockRepository
 import io.dfox.commerce.domain.inventory.ReservationRepository
 import io.dfox.commerce.domain.inventory.RestockRepository
 import io.dfox.commerce.service.inventory.Inventory
-import io.dfox.commerce.infrastructure.catalog.product.TopicProductRepository
+import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
 import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.catalog.product.DuplicateSku
 import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
@@ -23,8 +23,8 @@ import io.dfox.commerce.domain.payments.PaymentProcessor
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.service.now
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
-import io.dfox.commerce.infrastructure.sales.checkout.TopicCheckoutRepository
-import io.dfox.commerce.infrastructure.sales.order.TopicOrderRepository
+import io.dfox.commerce.infrastructure.sales.checkout.EventSourcedCheckoutRepository
+import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
 import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
 import io.dfox.commerce.service.backoffice.AdminService
@@ -44,7 +44,7 @@ import io.dfox.commerce.domain.IntegrationEvent
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceLog
 import com.github.michaelbull.result.Result
-import io.dfox.commerce.infrastructure.payments.TopicRefundRepository
+import io.dfox.commerce.infrastructure.payments.EventSourcedRefundRepository
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
@@ -63,21 +63,21 @@ open class Dependencies(
     val topics: Topics = Topics(),
     // Where the repositories keep their copy of the topics. Each kind of value has a name of its own.
     val store: Store = InMemoryStore(),
-    val cartRepository: CartRepository = TopicCartRepository(AggregateLog(topics.carts, topics.transactions), store),
+    val cartRepository: CartRepository = EventSourcedCartRepository(AggregateLog(topics.carts, topics.transactions), store),
     val productRepository: ProductRepository =
-        TopicProductRepository(AggregateLog(topics.products, topics.transactions), store),
+        EventSourcedProductRepository(AggregateLog(topics.products, topics.transactions), store),
     val inventoryRepository: InventoryRepository =
-        TopicInventoryRepository(AggregateLog(topics.stock, topics.transactions), store),
+        EventSourcedInventoryRepository(AggregateLog(topics.stock, topics.transactions), store),
     val reservationRepository: ReservationRepository =
-        TopicReservationRepository(AggregateLog(topics.reservations, topics.transactions), store),
+        EventSourcedReservationRepository(AggregateLog(topics.reservations, topics.transactions), store),
     val restockRepository: RestockRepository =
-        TopicRestockRepository(AggregateLog(topics.inventory, topics.transactions), store),
+        EventSourcedRestockRepository(AggregateLog(topics.inventory, topics.transactions), store),
     val checkoutRepository: CheckoutRepository =
-        TopicCheckoutRepository(AggregateLog(topics.checkouts, topics.transactions), topics.sales, store),
+        EventSourcedCheckoutRepository(AggregateLog(topics.checkouts, topics.transactions), topics.sales, store),
     val orderRepository: OrderRepository =
-        TopicOrderRepository(AggregateLog(topics.orders, topics.transactions), topics.sales, store),
+        EventSourcedOrderRepository(AggregateLog(topics.orders, topics.transactions), topics.sales, store),
     val refundRepository: RefundRepository =
-        TopicRefundRepository(AggregateLog(topics.payments, topics.transactions), store),
+        EventSourcedRefundRepository(AggregateLog(topics.payments, topics.transactions), store),
     val paymentProcessor: PaymentProcessor =
         FakePaymentProcessor(AggregateLog(topics.paymentWebhooks, topics.transactions), store),
     jobInterval: Duration = 5.seconds

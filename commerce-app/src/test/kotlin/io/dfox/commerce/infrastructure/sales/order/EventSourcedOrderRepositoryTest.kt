@@ -29,12 +29,12 @@ import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
 import io.dfox.commerce.infrastructure.messaging.storeIn
 
-class TopicOrderRepositoryTest {
+class EventSourcedOrderRepositoryTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val sales = InMemoryEventLog(TopicSpecs.sales)
     private val orders = InMemoryEventLog(TopicSpecs.orders)
-    private val repository = TopicOrderRepository(storeIn(orders), sales)
+    private val repository = EventSourcedOrderRepository(storeIn(orders), sales)
 
     private suspend fun published() = sales.events()
 
@@ -195,7 +195,7 @@ class TopicOrderRepositoryTest {
         val newer = placed(placedAt = at + 1.minutes)
         listOf(older, newer).forEach { repository.save(it).unwrap() }
 
-        val rebuilt = TopicOrderRepository(storeIn(orders), sales)
+        val rebuilt = EventSourcedOrderRepository(storeIn(orders), sales)
 
         assertEquals(listOf(newer.orderId, older.orderId), rebuilt.findPage(after = null, size = 10).items.map { it.id })
         assertEquals(repository.findById(older.orderId), rebuilt.findById(older.orderId))

@@ -9,14 +9,14 @@ import kotlin.time.Instant
 
 /** Inventory over topics in memory, as the services use it */
 fun testInventory(
-    items: InventoryRepository = TopicInventoryRepository(),
-    reservations: ReservationRepository = TopicReservationRepository(),
-    restocks: RestockRepository = TopicRestockRepository(),
+    items: InventoryRepository = EventSourcedInventoryRepository(),
+    reservations: ReservationRepository = EventSourcedReservationRepository(),
+    restocks: RestockRepository = EventSourcedRestockRepository(),
     clock: () -> Instant = ::now
 ): Inventory = Inventory(items, reservations, restocks, clock)
 
 /** Simulates a sweep that fails, by failing to read which reservations are due */
-fun failingSweeps(failure: Exception, delegate: ReservationRepository = TopicReservationRepository()): ReservationRepository =
+fun failingSweeps(failure: Exception, delegate: ReservationRepository = EventSourcedReservationRepository()): ReservationRepository =
     object : ReservationRepository by delegate {
         override suspend fun findDue(at: Instant, after: io.dfox.commerce.domain.inventory.ReservationCursor?, size: Int) =
             throw failure
