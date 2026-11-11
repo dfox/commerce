@@ -6,6 +6,12 @@ import com.github.michaelbull.result.Result
 import kotlin.time.Instant
 
 interface ReservationRepository {
+    /**
+     * An ID for a new reservation for [holder]. The repository chooses it, so that it can keep a
+     * holder's reservations together, which is how it knows whether the holder has one open.
+     */
+    fun newId(holder: String): ReservationId
+
     suspend fun findReservation(id: ReservationId): Reservation?
 
     /**

@@ -18,7 +18,8 @@ import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
  * the subscriptions gave up on and what people did about them, and operations holds what services
  * did and the errors they returned, for the people running the application.
  * [transactions] publishes to several of them as one, for an aggregate's change that others must
- * hear of in the same step.
+ * hear of in the same step, [ownership] says which of their streams this node may write, and
+ * [nodes] are the other nodes, which a change to an entity this node doesn't own is sent to.
  */
 class Topics(
     val sales: EventLog<SalesIntegrationEvent> = InMemoryEventLog(TopicSpecs.sales),
@@ -34,7 +35,9 @@ class Topics(
     val deadLetters: EventLog<DeadLetterEvent> = InMemoryEventLog(TopicSpecs.deadLetters),
     // Every refused request adds to it, so it keeps only the newest
     val operations: EventLog<OperationRecord> = InMemoryEventLog(TopicSpecs.operations, retention = OPERATIONS_RETENTION),
-    val transactions: LogTransactions = InMemoryLogTransactions
+    val transactions: LogTransactions = InMemoryLogTransactions,
+    val ownership: Ownership = SoleOwner,
+    val nodes: Nodes? = null
 ) {
     val all: List<EventLog<*>> =
         listOf(
@@ -51,6 +54,9 @@ class Topics(
             deadLetters,
             operations
         )
+
+    /** Where an aggregate saved in [log] records its changes, as this node */
+    fun <E : Any> aggregateLogOf(log: EventLog<E>): AggregateLog<E> = AggregateLog(log, transactions, ownership, nodes)
 
     private companion object {
         const val OPERATIONS_RETENTION = 10_000

@@ -1,0 +1,18 @@
+[ {
+  "type" : "record",
+  "name" : "StockShortage",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "requested",
+    "type" : "int"
+  }, {
+    "name" : "available",
+    "type" : "int"
+  } ]
+} ]

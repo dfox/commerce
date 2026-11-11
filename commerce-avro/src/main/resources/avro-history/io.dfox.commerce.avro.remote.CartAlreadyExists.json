@@ -1,0 +1,12 @@
+[ {
+  "type" : "record",
+  "name" : "CartAlreadyExists",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "cartId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  } ]
+} ]

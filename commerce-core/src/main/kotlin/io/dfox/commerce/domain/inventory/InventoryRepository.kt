@@ -23,13 +23,10 @@ interface InventoryRepository {
     suspend fun findEvents(productId: ProductId, fromSequenceNumber: Int): List<InventoryEvent>
 
     /**
-     * Decides a change with [decide], from the product's stock as it is, or as it would be with
-     * none, and saves the event it returns, if any, before another change to the product is
-     * decided. What [decide] refuses is returned, and nothing is saved. A [StockReturned] under a
-     * restock the product has already taken back is refused with [StockAlreadyReturned].
+     * Decides [change] from the product's stock as it is, or as it would be with none, and saves
+     * the event it makes, if any, before another change to the product is decided. What the change
+     * refuses is returned, and nothing is saved. A [StockReturned] under a restock the product has
+     * already taken back is refused with [StockAlreadyReturned].
      */
-    suspend fun change(
-        productId: ProductId,
-        decide: (InventoryItem) -> Result<InventoryEvent?, InventoryError>
-    ): Result<Unit, InventoryError>
+    suspend fun change(productId: ProductId, change: StockChange): Result<Unit, InventoryError>
 }

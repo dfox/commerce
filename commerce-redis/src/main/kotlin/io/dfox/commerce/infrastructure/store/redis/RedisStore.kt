@@ -23,7 +23,10 @@ import kotlinx.coroutines.sync.withLock
  * each log's positions are a hash by stream.
  *
  * A write is one transaction, on a connection of its own, since a transaction holds its
- * connection until it's done, so writes take turns while reads go on.
+ * connection until it's done, so writes take turns while reads go on. Each log's stream's latest
+ * epoch is a counter that a claim increments. A fenced write watches the counters of its streams,
+ * checks them, and then makes its changes, so a claim that lands in between discards it, and it
+ * checks again.
  */
 class RedisStore(
     config: RedisConfig,
@@ -87,25 +90,54 @@ class RedisStore(
     override suspend fun findPositions(log: String): Map<String, String> =
         commands.hgetall(positionsKey(log)).await().mapValues { (_, position) -> String(position) }
 
+    override suspend fun claim(log: String, stream: String): Long = commands.incr(epochKey(log, stream)).await()
+
     override suspend fun write(changes: StoreChanges) {
+        val fences = changes.changes.filterIsInstance<StoreChanges.Change.Fence>()
         writing.withLock {
-            val transaction = writer.async()
-            val _ = transaction.multi().await()
-            changes.changes.forEach { change ->
-                val _ = when (change) {
-                    is StoreChanges.Change.Put<*> -> transaction.set(valueKey(change.spec, change.key), encoded(change))
-                    is StoreChanges.Change.Delete -> transaction.del(valueKey(change.spec, change.key))
-                    is StoreChanges.Change.Index -> transaction.zadd(indexKey(change.index), 0.0, change.member.toByteArray())
-                    is StoreChanges.Change.Unindex -> transaction.zrem(indexKey(change.index), change.member.toByteArray())
-                    is StoreChanges.Change.Position ->
-                        transaction.hset(positionsKey(change.log), change.stream, change.position.toByteArray())
-                }
-            }
-            val result = transaction.exec().await()
-            if (result.wasDiscarded()) {
-                throw IllegalStateException("Redis discarded a write of ${changes.changes.size} changes")
+            while (!tryToWrite(changes, fences)) {
+                continue
             }
         }
+    }
+
+    /**
+     * Makes [changes] unless a stream in [fences] has been claimed with a later epoch, and says
+     * whether they were made. False means a claim landed while they were being written, so the
+     * fences have to be checked again.
+     */
+    private suspend fun tryToWrite(changes: StoreChanges, fences: List<StoreChanges.Change.Fence>): Boolean {
+        val transaction = writer.async()
+        if (fences.isNotEmpty()) {
+            val keys = fences.map { epochKey(it.log, it.stream) }
+            val _ = transaction.watch(*keys.toTypedArray()).await()
+            val latest = transaction.mget(*keys.toTypedArray()).await()
+            fences.zip(latest).forEach { (fence, epoch) ->
+                val claimed = epoch.getValueOrElse(null)?.let { String(it).toLong() } ?: 0L
+                if (claimed > fence.epoch) {
+                    val _ = transaction.unwatch().await()
+                    throw IllegalStateException("${fence.log} ${fence.stream} was claimed with epoch $claimed, after this write's ${fence.epoch}")
+                }
+            }
+        }
+        val _ = transaction.multi().await()
+        changes.changes.forEach { change ->
+            val _ = when (change) {
+                is StoreChanges.Change.Put<*> -> transaction.set(valueKey(change.spec, change.key), encoded(change))
+                is StoreChanges.Change.Delete -> transaction.del(valueKey(change.spec, change.key))
+                is StoreChanges.Change.Index -> transaction.zadd(indexKey(change.index), 0.0, change.member.toByteArray())
+                is StoreChanges.Change.Unindex -> transaction.zrem(indexKey(change.index), change.member.toByteArray())
+                is StoreChanges.Change.Position ->
+                    transaction.hset(positionsKey(change.log), change.stream, change.position.toByteArray())
+                // Checked before the transaction began
+                is StoreChanges.Change.Fence -> null
+            }
+        }
+        val result = transaction.exec().await()
+        if (result.wasDiscarded() && fences.isEmpty()) {
+            throw IllegalStateException("Redis discarded a write of ${changes.changes.size} changes")
+        }
+        return !result.wasDiscarded()
     }
 
     private fun <V : Any> encoded(change: StoreChanges.Change.Put<V>): ByteArray = codecOf(change.spec).encode(change.value)
@@ -119,6 +151,8 @@ class RedisStore(
     private fun indexKey(index: String) = "${prefix}index:$index"
 
     private fun positionsKey(log: String) = "${prefix}positions:$log"
+
+    private fun epochKey(log: String, stream: String) = "${prefix}epoch:$log:$stream"
 
     override fun close() {
         writer.close()

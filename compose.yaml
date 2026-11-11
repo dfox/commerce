@@ -7,6 +7,9 @@
 #   docker compose up -d
 #   KAFKA_BOOTSTRAP_SERVERS=localhost:9092 REDIS_URL=redis://localhost:6379 ./gradlew run
 #
+# ./start-cluster.sh runs three servers instead, behind the balancer below, which only starts with
+# the `cluster` profile.
+#
 # The topics are the record of truth, and Redis keeps the repositories' copy of them, so both are
 # kept in volumes, which outlive `docker compose down`. `docker compose down -v` deletes them.
 services:
@@ -30,6 +33,8 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      # A node starting alone needn't wait for others to join the group that hands out partitions
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
     volumes:
       - kafka-data:/var/lib/kafka/data
 
@@ -42,6 +47,18 @@ services:
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     volumes:
       - redis-data:/data
+
+  # Spreads requests across the three servers that start-cluster.sh runs on this machine, on ports
+  # 8081 to 8083, so the shop is on localhost:8080 just as with one server
+  balancer:
+    image: nginx:1.27
+    profiles: ["cluster"]
+    ports:
+      - "8080:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./cluster/nginx.conf:/etc/nginx/nginx.conf:ro
 
 volumes:
   kafka-data:

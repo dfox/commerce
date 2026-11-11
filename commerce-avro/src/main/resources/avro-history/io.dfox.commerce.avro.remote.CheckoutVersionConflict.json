@@ -1,0 +1,18 @@
+[ {
+  "type" : "record",
+  "name" : "CheckoutVersionConflict",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "checkoutId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "expected",
+    "type" : "int"
+  }, {
+    "name" : "actual",
+    "type" : "int"
+  } ]
+} ]

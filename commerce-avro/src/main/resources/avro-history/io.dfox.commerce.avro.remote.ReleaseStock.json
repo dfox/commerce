@@ -1,0 +1,26 @@
+[ {
+  "type" : "record",
+  "name" : "ReleaseStock",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "reservationId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "reason",
+    "type" : {
+      "type" : "enum",
+      "name" : "ReleaseReason",
+      "namespace" : "io.dfox.commerce.avro.reservations",
+      "symbols" : [ "REQUESTED", "EXPIRED" ]
+    }
+  }, {
+    "name" : "at",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  } ]
+} ]

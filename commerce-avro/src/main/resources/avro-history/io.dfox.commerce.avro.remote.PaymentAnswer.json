@@ -1,0 +1,143 @@
+[ {
+  "type" : "record",
+  "name" : "PaymentAnswer",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "doc" : "What the payment processor answered",
+  "fields" : [ {
+    "name" : "answer",
+    "type" : [ {
+      "type" : "record",
+      "name" : "AuthorizationAnswer",
+      "fields" : [ {
+        "name" : "id",
+        "type" : "string"
+      }, {
+        "name" : "amount",
+        "type" : {
+          "type" : "record",
+          "name" : "Money",
+          "namespace" : "io.dfox.commerce.avro",
+          "doc" : "An exact amount as a decimal string, such as \"20.00\", in an ISO 4217 currency, such as \"USD\"",
+          "fields" : [ {
+            "name" : "amount",
+            "type" : "string"
+          }, {
+            "name" : "currency",
+            "type" : "string"
+          } ]
+        }
+      }, {
+        "name" : "reference",
+        "type" : "string"
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "CaptureAnswer",
+      "fields" : [ {
+        "name" : "id",
+        "type" : "string"
+      }, {
+        "name" : "authorizationId",
+        "type" : "string"
+      }, {
+        "name" : "amount",
+        "type" : "io.dfox.commerce.avro.Money"
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "RefundAnswer",
+      "fields" : [ {
+        "name" : "id",
+        "type" : "string"
+      }, {
+        "name" : "captureId",
+        "type" : "string"
+      }, {
+        "name" : "amount",
+        "type" : "io.dfox.commerce.avro.Money"
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "Done",
+      "fields" : [ ]
+    }, {
+      "type" : "record",
+      "name" : "PaymentRefusal",
+      "fields" : [ {
+        "name" : "error",
+        "type" : [ {
+          "type" : "record",
+          "name" : "PaymentDeclined",
+          "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+          "fields" : [ {
+            "name" : "reason",
+            "type" : {
+              "type" : "enum",
+              "name" : "DeclineReason",
+              "symbols" : [ "CARD_DECLINED", "INSUFFICIENT_FUNDS", "EXPIRED_CARD", "PROCESSING_ERROR" ]
+            }
+          } ]
+        }, {
+          "type" : "record",
+          "name" : "InvalidPaymentMethod",
+          "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+          "fields" : [ {
+            "name" : "token",
+            "type" : "string"
+          } ]
+        }, {
+          "type" : "record",
+          "name" : "PaymentUnavailable",
+          "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+          "fields" : [ ]
+        }, {
+          "type" : "record",
+          "name" : "AuthorizationNotFound",
+          "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+          "fields" : [ {
+            "name" : "authorizationId",
+            "type" : "string"
+          } ]
+        }, {
+          "type" : "record",
+          "name" : "AuthorizationClosed",
+          "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+          "fields" : [ {
+            "name" : "authorizationId",
+            "type" : "string"
+          } ]
+        }, {
+          "type" : "record",
+          "name" : "CaptureNotFound",
+          "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+          "fields" : [ {
+            "name" : "captureId",
+            "type" : "string"
+          } ]
+        }, {
+          "type" : "record",
+          "name" : "RefundExceedsCapture",
+          "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+          "fields" : [ {
+            "name" : "captureId",
+            "type" : "string"
+          }, {
+            "name" : "refundable",
+            "type" : "io.dfox.commerce.avro.Money"
+          }, {
+            "name" : "requested",
+            "type" : "io.dfox.commerce.avro.Money"
+          } ]
+        }, {
+          "type" : "record",
+          "name" : "RefundRefused",
+          "namespace" : "io.dfox.commerce.avro.paymentwebhooks",
+          "fields" : [ {
+            "name" : "captureId",
+            "type" : "string"
+          } ]
+        } ]
+      } ]
+    } ]
+  } ]
+} ]

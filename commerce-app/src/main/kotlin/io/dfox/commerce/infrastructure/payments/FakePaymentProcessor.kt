@@ -1,5 +1,13 @@
 package io.dfox.commerce.infrastructure.payments
 
+import com.github.michaelbull.result.getOrElse
+import com.github.michaelbull.result.mapBoth
+import io.dfox.commerce.infrastructure.avro.ProcessorAnswer
+import io.dfox.commerce.infrastructure.avro.ProcessorCall
+import io.dfox.commerce.infrastructure.avro.RemoteAvro
+import io.dfox.commerce.infrastructure.cluster.NodeAnswer
+import io.dfox.commerce.infrastructure.messaging.NodeReply
+import io.dfox.commerce.infrastructure.messaging.owns
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -65,6 +73,90 @@ class FakePaymentProcessor(
         reference: String,
         idempotencyKey: String
     ): Result<Authorization, PaymentError> =
+        when (val answer = answer(ProcessorCall.Authorize(amount, method, reference, idempotencyKey))) {
+            is ProcessorAnswer.Authorized -> Ok(answer.authorization)
+            is ProcessorAnswer.Refused -> Err(answer.error)
+            else -> throw IllegalStateException("Authorizing was answered with $answer")
+        }
+
+    override suspend fun capture(authorizationId: String, idempotencyKey: String): Result<Capture, PaymentError> =
+        when (val answer = answer(ProcessorCall.Capture(authorizationId, idempotencyKey))) {
+            is ProcessorAnswer.Captured -> Ok(answer.capture)
+            is ProcessorAnswer.Refused -> Err(answer.error)
+            else -> throw IllegalStateException("Capturing was answered with $answer")
+        }
+
+    override suspend fun void(authorizationId: String, idempotencyKey: String): Result<Unit, PaymentError> =
+        when (val answer = answer(ProcessorCall.Void(authorizationId, idempotencyKey))) {
+            ProcessorAnswer.Done -> Ok(Unit)
+            is ProcessorAnswer.Refused -> Err(answer.error)
+            else -> throw IllegalStateException("Voiding was answered with $answer")
+        }
+
+    override suspend fun refund(
+        captureId: String,
+        amount: Money,
+        reference: String,
+        idempotencyKey: String
+    ): Result<Refund, PaymentError> =
+        when (val answer = answer(ProcessorCall.Refund(captureId, amount, reference, idempotencyKey))) {
+            is ProcessorAnswer.Refunded -> Ok(answer.refund)
+            is ProcessorAnswer.Refused -> Err(answer.error)
+            else -> throw IllegalStateException("Refunding was answered with $answer")
+        }
+
+    /**
+     * Makes [call] on this node if it owns the account, or on the node that does, as a shop's
+     * servers would each call a vendor's one API
+     */
+    private suspend fun answer(call: ProcessorCall): ProcessorAnswer {
+        val nodes = aggregates.nodes
+        val stream = aggregates.log.streamOfKey(ACCOUNT)
+        if (nodes == null || aggregates.ownership.owns(stream)) {
+            return answerHere(call)
+        }
+        // A refusal is an answer too, so the call is always done
+        val body = when (val reply = nodes.send(stream, CALL_PATH, RemoteAvro.encodeCall(call))) {
+            is NodeReply.Done -> reply.body
+            is NodeReply.Refused -> throw IllegalStateException("The account's owner refused $call rather than answering it")
+        }
+        return RemoteAvro.decodeAnswer(body).getOrElse { error ->
+            throw IllegalStateException("The account's owner's answer to $call can't be read: ${error.reason}")
+        }
+    }
+
+    private suspend fun answerHere(call: ProcessorCall): ProcessorAnswer =
+        when (call) {
+            is ProcessorCall.Authorize -> authorizeHere(call.amount, call.method, call.reference, call.idempotencyKey)
+                .mapBoth(ProcessorAnswer::Authorized, ProcessorAnswer::Refused)
+            is ProcessorCall.Capture -> captureHere(call.authorizationId, call.idempotencyKey)
+                .mapBoth(ProcessorAnswer::Captured, ProcessorAnswer::Refused)
+            is ProcessorCall.Void -> voidHere(call.authorizationId, call.idempotencyKey)
+                .mapBoth({ ProcessorAnswer.Done }, ProcessorAnswer::Refused)
+            is ProcessorCall.Refund -> refundHere(call.captureId, call.amount, call.reference, call.idempotencyKey)
+                .mapBoth(ProcessorAnswer::Refunded, ProcessorAnswer::Refused)
+        }
+
+    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
+        get() = super.requests + mapOf(CALL_PATH to { body -> callSent(body) })
+
+    /** Answers a call another node sent, if this node owns the account */
+    private suspend fun callSent(body: ByteArray): NodeAnswer {
+        val call = RemoteAvro.decodeCall(body).getOrElse { error ->
+            throw IllegalStateException("A call sent by another node can't be read: ${error.reason}")
+        }
+        if (!aggregates.ownership.owns(aggregates.log.streamOfKey(ACCOUNT))) {
+            return NodeAnswer.NotOwner
+        }
+        return NodeAnswer.Done(RemoteAvro.encodeAnswer(answerHere(call)))
+    }
+
+    private suspend fun authorizeHere(
+        amount: Money,
+        method: PaymentMethod,
+        reference: String,
+        idempotencyKey: String
+    ): Result<Authorization, PaymentError> =
         once(idempotencyKey) { sequenceNumber ->
             val decline = DECLINES[method.token]
             when {
@@ -83,7 +175,7 @@ class FakePaymentProcessor(
             }
         }
 
-    override suspend fun capture(authorizationId: String, idempotencyKey: String): Result<Capture, PaymentError> =
+    private suspend fun captureHere(authorizationId: String, idempotencyKey: String): Result<Capture, PaymentError> =
         once(idempotencyKey) { sequenceNumber ->
             closing(sequenceNumber, authorizationId, idempotencyKey) { authorized ->
                 PaymentCaptured(
@@ -98,7 +190,7 @@ class FakePaymentProcessor(
             }
         }
 
-    override suspend fun void(authorizationId: String, idempotencyKey: String): Result<Unit, PaymentError> =
+    private suspend fun voidHere(authorizationId: String, idempotencyKey: String): Result<Unit, PaymentError> =
         once(idempotencyKey) { sequenceNumber ->
             closing(sequenceNumber, authorizationId, idempotencyKey) { authorized ->
                 PaymentVoided(
@@ -115,7 +207,7 @@ class FakePaymentProcessor(
      * Refunds a capture, unless it was paid for with [REFUND_FAILS], whose issuer refuses every
      * refund, as Stripe's test card does
      */
-    override suspend fun refund(
+    private suspend fun refundHere(
         captureId: String,
         amount: Money,
         reference: String,
@@ -265,7 +357,10 @@ class FakePaymentProcessor(
         const val REFUND_FAILS = "pm_card_refundFail"
 
         // The whole account is one key, so one lock covers every call
-        private const val ACCOUNT = "account"
+        private const val ACCOUNT = TopicSpecs.PAYMENT_ACCOUNT
+
+        /** Where another node sends a call to the account this node owns */
+        private const val CALL_PATH = "call/payment-webhooks"
 
         /** Each call's webhook by its idempotency key, so that repeating a call answers it again */
         val ANSWERS = ValueSpec<PaymentEvent>("payment-answers")

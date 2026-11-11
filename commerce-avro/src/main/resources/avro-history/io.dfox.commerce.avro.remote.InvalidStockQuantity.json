@@ -1,0 +1,9 @@
+[ {
+  "type" : "record",
+  "name" : "InvalidStockQuantity",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "quantity",
+    "type" : "int"
+  } ]
+} ]

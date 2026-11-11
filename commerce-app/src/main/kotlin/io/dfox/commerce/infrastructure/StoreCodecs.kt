@@ -22,6 +22,7 @@ import io.dfox.commerce.infrastructure.avro.StoredProductAvro
 import io.dfox.commerce.infrastructure.avro.StoredProductSalesLineAvro
 import io.dfox.commerce.infrastructure.avro.StoredReservationAvro
 import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
+import io.dfox.commerce.infrastructure.cluster.StreamOwners
 import io.dfox.commerce.infrastructure.inventory.EventSourcedInventoryRepository
 import io.dfox.commerce.infrastructure.inventory.EventSourcedReservationRepository
 import io.dfox.commerce.infrastructure.inventory.EventSourcedRestockRepository
@@ -73,7 +74,8 @@ object StoreCodecs {
         state(StoredProductSalesReport.LINES, StoredProductSalesLineAvro),
         number(StoredProductSalesReport.ORDERS),
         state(EventSourcedDeadLetterRepository.DEAD_LETTERS, StoredDeadLetterAvro),
-        number(EventSourcedDeadLetterRepository.WAITING_COUNTS)
+        number(EventSourcedDeadLetterRepository.WAITING_COUNTS),
+        text(StreamOwners.OWNERS)
     )
 
     private fun <V : Any> state(spec: ValueSpec<V>, mapping: StoredMapping<V>) =

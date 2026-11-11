@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.sales.order
 
+import io.dfox.commerce.infrastructure.avro.OrderAvro
+import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.ReturnId
 import com.github.michaelbull.result.Err
@@ -51,6 +53,13 @@ class EventSourcedOrderRepository(
         }
 
     override suspend fun save(event: OrderEvent): Result<Unit, OrderRepositoryError> =
+        saveAtOwner(event, OrderAvro, OrderRepositoryError::class) { saveHere(event) }
+
+    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
+        get() = super.requests + saveRequest(OrderAvro) { event -> saveHere(event) }
+
+    /** Saves [event] on this node, which owns its stream */
+    private suspend fun saveHere(event: OrderEvent): Result<Unit, OrderRepositoryError> =
         withLock(event.orderId) {
             val order = store.find(ORDERS, event.orderId.toString())
             val saved = if (event is OrderPlaced) {

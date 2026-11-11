@@ -4,6 +4,12 @@ import com.github.michaelbull.result.Result
 import io.dfox.commerce.domain.Page
 
 interface DeadLetterRepository {
+    /**
+     * An ID for a new dead letter from [subscription]. The repository chooses it, so that it can
+     * keep a subscription's dead letters together, which is how it counts those waiting.
+     */
+    fun newId(subscription: String): DeadLetterId
+
     suspend fun findDeadLetter(id: DeadLetterId): DeadLetter?
 
     /**

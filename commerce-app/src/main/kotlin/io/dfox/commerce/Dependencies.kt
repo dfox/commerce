@@ -16,6 +16,7 @@ import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.catalog.product.DuplicateSku
 import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
 import io.dfox.commerce.domain.catalog.product.Product
+import io.dfox.commerce.domain.catalog.published.Sku
 import com.github.michaelbull.result.getError
 import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
 import io.dfox.commerce.domain.sales.order.OrderRepository
@@ -37,6 +38,9 @@ import io.dfox.commerce.domain.payments.RefundRepository
 import io.dfox.commerce.infrastructure.messaging.DeadLetterRecorder
 import io.dfox.commerce.infrastructure.messaging.EventDeadLettered
 import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
+import io.dfox.commerce.infrastructure.messaging.owns
+import io.dfox.commerce.infrastructure.cluster.NodeRequests
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.messaging.TopicDomainEventFeed
@@ -50,7 +54,6 @@ import io.dfox.commerce.infrastructure.operations.deadletter.EventSourcedDeadLet
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterRepository
 import io.dfox.commerce.service.backoffice.DeadLetterService
 import com.github.michaelbull.result.get
-import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import java.math.BigDecimal
@@ -68,25 +71,25 @@ open class Dependencies(
     val topics: Topics = Topics(),
     // Where the repositories keep their copy of the topics. Each kind of value has a name of its own.
     val store: Store = InMemoryStore(),
-    val cartRepository: CartRepository = EventSourcedCartRepository(AggregateLog(topics.carts, topics.transactions), store),
+    val cartRepository: CartRepository = EventSourcedCartRepository(topics.aggregateLogOf(topics.carts), store),
     val productRepository: ProductRepository =
-        EventSourcedProductRepository(AggregateLog(topics.products, topics.transactions), store),
+        EventSourcedProductRepository(topics.aggregateLogOf(topics.products), store),
     val inventoryRepository: InventoryRepository =
-        EventSourcedInventoryRepository(AggregateLog(topics.stock, topics.transactions), store),
+        EventSourcedInventoryRepository(topics.aggregateLogOf(topics.stock), store),
     val reservationRepository: ReservationRepository =
-        EventSourcedReservationRepository(AggregateLog(topics.reservations, topics.transactions), store),
+        EventSourcedReservationRepository(topics.aggregateLogOf(topics.reservations), store),
     val restockRepository: RestockRepository =
-        EventSourcedRestockRepository(AggregateLog(topics.inventory, topics.transactions), store),
+        EventSourcedRestockRepository(topics.aggregateLogOf(topics.inventory), store),
     val checkoutRepository: CheckoutRepository =
-        EventSourcedCheckoutRepository(AggregateLog(topics.checkouts, topics.transactions), topics.sales, store),
+        EventSourcedCheckoutRepository(topics.aggregateLogOf(topics.checkouts), topics.sales, store),
     val orderRepository: OrderRepository =
-        EventSourcedOrderRepository(AggregateLog(topics.orders, topics.transactions), topics.sales, store),
+        EventSourcedOrderRepository(topics.aggregateLogOf(topics.orders), topics.sales, store),
     val refundRepository: RefundRepository =
-        EventSourcedRefundRepository(AggregateLog(topics.payments, topics.transactions), store),
+        EventSourcedRefundRepository(topics.aggregateLogOf(topics.payments), store),
     val paymentProcessor: PaymentProcessor =
-        FakePaymentProcessor(AggregateLog(topics.paymentWebhooks, topics.transactions), store),
+        FakePaymentProcessor(topics.aggregateLogOf(topics.paymentWebhooks), store),
     val deadLetterRepository: DeadLetterRepository =
-        EventSourcedDeadLetterRepository(AggregateLog(topics.deadLetters, topics.transactions), store),
+        EventSourcedDeadLetterRepository(topics.aggregateLogOf(topics.deadLetters), store),
     jobInterval: Duration = 5.seconds
 ) {
     /** Inventory's steps across products, which the services share */
@@ -120,7 +123,7 @@ open class Dependencies(
     // on through the service, so they're given this, which only finds the service once one does
     private val deadLetterRecorder = DeadLetterRecorder { deadLettered -> recordDeadLetter(deadLettered) }
 
-    val productSales = StoredProductSalesReport(topics.sales, serviceLog("product-sales"), store, deadLetterRecorder)
+    val productSales = StoredProductSalesReport(topics.sales, serviceLog("product-sales"), store, deadLetterRecorder, topics.ownership)
 
     /** Who reacts to what. Each subscription is its own consumer group, so each keeps its own place. */
     val messaging = Messaging(
@@ -158,18 +161,46 @@ open class Dependencies(
         serviceLog = serviceLog("events")
     )
 
-    val eventLogger = EventLogger(topics.all)
+    val eventLogger = EventLogger(topics.all, topics.ownership)
+
+    /** What this node answers other nodes about the entities it owns */
+    val nodeRequests = NodeRequests(
+        listOf(
+            cartRepository,
+            productRepository,
+            inventoryRepository,
+            reservationRepository,
+            restockRepository,
+            checkoutRepository,
+            orderRepository,
+            refundRepository,
+            paymentProcessor,
+            deadLetterRepository
+        ).mapNotNull { repository -> (repository as? EventSourcedRepository<*, *>)?.requests }
+    )
 
     val cartSnapshotUpdates = PeriodicJob(jobInterval) {
-        val _ = cartService.updateSnapshots()
+        onSweeper { val _ = cartService.updateSnapshots() }
     }
 
     val completionRecovery = PeriodicJob(jobInterval) {
-        val _ = checkoutService.recoverCompletions()
+        onSweeper { val _ = checkoutService.recoverCompletions() }
     }
 
     val reservationExpiry = PeriodicJob(jobInterval) {
-        val _ = checkoutService.expireReservations()
+        onSweeper { val _ = checkoutService.expireReservations() }
+    }
+
+    /**
+     * Runs [sweep] if this node is the one that sweeps, which is whichever owns [SWEEPER]. A sweep
+     * reads indexes that span every stream, and sends its saves to their owners, so one node
+     * sweeping is enough, and a sweep that two nodes ran at once would only do its work twice. If
+     * that node goes, the next owner of the stream sweeps.
+     */
+    private suspend fun onSweeper(sweep: suspend () -> Unit) {
+        if (topics.ownership.owns(SWEEPER)) {
+            sweep()
+        }
     }
 
     /** Where [source], such as a service, reports to, keyed by its name */
@@ -184,6 +215,7 @@ open class Dependencies(
         log,
         serviceLog = serviceLog(name),
         deadLetters = deadLetterRecorder,
+        ownership = topics.ownership,
         handle = handle
     )
 
@@ -200,19 +232,26 @@ open class Dependencies(
         )
     }
 
+    /** Whether this node owns [key] in [log], so that it alone seeds it */
+    private fun owns(log: EventLog<*>, key: Any): Boolean = topics.ownership.owns(log.streamOfKey(key.toString()))
+
     /**
      * Seeds the shop the first time it starts, and builds the sales again. Everything else is
      * saved in its topic and rebuilt from it, so a later start finds the seed data already there:
      * a product whose SKU or ID is taken was seeded before, with its stock, and is passed over,
-     * which also finishes a seed that stopped part way.
+     * which also finishes a seed that stopped part way. Each node seeds only what it owns, so that
+     * nodes starting together don't wait for each other. A product is seeded by the owner of its
+     * SKU, since the catalog keeps it there, and its stock has the same key as the product.
      */
     init {
         val cartId = CartId.of("9044d7c4-7bea-4370-b9a5-cb6461b67ca2").unwrap()
 
         runBlocking {
-            Fixtures.products.forEach { product ->
+            // Each product is seeded by the owner of its SKU, where the catalog keeps it
+            Fixtures.products.filter { product -> owns(topics.products, product.sku) }.forEach { product ->
+                val id = productRepository.newId(Sku.of(product.sku).unwrap())
                 val created = Product.create(
-                    id = product.id,
+                    id = id,
                     sku = product.sku,
                     texts = product.texts,
                     price = BigDecimal.valueOf(product.priceMinorUnits, 2),
@@ -223,18 +262,23 @@ open class Dependencies(
                 if (error !is DuplicateSku && error !is ProductAlreadyExists) {
                     saved.unwrap()
                     Fixtures.stockBySku[product.sku]?.let { quantity ->
-                        inventory.receive(product.id, quantity, now()).unwrap()
+                        inventory.receive(id, quantity, now()).unwrap()
                     }
                 }
             }
 
-            if (cartRepository.findCart(cartId) == null) {
+            if (owns(topics.carts, cartId) && cartRepository.findCart(cartId) == null) {
                 cartRepository.save(Cart.create(cartId, now())).unwrap()
             }
 
             // A new store has no sales, but their subscription carries on from where it got to,
-            // so they're built from every sale before it starts
-            productSales.buildIfNew()
+            // so they're built from every sale before it starts, by one node
+            onSweeper { productSales.buildIfNew() }
         }
+    }
+
+    private companion object {
+        /** The stream whose owner runs the sweeps, which every node agrees on, since every log has it */
+        const val SWEEPER = "p0"
     }
 }

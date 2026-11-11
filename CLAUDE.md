@@ -45,7 +45,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 >
 > **Working practices.**
 > - Run `./gradlew check` before saying a change is done. It runs every module's tests, the architecture rules in `SourceRulesTest` and the frontend's tests and type check. `commerce-kafka`'s and `commerce-redis`'s tests start Kafka and Redis with Testcontainers, so they need Docker.
-> - The server listens on port 8080, which is hard-coded. The user may have their own server running there. Before driving the app, check the port with `curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://localhost:8080/products` (`000` means free). Never send writes to a server you didn't start.
+> - The server listens on port 8080 unless `COMMERCE_PORT` sets another. The user may have their own server running there. Before driving the app, check the port with `curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://localhost:8080/products` (`000` means free). `./start-cluster.sh` runs servers on 8081 to 8083 behind a balancer on 8080, so check those too. Never send writes to a server you didn't start.
 > - Keep `README.md` and `docs/` up to date when behaviour or design changes. The README holds the summary and the known gaps, and each document in `docs/` holds the detail for its area. Mark any reasoning you're guessing at as *(inferred)*, and add anything you find but don't fix to "Known gaps and open questions".
 > - Match the surrounding code: its comment density, naming and idioms. Make the smallest change that does the job well, and don't refactor unrelated code.
 > - Commit messages are short, imperative and capitalised, with no trailing period, such as `Add typed IDs` or `Simplify error hierarchy`. Only commit when asked.

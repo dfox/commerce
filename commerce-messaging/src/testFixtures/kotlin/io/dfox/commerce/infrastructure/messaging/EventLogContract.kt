@@ -165,6 +165,35 @@ abstract class EventLogContract {
         assertEquals(listOf(listOf("a1", "a2")), consumer.ready(2).texts())
     }
 
+    /** A node that owns [streams], which a test can change, as a rebalance would */
+    private class Owning(@Volatile var streams: Set<String>) : Ownership {
+        override fun owned(): Map<String, Long> = streams.associateWith { 1L }
+    }
+
+    @Test
+    fun testAConsumerReadsOnlyItsNodesStreamsAndCarriesOnFromTheGroupsPlaceInOneItTakesOver() = runBlocking {
+        // Few enough that a poll, which takes up to 10 from each stream, returns all of a stream's
+        val messages = ('a'..'h').map { key -> TestMessage(key.toString(), "text") }
+        messages.forEach { log.publish(it) }
+        val mine = log.streamOf(messages.first())
+        val theirs = messages.filter { log.streamOf(it) != mine }
+        val me = Owning(setOf(mine))
+        val them = Owning(log.streams().toSet() - mine)
+        val consumer = log.consumer("test", me)
+        val other = log.consumer("test", them)
+
+        val read = consumer.ready(messages.count { log.streamOf(it) == mine }).flatten()
+        val handled = other.ready(theirs.size).flatten().first { it.key == theirs.first().key }
+        other.acknowledge(handled)
+
+        assertEquals(setOf(mine), read.map { it.position.stream }.toSet())
+        // The other node goes, and this one takes its streams over
+        them.streams = emptySet()
+        me.streams = log.streams().toSet()
+        val taken = consumer.ready(theirs.size).flatten().filter { it.position.stream != mine }
+        assertEquals(theirs.map { it.key }.toSet() - handled.key, taken.map { it.key }.toSet())
+    }
+
     @Test
     fun testProgressCountsWhatsLeft() = runBlocking {
         publish("a1", "a2")
@@ -247,15 +276,52 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testAChangeWithNothingElseToPublishNeedsNoTransaction() = runBlocking {
-        val noTransactions = object : LogTransactions {
-            override suspend fun publishTogether(change: AggregateChange) =
-                throw IllegalStateException("A transaction for one record")
+    fun testEveryChangeIsATransactionOnItsAggregatesStream() = runBlocking {
+        val streams = mutableListOf<String>()
+        val recording = object : LogTransactions {
+            override suspend fun publishTogether(change: AggregateChange): List<LogPosition> {
+                streams.add(change.stream)
+                return transactions().publishTogether(change)
+            }
         }
 
-        AggregateLog(log, noTransactions).record(TestMessage("a", "a1"))
+        val position = AggregateLog(log, recording).record(TestMessage("a", "a1"))
 
+        assertEquals(listOf(position.stream), streams)
         assertEquals(listOf("a1"), log.readAll().toList().map { it.event.unwrap().text })
+    }
+
+    @Test
+    fun testANodeCantRecordAChangeInAStreamItDoesntOwn() = runBlocking {
+        val ownsNothing = object : Ownership {
+            override fun owned(): Map<String, Long> = emptyMap()
+        }
+
+        val _ = assertFailsWith<IllegalStateException> {
+            AggregateLog(log, transactions(), ownsNothing).record(TestMessage("a", "a1"))
+        }
+
+        assertEquals(emptyList(), log.readAll().toList())
+    }
+
+    @Test
+    fun testARecordGoesToTheStreamTheLogSaysItWill() = runBlocking {
+        val messages = ('a'..'z').map { key -> TestMessage(key.toString(), "text") }
+
+        val streams = messages.map { message -> log.publish(message).stream }
+
+        assertEquals(messages.map { log.streamOf(it) }, streams)
+    }
+
+    @Test
+    fun testReadingOnlySomeStreamsLeavesTheOthersOut() = runBlocking {
+        val messages = ('a'..'z').map { key -> TestMessage(key.toString(), "text") }
+        messages.forEach { log.publish(it) }
+        val stream = log.streamOf(messages.first())
+
+        val read = log.readAll(streams = { it == stream }).toList()
+
+        assertEquals(messages.filter { log.streamOf(it) == stream }.map { it.key }, read.map { it.key })
     }
 
     @Test

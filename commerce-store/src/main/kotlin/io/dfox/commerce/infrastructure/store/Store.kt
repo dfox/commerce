@@ -12,6 +12,11 @@ data class ValueSpec<V : Any>(val name: String)
  * Values are kept by key, and found again one at a time or several at once. An index keeps
  * members in order, compared by their UTF-8 bytes, so a member is a key that sorts as its
  * repository needs, such as a SKU, or a time written so that it sorts.
+ *
+ * Several nodes can share a store, each writing its copy of the streams it owns. A node that
+ * takes a log's stream over [claim]s it, and fences each write with the epoch it was given, so that
+ * a node that lost the stream without knowing, such as one that was paused, can't write over the
+ * new owner's copy.
  */
 interface Store {
     suspend fun <V : Any> find(spec: ValueSpec<V>, key: String): V?
@@ -25,6 +30,14 @@ interface Store {
     /** The latest position written for each stream of [log], as text, by stream */
     suspend fun findPositions(log: String): Map<String, String>
 
-    /** Makes every one of [changes], or none of them, so a reader never sees part of them */
+    /**
+     * Makes every one of [changes], or none of them, so a reader never sees part of them
+     *
+     * @throws IllegalStateException if a log's stream it's fenced for has been claimed with a later
+     * epoch since, because the writer no longer owns it, and must stop writing it
+     */
     suspend fun write(changes: StoreChanges)
+
+    /** Takes [log]'s [stream] over, returning an epoch later than any it has been claimed with before */
+    suspend fun claim(log: String, stream: String): Long
 }

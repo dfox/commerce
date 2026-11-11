@@ -2,8 +2,8 @@
 # Runs the application with its topics on Kafka and the repositories' store on Redis: starts both
 # from compose.yaml, waits until they answer, and then runs the server. The topics are where
 # everything is saved, and Redis keeps a copy of them, so a restart carries on from where the last
-# run left off without reading the topics again. Pass COMMERCE_KAFKA_RESET=true to start afresh,
-# which clears Redis too, or run `docker compose down -v` to delete both servers' data.
+# run left off without reading the topics again. Run ./reset.sh first to start afresh, or
+# `docker compose down -v` to delete both servers' data.
 set -euo pipefail
 
 cd "$(dirname "$0")"

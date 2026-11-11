@@ -1,17 +1,18 @@
 package io.dfox.commerce
 
-import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 
-/** A product to seed. Its ID is random per JVM. */
+/**
+ * A product to seed. It has no ID of its own, since the catalog chooses one when it's seeded, to
+ * keep it with any other product with the same SKU.
+ */
 class FixtureProduct(
     val sku: String,
     val name: String,
     val description: String,
     val spanishName: String,
     val spanishDescription: String,
-    val priceMinorUnits: Long,
-    val id: ProductId = ProductId.random()
+    val priceMinorUnits: Long
 ) {
     val texts: Map<String, ProductTextInput>
         get() = mapOf(

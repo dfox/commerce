@@ -1,0 +1,21 @@
+[ {
+  "type" : "record",
+  "name" : "ReturnStock",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "quantity",
+    "type" : "int"
+  }, {
+    "name" : "restockId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "at",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  } ]
+} ]

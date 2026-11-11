@@ -48,6 +48,7 @@ class Subscription<E : Any> private constructor(
     private val log: EventLog<E>,
     private val serviceLog: ServiceLog,
     private val deadLetters: DeadLetterRecorder,
+    ownership: Ownership,
     private val pollInterval: Duration,
     private val clock: () -> Instant,
     private val handle: suspend (LogRecord<E>, E) -> Result<Unit, ServiceError>
@@ -57,12 +58,14 @@ class Subscription<E : Any> private constructor(
         log: EventLog<E>,
         serviceLog: ServiceLog,
         deadLetters: DeadLetterRecorder = DeadLetterRecorder.NONE,
+        ownership: Ownership = SoleOwner,
         pollInterval: Duration = 1.seconds,
         clock: () -> Instant = ::now,
         handle: suspend (E) -> Result<Unit, ServiceError>
-    ) : this(name, log, serviceLog, deadLetters, pollInterval, clock, { _: LogRecord<E>, event: E -> handle(event) })
+    ) : this(name, log, serviceLog, deadLetters, ownership, pollInterval, clock, { _: LogRecord<E>, event: E -> handle(event) })
 
-    private val consumer = log.consumer(name)
+    // Each node handles the streams it owns, since the entities whose events they are are saved there
+    private val consumer = log.consumer(name, ownership)
 
     /** What a run did: how many events it handled, and whether one failed */
     data class Run(val handled: Int, val failed: Boolean)
@@ -160,7 +163,8 @@ class Subscription<E : Any> private constructor(
             log: EventLog<E>,
             serviceLog: ServiceLog,
             deadLetters: DeadLetterRecorder,
+            ownership: Ownership,
             handle: suspend (LogRecord<E>, E) -> Result<Unit, ServiceError>
-        ): Subscription<E> = Subscription(name, log, serviceLog, deadLetters, 1.seconds, ::now, handle)
+        ): Subscription<E> = Subscription(name, log, serviceLog, deadLetters, ownership, 1.seconds, ::now, handle)
     }
 }

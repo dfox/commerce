@@ -144,7 +144,7 @@ object PaymentWebhookAvro : AvroMapping<PaymentEvent> {
             else -> unknown(record)
         }
 
-    private fun PaymentError.toAvro(): SpecificRecord =
+    internal fun PaymentError.toAvro(): SpecificRecord =
         when (this) {
             is PaymentDeclined -> AvroPaymentDeclined.newBuilder().setReason(reason.toAvro()).build()
             is InvalidPaymentMethod -> AvroInvalidPaymentMethod.newBuilder().setToken(token).build()
@@ -161,7 +161,7 @@ object PaymentWebhookAvro : AvroMapping<PaymentEvent> {
         }
 
     /** The error is a union in the schema, so it's read back as whichever record it holds */
-    private fun Any.toPaymentError(): Result<PaymentError, EventDecodeFailed> =
+    internal fun Any.toPaymentError(): Result<PaymentError, EventDecodeFailed> =
         when (this) {
             is AvroPaymentDeclined -> Ok(PaymentDeclined(reason.toDeclineReason()))
             is AvroInvalidPaymentMethod -> Ok(InvalidPaymentMethod(token))

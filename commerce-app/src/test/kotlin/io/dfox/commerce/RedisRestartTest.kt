@@ -34,14 +34,13 @@ class RedisRestartTest {
     private val config = RedisConfig(RedisTestServer.url, prefix = "test-${Uuid.random()}:")
     private val stores = mutableListOf<RedisStore>()
     private val cartId = CartId.of("9044d7c4-7bea-4370-b9a5-cb6461b67ca2").unwrap()
-    private val lamp = Fixtures.products.first { it.sku == "KIT-1001" }
 
     /** Counts the records read from [delegate] to build a copy of it */
     private class CountingLog<E : Any>(private val delegate: EventLog<E>) : EventLog<E> by delegate {
         val read = AtomicInteger()
 
-        override fun readAll(after: Collection<LogPosition>): Flow<LogRecord<E>> =
-            delegate.readAll(after).onEach { val _ = read.incrementAndGet() }
+        override fun readAll(after: Collection<LogPosition>, streams: (String) -> Boolean): Flow<LogRecord<E>> =
+            delegate.readAll(after, streams).onEach { val _ = read.incrementAndGet() }
     }
 
     private fun store() = RedisStore(config, StoreCodecs.all).also { stores.add(it) }
@@ -52,7 +51,8 @@ class RedisRestartTest {
     @Test
     fun testStartingAgainFindsWhatWasSavedWithoutReadingItFromTheTopics() = runBlocking {
         val first = Dependencies(topics, store())
-        val _ = first.cartService.addItem(cartId, lamp.id, 2).unwrap()
+        val lamp = first.seededProductId("KIT-1001")
+        val _ = first.cartService.addItem(cartId, lamp, 2).unwrap()
         val checkout = first.checkoutService.start(cartId).unwrap().checkout
         val _ = first.checkoutService.complete(checkout.id, PaymentMethod(FakePaymentProcessor.SUCCEEDS)).unwrap()
         first.messaging.runUntilSettled()
@@ -84,7 +84,7 @@ class RedisRestartTest {
         assertEquals(0, products.read.get())
         assertEquals(0, sales.read.get())
         // And it carries on where the first left off
-        val _ = again.cartService.addItem(cartId, lamp.id, 1).unwrap()
-        assertEquals(1, again.cartRepository.findCart(cartId)?.findItemByProductId(lamp.id)?.quantity)
+        val _ = again.cartService.addItem(cartId, lamp, 1).unwrap()
+        assertEquals(1, again.cartRepository.findCart(cartId)?.findItemByProductId(lamp)?.quantity)
     }
 }

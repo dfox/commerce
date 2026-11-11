@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.operations.deadletter
 
+import io.dfox.commerce.infrastructure.avro.DeadLetterAvro
+import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -28,6 +30,8 @@ class EventSourcedDeadLetterRepository(
         AggregateLog(InMemoryEventLog(TopicSpecs.deadLetters), InMemoryLogTransactions),
     store: Store = InMemoryStore()
 ) : EventSourcedRepository<DeadLetterId, DeadLetterEvent>(deadLetters, store, DeadLetterEvent::deadLetterId), DeadLetterRepository {
+
+    override fun newId(subscription: String): DeadLetterId = idWith(subscription, DeadLetterId::random)
 
     override suspend fun findDeadLetter(id: DeadLetterId): DeadLetter? =
         read(id) { store.find(DEAD_LETTERS, id.toString()) }
@@ -59,6 +63,13 @@ class EventSourcedDeadLetterRepository(
         }
 
     override suspend fun save(event: DeadLetterEvent): Result<Unit, DeadLetterRepositoryError> =
+        saveAtOwner(event, DeadLetterAvro, DeadLetterRepositoryError::class) { saveHere(event) }
+
+    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
+        get() = super.requests + saveRequest(DeadLetterAvro) { event -> saveHere(event) }
+
+    /** Saves [event] on this node, which owns its stream */
+    private suspend fun saveHere(event: DeadLetterEvent): Result<Unit, DeadLetterRepositoryError> =
         withLock(event.deadLetterId) {
             val deadLetter = store.find(DEAD_LETTERS, event.deadLetterId.toString())
             if (event is DeadLettered) {

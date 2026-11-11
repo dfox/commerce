@@ -1,0 +1,12 @@
+[ {
+  "type" : "record",
+  "name" : "OrderNotFound",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "orderId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  } ]
+} ]

@@ -1,0 +1,12 @@
+[ {
+  "type" : "record",
+  "name" : "DeadLetterAlreadyExists",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "deadLetterId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  } ]
+} ]

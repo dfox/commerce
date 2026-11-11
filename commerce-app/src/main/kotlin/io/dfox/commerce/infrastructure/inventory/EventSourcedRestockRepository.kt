@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.inventory
 
+import io.dfox.commerce.infrastructure.avro.InventoryAvro
+import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -33,6 +35,13 @@ class EventSourcedRestockRepository(
         read(restockId) { store.find(RESTOCKS, restockId.toString()) }
 
     override suspend fun save(restocked: StockRestocked): Result<Unit, RestockRepositoryError> =
+        saveAtOwner(restocked, InventoryAvro, RestockRepositoryError::class) { saveHere(restocked) }
+
+    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
+        get() = super.requests + saveRequest(InventoryAvro) { event -> saveHere(event as? StockRestocked ?: throw IllegalStateException("A StockRestocked was expected, not $event")) }
+
+    /** Saves [restocked] on this node, which owns its stream */
+    private suspend fun saveHere(restocked: StockRestocked): Result<Unit, RestockRepositoryError> =
         withLock(restocked.restockId) {
             if (store.find(RESTOCKS, restocked.restockId.toString()) != null) {
                 Err(StockAlreadyReturned(restocked.restockId))

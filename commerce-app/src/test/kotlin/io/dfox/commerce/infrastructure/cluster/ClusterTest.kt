@@ -1,0 +1,223 @@
+package io.dfox.commerce.infrastructure.cluster
+
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.get
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.Dependencies
+import io.dfox.commerce.Fixtures
+import io.dfox.commerce.seededProductId
+import io.dfox.commerce.domain.Page
+import io.dfox.commerce.domain.catalog.product.DuplicateSku
+import io.dfox.commerce.domain.catalog.product.sku
+import io.dfox.commerce.domain.catalog.published.ProductTextInput
+import io.dfox.commerce.domain.payments.PaymentMethod
+import io.dfox.commerce.domain.sales.cart.Cart
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.cart.CartItemAdded
+import io.dfox.commerce.domain.sales.cart.CartVersionConflict
+import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
+import io.dfox.commerce.infrastructure.messaging.Ownership
+import io.dfox.commerce.infrastructure.messaging.Topics
+import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
+import io.dfox.commerce.infrastructure.store.InMemoryStore
+import io.dfox.commerce.service.backoffice.AdminServiceError
+import io.dfox.commerce.service.now
+import io.dfox.commerce.service.sales.checkout.CheckoutServiceError
+import java.math.BigDecimal
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+
+/**
+ * Two nodes in one process, sharing the topics and the store, each owning one of the two
+ * partitions that topics in memory have, and reaching each other without HTTP
+ */
+class ClusterTest {
+
+    /** Reaches a node by calling its requests directly, as if over HTTP */
+    private class InProcessTransport : NodeTransport {
+        val nodes = ConcurrentHashMap<String, NodeRequests>()
+
+        override suspend fun post(address: String, path: String, body: ByteArray): NodeAnswer? =
+            nodes[address]?.answer(path, body)
+    }
+
+    /** A node that owns only [streams], each taken over as the number given */
+    private class Owning(@Volatile var streams: Map<String, Long>) : Ownership {
+        override fun owned(): Map<String, Long> = streams
+    }
+
+    private val shared = Topics()
+    private val store = InMemoryStore()
+    private val transport = InProcessTransport()
+
+    private val firstOwns = Owning(mapOf("p0" to 1))
+    private val secondOwns = Owning(mapOf("p1" to 1))
+
+    /** The topics as a node that owns what [ownership] says sees them */
+    private fun topicsFor(ownership: Ownership, owners: StreamOwners) =
+        Topics(
+            sales = shared.sales,
+            inventory = shared.inventory,
+            payments = shared.payments,
+            carts = shared.carts,
+            checkouts = shared.checkouts,
+            orders = shared.orders,
+            products = shared.products,
+            stock = shared.stock,
+            reservations = shared.reservations,
+            paymentWebhooks = shared.paymentWebhooks,
+            deadLetters = shared.deadLetters,
+            operations = shared.operations,
+            transactions = shared.transactions,
+            ownership = ownership,
+            nodes = ClusterNodes(owners, transport)
+        )
+
+    private fun node(address: String, ownership: Ownership): Dependencies {
+        val owners = StreamOwners(ownership, store, address)
+        runBlocking { owners.register() }
+        return Dependencies(topics = topicsFor(ownership, owners), store = store)
+            .also { node -> transport.nodes[address] = node.nodeRequests }
+    }
+
+    // Both seed the shop when they're made, sending each other what the other owns, so they're
+    // made side by side, and each waits for the other to answer
+    private val nodes = runBlocking(Dispatchers.Default) {
+        listOf(
+            async { node("first", firstOwns) },
+            async { node("second", secondOwns) }
+        ).awaitAll()
+    }
+
+    private val first = nodes[0]
+    private val second = nodes[1]
+
+    /**
+     * Runs both nodes' subscriptions until neither has anything left. Each handles its own streams,
+     * and an event one handles can lead to one the other handles, so they take turns a few times.
+     */
+    private suspend fun settle() {
+        repeat(SETTLING_ROUNDS) {
+            first.messaging.runUntilSettled()
+            second.messaging.runUntilSettled()
+        }
+    }
+
+    /** A cart whose key lands in [stream], which only its owner saves */
+    private fun cartIn(stream: String): CartId =
+        generateSequence { CartId.random() }.first { shared.carts.streamOfKey(it.toString()) == stream }
+
+    @Test
+    fun testACartTheOtherNodeOwnsIsSavedThereAndReadOnBoth() = runBlocking {
+        val cartId = cartIn("p1")
+
+        first.cartRepository.save(Cart.create(cartId, now())).unwrap()
+
+        assertEquals(cartId, first.cartRepository.findCart(cartId)?.id)
+        assertEquals(cartId, second.cartRepository.findCart(cartId)?.id)
+    }
+
+    @Test
+    fun testWhatTheOwnerRefusesComesBackAsTheSameError() = runBlocking {
+        val cartId = cartIn("p1")
+        first.cartRepository.save(Cart.create(cartId, now())).unwrap()
+        val lamp = first.seededProductId(Fixtures.products.first().sku)
+        val stale = CartItemAdded(cartId, sequenceNumber = 5, createdAt = now(), productId = lamp, productVersion = 0, quantity = 1)
+
+        val error = first.cartRepository.save(stale).getError()
+
+        assertEquals(CartVersionConflict(cartId, currentVersion = 0, sequenceNumber = 5), error)
+    }
+
+    @Test
+    fun testAPurchaseThroughOneNodeOfEntitiesOnBothIsCompletedAndItsStockSold() = runBlocking {
+        val cartId = cartIn("p1")
+        // Products seeded on both nodes
+        val products = Fixtures.products.take(4).map { first.seededProductId(it.sku) }
+        first.cartRepository.save(Cart.create(cartId, now())).unwrap()
+        products.forEach { product -> val _ = first.cartService.addItem(cartId, product, 1).unwrap() }
+        val before = products.associateWith { product -> first.inventory.findItem(product)?.onHand }
+
+        val checkout = first.checkoutService.start(cartId).unwrap().checkout
+        val completed = first.checkoutService.complete(checkout.id, PaymentMethod(FakePaymentProcessor.SUCCEEDS)).unwrap()
+        settle()
+
+        assertEquals(CheckoutStatus.Completed, completed.checkout.status)
+        assertEquals(checkout.id.value, second.orderRepository.findPage(after = null, Page.SIZE).items.single().id.value)
+        products.forEach { product ->
+            val item = second.inventory.findItem(product)
+            assertEquals(before.getValue(product)?.minus(1), item?.onHand)
+            assertEquals(0, item?.reserved)
+        }
+    }
+
+    @Test
+    fun testASaveSentToANodeThatNoLongerOwnsTheStreamIsAskedOfItsNewOwner() = runBlocking {
+        val cartId = cartIn("p1")
+        // The second node hands p1 to the first, which hasn't told the other yet
+        secondOwns.streams = emptyMap()
+
+        val saving = async { first.cartRepository.save(Cart.create(cartId, now())) }
+        firstOwns.streams = mapOf("p0" to 1, "p1" to 2)
+        StreamOwners(firstOwns, store, "first").register()
+
+        saving.await().unwrap()
+        val _ = assertIs<Cart>(second.cartRepository.findCart(cartId))
+    }
+
+    @Test
+    fun testEachNewIdIsKeptWithItsKeySoOneNodeSavesThemAll() {
+        val sku = sku("NEW-1")
+        val cartId = CartId.random()
+
+        assertEquals(shared.products.streamOfKey(sku.value), shared.products.streamOfKey(first.productRepository.newId(sku).toString()))
+        assertEquals(shared.checkouts.streamOfKey(cartId.toString()), shared.checkouts.streamOfKey(first.checkoutRepository.newId(cartId).toString()))
+        assertEquals(shared.reservations.streamOfKey("cart-1"), shared.reservations.streamOfKey(first.reservationRepository.newId("cart-1").toString()))
+        assertEquals(
+            shared.deadLetters.streamOfKey("inventory-from-sales"),
+            shared.deadLetters.streamOfKey(first.deadLetterRepository.newId("inventory-from-sales").toString())
+        )
+    }
+
+    @Test
+    fun testTwoNodesCreatingProductsWithTheSameSkuAtOnceCreateOne() = runBlocking(Dispatchers.Default) {
+        repeat(5) { round ->
+            val created = listOf(first, second).map { node ->
+                async { node.adminService.createProduct("RACE-$round", mapOf("en" to ProductTextInput("Lamp", "A lamp")), BigDecimal("10.00")) }
+            }.awaitAll()
+
+            assertEquals(1, created.count { it.isOk })
+            val refused = assertIs<AdminServiceError.ProductRefused>(created.firstNotNullOf { it.getError() })
+            assertEquals(DuplicateSku(sku("RACE-$round")), refused.error)
+        }
+    }
+
+    @Test
+    fun testTwoNodesStartingACheckoutOfOneCartAtOnceHoldItsStockOnce() = runBlocking(Dispatchers.Default) {
+        val lamp = first.seededProductId(Fixtures.products.first().sku)
+        repeat(5) {
+            val cartId = cartIn("p0")
+            first.cartRepository.save(Cart.create(cartId, now())).unwrap()
+            val _ = first.cartService.addItem(cartId, lamp, 1).unwrap()
+            val reservedBefore = first.inventory.findItem(lamp)?.reserved ?: 0
+
+            val started = listOf(first, second).map { node -> async { node.checkoutService.start(cartId) } }.awaitAll()
+
+            // The one that loses the race finds the winner's checkout, or is asked to try again
+            assertEquals(1, started.mapNotNull { it.get()?.checkout?.id }.toSet().size)
+            started.mapNotNull { it.getError() }.forEach { error -> val _ = assertIs<CheckoutServiceError.CheckoutStarting>(error) }
+            assertEquals(reservedBefore + 1, first.inventory.findItem(lamp)?.reserved)
+        }
+    }
+
+    private companion object {
+        // A purchase's events cross between the nodes no more than this many times
+        const val SETTLING_ROUNDS = 3
+    }
+}

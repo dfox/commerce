@@ -12,12 +12,15 @@ import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.EventDeadLettered
 import io.dfox.commerce.infrastructure.messaging.LogPosition
 import io.dfox.commerce.infrastructure.messaging.LogRecord
+import io.dfox.commerce.infrastructure.messaging.Ownership
+import io.dfox.commerce.infrastructure.messaging.owns
 import io.dfox.commerce.infrastructure.messaging.PartitionOffset
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
 import io.dfox.commerce.service.PartitionProgress
 import io.dfox.commerce.service.now
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
@@ -31,6 +34,7 @@ import org.apache.kafka.clients.consumer.OffsetAndMetadata
 import org.apache.kafka.clients.producer.ProducerRecord
 import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.header.internals.RecordHeaders
+import org.apache.kafka.common.utils.Utils
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -74,7 +78,7 @@ internal class KafkaEventLog<E : Any>(
 
     private val partitions by lazy { connection.partitionsOf(topic) }
 
-    private val keptReader = lazy { connection.consumer(group = null).apply { assign(partitions) } }
+    private val keptReader = lazy { connection.reader().apply { assign(partitions) } }
 
     @IgnorableReturnValue
     override suspend fun publish(event: E): LogPosition {
@@ -84,20 +88,34 @@ internal class KafkaEventLog<E : Any>(
 
     override fun positionOf(encoded: String): LogPosition = PartitionOffset.parse(encoded)
 
+    override fun streamOf(event: E): String = streamOfKey(spec.key(event))
+
+    override fun streamOfKey(key: String): String = PartitionOffset.streamOf(partitionOf(key))
+
+    override fun streams(): List<String> = partitions.map { PartitionOffset.streamOf(it.partition()) }
+
+    /**
+     * The partition that [key] belongs in, by the same hash as Kafka's default partitioner. Each
+     * record is given its partition rather than leaving it to the producer, so where a record goes
+     * and which node owns it can't disagree.
+     */
+    private fun partitionOf(key: String): Int = Utils.toPositive(Utils.murmur2(key.toByteArray())) % partitions.size
+
     /** [event] as a record for this topic, written as Avro */
     fun recordOf(event: E): ProducerRecord<String, ByteArray> {
         val headers = RecordHeaders()
         val record = mapping.toAvro(event)
         val _ = headers.add(TYPE_HEADER, AvroCodec.typeOf(record).toByteArray())
         val value = AvroCodec.encode(record)
-        return ProducerRecord(topic, null, spec.key(event), value, headers)
+        val key = spec.key(event)
+        return ProducerRecord(topic, partitionOf(key), key, value, headers)
     }
 
     // Its own consumer, since a replay is rare, and the kept reader may be part way through a read
     override suspend fun read(position: LogPosition): LogRecord<E>? =
         withContext(Dispatchers.IO) {
             val (partition, offset) = partitionOffsetOf(position)
-            connection.consumer(group = null).use { consumer ->
+            connection.reader().use { consumer ->
                 consumer.assign(listOf(partition))
                 val start = consumer.beginningOffsets(listOf(partition)).getValue(partition)
                 val end = consumer.endOffsets(listOf(partition)).getValue(partition)
@@ -119,47 +137,58 @@ internal class KafkaEventLog<E : Any>(
             }
         }
 
-    override fun consumer(group: String): EventConsumer<E> = Consumer(group)
+    override fun consumer(group: String, ownership: Ownership): EventConsumer<E> = Consumer(group, ownership)
 
     /**
      * Each poll is one batch, and the next isn't fetched until the collector has taken it. A poll
      * can bring back records past a partition's end, which are left out, and a partition that's
      * reached its end is paused so that it stops fetching while the others catch up.
      */
-    override fun readAll(after: Collection<LogPosition>): Flow<LogRecord<E>> =
+    override fun readAll(after: Collection<LogPosition>, streams: (String) -> Boolean): Flow<LogRecord<E>> =
         flow {
+            val selected = partitions.filter { streams(PartitionOffset.streamOf(it.partition())) }
             if (reading.tryLock()) {
                 try {
-                    readAll(keptReader.value, after)
+                    readAll(keptReader.value, after, selected)
                 } finally {
                     reading.unlock()
                 }
             }
             else {
-                connection.consumer(group = null).use { consumer ->
+                connection.reader().use { consumer ->
                     consumer.assign(partitions)
-                    readAll(consumer, after)
+                    readAll(consumer, after, selected)
                 }
             }
         }.flowOn(Dispatchers.IO.limitedParallelism(1))
 
-    /** Every record after [after], read with [consumer], which is assigned every partition */
+    /**
+     * Every record in [selected] after [after], read with [consumer], which is assigned every
+     * partition, and has the rest paused
+     */
     private suspend fun FlowCollector<LogRecord<E>>.readAll(
         consumer: KafkaConsumer<String, ByteArray>,
-        after: Collection<LogPosition>
+        after: Collection<LogPosition>,
+        selected: List<TopicPartition>
     ) {
-        consumer.seekToBeginning(partitions)
+        if (selected.isEmpty()) {
+            return
+        }
+        consumer.pause(partitions - selected.toSet())
+        consumer.seekToBeginning(selected)
         // A partition with a position starts just after it, and the rest from the beginning
         after.forEach { position ->
             val (partition, offset) = partitionOffsetOf(position)
-            consumer.seek(partition, offset + 1)
+            if (partition in selected) {
+                consumer.seek(partition, offset + 1)
+            }
         }
-        val ends = consumer.endOffsets(partitions)
-        consumer.resume(partitions)
-        while (partitions.any { consumer.position(it) < ends.getValue(it) }) {
-            consumer.pause(partitions.filter { consumer.position(it) >= ends.getValue(it) })
+        val ends = consumer.endOffsets(selected)
+        consumer.resume(selected)
+        while (selected.any { consumer.position(it) < ends.getValue(it) }) {
+            consumer.pause(selected.filter { consumer.position(it) >= ends.getValue(it) })
             val records = consumer.poll(READ_POLL.toJavaDuration())
-            partitions.forEach { partition ->
+            selected.forEach { partition ->
                 records.records(partition)
                     .filter { it.offset() < ends.getValue(partition) }
                     .forEach { emit(read(it)) }
@@ -231,11 +260,13 @@ internal class KafkaEventLog<E : Any>(
     }
 
     /**
-     * One group's place in the topic. It's assigned every partition rather than joining the group,
-     * since one process reads each group, and that keeps it from waiting on a rebalance. Its state
-     * is only touched on its own dispatcher, one call at a time, as Kafka's consumer requires.
+     * One group's place in the topic, on one node. It's assigned the partitions that [ownership]
+     * says its node owns, rather than joining the group, since nodes already share the partitions
+     * out through the ownership group, and that keeps it from waiting on a rebalance of its own.
+     * Each node commits only its own partitions' places. Its state is only touched on its own
+     * dispatcher, one call at a time, as Kafka's consumer requires.
      */
-    private inner class Consumer(override val group: String) : EventConsumer<E> {
+    private inner class Consumer(override val group: String, private val ownership: Ownership) : EventConsumer<E> {
 
         private val dispatcher = Dispatchers.IO.limitedParallelism(1)
 
@@ -243,8 +274,8 @@ internal class KafkaEventLog<E : Any>(
 
         private val partitions = connection.partitionsOf(topic)
 
-        // The next offset to deliver in each partition, which is one past the last acknowledged
-        private val next: MutableMap<TopicPartition, Long>
+        // The next offset to deliver in each partition it's assigned, which is one past the last acknowledged
+        private val next = mutableMapOf<TopicPartition, Long>()
 
         private val attempts = mutableMapOf<TopicPartition, Int>()
 
@@ -252,14 +283,39 @@ internal class KafkaEventLog<E : Any>(
 
         private var lastError: String? = null
 
+        // The partitions it's assigned, which are those its node owned when it last looked
+        private var assigned = emptySet<TopicPartition>()
+
         init {
-            consumer.assign(partitions)
-            val committed = consumer.committed(partitions.toSet())
-            val starts = consumer.beginningOffsets(partitions)
-            next = partitions.associateWith { partition ->
-                committed[partition]?.offset() ?: starts.getValue(partition)
-            }.toMutableMap()
-            next.forEach { (partition, offset) -> consumer.seek(partition, offset) }
+            reassign()
+        }
+
+        /**
+         * Assigns the consumer the partitions its node owns now. One it has just taken over starts
+         * from where the group got to, and one it has lost is forgotten, since its new owner
+         * carries on from what this one committed.
+         */
+        private fun reassign() {
+            val owned = partitions.filter { ownership.owns(PartitionOffset.streamOf(it.partition())) }.toSet()
+            if (owned == assigned) {
+                return
+            }
+            consumer.assign(owned)
+            val added = owned - assigned
+            if (added.isNotEmpty()) {
+                val committed = consumer.committed(added)
+                val starts = consumer.beginningOffsets(added)
+                added.forEach { partition ->
+                    next[partition] = committed[partition]?.offset() ?: starts.getValue(partition)
+                    consumer.seek(partition, next.getValue(partition))
+                }
+            }
+            (assigned - owned).forEach { partition ->
+                val _ = next.remove(partition)
+                val _ = attempts.remove(partition)
+                val _ = retryAt.remove(partition)
+            }
+            assigned = owned
         }
 
         /**
@@ -268,8 +324,14 @@ internal class KafkaEventLog<E : Any>(
          */
         override suspend fun poll(max: Int, wait: Duration): List<List<LogRecord<E>>> =
             withContext(dispatcher) {
+                reassign()
+                // A consumer with nothing assigned can't poll, so it only waits
+                if (assigned.isEmpty()) {
+                    delay(wait)
+                    return@withContext emptyList()
+                }
                 val at = clock()
-                val (due, waiting) = partitions.partition { partition -> retryAt[partition]?.let { at >= it } ?: true }
+                val (due, waiting) = assigned.partition { partition -> retryAt[partition]?.let { at >= it } ?: true }
                 consumer.pause(waiting)
                 consumer.resume(due)
                 due.forEach { partition ->
@@ -297,9 +359,14 @@ internal class KafkaEventLog<E : Any>(
                 }
             }
 
+        // A partition that moved since it was polled is the new owner's to finish, which it reads again
         override suspend fun acknowledge(record: LogRecord<E>) {
             withContext(dispatcher) {
+                reassign()
                 val (partition, offset) = positionOf(record)
+                if (partition !in assigned) {
+                    return@withContext
+                }
                 if (offset != next.getValue(partition)) {
                     throw IllegalStateException("$group acknowledged ${record.position} out of order")
                 }
@@ -309,7 +376,11 @@ internal class KafkaEventLog<E : Any>(
 
         override suspend fun retryLater(record: LogRecord<E>, reason: String): EventDeadLettered? =
             withContext(dispatcher) {
+                reassign()
                 val (partition, offset) = positionOf(record)
+                if (partition !in assigned) {
+                    return@withContext null
+                }
                 val tries = (attempts[partition] ?: 0) + 1
                 lastError = reason
                 if (tries >= maxAttempts) {
@@ -331,9 +402,15 @@ internal class KafkaEventLog<E : Any>(
 
         override suspend fun progress(): ConsumerProgress =
             withContext(dispatcher) {
+                reassign()
                 val ends = consumer.endOffsets(partitions)
+                // Other nodes handle the rest, so how far they've got is what the group committed
+                val others = (partitions - assigned).toSet()
+                val committed = if (others.isEmpty()) emptyMap() else consumer.committed(others)
+                val starts = consumer.beginningOffsets(others)
                 val progress = partitions.sortedBy { it.partition() }.map { partition ->
-                    PartitionProgress(partition.partition(), handled = next.getValue(partition), end = ends.getValue(partition))
+                    val handled = next[partition] ?: committed[partition]?.offset() ?: starts.getValue(partition)
+                    PartitionProgress(partition.partition(), handled, end = ends.getValue(partition))
                 }
                 ConsumerProgress(
                     backlog = progress.sumOf { it.end - it.handled },

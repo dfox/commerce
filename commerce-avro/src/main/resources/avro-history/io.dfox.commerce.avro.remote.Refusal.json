@@ -1,0 +1,397 @@
+[ {
+  "type" : "record",
+  "name" : "Refusal",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "doc" : "Why the owner refused a save or a change",
+  "fields" : [ {
+    "name" : "error",
+    "type" : [ {
+      "type" : "record",
+      "name" : "CartAlreadyExists",
+      "fields" : [ {
+        "name" : "cartId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "CartNotFound",
+      "fields" : [ {
+        "name" : "cartId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "CartVersionConflict",
+      "fields" : [ {
+        "name" : "cartId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      }, {
+        "name" : "currentVersion",
+        "type" : "int"
+      }, {
+        "name" : "sequenceNumber",
+        "type" : "int"
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "OrderAlreadyExists",
+      "fields" : [ {
+        "name" : "orderId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "OrderNotFound",
+      "fields" : [ {
+        "name" : "orderId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "OrderVersionConflict",
+      "fields" : [ {
+        "name" : "orderId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      }, {
+        "name" : "expected",
+        "type" : "int"
+      }, {
+        "name" : "actual",
+        "type" : "int"
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "CheckoutAlreadyExists",
+      "fields" : [ {
+        "name" : "checkoutId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "CheckoutNotFound",
+      "fields" : [ {
+        "name" : "checkoutId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "CheckoutVersionConflict",
+      "fields" : [ {
+        "name" : "checkoutId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      }, {
+        "name" : "expected",
+        "type" : "int"
+      }, {
+        "name" : "actual",
+        "type" : "int"
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "ProductAlreadyExists",
+      "fields" : [ {
+        "name" : "productId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "ProductNotFound",
+      "fields" : [ {
+        "name" : "productId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "DuplicateSku",
+      "fields" : [ {
+        "name" : "sku",
+        "type" : "string"
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "ProductVersionConflict",
+      "fields" : [ {
+        "name" : "productId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      }, {
+        "name" : "currentVersion",
+        "type" : "int"
+      }, {
+        "name" : "sequenceNumber",
+        "type" : "int"
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "DeadLetterAlreadyExists",
+      "fields" : [ {
+        "name" : "deadLetterId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "DeadLetterNotFound",
+      "fields" : [ {
+        "name" : "deadLetterId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "DeadLetterVersionConflict",
+      "fields" : [ {
+        "name" : "deadLetterId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      }, {
+        "name" : "currentVersion",
+        "type" : "int"
+      }, {
+        "name" : "sequenceNumber",
+        "type" : "int"
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "RefundAlreadyRecorded",
+      "fields" : [ {
+        "name" : "reference",
+        "type" : "string"
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "InvalidStockQuantity",
+      "fields" : [ {
+        "name" : "quantity",
+        "type" : "int"
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "StockLimitExceeded",
+      "fields" : [ {
+        "name" : "productId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      }, {
+        "name" : "onHand",
+        "type" : "int"
+      }, {
+        "name" : "received",
+        "type" : "int"
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "InsufficientStock",
+      "fields" : [ {
+        "name" : "shortages",
+        "type" : {
+          "type" : "array",
+          "items" : {
+            "type" : "record",
+            "name" : "StockShortage",
+            "fields" : [ {
+              "name" : "productId",
+              "type" : {
+                "type" : "string",
+                "logicalType" : "uuid"
+              }
+            }, {
+              "name" : "requested",
+              "type" : "int"
+            }, {
+              "name" : "available",
+              "type" : "int"
+            } ]
+          }
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "StockAlreadyReturned",
+      "fields" : [ {
+        "name" : "restockId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "ReservationNotFound",
+      "fields" : [ {
+        "name" : "reservationId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "ReservationClosed",
+      "doc" : "releaseReason is set only when the status is RELEASED",
+      "fields" : [ {
+        "name" : "status",
+        "type" : {
+          "type" : "enum",
+          "name" : "ReservationStatus",
+          "namespace" : "io.dfox.commerce.avro.stored",
+          "symbols" : [ "HOLDING", "ACTIVE", "PINNED", "COMMITTED", "RELEASED" ]
+        }
+      }, {
+        "name" : "releaseReason",
+        "type" : [ "null", {
+          "type" : "enum",
+          "name" : "ReleaseReason",
+          "namespace" : "io.dfox.commerce.avro.reservations",
+          "symbols" : [ "REQUESTED", "EXPIRED" ]
+        } ],
+        "default" : null
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "ReservationBeingBought",
+      "fields" : [ {
+        "name" : "reservationId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "ActiveReservationExists",
+      "fields" : [ {
+        "name" : "existing",
+        "type" : {
+          "type" : "record",
+          "name" : "Reservation",
+          "namespace" : "io.dfox.commerce.avro.stored",
+          "doc" : "releaseReason is set only when the status is RELEASED",
+          "fields" : [ {
+            "name" : "reservationId",
+            "type" : {
+              "type" : "string",
+              "logicalType" : "uuid"
+            }
+          }, {
+            "name" : "version",
+            "type" : "int"
+          }, {
+            "name" : "holder",
+            "type" : "string"
+          }, {
+            "name" : "lines",
+            "type" : {
+              "type" : "array",
+              "items" : {
+                "type" : "record",
+                "name" : "ReservationLine",
+                "namespace" : "io.dfox.commerce.avro.reservations",
+                "fields" : [ {
+                  "name" : "productId",
+                  "type" : {
+                    "type" : "string",
+                    "logicalType" : "uuid"
+                  }
+                }, {
+                  "name" : "quantity",
+                  "type" : "int"
+                } ]
+              }
+            }
+          }, {
+            "name" : "expiresAt",
+            "type" : {
+              "type" : "long",
+              "logicalType" : "timestamp-nanos"
+            }
+          }, {
+            "name" : "status",
+            "type" : "ReservationStatus"
+          }, {
+            "name" : "releaseReason",
+            "type" : [ "null", "io.dfox.commerce.avro.reservations.ReleaseReason" ],
+            "default" : null
+          }, {
+            "name" : "requestedAt",
+            "type" : {
+              "type" : "long",
+              "logicalType" : "timestamp-nanos"
+            },
+            "doc" : "Kept before this was added, which reads as the start of 1970: long enough ago to count as old",
+            "default" : 0
+          } ]
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "ReservationAlreadyExists",
+      "fields" : [ {
+        "name" : "reservationId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "ReservationVersionConflict",
+      "fields" : [ {
+        "name" : "reservationId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      }, {
+        "name" : "expected",
+        "type" : "int"
+      }, {
+        "name" : "actual",
+        "type" : "int"
+      } ]
+    } ]
+  } ]
+} ]

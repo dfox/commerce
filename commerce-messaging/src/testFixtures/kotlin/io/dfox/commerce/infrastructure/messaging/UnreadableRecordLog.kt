@@ -15,15 +15,16 @@ class UnreadableRecordLog<E : Any>(
     private val reason: String = "Unknown event"
 ) : EventLog<E> by delegate {
 
-    override fun consumer(group: String): EventConsumer<E> {
-        val consumer = delegate.consumer(group)
+    override fun consumer(group: String, ownership: Ownership): EventConsumer<E> {
+        val consumer = delegate.consumer(group, ownership)
         return object : EventConsumer<E> by consumer {
             override suspend fun poll(max: Int, wait: Duration) =
                 consumer.poll(max, wait).map { records -> records.map { it.unreadable() } }
         }
     }
 
-    override fun readAll(after: Collection<LogPosition>): Flow<LogRecord<E>> = delegate.readAll(after).map { it.unreadable() }
+    override fun readAll(after: Collection<LogPosition>, streams: (String) -> Boolean): Flow<LogRecord<E>> =
+        delegate.readAll(after, streams).map { it.unreadable() }
 
     override fun follow(recent: Int): Flow<LogRecord<E>> = delegate.follow(recent).map { it.unreadable() }
 

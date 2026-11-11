@@ -1,0 +1,24 @@
+[ {
+  "type" : "record",
+  "name" : "ReservationClosed",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "doc" : "releaseReason is set only when the status is RELEASED",
+  "fields" : [ {
+    "name" : "status",
+    "type" : {
+      "type" : "enum",
+      "name" : "ReservationStatus",
+      "namespace" : "io.dfox.commerce.avro.stored",
+      "symbols" : [ "HOLDING", "ACTIVE", "PINNED", "COMMITTED", "RELEASED" ]
+    }
+  }, {
+    "name" : "releaseReason",
+    "type" : [ "null", {
+      "type" : "enum",
+      "name" : "ReleaseReason",
+      "namespace" : "io.dfox.commerce.avro.reservations",
+      "symbols" : [ "REQUESTED", "EXPIRED" ]
+    } ],
+    "default" : null
+  } ]
+} ]

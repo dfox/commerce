@@ -3,7 +3,9 @@ package io.dfox.commerce.infrastructure.store
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** A value the contract tests keep, which says nothing about the domain */
 data class TestValue(val text: String)
@@ -88,5 +90,53 @@ abstract class StoreContract {
         assertEquals(TestValue("A"), store.find(things, "a"))
         assertEquals(listOf("A:a"), store.findMembers("things-by-text", after = null, limit = 10))
         assertEquals(mapOf("p0" to "0@0"), store.findPositions("things"))
+    }
+
+    @Test
+    fun testEachClaimOfAStreamHasALaterEpochThanTheOneBefore() = runBlocking {
+        val first = store.claim("things", "p0")
+        val second = store.claim("things", "p0")
+
+        assertTrue(second > first)
+        assertTrue(store.claim("things", "p1") > 0)
+    }
+
+    @Test
+    fun testAWriteFromAStreamsLatestClaimIsMadeAndOneFromAnEarlierClaimIsRefusedWhole() = runBlocking {
+        val stale = store.claim("things", "p0")
+        val latest = store.claim("things", "p0")
+        store.write(StoreChanges().put(things, "a", TestValue("A")).fence("things", "p0", latest))
+
+        val _ = assertFailsWith<IllegalStateException> {
+            store.write(StoreChanges().put(things, "a", TestValue("stale")).position("things", "p0", "0@9").fence("things", "p0", stale))
+        }
+
+        assertEquals(TestValue("A"), store.find(things, "a"))
+        assertEquals(emptyMap(), store.findPositions("things"))
+    }
+
+    @Test
+    fun testEachLogsStreamsAreClaimedOnTheirOwn() = runBlocking {
+        val epoch = store.claim("things", "p0")
+        val _ = store.claim("others", "p0")
+
+        store.write(StoreChanges().put(things, "a", TestValue("A")).fence("things", "p0", epoch))
+
+        assertEquals(TestValue("A"), store.find(things, "a"))
+    }
+
+    @Test
+    fun testAFenceOnlyRefusesAWriteForTheStreamThatWasClaimedAgain() = runBlocking {
+        val p0 = store.claim("things", "p0")
+        val p1 = store.claim("things", "p1")
+        val _ = store.claim("things", "p1")
+
+        store.write(StoreChanges().put(things, "a", TestValue("A")).fence("things", "p0", p0))
+
+        assertEquals(TestValue("A"), store.find(things, "a"))
+        val _ = assertFailsWith<IllegalStateException> {
+            store.write(StoreChanges().put(things, "b", TestValue("B")).fence("things", "p0", p0).fence("things", "p1", p1))
+        }
+        assertNull(store.find(things, "b"))
     }
 }

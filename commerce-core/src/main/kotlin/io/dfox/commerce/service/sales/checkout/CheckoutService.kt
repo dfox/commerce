@@ -108,7 +108,7 @@ class CheckoutService(
         at: Instant
     ): Result<Checkout, CheckoutServiceError> {
         val request = ReservationRequest(
-            id = ReservationId.random(),
+            id = inventory.newReservationId(holder = cart.id.toString()),
             holder = cart.id.toString(),
             lines = cart.items.map { item -> ReservationLine(item.productId, item.quantity) },
             expiresAt = at + holdDuration
@@ -172,7 +172,7 @@ class CheckoutService(
         at: Instant
     ): Result<Checkout, CheckoutServiceError> {
         val started = Checkout.create(
-            id = CheckoutId.random(),
+            id = checkoutRepository.newId(cart.id),
             cartId = cart.id,
             cartVersion = cart.version,
             reservationId = reservation.id,

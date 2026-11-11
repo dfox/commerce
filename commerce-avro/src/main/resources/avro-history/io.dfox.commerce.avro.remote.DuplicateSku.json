@@ -1,0 +1,9 @@
+[ {
+  "type" : "record",
+  "name" : "DuplicateSku",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "sku",
+    "type" : "string"
+  } ]
+} ]

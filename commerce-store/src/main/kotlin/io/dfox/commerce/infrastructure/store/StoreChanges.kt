@@ -14,6 +14,12 @@ class StoreChanges {
 
         /** [log] has been applied up to [position] in [stream] */
         data class Position(val log: String, val stream: String, val position: String) : Change
+
+        /**
+         * The write is from the owner of [log]'s [stream] that claimed it with [epoch], so the
+         * store refuses all of it if a later owner has claimed it since
+         */
+        data class Fence(val log: String, val stream: String, val epoch: Long) : Change
     }
 
     private val added = mutableListOf<Change>()
@@ -35,6 +41,9 @@ class StoreChanges {
 
     @IgnorableReturnValue
     fun position(log: String, stream: String, position: String): StoreChanges = add(Change.Position(log, stream, position))
+
+    @IgnorableReturnValue
+    fun fence(log: String, stream: String, epoch: Long): StoreChanges = add(Change.Fence(log, stream, epoch))
 
     @IgnorableReturnValue
     private fun add(change: Change): StoreChanges {

@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.inventory
 
+import io.dfox.commerce.infrastructure.avro.ReservationAvro
+import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -36,6 +38,8 @@ class EventSourcedReservationRepository(
 
     private val holderLocks = StripedLocks()
 
+    override fun newId(holder: String): ReservationId = idWith(holder, ReservationId::random)
+
     override suspend fun findReservation(id: ReservationId): Reservation? =
         read(id) { store.find(RESERVATIONS, id.toString()) }
 
@@ -49,6 +53,13 @@ class EventSourcedReservationRepository(
         }
 
     override suspend fun save(event: ReservationEvent): Result<Unit, ReservationRepositoryError> =
+        saveAtOwner(event, ReservationAvro, ReservationRepositoryError::class) { saveHere(event) }
+
+    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
+        get() = super.requests + saveRequest(ReservationAvro) { event -> saveHere(event) }
+
+    /** Saves [event] on this node, which owns its stream */
+    private suspend fun saveHere(event: ReservationEvent): Result<Unit, ReservationRepositoryError> =
         withLock(event.reservationId) {
             val reservation = store.find(RESERVATIONS, event.reservationId.toString())
             if (event is ReservationRequested) {

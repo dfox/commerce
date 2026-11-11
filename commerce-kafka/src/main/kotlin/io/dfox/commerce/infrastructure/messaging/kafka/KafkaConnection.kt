@@ -6,6 +6,8 @@ import org.apache.kafka.clients.admin.AlterConfigOp
 import org.apache.kafka.clients.admin.ConfigEntry
 import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.consumer.ConsumerConfig
+import org.apache.kafka.clients.consumer.CooperativeStickyAssignor
+import org.apache.kafka.clients.consumer.GroupProtocol
 import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerConfig
@@ -14,6 +16,7 @@ import org.apache.kafka.clients.producer.RecordMetadata
 import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.config.ConfigResource
 import org.apache.kafka.common.errors.TopicExistsException
+import org.apache.kafka.common.errors.UnknownTopicOrPartitionException
 import org.apache.kafka.common.serialization.ByteArrayDeserializer
 import org.apache.kafka.common.serialization.ByteArraySerializer
 import org.apache.kafka.common.serialization.StringDeserializer
@@ -47,14 +50,15 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
     )
 
     /**
-     * A producer for transactions. Its ID is the application's, so a second copy of the
-     * application that starts one fences off this one's, which a broker requires of a transaction.
+     * A producer for the transactions of the node that owns [stream]. Its ID is the stream's, so
+     * the next owner's producer fences off this one's, and the broker refuses any transaction this
+     * one tries after that, such as from a node that was paused while its stream moved.
      */
-    fun transactionalProducer(): KafkaProducer<String, ByteArray> =
+    fun transactionalProducer(stream: String): KafkaProducer<String, ByteArray> =
         KafkaProducer(
             mapOf(
                 ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
-                ProducerConfig.TRANSACTIONAL_ID_CONFIG to "${config.prefix}writer"
+                ProducerConfig.TRANSACTIONAL_ID_CONFIG to "${config.prefix}writer-$stream"
             ),
             StringSerializer(),
             ByteArraySerializer()
@@ -67,7 +71,7 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
     fun groupId(group: String): String = config.prefix + group
 
     /**
-     * A consumer in [group], or in none if it's null, as reading everything or following needs.
+     * A consumer in [group], or in none if it's null, as following needs.
      * It commits only when told to, and a group with nothing committed starts at the beginning.
      * It reads only committed records, so it sees all of a transaction or none of it.
      */
@@ -80,6 +84,47 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
                 put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
                 group?.let { put(ConsumerConfig.GROUP_ID_CONFIG, groupId(it)) }
             },
+            StringDeserializer(),
+            ByteArrayDeserializer()
+        )
+
+    /**
+     * A consumer in no group, for reading up to an end it has already looked up. Asking for the
+     * end again waits behind any fetch the broker is holding for this consumer, as the broker
+     * answers one connection's requests in turn, so it asks the broker to hold fetches only a
+     * moment, rather than the half second it would until records come.
+     */
+    fun reader(): KafkaConsumer<String, ByteArray> =
+        KafkaConsumer(
+            mapOf(
+                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
+                ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG to false,
+                ConsumerConfig.ISOLATION_LEVEL_CONFIG to "read_committed",
+                ConsumerConfig.FETCH_MAX_WAIT_MS_CONFIG to READER_FETCH_WAIT.inWholeMilliseconds.toInt()
+            ),
+            StringDeserializer(),
+            ByteArrayDeserializer()
+        )
+
+    /**
+     * A consumer in the group that hands out ownership of the partitions. It commits nothing, since
+     * it only takes part in the group. A rebalance moves only the partitions that have to move, so
+     * a node keeps the rest while another joins or leaves.
+     */
+    fun ownershipConsumer(): KafkaConsumer<String, ByteArray> =
+        KafkaConsumer(
+            mapOf(
+                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
+                ConsumerConfig.GROUP_ID_CONFIG to groupId(OWNERSHIP),
+                ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG to false,
+                ConsumerConfig.GROUP_PROTOCOL_CONFIG to GroupProtocol.CLASSIC.name.lowercase(),
+                ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG to CooperativeStickyAssignor::class.java.name,
+                // A node that crashes keeps its partitions until its session runs out, and every
+                // save and read of them fails until then. Kafka's default of 45 seconds is far
+                // longer than a request waits for an owner, so a crash is noticed after 10.
+                ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG to OWNERSHIP_SESSION.inWholeMilliseconds.toInt(),
+                ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG to OWNERSHIP_HEARTBEAT.inWholeMilliseconds.toInt()
+            ),
             StringDeserializer(),
             ByteArrayDeserializer()
         )
@@ -98,10 +143,24 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
             }
         }
 
-    /** Every partition of [topic], which must exist */
-    fun partitionsOf(topic: String): List<TopicPartition> =
-        admin.describeTopics(listOf(topic)).allTopicNames().get().getValue(topic).partitions()
-            .map { TopicPartition(topic, it.partition()) }
+    /**
+     * Every partition of [topic], which must exist. A topic that was only just made can take a
+     * moment to be described, so that's retried until [timeout].
+     */
+    fun partitionsOf(topic: String, timeout: Duration = 30.seconds): List<TopicPartition> {
+        val deadline = System.nanoTime() + timeout.inWholeNanoseconds
+        while (true) {
+            try {
+                return admin.describeTopics(listOf(topic)).allTopicNames().get().getValue(topic).partitions()
+                    .map { TopicPartition(topic, it.partition()) }
+            } catch (e: ExecutionException) {
+                if (e.cause !is UnknownTopicOrPartitionException || System.nanoTime() > deadline) {
+                    throw e
+                }
+                Thread.sleep(CREATE_RETRY.inWholeMilliseconds)
+            }
+        }
+    }
 
     /**
      * Makes [topic] unless it's there already. Just after a reset, the broker may still be deleting
@@ -154,7 +213,16 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
         admin.close()
     }
 
-    private companion object {
-        val CREATE_RETRY = 200.milliseconds
+    companion object {
+        /** The topic and group that hand out ownership of the partitions, which holds no records */
+        const val OWNERSHIP = "ownership"
+
+        private val CREATE_RETRY = 200.milliseconds
+
+        private val READER_FETCH_WAIT = 10.milliseconds
+
+        /** The broker refuses a session shorter than 6 seconds, and a heartbeat should come at least 3 times in one */
+        private val OWNERSHIP_SESSION = 10.seconds
+        private val OWNERSHIP_HEARTBEAT = 3.seconds
     }
 }

@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.sales.checkout
 
+import io.dfox.commerce.infrastructure.avro.CheckoutAvro
+import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -39,6 +41,8 @@ class EventSourcedCheckoutRepository(
     store: Store = InMemoryStore()
 ) : EventSourcedRepository<CheckoutId, CheckoutEvent>(checkouts, store, CheckoutEvent::checkoutId), CheckoutRepository {
 
+    override fun newId(cartId: CartId): CheckoutId = idWith(cartId.toString(), CheckoutId::random)
+
     override suspend fun findById(id: CheckoutId): Checkout? = read(id) { store.find(CHECKOUTS, id.toString()) }
 
     override suspend fun findOpen(cartId: CartId): Checkout? =
@@ -61,6 +65,13 @@ class EventSourcedCheckoutRepository(
         }
 
     override suspend fun save(event: CheckoutEvent): Result<Unit, CheckoutRepositoryError> =
+        saveAtOwner(event, CheckoutAvro, CheckoutRepositoryError::class) { saveHere(event) }
+
+    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
+        get() = super.requests + saveRequest(CheckoutAvro) { event -> saveHere(event) }
+
+    /** Saves [event] on this node, which owns its stream */
+    private suspend fun saveHere(event: CheckoutEvent): Result<Unit, CheckoutRepositoryError> =
         withLock(event.checkoutId) {
             val checkout = store.find(CHECKOUTS, event.checkoutId.toString())
             if (event is CheckoutStarted) {

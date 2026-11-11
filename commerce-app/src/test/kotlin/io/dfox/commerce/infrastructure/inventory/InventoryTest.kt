@@ -741,7 +741,7 @@ class InventoryTest {
         val restockId = RestockId.random()
         repository.receive(productA, 5, at).assertOk()
         // As if it stopped after productA took its part back
-        items.change(productA) { item -> item.returnStock(2, restockId, at) }.assertOk()
+        items.change(productA, StockChange.Return(2, restockId, at)).assertOk()
 
         repository.returnStock(restockId, mapOf(productA to 2, productB to 1), at).assertOk()
 
@@ -749,7 +749,7 @@ class InventoryTest {
         assertEquals(1, repository.findItem(productB)?.onHand)
         assertInventoryError(
             StockAlreadyReturned(restockId),
-            items.change(productA) { item -> item.returnStock(2, restockId, at) }
+            items.change(productA, StockChange.Return(2, restockId, at))
         )
     }
 

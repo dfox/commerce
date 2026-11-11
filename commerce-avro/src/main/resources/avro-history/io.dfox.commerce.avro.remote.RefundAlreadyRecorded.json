@@ -1,0 +1,9 @@
+[ {
+  "type" : "record",
+  "name" : "RefundAlreadyRecorded",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "reference",
+    "type" : "string"
+  } ]
+} ]

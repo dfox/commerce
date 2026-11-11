@@ -1,0 +1,12 @@
+[ {
+  "type" : "record",
+  "name" : "StockAlreadyReturned",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "restockId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  } ]
+} ]

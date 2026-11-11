@@ -7,6 +7,12 @@ import io.dfox.commerce.domain.catalog.published.Sku
 
 interface ProductRepository {
     /**
+     * An ID for a new product with [sku]. The repository chooses it, so that it can keep products
+     * with the same SKU together, which is how it tells whether a SKU is taken.
+     */
+    fun newId(sku: Sku): ProductId
+
+    /**
      * Up to [size] products in SKU order, starting after [after], or with the first if it's null.
      * A product created since with a SKU after [after] is on a later page.
      */

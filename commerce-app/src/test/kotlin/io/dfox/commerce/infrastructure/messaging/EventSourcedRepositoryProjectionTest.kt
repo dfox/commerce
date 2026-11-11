@@ -25,8 +25,14 @@ class EventSourcedRepositoryProjectionTest {
     private class MessageCounts(
         log: EventLog<TestMessage>,
         store: Store,
-        flushEvery: Int = FLUSH_EVERY
-    ) : EventSourcedRepository<String, TestMessage>(storeIn(log), store, TestMessage::key, flushEvery) {
+        flushEvery: Int = FLUSH_EVERY,
+        ownership: Ownership = SoleOwner
+    ) : EventSourcedRepository<String, TestMessage>(
+        AggregateLog(log, InMemoryLogTransactions, ownership),
+        store,
+        TestMessage::key,
+        flushEvery
+    ) {
 
         suspend fun save(message: TestMessage) = withLock(message.key) { record(message) }
 
@@ -77,14 +83,27 @@ class EventSourcedRepositoryProjectionTest {
         @IgnorableReturnValue
         override suspend fun publish(event: TestMessage): LogPosition = delegate.publish(event).also { hidden = it }
 
-        override fun readAll(after: Collection<LogPosition>): Flow<LogRecord<TestMessage>> =
+        override fun readAll(after: Collection<LogPosition>, streams: (String) -> Boolean): Flow<LogRecord<TestMessage>> =
             flow {
                 val hide = hidden.also { hidden = null }
-                delegate.readAll(after).collect { record -> if (record.position != hide) emit(record) }
+                delegate.readAll(after, streams).collect { record -> if (record.position != hide) emit(record) }
             }
     }
 
     private fun message(key: String, text: String = "$key text") = TestMessage(key, text)
+
+    /** A node that owns only [streams], each taken over as the number given */
+    private class Owning(private val streams: Map<String, Long>) : Ownership {
+        override fun owned(): Map<String, Long> = streams
+    }
+
+    /** Two keys whose messages go to different streams of [log] */
+    private fun keysInTwoStreams(): Pair<String, String> {
+        val keys = ('a'..'z').map { it.toString() }
+        val first = keys.first()
+        val second = keys.first { log.streamOf(message(it)) != log.streamOf(message(first)) }
+        return first to second
+    }
 
     private fun puts(changes: StoreChanges) = changes.changes.filterIsInstance<StoreChanges.Change.Put<*>>()
 
@@ -136,6 +155,34 @@ class EventSourcedRepositoryProjectionTest {
         log.publish(message("a"))
 
         assertEquals(2, counts.findCount("a"))
+    }
+
+    @Test
+    fun testANodeProjectsOnlyTheStreamsItOwns() = runBlocking {
+        val (owned, other) = keysInTwoStreams()
+        log.publish(message(owned))
+        log.publish(message(other))
+
+        val counts = MessageCounts(log, store, ownership = Owning(mapOf(log.streamOf(message(owned)) to 1)))
+
+        assertEquals(1, counts.findCount(owned))
+        assertEquals(null, counts.findCount(other))
+        assertEquals(setOf(log.streamOf(message(owned))), store.findPositions("messages").keys)
+    }
+
+    @Test
+    fun testANodeThatLostItsStreamWithoutKnowingCantWriteOverTheNewOwnersCopy() = runBlocking {
+        val stream = log.streamOf(message("a"))
+        val stale = MessageCounts(log, store, ownership = Owning(mapOf(stream to 1)))
+        stale.save(message("a"))
+
+        // Another node takes the stream over, while this one still thinks it owns it
+        val current = MessageCounts(log, store, ownership = Owning(mapOf(stream to 2)))
+        current.save(message("a"))
+
+        val _ = assertFailsWith<IllegalStateException> { stale.save(message("a")) }
+        // In memory, the log took the stale node's event, which Kafka's fencing would have refused
+        assertEquals(3, current.findCount("a"))
     }
 
     @Test

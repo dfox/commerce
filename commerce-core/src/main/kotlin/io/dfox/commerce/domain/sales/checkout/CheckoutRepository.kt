@@ -7,6 +7,12 @@ import io.dfox.commerce.domain.sales.cart.CartId
 import kotlin.time.Instant
 
 interface CheckoutRepository {
+    /**
+     * An ID for a new checkout of [cartId]. The repository chooses it, so that it can keep a cart's
+     * checkouts together, which is how it finds a cart's open checkout.
+     */
+    fun newId(cartId: CartId): CheckoutId
+
     suspend fun findById(id: CheckoutId): Checkout?
 
     /**

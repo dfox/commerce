@@ -49,6 +49,16 @@ data class ProductSales private constructor(
     val revenue: Money
         get() = byProduct.values.fold(Money.zero(Money.USD)) { total, line -> total + line.revenue }
 
+    /** These sales and [other]'s together, such as two partitions' of sales' log */
+    operator fun plus(other: ProductSales): ProductSales =
+        ProductSales(
+            byProduct = (byProduct.keys + other.byProduct.keys).associateWith { productId ->
+                listOfNotNull(byProduct[productId], other.byProduct[productId])
+                    .reduce { total, line -> ProductSalesLine(total.unitsSold + line.unitsSold, total.revenue + line.revenue) }
+            },
+            orders = orders + other.orders
+        )
+
     fun apply(event: SalesIntegrationEvent): ProductSales =
         when (event) {
             is SaleRecorded ->

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Clears what the application keeps on Kafka and Redis, as COMMERCE_KAFKA_RESET=true does at
-# startup: every topic and consumer group named "commerce.", and every Redis key named "commerce:".
+# Clears what the application keeps on Kafka and Redis, for a fresh start: every topic and
+# consumer group named "commerce.", and every Redis key named "commerce:". A server never does this
+# itself, since a node that did as it started would delete the topics from under the others.
 # Other topics, groups and keys are left alone. The containers and their volumes are kept, so the
 # next ./start.sh makes the topics again and seeds the fixtures. Run `docker compose down -v`
 # instead to delete both servers' data.

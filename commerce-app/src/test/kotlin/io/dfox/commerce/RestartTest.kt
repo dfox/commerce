@@ -19,12 +19,12 @@ class RestartTest {
 
     private val topics = Topics()
     private val cartId = CartId.of("9044d7c4-7bea-4370-b9a5-cb6461b67ca2").unwrap()
-    private val lamp = Fixtures.products.first { it.sku == "KIT-1001" }
 
     @Test
     fun testStartingAgainFindsWhatWasSavedAndSeedsNothingTwice() = runBlocking {
         val first = Dependencies(topics)
-        val _ = first.cartService.addItem(cartId, lamp.id, 2).unwrap()
+        val lamp = first.seededProductId("KIT-1001")
+        val _ = first.cartService.addItem(cartId, lamp, 2).unwrap()
         val checkout = first.checkoutService.start(cartId).unwrap().checkout
         val _ = first.checkoutService.complete(checkout.id, PaymentMethod(FakePaymentProcessor.SUCCEEDS)).unwrap()
         first.messaging.runUntilSettled()
@@ -34,13 +34,13 @@ class RestartTest {
         val products = again.adminService.findProducts().items
         assertEquals(Fixtures.products.size, products.size)
         // Seeded once, less the two sold
-        assertEquals(Fixtures.stockBySku.getValue("KIT-1001") - 2, products.single { it.product.id == lamp.id }.stock.onHand)
+        assertEquals(Fixtures.stockBySku.getValue("KIT-1001") - 2, products.single { it.product.id == lamp }.stock.onHand)
         assertEquals(checkout.id.value, again.orderRepository.findPage(after = null, Page.SIZE).items.single().id.value)
         assertEquals(null, assertNotNull(again.cartRepository.findCart(cartId)).checkoutId)
         // The sales are only held in memory, so they're built again
         assertEquals(1, again.adminService.findSales().orders)
         // And it carries on where the first left off
-        val _ = again.cartService.addItem(cartId, lamp.id, 1).unwrap()
-        assertEquals(1, again.cartRepository.findCart(cartId)?.findItemByProductId(lamp.id)?.quantity)
+        val _ = again.cartService.addItem(cartId, lamp, 1).unwrap()
+        assertEquals(1, again.cartRepository.findCart(cartId)?.findItemByProductId(lamp)?.quantity)
     }
 }

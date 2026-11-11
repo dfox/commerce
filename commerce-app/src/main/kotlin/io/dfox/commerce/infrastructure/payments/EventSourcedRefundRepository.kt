@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.payments
 
+import io.dfox.commerce.infrastructure.avro.PaymentsAvro
+import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -30,6 +32,13 @@ class EventSourcedRefundRepository(
         read(reference) { store.find(OUTCOMES, reference) }
 
     override suspend fun save(outcome: PaymentsIntegrationEvent): Result<Unit, RefundRepositoryError> =
+        saveAtOwner(outcome, PaymentsAvro, RefundRepositoryError::class) { saveHere(outcome) }
+
+    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
+        get() = super.requests + saveRequest(PaymentsAvro) { event -> saveHere(event) }
+
+    /** Saves [outcome] on this node, which owns its stream */
+    private suspend fun saveHere(outcome: PaymentsIntegrationEvent): Result<Unit, RefundRepositoryError> =
         withLock(outcome.reference) {
             if (store.find(OUTCOMES, outcome.reference) != null) {
                 Err(RefundAlreadyRecorded(outcome.reference))

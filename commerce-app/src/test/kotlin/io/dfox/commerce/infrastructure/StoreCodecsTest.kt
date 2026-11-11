@@ -2,7 +2,7 @@ package io.dfox.commerce.infrastructure
 
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.Dependencies
-import io.dfox.commerce.Fixtures
+import io.dfox.commerce.seededProductId
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.sales.cart.Cart
@@ -39,6 +39,7 @@ class StoreCodecsTest {
                     is StoreChanges.Change.Index -> encoded.index(change.index, change.member)
                     is StoreChanges.Change.Unindex -> encoded.unindex(change.index, change.member)
                     is StoreChanges.Change.Position -> encoded.position(change.log, change.stream, change.position)
+                    is StoreChanges.Change.Fence -> encoded.fence(change.log, change.stream, change.epoch)
                 }
             }
             delegate.write(encoded)
@@ -56,16 +57,16 @@ class StoreCodecsTest {
     fun testEveryValueAPurchaseAReturnAndARefundStoreIsReadBackThroughItsCodec() = runBlocking {
         val dependencies = Dependencies(store = EncodingStore())
         val cartId = CartId.random()
-        val lamp = Fixtures.products.first { it.sku == "KIT-1001" }
+        val lamp = dependencies.seededProductId("KIT-1001")
         dependencies.cartRepository.save(Cart.create(cartId, now())).unwrap()
-        val _ = dependencies.cartService.addItem(cartId, lamp.id, 2).unwrap()
+        val _ = dependencies.cartService.addItem(cartId, lamp, 2).unwrap()
         val _ = dependencies.cartService.updateSnapshots()
         val checkout = dependencies.checkoutService.start(cartId).unwrap().checkout
         val _ = dependencies.checkoutService.complete(checkout.id, PaymentMethod(FakePaymentProcessor.SUCCEEDS)).unwrap()
         dependencies.messaging.runUntilSettled()
         val order = dependencies.orderRepository.findPage(after = null, Page.SIZE).items.single()
 
-        val _ = dependencies.returnService.startReturn(order.id, Uuid.random(), mapOf(lamp.id to 1)).unwrap()
+        val _ = dependencies.returnService.startReturn(order.id, Uuid.random(), mapOf(lamp to 1)).unwrap()
         dependencies.messaging.runUntilSettled()
 
         val returned = dependencies.orderRepository.findById(order.id)?.returns?.single()

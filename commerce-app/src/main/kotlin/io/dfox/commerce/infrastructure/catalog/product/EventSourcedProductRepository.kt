@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.catalog.product
 
+import io.dfox.commerce.infrastructure.avro.ProductAvro
+import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -64,7 +66,16 @@ class EventSourcedProductRepository(
             if (current == null) emptyList() else findEvents(productId, fromSequenceNumber.coerceAtLeast(0)..current.version)
         }
 
+    override fun newId(sku: Sku): ProductId = idWith(sku.value, ProductId::random)
+
     override suspend fun save(event: ProductEvent): Result<Unit, ProductRepositoryError> =
+        saveAtOwner(event, ProductAvro, ProductRepositoryError::class) { saveHere(event) }
+
+    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
+        get() = super.requests + saveRequest(ProductAvro) { event -> saveHere(event) }
+
+    /** Saves [event] on this node, which owns its stream */
+    private suspend fun saveHere(event: ProductEvent): Result<Unit, ProductRepositoryError> =
         withLock(event.productId) {
             val product = store.find(PRODUCTS, event.productId.toString())
             when {

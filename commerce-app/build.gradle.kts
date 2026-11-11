@@ -27,6 +27,8 @@ dependencies {
     testImplementation(testFixtures(project(":commerce-messaging")))
     // The repositories are tested on a real Redis too, in a container
     testImplementation(testFixtures(project(":commerce-redis")))
+    // And several nodes on a real broker, as a cluster
+    testImplementation(testFixtures(project(":commerce-kafka")))
     testImplementation(ktorLibs.server.testHost)
     // SourceRulesTest reads every module's code as Kotlin declarations
     testImplementation(libs.konsist)

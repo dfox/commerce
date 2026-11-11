@@ -100,7 +100,7 @@ class TopicSpecsTest {
     }
 
     @Test
-    fun testKeysWebhooksWithNoReferenceTogether() {
+    fun testKeysEveryWebhookByTheOneAccountWithOrWithoutAReference() {
         val failed = PaymentFailed(
             sequenceNumber = 1,
             createdAt = at,
@@ -110,7 +110,8 @@ class TopicSpecsTest {
             error = PaymentDeclined(DeclineReason.INSUFFICIENT_FUNDS)
         )
 
-        assertKey(TopicSpecs.paymentWebhooks, failed, key = "unreferenced")
+        assertKey(TopicSpecs.paymentWebhooks, failed, key = TopicSpecs.PAYMENT_ACCOUNT)
+        assertKey(TopicSpecs.paymentWebhooks, failed.copy(reference = "ref_1"), key = TopicSpecs.PAYMENT_ACCOUNT)
     }
 
     @Test

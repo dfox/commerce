@@ -1,0 +1,18 @@
+[ {
+  "type" : "record",
+  "name" : "StockLimitExceeded",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "onHand",
+    "type" : "int"
+  }, {
+    "name" : "received",
+    "type" : "int"
+  } ]
+} ]

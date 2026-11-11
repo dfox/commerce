@@ -37,6 +37,9 @@ class Inventory(
     private val restocks: RestockRepository,
     private val clock: () -> Instant = ::now
 ) {
+    /** An ID for a new reservation for [holder], which inventory keeps with the holder's others */
+    fun newReservationId(holder: String): ReservationId = reservations.newId(holder)
+
     /** The product's stock, or null if it has never had any */
     suspend fun findItem(productId: ProductId): InventoryItem? = items.findItem(productId)
 
@@ -60,11 +63,11 @@ class Inventory(
     suspend fun findReservation(id: ReservationId): Reservation? = reservations.findReservation(id)
 
     suspend fun receive(productId: ProductId, quantity: Int, at: Instant): Result<Unit, InventoryError> =
-        changeItem(productId) { item -> item.receive(quantity, at) }
+        changeItem(productId, StockChange.Receive(quantity, at))
 
     /** Removes stock that isn't held. Stock held by a hold that has run out can be removed. */
     suspend fun remove(productId: ProductId, quantity: Int, at: Instant): Result<Unit, InventoryError> =
-        changeItem(productId) { item -> item.remove(quantity, at) }
+        changeItem(productId, StockChange.Remove(quantity, at))
 
     /**
      * Takes back the [quantities] of each product under [restockId]. Every product checks its
@@ -88,7 +91,7 @@ class Inventory(
             .combine()
             .getOrElse { error -> return Err(error) }
         quantities.forEach { (productId, quantity) ->
-            changeItem(productId) { item -> item.returnStock(quantity, restockId, at) }
+            changeItem(productId, StockChange.Return(quantity, restockId, at))
                 .recoverIf({ error -> error is StockAlreadyReturned }) { }
                 .getOrElse { error -> return Err(error) }
         }
@@ -113,7 +116,7 @@ class Inventory(
         }
         // In the same order every time, so two requests for the same products meet the same way
         request.lines.sortedBy { it.productId.value }.forEach { line ->
-            changeItem(line.productId) { item -> item.hold(request.id, line.quantity, request.expiresAt, at) }
+            changeItem(line.productId, StockChange.Hold(request.id, line.quantity, request.expiresAt, at))
                 .getOrElse { error ->
                     val _ = release(request.id, ReleaseReason.REQUESTED, at)
                     return Err(error)
@@ -133,7 +136,7 @@ class Inventory(
         }
         val pinned = changeReservation(id) { it.pin(at) }.getOrElse { error -> return Err(error) }
         pinned.productIds.forEach { productId ->
-            changeItem(productId) { item -> item.pin(id, at) }.getError()?.let { error ->
+            changeItem(productId, StockChange.Pin(id, at)).getError()?.let { error ->
                 // The reservation was held and hadn't run out, so each product still holds its part
                 throw IllegalStateException("Could not pin $productId for $id: $error")
             }
@@ -151,7 +154,7 @@ class Inventory(
     suspend fun unpin(id: ReservationId): Result<Reservation, InventoryError> {
         val at = clock()
         val unpinned = changeReservation(id) { it.unpin(at) }.getOrElse { error -> return Err(error) }
-        unpinned.productIds.forEach { productId -> val _ = changeItem(productId) { item -> Ok(item.unpin(id, at)) } }
+        unpinned.productIds.forEach { productId -> val _ = changeItem(productId, StockChange.Unpin(id, at)) }
         return Ok(unpinned)
     }
 
@@ -165,7 +168,7 @@ class Inventory(
         val reservation = reservations.findReservation(id) ?: return Err(ReservationNotFound(id))
         // Decided before anything changes, so a released one is refused and one that's done is left alone
         val _ = reservation.commit(at).getOrElse { error -> return Err(error) } ?: return Ok(reservation)
-        reservation.productIds.forEach { productId -> val _ = changeItem(productId) { item -> Ok(item.commit(id, at)) } }
+        reservation.productIds.forEach { productId -> val _ = changeItem(productId, StockChange.Commit(id, at)) }
         return changeReservation(id) { it.commit(at) }
     }
 
@@ -185,15 +188,14 @@ class Inventory(
     suspend fun finishStep(id: ReservationId, at: Instant): Result<Reservation, InventoryError> {
         val reservation = reservations.findReservation(id) ?: return Err(ReservationNotFound(id))
         reservation.productIds.forEach { productId ->
-            changeItem(productId) { item ->
-                when (val status = reservation.status) {
-                    ReservationStatus.Pinned -> item.pin(id, at)
-                    ReservationStatus.Active -> Ok(item.unpin(id, at))
-                    is ReservationStatus.Released -> Ok(item.release(id, status.reason, at))
-                    // Holding finishes when it runs out, and committing records the reservation last
-                    ReservationStatus.Holding, ReservationStatus.Committed -> Ok(null)
-                }
-            }.getOrElse { error -> return Err(error) }
+            val change = when (val status = reservation.status) {
+                ReservationStatus.Pinned -> StockChange.Pin(id, at)
+                ReservationStatus.Active -> StockChange.Unpin(id, at)
+                is ReservationStatus.Released -> StockChange.Release(id, status.reason, at)
+                // Holding finishes when it runs out, and committing records the reservation last
+                ReservationStatus.Holding, ReservationStatus.Committed -> null
+            }
+            change?.let { changeItem(productId, it) }?.getOrElse { error -> return Err(error) }
         }
         return Ok(reservation)
     }
@@ -217,7 +219,7 @@ class Inventory(
         val released = changeReservation(id) { it.release(reason, at) }.getOrElse { error -> return Err(error) }
         val givenBack = (released.status as? ReservationStatus.Released)?.reason ?: reason
         released.productIds.forEach { productId ->
-            val _ = changeItem(productId) { item -> Ok(item.release(id, givenBack, at)) }
+            val _ = changeItem(productId, StockChange.Release(id, givenBack, at))
         }
         return Ok(released)
     }
@@ -232,14 +234,12 @@ class Inventory(
     }
 
     /**
-     * Decides a change to one product with [decide] and saves it, taking turns with any other
-     * change to the product. A decision of nothing saves nothing. Unpinning, selling and
-     * releasing a hold can't be refused, so for those this can't fail, and their callers discard it.
+     * Decides [change] to one product and saves it, taking turns with any other change to the
+     * product. A decision of nothing saves nothing. Unpinning, selling and releasing a hold can't
+     * be refused, so for those this can't fail, and their callers discard it.
      */
-    private suspend fun changeItem(
-        productId: ProductId,
-        decide: (InventoryItem) -> Result<InventoryEvent?, InventoryError>
-    ): Result<Unit, InventoryError> = items.change(productId, decide)
+    private suspend fun changeItem(productId: ProductId, change: StockChange): Result<Unit, InventoryError> =
+        items.change(productId, change)
 
     /**
      * Decides a change to one reservation with [decide] and saves it, deciding again if the

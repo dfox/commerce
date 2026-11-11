@@ -1,0 +1,12 @@
+[ {
+  "type" : "record",
+  "name" : "CheckoutAlreadyExists",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "checkoutId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  } ]
+} ]

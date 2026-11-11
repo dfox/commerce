@@ -26,23 +26,30 @@ import io.dfox.commerce.infrastructure.avro.SalesAvro
 import io.dfox.commerce.infrastructure.avro.StockAvro
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.LogTransactions
+import io.dfox.commerce.infrastructure.messaging.Ownership
 import io.dfox.commerce.infrastructure.messaging.OperationRecord
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import org.apache.kafka.common.config.TopicConfig
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Every topic, on Kafka. This is all the rest of the application sees of Kafka and Avro: each
- * property is an [EventLog] like any other, and [transactions] publishes to several of them as one.
+ * property is an [EventLog] like any other, [transactions] publishes to several of them as one,
+ * and [ownership] says which partitions of them this node owns.
  */
 class KafkaTopics private constructor(private val connection: KafkaConnection) : AutoCloseable {
 
     private val kafkaTransactions = KafkaTransactions(connection)
 
+    private val kafkaOwnership = KafkaOwnership(connection, kafkaTransactions, connection.topicName(KafkaConnection.OWNERSHIP))
+
     private val logs = mutableListOf<KafkaEventLog<*>>()
 
     val transactions: LogTransactions = kafkaTransactions
+
+    val ownership: Ownership = kafkaOwnership
 
     val sales: EventLog<SalesIntegrationEvent> = log(TopicSpecs.sales, SalesAvro)
     val inventory: EventLog<InventoryIntegrationEvent> = log(TopicSpecs.inventory, InventoryAvro)
@@ -60,7 +67,9 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
     private fun <E : Any> log(spec: TopicSpec<E>, mapping: AvroMapping<E>): EventLog<E> =
         KafkaEventLog(spec, mapping, connection).also { logs.add(it) }
 
+    // Leaving the group first hands this node's partitions on before its producers close
     override fun close() {
+        kafkaOwnership.close()
         logs.forEach { it.close() }
         kafkaTransactions.close()
         connection.close()
@@ -74,10 +83,13 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
         private const val KEEP_FOREVER = "-1"
 
         /**
-         * Connects to the broker in [config], and makes any topic that's missing. With [reset], it
-         * first deletes every topic and consumer group under the config's prefix. The repositories
-         * are in memory and start empty, so without a reset, events from before a restart would
-         * name orders and carts that no longer exist, and the subscriptions would give up on them as dead letters.
+         * Connects to the broker in [config], makes any topic that's missing, and returns once this
+         * node has joined the group that hands out the partitions. With [reset], it first deletes
+         * every topic and consumer group under the config's prefix, for a fresh start.
+         *
+         * @throws IllegalStateException if a topic has a different number of partitions from
+         * [config]'s, such as one made before that changed, since its keys would be in other
+         * partitions from where they belong now
          */
         fun open(config: KafkaConfig, reset: Boolean): KafkaTopics {
             val connection = KafkaConnection(config)
@@ -93,8 +105,22 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
                 connection.createTopic(topic, configs)
                 connection.configureTopic(topic, configs)
             }
-            return KafkaTopics(connection)
+            connection.createTopic(connection.topicName(KafkaConnection.OWNERSHIP))
+            (retentions.keys.map { connection.topicName(it.name) } + connection.topicName(KafkaConnection.OWNERSHIP)).forEach { topic ->
+                val partitions = connection.partitionsOf(topic).size
+                if (partitions != config.partitions) {
+                    connection.close()
+                    throw IllegalStateException(
+                        "$topic has $partitions partitions, where every topic needs ${config.partitions}. " +
+                            "Keys would be in other partitions from where they belong, so run ./reset.sh to start afresh."
+                    )
+                }
+            }
+            return KafkaTopics(connection).also { topics -> topics.kafkaOwnership.awaitAssignment(ASSIGNMENT_WAIT) }
         }
+
+        // A rebalance takes a few seconds, and longer with nodes joining together
+        private val ASSIGNMENT_WAIT = 60.seconds
 
         private val ALL = listOf(
             TopicSpecs.sales,

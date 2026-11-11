@@ -1,0 +1,12 @@
+[ {
+  "type" : "record",
+  "name" : "ProductNotFound",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  } ]
+} ]

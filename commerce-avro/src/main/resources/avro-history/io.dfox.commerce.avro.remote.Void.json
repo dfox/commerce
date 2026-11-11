@@ -1,0 +1,12 @@
+[ {
+  "type" : "record",
+  "name" : "Void",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "authorizationId",
+    "type" : "string"
+  }, {
+    "name" : "idempotencyKey",
+    "type" : "string"
+  } ]
+} ]

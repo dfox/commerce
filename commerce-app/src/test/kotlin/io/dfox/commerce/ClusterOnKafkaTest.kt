@@ -1,0 +1,152 @@
+package io.dfox.commerce
+
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.catalog.published.ProductTextInput
+import io.dfox.commerce.domain.payments.PaymentMethod
+import io.dfox.commerce.domain.sales.cart.Cart
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.infrastructure.StoreCodecs
+import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTestServer
+import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
+import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
+import io.dfox.commerce.infrastructure.store.redis.RedisConfig
+import io.dfox.commerce.infrastructure.store.redis.RedisStore
+import io.dfox.commerce.infrastructure.store.redis.RedisTestServer
+import io.dfox.commerce.service.now
+import io.dfox.commerce.service.sales.checkout.CheckoutServiceError
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.math.BigDecimal
+import java.net.ServerSocket
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.uuid.Uuid
+
+/**
+ * Nodes as main starts them, on one broker and one Redis, each in a container, reaching each
+ * other over HTTP. Each test has topics, groups and keys of its own.
+ */
+class ClusterOnKafkaTest {
+
+    private val kafka = KafkaTestServer.config()
+
+    private val redis = RedisConfig(RedisTestServer.url, prefix = "test-${Uuid.random()}:")
+
+    private val running = mutableListOf<CommerceNode>()
+
+    @AfterTest
+    fun stopNodes() = running.forEach { it.server.stop(gracePeriodMillis = 0, timeoutMillis = 1000) }
+
+    /** A node, started on a port of its own, which has joined the group that hands out partitions */
+    private fun start(): CommerceNode {
+        val port = ServerSocket(0).use { it.localPort }
+        val node = commerceNode(KafkaTopics.open(kafka, reset = false), RedisStore(redis, StoreCodecs.all), port, "http://localhost:$port")
+        node.server.start(wait = false)
+        running.add(node)
+        return node
+    }
+
+    private fun stop(node: CommerceNode) {
+        node.server.stop(gracePeriodMillis = 0, timeoutMillis = 1000)
+        running.remove(node)
+    }
+
+    private val CommerceNode.streams: Set<String>
+        get() = dependencies.topics.ownership.owned()?.keys.orEmpty()
+
+    private val every: Set<String>
+        get() = running.first().dependencies.topics.carts.streams().toSet()
+
+    /** Waits for [settled], since rebalances and subscriptions take a moment */
+    private suspend fun awaitThat(settled: suspend () -> Boolean) =
+        withTimeout(60.seconds) {
+            while (!settled()) {
+                delay(200.milliseconds)
+            }
+        }
+
+    /** Two nodes that have shared the partitions out between them */
+    private suspend fun twoNodes(): Pair<CommerceNode, CommerceNode> {
+        val first = start()
+        val second = start()
+        awaitThat { first.streams.isNotEmpty() && second.streams.isNotEmpty() && first.streams + second.streams == every }
+        return first to second
+    }
+
+    /** A new cart that [owner] owns, saved through [through] */
+    private suspend fun cartOwnedBy(owner: CommerceNode, through: CommerceNode): CartId {
+        val carts = through.dependencies.topics.carts
+        val cartId = generateSequence { CartId.random() }.first { carts.streamOfKey(it.toString()) in owner.streams }
+        through.dependencies.cartRepository.save(Cart.create(cartId, now())).unwrap()
+        return cartId
+    }
+
+    private val paying = PaymentMethod(FakePaymentProcessor.SUCCEEDS)
+
+    @Test
+    fun testAPurchaseThroughOneNodeOfACartAndStockOnBothIsPaidForAndItsStockSold() = runBlocking {
+        val (first, second) = twoNodes()
+        val cartId = cartOwnedBy(second, through = first)
+        val products = Fixtures.products.take(4).map { first.dependencies.seededProductId(it.sku) }
+        products.forEach { product -> val _ = first.dependencies.cartService.addItem(cartId, product, 1).unwrap() }
+        val before = products.associateWith { product -> first.dependencies.inventory.findItem(product)?.onHand }
+
+        val checkout = first.dependencies.checkoutService.start(cartId).unwrap().checkout
+        val _ = first.dependencies.checkoutService.complete(checkout.id, paying).unwrap()
+
+        assertNotNull(second.dependencies.orderRepository.findById(OrderId(checkout.id.value)))
+        // Each product's owner sells its stock once it hears that the checkout was paid for
+        awaitThat {
+            products.all { product ->
+                val item = second.dependencies.inventory.findItem(product)
+                item?.reserved == 0 && item.onHand == before.getValue(product)?.minus(1)
+            }
+        }
+    }
+
+    @Test
+    fun testANodeThatLeavesHandsItsPartitionsToTheOtherWhichCarriesOnWithItsCarts() = runBlocking {
+        val (first, second) = twoNodes()
+        val cartId = cartOwnedBy(second, through = second)
+        val lamp = first.dependencies.seededProductId("KIT-1001")
+        val _ = second.dependencies.cartService.addItem(cartId, lamp, 1).unwrap()
+
+        stop(second)
+        awaitThat { first.streams == every }
+
+        val _ = first.dependencies.cartService.addItem(cartId, first.dependencies.seededProductId("KIT-1002"), 1).unwrap()
+        val checkout = first.dependencies.checkoutService.start(cartId).unwrap().checkout
+        val completed = first.dependencies.checkoutService.complete(checkout.id, paying).unwrap()
+        assertEquals(2, completed.checkout.lines.size)
+    }
+
+    @Test
+    fun testTwoNodesSellingTheLastUnitAtOnceSellItOnce() = runBlocking(Dispatchers.Default) {
+        val (first, second) = twoNodes()
+        val product = first.dependencies.adminService
+            .createProduct("LAST-1", mapOf("en" to ProductTextInput("Lamp", "The last lamp")), BigDecimal("10.00"))
+            .unwrap().product.id
+        val _ = first.dependencies.adminService.receiveStock(product, 1).unwrap()
+        val carts = listOf(cartOwnedBy(first, through = first), cartOwnedBy(second, through = second))
+        carts.forEach { cartId -> val _ = first.dependencies.cartService.addItem(cartId, product, 1).unwrap() }
+
+        val started = listOf(first to carts[0], second to carts[1])
+            .map { (node, cartId) -> async { node.dependencies.checkoutService.start(cartId) } }
+            .awaitAll()
+
+        assertEquals(1, started.count { it.isOk })
+        val _ = assertIs<CheckoutServiceError.InsufficientStock>(started.firstNotNullOf { it.getError() })
+        assertEquals(1, second.dependencies.inventory.findItem(product)?.reserved)
+    }
+}

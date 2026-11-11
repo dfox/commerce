@@ -1,0 +1,18 @@
+[ {
+  "type" : "record",
+  "name" : "CartVersionConflict",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "cartId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "currentVersion",
+    "type" : "int"
+  }, {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  } ]
+} ]

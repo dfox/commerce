@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.sales.cart
 
+import io.dfox.commerce.infrastructure.avro.CartAvro
+import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import io.dfox.commerce.domain.sales.cart.*
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -41,6 +43,13 @@ class EventSourcedCartRepository(
         }
 
     override suspend fun save(event: CartEvent): Result<Unit, CartRepositoryError> =
+        saveAtOwner(event, CartAvro, CartRepositoryError::class) { saveHere(event) }
+
+    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
+        get() = super.requests + saveRequest(CartAvro) { event -> saveHere(event) }
+
+    /** Saves [event] on this node, which owns its stream */
+    private suspend fun saveHere(event: CartEvent): Result<Unit, CartRepositoryError> =
         withLock(event.id) {
             val version = store.find(VERSIONS, event.id.toString())
             if (event is CartCreated) {

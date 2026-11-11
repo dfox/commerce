@@ -21,6 +21,9 @@ class InMemoryStore : Store {
 
     private val positions = ConcurrentHashMap<String, ConcurrentHashMap<String, String>>()
 
+    // The latest epoch each log's stream was claimed with
+    private val epochs = ConcurrentHashMap<Pair<String, String>, Long>()
+
     @Suppress("UNCHECKED_CAST")
     override suspend fun <V : Any> find(spec: ValueSpec<V>, key: String): V? =
         lock.withLock { values[spec.name]?.get(key) as V? }
@@ -42,8 +45,17 @@ class InMemoryStore : Store {
     override suspend fun findPositions(log: String): Map<String, String> =
         lock.withLock { positions[log]?.toMap().orEmpty() }
 
+    override suspend fun claim(log: String, stream: String): Long =
+        lock.withLock { epochs.merge(log to stream, 1L, Long::plus) ?: 1L }
+
     override suspend fun write(changes: StoreChanges) {
         lock.withLock {
+            changes.changes.filterIsInstance<StoreChanges.Change.Fence>().forEach { fence ->
+                val latest = epochs[fence.log to fence.stream] ?: 0L
+                if (latest > fence.epoch) {
+                    throw IllegalStateException("${fence.log} ${fence.stream} was claimed with epoch $latest, after this write's ${fence.epoch}")
+                }
+            }
             changes.changes.forEach { change ->
                 when (change) {
                     is StoreChanges.Change.Put<*> -> values.getOrPut(change.spec.name) { ConcurrentHashMap() }[change.key] = change.value
@@ -58,6 +70,8 @@ class InMemoryStore : Store {
                     }
                     is StoreChanges.Change.Position ->
                         positions.getOrPut(change.log) { ConcurrentHashMap() }[change.stream] = change.position
+                    // Checked before anything was changed
+                    is StoreChanges.Change.Fence -> {}
                 }
             }
         }

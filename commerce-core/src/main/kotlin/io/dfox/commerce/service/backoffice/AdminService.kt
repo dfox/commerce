@@ -79,7 +79,8 @@ class AdminService(
         price: BigDecimal
     ): Result<AdminProductView, AdminServiceError> =
         Product.create(
-            id = ProductId.random(),
+            // The catalog keeps products with the same SKU together. One that isn't a SKU is refused, whatever its ID.
+            id = Sku.of(sku).mapBoth(success = productRepository::newId, failure = { ProductId.random() }),
             sku,
             texts,
             price,

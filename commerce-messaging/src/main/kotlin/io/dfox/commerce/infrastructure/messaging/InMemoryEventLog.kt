@@ -19,7 +19,7 @@ import kotlin.time.Instant
 /** A record's partition, and its offset in that partition, as Kafka has */
 data class PartitionOffset(val partition: Int, val offset: Long) : LogPosition {
     override val stream: String
-        get() = "p$partition"
+        get() = streamOf(partition)
 
     override fun encoded(): String = "$partition@$offset"
 
@@ -30,6 +30,9 @@ data class PartitionOffset(val partition: Int, val offset: Long) : LogPosition {
 
     companion object {
         private val ENCODED = Regex("(\\d+)@(\\d+)")
+
+        /** The stream that [partition] is, such as "p7" */
+        fun streamOf(partition: Int): String = "p$partition"
 
         /**
          * The position that [encoded] names, as [encoded] wrote it
@@ -79,12 +82,20 @@ class InMemoryEventLog<E : Any>(
     override suspend fun publish(event: E): LogPosition {
         val key = spec.key(event)
         return lock.withLock {
-            val partition = key.hashCode().absoluteValue % partitionCount
+            val partition = partitionOf(key)
             val record = partitions[partition].append(key, event, partition)
             published.value += 1
             record.position
         }
     }
+
+    override fun streamOf(event: E): String = streamOfKey(spec.key(event))
+
+    override fun streamOfKey(key: String): String = PartitionOffset.streamOf(partitionOf(key))
+
+    override fun streams(): List<String> = (0 until partitionCount).map(PartitionOffset::streamOf)
+
+    private fun partitionOf(key: String): Int = key.hashCode().absoluteValue % partitionCount
 
     override fun positionOf(encoded: String): LogPosition = PartitionOffset.parse(encoded)
 
@@ -96,13 +107,16 @@ class InMemoryEventLog<E : Any>(
         }
     }
 
-    override fun consumer(group: String): EventConsumer<E> = Consumer(group)
+    override fun consumer(group: String, ownership: Ownership): EventConsumer<E> = Consumer(group, ownership)
 
     // The lock is only held for each batch, so publishing carries on while a slow collector reads
-    override fun readAll(after: Collection<LogPosition>): Flow<LogRecord<E>> = flow {
+    override fun readAll(after: Collection<LogPosition>, streams: (String) -> Boolean): Flow<LogRecord<E>> = flow {
         val starts = startsAfter(after)
         val ends = lock.withLock { partitions.map { it.end } }
         partitions.forEachIndexed { partition, records ->
+            if (!streams(PartitionOffset.streamOf(partition))) {
+                return@forEachIndexed
+            }
             var next = starts[partition] ?: 0L
             do {
                 val batch = lock.withLock {
@@ -182,7 +196,10 @@ class InMemoryEventLog<E : Any>(
         fun next(partition: Int): Long = committed[partition].coerceAtLeast(partitions[partition].start)
     }
 
-    private inner class Consumer(override val group: String) : EventConsumer<E> {
+    /** A group's place is kept by the log, so a node that takes a stream over carries on from it */
+    private inner class Consumer(override val group: String, private val ownership: Ownership) : EventConsumer<E> {
+
+        private fun owns(partition: Int) = ownership.owns(PartitionOffset.streamOf(partition))
 
         private fun state(): Group = groups.getOrPut(group) { Group() }
 
@@ -204,15 +221,20 @@ class InMemoryEventLog<E : Any>(
                 val state = state()
                 val at = clock()
                 partitions.indices
+                    .filter { partition -> owns(partition) }
                     .filter { partition -> state.retryAt[partition]?.let { at >= it } ?: true }
                     .map { partition -> partitions[partition].from(state.next(partition), max) }
                     .filter { it.isNotEmpty() }
             }
 
+        // A stream that moved since it was polled is the new owner's to finish, which it reads again
         override suspend fun acknowledge(record: LogRecord<E>) {
             lock.withLock {
                 val state = state()
                 val position = positionOf(record)
+                if (!owns(position.partition)) {
+                    return@withLock
+                }
                 if (position.offset != state.next(position.partition)) {
                     throw IllegalStateException("$group acknowledged $position out of order")
                 }
@@ -229,6 +251,9 @@ class InMemoryEventLog<E : Any>(
             lock.withLock {
                 val state = state()
                 val partition = positionOf(record).partition
+                if (!owns(partition)) {
+                    return@withLock null
+                }
                 val attempts = state.attempts[partition] + 1
                 state.lastError = reason
                 if (attempts >= maxAttempts) {

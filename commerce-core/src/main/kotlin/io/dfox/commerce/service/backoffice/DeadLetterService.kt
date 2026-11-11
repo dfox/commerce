@@ -57,7 +57,7 @@ class DeadLetterService(
         attempts: Int
     ): Result<DeadLetter, DeadLetterServiceError> {
         val event = DeadLetter.create(
-            id = DeadLetterId.random(),
+            id = deadLetterRepository.newId(subscription),
             subscription,
             source,
             position,

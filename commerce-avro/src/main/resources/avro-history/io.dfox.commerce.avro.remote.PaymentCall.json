@@ -1,0 +1,74 @@
+[ {
+  "type" : "record",
+  "name" : "PaymentCall",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "doc" : "A call that changes the payment processor's account, for the node that owns it. What only\nreads the account is read from the store, as any read is.",
+  "fields" : [ {
+    "name" : "call",
+    "type" : [ {
+      "type" : "record",
+      "name" : "Authorize",
+      "fields" : [ {
+        "name" : "amount",
+        "type" : {
+          "type" : "record",
+          "name" : "Money",
+          "namespace" : "io.dfox.commerce.avro",
+          "doc" : "An exact amount as a decimal string, such as \"20.00\", in an ISO 4217 currency, such as \"USD\"",
+          "fields" : [ {
+            "name" : "amount",
+            "type" : "string"
+          }, {
+            "name" : "currency",
+            "type" : "string"
+          } ]
+        }
+      }, {
+        "name" : "method",
+        "type" : "string"
+      }, {
+        "name" : "reference",
+        "type" : "string"
+      }, {
+        "name" : "idempotencyKey",
+        "type" : "string"
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "Capture",
+      "fields" : [ {
+        "name" : "authorizationId",
+        "type" : "string"
+      }, {
+        "name" : "idempotencyKey",
+        "type" : "string"
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "Void",
+      "fields" : [ {
+        "name" : "authorizationId",
+        "type" : "string"
+      }, {
+        "name" : "idempotencyKey",
+        "type" : "string"
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "Refund",
+      "fields" : [ {
+        "name" : "captureId",
+        "type" : "string"
+      }, {
+        "name" : "amount",
+        "type" : "io.dfox.commerce.avro.Money"
+      }, {
+        "name" : "reference",
+        "type" : "string"
+      }, {
+        "name" : "idempotencyKey",
+        "type" : "string"
+      } ]
+    } ]
+  } ]
+} ]

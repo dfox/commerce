@@ -1,6 +1,7 @@
 // The event logs on Kafka, with events written as Avro
 plugins {
     id("commerce.kotlin")
+    `java-test-fixtures`
 }
 
 dependencies {
@@ -13,6 +14,6 @@ dependencies {
     testImplementation(testFixtures(project(":commerce-messaging")))
     testImplementation(testFixtures(project(":commerce-avro")))
     testImplementation(testFixtures(project(":commerce-core")))
-    // The log is tested against a real broker, in a container
-    testImplementation(libs.testcontainers.kafka)
+    // The log is tested against a real broker, in a container, which other modules' tests can use too
+    testFixturesImplementation(libs.testcontainers.kafka)
 }

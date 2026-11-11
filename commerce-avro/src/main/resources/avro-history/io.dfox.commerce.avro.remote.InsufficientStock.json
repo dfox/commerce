@@ -1,0 +1,28 @@
+[ {
+  "type" : "record",
+  "name" : "InsufficientStock",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "shortages",
+    "type" : {
+      "type" : "array",
+      "items" : {
+        "type" : "record",
+        "name" : "StockShortage",
+        "fields" : [ {
+          "name" : "productId",
+          "type" : {
+            "type" : "string",
+            "logicalType" : "uuid"
+          }
+        }, {
+          "name" : "requested",
+          "type" : "int"
+        }, {
+          "name" : "available",
+          "type" : "int"
+        } ]
+      }
+    }
+  } ]
+} ]

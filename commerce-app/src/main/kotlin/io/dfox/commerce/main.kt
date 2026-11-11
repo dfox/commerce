@@ -3,6 +3,12 @@ package io.dfox.commerce
 import io.dfox.commerce.http.configureRouting
 import io.dfox.commerce.http.configureSerialization
 import io.dfox.commerce.infrastructure.StoreCodecs
+import io.dfox.commerce.infrastructure.PeriodicJob
+import io.dfox.commerce.infrastructure.cluster.ClusterNodes
+import io.dfox.commerce.infrastructure.cluster.HttpNodeTransport
+import io.dfox.commerce.infrastructure.cluster.StreamOwners
+import io.dfox.commerce.infrastructure.cluster.nodeRoutes
+import io.dfox.commerce.infrastructure.messaging.Nodes
 import io.dfox.commerce.infrastructure.messaging.Topics
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.redis.RedisConfig
@@ -13,32 +19,52 @@ import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
 import io.ktor.server.plugins.autohead.*
+import io.ktor.server.routing.*
 import kotlinx.coroutines.runBlocking
+import kotlin.time.Duration.Companion.seconds
 
 fun main(args: Array<String>) {
-    val reset = System.getenv("COMMERCE_KAFKA_RESET") == "true"
     val kafka = kafkaConfig()?.let { config ->
-        // The topics are the store, so they're kept unless a fresh start is asked for
-        KafkaTopics.open(config, reset)
+        // The topics are the store, so they're kept. Only reset.sh clears them, since a node that
+        // cleared them as it started would delete them from under the others.
+        KafkaTopics.open(config, reset = false)
     }
     val redis = redisConfig()?.let { config ->
         // Redis holds a copy of the topics, which in memory start empty every time
         if (kafka == null) {
             throw IllegalStateException("REDIS_URL needs KAFKA_BOOTSTRAP_SERVERS, since Redis keeps a copy of the topics")
         }
-        RedisStore(config, StoreCodecs.all).also { store ->
-            // A copy of topics that have been deleted would be wrong, so it goes with them
-            if (reset) {
-                runBlocking { store.clear() }
-            }
-        }
+        RedisStore(config, StoreCodecs.all)
     }
 
-    embeddedServer(Netty, port = 8080) {
+    val port = System.getenv("COMMERCE_PORT")?.toInt() ?: DEFAULT_PORT
+    // Where other nodes reach this one, which they find in the store
+    val address = System.getenv("COMMERCE_ADDRESS") ?: "http://localhost:$port"
+    commerceNode(kafka, redis, port, address).server.start(wait = true)
+}
+
+/** A node's HTTP server, which isn't started yet, and everything it serves, wired together */
+class CommerceNode(val server: EmbeddedServer<*, *>, val dependencies: Dependencies)
+
+/**
+ * A node on [kafka] and [redis], or in memory where they're null, serving on [port], where other
+ * nodes reach it at [address]. Nodes share the store, so only with Redis can there be more than one.
+ * Starting the server starts the subscriptions, the logger and the sweeps, and stopping it closes
+ * [kafka] and [redis], which hands this node's partitions to the others.
+ */
+fun commerceNode(kafka: KafkaTopics?, redis: RedisStore?, port: Int, address: String): CommerceNode {
+    val owners = if (kafka != null && redis != null) StreamOwners(kafka.ownership, redis, address) else null
+    owners?.let { runBlocking { it.register() } }
+    val nodes = owners?.let { ClusterNodes(it, HttpNodeTransport()) }
+    val topics = kafka?.let { topicsOn(it, nodes) } ?: Topics()
+    val dependencies = Dependencies(topics = topics, store = redis ?: InMemoryStore())
+
+    val server = embeddedServer(Netty, port = port) {
         configureSerialization()
         install(AutoHeadResponse)
 
-        val dependencies = Dependencies(topics = kafka?.let(::topicsOn) ?: Topics(), store = redis ?: InMemoryStore())
+        owners?.let { val _ = PeriodicJob(OWNERS_INTERVAL) { it.register() }.launchIn(this) }
+        routing { nodeRoutes(dependencies.nodeRequests) }
         val _ = dependencies.eventLogger.launchIn(this)
         val _ = dependencies.cartSnapshotUpdates.launchIn(this)
         val _ = dependencies.reservationExpiry.launchIn(this)
@@ -57,8 +83,8 @@ fun main(args: Array<String>) {
             deadLetterService = dependencies.deadLetterService,
             eventFeed = dependencies.eventFeed
         )
-
-    }.start(wait = true)
+    }
+    return CommerceNode(server, dependencies)
 }
 
 /** Kafka's config if KAFKA_BOOTSTRAP_SERVERS is set, or null to keep the topics in memory */
@@ -68,7 +94,12 @@ private fun kafkaConfig(): KafkaConfig? =
 /** Redis's config if REDIS_URL is set, such as "redis://localhost:6379", or null to keep the store in memory */
 private fun redisConfig(): RedisConfig? = System.getenv("REDIS_URL")?.let { url -> RedisConfig(url) }
 
-private fun topicsOn(kafka: KafkaTopics): Topics =
+/** How often a node records itself as the owner of the streams it has just taken over */
+private val OWNERS_INTERVAL = 1.seconds
+
+private const val DEFAULT_PORT = 8080
+
+private fun topicsOn(kafka: KafkaTopics, nodes: Nodes?): Topics =
     Topics(
         sales = kafka.sales,
         inventory = kafka.inventory,
@@ -82,5 +113,7 @@ private fun topicsOn(kafka: KafkaTopics): Topics =
         paymentWebhooks = kafka.paymentWebhooks,
         deadLetters = kafka.deadLetters,
         operations = kafka.operations,
-        transactions = kafka.transactions
+        transactions = kafka.transactions,
+        ownership = kafka.ownership,
+        nodes = nodes
     )

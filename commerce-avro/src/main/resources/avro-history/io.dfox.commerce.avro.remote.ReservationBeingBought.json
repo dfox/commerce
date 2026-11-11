@@ -1,0 +1,12 @@
+[ {
+  "type" : "record",
+  "name" : "ReservationBeingBought",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "reservationId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  } ]
+} ]

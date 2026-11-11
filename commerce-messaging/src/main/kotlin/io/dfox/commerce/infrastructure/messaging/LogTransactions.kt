@@ -4,10 +4,11 @@ package io.dfox.commerce.infrastructure.messaging
 data class Publication<E : Any>(val log: EventLog<E>, val event: E)
 
 /**
- * One aggregate's change: its event first, and then what other logs hear of it. Only
- * [AggregateLog] can make one, which is what keeps a transaction to a single aggregate's change.
+ * One aggregate's change: its event first, and then what other logs hear of it. [stream] is the
+ * aggregate's, whose owner is making the change. Only [AggregateLog] can make one, which is what
+ * keeps a transaction to a single aggregate's change.
  */
-class AggregateChange internal constructor(val publications: List<Publication<*>>)
+class AggregateChange internal constructor(val stream: String, val publications: List<Publication<*>>)
 
 /**
  * Publishes to several logs as one, so that a reader sees every record or none of them. It takes

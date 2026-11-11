@@ -18,6 +18,18 @@ interface EventLog<E : Any> {
     suspend fun publish(event: E): LogPosition
 
     /**
+     * The stream that [event] goes to when it's published, as its position will name it, which is
+     * the same for every event with the same key
+     */
+    fun streamOf(event: E): String
+
+    /** The stream that events with [key] go to, such as an aggregate's ID */
+    fun streamOfKey(key: String): String
+
+    /** Every stream of the log */
+    fun streams(): List<String>
+
+    /**
      * The position that [encoded] names, as [LogPosition.encoded] wrote it
      *
      * @throws IllegalArgumentException if it isn't one of this log's positions, which indicates a bug
@@ -30,17 +42,22 @@ interface EventLog<E : Any> {
      */
     suspend fun read(position: LogPosition): LogRecord<E>?
 
-    /** A consumer in [group], which reads from the start the first time */
-    fun consumer(group: String): EventConsumer<E>
+    /**
+     * A consumer in [group], which reads from the start the first time. It reads only the streams
+     * that [ownership] says this node owns, as they change, so that nodes share a group's work, and
+     * a stream it takes over is read from where the group got to in it.
+     */
+    fun consumer(group: String, ownership: Ownership = SoleOwner): EventConsumer<E>
 
     /**
      * Every record it still holds after [after], for building a read model again, from the start
      * or from where it got to. [after] holds at most one position for each stream, and a stream
      * with none is read from the start. Records are read a batch at a time as they're collected, so
      * a long topic needn't fit in memory. It stops at the end each partition had when collecting
-     * began, so it always finishes, and leaves anything published after that to a consumer.
+     * began, so it always finishes, and leaves anything published after that to a consumer. Only
+     * the streams that [streams] accepts are read, such as those a node owns.
      */
-    fun readAll(after: Collection<LogPosition> = emptyList()): Flow<LogRecord<E>>
+    fun readAll(after: Collection<LogPosition> = emptyList(), streams: (String) -> Boolean = { true }): Flow<LogRecord<E>>
 
     /**
      * Up to [recent] records from the end of each partition, and then each new one, for as long as

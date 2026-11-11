@@ -1,0 +1,6 @@
+[ {
+  "type" : "record",
+  "name" : "Done",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ ]
+} ]

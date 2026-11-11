@@ -66,6 +66,17 @@ class ProductSalesTest {
     }
 
     @Test
+    fun testSalesCountedApartAddUpToTheSameAsCountedTogether() {
+        val events = listOf(sale(line(lamp, 2, 1000)), sale(line(desk, 1, 500), line(lamp, 1, 1000)), sale(line(desk, 3, 500)))
+        val together = events.fold(ProductSales.EMPTY, ProductSales::apply)
+
+        val apart = events.take(1).fold(ProductSales.EMPTY, ProductSales::apply) +
+            events.drop(1).fold(ProductSales.EMPTY, ProductSales::apply)
+
+        assertEquals(together, apart)
+    }
+
+    @Test
     fun testHasNothingWithNoEvents() = runBlocking {
         assertEquals(ProductSales.EMPTY, ProductSales.replay(emptyFlow()))
         assertEquals(emptyMap(), ProductSales.EMPTY.byProduct)

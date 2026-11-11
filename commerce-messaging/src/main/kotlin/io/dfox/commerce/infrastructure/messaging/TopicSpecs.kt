@@ -35,12 +35,16 @@ object TopicSpecs {
 
     val reservations = TopicSpec<ReservationEvent>("reservations") { it.reservationId.toString() }
 
-    /** A payment's webhooks are kept in order by its reference, and the few without one together */
-    val paymentWebhooks = TopicSpec<PaymentEvent>("payment-webhooks") { it.reference ?: UNREFERENCED }
+    /**
+     * Every webhook is the one payment account's, so they're kept in order together, in one
+     * partition, and the account is one entity, saved by the node that owns that partition
+     */
+    val paymentWebhooks = TopicSpec<PaymentEvent>("payment-webhooks") { PAYMENT_ACCOUNT }
 
     val deadLetters = TopicSpec<DeadLetterEvent>("dead-letters") { it.deadLetterId.toString() }
 
     val operations = TopicSpec<OperationRecord>("operations") { it.source }
 
-    private const val UNREFERENCED = "unreferenced"
+    /** The key of the payment processor's one account */
+    const val PAYMENT_ACCOUNT = "account"
 }

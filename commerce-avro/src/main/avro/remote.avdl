@@ -1,0 +1,125 @@
+/**
+ * What one node asks of the node that owns an entity, and the answers. These go between nodes and
+ * never reach a topic. A save sends its event as the event's own record, and its refusal comes back
+ * as one of the records here.
+ */
+@namespace("io.dfox.commerce.avro.remote")
+protocol Remote {
+    import idl "common.avdl";
+    import idl "reservations.avdl";
+    import idl "stored.avdl";
+    import idl "paymentwebhooks.avdl";
+
+    record CartAlreadyExists { uuid cartId; }
+    record CartNotFound { uuid cartId; }
+    record CartVersionConflict { uuid cartId; int currentVersion; int sequenceNumber; }
+
+    record OrderAlreadyExists { uuid orderId; }
+    record OrderNotFound { uuid orderId; }
+    record OrderVersionConflict { uuid orderId; int expected; int actual; }
+
+    record CheckoutAlreadyExists { uuid checkoutId; }
+    record CheckoutNotFound { uuid checkoutId; }
+    record CheckoutVersionConflict { uuid checkoutId; int expected; int actual; }
+
+    record ProductAlreadyExists { uuid productId; }
+    record ProductNotFound { uuid productId; }
+    record DuplicateSku { string sku; }
+    record ProductVersionConflict { uuid productId; int currentVersion; int sequenceNumber; }
+
+    record DeadLetterAlreadyExists { uuid deadLetterId; }
+    record DeadLetterNotFound { uuid deadLetterId; }
+    record DeadLetterVersionConflict { uuid deadLetterId; int currentVersion; int sequenceNumber; }
+
+    record RefundAlreadyRecorded { string reference; }
+
+    record StockShortage { uuid productId; int requested; int available; }
+    record InvalidStockQuantity { int quantity; }
+    record StockLimitExceeded { uuid productId; int onHand; int received; }
+    record InsufficientStock { array<StockShortage> shortages; }
+    record StockAlreadyReturned { uuid restockId; }
+    record ReservationNotFound { uuid reservationId; }
+    /** releaseReason is set only when the status is RELEASED */
+    record ReservationClosed {
+        io.dfox.commerce.avro.stored.ReservationStatus status;
+        union { null, io.dfox.commerce.avro.reservations.ReleaseReason } releaseReason = null;
+    }
+    record ReservationBeingBought { uuid reservationId; }
+    record ActiveReservationExists { io.dfox.commerce.avro.stored.Reservation existing; }
+    record ReservationAlreadyExists { uuid reservationId; }
+    record ReservationVersionConflict { uuid reservationId; int expected; int actual; }
+
+    /** Why the owner refused a save or a change */
+    record Refusal {
+        union {
+            CartAlreadyExists, CartNotFound, CartVersionConflict,
+            OrderAlreadyExists, OrderNotFound, OrderVersionConflict,
+            CheckoutAlreadyExists, CheckoutNotFound, CheckoutVersionConflict,
+            ProductAlreadyExists, ProductNotFound, DuplicateSku, ProductVersionConflict,
+            DeadLetterAlreadyExists, DeadLetterNotFound, DeadLetterVersionConflict,
+            RefundAlreadyRecorded,
+            InvalidStockQuantity, StockLimitExceeded, InsufficientStock, StockAlreadyReturned,
+            ReservationNotFound, ReservationClosed, ReservationBeingBought, ActiveReservationExists,
+            ReservationAlreadyExists, ReservationVersionConflict
+        } error;
+    }
+
+    record ReceiveStock { int quantity; @logicalType("timestamp-nanos") long at; }
+    record RemoveStock { int quantity; @logicalType("timestamp-nanos") long at; }
+    record ReturnStock { int quantity; uuid restockId; @logicalType("timestamp-nanos") long at; }
+    record HoldStock {
+        uuid reservationId;
+        int quantity;
+        @logicalType("timestamp-nanos") long expiresAt;
+        @logicalType("timestamp-nanos") long at;
+    }
+    record PinStock { uuid reservationId; @logicalType("timestamp-nanos") long at; }
+    record UnpinStock { uuid reservationId; @logicalType("timestamp-nanos") long at; }
+    record CommitStock { uuid reservationId; @logicalType("timestamp-nanos") long at; }
+    record ReleaseStock {
+        uuid reservationId;
+        io.dfox.commerce.avro.reservations.ReleaseReason reason;
+        @logicalType("timestamp-nanos") long at;
+    }
+
+    /** A change to [productId]'s stock, for the node that owns the product */
+    record StockChangeRequest {
+        uuid productId;
+        union { ReceiveStock, RemoveStock, ReturnStock, HoldStock, PinStock, UnpinStock, CommitStock, ReleaseStock } change;
+    }
+
+    record Authorize { io.dfox.commerce.avro.Money amount; string method; string reference; string idempotencyKey; }
+    record Capture { string authorizationId; string idempotencyKey; }
+    record Void { string authorizationId; string idempotencyKey; }
+    record Refund { string captureId; io.dfox.commerce.avro.Money amount; string reference; string idempotencyKey; }
+
+    /**
+     * A call that changes the payment processor's account, for the node that owns it. What only
+     * reads the account is read from the store, as any read is.
+     */
+    record PaymentCall {
+        union { Authorize, Capture, Void, Refund } call;
+    }
+
+    record AuthorizationAnswer { string id; io.dfox.commerce.avro.Money amount; string reference; }
+    record CaptureAnswer { string id; string authorizationId; io.dfox.commerce.avro.Money amount; }
+    record RefundAnswer { string id; string captureId; io.dfox.commerce.avro.Money amount; }
+    record Done { }
+    record PaymentRefusal {
+        union {
+            io.dfox.commerce.avro.paymentwebhooks.PaymentDeclined,
+            io.dfox.commerce.avro.paymentwebhooks.InvalidPaymentMethod,
+            io.dfox.commerce.avro.paymentwebhooks.PaymentUnavailable,
+            io.dfox.commerce.avro.paymentwebhooks.AuthorizationNotFound,
+            io.dfox.commerce.avro.paymentwebhooks.AuthorizationClosed,
+            io.dfox.commerce.avro.paymentwebhooks.CaptureNotFound,
+            io.dfox.commerce.avro.paymentwebhooks.RefundExceedsCapture,
+            io.dfox.commerce.avro.paymentwebhooks.RefundRefused
+        } error;
+    }
+
+    /** What the payment processor answered */
+    record PaymentAnswer {
+        union { AuthorizationAnswer, CaptureAnswer, RefundAnswer, Done, PaymentRefusal } answer;
+    }
+}

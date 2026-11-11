@@ -1,0 +1,18 @@
+[ {
+  "type" : "record",
+  "name" : "DeadLetterVersionConflict",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "deadLetterId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "currentVersion",
+    "type" : "int"
+  }, {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  } ]
+} ]
