@@ -141,6 +141,10 @@ const TEST_CARDS = [
   { token: "pm_card_refundFail", label: "checkout.cards.refundFails" },
 ] as const;
 
+// How often the server is asked again once the timer has run out, since its clock decides, and
+// can be behind this one
+const EXPIRY_RECHECK_MS = 5000;
+
 async function completeCheckout(id: string, paymentMethod: string): Promise<void> {
   const response = await apiFetch(`/checkout/${id}/complete`, {
     method: "POST",
@@ -361,10 +365,19 @@ function CheckoutPanel({
   const remaining = Date.parse(checkout.expiresAt) - now;
   const expired = remaining <= 0;
 
+  // The interval outlives the render it was made in, so it calls the latest onExpired, which
+  // knows whether an action is running
+  const latestOnExpired = useRef(onExpired);
+  latestOnExpired.current = onExpired;
+
+  // Asks until the server agrees it has expired, which unmounts the panel and stops the asking
   useEffect(() => {
-    if (expired) {
-      onExpired();
+    if (!expired) {
+      return;
     }
+    latestOnExpired.current();
+    const timer = setInterval(() => latestOnExpired.current(), EXPIRY_RECHECK_MS);
+    return () => clearInterval(timer);
   }, [expired]);
 
   return (

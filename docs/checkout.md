@@ -140,4 +140,4 @@ The sweep reads due checkouts a batch of `Page.SIZE` at a time, soonest to expir
 
 Correctness never depends on the sweep: its job is to make the records catch up. Queries stay pure reads, so a query never writes. A completing checkout never counts as expired, because `isExpiredAt` is only true for `Active`, and its reservation is pinned for the same reason.
 
-In the shop, when the countdown reaches zero, the page reloads to ask the server, because the two clocks can differ.
+In the shop, when the countdown reaches zero, the page reloads to ask the server, because the two clocks can differ. If the server still has it active, the page asks again every 5 seconds until the server agrees.
