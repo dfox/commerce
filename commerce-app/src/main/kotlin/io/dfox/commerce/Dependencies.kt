@@ -26,7 +26,7 @@ import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
 import io.dfox.commerce.infrastructure.sales.checkout.TopicCheckoutRepository
 import io.dfox.commerce.infrastructure.sales.order.TopicOrderRepository
 import io.dfox.commerce.infrastructure.PeriodicJob
-import io.dfox.commerce.infrastructure.reporting.InMemoryProductSalesReport
+import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.sales.cart.CartService
 import io.dfox.commerce.service.sales.checkout.CheckoutService
@@ -46,6 +46,8 @@ import io.dfox.commerce.service.ServiceLog
 import com.github.michaelbull.result.Result
 import io.dfox.commerce.infrastructure.payments.TopicRefundRepository
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
+import io.dfox.commerce.infrastructure.store.InMemoryStore
+import io.dfox.commerce.infrastructure.store.Store
 import java.math.BigDecimal
 import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration
@@ -59,17 +61,25 @@ import kotlin.time.Duration.Companion.seconds
  */
 open class Dependencies(
     val topics: Topics = Topics(),
-    val cartRepository: CartRepository = TopicCartRepository(AggregateLog(topics.carts, topics.transactions)),
-    val productRepository: ProductRepository = TopicProductRepository(AggregateLog(topics.products, topics.transactions)),
-    val inventoryRepository: InventoryRepository = TopicInventoryRepository(AggregateLog(topics.stock, topics.transactions)),
+    // Where the repositories keep their copy of the topics. Each kind of value has a name of its own.
+    val store: Store = InMemoryStore(),
+    val cartRepository: CartRepository = TopicCartRepository(AggregateLog(topics.carts, topics.transactions), store),
+    val productRepository: ProductRepository =
+        TopicProductRepository(AggregateLog(topics.products, topics.transactions), store),
+    val inventoryRepository: InventoryRepository =
+        TopicInventoryRepository(AggregateLog(topics.stock, topics.transactions), store),
     val reservationRepository: ReservationRepository =
-        TopicReservationRepository(AggregateLog(topics.reservations, topics.transactions)),
-    val restockRepository: RestockRepository = TopicRestockRepository(AggregateLog(topics.inventory, topics.transactions)),
+        TopicReservationRepository(AggregateLog(topics.reservations, topics.transactions), store),
+    val restockRepository: RestockRepository =
+        TopicRestockRepository(AggregateLog(topics.inventory, topics.transactions), store),
     val checkoutRepository: CheckoutRepository =
-        TopicCheckoutRepository(AggregateLog(topics.checkouts, topics.transactions), topics.sales),
-    val orderRepository: OrderRepository = TopicOrderRepository(AggregateLog(topics.orders, topics.transactions), topics.sales),
-    val refundRepository: RefundRepository = TopicRefundRepository(AggregateLog(topics.payments, topics.transactions)),
-    val paymentProcessor: PaymentProcessor = FakePaymentProcessor(AggregateLog(topics.paymentWebhooks, topics.transactions)),
+        TopicCheckoutRepository(AggregateLog(topics.checkouts, topics.transactions), topics.sales, store),
+    val orderRepository: OrderRepository =
+        TopicOrderRepository(AggregateLog(topics.orders, topics.transactions), topics.sales, store),
+    val refundRepository: RefundRepository =
+        TopicRefundRepository(AggregateLog(topics.payments, topics.transactions), store),
+    val paymentProcessor: PaymentProcessor =
+        FakePaymentProcessor(AggregateLog(topics.paymentWebhooks, topics.transactions), store),
     jobInterval: Duration = 5.seconds
 ) {
     /** Inventory's steps across products, which the services share */
@@ -99,7 +109,7 @@ open class Dependencies(
 
     val refundService = RefundService(paymentProcessor, refundRepository, serviceLog("refund"))
 
-    val productSales = InMemoryProductSalesReport(topics.sales, serviceLog("product-sales"))
+    val productSales = StoredProductSalesReport(topics.sales, serviceLog("product-sales"), store)
 
     /** Who reacts to what. Each subscription is its own consumer group, so each keeps its own place. */
     val messaging = Messaging(
@@ -192,9 +202,9 @@ open class Dependencies(
                 cartRepository.save(Cart.create(cartId, now())).unwrap()
             }
 
-            // The sales are only held in memory, but their subscription carries on from where it
-            // got to, so they're built from every sale before it starts
-            val _ = productSales.rebuild()
+            // A new store has no sales, but their subscription carries on from where it got to,
+            // so they're built from every sale before it starts
+            productSales.buildIfNew()
         }
     }
 }

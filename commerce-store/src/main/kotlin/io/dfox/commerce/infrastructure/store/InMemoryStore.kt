@@ -19,8 +19,6 @@ class InMemoryStore : Store {
     // Ordered by UTF-8 bytes, as Redis orders a sorted set's members when their scores are equal
     private val indexes = ConcurrentHashMap<String, ConcurrentSkipListSet<String>>()
 
-    private val claims = ConcurrentHashMap<String, String>()
-
     private val positions = ConcurrentHashMap<String, ConcurrentHashMap<String, String>>()
 
     @Suppress("UNCHECKED_CAST")
@@ -40,18 +38,6 @@ class InMemoryStore : Store {
             val from = if (after == null) members else members.tailSet(after, false)
             from.take(limit)
         }
-
-    override suspend fun claim(claims: String, key: String, holder: String): String? =
-        lock.withLock {
-            val held = this.claims.putIfAbsent("$claims:$key", holder)
-            if (held == null || held == holder) null else held
-        }
-
-    override suspend fun unclaim(claims: String, key: String, holder: String) {
-        lock.withLock {
-            val _ = this.claims.remove("$claims:$key", holder)
-        }
-    }
 
     override suspend fun findPositions(log: String): Map<String, String> =
         lock.withLock { positions[log]?.toMap().orEmpty() }

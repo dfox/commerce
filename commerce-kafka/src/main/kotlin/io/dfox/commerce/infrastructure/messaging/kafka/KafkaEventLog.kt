@@ -3,6 +3,8 @@ package io.dfox.commerce.infrastructure.messaging.kafka
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen
+import io.dfox.commerce.infrastructure.avro.AvroCodec
+import io.dfox.commerce.infrastructure.avro.AvroMapping
 import io.dfox.commerce.infrastructure.messaging.ConsumerProgress
 import io.dfox.commerce.infrastructure.messaging.EventConsumer
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
@@ -18,8 +20,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.apache.kafka.clients.consumer.KafkaConsumer
@@ -32,6 +36,12 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.toJavaDuration
+
+/**
+ * The header naming a record's type, such as "io.dfox.commerce.avro.sales.SaleRecorded", which
+ * says which generated class to read its bytes as
+ */
+internal const val TYPE_HEADER = "commerce.type"
 
 /**
  * [spec]'s topic on Kafka, with each event written as Avro by [mapping] and [AvroCodec]. The topic
@@ -57,6 +67,15 @@ internal class KafkaEventLog<E : Any>(
 
     private val topic = connection.topicName(spec.name)
 
+    // A repository reads its topic after every save, and making a consumer and finding the
+    // topic's partitions each time takes far longer than the read, so one is kept for reading. A
+    // read that finds it in use makes its own, so a read inside another can't wait on itself.
+    private val reading = Mutex()
+
+    private val partitions by lazy { connection.partitionsOf(topic) }
+
+    private val keptReader = lazy { connection.consumer(group = null).apply { assign(partitions) } }
+
     @IgnorableReturnValue
     override suspend fun publish(event: E): LogPosition {
         val sent = connection.send(recordOf(event))
@@ -68,7 +87,9 @@ internal class KafkaEventLog<E : Any>(
     /** [event] as a record for this topic, written as Avro */
     fun recordOf(event: E): ProducerRecord<String, ByteArray> {
         val headers = RecordHeaders()
-        val value = AvroCodec.encode(mapping.toAvro(event), headers)
+        val record = mapping.toAvro(event)
+        val _ = headers.add(TYPE_HEADER, AvroCodec.typeOf(record).toByteArray())
+        val value = AvroCodec.encode(record)
         return ProducerRecord(topic, null, spec.key(event), value, headers)
     }
 
@@ -81,27 +102,51 @@ internal class KafkaEventLog<E : Any>(
      */
     override fun readAll(after: Collection<LogPosition>): Flow<LogRecord<E>> =
         flow {
-            connection.consumer(group = null).use { consumer ->
-                val partitions = connection.partitionsOf(topic)
-                consumer.assign(partitions)
-                consumer.seekToBeginning(partitions)
-                // A partition with a position starts just after it, and the rest from the beginning
-                after.forEach { position ->
-                    val (partition, offset) = partitionOffsetOf(position)
-                    consumer.seek(partition, offset + 1)
+            if (reading.tryLock()) {
+                try {
+                    readAll(keptReader.value, after)
+                } finally {
+                    reading.unlock()
                 }
-                val ends = consumer.endOffsets(partitions)
-                while (partitions.any { consumer.position(it) < ends.getValue(it) }) {
-                    consumer.pause(partitions.filter { consumer.position(it) >= ends.getValue(it) })
-                    val records = consumer.poll(READ_POLL.toJavaDuration())
-                    partitions.forEach { partition ->
-                        records.records(partition)
-                            .filter { it.offset() < ends.getValue(partition) }
-                            .forEach { emit(read(it)) }
-                    }
+            }
+            else {
+                connection.consumer(group = null).use { consumer ->
+                    consumer.assign(partitions)
+                    readAll(consumer, after)
                 }
             }
         }.flowOn(Dispatchers.IO.limitedParallelism(1))
+
+    /** Every record after [after], read with [consumer], which is assigned every partition */
+    private suspend fun FlowCollector<LogRecord<E>>.readAll(
+        consumer: KafkaConsumer<String, ByteArray>,
+        after: Collection<LogPosition>
+    ) {
+        consumer.seekToBeginning(partitions)
+        // A partition with a position starts just after it, and the rest from the beginning
+        after.forEach { position ->
+            val (partition, offset) = partitionOffsetOf(position)
+            consumer.seek(partition, offset + 1)
+        }
+        val ends = consumer.endOffsets(partitions)
+        consumer.resume(partitions)
+        while (partitions.any { consumer.position(it) < ends.getValue(it) }) {
+            consumer.pause(partitions.filter { consumer.position(it) >= ends.getValue(it) })
+            val records = consumer.poll(READ_POLL.toJavaDuration())
+            partitions.forEach { partition ->
+                records.records(partition)
+                    .filter { it.offset() < ends.getValue(partition) }
+                    .forEach { emit(read(it)) }
+            }
+        }
+    }
+
+    /** Closes the consumer kept for reading, if one was made, once nothing is reading */
+    fun close() {
+        if (keptReader.isInitialized()) {
+            keptReader.value.close()
+        }
+    }
 
     // A consumer may be used by one thread at a time, which a dispatcher limited to one gives it
     override fun follow(recent: Int): Flow<LogRecord<E>> =
@@ -146,11 +191,18 @@ internal class KafkaEventLog<E : Any>(
     private fun decode(record: ConsumerRecord<String, ByteArray>): Result<E, EventDecodeFailed> =
         try {
             record.value()
-                ?.let { value -> AvroCodec.decode(record.headers(), value).andThen(mapping::fromAvro) }
+                ?.let { value -> decodeValue(record, value).andThen(mapping::fromAvro) }
                 ?: Err(EventDecodeFailed("Empty record"))
         } catch (e: Exception) {
             Err(EventDecodeFailed("Can't be read: $e"))
         }
+
+    /** The record's bytes, as the type its header names */
+    private fun decodeValue(record: ConsumerRecord<String, ByteArray>, value: ByteArray): Result<Any, EventDecodeFailed> {
+        val type = record.headers().lastHeader(TYPE_HEADER)?.value()?.let { String(it) }
+            ?: return Err(EventDecodeFailed("Can't be read: no $TYPE_HEADER header"))
+        return AvroCodec.decode(type, value)
+    }
 
     /**
      * One group's place in the topic. It's assigned every partition rather than joining the group,

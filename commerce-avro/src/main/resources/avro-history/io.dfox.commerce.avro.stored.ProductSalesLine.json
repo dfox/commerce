@@ -1,0 +1,25 @@
+[ {
+  "type" : "record",
+  "name" : "ProductSalesLine",
+  "namespace" : "io.dfox.commerce.avro.stored",
+  "doc" : "One product's sales, which a store keeps under the product's ID",
+  "fields" : [ {
+    "name" : "unitsSold",
+    "type" : "int"
+  }, {
+    "name" : "revenue",
+    "type" : {
+      "type" : "record",
+      "name" : "Money",
+      "namespace" : "io.dfox.commerce.avro",
+      "doc" : "An exact amount as a decimal string, such as \"20.00\", in an ISO 4217 currency, such as \"USD\"",
+      "fields" : [ {
+        "name" : "amount",
+        "type" : "string"
+      }, {
+        "name" : "currency",
+        "type" : "string"
+      } ]
+    }
+  } ]
+} ]

@@ -11,8 +11,7 @@ data class ValueSpec<V : Any>(val name: String)
  *
  * Values are kept by key, and found again one at a time or several at once. An index keeps
  * members in order, compared by their UTF-8 bytes, so a member is a key that sorts as its
- * repository needs, such as a SKU, or a time written so that it sorts. A claim is a key that only
- * one holder can have at a time, such as a SKU that only one product may take.
+ * repository needs, such as a SKU, or a time written so that it sorts.
  */
 interface Store {
     suspend fun <V : Any> find(spec: ValueSpec<V>, key: String): V?
@@ -22,15 +21,6 @@ interface Store {
 
     /** Up to [limit] of [index]'s members, in order, after [after], or from the first if it's null */
     suspend fun findMembers(index: String, after: String?, limit: Int): List<String>
-
-    /**
-     * Claims [key] among [claims] for [holder], unless another holder has it. Null if [holder] now
-     * has it, whether it just claimed it or had it already, or the holder that has it.
-     */
-    suspend fun claim(claims: String, key: String, holder: String): String?
-
-    /** Gives up [holder]'s claim on [key], if it has it, leaving another holder's alone */
-    suspend fun unclaim(claims: String, key: String, holder: String)
 
     /** The latest position written for each stream of [log], as text, by stream */
     suspend fun findPositions(log: String): Map<String, String>

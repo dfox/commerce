@@ -25,7 +25,8 @@ interface InventoryRepository {
     /**
      * Decides a change with [decide], from the product's stock as it is, or as it would be with
      * none, and saves the event it returns, if any, before another change to the product is
-     * decided. What [decide] refuses is returned, and nothing is saved.
+     * decided. What [decide] refuses is returned, and nothing is saved. A [StockReturned] under a
+     * restock the product has already taken back is refused with [StockAlreadyReturned].
      */
     suspend fun change(
         productId: ProductId,

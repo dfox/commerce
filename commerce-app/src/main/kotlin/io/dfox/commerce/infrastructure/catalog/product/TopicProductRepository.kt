@@ -7,63 +7,72 @@ import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.*
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
+import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
+import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.TopicRepository
+import io.dfox.commerce.infrastructure.messaging.StripedLocks
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ConcurrentSkipListMap
+import io.dfox.commerce.infrastructure.store.InMemoryStore
+import io.dfox.commerce.infrastructure.store.Store
+import io.dfox.commerce.infrastructure.store.ValueSpec
 
 /**
  * Products saved as their events in the products topic, with each product's current state and
- * events held in memory. The products are indexed by SKU in order, as a database index would keep
- * them, so a page is read from its starting SKU rather than by sorting every product.
+ * events kept in the store, each event under its own key. The products are indexed by SKU, so a
+ * page is read from its starting SKU rather than by sorting every product.
  *
- * A SKU must be unique across products, which no one product's lock can promise, so a new
- * product claims its SKU in the index before its event is recorded, and gives it back if that
- * fails. With one writer, that's enough.
+ * A SKU must be unique across products, which no one product's lock can promise, so a new product
+ * also takes its SKU's lock, from a set of its own, while it checks the index and is saved. With
+ * one writer, that's enough.
  */
 class TopicProductRepository(
-    products: AggregateLog<ProductEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.products), InMemoryLogTransactions)
-) : TopicRepository<ProductId, ProductEvent>(products, ProductEvent::productId), ProductRepository {
+    products: AggregateLog<ProductEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.products), InMemoryLogTransactions),
+    store: Store = InMemoryStore()
+) : TopicRepository<ProductId, ProductEvent>(products, store, ProductEvent::productId), ProductRepository {
 
-    private class Stored(val product: Product, val events: List<ProductEvent>)
+    private val skuLocks = StripedLocks()
 
-    private val storedById = ConcurrentHashMap<ProductId, Stored>()
-    private val idsBySku = ConcurrentSkipListMap<Sku, ProductId>()
-
-    // A SKU is claimed just before its product is stored, so one that has no product yet is skipped
     override suspend fun findPage(after: Sku?, size: Int): Page<Product, Sku> =
         read {
-            val ids = if (after == null) idsBySku.values else idsBySku.tailMap(after, false).values
-            Page.of(ids.asSequence().mapNotNull { id -> storedById[id]?.product }, size) { it.sku }
+            // Every member for a SKU sorts before the SKU followed by anything above the separator
+            val members = store.findMembers(BY_SKU, after?.let { "${it.value}$AFTER_SEPARATOR" }, size + 1)
+            Page.of(findAll(members.map { IndexMembers.idOf(it).toString() }).asSequence(), size) { it.sku }
         }
 
-    override suspend fun findById(id: ProductId): Product? = read(id) { storedById[id]?.product }
+    override suspend fun findById(id: ProductId): Product? = read(id) { store.find(PRODUCTS, id.toString()) }
 
     override suspend fun findByIds(ids: Set<ProductId>): Map<ProductId, Product> =
-        ids.mapNotNull { id -> findById(id)?.let { id to it } }.toMap()
+        read { findAll(ids.map { it.toString() }).associateBy { it.id } }
 
     // A product's sequence numbers start at 0, so version n is its first n + 1 events
     override suspend fun findVersion(id: ProductId, version: Int): Product? =
         read(id) {
-            storedById[id]?.events
-                ?.takeIf { version in it.indices }
-                ?.let { events -> Product.replay(events.take(version + 1)) }
+            val current = store.find(PRODUCTS, id.toString())
+            if (current == null || version !in 0..current.version) {
+                null
+            }
+            else {
+                Product.replay(findEvents(id, 0..version))
+            }
         }
 
     override suspend fun findEvents(productId: ProductId, fromSequenceNumber: Int): List<ProductEvent> =
-        read(productId) { storedById[productId]?.events?.drop(fromSequenceNumber).orEmpty() }
+        read(productId) {
+            val current = store.find(PRODUCTS, productId.toString())
+            if (current == null) emptyList() else findEvents(productId, fromSequenceNumber.coerceAtLeast(0)..current.version)
+        }
 
     override suspend fun save(event: ProductEvent): Result<Unit, ProductRepositoryError> =
         withLock(event.productId) {
-            val stored = storedById[event.productId]
+            val product = store.find(PRODUCTS, event.productId.toString())
             when {
-                event is ProductCreated && stored != null -> Err(ProductAlreadyExists(event.productId))
+                event is ProductCreated && product != null -> Err(ProductAlreadyExists(event.productId))
                 event is ProductCreated -> create(event)
-                stored == null -> Err(ProductNotFound(event.productId))
-                stored.product.version != event.sequenceNumber - 1 ->
-                    Err(ProductVersionConflict(event.productId, stored.product.version, event.sequenceNumber))
+                product == null -> Err(ProductNotFound(event.productId))
+                product.version != event.sequenceNumber - 1 ->
+                    Err(ProductVersionConflict(event.productId, product.version, event.sequenceNumber))
                 else -> {
                     record(event)
                     Ok(Unit)
@@ -71,35 +80,57 @@ class TopicProductRepository(
             }
         }
 
-    /** Claims the SKU, then records the product, giving the SKU back if the product isn't recorded */
-    private suspend fun create(event: ProductCreated): Result<Unit, ProductRepositoryError> {
-        if (idsBySku.putIfAbsent(event.sku, event.productId) != null) {
-            return Err(DuplicateSku(event.sku))
-        }
-        try {
-            record(event)
-        } catch (e: Exception) {
-            // If the topic did take it, reading the product again claims the SKU again
-            val _ = idsBySku.remove(event.sku, event.productId)
-            throw e
-        }
-        return Ok(Unit)
-    }
-
-    override fun apply(event: ProductEvent) {
-        val _ = storedById.compute(event.productId) { _, stored ->
-            if (event is ProductCreated) {
-                val _ = idsBySku.putIfAbsent(event.sku, event.productId)
-                Stored(Product.applyCreate(event), listOf(event))
+    /** Records the product, unless another already has its SKU */
+    private suspend fun create(event: ProductCreated): Result<Unit, ProductRepositoryError> =
+        skuLocks.withLock(event.sku) {
+            val taken = store.findMembers(BY_SKU, event.sku.value, 1).any { it.startsWith(skuPrefix(event.sku)) }
+            if (taken) {
+                Err(DuplicateSku(event.sku))
             }
             else {
-                val current = stored ?: throw IllegalStateException("${event.productId} was changed before it was created")
-                Stored(current.product.applyEvent(event), current.events + event)
+                record(event)
+                Ok(Unit)
             }
         }
+
+    override suspend fun apply(event: ProductEvent, batch: StoreBatch) {
+        val key = event.productId.toString()
+        val product = if (event is ProductCreated) {
+            batch.index(BY_SKU, skuPrefix(event.sku) + key)
+            Product.applyCreate(event)
+        }
+        else {
+            val current = batch.find(PRODUCTS, key)
+                ?: throw IllegalStateException("${event.productId} was changed before it was created")
+            current.applyEvent(event)
+        }
+        batch.put(PRODUCTS, key, product)
+        batch.put(EVENTS, eventKey(event.productId, event.sequenceNumber), event)
     }
 
-    override fun forget(key: ProductId) {
-        storedById.remove(key)?.let { stored -> val _ = idsBySku.remove(stored.product.sku, key) }
+    /** Every product found among [keys], in their order, leaving out any that aren't found */
+    private suspend fun findAll(keys: List<String>): List<Product> {
+        val found = store.findAll(PRODUCTS, keys)
+        return keys.mapNotNull { found[it] }
+    }
+
+    private suspend fun findEvents(productId: ProductId, sequenceNumbers: IntRange): List<ProductEvent> {
+        val keys = sequenceNumbers.map { eventKey(productId, it) }
+        val found = store.findAll(EVENTS, keys)
+        return keys.map { key -> found[key] ?: throw IllegalStateException("No event $key, though its product is past it") }
+    }
+
+    companion object {
+        val PRODUCTS = ValueSpec<Product>("products")
+        val EVENTS = ValueSpec<ProductEvent>("product-events")
+        const val BY_SKU = "products-by-sku"
+
+        // Below any character a SKU can have, so a SKU's members come before a longer SKU's
+        private const val SEPARATOR = '\u0000'
+        private const val AFTER_SEPARATOR = '\u0001'
+
+        private fun skuPrefix(sku: Sku) = "${sku.value}$SEPARATOR"
+
+        private fun eventKey(productId: ProductId, sequenceNumber: Int) = "$productId/$sequenceNumber"
     }
 }

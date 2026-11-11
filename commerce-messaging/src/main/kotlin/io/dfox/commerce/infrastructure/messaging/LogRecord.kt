@@ -17,6 +17,13 @@ interface LogPosition {
 
     /** This position as text, which only its log can read */
     fun encoded(): String
+
+    /**
+     * Whether this is [other], or comes after it, in the same stream, such as a reader's place
+     * having got as far as a record. Streams aren't in order with each other, so it's false for a
+     * position in another stream.
+     */
+    fun reaches(other: LogPosition): Boolean
 }
 
 /**

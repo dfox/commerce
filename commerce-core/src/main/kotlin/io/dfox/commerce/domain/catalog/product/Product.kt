@@ -64,6 +64,23 @@ data class Product private constructor(
             )
 
         /**
+         * A product a store kept, from the properties of one it saved. Only stores may call this
+         * (enforced by SourceRulesTest), since everything else changes a product through its events.
+         */
+        fun restore(
+            id: ProductId,
+            version: Int,
+            sku: Sku,
+            translations: ProductTranslations,
+            price: Money
+        ): Product {
+            if (version < 0) {
+                throw IllegalArgumentException("Invalid version: $version")
+            }
+            return Product(id, version, sku, translations, price)
+        }
+
+        /**
          * The product as [events] leave it, which is how a past version is loaded. Null if there
          * are no events.
          *

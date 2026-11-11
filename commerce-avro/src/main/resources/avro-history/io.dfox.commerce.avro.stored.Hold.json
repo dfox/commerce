@@ -1,0 +1,24 @@
+[ {
+  "type" : "record",
+  "name" : "Hold",
+  "namespace" : "io.dfox.commerce.avro.stored",
+  "fields" : [ {
+    "name" : "reservationId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "quantity",
+    "type" : "int"
+  }, {
+    "name" : "expiresAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "pinned",
+    "type" : "boolean"
+  } ]
+} ]

@@ -96,6 +96,33 @@ data class Order private constructor(
                 event.captureId,
                 returns = emptyList()
             )
+
+        /**
+         * An order a store kept, from the properties of one it saved. Only stores may call this
+         * (enforced by SourceRulesTest), since everything else changes an order through its events.
+         */
+        fun restore(
+            id: OrderId,
+            version: Int,
+            cartId: CartId,
+            placedAt: Instant,
+            lines: List<OrderLine>,
+            captureId: String,
+            returns: List<OrderReturn>
+        ): Order {
+            if (version < 0) {
+                throw IllegalArgumentException("Invalid version: $version")
+            }
+            return Order(
+                id,
+                version,
+                cartId,
+                placedAt,
+                lines,
+                captureId,
+                returns
+            )
+        }
     }
 
     /**

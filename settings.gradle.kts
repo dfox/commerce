@@ -39,6 +39,7 @@ include(
     "commerce-validation",
     "commerce-core",
     "commerce-messaging",
+    "commerce-avro",
     "commerce-kafka",
     "commerce-store",
     "commerce-redis",

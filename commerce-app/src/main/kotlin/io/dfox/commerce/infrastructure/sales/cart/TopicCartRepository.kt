@@ -4,53 +4,47 @@ import io.dfox.commerce.domain.sales.cart.*
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.get
-import com.github.michaelbull.result.getError
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
+import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.TopicRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
+import io.dfox.commerce.infrastructure.store.InMemoryStore
+import io.dfox.commerce.infrastructure.store.Store
+import io.dfox.commerce.infrastructure.store.StoreChanges
+import io.dfox.commerce.infrastructure.store.ValueSpec
+import kotlinx.coroutines.CancellationException
+import kotlin.uuid.Uuid
 
 /**
- * Carts saved as their events in the carts topic, with each cart's events held in memory. A cart is
- * rebuilt from them on top of a snapshot, which is only ever made from saved events.
+ * Carts saved as their events in the carts topic, with each event kept in the store under its own
+ * key, and each cart's latest version. A cart is rebuilt from its events on top of a snapshot,
+ * which is only ever made from saved events.
+ *
+ * The projection notes each cart whose events have moved past its snapshot, so updating the
+ * snapshots reads only those carts. A snapshot comes from the cart's events rather than its
+ * topic, so it's written by [updateSnapshots] rather than the projection, holding the cart's lock
+ * so that no save of the cart is waiting on the projection meanwhile.
  */
 class TopicCartRepository(
-    carts: AggregateLog<CartEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.carts), InMemoryLogTransactions)
-) : TopicRepository<CartId, CartEvent>(carts, CartEvent::id), CartRepository {
+    carts: AggregateLog<CartEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.carts), InMemoryLogTransactions),
+    store: Store = InMemoryStore()
+) : TopicRepository<CartId, CartEvent>(carts, store, CartEvent::id), CartRepository {
 
-    private val snapshots = ConcurrentHashMap<CartId, Cart>()
-    private val eventsByCart = ConcurrentHashMap<CartId, CopyOnWriteArrayList<CartEvent>>()
+    override suspend fun findCart(id: CartId): Cart? = read(id) { rebuild(id) }
 
-    override suspend fun findCart(id: CartId): Cart? =
-        read(id) {
-            // Read the snapshot first: snapshots are only built from saved events, so
-            // the events read here are never behind this snapshot.
-            val snapshot = snapshots[id]
-            val newEvents = eventsAfter(id, snapshot)
-            if (newEvents.isEmpty()) snapshot else replay(snapshot, newEvents)
-        }
-
-    // Copy through a Sequence because its single iterator sees a fixed view
-    // of the list, whereas List.drop can re-read the list as it grows.
     override suspend fun findEvents(cartId: CartId, fromSequenceNumber: Int): List<CartEvent> =
-        read(cartId) { eventsFrom(cartId, fromSequenceNumber) }
-
-    private fun eventsFrom(cartId: CartId, fromSequenceNumber: Int): List<CartEvent> =
-        eventsByCart[cartId]
-            ?.asSequence()
-            ?.drop(fromSequenceNumber)
-            ?.toList()
-            .orEmpty()
+        read(cartId) {
+            val version = store.find(VERSIONS, cartId.toString())
+            if (version == null) emptyList() else findEvents(cartId, fromSequenceNumber.coerceAtLeast(0)..version)
+        }
 
     override suspend fun save(event: CartEvent): Result<Unit, CartRepositoryError> =
         withLock(event.id) {
-            val events = eventsByCart[event.id]
+            val version = store.find(VERSIONS, event.id.toString())
             if (event is CartCreated) {
-                if (events != null) {
+                if (version != null) {
                     Err(CartAlreadyExists(event.id))
                 }
                 else {
@@ -58,69 +52,95 @@ class TopicCartRepository(
                     Ok(Unit)
                 }
             }
-            else if (events == null) {
+            else if (version == null) {
                 Err(CartNotFound(event.id))
             }
+            else if (version == event.sequenceNumber - 1) {
+                Cart.checkEvent(event)
+                record(event)
+                Ok(Unit)
+            }
             else {
-                val version = events.size - 1
-                if (version == event.sequenceNumber - 1) {
-                    Cart.checkEvent(event)
-                    record(event)
-                    Ok(Unit)
-                }
-                else {
-                    Err(CartVersionConflict(event.id, version, event.sequenceNumber))
-                }
+                Err(CartVersionConflict(event.id, version, event.sequenceNumber))
             }
         }
 
-    override fun apply(event: CartEvent) {
-        eventsByCart.computeIfAbsent(event.id) { CopyOnWriteArrayList() }.add(event)
-    }
-
-    override fun forget(key: CartId) {
-        val _ = eventsByCart.remove(key)
-        val _ = snapshots.remove(key)
+    override suspend fun apply(event: CartEvent, batch: StoreBatch) {
+        val key = event.id.toString()
+        batch.put(EVENTS, eventKey(event.id, event.sequenceNumber), event)
+        batch.put(VERSIONS, key, event.sequenceNumber)
+        batch.index(BEHIND_SNAPSHOT, key)
     }
 
     override suspend fun updateSnapshots(): SnapshotUpdates {
-        val results = read { eventsByCart.keys.toList() }.associateWith { id -> buildUpdatedSnapshot(id) }
-
-        val updates = results.mapNotNull { (id, result) -> result.get()?.let { id to it } }
-        val failures = results.mapNotNull { (id, result) -> result.getError()?.let { id to it } }
-
-        snapshots.putAll(updates)
-        return SnapshotUpdates(updates.size, failures.toMap())
+        val updated = mutableListOf<CartId>()
+        val failures = mutableMapOf<CartId, Exception>()
+        var after: String? = null
+        do {
+            val keys = read { store.findMembers(BEHIND_SNAPSHOT, after, SNAPSHOT_PAGE) }
+            keys.forEach { key ->
+                val id = CartId(Uuid.parse(key))
+                try {
+                    if (updateSnapshot(id)) {
+                        updated.add(id)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failures[id] = e
+                }
+            }
+            after = keys.lastOrNull()
+        } while (keys.size == SNAPSHOT_PAGE)
+        return SnapshotUpdates(updated.size, failures)
     }
 
-    /** The cart's new snapshot, or null if its current one is up to date */
-    private fun buildUpdatedSnapshot(id: CartId): Result<Cart?, Exception> =
-        try {
-            val snapshot = snapshots[id]
-            Ok(
-                eventsAfter(id, snapshot)
-                    .takeIf { it.isNotEmpty() }
-                    ?.let { newEvents -> replay(snapshot, newEvents) }
-            )
-        } catch (e: Exception) {
-            Err(e)
-        }
-
-    private fun eventsAfter(id: CartId, snapshot: Cart?): List<CartEvent> =
-        eventsFrom(id, if (snapshot == null) 0 else snapshot.version + 1)
-
-    private fun replay(snapshot: Cart?, newEvents: List<CartEvent>): Cart =
-        if (snapshot == null) {
-            val createEvent = newEvents[0] as CartCreated
-            newEvents
-                .drop(1)
-                .fold(Cart.applyCreate(createEvent)) { cart, event ->
-                    cart.applyEvent(event)
-                }
-        }
-        else {
-            newEvents.fold(snapshot) { cart, event ->
-                cart.applyEvent(event)
+    /** Brings the cart's snapshot up to its latest event, saying whether it was behind */
+    private suspend fun updateSnapshot(id: CartId): Boolean =
+        withLock(id) {
+            val snapshot = store.find(SNAPSHOTS, id.toString())
+            val cart = rebuild(id)
+            val changes = StoreChanges().unindex(BEHIND_SNAPSHOT, id.toString())
+            val behind = cart != null && cart.version != snapshot?.version
+            if (cart != null && behind) {
+                changes.put(SNAPSHOTS, id.toString(), cart)
             }
+            store.write(changes)
+            behind
         }
+
+    /** The cart as its snapshot and the events since leave it, or null if it has no events */
+    private suspend fun rebuild(id: CartId): Cart? {
+        // Read the snapshot first: snapshots are only built from saved events, so the version
+        // read after it is never behind it
+        val snapshot = store.find(SNAPSHOTS, id.toString())
+        val version = store.find(VERSIONS, id.toString()) ?: return null
+        val from = if (snapshot == null) 0 else snapshot.version + 1
+        val newEvents = findEvents(id, from..version)
+        return when {
+            newEvents.isEmpty() -> snapshot
+            snapshot == null -> {
+                val createEvent = newEvents[0] as CartCreated
+                newEvents.drop(1).fold(Cart.applyCreate(createEvent)) { cart, event -> cart.applyEvent(event) }
+            }
+            else -> newEvents.fold(snapshot) { cart, event -> cart.applyEvent(event) }
+        }
+    }
+
+    private suspend fun findEvents(cartId: CartId, sequenceNumbers: IntRange): List<CartEvent> {
+        val keys = sequenceNumbers.map { eventKey(cartId, it) }
+        val found = store.findAll(EVENTS, keys)
+        return keys.map { key -> found[key] ?: throw IllegalStateException("No event $key, though its cart is past it") }
+    }
+
+    companion object {
+        val EVENTS = ValueSpec<CartEvent>("cart-events")
+        val VERSIONS = ValueSpec<Int>("cart-versions")
+        val SNAPSHOTS = ValueSpec<Cart>("cart-snapshots")
+        const val BEHIND_SNAPSHOT = "carts-behind-snapshot"
+
+        private const val SNAPSHOT_PAGE = 100
+
+        private fun eventKey(cartId: CartId, sequenceNumber: Int) = "$cartId/$sequenceNumber"
+    }
 }

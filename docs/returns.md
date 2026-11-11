@@ -35,11 +35,11 @@ A subscription only moves on once a handler succeeds, so an event can be handled
 | Step | What stops it happening twice |
 |---|---|
 | Starting the return | Nothing needs to: each request is a new return, and the quantity check stops more coming back than was bought |
-| Taking the items back | Each `InventoryItem` remembers the restocks it has taken, and refuses one again with `StockAlreadyReturned`, which `InventoryService` treats as done |
+| Taking the items back | The inventory repository keeps each restock a product has taken back under its own key, and refuses one again with `StockAlreadyReturned`, which `InventoryService` treats as done. The item itself doesn't hold them, so it doesn't grow with every return |
 | Refunding | `RefundService` leaves a request alone if its outcome is already recorded, and the refund's idempotency key is the return's ID, so the processor can't pay out twice either |
 | Recording a step | `ReturnService` leaves a return alone if it has already moved past the step, and the order's version refuses a second recording |
 
-`ProductSales` counts each sale and refund once, and the revenue total is worked out from it, for the same reason, on the read side. `testEveryEventDeliveredAgainChangesNothing` handles every event a second time from the beginning, as after a restart, and checks that nothing changes.
+The sales report counts each sale and refund once, by its place in sales' log, and the revenue total is worked out from it, for the same reason, on the read side. `testEveryEventDeliveredAgainChangesNothing` handles every event a second time from the beginning, as after a restart, and checks that nothing changes.
 
 ## Carrying on after a failure
 

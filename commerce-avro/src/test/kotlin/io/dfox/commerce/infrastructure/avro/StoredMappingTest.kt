@@ -1,0 +1,205 @@
+package io.dfox.commerce.infrastructure.avro
+
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.catalog.product.Product
+import io.dfox.commerce.domain.catalog.product.sku
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductText
+import io.dfox.commerce.domain.catalog.published.ProductTranslations
+import io.dfox.commerce.domain.inventory.Hold
+import io.dfox.commerce.domain.inventory.InventoryItem
+import io.dfox.commerce.domain.inventory.ReleaseReason
+import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationLine
+import io.dfox.commerce.domain.inventory.ReservationStatus
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import io.dfox.commerce.domain.sales.cart.Cart
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.checkout.Checkout
+import io.dfox.commerce.domain.sales.checkout.CheckoutLine
+import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
+import io.dfox.commerce.domain.sales.checkout.EndReason
+import io.dfox.commerce.domain.sales.order.Order
+import io.dfox.commerce.domain.sales.order.OrderLine
+import io.dfox.commerce.domain.sales.order.OrderReturn
+import io.dfox.commerce.domain.sales.order.ReturnLine
+import io.dfox.commerce.domain.sales.order.ReturnStatus
+import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.domain.sales.published.ReturnId
+import io.dfox.commerce.service.reporting.ProductSalesLine
+import java.util.Locale
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import io.dfox.commerce.avro.Money as AvroMoney
+import io.dfox.commerce.avro.stored.ProductSalesLine as AvroProductSalesLine
+
+class StoredMappingTest {
+
+    // Nanoseconds, which a time must keep to be read back equal
+    private val at = Instant.parse("2026-01-01T12:00:00.123456789Z")
+    private val productId = ProductId.random()
+    private val otherProductId = ProductId.random()
+    private val cartId = CartId.random()
+    private val checkoutId = CheckoutId.random()
+    private val reservationId = ReservationId.random()
+    private val twenty = Money.usd(2000).unwrap()
+    private val translations = ProductTranslations.of(
+        mapOf(
+            ProductTranslations.DEFAULT_LOCALE to ProductText.of("Lamp", "A lamp").unwrap(),
+            Locale.forLanguageTag("es-MX") to ProductText.of("Lámpara", "Una lámpara").unwrap()
+        )
+    ).unwrap()
+
+    /** Writes [value] as a store keeps it and reads it back */
+    private fun <V : Any> StoredMapping<V>.read(value: V): V = decode(encode(value)).unwrap()
+
+    private fun checkout(status: CheckoutStatus, completionBeganAt: Instant?) =
+        Checkout.restore(
+            id = checkoutId,
+            version = 3,
+            cartId = cartId,
+            cartVersion = 4,
+            reservationId = reservationId,
+            lines = listOf(CheckoutLine(productId, quantity = 2, unitPrice = twenty)),
+            expiresAt = at + 15.minutes,
+            status = status,
+            completionBeganAt = completionBeganAt
+        )
+
+    private fun reservation(status: ReservationStatus) =
+        Reservation.restore(
+            id = reservationId,
+            version = 2,
+            holder = cartId.toString(),
+            lines = listOf(ReservationLine(productId, 2), ReservationLine(otherProductId, 1)),
+            expiresAt = at + 15.minutes,
+            status = status
+        )
+
+    @Test
+    fun testAProductIsReadBackWithEveryTranslation() {
+        val product = Product.restore(productId, version = 2, sku("KIT-1001"), translations, twenty)
+
+        assertEquals(product, StoredProductAvro.read(product))
+    }
+
+    @Test
+    fun testACartIsReadBackWithItsItemsAndTheCheckoutHoldingIt() {
+        val items = listOf(
+            Cart.StoredItem(productId, productVersion = 1, quantity = 2, updatedAt = at),
+            Cart.StoredItem(otherProductId, productVersion = 3, quantity = 1, updatedAt = at + 1.minutes)
+        )
+        listOf(null, checkoutId).forEach { holder ->
+            val cart = StoredCartAvro.read(Cart.restore(cartId, version = 5, items, holder))
+
+            assertEquals(cartId, cart.id)
+            assertEquals(5, cart.version)
+            assertEquals(holder, cart.checkoutId)
+            assertEquals(
+                items,
+                cart.items.map { Cart.StoredItem(it.productId, it.productVersion, it.quantity, it.updatedAt) }
+            )
+        }
+    }
+
+    @Test
+    fun testACheckoutIsReadBackAtEveryStatus() {
+        val checkouts = listOf(
+            checkout(CheckoutStatus.Active, completionBeganAt = null),
+            checkout(CheckoutStatus.Completing, completionBeganAt = at),
+            checkout(CheckoutStatus.Completed, completionBeganAt = at)
+        ) + EndReason.entries.map { reason -> checkout(CheckoutStatus.Ended(reason), completionBeganAt = null) }
+
+        checkouts.forEach { checkout -> assertEquals(checkout, StoredCheckoutAvro.read(checkout)) }
+    }
+
+    @Test
+    fun testAnOrderIsReadBackWithItsReturnsAtEveryStatus() {
+        val returnLines = listOf(ReturnLine(productId, quantity = 1, unitPrice = twenty))
+        val statuses = listOf(
+            ReturnStatus.Started,
+            ReturnStatus.Restocked,
+            ReturnStatus.Refunded("re_1"),
+            ReturnStatus.RefundFailed
+        )
+        val order = Order.restore(
+            id = OrderId(checkoutId.value),
+            version = 4,
+            cartId = cartId,
+            placedAt = at,
+            lines = listOf(OrderLine(productId, sku("KIT-1001"), translations, quantity = 4, unitPrice = twenty)),
+            captureId = "cap_1",
+            returns = statuses.mapIndexed { index, status ->
+                OrderReturn(ReturnId.random(), returnLines, startedAt = at + index.minutes, status)
+            }
+        )
+
+        assertEquals(order, StoredOrderAvro.read(order))
+    }
+
+    @Test
+    fun testAnInventoryItemIsReadBackWithItsHolds() {
+        val item = InventoryItem.restore(
+            productId,
+            version = 6,
+            onHand = 10,
+            holds = mapOf(
+                reservationId to Hold(2, at + 15.minutes),
+                ReservationId.random() to Hold(1, at, pinned = true)
+            )
+        )
+
+        assertEquals(item, StoredInventoryItemAvro.read(item))
+    }
+
+    @Test
+    fun testAReservationIsReadBackAtEveryStatus() {
+        val statuses = listOf(
+            ReservationStatus.Holding,
+            ReservationStatus.Active,
+            ReservationStatus.Pinned,
+            ReservationStatus.Committed
+        ) + ReleaseReason.entries.map { ReservationStatus.Released(it) }
+
+        statuses.forEach { status -> assertEquals(reservation(status), StoredReservationAvro.read(reservation(status))) }
+    }
+
+    @Test
+    fun testAProductsSalesAreReadBack() {
+        val line = ProductSalesLine(unitsSold = 3, revenue = twenty)
+
+        assertEquals(line, StoredProductSalesLineAvro.read(line))
+    }
+
+    @Test
+    fun testAnAmountIsReadBack() {
+        assertEquals(twenty, StoredMoneyAvro.read(twenty))
+    }
+
+    @Test
+    fun testAValueTheDomainRefusesCantBeRead() {
+        val record = AvroProductSalesLine.newBuilder()
+            .setUnitsSold(1)
+            .setRevenue(AvroMoney.newBuilder().setAmount("1.234").setCurrency("USD").build())
+            .build()
+
+        val error = assertNotNull(StoredProductSalesLineAvro.decode(AvroCodec.encodeValue(record)).getError())
+
+        assertEquals(true, error.reason.startsWith("Invalid money 1.234 USD"), error.reason)
+    }
+
+    @Test
+    fun testAValueOfAnotherKindCantBeRead() {
+        val bytes = StoredProductSalesLineAvro.encode(ProductSalesLine(unitsSold = 1, revenue = twenty))
+
+        val error = assertNotNull(StoredCartAvro.decode(bytes).getError())
+
+        assertEquals("Unknown event io.dfox.commerce.avro.stored.ProductSalesLine", error.reason)
+    }
+}

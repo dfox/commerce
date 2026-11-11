@@ -13,7 +13,7 @@ The repositories use different strategies because they protect different things.
 
 **Carts:** a cart is usually changed by one person, so conflicts should be rare. A conflict is reported to the caller and not retried, because the caller's decision was based on a state that no longer exists. Both reasons are *(inferred)*.
 
-**Products:** a stale edit could silently undo someone else's price change, so the caller sends the version it read, because the form may have been open for a while. A SKU belongs to no one product, so no product's lock can protect it: a new product claims its SKU with `putIfAbsent` before its event is saved, and gives it back if the save fails, so only one of two racing creates can get it.
+**Products:** a stale edit could silently undo someone else's price change, so the caller sends the version it read, because the form may have been open for a while. A SKU belongs to no one product, so no product's lock can protect it: a new product also takes its SKU's lock, from a set of its own, while it checks the SKU index and is saved, so only one of two racing creates can get it.
 
 **Checkouts:** the version check is what lets only one request begin paying for a checkout. Of two completions, or a completion racing a cancel or the sweep, the one that saves second gets a conflict, decides again from the latest checkout, and reports why it can't go ahead, such as `CHECKOUT_IN_PROGRESS`.
 

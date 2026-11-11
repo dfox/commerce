@@ -10,26 +10,28 @@ import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
+import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.TopicRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import java.util.concurrent.ConcurrentHashMap
+import io.dfox.commerce.infrastructure.store.InMemoryStore
+import io.dfox.commerce.infrastructure.store.Store
+import io.dfox.commerce.infrastructure.store.ValueSpec
 
 /**
  * Each refund's outcome, by its reference. An outcome is what payments tells the other contexts,
  * so the payments topic is where it's saved, and saving it is publishing it.
  */
 class TopicRefundRepository(
-    payments: AggregateLog<PaymentsIntegrationEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.payments), InMemoryLogTransactions)
-) : TopicRepository<String, PaymentsIntegrationEvent>(payments, PaymentsIntegrationEvent::reference), RefundRepository {
-
-    private val outcomes = ConcurrentHashMap<String, PaymentsIntegrationEvent>()
+    payments: AggregateLog<PaymentsIntegrationEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.payments), InMemoryLogTransactions),
+    store: Store = InMemoryStore()
+) : TopicRepository<String, PaymentsIntegrationEvent>(payments, store, PaymentsIntegrationEvent::reference), RefundRepository {
 
     override suspend fun findByReference(reference: String): PaymentsIntegrationEvent? =
-        read(reference) { outcomes[reference] }
+        read(reference) { store.find(OUTCOMES, reference) }
 
     override suspend fun save(outcome: PaymentsIntegrationEvent): Result<Unit, RefundRepositoryError> =
         withLock(outcome.reference) {
-            if (outcomes.containsKey(outcome.reference)) {
+            if (store.find(OUTCOMES, outcome.reference) != null) {
                 Err(RefundAlreadyRecorded(outcome.reference))
             }
             else {
@@ -38,11 +40,14 @@ class TopicRefundRepository(
             }
         }
 
-    override fun apply(event: PaymentsIntegrationEvent) {
-        val _ = outcomes.putIfAbsent(event.reference, event)
+    // The first outcome for a reference is the one that stands
+    override suspend fun apply(event: PaymentsIntegrationEvent, batch: StoreBatch) {
+        if (batch.find(OUTCOMES, event.reference) == null) {
+            batch.put(OUTCOMES, event.reference, event)
+        }
     }
 
-    override fun forget(key: String) {
-        val _ = outcomes.remove(key)
+    companion object {
+        val OUTCOMES = ValueSpec<PaymentsIntegrationEvent>("refund-outcomes")
     }
 }

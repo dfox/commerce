@@ -84,14 +84,13 @@ class Inventory(
         val _ = quantities
             .map { (productId, quantity) ->
                 (found[productId] ?: InventoryItem.create(productId)).returnStock(quantity, restockId, at)
-                    .recoverIf({ error -> error is StockAlreadyReturned }) { null }
             }
             .combine()
             .getOrElse { error -> return Err(error) }
         quantities.forEach { (productId, quantity) ->
-            changeItem(productId) { item ->
-                item.returnStock(quantity, restockId, at).recoverIf({ error -> error is StockAlreadyReturned }) { null }
-            }.getOrElse { error -> return Err(error) }
+            changeItem(productId) { item -> item.returnStock(quantity, restockId, at) }
+                .recoverIf({ error -> error is StockAlreadyReturned }) { }
+                .getOrElse { error -> return Err(error) }
         }
         // Once for the whole restock, however many products it had
         return restocks.save(StockRestocked(restockId))

@@ -1,0 +1,177 @@
+package io.dfox.commerce.infrastructure.messaging
+
+import io.dfox.commerce.infrastructure.store.InMemoryStore
+import io.dfox.commerce.infrastructure.store.Store
+import io.dfox.commerce.infrastructure.store.StoreChanges
+import io.dfox.commerce.infrastructure.store.ValueSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+/** How a repository keeps its copy of its topic in a store, tried on a count of each key's messages */
+class TopicRepositoryProjectionTest {
+
+    private val log = InMemoryEventLog(TestMessage.spec("messages"))
+    private val store = WriteRecordingStore(InMemoryStore())
+
+    /** How many messages each key has had, which the projection counts */
+    private class MessageCounts(
+        log: EventLog<TestMessage>,
+        store: Store,
+        flushEvery: Int = FLUSH_EVERY
+    ) : TopicRepository<String, TestMessage>(storeIn(log), store, TestMessage::key, flushEvery) {
+
+        suspend fun save(message: TestMessage) = withLock(message.key) { record(message) }
+
+        suspend fun findCount(key: String): Int? = read(key) { store.find(COUNTS, key) }
+
+        override suspend fun apply(event: TestMessage, batch: StoreBatch) {
+            batch.put(COUNTS, event.key, (batch.find(COUNTS, event.key) ?: 0) + 1)
+        }
+
+        companion object {
+            val COUNTS = ValueSpec<Int>("counts")
+        }
+    }
+
+    /** Records every write it makes, to show how a projection batches them */
+    private class WriteRecordingStore(private val delegate: Store) : Store by delegate {
+        val writes = CopyOnWriteArrayList<StoreChanges>()
+
+        override suspend fun write(changes: StoreChanges) {
+            delegate.write(changes)
+            writes.add(changes)
+        }
+    }
+
+    /** Simulates a write whose answer is lost once, the first time, after the store made it */
+    private class LostAnswerStore(private val delegate: Store) : Store by delegate {
+        @Volatile
+        private var failed = false
+
+        override suspend fun write(changes: StoreChanges) {
+            delegate.write(changes)
+            if (!failed) {
+                failed = true
+                throw IllegalStateException("No answer from the store")
+            }
+        }
+    }
+
+    /**
+     * Simulates a log that confirms a record a moment before a reader can see it, as Kafka does when
+     * a transaction is committed before every partition shows it. The first read after a publish
+     * leaves that record out.
+     */
+    private class LaggingLog(private val delegate: EventLog<TestMessage>) : EventLog<TestMessage> by delegate {
+        @Volatile
+        private var hidden: LogPosition? = null
+
+        @IgnorableReturnValue
+        override suspend fun publish(event: TestMessage): LogPosition = delegate.publish(event).also { hidden = it }
+
+        override fun readAll(after: Collection<LogPosition>): Flow<LogRecord<TestMessage>> =
+            flow {
+                val hide = hidden.also { hidden = null }
+                delegate.readAll(after).collect { record -> if (record.position != hide) emit(record) }
+            }
+    }
+
+    private fun message(key: String, text: String = "$key text") = TestMessage(key, text)
+
+    private fun puts(changes: StoreChanges) = changes.changes.filterIsInstance<StoreChanges.Change.Put<*>>()
+
+    @Test
+    fun testASaveIsInTheStoreWhenItReturns() = runBlocking {
+        val counts = MessageCounts(log, store)
+
+        counts.save(message("a"))
+        counts.save(message("a"))
+
+        assertEquals(2, store.find(MessageCounts.COUNTS, "a"))
+        // The one stream the key is in
+        assertEquals(1, store.findPositions("messages").size)
+    }
+
+    @Test
+    fun testASaveWaitsForItsEventEvenIfTheLogShowsItLate() = runBlocking {
+        MessageCounts(LaggingLog(log), store).save(message("a"))
+
+        assertEquals(1, store.find(MessageCounts.COUNTS, "a"))
+    }
+
+    @Test
+    fun testARepositoryStartsFromWhereTheStoreGotTo() = runBlocking {
+        MessageCounts(log, store).save(message("a"))
+        val again = MessageCounts(log, store)
+
+        again.save(message("a"))
+
+        // Had it read the topic from the start, the first message would count twice
+        assertEquals(2, again.findCount("a"))
+    }
+
+    @Test
+    fun testAStoreThatIsBehindCatchesUpFromTheTopic() = runBlocking {
+        log.publish(message("a"))
+        log.publish(message("b"))
+
+        assertEquals(1, MessageCounts(log, store).findCount("a"))
+    }
+
+    @Test
+    fun testEventsReadTogetherAreWrittenOnceEachBatchWithEachValueAsTheLastLeftIt() = runBlocking {
+        repeat(5) { log.publish(message("a")) }
+
+        assertEquals(5, MessageCounts(log, store, flushEvery = 2).findCount("a"))
+        // Two full batches, and the one left over
+        assertEquals(listOf(1, 1, 1), store.writes.map { puts(it).size })
+        assertEquals(listOf(2, 4, 5), store.writes.map { puts(it).single().value })
+    }
+
+    @Test
+    fun testSavesWaitingTogetherAreAllInTheStoreWhenTheyReturn() = runBlocking(Dispatchers.Default) {
+        val counts = MessageCounts(log, store)
+        val keys = (1..10).map { "k$it" }
+
+        (1..50).map { i -> async { counts.save(message(keys[i % keys.size])) } }.awaitAll()
+
+        keys.forEach { key -> assertEquals(5, counts.findCount(key)) }
+    }
+
+    @Test
+    fun testAnEventThatLandedWithoutAConfirmationIsFoundOnTheNextRead() = runBlocking {
+        val counts = MessageCounts(FailingLog(log, lands = true), store)
+        val _ = assertFailsWith<IllegalStateException> { counts.save(message("a")) }
+
+        assertEquals(1, counts.findCount("a"))
+        counts.save(message("a"))
+        assertEquals(2, counts.findCount("a"))
+    }
+
+    @Test
+    fun testAnEventThatNeverLandedLeavesTheStoreAsItWas() = runBlocking {
+        val counts = MessageCounts(FailingLog(log, lands = false), store)
+        val _ = assertFailsWith<IllegalStateException> { counts.save(message("a")) }
+
+        assertEquals(null, counts.findCount("a"))
+    }
+
+    @Test
+    fun testAWriteWhoseAnswerWasLostIsNotAppliedTwice() = runBlocking {
+        val counts = MessageCounts(log, LostAnswerStore(store))
+        val _ = assertFailsWith<IllegalStateException> { counts.save(message("a")) }
+
+        counts.save(message("a"))
+
+        // The store had the first message, so the projection carried on from there
+        assertEquals(2, counts.findCount("a"))
+    }
+}

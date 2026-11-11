@@ -22,6 +22,7 @@
             <option value="$PROJECT_DIR$" />
             <option value="$PROJECT_DIR$/build-logic" />
             <option value="$PROJECT_DIR$/commerce-app" />
+            <option value="$PROJECT_DIR$/commerce-avro" />
             <option value="$PROJECT_DIR$/commerce-core" />
             <option value="$PROJECT_DIR$/commerce-http" />
             <option value="$PROJECT_DIR$/commerce-kafka" />

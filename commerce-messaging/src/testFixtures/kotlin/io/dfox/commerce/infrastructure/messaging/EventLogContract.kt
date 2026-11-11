@@ -10,8 +10,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -241,6 +243,19 @@ abstract class EventLogContract {
         val position = log.publish(TestMessage("a", "a1"))
 
         assertEquals(position, log.positionOf(position.encoded()))
+    }
+
+    @Test
+    fun testAPositionReachesItselfAndEarlierPositionsInItsStreamOnly() = runBlocking {
+        val a1 = log.publish(TestMessage("a", "a1"))
+        val a2 = log.publish(TestMessage("a", "a2"))
+        val b1 = log.publish(TestMessage("b", "b1"))
+
+        assertTrue(a2.reaches(a1))
+        assertTrue(a2.reaches(a2))
+        assertFalse(a1.reaches(a2))
+        // Records under different keys may share a stream, and only then is one after the other
+        assertEquals(a2.stream == b1.stream, a2.reaches(b1) || b1.reaches(a2))
     }
 
     @Test

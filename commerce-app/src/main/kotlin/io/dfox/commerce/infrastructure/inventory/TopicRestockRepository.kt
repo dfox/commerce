@@ -12,9 +12,12 @@ import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
+import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.TopicRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import java.util.concurrent.ConcurrentHashMap
+import io.dfox.commerce.infrastructure.store.InMemoryStore
+import io.dfox.commerce.infrastructure.store.Store
+import io.dfox.commerce.infrastructure.store.ValueSpec
 
 /**
  * Each finished restock, by its ID. Finishing one is what inventory tells the other contexts, so
@@ -22,16 +25,16 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class TopicRestockRepository(
     inventory: AggregateLog<InventoryIntegrationEvent> =
-        AggregateLog(InMemoryEventLog(TopicSpecs.inventory), InMemoryLogTransactions)
-) : TopicRepository<RestockId, InventoryIntegrationEvent>(inventory, ::restockOf), RestockRepository {
+        AggregateLog(InMemoryEventLog(TopicSpecs.inventory), InMemoryLogTransactions),
+    store: Store = InMemoryStore()
+) : TopicRepository<RestockId, InventoryIntegrationEvent>(inventory, store, ::restockOf), RestockRepository {
 
-    private val restocks = ConcurrentHashMap<RestockId, StockRestocked>()
-
-    override suspend fun findRestock(restockId: RestockId): StockRestocked? = read(restockId) { restocks[restockId] }
+    override suspend fun findRestock(restockId: RestockId): StockRestocked? =
+        read(restockId) { store.find(RESTOCKS, restockId.toString()) }
 
     override suspend fun save(restocked: StockRestocked): Result<Unit, RestockRepositoryError> =
         withLock(restocked.restockId) {
-            if (restocks.containsKey(restocked.restockId)) {
+            if (store.find(RESTOCKS, restocked.restockId.toString()) != null) {
                 Err(StockAlreadyReturned(restocked.restockId))
             }
             else {
@@ -40,16 +43,14 @@ class TopicRestockRepository(
             }
         }
 
-    override fun apply(event: InventoryIntegrationEvent) {
+    override suspend fun apply(event: InventoryIntegrationEvent, batch: StoreBatch) {
         when (event) {
-            is StockRestocked -> {
-                val _ = restocks.putIfAbsent(event.restockId, event)
-            }
+            is StockRestocked -> batch.put(RESTOCKS, event.restockId.toString(), event)
         }
     }
 
-    override fun forget(key: RestockId) {
-        val _ = restocks.remove(key)
+    companion object {
+        val RESTOCKS = ValueSpec<StockRestocked>("restocks")
     }
 }
 

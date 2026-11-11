@@ -1,0 +1,65 @@
+[ {
+  "type" : "record",
+  "name" : "OrderReturn",
+  "namespace" : "io.dfox.commerce.avro.stored",
+  "doc" : "refundId is set only when the status is REFUNDED",
+  "fields" : [ {
+    "name" : "returnId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "lines",
+    "type" : {
+      "type" : "array",
+      "items" : {
+        "type" : "record",
+        "name" : "ReturnLine",
+        "namespace" : "io.dfox.commerce.avro.orders",
+        "fields" : [ {
+          "name" : "productId",
+          "type" : {
+            "type" : "string",
+            "logicalType" : "uuid"
+          }
+        }, {
+          "name" : "quantity",
+          "type" : "int"
+        }, {
+          "name" : "unitPrice",
+          "type" : {
+            "type" : "record",
+            "name" : "Money",
+            "namespace" : "io.dfox.commerce.avro",
+            "doc" : "An exact amount as a decimal string, such as \"20.00\", in an ISO 4217 currency, such as \"USD\"",
+            "fields" : [ {
+              "name" : "amount",
+              "type" : "string"
+            }, {
+              "name" : "currency",
+              "type" : "string"
+            } ]
+          }
+        } ]
+      }
+    }
+  }, {
+    "name" : "startedAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "status",
+    "type" : {
+      "type" : "enum",
+      "name" : "ReturnStatus",
+      "symbols" : [ "STARTED", "RESTOCKED", "REFUNDED", "REFUND_FAILED" ]
+    }
+  }, {
+    "name" : "refundId",
+    "type" : [ "null", "string" ],
+    "default" : null
+  } ]
+} ]

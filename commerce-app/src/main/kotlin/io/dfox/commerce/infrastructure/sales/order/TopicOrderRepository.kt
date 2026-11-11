@@ -7,49 +7,52 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import io.dfox.commerce.domain.sales.order.*
 import io.dfox.commerce.domain.Page
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ConcurrentSkipListMap
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.Publication
+import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.TopicRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.store.InMemoryStore
+import io.dfox.commerce.infrastructure.store.Store
+import io.dfox.commerce.infrastructure.store.ValueSpec
 
 /**
- * Orders saved as their events in the orders topic, with each one's current state held in memory.
- * Orders are locked optimistically, as carts are: a change is saved only if the order is still at
- * the version it was decided from. What other contexts should hear of a change goes to [sales] in
- * the same transaction. Orders are also indexed newest first, so a page is read from its starting
- * place rather than by sorting every order.
+ * Orders saved as their events in the orders topic, with each one's current state kept in the
+ * store. Orders are locked optimistically, as carts are: a change is saved only if the order is
+ * still at the version it was decided from. What other contexts should hear of a change goes to
+ * [sales] in the same transaction. Orders are indexed newest first, so a page is read from its
+ * starting place rather than by sorting every order, and each return names its order, so finding
+ * an order by a return reads one key.
  */
 class TopicOrderRepository(
     orders: AggregateLog<OrderEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.orders), InMemoryLogTransactions),
-    private val sales: EventLog<SalesIntegrationEvent> = InMemoryEventLog(TopicSpecs.sales)
-) : TopicRepository<OrderId, OrderEvent>(orders, OrderEvent::orderId), OrderRepository {
-
-    private val ordersById = ConcurrentHashMap<OrderId, Order>()
-
-    // An order's place never changes, since it's when the order was placed. It's indexed just
-    // before the order is stored, so a page skips one that isn't stored yet.
-    private val idsByPlace = ConcurrentSkipListMap<OrderCursor, OrderId>()
+    private val sales: EventLog<SalesIntegrationEvent> = InMemoryEventLog(TopicSpecs.sales),
+    store: Store = InMemoryStore()
+) : TopicRepository<OrderId, OrderEvent>(orders, store, OrderEvent::orderId), OrderRepository {
 
     override suspend fun findPage(after: OrderCursor?, size: Int): Page<Order, OrderCursor> =
         read {
-            val ids = if (after == null) idsByPlace.values else idsByPlace.tailMap(after, false).values
-            Page.of(ids.asSequence().mapNotNull { id -> ordersById[id] }, size, OrderCursor::of)
+            val members = store.findMembers(NEWEST_FIRST, after?.let { memberOf(it) }, size + 1)
+            val keys = members.map { IndexMembers.idOf(it).toString() }
+            val found = store.findAll(ORDERS, keys)
+            Page.of(keys.asSequence().mapNotNull { found[it] }, size, OrderCursor::of)
         }
 
-    override suspend fun findById(id: OrderId): Order? = read(id) { ordersById[id] }
+    override suspend fun findById(id: OrderId): Order? = read(id) { store.find(ORDERS, id.toString()) }
 
     override suspend fun findByReturn(returnId: ReturnId): Order? =
-        read { ordersById.values.find { order -> order.findReturn(returnId) != null } }
+        read {
+            store.find(ORDER_IDS_BY_RETURN, returnId.toString())?.let { orderId -> store.find(ORDERS, orderId) }
+        }
 
     override suspend fun save(event: OrderEvent): Result<Unit, OrderRepositoryError> =
         withLock(event.orderId) {
-            val order = ordersById[event.orderId]
+            val order = store.find(ORDERS, event.orderId.toString())
             val saved = if (event is OrderPlaced) {
                 if (order != null) {
                     return@withLock Err(OrderAlreadyExists(event.orderId))
@@ -71,19 +74,28 @@ class TopicOrderRepository(
             Ok(Unit)
         }
 
-    override fun apply(event: OrderEvent) {
+    override suspend fun apply(event: OrderEvent, batch: StoreBatch) {
+        val key = event.orderId.toString()
         val applied = if (event is OrderPlaced) {
-            Order.applyPlaced(event).also { placed -> val _ = idsByPlace.put(OrderCursor.of(placed), placed.id) }
+            Order.applyPlaced(event).also { placed -> batch.index(NEWEST_FIRST, memberOf(OrderCursor.of(placed))) }
         }
         else {
-            val order = ordersById[event.orderId]
+            val order = batch.find(ORDERS, key)
                 ?: throw IllegalStateException("${event.orderId} was changed before it was placed")
             order.applyEvent(event)
         }
-        ordersById[applied.id] = applied
+        if (event is ReturnStarted) {
+            batch.put(ORDER_IDS_BY_RETURN, event.returnId.toString(), key)
+        }
+        batch.put(ORDERS, key, applied)
     }
 
-    override fun forget(key: OrderId) {
-        ordersById.remove(key)?.let { order -> val _ = idsByPlace.remove(OrderCursor.of(order)) }
+    companion object {
+        val ORDERS = ValueSpec<Order>("orders")
+        val ORDER_IDS_BY_RETURN = ValueSpec<String>("order-ids-by-return")
+        const val NEWEST_FIRST = "orders-newest-first"
+
+        // An order's place never changes, since it's when the order was placed
+        private fun memberOf(cursor: OrderCursor) = IndexMembers.newestFirst(cursor.placedAt, cursor.orderId.value)
     }
 }

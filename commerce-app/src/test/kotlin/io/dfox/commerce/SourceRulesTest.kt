@@ -127,6 +127,20 @@ class SourceRulesTest {
     }
 
     /**
+     * An aggregate's restore takes any state, so only a store, which saved that state from an
+     * aggregate, may use it. Like the rule above, this reads each file's text.
+     */
+    @Test
+    fun testOnlyStoresRestoreAggregates() {
+        production.files
+            .filterNot { it.packagee?.name?.startsWith("io.dfox.commerce.infrastructure") == true }
+            .filterNot { file -> RESTORE_DEFINITION.containsMatchIn(file.text) }
+            .assertFalse(additionalMessage = "Load the aggregate from its repository, or change it through its events") {
+                AGGREGATE_RESTORE.containsMatchIn(it.text)
+            }
+    }
+
+    /**
      * The markers aren't sealed, so nothing else makes a family extend its marker, and one that
      * didn't would be left out wherever the event stream and logger check a message's type
      */
@@ -216,5 +230,10 @@ class SourceRulesTest {
 
         /** A call, reference or import of CartItem's factory, with or without Companion */
         val CART_ITEM_FACTORY = Regex("""CartItem\s*(\.\s*Companion\s*)?(\.|::)\s*create\b""")
+
+        val AGGREGATE_RESTORE = Regex("""\b[A-Z]\w*\s*(\.\s*Companion\s*)?(\.|::)\s*restore\b""")
+
+        // An aggregate's own file defines its restore, and may call it there
+        val RESTORE_DEFINITION = Regex("""\bfun\s+restore\b""")
     }
 }

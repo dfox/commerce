@@ -48,7 +48,46 @@ class Cart private constructor(
 
         fun applyCreate(id: CartId, createdAt: Instant): Cart =
             applyCreate(create(id, createdAt))
+
+        /**
+         * A cart a store kept, from the properties of one it saved. Only stores may call this
+         * (enforced by SourceRulesTest), since everything else changes a cart through its events.
+         */
+        fun restore(
+            id: CartId,
+            version: Int,
+            items: List<StoredItem>,
+            checkoutId: CheckoutId?
+        ): Cart {
+            if (version < 0) {
+                throw IllegalArgumentException("Invalid version: $version")
+            }
+            if (items.distinctBy { it.productId }.size != items.size) {
+                throw IllegalArgumentException("Cart repeats a product: $id")
+            }
+            return Cart(
+                id,
+                version,
+                items = items.map { item ->
+                    CartItem.create(
+                        productId = item.productId,
+                        productVersion = item.productVersion,
+                        quantity = item.quantity,
+                        updatedAt = item.updatedAt
+                    )
+                },
+                checkoutId
+            )
+        }
     }
+
+    /** An item as a store kept it, which only [restore] turns back into a [CartItem] */
+    data class StoredItem(
+        val productId: ProductId,
+        val productVersion: Int,
+        val quantity: Int,
+        val updatedAt: Instant
+    )
 
     fun applyMutation(
         mutation: (cart: Cart) -> Result<CartEvent, CartError>

@@ -32,14 +32,23 @@ data class SubscriptionHandlerFailed(
  * to park one that keeps failing. Every event can arrive more than once, so [handle] must be safe
  * to run twice. A handler that throws, and a record that's parked, are reported to [serviceLog].
  */
-class Subscription<E : IntegrationEvent>(
+class Subscription<E : IntegrationEvent> private constructor(
     val name: String,
     private val log: EventLog<E>,
     private val serviceLog: ServiceLog,
-    private val pollInterval: Duration = 1.seconds,
-    private val clock: () -> Instant = ::now,
-    private val handle: suspend (E) -> Result<Unit, ServiceError>
+    private val pollInterval: Duration,
+    private val clock: () -> Instant,
+    private val handle: suspend (LogRecord<E>, E) -> Result<Unit, ServiceError>
 ) {
+    constructor(
+        name: String,
+        log: EventLog<E>,
+        serviceLog: ServiceLog,
+        pollInterval: Duration = 1.seconds,
+        clock: () -> Instant = ::now,
+        handle: suspend (E) -> Result<Unit, ServiceError>
+    ) : this(name, log, serviceLog, pollInterval, clock, { _: LogRecord<E>, event: E -> handle(event) })
+
     private val consumer = log.consumer(name)
 
     /** What a run did: how many events it handled, and whether one failed */
@@ -95,7 +104,7 @@ class Subscription<E : IntegrationEvent>(
     /** Why handling [record] failed, or null if it succeeded. A record that can't be read fails too. */
     private suspend fun attempt(record: LogRecord<E>): String? =
         try {
-            record.event.andThen { event -> handle(event) }.getError()?.toString()
+            record.event.andThen { event -> handle(record, event) }.getError()?.toString()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -108,4 +117,17 @@ class Subscription<E : IntegrationEvent>(
             serviceLog.recordEvent(failure)
             e.toString()
         }
+
+    companion object {
+        /**
+         * A subscription whose [handle] is given each record with its event, for a handler that
+         * keeps track of where it has got to in [log], so that it can pass over what it has done
+         */
+        fun <E : IntegrationEvent> withRecords(
+            name: String,
+            log: EventLog<E>,
+            serviceLog: ServiceLog,
+            handle: suspend (LogRecord<E>, E) -> Result<Unit, ServiceError>
+        ): Subscription<E> = Subscription(name, log, serviceLog, 1.seconds, ::now, handle)
+    }
 }

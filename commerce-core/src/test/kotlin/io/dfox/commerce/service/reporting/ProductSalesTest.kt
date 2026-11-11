@@ -42,16 +42,20 @@ class ProductSalesTest {
 
         assertEquals(ProductSalesLine(3, Money.usd(3200).unwrap()), sales.byProduct[lamp])
         assertEquals(ProductSalesLine(1, Money.usd(25000).unwrap()), sales.byProduct[desk])
-        assertEquals(2, sales.orders.size)
+        assertEquals(2, sales.orders)
         assertEquals(Money.usd(28200).unwrap(), sales.revenue)
     }
 
     @Test
-    fun testCountsASaleSeenTwiceOnlyOnce() {
+    fun testOnlyHoldsWhatTheProductsAnEventChangesNeed() {
         val sale = sale(line(lamp, 2, 1000))
-        val once = ProductSales.EMPTY.apply(sale)
+        val earlier = ProductSales.of(mapOf(lamp to ProductSalesLine(1, Money.usd(1000).unwrap())), orders = 5)
 
-        assertSame(once, once.apply(sale))
+        val sales = earlier.apply(sale)
+
+        assertEquals(setOf(lamp), ProductSales.productsChangedBy(sale))
+        assertEquals(ProductSalesLine(3, Money.usd(3000).unwrap()), sales.byProduct[lamp])
+        assertEquals(6, sales.orders)
     }
 
     @Test
@@ -69,12 +73,12 @@ class ProductSalesTest {
     }
 
     @Test
-    fun testTakesOffWhatWasRefundedOnce() = runBlocking {
+    fun testTakesOffWhatWasRefunded() = runBlocking {
         val sale = sale(line(lamp, 3, 1000))
         val refunded = line(lamp, 1, 1000)
         val refund = RefundIssued(sale.orderId, ReturnId.random(), lines = listOf(refunded), amount = refunded.lineTotal)
 
-        val sales = ProductSales.replay(flowOf(sale, refund, refund))
+        val sales = ProductSales.replay(flowOf(sale, refund))
 
         assertEquals(ProductSalesLine(2, Money.usd(2000).unwrap()), sales.byProduct[lamp])
         assertEquals(Money.usd(2000).unwrap(), sales.revenue)

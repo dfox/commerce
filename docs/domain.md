@@ -22,7 +22,7 @@ So an aggregate only ever changes through events, and replaying a log uses the s
 
 ## How aggregates are stored
 
-Every aggregate changes only through events. Every aggregate is saved as its events in its topic, which is the record of truth, and each repository holds a copy in memory, built from its topic and changed only once the topic has an event. What each copy holds differs:
+Every aggregate changes only through events. Every aggregate is saved as its events in its topic, which is the record of truth, and each repository keeps a copy in a store, built from its topic and changed only once the topic has an event. What each copy holds differs:
 
 | Aggregate | Stored as |
 |---|---|
@@ -33,7 +33,7 @@ Every aggregate changes only through events. Every aggregate is saved as its eve
 | `Order` | Its events, in the order they were saved, and its current state |
 | `Checkout` | Its current state only. Its events are in the `checkouts` topic, which is what it's rebuilt from |
 
-- **Carts are fully event sourced.** A cart read finds the latest snapshot and replays only the events saved since. A periodic job, `CartService.updateSnapshots`, brings the snapshots up to date every 5 seconds, so a cart doesn't replay its whole history each time it's read. Reads are correct with an old snapshot, so a snapshot that fails to update is reported and tried again on the next run.
+- **Carts are fully event sourced.** A cart read finds the latest snapshot and replays only the events saved since. A periodic job, `CartService.updateSnapshots`, brings the snapshots up to date every 5 seconds, so a cart doesn't replay its whole history each time it's read. The repository notes each cart whose events have moved past its snapshot, so the job reads only those. Reads are correct with an old snapshot, so a snapshot that fails to update is reported and tried again on the next run.
 - **The others keep their current state as well**, so a read doesn't replay anything. Their events are kept for what needs the history: a product's past versions, the stock ledger, and rebuilding the sales from every order event.
 - **An aggregate's events grow with its own life, not with the business.** A list of carts or orders can grow without limit, so it comes in pages, but `findEvents` reads one aggregate's events, which stay as many as that one aggregate's changes. That's why it still returns a list, and how each kind keeps it short:
 
@@ -162,7 +162,7 @@ Each product is its own aggregate, and a transaction may only hold one aggregate
 - **The decision comes first**, so a step that stopped part way can be found and finished, except committing, which records the reservation last, so it's repeated until it's done.
 - **Every product's part can be repeated.** Holding for the same reservation again, or releasing or selling a hold that's gone, does nothing.
 - **A crash part way strands nothing for long.** Each hold runs out at the reservation's time, and the sweep releases reservations that are due, including one that stopped while `Holding`.
-- **A holder may have one open reservation**, which no one reservation can check, so the reservation repository claims the holder before saving a new one, as the product repository claims a SKU. A pinned reservation is being bought, so it doesn't count.
+- **A holder may have one open reservation**, which no one reservation can check, so the reservation repository takes the holder's lock while it checks the holder's latest reservation and saves a new one, as the product repository does for a SKU. A pinned reservation is being bought, so it doesn't count.
 - **Returns** put stock back product by product under the restock ID, passing over a product that already took its part back, and record `StockRestocked` once at the end, in the `inventory` topic, which is also what tells sales. A return that stopped part way finishes when it's tried again.
 
 **Admins change stock by an amount.** An admin receives or removes a quantity rather than setting a total. Setting a total from a form that's been open for a while would overwrite any sale made in the meantime, whereas an amount can't lose one, and it's what the ledger records anyway.

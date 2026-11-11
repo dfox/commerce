@@ -2,6 +2,9 @@ package io.dfox.commerce.infrastructure.messaging.kafka
 
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.infrastructure.avro.AvroCodec
+import io.dfox.commerce.infrastructure.avro.AvroMapping
+import io.dfox.commerce.infrastructure.avro.TestMessageAvro
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.EventLogContract
@@ -105,7 +108,8 @@ class KafkaEventLogTest : EventLogContract() {
         val copy = readParked("${connection.topicName(topicName)}.parking.parked").single()
         assertEquals("a", copy.key())
         assertEquals("Unreadable", String(copy.headers().lastHeader("commerce.parked.reason").value()))
-        assertEquals(TestMessage("a", "poison"), TestMessageAvro.fromAvro(AvroCodec.decode(copy.headers(), copy.value()).unwrap()).unwrap())
+        val type = String(copy.headers().lastHeader(TYPE_HEADER).value())
+        assertEquals(TestMessage("a", "poison"), TestMessageAvro.fromAvro(AvroCodec.decode(type, copy.value()).unwrap()).unwrap())
     }
 
     /** Polls until something arrives, since a broker can take a moment to deliver */

@@ -11,7 +11,7 @@ This page gives the design in brief. The [`docs/`](docs) folder explains each pa
 | Task | Description |
 |---|---|
 | `./gradlew run` | Run the server. The shop is at http://localhost:8080/ and the admin page at http://localhost:8080/admin |
-| `./start.sh` | Run the server with its topics on Kafka. It starts the broker and Redis with `docker compose up -d`, waits for them, and runs `KAFKA_BOOTSTRAP_SERVERS=localhost:9092 ./gradlew run`. Everything is saved in the topics and kept between starts. `COMMERCE_KAFKA_RESET=true` starts afresh, and `docker compose down -v` deletes the broker's data |
+| `./start.sh` | Run the server with its topics on Kafka. It starts the broker and Redis with `docker compose up -d`, waits for them, and runs `KAFKA_BOOTSTRAP_SERVERS=localhost:9092 REDIS_URL=redis://localhost:6379 ./gradlew run`. Everything is saved in the topics, Redis keeps the repositories' copy of them, and both are kept between starts. `COMMERCE_KAFKA_RESET=true` starts afresh, clearing Redis too, and `docker compose down -v` deletes both servers' data |
 | `./gradlew check` | Run every module's tests, the architecture rules and the frontend's tests and type check. The Kafka and Redis tests start them in Docker, so Docker must be running |
 | `./gradlew build` | Build the project |
 
@@ -43,7 +43,7 @@ Gradle downloads Node and builds the frontend itself, so nothing else needs inst
 | Absent | How the application behaves instead |
 |---|---|
 | Real payment | `FakePaymentProcessor` decides each payment from a test card's token. No money moves. |
-| A database | Kafka is the store: every aggregate is saved as its events in its topic, and rebuilt from them at start. Run in memory, a restart resets everything. |
+| A database | Kafka is the store: every aggregate is saved as its events in its topic. Redis keeps the repositories' copy of the topics, with how far through each it has got, so a restart carries on from there. Run in memory, a restart resets everything. |
 | Users and authentication | There is one seeded cart, and its ID is hard-coded in `App.tsx`. Anyone who can reach the server can use `/admin`. |
 | Discounts, tax, shipping and other currencies | A checkout's total is its unit prices times its quantities, in USD. |
 | Deleting products | Carts and reservations refer to products, so products stay. Removing all of a product's stock stops new sales. |
@@ -59,9 +59,10 @@ The application is split into Gradle modules, so each layer can only use what it
 | `commerce-validation` | `validation`: validation functions and their errors | `kotlin-result` |
 | `commerce-core` | `domain`: aggregates, events, errors, and repository and payment interfaces<br>`service`: `CartService`, `CheckoutService`, `AdminService` | `commerce-validation`, `kotlin-result`, coroutines |
 | `commerce-messaging` | `infrastructure.messaging`: the broker-neutral port, `EventLog` and `EventConsumer`, and `InMemoryEventLog`. Its test fixtures hold `EventLogContract`, which every log must pass | `commerce-core` |
-| `commerce-kafka` | `infrastructure.messaging.kafka`: `KafkaTopics`, a `KafkaEventLog` for each topic, with each topic's events as Avro from the IDL in `src/main/avro` | `commerce-messaging`, Kafka, Avro |
-| `commerce-store` | `infrastructure.store`: the `Store` port, where repositories will keep their copy of the topics, and `InMemoryStore`. Its test fixtures hold `StoreContract`, which every store must pass | coroutines |
-| `commerce-redis` | `infrastructure.store.redis`: `RedisStore`, the store on Redis | `commerce-store`, Lettuce |
+| `commerce-avro` | `infrastructure.avro`: events and stored state as Avro, from the IDL in `src/main/avro`, with each schema's history and `AvroCodec` | `commerce-messaging`, Avro |
+| `commerce-kafka` | `infrastructure.messaging.kafka`: `KafkaTopics`, a `KafkaEventLog` for each topic | `commerce-messaging`, `commerce-avro`, Kafka |
+| `commerce-store` | `infrastructure.store`: the `Store` port, where repositories keep their copy of the topics, and `InMemoryStore`. Its test fixtures hold `StoreContract`, which every store must pass | coroutines |
+| `commerce-redis` | `infrastructure.store.redis`: `RedisStore`, the store on Redis, chosen when `REDIS_URL` is set. Its test fixtures hold `RedisTestServer` | `commerce-store`, Lettuce |
 | `commerce-http` | `http`: routes and serialization<br>`api`: wire types and domain-to-wire mapping<br>the React frontend's build | `commerce-core`, Ktor, Jackson |
 | `commerce-app` | `infrastructure`: repositories that save to topics, the fake payment processor, periodic jobs, the subscriptions, and the sales read model with its revenue total<br>`Dependencies`, `Fixtures`, `EventLogger`, `main` | All of the above, Netty, logback |
 
@@ -87,7 +88,7 @@ Within `domain`, `service` and `infrastructure`, packages are grouped by [bounde
 | | `sales.published` | `OrderId`, `ReturnId`, `CheckoutId`, `SalesIntegrationEvent` | | |
 | Payments | `payments` | `PaymentProcessor`, `RefundRepository` | `RefundService` | `FakePaymentProcessor`, `TopicRefundRepository` |
 | | `payments.published` | `PaymentsIntegrationEvent` | | |
-| Reporting | `reporting` | | `ProductSales`, `ProductSalesReport` | `InMemoryProductSalesReport` |
+| Reporting | `reporting` | | `ProductSales`, `ProductSalesReport` | `StoredProductSalesReport` |
 | Back office | `backoffice` | | `AdminService` | |
 | Every context | the root | `IntegrationEvent` | `ServiceLog`, `DomainEventFeed`, `SubscriptionMonitor`, `MessagingStatus` | `messaging`: `Topics`, `TopicSpecs`, `TopicRepository`, `Subscription`, `TopicServiceLog`, `TopicDomainEventFeed`, and in `commerce-messaging`, `EventLog`, `InMemoryEventLog` and `AggregateLog` |
 
@@ -192,14 +193,15 @@ These are gaps and inconsistencies found in the code and accepted for now. Throu
 
 ### Choreography
 
-24. **Startup reads every topic.** On Kafka, everything survives a restart, but each repository is rebuilt by reading its whole topic, and the whole state is held in memory, so starting takes longer as the topics grow. Snapshots in OpenSearch, each saying where in its topic it was taken, are planned so that startup only reads what came after. In memory, nothing survives a restart.
+24. **Startup reads every topic without Redis.** With Redis, a restart reads only what came after the store's positions. On Kafka without `REDIS_URL`, the store is in memory, so each repository is rebuilt by reading its whole topic, and starting takes longer as the topics grow. In memory, nothing survives a restart. Redis is only allowed with Kafka, since topics in memory start empty. A copy that gets ahead of its topics, such as Redis kept while Kafka's volume is deleted, isn't noticed: reset both together.
 25. **Nothing replays a parked event.** An event that fails 10 times is set aside so the rest can go on, and reported as `EventParked` to the operations topic, and the Subscriptions view counts it. On Kafka it's also copied to a topic of its own, such as `commerce.sales.inventory-from-sales.parked`, with why it failed in its headers, but nothing reads that topic yet. A consumer's attempts and its parked count are kept in memory, so they start again after a restart.
 26. **A long outage parks events.** A failing event is retried with a delay that doubles up to 30 seconds, and parked after 10 attempts, about 80 seconds in. A refund waiting on a processor that's down for longer is parked, and needs a person, as in item 25.
 27. **Views lag behind the request that changed them.** A return comes back `STARTED`, and a paid checkout's stock shows as held rather than sold for a moment. The admin's orders reload while a return is unfinished, but other views don't.
-28. **A rebuild holds up live sales, and the sales remember every order.** `readAll` streams the topic a batch at a time, so the events needn't fit in memory, but the rebuild holds the report's lock until it has read them all, so the subscription waits. `ProductSales` also keeps the ID of every order and return it has counted, so that seeing one twice is harmless, which grows with the business. A real read model would keep those in its store, or only for as long as a duplicate could arrive.
+28. **A rebuild holds up live sales.** `readAll` streams the topic a batch at a time, so the events needn't fit in memory, but the rebuild holds the report's lock until it has read them all, so the subscription waits, and it holds every product's sales at once, which is no more than the catalog.
 29. **Only one copy of a subscription can run.** Both logs hand a group every partition. On Kafka, the consumer is assigned them rather than joining the group, which avoids waiting on a rebalance, so two servers would each read everything. Joining the group would share the partitions out, at the cost of handling a rebalance part way through a retry.
 30. **Schemas have no registry.** On Kafka, each record carries a fingerprint of the schema it was written with. A reader knows every version of each schema that `recordSchemas` has recorded, and `SchemaHistoryTest` refuses a change that the current schema couldn't read old records with. That only holds while every context is built from the same IDL. Separately deployed services would want a schema registry, such as Apicurio, to share schemas between them. A record that can't be read is retried and then parked, and the event log in the UI leaves it out and reports `EventDecodeFailed`. In memory, nothing is written down, so nothing checks a change at all.
 31. **The fake processor's webhooks are its own records.** A real vendor keeps its own database and delivers webhooks over HTTP, at least once and sometimes out of order. Here the processor saves each call as the webhook it sends, straight to the topic, so it's delivered once, in order, as soon as it's saved, which is kinder than the real thing. A webhook only reaches the topic, never sales directly.
 32. **The Kafka log commits after every record.** Acknowledging a record waits for the broker to record the group's new place. That keeps redelivery after a crash to one record, at the cost of a round trip each, where committing a batch would be faster.
 33. **There's no way to find one product among many.** The admin's products come a page at a time in SKU order, so finding one means paging through to it. A real catalog would want a search by SKU or name.
 34. **Some reads still return everything.** A product's past versions and its history are rebuilt from its creation, so they grow with its edits, where a cart replays only what's after its snapshot. Products would need snapshots of their own if one were edited very often. See [How aggregates are stored](docs/domain.md#how-aggregates-are-stored). `findOpen` looks through every checkout for the cart's, where a database would use an index.
+35. **Every save reads its topic.** A save waits until the projection has read its event back from the topic, which on Kafka is a seek, a request for the end offsets and a fetch on the kept reader, so a checkout's dozen saves take a few hundred milliseconds more than writing alone. Saves waiting together share a run.

@@ -31,8 +31,9 @@ data class Hold(val quantity: Int, val expiresAt: Instant, val pinned: Boolean =
 
 /**
  * One product's stock. [version] is the sequence number of its latest event, or 0 if none.
- * [holds] are its stock held for reservations, by reservation, and [restockIds] the stock taken
- * back so far, so that the same stock can't come back twice.
+ * [holds] are its stock held for reservations, by reservation. Which restocks it has taken back
+ * isn't kept here, since that grows with every return: its repository refuses the same restock
+ * twice, as it would a duplicate.
  *
  * Expiry is logical first: a hold that has run out stops counting against what's available at
  * once, and stays among [holds] only until something releases it. It can't be pinned or bought,
@@ -43,8 +44,7 @@ data class InventoryItem private constructor(
     val productId: ProductId,
     val version: Int,
     val onHand: Int,
-    val holds: Map<ReservationId, Hold> = emptyMap(),
-    val restockIds: Set<RestockId> = emptySet()
+    val holds: Map<ReservationId, Hold> = emptyMap()
 ) {
     /** Everything held, including holds that have run out but haven't been released */
     val reserved: Int
@@ -58,6 +58,22 @@ data class InventoryItem private constructor(
 
     companion object {
         fun create(productId: ProductId) = InventoryItem(productId, 0, 0)
+
+        /**
+         * An item a store kept, from the properties of one it saved. Only stores may call this
+         * (enforced by SourceRulesTest), since everything else changes stock through its events.
+         */
+        fun restore(
+            productId: ProductId,
+            version: Int,
+            onHand: Int,
+            holds: Map<ReservationId, Hold>
+        ): InventoryItem {
+            if (version < 0) {
+                throw IllegalArgumentException("Invalid version: $version")
+            }
+            return InventoryItem(productId, version, onHand, holds)
+        }
     }
 
     /** What's held at [at], leaving out holds that have run out */
@@ -84,15 +100,13 @@ data class InventoryItem private constructor(
         }
 
     /**
-     * Takes back [quantity], such as items a customer returned, under [restockId]. The same
-     * restock can only happen once, so a step that's repeated after a failure can't add it twice.
+     * Takes back [quantity], such as items a customer returned, under [restockId]. Saving it is
+     * refused if the product took back the same restock already, so a step that's repeated after a
+     * failure can't add it twice.
      */
     fun returnStock(quantity: Int, restockId: RestockId, at: Instant): Result<StockReturned, InventoryError> =
         if (quantity < 1) {
             Err(InvalidStockQuantity(quantity))
-        }
-        else if (restockId in restockIds) {
-            Err(StockAlreadyReturned(restockId))
         }
         else if (quantity > Int.MAX_VALUE - onHand) {
             Err(StockLimitExceeded(productId, onHand, quantity))
@@ -247,10 +261,10 @@ data class InventoryItem private constructor(
     }
 
     private fun applyReturned(event: StockReturned): InventoryItem {
-        if (event.quantity > Int.MAX_VALUE - onHand || event.restockId in restockIds) {
+        if (event.quantity > Int.MAX_VALUE - onHand) {
             throw IllegalStateException("Can't return stock: On hand: $onHand, Return: ${event.restockId}")
         }
-        return copy(onHand = onHand + event.quantity, restockIds = restockIds + event.restockId)
+        return copy(onHand = onHand + event.quantity)
     }
 
     private fun applyRemoved(event: StockRemoved): InventoryItem {

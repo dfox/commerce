@@ -106,6 +106,26 @@ data class Reservation private constructor(
                 event.expiresAt,
                 ReservationStatus.Holding
             )
+
+        /**
+         * A reservation a store kept, from the properties of one it saved. Only stores may call
+         * this (enforced by SourceRulesTest), since everything else changes it through its events.
+         */
+        fun restore(
+            id: ReservationId,
+            version: Int,
+            holder: String,
+            lines: List<ReservationLine>,
+            expiresAt: Instant,
+            status: ReservationStatus
+        ): Reservation {
+            if (version < 0) {
+                throw IllegalArgumentException("Invalid version: $version")
+            }
+            // A request checks its lines, and every reservation starts as one
+            val _ = ReservationRequest(id, holder, lines, expiresAt)
+            return Reservation(id, version, holder, lines, expiresAt, status)
+        }
     }
 
     /** Every product holds its part, so the reservation is complete */

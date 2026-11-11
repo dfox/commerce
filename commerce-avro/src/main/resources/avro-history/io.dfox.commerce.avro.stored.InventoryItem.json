@@ -1,0 +1,46 @@
+[ {
+  "type" : "record",
+  "name" : "InventoryItem",
+  "namespace" : "io.dfox.commerce.avro.stored",
+  "fields" : [ {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "version",
+    "type" : "int"
+  }, {
+    "name" : "onHand",
+    "type" : "int"
+  }, {
+    "name" : "holds",
+    "type" : {
+      "type" : "array",
+      "items" : {
+        "type" : "record",
+        "name" : "Hold",
+        "fields" : [ {
+          "name" : "reservationId",
+          "type" : {
+            "type" : "string",
+            "logicalType" : "uuid"
+          }
+        }, {
+          "name" : "quantity",
+          "type" : "int"
+        }, {
+          "name" : "expiresAt",
+          "type" : {
+            "type" : "long",
+            "logicalType" : "timestamp-nanos"
+          }
+        }, {
+          "name" : "pinned",
+          "type" : "boolean"
+        } ]
+      }
+    }
+  } ]
+} ]

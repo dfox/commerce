@@ -69,6 +69,37 @@ data class Checkout private constructor(
                 event.expiresAt,
                 status = CheckoutStatus.Active
             )
+
+        /**
+         * A checkout a store kept, from the properties of one it saved. Only stores may call this
+         * (enforced by SourceRulesTest), since everything else changes a checkout through its events.
+         */
+        fun restore(
+            id: CheckoutId,
+            version: Int,
+            cartId: CartId,
+            cartVersion: Int,
+            reservationId: ReservationId,
+            lines: List<CheckoutLine>,
+            expiresAt: Instant,
+            status: CheckoutStatus,
+            completionBeganAt: Instant?
+        ): Checkout {
+            if (version < 0) {
+                throw IllegalArgumentException("Invalid version: $version")
+            }
+            return Checkout(
+                id,
+                version,
+                cartId,
+                cartVersion,
+                reservationId,
+                lines,
+                expiresAt,
+                status,
+                completionBeganAt
+            )
+        }
     }
 
     /** What the shopper pays */

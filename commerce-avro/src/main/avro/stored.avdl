@@ -1,0 +1,121 @@
+/**
+ * Each aggregate's current state as a store keeps it, so a repository needn't replay its topic.
+ * The topics stay the record of truth: a store can always be built again from them.
+ */
+@namespace("io.dfox.commerce.avro.stored")
+protocol Stored {
+    import idl "common.avdl";
+    import idl "checkouts.avdl";
+    import idl "orders.avdl";
+    import idl "reservations.avdl";
+
+    /** With its text keyed by language tag, such as "es-MX" */
+    record Product {
+        uuid productId;
+        int version;
+        string sku;
+        map<io.dfox.commerce.avro.ProductText> translations;
+        io.dfox.commerce.avro.Money price;
+    }
+
+    record CartItem {
+        uuid productId;
+        int productVersion;
+        int quantity;
+        @logicalType("timestamp-nanos") long updatedAt;
+    }
+
+    /** checkoutId is the checkout holding the cart, if one is */
+    record Cart {
+        uuid cartId;
+        int version;
+        array<CartItem> items;
+        union { null, uuid } checkoutId = null;
+    }
+
+    enum CheckoutStatus {
+        ACTIVE,
+        COMPLETING,
+        COMPLETED,
+        ENDED
+    }
+
+    /** endReason is set only when the status is ENDED */
+    record Checkout {
+        uuid checkoutId;
+        int version;
+        uuid cartId;
+        int cartVersion;
+        uuid reservationId;
+        array<io.dfox.commerce.avro.checkouts.CheckoutLine> lines;
+        @logicalType("timestamp-nanos") long expiresAt;
+        CheckoutStatus status;
+        union { null, io.dfox.commerce.avro.checkouts.EndReason } endReason = null;
+        union { null, @logicalType("timestamp-nanos") long } completionBeganAt = null;
+    }
+
+    enum ReturnStatus {
+        STARTED,
+        RESTOCKED,
+        REFUNDED,
+        REFUND_FAILED
+    }
+
+    /** refundId is set only when the status is REFUNDED */
+    record OrderReturn {
+        uuid returnId;
+        array<io.dfox.commerce.avro.orders.ReturnLine> lines;
+        @logicalType("timestamp-nanos") long startedAt;
+        ReturnStatus status;
+        union { null, string } refundId = null;
+    }
+
+    record Order {
+        uuid orderId;
+        int version;
+        uuid cartId;
+        @logicalType("timestamp-nanos") long placedAt;
+        array<io.dfox.commerce.avro.orders.OrderLine> lines;
+        string captureId;
+        array<OrderReturn> returns;
+    }
+
+    record Hold {
+        uuid reservationId;
+        int quantity;
+        @logicalType("timestamp-nanos") long expiresAt;
+        boolean pinned;
+    }
+
+    record InventoryItem {
+        uuid productId;
+        int version;
+        int onHand;
+        array<Hold> holds;
+    }
+
+    enum ReservationStatus {
+        HOLDING,
+        ACTIVE,
+        PINNED,
+        COMMITTED,
+        RELEASED
+    }
+
+    /** releaseReason is set only when the status is RELEASED */
+    record Reservation {
+        uuid reservationId;
+        int version;
+        string holder;
+        array<io.dfox.commerce.avro.reservations.ReservationLine> lines;
+        @logicalType("timestamp-nanos") long expiresAt;
+        ReservationStatus status;
+        union { null, io.dfox.commerce.avro.reservations.ReleaseReason } releaseReason = null;
+    }
+
+    /** One product's sales, which a store keeps under the product's ID */
+    record ProductSalesLine {
+        int unitsSold;
+        io.dfox.commerce.avro.Money revenue;
+    }
+}

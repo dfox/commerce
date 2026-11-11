@@ -14,6 +14,10 @@ dependencies {
     implementation(project(":commerce-core"))
     implementation(project(":commerce-messaging"))
     implementation(project(":commerce-kafka"))
+    implementation(project(":commerce-store"))
+    implementation(project(":commerce-redis"))
+    // How the stored values are written in Redis, as the same Avro the events use
+    implementation(project(":commerce-avro"))
     implementation(project(":commerce-http"))
     implementation(ktorLibs.server.netty)
     implementation(ktorLibs.server.autoHeadResponse)
@@ -21,6 +25,8 @@ dependencies {
 
     testImplementation(testFixtures(project(":commerce-core")))
     testImplementation(testFixtures(project(":commerce-messaging")))
+    // The repositories are tested on a real Redis too, in a container
+    testImplementation(testFixtures(project(":commerce-redis")))
     testImplementation(ktorLibs.server.testHost)
     // SourceRulesTest reads every module's code as Kotlin declarations
     testImplementation(libs.konsist)

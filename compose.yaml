@@ -2,10 +2,10 @@
 #
 #   ./start.sh
 #
-# which runs these, waiting for the broker in between:
+# which runs these, waiting for the broker and Redis in between:
 #
 #   docker compose up -d
-#   KAFKA_BOOTSTRAP_SERVERS=localhost:9092 ./gradlew run
+#   KAFKA_BOOTSTRAP_SERVERS=localhost:9092 REDIS_URL=redis://localhost:6379 ./gradlew run
 #
 # The topics are the record of truth, and Redis keeps the repositories' copy of them, so both are
 # kept in volumes, which outlive `docker compose down`. `docker compose down -v` deletes them.

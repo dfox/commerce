@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Runs the application with its topics on Kafka: starts the broker from compose.yaml, waits until
-# it answers, and then runs the server. The topics are where everything is saved, so a restart
-# carries on from where the last run left off. Pass COMMERCE_KAFKA_RESET=true to start afresh, or
-# run `docker compose down -v` to delete the broker's data.
+# Runs the application with its topics on Kafka and the repositories' store on Redis: starts both
+# from compose.yaml, waits until they answer, and then runs the server. The topics are where
+# everything is saved, and Redis keeps a copy of them, so a restart carries on from where the last
+# run left off without reading the topics again. Pass COMMERCE_KAFKA_RESET=true to start afresh,
+# which clears Redis too, or run `docker compose down -v` to delete both servers' data.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -27,4 +28,4 @@ wait_for() {
 wait_for "Kafka on localhost:9092" kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
 wait_for "Redis on localhost:6379" redis redis-cli ping
 
-exec env KAFKA_BOOTSTRAP_SERVERS=localhost:9092 ./gradlew run
+exec env KAFKA_BOOTSTRAP_SERVERS=localhost:9092 REDIS_URL=redis://localhost:6379 ./gradlew run

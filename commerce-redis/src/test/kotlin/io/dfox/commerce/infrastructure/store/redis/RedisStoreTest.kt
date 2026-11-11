@@ -3,9 +3,12 @@ package io.dfox.commerce.infrastructure.store.redis
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.StoreContract
 import io.dfox.commerce.infrastructure.store.TestValue
-import org.testcontainers.containers.GenericContainer
-import org.testcontainers.utility.DockerImageName
+import io.dfox.commerce.infrastructure.store.StoreChanges
+import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.uuid.Uuid
 
 /** The store on a real Redis, held to the same contract as the store in memory */
@@ -22,14 +25,19 @@ class RedisStoreTest : StoreContract() {
 
     @AfterTest
     fun closeStores() = stores.forEach { it.close() }
-}
 
-/** One Redis, in a container, shared by every test in the run. Testcontainers removes it when the run ends. */
-internal object RedisTestServer {
-    private const val PORT = 6379
+    @Test
+    fun testClearingDeletesEverythingUnderItsPrefixAndNothingElse() = runBlocking {
+        val store = store() as RedisStore
+        val other = store()
+        store.write(StoreChanges().put(things, "a", TestValue("a1")).index("letters", "a").position("products", "p0", "0@1"))
+        other.write(StoreChanges().put(things, "a", TestValue("a2")))
 
-    private val redis = GenericContainer(DockerImageName.parse("redis:8.2")).withExposedPorts(PORT).apply { start() }
+        store.clear()
 
-    val url: String
-        get() = "redis://${redis.host}:${redis.getMappedPort(PORT)}"
+        assertNull(store.find(things, "a"))
+        assertEquals(emptyList(), store.findMembers("letters", after = null, limit = 10))
+        assertEquals(emptyMap(), store.findPositions("products"))
+        assertEquals(TestValue("a2"), other.find(things, "a"))
+    }
 }

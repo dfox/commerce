@@ -330,17 +330,12 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testRestockedStockComesBackOnHandOnce() {
-        val returnId = RestockId.random()
+    fun testRestockedStockComesBackOnHand() {
         val item = InventoryItem.create(productId).applyEvent(received(1, 5))
 
-        val returned = item.applyEvent(item.returnStock(2, returnId, at).unwrap())
+        val returned = item.applyEvent(item.returnStock(2, RestockId.random(), at).unwrap())
 
         assertEquals(7, returned.onHand)
-        assertEquals(StockAlreadyReturned(returnId), returned.returnStock(2, returnId, at).getError())
-        assertFailsWith<IllegalStateException> {
-            returned.applyEvent(StockReturned(productId, sequenceNumber = 3, createdAt = at, quantity = 2, returnId))
-        }
     }
 
     @Test

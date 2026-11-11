@@ -1,0 +1,95 @@
+[ {
+  "type" : "record",
+  "name" : "Checkout",
+  "namespace" : "io.dfox.commerce.avro.stored",
+  "doc" : "endReason is set only when the status is ENDED",
+  "fields" : [ {
+    "name" : "checkoutId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "version",
+    "type" : "int"
+  }, {
+    "name" : "cartId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "cartVersion",
+    "type" : "int"
+  }, {
+    "name" : "reservationId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "lines",
+    "type" : {
+      "type" : "array",
+      "items" : {
+        "type" : "record",
+        "name" : "CheckoutLine",
+        "namespace" : "io.dfox.commerce.avro.checkouts",
+        "fields" : [ {
+          "name" : "productId",
+          "type" : {
+            "type" : "string",
+            "logicalType" : "uuid"
+          }
+        }, {
+          "name" : "quantity",
+          "type" : "int"
+        }, {
+          "name" : "unitPrice",
+          "type" : {
+            "type" : "record",
+            "name" : "Money",
+            "namespace" : "io.dfox.commerce.avro",
+            "doc" : "An exact amount as a decimal string, such as \"20.00\", in an ISO 4217 currency, such as \"USD\"",
+            "fields" : [ {
+              "name" : "amount",
+              "type" : "string"
+            }, {
+              "name" : "currency",
+              "type" : "string"
+            } ]
+          }
+        } ]
+      }
+    }
+  }, {
+    "name" : "expiresAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "status",
+    "type" : {
+      "type" : "enum",
+      "name" : "CheckoutStatus",
+      "symbols" : [ "ACTIVE", "COMPLETING", "COMPLETED", "ENDED" ]
+    }
+  }, {
+    "name" : "endReason",
+    "type" : [ "null", {
+      "type" : "enum",
+      "name" : "EndReason",
+      "namespace" : "io.dfox.commerce.avro.checkouts",
+      "symbols" : [ "CANCELLED", "EXPIRED", "CART_CHANGED" ]
+    } ],
+    "default" : null
+  }, {
+    "name" : "completionBeganAt",
+    "type" : [ "null", {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    } ],
+    "default" : null
+  } ]
+} ]

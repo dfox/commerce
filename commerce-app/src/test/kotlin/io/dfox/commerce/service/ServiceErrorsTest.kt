@@ -24,7 +24,7 @@ import io.dfox.commerce.domain.catalog.product.saveNew
 import io.dfox.commerce.infrastructure.sales.cart.TopicCartRepository
 import io.dfox.commerce.infrastructure.inventory.testInventory
 import io.dfox.commerce.infrastructure.sales.order.TopicOrderRepository
-import io.dfox.commerce.infrastructure.reporting.InMemoryProductSalesReport
+import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
 import io.dfox.commerce.infrastructure.catalog.product.TopicProductRepository
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -65,7 +65,7 @@ class ServiceErrorsTest {
         productRepository,
         inventory,
         orderRepository,
-        productSales = InMemoryProductSalesReport(InMemoryEventLog(TopicSpecs.sales), RecordingServiceLog()),
+        productSales = StoredProductSalesReport(InMemoryEventLog(TopicSpecs.sales), RecordingServiceLog()),
         subscriptions = Messaging(subscriptions = emptyList()),
         serviceLog = adminLog
     )

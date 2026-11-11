@@ -63,7 +63,7 @@ class AdminService(
      */
     suspend fun rebuildSales(): SalesView {
         val sales = productSales.rebuild()
-        serviceLog.recordEvent(SalesRebuilt(clock(), sales.orders.size))
+        serviceLog.recordEvent(SalesRebuilt(clock(), sales.orders))
         return viewOf(sales)
     }
 
@@ -178,7 +178,7 @@ class AdminService(
             ProductSalesView(product, line.unitsSold, line.revenue)
         }
         return SalesView(
-            sales.orders.size,
+            sales.orders,
             lines.sortedWith(compareByDescending<ProductSalesView> { it.unitsSold }.thenByDescending { it.revenue.amount })
         )
     }

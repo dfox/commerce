@@ -1,8 +1,5 @@
 package io.dfox.commerce.infrastructure.store
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -68,29 +65,6 @@ abstract class StoreContract {
         store.write(StoreChanges().unindex("letters", "a"))
 
         assertEquals(listOf("b"), store.findMembers("letters", after = null, limit = 10))
-    }
-
-    @Test
-    fun testOnlyOneHolderHasAClaimUntilItGivesItUp() = runBlocking {
-        assertNull(store.claim("skus", "SKU-1", "product-1"))
-        assertNull(store.claim("skus", "SKU-1", "product-1"))
-        assertEquals("product-1", store.claim("skus", "SKU-1", "product-2"))
-
-        // Another holder can't give it up
-        store.unclaim("skus", "SKU-1", "product-2")
-        assertEquals("product-1", store.claim("skus", "SKU-1", "product-2"))
-
-        store.unclaim("skus", "SKU-1", "product-1")
-        assertNull(store.claim("skus", "SKU-1", "product-2"))
-    }
-
-    @Test
-    fun testOnlyOneOfManyClaimingAtOnceGetsIt() = runBlocking {
-        val results = (1..50).map { holder ->
-            async(Dispatchers.Default) { store.claim("skus", "SKU-1", "product-$holder") }
-        }.awaitAll()
-
-        assertEquals(1, results.count { it == null })
     }
 
     @Test

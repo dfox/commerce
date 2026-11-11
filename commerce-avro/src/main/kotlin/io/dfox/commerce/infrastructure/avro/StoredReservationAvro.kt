@@ -1,0 +1,72 @@
+package io.dfox.commerce.infrastructure.avro
+
+import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.binding
+import io.dfox.commerce.domain.inventory.ReleaseReason
+import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationStatus
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
+import org.apache.avro.specific.SpecificRecord
+import io.dfox.commerce.avro.reservations.ReleaseReason as AvroReleaseReason
+import io.dfox.commerce.avro.stored.Reservation as AvroReservation
+import io.dfox.commerce.avro.stored.ReservationStatus as AvroReservationStatus
+
+/** A reservation's current state */
+object StoredReservationAvro : StoredMapping<Reservation> {
+
+    override fun toAvro(value: Reservation): SpecificRecord =
+        AvroReservation.newBuilder()
+            .setReservationId(value.id.value.toAvro())
+            .setVersion(value.version)
+            .setHolder(value.holder)
+            .setLines(value.lines.map { it.toAvro() })
+            .setExpiresAt(value.expiresAt.toAvro())
+            .setStatus(
+                when (value.status) {
+                    ReservationStatus.Holding -> AvroReservationStatus.HOLDING
+                    ReservationStatus.Active -> AvroReservationStatus.ACTIVE
+                    ReservationStatus.Pinned -> AvroReservationStatus.PINNED
+                    ReservationStatus.Committed -> AvroReservationStatus.COMMITTED
+                    is ReservationStatus.Released -> AvroReservationStatus.RELEASED
+                }
+            )
+            .setReleaseReason(
+                when ((value.status as? ReservationStatus.Released)?.reason) {
+                    ReleaseReason.REQUESTED -> AvroReleaseReason.REQUESTED
+                    ReleaseReason.EXPIRED -> AvroReleaseReason.EXPIRED
+                    null -> null
+                }
+            )
+            .build()
+
+    override fun fromAvro(record: Any): Result<Reservation, EventDecodeFailed> =
+        when (record) {
+            is AvroReservation -> binding {
+                Reservation.restore(
+                    id = ReservationId(record.reservationId.toUuid()),
+                    version = record.version,
+                    holder = record.holder,
+                    lines = record.lines.map { it.toReservationLine().bind() },
+                    expiresAt = record.expiresAt.toInstant(),
+                    status = record.toStatus()
+                )
+            }
+            else -> unknown(record)
+        }
+
+    private fun AvroReservation.toStatus(): ReservationStatus =
+        when (status) {
+            AvroReservationStatus.HOLDING -> ReservationStatus.Holding
+            AvroReservationStatus.ACTIVE -> ReservationStatus.Active
+            AvroReservationStatus.PINNED -> ReservationStatus.Pinned
+            AvroReservationStatus.COMMITTED -> ReservationStatus.Committed
+            AvroReservationStatus.RELEASED -> ReservationStatus.Released(
+                when (releaseReason) {
+                    AvroReleaseReason.REQUESTED -> ReleaseReason.REQUESTED
+                    AvroReleaseReason.EXPIRED -> ReleaseReason.EXPIRED
+                    null -> throw IllegalStateException("Released reservation $reservationId has no reason")
+                }
+            )
+        }
+}

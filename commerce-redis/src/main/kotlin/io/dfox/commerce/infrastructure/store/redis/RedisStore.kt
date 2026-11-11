@@ -3,11 +3,11 @@ package io.dfox.commerce.infrastructure.store.redis
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.StoreChanges
 import io.dfox.commerce.infrastructure.store.ValueSpec
+import io.lettuce.core.KeyScanCursor
 import io.lettuce.core.Limit
+import io.lettuce.core.ScanArgs
 import io.lettuce.core.Range
 import io.lettuce.core.RedisClient
-import io.lettuce.core.ScriptOutputType
-import io.lettuce.core.SetArgs
 import io.lettuce.core.ZRange
 import io.lettuce.core.api.StatefulRedisConnection
 import io.lettuce.core.codec.ByteArrayCodec
@@ -19,8 +19,8 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * A store on Redis. Each kind of value is written with its codec in [codecs], under a key of its
- * own, an index is a sorted set whose members all score 0, so Redis orders them by their bytes, a
- * claim is a key set only if it's absent, and each log's positions are a hash by stream.
+ * own, an index is a sorted set whose members all score 0, so Redis orders them by their bytes, and
+ * each log's positions are a hash by stream.
  *
  * A write is one transaction, on a connection of its own, since a transaction holds its
  * connection until it's done, so writes take turns while reads go on.
@@ -67,15 +67,21 @@ class RedisStore(
         return commands.zrange(indexKey(index), range).await().map { String(it) }
     }
 
-    // Set only if absent, answering with what was there, in one step, so two can't both claim it
-    override suspend fun claim(claims: String, key: String, holder: String): String? {
-        val held = commands.setGet(claimKey(claims, key), holder.toByteArray(), SetArgs.Builder.nx()).await()?.let { String(it) }
-        return if (held == null || held == holder) null else held
-    }
-
-    // Deleted only if [holder] still has it, in one step, so another holder's claim is left alone
-    override suspend fun unclaim(claims: String, key: String, holder: String) {
-        val _ = commands.eval<Long>(UNCLAIM, ScriptOutputType.INTEGER, arrayOf(claimKey(claims, key)), holder.toByteArray()).await()
+    /**
+     * Deletes every key under the prefix, such as when the topics it copied have been deleted. It
+     * isn't one step, so nothing else may use the store meanwhile.
+     */
+    suspend fun clear() {
+        var cursor: KeyScanCursor<String> = commands.scan(ScanArgs.Builder.matches("$prefix*").limit(CLEAR_BATCH)).await()
+        while (true) {
+            if (cursor.keys.isNotEmpty()) {
+                val _ = commands.del(*cursor.keys.toTypedArray()).await()
+            }
+            if (cursor.isFinished) {
+                break
+            }
+            cursor = commands.scan(cursor, ScanArgs.Builder.matches("$prefix*").limit(CLEAR_BATCH)).await()
+        }
     }
 
     override suspend fun findPositions(log: String): Map<String, String> =
@@ -112,8 +118,6 @@ class RedisStore(
 
     private fun indexKey(index: String) = "${prefix}index:$index"
 
-    private fun claimKey(claims: String, key: String) = "${prefix}claim:$claims:$key"
-
     private fun positionsKey(log: String) = "${prefix}positions:$log"
 
     override fun close() {
@@ -123,11 +127,6 @@ class RedisStore(
     }
 
     private companion object {
-        val UNCLAIM = """
-            if redis.call('GET', KEYS[1]) == ARGV[1] then
-                return redis.call('DEL', KEYS[1])
-            end
-            return 0
-        """.trimIndent()
+        const val CLEAR_BATCH = 500L
     }
 }

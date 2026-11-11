@@ -23,6 +23,9 @@ data class PartitionOffset(val partition: Int, val offset: Long) : LogPosition {
 
     override fun encoded(): String = "$partition@$offset"
 
+    override fun reaches(other: LogPosition): Boolean =
+        other is PartitionOffset && other.partition == partition && offset >= other.offset
+
     override fun toString() = "p$partition@$offset"
 
     companion object {

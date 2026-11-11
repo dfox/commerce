@@ -1,0 +1,24 @@
+[ {
+  "type" : "record",
+  "name" : "CartItem",
+  "namespace" : "io.dfox.commerce.avro.stored",
+  "fields" : [ {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "productVersion",
+    "type" : "int"
+  }, {
+    "name" : "quantity",
+    "type" : "int"
+  }, {
+    "name" : "updatedAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  } ]
+} ]

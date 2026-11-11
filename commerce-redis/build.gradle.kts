@@ -2,6 +2,7 @@
 // memory and across restarts
 plugins {
     id("commerce.kotlin")
+    `java-test-fixtures`
 }
 
 dependencies {
@@ -10,6 +11,6 @@ dependencies {
     implementation(libs.lettuce)
 
     testImplementation(testFixtures(project(":commerce-store")))
-    // The store is tested against a real server, in a container
-    testImplementation(libs.testcontainers)
+    // The store is tested against a real server, in a container, which other modules' tests can use too
+    testFixturesImplementation(libs.testcontainers)
 }

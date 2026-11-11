@@ -10,6 +10,18 @@ import io.dfox.commerce.domain.sales.cart.CartEvent
 import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
 import io.dfox.commerce.domain.sales.order.OrderEvent
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.infrastructure.avro.AvroMapping
+import io.dfox.commerce.infrastructure.avro.CartAvro
+import io.dfox.commerce.infrastructure.avro.CheckoutAvro
+import io.dfox.commerce.infrastructure.avro.InventoryAvro
+import io.dfox.commerce.infrastructure.avro.OperationAvro
+import io.dfox.commerce.infrastructure.avro.OrderAvro
+import io.dfox.commerce.infrastructure.avro.PaymentWebhookAvro
+import io.dfox.commerce.infrastructure.avro.PaymentsAvro
+import io.dfox.commerce.infrastructure.avro.ProductAvro
+import io.dfox.commerce.infrastructure.avro.ReservationAvro
+import io.dfox.commerce.infrastructure.avro.SalesAvro
+import io.dfox.commerce.infrastructure.avro.StockAvro
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.LogTransactions
 import io.dfox.commerce.infrastructure.messaging.OperationRecord
@@ -26,6 +38,8 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
 
     private val kafkaTransactions = KafkaTransactions(connection)
 
+    private val logs = mutableListOf<KafkaEventLog<*>>()
+
     val transactions: LogTransactions = kafkaTransactions
 
     val sales: EventLog<SalesIntegrationEvent> = log(TopicSpecs.sales, SalesAvro)
@@ -41,9 +55,10 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
     val operations: EventLog<OperationRecord> = log(TopicSpecs.operations, OperationAvro)
 
     private fun <E : Any> log(spec: TopicSpec<E>, mapping: AvroMapping<E>): EventLog<E> =
-        KafkaEventLog(spec, mapping, connection)
+        KafkaEventLog(spec, mapping, connection).also { logs.add(it) }
 
     override fun close() {
+        logs.forEach { it.close() }
         kafkaTransactions.close()
         connection.close()
     }

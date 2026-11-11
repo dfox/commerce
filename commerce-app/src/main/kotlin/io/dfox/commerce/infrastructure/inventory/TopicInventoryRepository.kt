@@ -1,59 +1,97 @@
 package io.dfox.commerce.infrastructure.inventory
 
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.map
+import com.github.michaelbull.result.andThen
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.inventory.InventoryItem
 import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.inventory.InventoryError
+import io.dfox.commerce.domain.inventory.StockAlreadyReturned
+import io.dfox.commerce.domain.inventory.StockReturned
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
+import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.TopicRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import java.util.concurrent.ConcurrentHashMap
+import io.dfox.commerce.infrastructure.store.InMemoryStore
+import io.dfox.commerce.infrastructure.store.Store
+import io.dfox.commerce.infrastructure.store.ValueSpec
 
 /**
  * Each product's stock saved as its events in the stock topic, which is its ledger, with each
- * product's current stock and events held in memory. A change is decided and saved holding the
- * product's lock, so changes to one product take turns and others don't wait.
+ * product's current stock and events kept in the store, each event under its own key. A change is
+ * decided and saved holding the product's lock, so changes to one product take turns and others
+ * don't wait. Each restock a product has taken back is kept under its own key too, so the same
+ * restock can't come back twice without the item growing with every return.
  */
 class TopicInventoryRepository(
-    stock: AggregateLog<InventoryEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.stock), InMemoryLogTransactions)
-) : TopicRepository<ProductId, InventoryEvent>(stock, InventoryEvent::productId), InventoryRepository {
+    stock: AggregateLog<InventoryEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.stock), InMemoryLogTransactions),
+    store: Store = InMemoryStore()
+) : TopicRepository<ProductId, InventoryEvent>(stock, store, InventoryEvent::productId), InventoryRepository {
 
-    private class Stored(val item: InventoryItem, val events: List<InventoryEvent>)
-
-    private val storedById = ConcurrentHashMap<ProductId, Stored>()
-
-    override suspend fun findItem(productId: ProductId): InventoryItem? = read(productId) { storedById[productId]?.item }
+    override suspend fun findItem(productId: ProductId): InventoryItem? =
+        read(productId) { store.find(ITEMS, productId.toString()) }
 
     override suspend fun findItems(productIds: Set<ProductId>): Map<ProductId, InventoryItem> =
-        productIds.mapNotNull { id -> findItem(id)?.let { id to it } }.toMap()
+        read { store.findAll(ITEMS, productIds.map { it.toString() }).values.associateBy { it.productId } }
 
+    // An item's first event is its version 1
     override suspend fun findEvents(productId: ProductId, fromSequenceNumber: Int): List<InventoryEvent> =
-        read(productId) { storedById[productId]?.events?.filter { it.sequenceNumber >= fromSequenceNumber }.orEmpty() }
+        read(productId) {
+            val item = store.find(ITEMS, productId.toString())
+            if (item == null) {
+                emptyList()
+            }
+            else {
+                val keys = (fromSequenceNumber.coerceAtLeast(1)..item.version).map { eventKey(productId, it) }
+                val found = store.findAll(EVENTS, keys)
+                keys.map { key -> found[key] ?: throw IllegalStateException("No event $key, though its item is past it") }
+            }
+        }
 
     override suspend fun change(
         productId: ProductId,
         decide: (InventoryItem) -> Result<InventoryEvent?, InventoryError>
     ): Result<Unit, InventoryError> =
         withLock(productId) {
-            decide(storedById[productId]?.item ?: InventoryItem.create(productId)).map { event ->
-                event?.let { record(it) }
-                Unit
-            }
+            decide(store.find(ITEMS, productId.toString()) ?: InventoryItem.create(productId))
+                .andThen { event -> refuseRepeatedReturn(event) }
+                .andThen { event ->
+                    event?.let { record(it) }
+                    Ok(Unit)
+                }
         }
 
-    override fun apply(event: InventoryEvent) {
-        val _ = storedById.compute(event.productId) { productId, stored ->
-            val item = stored?.item ?: InventoryItem.create(productId)
-            Stored(item.applyEvent(event), stored?.events.orEmpty() + event)
+    /** [event], unless it takes back a restock that the product already has */
+    private suspend fun refuseRepeatedReturn(event: InventoryEvent?): Result<InventoryEvent?, InventoryError> =
+        if (event is StockReturned && store.find(RETURNS, returnKey(event)) != null) {
+            Err(StockAlreadyReturned(event.restockId))
+        }
+        else {
+            Ok(event)
+        }
+
+    override suspend fun apply(event: InventoryEvent, batch: StoreBatch) {
+        val key = event.productId.toString()
+        val item = batch.find(ITEMS, key) ?: InventoryItem.create(event.productId)
+        batch.put(ITEMS, key, item.applyEvent(event))
+        batch.put(EVENTS, eventKey(event.productId, event.sequenceNumber), event)
+        if (event is StockReturned) {
+            batch.put(RETURNS, returnKey(event), event)
         }
     }
 
-    override fun forget(key: ProductId) {
-        val _ = storedById.remove(key)
+    companion object {
+        val ITEMS = ValueSpec<InventoryItem>("inventory-items")
+        val EVENTS = ValueSpec<InventoryEvent>("stock-events")
+        val RETURNS = ValueSpec<InventoryEvent>("stock-returns")
+
+        private fun eventKey(productId: ProductId, sequenceNumber: Int) = "$productId/$sequenceNumber"
+
+        private fun returnKey(event: StockReturned) = "${event.productId}/${event.restockId}"
     }
 }

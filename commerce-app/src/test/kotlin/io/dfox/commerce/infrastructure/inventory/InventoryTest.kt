@@ -36,8 +36,9 @@ class InventoryTest {
 
     private val stock = InMemoryEventLog(TopicSpecs.stock)
     private val inventoryLog = InMemoryEventLog(TopicSpecs.inventory)
+    private val items = TopicInventoryRepository(storeIn(stock))
     private val repository = testInventory(
-        items = TopicInventoryRepository(storeIn(stock)),
+        items = items,
         restocks = TopicRestockRepository(storeIn(inventoryLog))
     )
 
@@ -733,6 +734,23 @@ class InventoryTest {
             repository.returnStock(returnId, mapOf(productA to 1, productB to 0), at)
         )
         assertNull(repository.findItem(productA))
+    }
+
+    @Test
+    fun testARestockThatStoppedPartWayFinishesWithoutReturningAnyProductTwice() = runBlocking {
+        val restockId = RestockId.random()
+        repository.receive(productA, 5, at).assertOk()
+        // As if it stopped after productA took its part back
+        items.change(productA) { item -> item.returnStock(2, restockId, at) }.assertOk()
+
+        repository.returnStock(restockId, mapOf(productA to 2, productB to 1), at).assertOk()
+
+        assertEquals(7, repository.findItem(productA)?.onHand)
+        assertEquals(1, repository.findItem(productB)?.onHand)
+        assertInventoryError(
+            StockAlreadyReturned(restockId),
+            items.change(productA) { item -> item.returnStock(2, restockId, at) }
+        )
     }
 
     @Test
