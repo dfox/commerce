@@ -96,18 +96,18 @@ class KafkaEventLogTest : EventLogContract() {
     }
 
     @Test
-    fun testAParkedRecordIsCopiedToTheGroupsParkedTopicSayingWhy() = runBlocking {
+    fun testADeadLetterIsCopiedToTheGroupsDeadLetterTopicSayingWhy() = runBlocking {
         val log = log(topicName, maxAttempts = 1)
         log.publish(TestMessage("a", "poison"))
-        val consumer = log.consumer("parking")
+        val consumer = log.consumer("giving-up")
         val poison = withPolled { consumer.poll(max = 10, wait = 1.seconds).flatten() }.single()
 
-        val parked = assertNotNull(consumer.retryLater(poison, "Unreadable"))
+        val deadLetter = assertNotNull(consumer.retryLater(poison, "Unreadable"))
 
-        assertEquals(poison, parked.record)
-        val copy = readParked("${connection.topicName(topicName)}.parking.parked").single()
+        assertEquals(poison, deadLetter.record)
+        val copy = readDeadLetters("${connection.topicName(topicName)}.giving-up.dead-letters").single()
         assertEquals("a", copy.key())
-        assertEquals("Unreadable", String(copy.headers().lastHeader("commerce.parked.reason").value()))
+        assertEquals("Unreadable", String(copy.headers().lastHeader("commerce.dead-letter.reason").value()))
         val type = String(copy.headers().lastHeader(TYPE_HEADER).value())
         assertEquals(TestMessage("a", "poison"), TestMessageAvro.fromAvro(AvroCodec.decode(type, copy.value()).unwrap()).unwrap())
     }
@@ -124,7 +124,7 @@ class KafkaEventLogTest : EventLogContract() {
     }
 
     /** Everything on [topic], read from the start by a consumer in no group */
-    private fun readParked(topic: String) =
+    private fun readDeadLetters(topic: String) =
         connection.consumer(group = null).use { consumer ->
             val partitions = connection.partitionsOf(topic)
             consumer.assign(partitions)

@@ -21,7 +21,9 @@ import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.order.OrderNotFound
 import io.dfox.commerce.domain.sales.order.OrderVersionConflict
 import io.dfox.commerce.domain.sales.order.ProductNotInOrder
+import io.dfox.commerce.domain.sales.order.ReturnAlreadyStarted
 import io.dfox.commerce.domain.sales.order.ReturnExceedsPurchase
+import io.dfox.commerce.domain.sales.order.ReturnRequestReused
 import io.dfox.commerce.domain.sales.order.ReturnNotFound
 import io.dfox.commerce.domain.sales.order.UnexpectedReturnStatus
 import io.dfox.commerce.domain.catalog.product.DuplicateSku
@@ -82,10 +84,10 @@ fun Route.adminRoutes(
     }
 
     post("/admin/orders/{id}/returns") {
-        val quantities = call.receive<StartReturn>().toQuantities()
+        val request = call.receive<StartReturn>()
         val id = call.pathId("id", ::OrderId)
 
-        returnService.startReturn(id, quantities).mapBoth(
+        returnService.startReturn(id, request.requestId, request.toQuantities()).mapBoth(
             success = { order -> call.respond(HttpStatusCode.Created, order.toApi(call.languages())) },
             failure = { error -> call.respondReturnServiceError(error) }
         )
@@ -242,8 +244,11 @@ private suspend fun RoutingCall.respondOrderError(error: OrderError) {
             respond(HttpStatusCode.BadRequest, ApiError.ReturnExceedsPurchase(error.productId.value, error.returnable))
         is OrderVersionConflict ->
             respond(HttpStatusCode.Conflict, ApiError.OrderChanged)
-        // A new return has a new ID and is only started here, and an order is never placed by a route
-        is ReturnNotFound, is UnexpectedReturnStatus, is OrderAlreadyExists ->
+        is ReturnRequestReused ->
+            respond(HttpStatusCode.Conflict, ApiError.ReturnRequestReused)
+        // A return is only started here, where one that was started already is returned as it is,
+        // and an order is never placed by a route
+        is ReturnAlreadyStarted, is ReturnNotFound, is UnexpectedReturnStatus, is OrderAlreadyExists ->
             throw IllegalStateException("Starting a return can't be refused this way: $error")
     }
 }

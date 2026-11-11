@@ -129,7 +129,7 @@
     "handled": "Procesados",
     "partitionProgress": "Partición {{partition}}: {{handled}} de {{end}}",
     "backlog": "Pendientes",
-    "parked": "Apartados",
+    "deadLetters": "Mensajes fallidos",
     "lastError": "Último error"
   },
   "eventLog": {
@@ -253,6 +253,7 @@
     "startReturn": "No se pudieron devolver los artículos",
     "orderChanged": "Este pedido ha cambiado, así que inténtalo de nuevo",
     "nothingToReturn": "Elige al menos un artículo para devolver",
+    "returnRequestReused": "Esta devolución ya se inició con otros artículos. Cierra el formulario y empieza una nueva",
     "returnExceedsPurchase_one": "Solo se puede devolver {{count}} unidad más de un artículo",
     "returnExceedsPurchase_many": "Solo se pueden devolver {{count}} unidades más de un artículo",
     "returnExceedsPurchase_other": "Solo se pueden devolver {{count}} unidades más de un artículo",

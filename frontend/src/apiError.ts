@@ -47,6 +47,7 @@ type ApiError =
   | { code: "PRODUCT_CHANGED" }
   | { code: "ORDER_CHANGED" }
   | { code: "NOTHING_TO_RETURN" }
+  | { code: "RETURN_REQUEST_REUSED" }
   | { code: "RETURN_EXCEEDS_PURCHASE"; productId: string; returnable: number }
   | { code: "STOCK_LIMIT_EXCEEDED"; onHand: number; received: number }
   | { code: "INVALID_QUANTITY"; quantity: number }
@@ -143,6 +144,8 @@ function apiErrorMessage(error: Exclude<ApiError, { code: "INVALID_PRODUCT" }>):
       return i18n.t("errors.orderChanged");
     case "NOTHING_TO_RETURN":
       return i18n.t("errors.nothingToReturn");
+    case "RETURN_REQUEST_REUSED":
+      return i18n.t("errors.returnRequestReused");
     case "RETURN_EXCEEDS_PURCHASE":
       return i18n.t("errors.returnExceedsPurchase", { count: error.returnable });
     case "STOCK_LIMIT_EXCEEDED":

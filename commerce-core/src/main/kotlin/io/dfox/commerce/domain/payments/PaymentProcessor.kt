@@ -48,6 +48,12 @@ interface PaymentProcessor {
      */
     suspend fun findCapture(reference: String): Result<Capture?, PaymentError>
 
+    /**
+     * The authorizations for the payment the caller named [reference] that still hold money,
+     * neither captured nor voided, such as one whose answer was lost. Empty if there are none.
+     */
+    suspend fun findAuthorizations(reference: String): Result<List<Authorization>, PaymentError>
+
     /** Gives back [amount] of what [captureId] took. [reference] is the caller's name for the refund. */
     suspend fun refund(
         captureId: String,

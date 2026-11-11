@@ -74,7 +74,7 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
          * Connects to the broker in [config], and makes any topic that's missing. With [reset], it
          * first deletes every topic and consumer group under the config's prefix. The repositories
          * are in memory and start empty, so without a reset, events from before a restart would
-         * name orders and carts that no longer exist, and the subscriptions would park them.
+         * name orders and carts that no longer exist, and the subscriptions would give up on them as dead letters.
          */
         fun open(config: KafkaConfig, reset: Boolean): KafkaTopics {
             val connection = KafkaConnection(config)

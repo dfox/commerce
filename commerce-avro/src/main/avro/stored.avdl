@@ -111,6 +111,8 @@ protocol Stored {
         @logicalType("timestamp-nanos") long expiresAt;
         ReservationStatus status;
         union { null, io.dfox.commerce.avro.reservations.ReleaseReason } releaseReason = null;
+        /** Kept before this was added, which reads as the start of 1970: long enough ago to count as old */
+        @logicalType("timestamp-nanos") long requestedAt = 0;
     }
 
     /** One product's sales, which a store keeps under the product's ID */

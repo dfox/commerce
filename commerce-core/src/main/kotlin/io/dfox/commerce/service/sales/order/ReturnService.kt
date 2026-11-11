@@ -12,6 +12,7 @@ import io.dfox.commerce.domain.sales.order.OrderError
 import io.dfox.commerce.domain.sales.order.OrderEvent
 import io.dfox.commerce.domain.sales.order.OrderNotFound
 import io.dfox.commerce.domain.sales.order.OrderRepository
+import io.dfox.commerce.domain.sales.order.ReturnAlreadyStarted
 import io.dfox.commerce.domain.sales.order.ReturnStatus
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.ReturnId
@@ -19,6 +20,7 @@ import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.now
 import io.dfox.commerce.service.sales.order.ReturnServiceError.OrderRefused
 import kotlin.time.Instant
+import kotlin.uuid.Uuid
 
 /**
  * Sales' part in returns. Nothing coordinates a return: the order accepts it and publishes that,
@@ -34,11 +36,21 @@ class ReturnService(
     /**
      * Starts a return of [quantities] of each product, which publishes it for inventory. The rest
      * happens as the other contexts react, so the order comes back with the return just started.
+     * [requestId] is the caller's key for the request, so sending it again, such as after a
+     * timeout, returns the order rather than starting a second return.
      */
-    suspend fun startReturn(orderId: OrderId, quantities: Map<ProductId, Int>): Result<Order, ReturnServiceError> =
+    suspend fun startReturn(
+        orderId: OrderId,
+        requestId: Uuid,
+        quantities: Map<ProductId, Int>
+    ): Result<Order, ReturnServiceError> =
         orderRepository.findById(orderId)
             .toResultOr { OrderRefused(OrderNotFound(orderId)) }
-            .andThen { order -> record(order) { it.startReturn(ReturnId.random(), quantities, clock()) } }
+            .andThen { order ->
+                val returnId = order.returnIdFor(requestId)
+                record(order) { it.startReturn(returnId, quantities, clock()) }
+                    .recoverIf({ error -> error == OrderRefused(ReturnAlreadyStarted(returnId)) }) { order }
+            }
             .publishError()
 
     /**

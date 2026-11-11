@@ -9,7 +9,7 @@ import io.dfox.commerce.infrastructure.messaging.ConsumerProgress
 import io.dfox.commerce.infrastructure.messaging.EventConsumer
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import io.dfox.commerce.infrastructure.messaging.EventLog
-import io.dfox.commerce.infrastructure.messaging.EventParked
+import io.dfox.commerce.infrastructure.messaging.EventDeadLettered
 import io.dfox.commerce.infrastructure.messaging.LogPosition
 import io.dfox.commerce.infrastructure.messaging.LogRecord
 import io.dfox.commerce.infrastructure.messaging.PartitionOffset
@@ -49,8 +49,8 @@ internal const val TYPE_HEADER = "commerce.type"
  *
  * Kafka has no retries of its own, so each consumer keeps them, as the log in memory does: a
  * record that fails is tried again after [retryDelay], doubling up to [maxRetryDelay], and after
- * [maxAttempts] it's parked on a topic of its own, named for the topic and group, such as
- * "commerce.sales.inventory-from-sales.parked". Attempts are only counted in memory, so a restart
+ * [maxAttempts] it's copied as a dead letter to a topic of its own, named for the topic and group,
+ * such as "commerce.sales.inventory-from-sales.dead-letters". Attempts are only counted in memory, so a restart
  * starts them again.
  */
 internal class KafkaEventLog<E : Any>(
@@ -178,7 +178,7 @@ internal class KafkaEventLog<E : Any>(
     /**
      * [record] as a record of events. Its bytes come from outside the process, so anything that goes
      * wrong reading them, from bytes that aren't Avro to a schema this reader doesn't have, is a
-     * failure to decode, which the consumer retries and then parks.
+     * failure to decode, which the consumer retries and then sets aside as a dead letter.
      */
     private fun read(record: ConsumerRecord<String, ByteArray>): LogRecord<E> =
         LogRecord(
@@ -224,10 +224,10 @@ internal class KafkaEventLog<E : Any>(
 
         private val retryAt = mutableMapOf<TopicPartition, Instant>()
 
-        // The last poll's records as they arrived, so that a parked one can be copied as it was
+        // The last poll's records as they arrived, so that a dead letter can be copied as it was
         private val polled = mutableMapOf<TopicPartition, List<ConsumerRecord<String, ByteArray>>>()
 
-        private var parked = 0
+        private var deadLetters = 0
 
         private var lastError: String? = null
 
@@ -283,16 +283,16 @@ internal class KafkaEventLog<E : Any>(
             }
         }
 
-        override suspend fun retryLater(record: LogRecord<E>, reason: String): EventParked? =
+        override suspend fun retryLater(record: LogRecord<E>, reason: String): EventDeadLettered? =
             withContext(dispatcher) {
                 val (partition, offset) = positionOf(record)
                 val tries = (attempts[partition] ?: 0) + 1
                 lastError = reason
                 if (tries >= maxAttempts) {
-                    park(partition, offset, reason, tries)
+                    deadLetter(partition, offset, reason, tries)
                     moveFrom(partition, offset)
-                    parked += 1
-                    EventParked(
+                    deadLetters += 1
+                    EventDeadLettered(
                         createdAt = clock(),
                         group,
                         record,
@@ -315,7 +315,7 @@ internal class KafkaEventLog<E : Any>(
                 }
                 ConsumerProgress(
                     backlog = progress.sumOf { it.end - it.handled },
-                    parked = parked,
+                    deadLetters = deadLetters,
                     lastError = lastError,
                     partitions = progress
                 )
@@ -332,17 +332,17 @@ internal class KafkaEventLog<E : Any>(
             }
         }
 
-        /** Copies the record at [offset] to the group's parked topic as it arrived, saying why it's there */
-        private suspend fun park(partition: TopicPartition, offset: Long, reason: String, tries: Int) {
+        /** Copies the record at [offset] to the group's dead-letter topic as it arrived, saying why it's there */
+        private suspend fun deadLetter(partition: TopicPartition, offset: Long, reason: String, tries: Int) {
             val record = polled[partition]?.firstOrNull { it.offset() == offset }
-                ?: throw IllegalStateException("$group parked ${partition}@$offset, which the last poll didn't return")
-            val parkedTopic = "$topic.$group.parked"
-            connection.createTopic(parkedTopic)
+                ?: throw IllegalStateException("$group gave up on ${partition}@$offset, which the last poll didn't return")
+            val deadLetterTopic = "$topic.$group.dead-letters"
+            connection.createTopic(deadLetterTopic)
             val headers = RecordHeaders(record.headers().toArray())
-                .add(PARKED_FROM, "$partition@$offset".toByteArray())
-                .add(PARKED_REASON, reason.toByteArray())
-                .add(PARKED_ATTEMPTS, tries.toString().toByteArray())
-            connection.send(ProducerRecord(parkedTopic, null, record.key(), record.value(), headers))
+                .add(DEAD_LETTER_FROM, "$partition@$offset".toByteArray())
+                .add(DEAD_LETTER_REASON, reason.toByteArray())
+                .add(DEAD_LETTER_ATTEMPTS, tries.toString().toByteArray())
+            connection.send(ProducerRecord(deadLetterTopic, null, record.key(), record.value(), headers))
         }
 
         /** Twice as long after each failure of the same record, up to [maxRetryDelay] */
@@ -359,8 +359,8 @@ internal class KafkaEventLog<E : Any>(
     private companion object {
         val READ_POLL = 100.milliseconds
         val FOLLOW_POLL = 500.milliseconds
-        const val PARKED_FROM = "commerce.parked.from"
-        const val PARKED_REASON = "commerce.parked.reason"
-        const val PARKED_ATTEMPTS = "commerce.parked.attempts"
+        const val DEAD_LETTER_FROM = "commerce.dead-letter.from"
+        const val DEAD_LETTER_REASON = "commerce.dead-letter.reason"
+        const val DEAD_LETTER_ATTEMPTS = "commerce.dead-letter.attempts"
     }
 }

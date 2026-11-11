@@ -46,11 +46,15 @@ async function fetchOrders(after: string | null, signal?: AbortSignal): Promise<
   return response.json();
 }
 
-async function startReturn(orderId: string, lines: { productId: string; quantity: number }[]): Promise<void> {
+async function startReturn(
+  orderId: string,
+  requestId: string,
+  lines: { productId: string; quantity: number }[],
+): Promise<void> {
   const response = await apiFetch(`/admin/orders/${orderId}/returns`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ lines }),
+    body: JSON.stringify({ requestId, lines }),
   });
   if (!response.ok) {
     throw await responseError(response, i18n.t("errors.startReturn"));
@@ -69,6 +73,9 @@ export function OrdersTable({
   const list = usePagedList(fetchOrders, version, onError);
   const { state } = list;
   const [returningId, setReturningId] = useState<string | null>(null);
+  // Made when the form opens and sent with every try from it, so a retry after a lost response
+  // is recognised rather than starting a second return
+  const [requestId, setRequestId] = useState("");
   const [updating, setUpdating] = useState(false);
 
   function reload() {
@@ -100,7 +107,7 @@ export function OrdersTable({
   async function submitReturn(orderId: string, lines: { productId: string; quantity: number }[]) {
     setUpdating(true);
     try {
-      await startReturn(orderId, lines);
+      await startReturn(orderId, requestId, lines);
       closeReturn(orderId);
     } catch (error) {
       onError((error as Error).message);
@@ -139,7 +146,10 @@ export function OrdersTable({
               order={order}
               returning={returningId === order.id}
               disabled={updating}
-              onOpenReturn={() => setReturningId(order.id)}
+              onOpenReturn={() => {
+                setReturningId(order.id);
+                setRequestId(crypto.randomUUID());
+              }}
               onCancelReturn={() => closeReturn(order.id)}
               onSubmitReturn={(lines) => void submitReturn(order.id, lines)}
               onError={onError}

@@ -16,6 +16,7 @@ import io.dfox.commerce.infrastructure.store.redis.StoreCodec
 import io.dfox.commerce.service.now
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
+import kotlin.uuid.Uuid
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
@@ -64,7 +65,7 @@ class StoreCodecsTest {
         dependencies.messaging.runUntilSettled()
         val order = dependencies.orderRepository.findPage(after = null, Page.SIZE).items.single()
 
-        val _ = dependencies.returnService.startReturn(order.id, mapOf(lamp.id to 1)).unwrap()
+        val _ = dependencies.returnService.startReturn(order.id, Uuid.random(), mapOf(lamp.id to 1)).unwrap()
         dependencies.messaging.runUntilSettled()
 
         val returned = dependencies.orderRepository.findById(order.id)?.returns?.single()

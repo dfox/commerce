@@ -125,6 +125,19 @@ class FakePaymentProcessorTest {
     }
 
     @Test
+    fun testFindsOnlyTheAuthorizationsStillHoldingMoneyForAPayment() = runBlocking {
+        val captured = authorized()
+        val voided = processor.authorize(amount, succeedingCard, REFERENCE, idempotencyKey = "authorize 2").unwrap()
+        val held = processor.authorize(amount, succeedingCard, REFERENCE, idempotencyKey = "authorize 3").unwrap()
+        val _ = processor.authorize(amount, succeedingCard, reference = "checkout-2", idempotencyKey = "authorize 4").unwrap()
+        val _ = processor.capture(captured.id, "capture").unwrap()
+        processor.void(voided.id, "void").unwrap()
+
+        assertEquals(listOf(held), processor.findAuthorizations(REFERENCE).unwrap())
+        assertEquals(emptyList(), processor.findAuthorizations("checkout-unknown").unwrap())
+    }
+
+    @Test
     fun testAnUnknownAuthorizationIsNotFound() = runBlocking {
         assertEquals(AuthorizationNotFound("auth_unknown"), processor.capture("auth_unknown", "capture").getError())
         assertEquals(AuthorizationNotFound("auth_unknown"), processor.void("auth_unknown", "void").getError())

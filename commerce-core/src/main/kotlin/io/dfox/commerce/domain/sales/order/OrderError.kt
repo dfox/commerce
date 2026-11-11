@@ -20,6 +20,12 @@ data class ReturnExceedsPurchase(
     val requested: Int
 ): OrderError
 
+/** The return was started already, with the same items, as when its request is sent again */
+data class ReturnAlreadyStarted(val returnId: ReturnId): OrderError
+
+/** The request that started the return was sent again with other items */
+data class ReturnRequestReused(val returnId: ReturnId): OrderError
+
 data class ReturnNotFound(val returnId: ReturnId): OrderError
 
 /** The return isn't at the step that this one follows, such as recording a refund before restocking */

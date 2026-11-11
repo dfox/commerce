@@ -34,7 +34,7 @@ A subscription only moves on once a handler succeeds, so an event can be handled
 
 | Step | What stops it happening twice |
 |---|---|
-| Starting the return | Nothing needs to: each request is a new return, and the quantity check stops more coming back than was bought |
+| Starting the return | The caller sends a `requestId` with each request, and the same one with a retry. The order derives the return's ID from its own ID and the request's, so the same request always means the same return, and no request can reach another order's. Starting a return the order already has returns the order as it is, or is refused with `ReturnRequestReused` if its items differ |
 | Taking the items back | The inventory repository keeps each restock a product has taken back under its own key, and refuses one again with `StockAlreadyReturned`, which `InventoryService` treats as done. The item itself doesn't hold them, so it doesn't grow with every return |
 | Refunding | `RefundService` leaves a request alone if its outcome is already recorded, and the refund's idempotency key is the return's ID, so the processor can't pay out twice either |
 | Recording a step | `ReturnService` leaves a return alone if it has already moved past the step, and the order's version refuses a second recording |
@@ -43,7 +43,7 @@ The sales report counts each sale and refund once, by its place in sales' log, a
 
 ## Carrying on after a failure
 
-If the processor is unavailable, `RefundService` returns an error, the `payments-from-sales` subscription asks the log to try the event again, and it's tried again, a little later each time, until it goes through. An outage of more than about 80 seconds parks it for a person to deal with. The return waits at `RESTOCKED`, and the Subscriptions view shows the event in the subscription's backlog, with its latest error. `testAReturnWaitsForAnUnavailableProcessorAndFinishesWhenItIsBack` shows it.
+If the processor is unavailable, `RefundService` returns an error, the `payments-from-sales` subscription asks the log to try the event again, and it's tried again, a little later each time, until it goes through. An outage of more than about 80 seconds makes it a dead letter, for a person to deal with. The return waits at `RESTOCKED`, and the Subscriptions view shows the event in the subscription's backlog, with its latest error. `testAReturnWaitsForAnUnavailableProcessorAndFinishesWhenItIsBack` shows it.
 
 ## A refused refund isn't undone
 

@@ -128,7 +128,7 @@ class SubscriptionTest {
     }
 
     @Test
-    fun testTheLogParksAnEventThatKeepsFailingSoTheRestCanGoOn() = runBlocking {
+    fun testTheLogSetsAsideAnEventThatKeepsFailingSoTheRestCanGoOn() = runBlocking {
         val log = log(maxAttempts = 2)
         val poison = restocked()
         val after = restocked()
@@ -142,10 +142,10 @@ class SubscriptionTest {
         val _ = subscription.runOnce()
 
         assertEquals(listOf<InventoryIntegrationEvent>(after), handled)
-        assertEquals(1, subscription.status().parked)
-        val parked = assertIs<EventParked>(serviceLog.events.single())
-        assertEquals(poison, parked.record.event.unwrap())
-        assertEquals(2, parked.attempts)
+        assertEquals(1, subscription.status().deadLetters)
+        val deadLetter = assertIs<EventDeadLettered>(serviceLog.events.single())
+        assertEquals(poison, deadLetter.record.event.unwrap())
+        assertEquals(2, deadLetter.attempts)
     }
 
     @Test

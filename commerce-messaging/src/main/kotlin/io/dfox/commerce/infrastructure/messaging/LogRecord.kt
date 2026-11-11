@@ -28,7 +28,7 @@ interface LogPosition {
 
 /**
  * One record in [log], under [key]. Its [event] is an error if the log couldn't read it, such as
- * one of a type this reader doesn't know, so that the consumer can retry and then park it like
+ * one of a type this reader doesn't know, so that the consumer can retry it and then set it aside as a dead letter like
  * any other failure, rather than the log dropping it.
  */
 data class LogRecord<out E : Any>(

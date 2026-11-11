@@ -30,7 +30,7 @@ abstract class EventLogContract {
 
     /**
      * A new, empty log that retries a record after [retryDelay], doubling up to [maxRetryDelay],
-     * and parks it after [maxAttempts], timing each retry by [time]
+     * and sets it aside as a dead letter after [maxAttempts], timing each retry by [time]
      */
     protected abstract fun log(
         retryDelay: Duration = 1.seconds,
@@ -136,7 +136,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testParksARecordAfterTooManyAttemptsAndMovesPastIt() = runBlocking {
+    fun testARecordFailingTooOftenBecomesADeadLetterAndTheLogMovesPastIt() = runBlocking {
         publish("a1", "a2")
         val consumer = log.consumer("test")
         val poison = consumer.ready(2).single().first()
@@ -147,12 +147,12 @@ abstract class EventLogContract {
         }
 
         assertEquals(listOf(listOf("a2")), consumer.ready(1).texts())
-        assertEquals(1, consumer.progress().parked)
+        assertEquals(1, consumer.progress().deadLetters)
         assertEquals(listOf(null, null), outcomes.take(2))
-        val parked = assertNotNull(outcomes.last())
-        assertEquals(poison, parked.record)
-        assertEquals(3, parked.attempts)
-        assertEquals("Unreadable", parked.lastError)
+        val deadLetter = assertNotNull(outcomes.last())
+        assertEquals(poison, deadLetter.record)
+        assertEquals(3, deadLetter.attempts)
+        assertEquals("Unreadable", deadLetter.lastError)
     }
 
     @Test

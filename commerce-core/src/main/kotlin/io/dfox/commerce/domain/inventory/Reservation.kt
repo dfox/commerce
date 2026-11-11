@@ -63,8 +63,8 @@ data class ReservationRequest(
 
 /**
  * Stock held for [holder] across several products, each of which holds its own part. This records
- * the whole: what was asked for, and how far holding, buying or letting it go has got. A pinned
- * one is being bought, so it doesn't stop its holder reserving again.
+ * the whole: what was asked for, when ([requestedAt]), and how far holding, buying or letting it go
+ * has got. A pinned one is being bought, so it doesn't stop its holder reserving again.
  */
 @ConsistentCopyVisibility
 data class Reservation private constructor(
@@ -73,7 +73,8 @@ data class Reservation private constructor(
     val holder: String,
     val lines: List<ReservationLine>,
     val expiresAt: Instant,
-    val status: ReservationStatus
+    val status: ReservationStatus,
+    val requestedAt: Instant
 ) {
     /** Each product held, once, since no line repeats one */
     val productIds: Set<ProductId>
@@ -104,7 +105,8 @@ data class Reservation private constructor(
                 event.holder,
                 event.lines,
                 event.expiresAt,
-                ReservationStatus.Holding
+                ReservationStatus.Holding,
+                requestedAt = event.createdAt
             )
 
         /**
@@ -117,14 +119,23 @@ data class Reservation private constructor(
             holder: String,
             lines: List<ReservationLine>,
             expiresAt: Instant,
-            status: ReservationStatus
+            status: ReservationStatus,
+            requestedAt: Instant
         ): Reservation {
             if (version < 0) {
                 throw IllegalArgumentException("Invalid version: $version")
             }
             // A request checks its lines, and every reservation starts as one
             val _ = ReservationRequest(id, holder, lines, expiresAt)
-            return Reservation(id, version, holder, lines, expiresAt, status)
+            return Reservation(
+                id,
+                version,
+                holder,
+                lines,
+                expiresAt,
+                status,
+                requestedAt
+            )
         }
     }
 

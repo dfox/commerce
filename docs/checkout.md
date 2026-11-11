@@ -24,7 +24,7 @@ The check only applies to increases. A decrease is always allowed, even if the c
 6. Record `CheckoutStarted`, with the **cart version** it was made from, each product's **current price**, the reservation and the expiry.
 7. Hold the cart with `CartCheckoutStarted` at its next version. If the cart changed since step 1, the save fails, the checkout ends as `CART_CHANGED`, its stock goes back, and the start returns 409, before any money is involved.
 
-A holder can have only one active reservation, so two starts for the same cart can't both hold stock. A pinned one is being bought, so it doesn't count, and a cart can start its next checkout before inventory has sold the last one's stock. If another request reserved after step 2, its checkout is returned as a success once it's recorded, so concurrent starts converge on one checkout. In the moment before it's recorded, the start returns 409 `CHECKOUT_IN_PROGRESS`, and trying again gets it.
+A holder can have only one active reservation, so two starts for the same cart can't both hold stock. A pinned one is being bought, so it doesn't count, and a cart can start its next checkout before inventory has sold the last one's stock. If another request reserved after step 2, its checkout is returned as a success once it's recorded, so concurrent starts converge on one checkout. In the moment before it's recorded, the start returns 409 `CHECKOUT_IN_PROGRESS`, and trying again gets it. A reservation with no checkout that was asked for more than a minute ago can't belong to a request that's still starting, so it was left by one that stopped: the start releases it and reserves again.
 
 The shop then shows the checkout's total, a countdown to its `expiresAt` 10 minutes away, and the fake processor's test cards.
 
@@ -40,7 +40,7 @@ Cancelling ends the hold with `CartCheckoutEnded`. An expired checkout needs no 
 
 Starting a checkout copies each product's current price onto the checkout's lines as `unitPrice`. From then on the shopper pays those prices, even if an admin changes one, and the API reads a checkout's prices from its lines rather than from the product. `Checkout.total` is what payment charges, and completing copies the prices onto the order.
 
-The prices belong to sales, so they're on the `Checkout` rather than on inventory's reservation. That costs a second write when starting, with no shared transaction: if the server stopped between reserving and recording the checkout, the stock would stay held until the reservation expired, and the cart couldn't start another checkout until then.
+The prices belong to sales, so they're on the `Checkout` rather than on inventory's reservation. That costs a second write when starting, with no shared transaction: if the server stopped between reserving and recording the checkout, the stock would stay held with no checkout. The cart's next start finds it, by the reservation's `requestedAt`, and replaces it, as above. Until the cart starts again, or the reservation expires, other shoppers can't have that stock.
 
 ## Completing
 
@@ -55,13 +55,17 @@ findById
        find every product               the order records them, so all must exist
          └─ missing   → unpin, abandon  Completing → Active, 409 naming every one
        authorize, then capture          take checkout.total from the card
-         └─ fails     → unpin, abandon  Completing → Active, 402, 400 or 503
+         └─ fails     → settle          ask the processor what happened:
+                                          taken     → finish the sale as below
+                                          not taken → void holds, unpin, abandon:
+                                                     Completing → Active, 402, 400 or 503
+                                          can't say → stay Completing for recovery, 503
        save CartCheckedOut              the checkout holds the cart, so this can't conflict
        save OrderPlaced                 the record of the sale, which publishes SaleRecorded
        record CheckoutCompleted         Completing → Completed, which publishes CheckoutPaid
 ```
 
-Selling the stock isn't part of it. Inventory hears of `CheckoutPaid` and commits the pinned reservation, which is [choreography](processes.md) rather than a call, so the stock shows as held rather than sold for a moment after the sale. Because the outbox records `CheckoutPaid` in the same step as the checkout completing, inventory can't miss it, even if the server stops.
+Selling the stock isn't part of it. Inventory hears of `CheckoutPaid` and commits the pinned reservation, which is [choreography](processes.md) rather than a call, so the stock shows as held rather than sold for a moment after the sale. Because `CheckoutPaid` is published in the same transaction as the checkout completing, inventory can't miss it, even if the server stops.
 
 The order is deliberate, "so that a failure can't lose a sale, strand stock or take money for nothing."
 
@@ -76,12 +80,13 @@ Afterwards, the `product-sales` subscription hears of `SaleRecorded` and adds it
 
 ## Payment
 
-`PaymentProcessor` is a domain interface modelled on card processors' APIs, such as Stripe's manual capture, Adyen's authorise and capture, and Braintree's authorize and settle. Authorizing holds money on the card, capturing takes it and voiding releases the hold. Checkout captures straight after authorizing, because the checkout holds its cart, so no payment needs undoing. `void` is part of the interface because every vendor has one, but checkout doesn't use it.
+`PaymentProcessor` is a domain interface modelled on card processors' APIs, such as Stripe's manual capture, Adyen's authorise and capture, and Braintree's authorize and settle. Authorizing holds money on the card, capturing takes it and voiding releases the hold. Checkout captures straight after authorizing, because the checkout holds its cart, so a payment that goes through never needs undoing. Checkout voids an authorization only when a payment fails part way, so no hold is left on the card.
 
 - **Every call takes an idempotency key**, and repeating a call with the same key returns its first result, so a timed-out call can be retried. Capture and void are keyed by the authorization, so neither can happen twice. Each attempt to complete gets its own authorization key, so after a decline the same checkout can try another card.
 - **The card is a token**, as a vendor's client library would make in the browser, so card details never reach the server. `FakePaymentProcessor` decides each payment from tokens named after Stripe's test payment methods, such as `pm_card_visa`, which succeeds, and `pm_card_chargeDeclinedInsufficientFunds`. `pm_card_refundFail` pays but refuses any refund, for [returns](returns.md).
-- **A decline is the shopper's to fix**, so it's a 402 with the reason. An unknown token is a 400, and an unavailable processor is a 503. Each leaves the checkout active.
-- **A checkout left completing is recovered.** If the request paying for a checkout stops part way, such as when the server stops, the checkout would stay `Completing`, holding its cart, with its stock pinned for good. `CheckoutService.recoverCompletions`, which runs every 5 seconds, finds checkouts that began paying more than 5 minutes ago, long after any request would have finished, and asks the processor whether their money was taken, by the checkout's reference. If it was, which only happens once every hold is pinned, it finishes pinning any product that stopped part way, checks out the cart and places the order unless that's done already, and completes the checkout, so inventory sells the stock as usual. If not, it unpins the stock, finishing an unpin that stopped part way, and abandons the completion, so the checkout is active again, to be paid for or to expire. If the processor can't say, it asks again on the next run.
+- **A decline is the shopper's to fix**, so it's a 402 with the reason. An unknown token is a 400, and an unavailable processor is a 503. Each leaves the checkout active, unless the processor can't say what happened, as below.
+- **A failed payment is settled, not just abandoned.** A payment can get further than its answer says: an authorization whose answer was lost still holds money, and a capture whose answer was lost has taken it. So when paying fails, checkout asks the processor what really happened, as recovery does. If the money was taken, it finishes the sale and returns the completed checkout. If not, it voids every authorization still held for the checkout, found by its reference with `findAuthorizations`, and the checkout is active again. If the processor can't answer, or can't void a hold, the request fails with a 503 and the checkout stays `Completing`, holding its stock and cart, until recovery settles it, so no money on the card is forgotten.
+- **A checkout left completing is recovered.** If the request paying for a checkout stops part way, such as when the server stops, the checkout would stay `Completing`, holding its cart, with its stock pinned for good. `CheckoutService.recoverCompletions`, which runs every 5 seconds, finds checkouts that began paying more than 5 minutes ago, long after any request would have finished, and asks the processor whether their money was taken, by the checkout's reference. If it was, which only happens once every hold is pinned, it finishes pinning any product that stopped part way, checks out the cart and places the order unless that's done already, and completes the checkout, so inventory sells the stock as usual. If not, it voids any authorization still holding money, unpins the stock, finishing an unpin that stopped part way, and abandons the completion, so the checkout is active again, to be paid for or to expire. If the processor can't say, or can't void a hold, it tries again on the next run.
 - **The processor sends what it did as webhooks**, as a vendor does: `PaymentAuthorized`, `PaymentCaptured`, `PaymentVoided` and `PaymentRefunded`, and `PaymentFailed` for each call it refused. Each call it answers sends exactly one, to the `payment-webhooks` topic, naming the call's idempotency key, as Stripe's events name the request that caused them, and `PaymentAuthorized` names the card. That makes the webhooks a complete record, so the processor's authorizations, captures, refunds and answers are built from them, and survive a restart as a vendor's would. Checkout passes its ID as the authorization's `reference`, so every event names its checkout. A repeated call sends nothing, because nothing happened again, and gets the answer the first call's webhook recorded.
 
 ## Idempotency

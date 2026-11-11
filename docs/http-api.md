@@ -19,10 +19,10 @@
 | `GET /events` | SSE stream of domain events. See [Events](events.md#the-event-stream-over-sse). |
 | `GET /admin/revenue` | SSE stream of the money made from orders |
 | `GET /admin/orders` | A page of orders, newest first, each with its returns |
-| `POST /admin/orders/{id}/returns` | Start returning items from an order, as `{"lines":[{"productId":…,"quantity":1}]}`. Returns 201 with the order, with the return `STARTED`, and how many of each line can still come back. Inventory, payments and sales finish it on their own a moment later. See [Returns](returns.md). |
+| `POST /admin/orders/{id}/returns` | Start returning items from an order, as `{"requestId":…,"lines":[{"productId":…,"quantity":1}]}`, where `requestId` is a UUID the client makes once and sends again with any retry. Returns 201 with the order, with the return `STARTED`, and how many of each line can still come back. The same request sent again returns the order without starting a second return, and sent again with other items is 409 `RETURN_REQUEST_REUSED`. Inventory, payments and sales finish it on their own a moment later. See [Returns](returns.md). |
 | `GET /admin/sales` | Units sold and revenue for each product that has sold, best seller first, and how many orders they're counted from. It can be a moment behind the latest order. |
 | `POST /admin/sales/rebuild` | Throw the sales away and build them again from everything in sales' log, and return them |
-| `GET /admin/subscriptions` | How far events have got between contexts: for each subscription, its progress in each partition, its backlog, how many events were parked, and its latest error |
+| `GET /admin/subscriptions` | How far events have got between contexts: for each subscription, its progress in each partition, its backlog, how many events became dead letters, and its latest error |
 | `GET /admin/products` | A page of products in SKU order, with their versions and stock levels |
 | `GET /admin/products/{id}` | One product with its version and stock levels, or 404 |
 | `POST /admin/products` | Create a product, with no stock. Returns 201. |

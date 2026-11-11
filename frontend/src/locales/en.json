@@ -127,7 +127,7 @@
     "handled": "Handled",
     "partitionProgress": "Partition {{partition}}: {{handled}} of {{end}}",
     "backlog": "Backlog",
-    "parked": "Parked",
+    "deadLetters": "Dead letters",
     "lastError": "Last error"
   },
   "eventLog": {
@@ -247,6 +247,7 @@
     "startReturn": "Could not return the items",
     "orderChanged": "This order has changed, so try again",
     "nothingToReturn": "Choose at least one item to return",
+    "returnRequestReused": "This return was already started with other items. Close the form and start a new one",
     "returnExceedsPurchase_one": "Only {{count}} of an item can still be returned",
     "returnExceedsPurchase_other": "Only {{count}} of an item can still be returned",
     "loadSubscriptions": "Could not load the subscriptions"

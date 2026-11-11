@@ -8,7 +8,10 @@ import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.map
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.catalog.published.ProductId
+import java.util.UUID
 import kotlin.time.Instant
+import kotlin.uuid.Uuid
+import kotlin.uuid.toKotlinUuid
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.published.Sku
@@ -178,14 +181,29 @@ data class Order private constructor(
         map { line -> SalesLine(line.productId, line.quantity, line.lineTotal) }
 
     /**
-     * Accepts a return of [quantities] of each product, refunded at the prices this order paid.
-     * The first problem found is reported.
+     * The ID of the return that the request [requestId] starts on this order. The same request
+     * always gets the same one, so a request that's sent again is recognised, and another order's
+     * request can't get it, so a caller can't reuse another order's return.
+     */
+    fun returnIdFor(requestId: Uuid): ReturnId =
+        ReturnId(UUID.nameUUIDFromBytes("$id:$requestId".toByteArray()).toKotlinUuid())
+
+    /**
+     * Accepts a return of [quantities] of each product under [returnId], refunded at the prices
+     * this order paid. A return already started under [returnId] is refused with
+     * [ReturnAlreadyStarted] if it has the same items, as when a request is sent again, and with
+     * [ReturnRequestReused] if not. Otherwise the first problem found is reported.
      */
     fun startReturn(
         returnId: ReturnId,
         quantities: Map<ProductId, Int>,
         at: Instant
     ): Result<OrderEvent, OrderError> {
+        val started = findReturn(returnId)
+        if (started != null) {
+            val sameItems = started.lines.associate { it.productId to it.quantity } == quantities
+            return Err(if (sameItems) ReturnAlreadyStarted(returnId) else ReturnRequestReused(returnId))
+        }
         if (quantities.isEmpty()) {
             return Err(NothingToReturn(id))
         }

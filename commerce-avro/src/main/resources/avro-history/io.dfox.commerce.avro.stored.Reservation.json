@@ -58,4 +58,72 @@
     } ],
     "default" : null
   } ]
+}, {
+  "type" : "record",
+  "name" : "Reservation",
+  "namespace" : "io.dfox.commerce.avro.stored",
+  "doc" : "releaseReason is set only when the status is RELEASED",
+  "fields" : [ {
+    "name" : "reservationId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "version",
+    "type" : "int"
+  }, {
+    "name" : "holder",
+    "type" : "string"
+  }, {
+    "name" : "lines",
+    "type" : {
+      "type" : "array",
+      "items" : {
+        "type" : "record",
+        "name" : "ReservationLine",
+        "namespace" : "io.dfox.commerce.avro.reservations",
+        "fields" : [ {
+          "name" : "productId",
+          "type" : {
+            "type" : "string",
+            "logicalType" : "uuid"
+          }
+        }, {
+          "name" : "quantity",
+          "type" : "int"
+        } ]
+      }
+    }
+  }, {
+    "name" : "expiresAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "status",
+    "type" : {
+      "type" : "enum",
+      "name" : "ReservationStatus",
+      "symbols" : [ "HOLDING", "ACTIVE", "PINNED", "COMMITTED", "RELEASED" ]
+    }
+  }, {
+    "name" : "releaseReason",
+    "type" : [ "null", {
+      "type" : "enum",
+      "name" : "ReleaseReason",
+      "namespace" : "io.dfox.commerce.avro.reservations",
+      "symbols" : [ "REQUESTED", "EXPIRED" ]
+    } ],
+    "default" : null
+  }, {
+    "name" : "requestedAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    },
+    "doc" : "Kept before this was added, which reads as the start of 1970: long enough ago to count as old",
+    "default" : 0
+  } ]
 } ]

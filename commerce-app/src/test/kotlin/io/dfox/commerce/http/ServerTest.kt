@@ -1111,7 +1111,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Post,
             "/admin/orders/${checkout.id}/returns",
-            """{"lines":[{"productId":"$productB","quantity":1}]}"""
+            """{"requestId":"${Uuid.random()}","lines":[{"productId":"$productB","quantity":1}]}"""
         )
 
         assertEquals(HttpStatusCode.Created, response.status)
@@ -1130,18 +1130,36 @@ class ServerTest {
     }
 
     @Test
+    fun `a return request sent again starts one return, and sent with other items is 409`() = serverTest {
+        val checkout = startCheckout()
+        val _ = completeCheckout(checkout.id)
+        val requestId = Uuid.random()
+        fun request(quantity: Int) = """{"requestId":"$requestId","lines":[{"productId":"$productB","quantity":$quantity}]}"""
+
+        val first = sendJson(HttpMethod.Post, "/admin/orders/${checkout.id}/returns", request(1))
+        val again = sendJson(HttpMethod.Post, "/admin/orders/${checkout.id}/returns", request(1))
+        val reused = sendJson(HttpMethod.Post, "/admin/orders/${checkout.id}/returns", request(2))
+
+        assertEquals(HttpStatusCode.Created, first.status)
+        assertEquals(HttpStatusCode.Created, again.status)
+        assertEquals(1, commerceObjectMapper.readValue(again.bodyAsText(), ApiOrder::class.java).returns.size)
+        assertEquals(HttpStatusCode.Conflict, reused.status)
+        assertErrorBody("""{"code":"RETURN_REQUEST_REUSED"}""", reused)
+    }
+
+    @Test
     fun `a return is refused when it returns nothing, too much or an unknown order`() = serverTest {
         val checkout = startCheckout()
         val _ = completeCheckout(checkout.id)
 
-        val nothing = sendJson(HttpMethod.Post, "/admin/orders/${checkout.id}/returns", """{"lines":[]}""")
+        val nothing = sendJson(HttpMethod.Post, "/admin/orders/${checkout.id}/returns", """{"requestId":"${Uuid.random()}","lines":[]}""")
         assertEquals(HttpStatusCode.BadRequest, nothing.status)
         assertErrorBody("""{"code":"NOTHING_TO_RETURN"}""", nothing)
 
         val tooMany = sendJson(
             HttpMethod.Post,
             "/admin/orders/${checkout.id}/returns",
-            """{"lines":[{"productId":"$productB","quantity":3}]}"""
+            """{"requestId":"${Uuid.random()}","lines":[{"productId":"$productB","quantity":3}]}"""
         )
         assertEquals(HttpStatusCode.BadRequest, tooMany.status)
         assertErrorBody("""{"code":"RETURN_EXCEEDS_PURCHASE","productId":"$productB","returnable":2}""", tooMany)
@@ -1149,7 +1167,7 @@ class ServerTest {
         val unknown = sendJson(
             HttpMethod.Post,
             "/admin/orders/${OrderId.random()}/returns",
-            """{"lines":[{"productId":"$productB","quantity":1}]}"""
+            """{"requestId":"${Uuid.random()}","lines":[{"productId":"$productB","quantity":1}]}"""
         )
         assertEquals(HttpStatusCode.NotFound, unknown.status)
         assertEquals(emptyList(), adminOrders().single().returns)

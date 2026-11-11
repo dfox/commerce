@@ -17,6 +17,8 @@ import com.github.michaelbull.result.unwrap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.uuid.Uuid
 import kotlin.time.Instant
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
@@ -153,6 +155,24 @@ class OrderTest {
             ReturnExceedsPurchase(lamp.productId, returnable = 1, requested = 2),
             order.startReturn(ReturnId.random(), mapOf(lamp.productId to 2), at).getError()
         )
+    }
+
+    @Test
+    fun testAReturnStartedAgainIsRecognisedOnlyWithTheSameItems() {
+        val order = returning()
+
+        assertEquals(ReturnAlreadyStarted(returnId), order.startReturn(returnId, mapOf(lamp.productId to 1), at).getError())
+        assertEquals(ReturnRequestReused(returnId), order.startReturn(returnId, mapOf(desk.productId to 1), at).getError())
+    }
+
+    @Test
+    fun testARequestGetsTheSameReturnIdEachTimeAndNoOtherOrdersOne() {
+        val requestId = Uuid.random()
+        val other = Order.applyPlaced(Order.place(OrderId.random(), CartId.random(), lines = listOf(lamp), captureId = "cap_other", placedAt = at))
+
+        assertEquals(placed().returnIdFor(requestId), placed().returnIdFor(requestId))
+        assertNotEquals(placed().returnIdFor(requestId), other.returnIdFor(requestId))
+        assertNotEquals(placed().returnIdFor(requestId), placed().returnIdFor(Uuid.random()))
     }
 
     @Test

@@ -38,6 +38,7 @@ object StoredReservationAvro : StoredMapping<Reservation> {
                     null -> null
                 }
             )
+            .setRequestedAt(value.requestedAt.toAvro())
             .build()
 
     override fun fromAvro(record: Any): Result<Reservation, EventDecodeFailed> =
@@ -49,7 +50,8 @@ object StoredReservationAvro : StoredMapping<Reservation> {
                     holder = record.holder,
                     lines = record.lines.map { it.toReservationLine().bind() },
                     expiresAt = record.expiresAt.toInstant(),
-                    status = record.toStatus()
+                    status = record.toStatus(),
+                    requestedAt = record.requestedAt.toInstant()
                 )
             }
             else -> unknown(record)

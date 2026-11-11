@@ -20,6 +20,7 @@ import io.dfox.commerce.domain.sales.order.Order
 import io.dfox.commerce.domain.sales.order.OrderLine
 import io.dfox.commerce.domain.sales.order.OrderNotFound
 import io.dfox.commerce.domain.sales.order.ReturnExceedsPurchase
+import io.dfox.commerce.domain.sales.order.ReturnRequestReused
 import io.dfox.commerce.domain.sales.order.ReturnStatus
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
@@ -42,6 +43,7 @@ import io.dfox.commerce.service.payments.RefundServiceError
 import io.dfox.commerce.service.sales.order.ReturnServiceError.OrderRefused
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
+import kotlin.uuid.Uuid
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.time.Duration
@@ -137,7 +139,7 @@ class ReturnServiceTest {
     fun testStartingAReturnOnlyRecordsItAndTheOtherContextsFinishIt() = runBlocking {
         val orderId = placeOrder()
 
-        val order = service.startReturn(orderId, mapOf(lamp to 2)).unwrap()
+        val order = service.startReturn(orderId, Uuid.random(), mapOf(lamp to 2)).unwrap()
 
         assertEquals(ReturnStatus.Started, order.returns.single().status)
         assertEquals(null, inventory.findItem(lamp))
@@ -153,7 +155,7 @@ class ReturnServiceTest {
     fun testAReturnWaitsForAnUnavailableProcessorAndFinishesWhenItIsBack() = runBlocking {
         val orderId = placeOrder()
         unreachable.down = true
-        val _ = service.startReturn(orderId, mapOf(lamp to 1)).unwrap()
+        val _ = service.startReturn(orderId, Uuid.random(), mapOf(lamp to 1)).unwrap()
 
         running.runUntilSettled()
 
@@ -172,7 +174,7 @@ class ReturnServiceTest {
     @Test
     fun testEveryEventDeliveredAgainChangesNothing() = runBlocking {
         val orderId = placeOrder()
-        val _ = service.startReturn(orderId, mapOf(lamp to 2)).unwrap()
+        val _ = service.startReturn(orderId, Uuid.random(), mapOf(lamp to 2)).unwrap()
         running.runUntilSettled()
 
         // As if every group's place were lost, so every event is handled again
@@ -186,7 +188,7 @@ class ReturnServiceTest {
     @Test
     fun testARefusedRefundEndsTheReturnForAPersonToSortOut() = runBlocking {
         val orderId = placeOrder(refundFailingCard)
-        val _ = service.startReturn(orderId, mapOf(lamp to 1)).unwrap()
+        val _ = service.startReturn(orderId, Uuid.random(), mapOf(lamp to 1)).unwrap()
 
         running.runUntilSettled()
 
@@ -197,11 +199,40 @@ class ReturnServiceTest {
     @Test
     fun testTheOrderRefusesMoreThanCanComeBack() = runBlocking {
         val orderId = placeOrder()
-        val _ = service.startReturn(orderId, mapOf(lamp to 2)).unwrap()
+        val _ = service.startReturn(orderId, Uuid.random(), mapOf(lamp to 2)).unwrap()
 
         val error = OrderRefused(ReturnExceedsPurchase(lamp, returnable = 1, requested = 2))
-        assertEquals(error, service.startReturn(orderId, mapOf(lamp to 2)).getError())
+        assertEquals(error, service.startReturn(orderId, Uuid.random(), mapOf(lamp to 2)).getError())
         assertEquals(error, serviceLog.errors.last())
+        assertEquals(1, assertNotNull(orderRepository.findById(orderId)).returns.size)
+    }
+
+    @Test
+    fun testARequestSentAgainReturnsTheOrderWithoutStartingASecondReturn() = runBlocking {
+        val orderId = placeOrder()
+        val requestId = Uuid.random()
+        val first = service.startReturn(orderId, requestId, mapOf(lamp to 1)).unwrap()
+
+        // As if the first answer were lost, and the request sent again
+        val again = service.startReturn(orderId, requestId, mapOf(lamp to 1)).unwrap()
+
+        assertEquals(first.returns, again.returns)
+        assertEquals(emptyList(), serviceLog.errors)
+        running.runUntilSettled()
+        assertEquals(1, refunds().size)
+        assertEquals(1, inventory.findItem(lamp)?.onHand)
+    }
+
+    @Test
+    fun testARequestSentAgainWithOtherItemsIsRefused() = runBlocking {
+        val orderId = placeOrder()
+        val requestId = Uuid.random()
+        val order = service.startReturn(orderId, requestId, mapOf(lamp to 1)).unwrap()
+
+        assertEquals(
+            OrderRefused(ReturnRequestReused(order.returns.single().id)),
+            service.startReturn(orderId, requestId, mapOf(lamp to 2)).getError()
+        )
         assertEquals(1, assertNotNull(orderRepository.findById(orderId)).returns.size)
     }
 
@@ -209,6 +240,6 @@ class ReturnServiceTest {
     fun testAnUnknownOrderIsReported() = runBlocking {
         val orderId = OrderId.random()
 
-        assertEquals(OrderRefused(OrderNotFound(orderId)), service.startReturn(orderId, mapOf(lamp to 1)).getError())
+        assertEquals(OrderRefused(OrderNotFound(orderId)), service.startReturn(orderId, Uuid.random(), mapOf(lamp to 1)).getError())
     }
 }

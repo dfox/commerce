@@ -14,7 +14,7 @@ type Subscription = {
   name: string;
   source: string;
   backlog: number;
-  parked: number;
+  deadLetters: number;
   lastError: string | null;
   partitions: PartitionProgress[];
 };
@@ -89,7 +89,7 @@ export function SubscriptionsTable({ onError }: { onError: (message: string) => 
             <th scope="col">{t("admin.source")}</th>
             <th scope="col">{t("admin.handled")}</th>
             <th scope="col" className="number">{t("admin.backlog")}</th>
-            <th scope="col" className="number">{t("admin.parked")}</th>
+            <th scope="col" className="number">{t("admin.deadLetters")}</th>
             <th scope="col">{t("admin.lastError")}</th>
           </tr>
         </thead>
@@ -104,7 +104,7 @@ export function SubscriptionsTable({ onError }: { onError: (message: string) => 
                 ))}
               </td>
               <td className="number">{subscription.backlog}</td>
-              <td className="number">{subscription.parked}</td>
+              <td className="number">{subscription.deadLetters}</td>
               <td>{subscription.lastError ?? "—"}</td>
             </tr>
           ))}

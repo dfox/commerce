@@ -3,7 +3,7 @@ package io.dfox.commerce
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.infrastructure.messaging.EventLog
-import io.dfox.commerce.infrastructure.messaging.EventParked
+import io.dfox.commerce.infrastructure.messaging.EventDeadLettered
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.JsonMessages
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
@@ -308,13 +308,13 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsWhereAParkedRecordIsAndWhatItHeld() = runBlocking {
+    fun testLogsWhereADeadLetterIsAndWhatItHeld() = runBlocking {
         val event = StockRestocked(RestockId.random())
         val log = InMemoryEventLog(TopicSpecs.inventory, partitionCount = 1)
         log.publish(event)
         val record = log.readAll().toList().single()
 
-        val json = logged(EventParked(at, group = "test", record, attempts = 10, lastError = "Down")).single().json()
+        val json = logged(EventDeadLettered(at, group = "test", record, attempts = 10, lastError = "Down")).single().json()
 
         assertEquals("inventory", json["payload"]["record"]["log"].asText())
         assertEquals("p0@0", json["payload"]["record"]["position"].asText())

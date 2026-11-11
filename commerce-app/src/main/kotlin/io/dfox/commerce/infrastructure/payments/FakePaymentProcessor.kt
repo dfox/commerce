@@ -147,6 +147,14 @@ class FakePaymentProcessor(
     override suspend fun findCapture(reference: String): Result<Capture?, PaymentError> =
         read(ACCOUNT) { Ok(store.find(CAPTURES_BY_REFERENCE, reference)?.let(::captureOf)) }
 
+    override suspend fun findAuthorizations(reference: String): Result<List<Authorization>, PaymentError> =
+        read(ACCOUNT) {
+            // Only a few are ever held for one payment, so one read finds them all
+            val ids = store.findMembers(heldFor(reference), after = null, limit = Int.MAX_VALUE)
+            val held = store.findAll(AUTHORIZATIONS, ids)
+            Ok(ids.mapNotNull { held[it] }.map { Authorization(it.authorizationId, it.amount, it.reference) })
+        }
+
     /** What has happened to the authorization, as a vendor's dashboard would show it */
     suspend fun findStatus(authorizationId: String): Status? =
         read(ACCOUNT) {
@@ -223,7 +231,10 @@ class FakePaymentProcessor(
         }
         batch.put(ANSWERS, event.idempotencyKey, event)
         when (event) {
-            is PaymentAuthorized -> batch.put(AUTHORIZATIONS, event.authorizationId, event)
+            is PaymentAuthorized -> {
+                batch.put(AUTHORIZATIONS, event.authorizationId, event)
+                batch.index(heldFor(event.reference), event.authorizationId)
+            }
             is PaymentCaptured -> {
                 close(event.authorizationId, event, batch)
                 batch.put(CAPTURES, event.captureId, event)
@@ -241,10 +252,10 @@ class FakePaymentProcessor(
 
     /** Records [closing] as what happened to the authorization. Its webhooks share its reference, so they're read in order. */
     private suspend fun close(authorizationId: String, closing: PaymentEvent, batch: StoreBatch) {
-        if (batch.find(AUTHORIZATIONS, authorizationId) == null) {
-            throw IllegalStateException("$authorizationId was closed before it was held")
-        }
+        val authorized = batch.find(AUTHORIZATIONS, authorizationId)
+            ?: throw IllegalStateException("$authorizationId was closed before it was held")
         batch.put(CLOSINGS, authorizationId, closing)
+        batch.unindex(heldFor(authorized.reference), authorizationId)
     }
 
     companion object {
@@ -267,6 +278,9 @@ class FakePaymentProcessor(
 
         /** How much of each capture has gone back */
         val REFUNDED = ValueSpec<Money>("payment-refunded")
+
+        /** The authorizations still held for the payment named [reference] */
+        private fun heldFor(reference: String) = "payment-held:$reference"
 
         /** The account's latest webhook, whose sequence number the next one follows */
         val LATEST = ValueSpec<PaymentEvent>("payment-latest")

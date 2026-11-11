@@ -28,7 +28,7 @@ Choreography needs events to arrive, but a `SharedFlow` can drop them, and nothi
 
 **Each event has a key**, such as its order's ID, and the log keeps events with the same key in order. So a return's `ReturnAccepted` and `RefundIssued` stay in order, while events about different orders can be handled side by side. A failure only holds up its own partition.
 
-**A consumer says what happened, and the log decides what to do.** `Subscription` polls, decodes and handles each record, then calls `acknowledge` or `retryLater`. The retry policy is the log's: a record is tried again 200ms later, then 400ms, and so on, doubling up to 30 seconds. After 10 failures in a row, which is about 80 seconds, the log parks it so that the records behind it can go on, and the subscription reports `EventParked` to the operations topic for a person to look at. A record that can't be decoded fails the same way. A handler that throws is a bug, so it's reported as `SubscriptionHandlerFailed`, and its record is tried again like any other.
+**A consumer says what happened, and the log decides what to do.** `Subscription` polls, decodes and handles each record, then calls `acknowledge` or `retryLater`. The retry policy is the log's: a record is tried again 200ms later, then 400ms, and so on, doubling up to 30 seconds. After 10 failures in a row, which is about 80 seconds, the log sets it aside as a dead letter so that the records behind it can go on, and the subscription reports `EventDeadLettered` to the operations topic for a person to look at. A record that can't be decoded fails the same way. A handler that throws is a bug, so it's reported as `SubscriptionHandlerFailed`, and its record is tried again like any other.
 
 **Waking up is only a hint.** A subscription asks its consumer to wait for a record to arrive or be due again, as Kafka's `poll` does, and also polls every second, so a missed signal costs a second at most, never an event.
 
@@ -66,7 +66,7 @@ The handlers are ordinary service methods, such as `InventoryService.handle` and
 
 ## Seeing it lag
 
-Choreography is eventually consistent, so the admin page's **Subscriptions** view shows, for each subscription, how far it has got in each partition, its backlog, how many events it has parked, and its latest error. It refreshes every second. Starting a return, or paying for a checkout, shows the counts move and then settle.
+Choreography is eventually consistent, so the admin page's **Subscriptions** view shows, for each subscription, how far it has got in each partition, its backlog, how many of its events became dead letters, and its latest error. It refreshes every second. Starting a return, or paying for a checkout, shows the counts move and then settle.
 
 ## Trade-offs
 
@@ -102,7 +102,7 @@ The messaging is shaped so that a broker can replace the in-memory log without c
 | `PartitionOffset` | The same: a partition and offset | A `MessageId` |
 | A consumer group's committed offsets | `commitSync` as each record is acknowledged | Acknowledgements, kept by the broker |
 | `retryLater` and backoff | The consumer pauses the partition, and seeks back to the record once it's due | Negative acknowledgement with a redelivery backoff |
-| Parking after 10 attempts | A copy on the group's parked topic, such as `commerce.sales.inventory-from-sales.parked`, saying why in its headers | A dead-letter policy |
+| A dead letter after 10 attempts | A copy on the group's dead-letter topic, such as `commerce.sales.inventory-from-sales.dead-letters`, saying why in its headers | A dead-letter policy |
 | `readAll` for a rebuild | A consumer with no group, reading every partition from the start, a poll at a time, up to the end offsets it found first | A reader from `MessageId.earliest` up to the last message ID it found first |
 | `progress` and the backlog | The group's place against each partition's end | Subscription backlog |
 
@@ -116,8 +116,8 @@ Some choices make the move easier:
 
 - **Positions are opaque.** `LogPosition` is only passed back to the log that made it, because a Kafka offset is a number in a partition, and a Pulsar `MessageId` isn't a number at all.
 - **The consumer reports outcomes rather than moving a checkpoint.** Kafka and Pulsar retry in different ways, so `Subscription` only says whether a record was handled, and the log carries that out.
-- **Logs carry events, not bytes.** Encoding belongs to the log, so a broker's log can use its own format, such as Avro, and the in-memory log needn't encode at all. A record the log can't read still arrives, as an `EventDecodeFailed`, so it's retried and parked rather than lost. See [Integration events on the wire](events.md#integration-events-on-the-wire).
+- **Logs carry events, not bytes.** Encoding belongs to the log, so a broker's log can use its own format, such as Avro, and the in-memory log needn't encode at all. A record the log can't read still arrives, as an `EventDecodeFailed`, so it's retried and set aside as a dead letter rather than lost. See [Integration events on the wire](events.md#integration-events-on-the-wire).
 - **One contract for every log.** `EventLogContract`, in `commerce-messaging`'s test fixtures, says what a log must do, partition by partition, so a broker's log can be held to the same rules as the one the other tests use.
 - **Status is a backlog.** Both brokers report how far behind a consumer is, but neither has one global position to compare, so the panel shows a backlog and each partition's progress.
 
-What would still need work *(inferred)*: a schema registry with a compatibility rule once the contexts are deployed separately and can't change together, joining consumer groups when a subscription runs on more than one server, replaying parked records, and a database, so that the topics needn't be emptied at every start.
+What would still need work *(inferred)*: a schema registry with a compatibility rule once the contexts are deployed separately and can't change together, joining consumer groups when a subscription runs on more than one server, and replaying dead letters.

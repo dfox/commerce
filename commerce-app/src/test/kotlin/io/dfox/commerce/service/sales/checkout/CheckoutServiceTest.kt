@@ -1,6 +1,7 @@
 package io.dfox.commerce.service.sales.checkout
 
 import io.dfox.commerce.domain.payments.PaymentFailed
+import com.github.michaelbull.result.andThen
 import io.dfox.commerce.infrastructure.payments.sent
 import io.dfox.commerce.infrastructure.payments.webhooks
 import io.dfox.commerce.service.RecordingServiceLog
@@ -48,6 +49,7 @@ import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.inventory.ReleaseReason
+import io.dfox.commerce.domain.inventory.Reservation
 import io.dfox.commerce.domain.inventory.ReservationRequest
 import io.dfox.commerce.domain.inventory.ReservationLine
 import io.dfox.commerce.domain.inventory.ReservationStatus
@@ -73,6 +75,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import io.dfox.commerce.service.ProductShortage
@@ -289,6 +292,42 @@ class CheckoutServiceTest {
 
         assertEquals(CheckoutStarting(cartId), racingService.start(cartId).getError())
         assertStock(productA, 5, 2)
+    }
+
+    /** A reservation for the cart, as if a start reserved its stock and then stopped before recording its checkout */
+    private suspend fun strandedReservation(): Reservation =
+        inventory.reserve(
+            ReservationRequest(
+                id = ReservationId.random(),
+                holder = cartId.toString(),
+                lines = listOf(ReservationLine(productA, 2)),
+                expiresAt = time + holdDuration
+            ),
+            time
+        ).unwrap()
+
+    @Test
+    fun testAStartThatStoppedBeforeRecordingItsCheckoutIsReplacedOnTheNextStart() = runBlocking {
+        saveCart()
+        val stranded = strandedReservation()
+        time += 2.minutes
+
+        val checkout = service.start(cartId).unwrap().checkout
+
+        assertEquals(CheckoutStatus.Active, checkout.status)
+        assertEquals(ReservationStatus.Released(ReleaseReason.REQUESTED), inventory.findReservation(stranded.id)?.status)
+        // Only the new checkout holds the cart's stock
+        assertStock(productA, 5, 2)
+    }
+
+    @Test
+    fun testAReservationWithoutACheckoutIsLeftWhileItsStartMayStillBeRecordingIt() = runBlocking {
+        saveCart()
+        val reserving = strandedReservation()
+        time += 10.seconds
+
+        assertEquals(CheckoutStarting(cartId), service.start(cartId).getError())
+        assertEquals(ReservationStatus.Active, inventory.findReservation(reserving.id)?.status)
     }
 
     /**
@@ -1045,6 +1084,107 @@ class CheckoutServiceTest {
         assertEquals(PaymentRefused(ProcessorPaymentUnavailable), down.complete(checkout.id, succeedingCard).getError())
         assertEquals(CheckoutStatus.Active, status(checkout.id))
         assertCartUntouched()
+    }
+
+    /** The service as it is, but paying through [processor] */
+    private fun payingThrough(processor: PaymentProcessor) =
+        CheckoutService(
+            cartRepository,
+            productRepository,
+            inventory,
+            checkoutRepository,
+            orderRepository,
+            processor,
+            holdDuration,
+            serviceLog = serviceLog
+        ) { time }
+
+    /** The authorization the processor sent a webhook for, which is the only one in these tests */
+    private suspend fun authorizationId() = paymentEvents().filterIsInstance<PaymentAuthorized>().single().authorizationId
+
+    @Test
+    fun testACaptureThatFailsVoidsTheHoldAndLeavesTheCheckoutActive() = runBlocking {
+        saveCart()
+        val failing = object : PaymentProcessor by paymentProcessor {
+            override suspend fun capture(authorizationId: String, idempotencyKey: String) = Err(ProcessorPaymentUnavailable)
+        }
+        val checkout = service.start(cartId).unwrap().checkout
+
+        assertEquals(PaymentRefused(ProcessorPaymentUnavailable), payingThrough(failing).complete(checkout.id, succeedingCard).getError())
+
+        assertEquals(CheckoutStatus.Active, status(checkout.id))
+        assertEquals(FakePaymentProcessor.Status.VOIDED, paymentProcessor.findStatus(authorizationId()))
+        assertCartUntouched()
+    }
+
+    @Test
+    fun testAnAuthorizationWhoseAnswerWasLostIsVoided() = runBlocking {
+        saveCart()
+        // It holds the money, but the answer never arrives
+        val losing = object : PaymentProcessor by paymentProcessor {
+            override suspend fun authorize(amount: Money, method: PaymentMethod, reference: String, idempotencyKey: String) =
+                paymentProcessor.authorize(amount, method, reference, idempotencyKey).andThen { Err(ProcessorPaymentUnavailable) }
+        }
+        val checkout = service.start(cartId).unwrap().checkout
+
+        assertEquals(PaymentRefused(ProcessorPaymentUnavailable), payingThrough(losing).complete(checkout.id, succeedingCard).getError())
+
+        assertEquals(CheckoutStatus.Active, status(checkout.id))
+        assertEquals(FakePaymentProcessor.Status.VOIDED, paymentProcessor.findStatus(authorizationId()))
+    }
+
+    @Test
+    fun testACaptureWhoseAnswerWasLostStillCompletesTheSale() = runBlocking {
+        saveCart()
+        // It takes the money, but the answer never arrives
+        val losing = object : PaymentProcessor by paymentProcessor {
+            override suspend fun capture(authorizationId: String, idempotencyKey: String) =
+                paymentProcessor.capture(authorizationId, idempotencyKey).andThen { Err(ProcessorPaymentUnavailable) }
+        }
+        val checkout = service.start(cartId).unwrap().checkout
+
+        val completed = payingThrough(losing).complete(checkout.id, succeedingCard).unwrap()
+
+        assertEquals(CheckoutStatus.Completed, completed.checkout.status)
+        assertEquals(checkout.id.value, orderRepository.findPage(after = null, Page.SIZE).items.single().id.value)
+        assertEquals(1, paymentEvents().filterIsInstance<PaymentCaptured>().size)
+    }
+
+    @Test
+    fun testAFailedPaymentTheProcessorCantExplainWaitsForRecoveryToReleaseItsHold() = runBlocking {
+        saveCart()
+        val down = object : PaymentProcessor by paymentProcessor {
+            override suspend fun capture(authorizationId: String, idempotencyKey: String) = Err(ProcessorPaymentUnavailable)
+            override suspend fun findCapture(reference: String) = Err(ProcessorPaymentUnavailable)
+        }
+        val checkout = service.start(cartId).unwrap().checkout
+
+        assertEquals(PaymentRefused(ProcessorPaymentUnavailable), payingThrough(down).complete(checkout.id, succeedingCard).getError())
+        // Its hold may still be on the card, so it isn't let go until the processor can say
+        assertEquals(CheckoutStatus.Completing, status(checkout.id))
+
+        time += 6.minutes
+        assertEquals(listOf<ServiceEvent>(CompletionsRecovered(time, completed = 0, abandoned = 1)), service.recoverCompletions())
+
+        assertEquals(CheckoutStatus.Active, status(checkout.id))
+        assertEquals(FakePaymentProcessor.Status.VOIDED, paymentProcessor.findStatus(authorizationId()))
+    }
+
+    @Test
+    fun testRecoveryWaitsWhileAHoldCantBeVoided() = runBlocking {
+        val checkout = stoppedWhilePaying(paid = false)
+        val _ = paymentProcessor.authorize(checkout.total, succeedingCard, checkout.id.toString(), "stopped:authorize").unwrap()
+        time += 6.minutes
+        val down = object : PaymentProcessor by paymentProcessor {
+            override suspend fun void(authorizationId: String, idempotencyKey: String) = Err(ProcessorPaymentUnavailable)
+        }
+
+        assertEquals(emptyList(), payingThrough(down).recoverCompletions())
+        assertEquals(CheckoutStatus.Completing, status(checkout.id))
+
+        val _ = service.recoverCompletions()
+        assertEquals(CheckoutStatus.Active, status(checkout.id))
+        assertEquals(FakePaymentProcessor.Status.VOIDED, paymentProcessor.findStatus(authorizationId()))
     }
 
     /**

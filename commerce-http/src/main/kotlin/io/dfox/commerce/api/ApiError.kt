@@ -54,6 +54,9 @@ sealed class ApiError(val code: String) {
 
     data object NothingToReturn: ApiError("NOTHING_TO_RETURN")
 
+    /** The request that started a return was sent again with other items */
+    data object ReturnRequestReused: ApiError("RETURN_REQUEST_REUSED")
+
     /** [returnable] is how many of the product can still come back */
     data class ReturnExceedsPurchase(val productId: Uuid, val returnable: Int): ApiError("RETURN_EXCEEDS_PURCHASE")
 

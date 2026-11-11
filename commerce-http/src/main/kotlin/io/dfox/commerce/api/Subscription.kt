@@ -10,7 +10,7 @@ data class Subscription(
     val name: String,
     val source: String,
     val backlog: Long,
-    val parked: Int,
+    val deadLetters: Int,
     val lastError: String?,
     val partitions: List<PartitionProgress>
 )
@@ -23,7 +23,7 @@ fun SubscriptionStatus.toApi(): Subscription =
         name,
         source,
         backlog,
-        parked,
+        deadLetters,
         lastError,
         partitions = partitions.map { PartitionProgress(it.partition, it.handled, it.end) }
     )

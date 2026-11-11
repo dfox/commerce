@@ -49,7 +49,7 @@ data class PartitionOffset(val partition: Int, val offset: Long) : LogPosition {
  * [partitionCount] partitions by key, so only records with the same key keep their order, and each
  * group has a committed offset per partition. Events are kept as they are, since nothing outside
  * the process reads them, so a record can always be read. A record that fails is tried again after [retryDelay], doubling up to
- * [maxRetryDelay], and is parked after [maxAttempts], which rides out an outage of a minute or so.
+ * [maxRetryDelay], and becomes a dead letter after [maxAttempts], which rides out an outage of a minute or so.
  * With a [retention], each partition keeps only its newest records, and a group that falls
  * further behind than that skips the rest, as Kafka's retention does.
  */
@@ -168,7 +168,7 @@ class InMemoryEventLog<E : Any>(
         val committed = LongArray(partitionCount)
         val attempts = IntArray(partitionCount)
         val retryAt = arrayOfNulls<Instant>(partitionCount)
-        var parked = 0
+        var deadLetters = 0
         var lastError: String? = null
 
         /** The next offset to read in [partition], past anything retention dropped */
@@ -218,7 +218,7 @@ class InMemoryEventLog<E : Any>(
             }
         }
 
-        override suspend fun retryLater(record: LogRecord<E>, reason: String): EventParked? =
+        override suspend fun retryLater(record: LogRecord<E>, reason: String): EventDeadLettered? =
             lock.withLock {
                 val state = state()
                 val partition = positionOf(record).partition
@@ -228,8 +228,8 @@ class InMemoryEventLog<E : Any>(
                     state.committed[partition] = positionOf(record).offset + 1
                     state.attempts[partition] = 0
                     state.retryAt[partition] = null
-                    state.parked += 1
-                    EventParked(
+                    state.deadLetters += 1
+                    EventDeadLettered(
                         createdAt = clock(),
                         group,
                         record,
@@ -252,7 +252,7 @@ class InMemoryEventLog<E : Any>(
                 }
                 ConsumerProgress(
                     backlog = progress.sumOf { it.end - it.handled },
-                    parked = state.parked,
+                    deadLetters = state.deadLetters,
                     lastError = state.lastError,
                     partitions = progress
                 )

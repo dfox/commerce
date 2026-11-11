@@ -8,7 +8,7 @@ import kotlin.time.Instant
 /**
  * One consumer group's view of a log. It says what happened to each record, and the log decides
  * how to carry that out: Kafka commits an offset or seeks back, Pulsar acknowledges or negatively
- * acknowledges, and each has its own way to retry and to park a record that keeps failing.
+ * acknowledges, and each has its own way to retry and to set aside a record that keeps failing, as a dead letter.
  */
 interface EventConsumer<E : Any> {
     val group: String
@@ -26,9 +26,9 @@ interface EventConsumer<E : Any> {
 
     /**
      * [record] failed, for [reason], so it's delivered again later. After too many failures the
-     * log parks it, so that the records behind it can go on, and says so.
+     * log sets it aside as a dead letter, so that the records behind it can go on, and says so.
      */
-    suspend fun retryLater(record: LogRecord<E>, reason: String): EventParked?
+    suspend fun retryLater(record: LogRecord<E>, reason: String): EventDeadLettered?
 
     suspend fun progress(): ConsumerProgress
 }
@@ -36,7 +36,7 @@ interface EventConsumer<E : Any> {
 /** How far a group has got: [backlog] records still to handle, of which [partitions] has the detail */
 data class ConsumerProgress(
     val backlog: Long,
-    val parked: Int,
+    val deadLetters: Int,
     val lastError: String?,
     val partitions: List<PartitionProgress>
 )
@@ -45,7 +45,7 @@ data class ConsumerProgress(
  * A record failed [attempts] times, so the log set it aside, and the group moved past it. A
  * person has to look at it, which with a broker would be on a dead-letter topic.
  */
-data class EventParked(
+data class EventDeadLettered(
     override val createdAt: Instant,
     val group: String,
     val record: LogRecord<*>,

@@ -29,8 +29,8 @@ data class SubscriptionHandlerFailed(
 /**
  * Hands each event in [log] to [handle], as the consumer group [name]. It says only what happened
  * to each record, handled or to be tried again, and the log decides how: when to retry, and when
- * to park one that keeps failing. Every event can arrive more than once, so [handle] must be safe
- * to run twice. A handler that throws, and a record that's parked, are reported to [serviceLog].
+ * to set one that keeps failing aside as a dead letter. Every event can arrive more than once, so [handle] must be safe
+ * to run twice. A handler that throws, and a record that becomes a dead letter, are reported to [serviceLog].
  */
 class Subscription<E : IntegrationEvent> private constructor(
     val name: String,
@@ -70,7 +70,7 @@ class Subscription<E : IntegrationEvent> private constructor(
                     handled += 1
                 }
                 else {
-                    consumer.retryLater(record, error)?.let { parked -> serviceLog.recordEvent(parked) }
+                    consumer.retryLater(record, error)?.let { deadLetter -> serviceLog.recordEvent(deadLetter) }
                     failed = true
                     break
                 }
@@ -85,7 +85,7 @@ class Subscription<E : IntegrationEvent> private constructor(
             name,
             source = log.name,
             backlog = progress.backlog,
-            parked = progress.parked,
+            deadLetters = progress.deadLetters,
             lastError = progress.lastError,
             partitions = progress.partitions
         )

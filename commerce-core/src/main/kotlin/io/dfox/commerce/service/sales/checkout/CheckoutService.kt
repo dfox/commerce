@@ -109,27 +109,50 @@ class CheckoutService(
         )
         return inventory.reserve(request, at).mapBoth(
             success = { reserved -> recordAndHold(cart, reserved, products, at) },
-            failure = { error -> reservationRefused(cart.id, error, products) }
+            failure = { error -> reservationRefused(cart, error, products, at) }
         )
     }
 
     /** Why reserving didn't start a checkout, which isn't an error if another request started one */
     private suspend fun reservationRefused(
-        cartId: CartId,
+        cart: Cart,
         error: InventoryError,
-        products: Map<ProductId, Product>
+        products: Map<ProductId, Product>,
+        at: Instant
     ): Result<Checkout, CheckoutServiceError> =
         when (error) {
-            // Another request reserved first, and has recorded its checkout unless it's part way
+            // Another request reserved first, and has recorded its checkout unless it's part way,
+            // or stopped part way
             is ActiveReservationExists ->
-                checkoutRepository.findOpen(cartId)?.let { Ok(it) } ?: Err(CheckoutStarting(cartId))
+                checkoutRepository.findOpen(cart.id)?.let { Ok(it) } ?: replaceIfStranded(cart, error.existing, products, at)
             is RepositoryInsufficientStock -> Err(error.toServiceError(products))
             // Reserving only refuses for those two reasons
             is ReservationNotFound, is ReservationClosed, is ReservationBeingBought, is InvalidStockQuantity,
             is RepositoryStockLimitExceeded, is StockAlreadyReturned, is ReservationAlreadyExists,
             is ReservationVersionConflict ->
-                throw IllegalStateException("Unexpected error reserving for cart $cartId: $error")
+                throw IllegalStateException("Unexpected error reserving for cart ${cart.id}: $error")
         }
+
+    /**
+     * The cart's open reservation has no checkout. One asked for in the last [STRANDED_AFTER]
+     * belongs to a request that's still starting a checkout, so the caller is asked to try again.
+     * An older one was left by a request that stopped between reserving and recording its
+     * checkout, so it's released, which gives its stock back, and the cart reserves again.
+     */
+    private suspend fun replaceIfStranded(
+        cart: Cart,
+        reservation: Reservation,
+        products: Map<ProductId, Product>,
+        at: Instant
+    ): Result<Checkout, CheckoutServiceError> {
+        if (reservation.requestedAt > at - STRANDED_AFTER) {
+            return Err(CheckoutStarting(cart.id))
+        }
+        inventory.release(reservation.id, at).onErr { error ->
+            throw IllegalStateException("Could not release ${reservation.id}, which no checkout holds: $error")
+        }
+        return reserveAndHold(cart, products, at)
+    }
 
     /**
      * Records the checkout with today's prices, then holds the cart at the version it was read
@@ -278,13 +301,24 @@ class CheckoutService(
             }
             .mapBoth (
                 success = { capture -> Ok(finishCompletion(checkout, products, capture.id)) },
-                failure = { error -> abandon(checkout, PaymentRefused(error)) }
+                failure = { error -> settle(checkout, PaymentRefused(error)) }
             )
 
     /**
-     * Nothing was taken, so the checkout carries on, still holding its stock and its cart. A hold
-     * left by a failed capture is dropped by the card's issuer when it lapses.
+     * A payment that failed may have got further than its answer said, such as an authorization or
+     * a capture whose answer was lost, so the processor is asked what happened, as recovery does.
+     * Money that was taken finishes the sale. Otherwise any hold left on the card is voided and the
+     * checkout carries on. If the processor can't say, the checkout stays completing, still
+     * holding its stock and cart, until recovery settles it, so no money is forgotten.
      */
+    private suspend fun settle(checkout: Checkout, error: CheckoutServiceError): Result<Checkout, CheckoutServiceError> =
+        when (recover(checkout, clock())) {
+            Recovered.COMPLETED ->
+                Ok(checkoutRepository.findById(checkout.id) ?: throw IllegalStateException("Completed checkout ${checkout.id} is missing"))
+            Recovered.ABANDONED, null -> Err(error)
+        }
+
+    /** No payment was tried, so nothing was taken, and the checkout carries on, still holding its stock and its cart */
     private suspend fun abandon(
         checkout: Checkout,
         error: CheckoutServiceError
@@ -473,7 +507,10 @@ class CheckoutService(
 
     private enum class Recovered { COMPLETED, ABANDONED }
 
-    /** How [checkout] was settled, or null if the processor can't say yet, so the next run asks again */
+    /**
+     * How [checkout] was settled, or null if the processor can't say yet, or can't yet release a
+     * hold, so the next run tries again
+     */
     private suspend fun recover(checkout: Checkout, at: Instant): Recovered? =
         paymentProcessor.findCapture(checkout.id.toString()).mapBoth(
             success = { capture ->
@@ -481,9 +518,11 @@ class CheckoutService(
                     finishPaid(checkout, capture.id, at)
                     Recovered.COMPLETED
                 }
-                else {
-                    abandonUnpaid(checkout, at)
+                else if (abandonUnpaid(checkout, at)) {
                     Recovered.ABANDONED
+                }
+                else {
+                    null
                 }
             },
             failure = { null }
@@ -504,8 +543,15 @@ class CheckoutService(
         val _ = finishCompletion(checkout, products, captureId)
     }
 
-    /** No money was taken, so the stock is unpinned, finishing an unpin that stopped part way, and paying can begin again */
-    private suspend fun abandonUnpaid(checkout: Checkout, at: Instant) {
+    /**
+     * No money was taken, so any hold still on the card is voided, the stock is unpinned, finishing
+     * an unpin that stopped part way, and paying can begin again. False if a hold couldn't be
+     * voided yet, which leaves the checkout as it was.
+     */
+    private suspend fun abandonUnpaid(checkout: Checkout, at: Instant): Boolean {
+        if (!voidHolds(checkout)) {
+            return false
+        }
         val reservation = inventory.findReservation(checkout.reservationId)
         val unpinned = if (reservation?.status == ReservationStatus.Pinned) {
             inventory.unpin(checkout.reservationId)
@@ -518,6 +564,22 @@ class CheckoutService(
         }
         // A conflict means the request finished after all, which leaves the checkout as it said
         val _ = checkoutRepository.save(paying(checkout).abandon(clock()))
+        return true
+    }
+
+    /**
+     * Voids every authorization the processor still holds for [checkout], saying whether it could.
+     * Each is voided under a key of its own, so a void that's repeated after a lost answer is safe.
+     */
+    private suspend fun voidHolds(checkout: Checkout): Boolean {
+        val held = paymentProcessor.findAuthorizations(checkout.id.toString()).getOrElse { return false }
+        return held.all { authorization ->
+            paymentProcessor.void(authorization.id, idempotencyKey = "${authorization.id}:void").mapBoth(
+                success = { true },
+                // Captured or voided since it was found, so it holds nothing more
+                failure = { error -> error is AuthorizationClosed }
+            )
+        }
     }
 
     /**
@@ -587,5 +649,9 @@ class CheckoutService(
         // Far longer than any request takes to pay, so a checkout still completing after it was left
         // by a request that stopped. With a real processor, its slowest call would decide this.
         val RECOVERY_AFTER = 5.minutes
+
+        // Far longer than any request takes to start a checkout, so a reservation without one
+        // after it was left by a request that stopped
+        val STRANDED_AFTER = 1.minutes
     }
 }

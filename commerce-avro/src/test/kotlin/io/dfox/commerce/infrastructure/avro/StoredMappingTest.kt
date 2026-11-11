@@ -79,7 +79,8 @@ class StoredMappingTest {
             holder = cartId.toString(),
             lines = listOf(ReservationLine(productId, 2), ReservationLine(otherProductId, 1)),
             expiresAt = at + 15.minutes,
-            status = status
+            status = status,
+            requestedAt = at
         )
 
     @Test
