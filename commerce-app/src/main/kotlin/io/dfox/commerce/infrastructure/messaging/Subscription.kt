@@ -5,7 +5,6 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.getError
-import io.dfox.commerce.domain.IntegrationEvent
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceFailure
 import io.dfox.commerce.service.ServiceLog
@@ -44,7 +43,7 @@ data class DeadLetterRecordFailed(
  * safe to run twice and must check the current state. A handler that throws, and a record that
  * becomes a dead letter, are reported to [serviceLog].
  */
-class Subscription<E : IntegrationEvent> private constructor(
+class Subscription<E : Any> private constructor(
     val name: String,
     private val log: EventLog<E>,
     private val serviceLog: ServiceLog,
@@ -156,7 +155,7 @@ class Subscription<E : IntegrationEvent> private constructor(
          * A subscription whose [handle] is given each record with its event, for a handler that
          * keeps track of where it has got to in [log], so that it can pass over what it has done
          */
-        fun <E : IntegrationEvent> withRecords(
+        fun <E : Any> withRecords(
             name: String,
             log: EventLog<E>,
             serviceLog: ServiceLog,

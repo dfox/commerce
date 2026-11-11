@@ -3,6 +3,8 @@ package io.dfox.commerce.service.sales.checkout
 import io.dfox.commerce.domain.sales.cart.CartError
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.checkout.CheckoutError
+import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
+import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.payments.PaymentError
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -44,6 +46,12 @@ sealed interface CheckoutServiceError : ServiceError {
      * checkout that was being completed is still active.
      */
     data class ProductsNotFound(val cartId: CartId, val productIds: Set<ProductId>): CheckoutServiceError
+
+    /**
+     * The processor took money for a checkout that isn't being paid for, which only a completing
+     * one can be, so the money was taken for nothing, and a person has to refund it
+     */
+    data class PaidCheckoutNotCompleting(val checkoutId: CheckoutId, val status: CheckoutStatus): CheckoutServiceError
 
     data class CheckoutExpiryFailed(
         override val createdAt: Instant,

@@ -11,6 +11,8 @@ import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.service.inventory.InventoryService
 import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.sales.published.CheckoutPaid
+import com.github.michaelbull.result.Ok
 import io.dfox.commerce.domain.sales.checkout.*
 import io.dfox.commerce.infrastructure.sales.checkout.EventSourcedCheckoutRepository
 import io.dfox.commerce.domain.payments.InvalidPaymentMethod as ProcessorInvalidPaymentMethod
@@ -1228,6 +1230,75 @@ class CheckoutServiceTest {
         assertEquals(null, cartRepository.findCart(cartId)?.checkoutId)
         assertStock(productA, 3, 0)
         assertStock(productB, 2, 0)
+    }
+
+    /** The webhook the processor sent when it took the checkout's money, which is the only capture in these tests */
+    private suspend fun captured() = paymentEvents().filterIsInstance<PaymentCaptured>().single()
+
+    private suspend fun orders() = orderRepository.findPage(after = null, Page.SIZE).items
+
+    private suspend fun paidCheckouts() = salesLog.events().filterIsInstance<CheckoutPaid>()
+
+    @Test
+    fun testTheCaptureWebhookFinishesASaleWhoseRequestStoppedAfterTakingTheMoneyWithoutWaitingForRecovery() = runBlocking {
+        val checkout = stoppedWhilePaying(paid = true)
+
+        // No time has passed, so recovery would leave it alone
+        assertEquals(Ok(Unit), service.handle(captured()))
+
+        assertEquals(CheckoutStatus.Completed, status(checkout.id))
+        assertEquals(listOf(checkout.id.value), orders().map { it.id.value })
+        assertEquals(null, cartRepository.findCart(cartId)?.checkoutId)
+        assertStock(productA, 3, 0)
+        assertStock(productB, 2, 0)
+    }
+
+    @Test
+    fun testTheRequestAndTheWebhookFinishingASaleAtOnceRecordItOnce() = runBlocking {
+        saveCart()
+        val checkout = service.start(cartId).unwrap().checkout
+        // The webhook is handled just as the request, having paid, is about to check out the cart
+        cartRepository.beforeNextSave = { service.handle(captured()).unwrap() }
+
+        val completed = service.complete(checkout.id, succeedingCard).unwrap()
+
+        assertEquals(CheckoutStatus.Completed, completed.checkout.status)
+        assertEquals(1, orders().size)
+        assertEquals(1, paidCheckouts().size)
+        assertEquals(null, cartRepository.findCart(cartId)?.checkoutId)
+        assertStock(productA, 3, 0)
+    }
+
+    @Test
+    fun testACaptureWebhookForACompletedCheckoutChangesNothing() = runBlocking {
+        saveCart()
+        val checkout = service.start(cartId).unwrap().checkout
+        val _ = service.complete(checkout.id, succeedingCard).unwrap()
+
+        assertEquals(Ok(Unit), service.handle(captured()))
+
+        assertEquals(1, orders().size)
+        assertEquals(1, paidCheckouts().size)
+    }
+
+    @Test
+    fun testMoneyTakenForACheckoutThatIsntBeingPaidForIsLeftForAPerson() = runBlocking {
+        saveCart()
+        val checkout = service.start(cartId).unwrap().checkout
+        val authorization = paymentProcessor.authorize(
+            checkout.total,
+            succeedingCard,
+            reference = checkout.id.toString(),
+            idempotencyKey = "stray:authorize"
+        ).unwrap()
+        val _ = paymentProcessor.capture(authorization.id, "stray:capture").unwrap()
+        val error = PaidCheckoutNotCompleting(checkout.id, CheckoutStatus.Active)
+
+        assertEquals(Err(error), service.handle(captured()))
+
+        assertEquals(CheckoutStatus.Active, status(checkout.id))
+        assertEquals(emptyList(), orders())
+        assertEquals(error, serviceLog.errors.last())
     }
 
     @Test

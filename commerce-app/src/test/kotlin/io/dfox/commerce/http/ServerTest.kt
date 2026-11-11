@@ -2354,7 +2354,9 @@ class ServerTest {
     fun `complete and cancel return conflict while completing`() {
         val repository = InterleavingCartRepository()
 
-        serverTest(repository) {
+        // A processor of its own, whose capture webhook doesn't reach the subscription that would
+        // otherwise finish the sale while the request is held, so only the request finishes it
+        serverTest(repository, paymentProcessor = FakePaymentProcessor()) {
             val checkout = startCheckout()
             repository.beforeNextSave = {
                 listOf("complete", "cancel").forEach { action ->

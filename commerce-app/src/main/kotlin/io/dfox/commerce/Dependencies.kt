@@ -42,7 +42,6 @@ import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.messaging.TopicDomainEventFeed
 import io.dfox.commerce.infrastructure.messaging.TopicServiceLog
 import io.dfox.commerce.infrastructure.messaging.Topics
-import io.dfox.commerce.domain.IntegrationEvent
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceLog
 import com.github.michaelbull.result.Result
@@ -130,6 +129,8 @@ open class Dependencies(
             subscription("payments-from-sales", topics.sales, refundService::handle),
             subscription("sales-from-inventory", topics.inventory, returnService::handle),
             subscription("sales-from-payments", topics.payments, returnService::handle),
+            // The processor's webhooks, which finish a sale whose request stopped after paying
+            subscription("sales-from-payment-webhooks", topics.paymentWebhooks, checkoutService::handle),
             productSales.subscription
         ),
         deadLetters = deadLetterRepository
@@ -174,7 +175,7 @@ open class Dependencies(
     /** Where [source], such as a service, reports to, keyed by its name */
     private fun serviceLog(source: String): ServiceLog = TopicServiceLog(source, topics.operations)
 
-    private fun <E : IntegrationEvent> subscription(
+    private fun <E : Any> subscription(
         name: String,
         log: EventLog<E>,
         handle: suspend (E) -> Result<Unit, ServiceError>

@@ -40,13 +40,13 @@ Integration events aren't the only thing on the broker. Everything the applicati
 |---|---|---|---|---|
 | **Integration** | `sales`, `inventory`, `payments` | The order, restock or reference | The classes in each context's `published` package | Other contexts, the read models, the logger |
 | **Domain events** | `carts`, `checkouts`, `orders`, `products`, `stock` | The aggregate's ID | Each aggregate's events | `/events`, the logger |
-| **Webhooks** | `payment-webhooks` | The payment's reference | `PaymentEvent` | `/events`, the logger |
+| **Webhooks** | `payment-webhooks` | The payment's reference | `PaymentEvent` | Sales, which finishes a sale from its capture, `/events`, the logger |
 | **Dead letters** | `dead-letters` | The dead letter's ID | `DeadLetterEvent`: each record a subscription gave up on, and what a person did about it | The admin page, the logger |
 | **Operations** | `operations` | The service's name | `OperationRecord`, written only | The logger |
 
 **The topics are the store of record.** Products, carts, checkouts, orders, refunds, each product's stock, reservations and finished restocks are saved as their events in their topics, through a `EventSourcedRepository`, and each repository keeps a copy of its topic in a `Store`, built from the topic. The fake payment processor keeps its records the same way: each call it answers sends exactly one webhook, which is how it's saved, and its authorizations, captures, refunds and answers are built from them. Using a broker as an event store has two well-known problems, and this is how each is met:
 
-- **A topic can't refuse a write that conflicts.** So the version check happens against the store, holding the aggregate's lock until the store has the event. That's only safe with one copy of the application writing, which is [known gap 35](../README.md#choreography), along with the plan for running several.
+- **A topic can't refuse a write that conflicts.** So the version check happens against the store, holding the aggregate's lock until the store has the event. That's only safe with one copy of the application writing, which is [known gap 34](../README.md#choreography), along with the plan for running several.
 - **Loading one aggregate would mean reading a whole partition.** So nothing is loaded from the topic one at a time: the store keeps every aggregate, and the projection carries it on from where it got to in the topic. Only a store that starts empty reads the whole topic.
 
 A save changes the copy only once the topic has the event. If the topic doesn't confirm it, or the caller stops waiting, the event may or may not be there, so the projection runs again before that aggregate is used again. With no outbox between a save and its topic, there's no gap in which an event that was saved can be lost before it's sent.
@@ -61,9 +61,10 @@ A save changes the copy only once the topic has the event. If the topic doesn't 
 | `payments-from-sales` | Sales | Refunds on `RefundRequested`, and publishes `RefundSucceeded` or `RefundRejected` |
 | `sales-from-inventory` | Inventory | Records that a return is restocked on `StockRestocked`, which publishes `RefundRequested` |
 | `sales-from-payments` | Payments | Records a return as refunded, or its refund as failed |
+| `sales-from-payment-webhooks` | The processor's webhooks | Finishes a sale on `PaymentCaptured` if the request that paid didn't, such as when the server stopped. See [Completing](checkout.md#completing). |
 | `product-sales` | Sales | Keeps the [sales read model](events.md#sales-a-read-model-that-can-be-rebuilt), and the revenue total it adds up to, up to date from `SaleRecorded` and `RefundIssued` |
 
-The handlers are ordinary service methods, such as `InventoryService.handle` and `ReturnService.handle`, that return a `Result`, so services stay pure. The subscriptions that call them are in infrastructure, and `Dependencies` wires them up.
+The handlers are ordinary service methods, such as `InventoryService.handle` and `ReturnService.handle`, that return a `Result`, so services stay pure. Most read another context's integration events, but `sales-from-payment-webhooks` reads the processor's webhooks, as a real shop's webhook endpoint would hear from the vendor, so a `Subscription` takes any kind of event. The subscriptions that call them are in infrastructure, and `Dependencies` wires them up.
 
 ## Seeing it lag
 
@@ -95,7 +96,7 @@ A record that a subscription fails to handle 10 times is set aside, so that the 
 
 - **It couldn't be read.** A reader in one build knows every schema it has recorded, so this means a record from a newer version, such as after a rollback. Deploying a version that knows the schema, and replaying, fixes it.
 - **It was read, but the handler refused it.** The fix belongs in the code: a handler that's wrong, or a mapping that turns an older meaning of an event into the current one, which a replay then goes through. The stored record is never edited, since events are kept for good.
-- **Its meaning changed but not its shape.** Nothing fails, so there's no dead letter at all. That has to be caught before deploying, by treating a change to a published event as a contract change ([known gap 36](../README.md#choreography)).
+- **Its meaning changed but not its shape.** Nothing fails, so there's no dead letter at all. That has to be caught before deploying, by treating a change to a published event as a contract change ([known gap 35](../README.md#choreography)).
 
 ## Trade-offs
 
@@ -142,7 +143,7 @@ The messaging is shaped so that a broker can replace the in-memory log without c
 
 **A transaction's marker counts as handled.** Committing a transaction writes a marker to each partition it touched, which takes an offset but is never delivered. When a poll finds only markers past the group's place, the consumer commits past them, or a partition whose last record was published in a transaction would always show a backlog of one.
 
-**A transaction holds one aggregate's change, and nothing else.** An aggregate is the only boundary the application keeps consistent at once. `AggregateLog.record(event, alsoPublish)` saves one aggregate's event, and only when that change must also reach other logs in the same step, such as an order telling sales it was placed, does it open a transaction. `LogTransactions` only takes an `AggregateChange`, which only `AggregateLog` can make, so nothing else can open one, and `SourceRulesTest` keeps `AggregateLog` to repositories. A change across aggregates, such as buying a cart, stays a process of separate saves. There's one transactional producer, whose ID is the application's, so transactions take turns, and a second copy of the application would fence off the first one's transactions. A save to one log alone isn't fenced, so only one copy may run, as [known gap 28](../README.md#choreography) says.
+**A transaction holds one aggregate's change, and nothing else.** An aggregate is the only boundary the application keeps consistent at once. `AggregateLog.record(event, alsoPublish)` saves one aggregate's event, and only when that change must also reach other logs in the same step, such as an order telling sales it was placed, does it open a transaction. `LogTransactions` only takes an `AggregateChange`, which only `AggregateLog` can make, so nothing else can open one, and `SourceRulesTest` keeps `AggregateLog` to repositories. A change across aggregates, such as buying a cart, stays a process of separate saves. There's one transactional producer, whose ID is the application's, so transactions take turns, and a second copy of the application would fence off the first one's transactions. A save to one log alone isn't fenced, so only one copy may run, as [known gap 27](../README.md#choreography) says.
 
 Some choices make the move easier:
 

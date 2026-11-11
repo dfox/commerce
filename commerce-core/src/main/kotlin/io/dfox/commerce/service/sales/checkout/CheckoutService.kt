@@ -9,6 +9,7 @@ import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutExpi
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CompletionRecoveryFailed
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutRefused
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutStarting
+import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.PaidCheckoutNotCompleting
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.PaymentRefused
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.ProductsNotFound
 import io.dfox.commerce.domain.sales.cart.*
@@ -39,6 +40,11 @@ import io.dfox.commerce.service.now
  * Takes a cart through checkout. The checkout decides what can happen, such as whether it can
  * still be paid for, and the others follow it: the cart is held so that its items can't change,
  * and inventory holds the stock under a reservation.
+ *
+ * Once the money is taken, the sale is finished by whichever gets there first: the request that
+ * paid, or the processor's webhook saying the money was captured, which [handle] hears of. Each
+ * step of finishing is left alone if it's done already, so both can run at once, and a request
+ * that stops after paying is finished from the webhook rather than waiting for recovery.
  */
 class CheckoutService(
     private val cartRepository: CartRepository,
@@ -336,34 +342,97 @@ class CheckoutService(
 
     /**
      * Records the sale. The checkout holds the cart, so nothing here can fail for a reason the
-     * shopper could cause, and a failure is a bug. Only one request can get here for a checkout,
-     * because only one can begin paying for it.
+     * shopper could cause, and a failure is a bug. The request that paid and the capture's webhook
+     * can both get here for a checkout, so each step that the other has done already is left alone.
      */
     private suspend fun finishCompletion(
         checkout: Checkout,
         products: Map<ProductId, Product>,
         captureId: String
     ): Checkout {
+        checkOutCart(checkout)
+        placeOrderOnce(checkout, products, captureId)
+        return completeOnce(checkout)
+    }
+
+    /**
+     * A completing checkout holds its cart until it checks it out, so a cart it doesn't hold has
+     * been checked out already. Only the checkout can change a cart it holds, so a conflict means
+     * that the other finisher checked it out first.
+     */
+    private suspend fun checkOutCart(checkout: Checkout) {
         val cart = cartRepository.findCart(checkout.cartId)
             ?: throw IllegalStateException("Cart not found: ${checkout.cartId}")
-
-        // A completing checkout holds its cart until it checks it out, so a cart it doesn't hold
-        // was checked out by a request that stopped part way, which recovery finishes
-        cart.heldBy(checkout.id)?.let { held ->
-            cartRepository.save(held.checkOut(clock())).onErr { error ->
+        val held = cart.heldBy(checkout.id) ?: return
+        cartRepository.save(held.checkOut(clock())).onErr { error ->
+            if (cartRepository.findCart(checkout.cartId)?.heldBy(checkout.id) != null) {
                 throw IllegalStateException("Could not check out cart ${cart.id}, which only its checkout can change: $error")
             }
         }
+    }
 
-        if (orderRepository.findById(OrderId(checkout.id.value)) == null) {
-            orderRepository.save(placeOrder(checkout, products, captureId)).onErr { error ->
+    /** The order's ID is the checkout's, so one that exists already was placed by the other finisher */
+    private suspend fun placeOrderOnce(
+        checkout: Checkout,
+        products: Map<ProductId, Product>,
+        captureId: String
+    ) {
+        if (orderRepository.findById(OrderId(checkout.id.value)) != null) {
+            return
+        }
+        orderRepository.save(placeOrder(checkout, products, captureId)).onErr { error ->
+            if (error !is OrderAlreadyExists) {
                 throw IllegalStateException("Could not place order ${checkout.id}, whose ID only this checkout uses: $error")
             }
         }
+    }
 
-        // Completing publishes CheckoutPaid, and inventory sells the pinned stock when it hears of
-        // it, so the stock shows as held for a moment after the sale
-        return save(checkout, paying(checkout).complete(clock()))
+    /**
+     * Completing publishes CheckoutPaid, and inventory sells the pinned stock when it hears of it,
+     * so the stock shows as held for a moment after the sale. Only completing can change a
+     * completing checkout, so a conflict means that the other finisher completed it first.
+     */
+    private suspend fun completeOnce(checkout: Checkout): Checkout {
+        val completed = paying(checkout).complete(clock())
+        return checkoutRepository.save(completed).mapBoth(
+            success = { checkout.applyEvent(completed) },
+            failure = { error ->
+                checkoutRepository.findById(checkout.id)?.takeIf { it.status == CheckoutStatus.Completed }
+                    ?: throw IllegalStateException("Could not complete checkout ${checkout.id}, which only completing can change: $error")
+            }
+        )
+    }
+
+    /**
+     * The processor took money, as its webhook says, so the sale is finished if the request that
+     * paid didn't finish it, such as when the server stopped. Every webhook names the checkout it's
+     * for as its reference. A webhook that isn't a capture, or one for a reference that isn't a
+     * checkout, isn't sales' to act on.
+     */
+    suspend fun handle(event: PaymentEvent): Result<Unit, CheckoutServiceError> =
+        when (event) {
+            is PaymentCaptured -> CheckoutId.of(event.reference).mapBoth(
+                success = { id -> finishCaptured(id, event.captureId) },
+                failure = { Ok(Unit) }
+            )
+            is PaymentAuthorized, is PaymentVoided, is PaymentRefunded, is PaymentFailed -> Ok(Unit)
+        }.publishError()
+
+    /**
+     * Finishes a sale whose money was captured, unless it's finished already. Only a completing
+     * checkout takes money, so one that's active or ended has been paid for without being bought,
+     * which a person has to put right.
+     */
+    private suspend fun finishCaptured(id: CheckoutId, captureId: String): Result<Unit, CheckoutServiceError> {
+        val checkout = checkoutRepository.findById(id) ?: return Ok(Unit)
+        return when (val status = checkout.status) {
+            CheckoutStatus.Completed -> Ok(Unit)
+            CheckoutStatus.Completing -> {
+                finishPaid(checkout, captureId, clock())
+                Ok(Unit)
+            }
+            CheckoutStatus.Active, is CheckoutStatus.Ended -> Err(PaidCheckoutNotCompleting(id, status))
+        }
     }
 
     private fun paying(checkout: Checkout): Checkout.CompletingCheckout =
@@ -477,8 +546,10 @@ class CheckoutService(
      * stock would stay pinned, for good. A checkout counts once it began paying [RECOVERY_AFTER]
      * ago, long after any request would have finished. The processor says whether its money was
      * taken: if so, the sale is finished, and if not, its stock is unpinned and it's active again,
-     * to be paid for or to expire. What happened is reported as well as returned, and a failure is
-     * reported rather than thrown, so the next run tries again.
+     * to be paid for or to expire. A checkout whose money was taken is usually finished from the
+     * capture's webhook long before then, so this is mostly for one that stopped before paying.
+     * What happened is reported as well as returned, and a failure is reported rather than thrown,
+     * so the next run tries again.
      */
     suspend fun recoverCompletions(): List<ServiceEvent> {
         val at = clock()
