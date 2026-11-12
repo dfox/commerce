@@ -1,14 +1,13 @@
 package io.dfox.commerce.infrastructure.operations.deadletter
 
 import io.dfox.commerce.infrastructure.avro.DeadLetterAvro
-import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.operations.deadletter.*
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
-import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedAggregateRepository
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
@@ -28,7 +27,13 @@ class EventSourcedDeadLetterRepository(
     deadLetters: AggregateLog<DeadLetterEvent> =
         AggregateLog(InMemoryEventLog(TopicSpecs.deadLetters)),
     store: Store = InMemoryStore()
-) : EventSourcedRepository<DeadLetterId, DeadLetterEvent>(deadLetters, store, DeadLetterEvent::deadLetterId), DeadLetterRepository {
+) : EventSourcedAggregateRepository<DeadLetterId, DeadLetterEvent, DeadLetterRepositoryError>(
+    aggregates = deadLetters,
+    store,
+    keyOf = DeadLetterEvent::deadLetterId,
+    mapping = DeadLetterAvro,
+    family = DeadLetterRepositoryError::class
+), DeadLetterRepository {
 
     override fun newId(subscription: String): DeadLetterId = idWith(subscription, DeadLetterId::random)
 
@@ -62,14 +67,7 @@ class EventSourcedDeadLetterRepository(
         }
 
     override suspend fun save(event: DeadLetterEvent): Result<Unit, DeadLetterRepositoryError> =
-        saveAtOwner(event, DeadLetterAvro, DeadLetterRepositoryError::class) { saveHere(event) }
-
-    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
-        get() = super.requests + saveRequest(DeadLetterAvro) { event -> saveHere(event) }
-
-    /** Saves [event] on this node, which owns its stream */
-    private suspend fun saveHere(event: DeadLetterEvent): Result<Unit, DeadLetterRepositoryError> =
-        withLock(event.deadLetterId) {
+        saving(event) {
             val deadLetter = store.find(DEAD_LETTERS, event.deadLetterId.toString())
             if (event is DeadLettered) {
                 if (deadLetter != null) {

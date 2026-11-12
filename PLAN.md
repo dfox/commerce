@@ -41,14 +41,6 @@ Nothing in progress.
 
 ## Planned and proposed
 
-### #35. Hide clustering from the repositories
-
-**Proposed** · Infrastructure
-
-Eight repositories (cart, checkout, order, product, reservation, restock, refund and dead letter) each write the same two lines: `save` calls `saveAtOwner` with a `saveHere` function, and `requests` adds `saveRequest` with the same `saveHere`. The two must match, and a repository that left out `requests` would still save on one node but fail in a cluster.
-
-**Direction.** Give `EventSourcedRepository` the Avro mapping and the repository's error family as constructor arguments, and an abstract `decideSave(event): Result<Unit, F>` that checks and records a save under the aggregate's lock. The base then owns a public `save`, which sends the save to its owner or makes it here, and registers the save path in `requests` itself. A repository's `save` is then inherited, and implements its domain interface, so nothing in it mentions owners or nodes. Restock saves only `StockRestocked`, so it keeps a one-line `save` that calls the base's. Inventory's `change` and the payment processor's calls aren't saves of an event, so they'd keep their own routing, or share a smaller helper that runs a request at a key's owner. A decorator for each repository would hide clustering too, but would move the code into eight new classes rather than remove it. `docs/cluster.md` describes `saveAtOwner`, and would need updating.
-
 ### #36. Product search
 
 **Planned** · Catalog

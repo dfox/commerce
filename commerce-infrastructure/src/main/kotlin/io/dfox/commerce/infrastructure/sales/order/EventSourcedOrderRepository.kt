@@ -1,7 +1,6 @@
 package io.dfox.commerce.infrastructure.sales.order
 
 import io.dfox.commerce.infrastructure.avro.OrderAvro
-import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.ReturnId
 import com.github.michaelbull.result.Err
@@ -13,7 +12,7 @@ import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
-import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedAggregateRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
@@ -31,7 +30,13 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
 class EventSourcedOrderRepository(
     orders: AggregateLog<OrderEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.orders)),
     store: Store = InMemoryStore()
-) : EventSourcedRepository<OrderId, OrderEvent>(orders, store, OrderEvent::orderId), OrderRepository {
+) : EventSourcedAggregateRepository<OrderId, OrderEvent, OrderRepositoryError>(
+    aggregates = orders,
+    store,
+    keyOf = OrderEvent::orderId,
+    mapping = OrderAvro,
+    family = OrderRepositoryError::class
+), OrderRepository {
 
     override suspend fun findPage(after: OrderCursor?, size: Int): Page<Order, OrderCursor> =
         read {
@@ -49,25 +54,18 @@ class EventSourcedOrderRepository(
         }
 
     override suspend fun save(event: OrderEvent): Result<Unit, OrderRepositoryError> =
-        saveAtOwner(event, OrderAvro, OrderRepositoryError::class) { saveHere(event) }
-
-    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
-        get() = super.requests + saveRequest(OrderAvro) { event -> saveHere(event) }
-
-    /** Saves [event] on this node, which owns its stream */
-    private suspend fun saveHere(event: OrderEvent): Result<Unit, OrderRepositoryError> =
-        withLock(event.orderId) {
+        saving(event) {
             val order = store.find(ORDERS, event.orderId.toString())
             if (event is OrderPlaced) {
                 if (order != null) {
-                    return@withLock Err(OrderAlreadyExists(event.orderId))
+                    return@saving Err(OrderAlreadyExists(event.orderId))
                 }
             }
             else if (order == null) {
-                return@withLock Err(OrderNotFound(event.orderId))
+                return@saving Err(OrderNotFound(event.orderId))
             }
             else if (order.version != event.sequenceNumber - 1) {
-                return@withLock Err(OrderVersionConflict(event.orderId, expected = event.sequenceNumber - 1, actual = order.version))
+                return@saving Err(OrderVersionConflict(event.orderId, expected = event.sequenceNumber - 1, actual = order.version))
             }
             record(event)
             Ok(Unit)

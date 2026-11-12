@@ -1,7 +1,6 @@
 package io.dfox.commerce.infrastructure.sales.checkout
 
 import io.dfox.commerce.infrastructure.avro.CheckoutAvro
-import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -12,7 +11,7 @@ import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
-import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedAggregateRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
@@ -34,7 +33,13 @@ import kotlin.time.Instant
 class EventSourcedCheckoutRepository(
     checkouts: AggregateLog<CheckoutEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.checkouts)),
     store: Store = InMemoryStore()
-) : EventSourcedRepository<CheckoutId, CheckoutEvent>(checkouts, store, CheckoutEvent::checkoutId), CheckoutRepository {
+) : EventSourcedAggregateRepository<CheckoutId, CheckoutEvent, CheckoutRepositoryError>(
+    aggregates = checkouts,
+    store,
+    keyOf = CheckoutEvent::checkoutId,
+    mapping = CheckoutAvro,
+    family = CheckoutRepositoryError::class
+), CheckoutRepository {
 
     override fun newId(cartId: CartId): CheckoutId = idWith(cartId.toString(), CheckoutId::random)
 
@@ -60,14 +65,7 @@ class EventSourcedCheckoutRepository(
         }
 
     override suspend fun save(event: CheckoutEvent): Result<Unit, CheckoutRepositoryError> =
-        saveAtOwner(event, CheckoutAvro, CheckoutRepositoryError::class) { saveHere(event) }
-
-    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
-        get() = super.requests + saveRequest(CheckoutAvro) { event -> saveHere(event) }
-
-    /** Saves [event] on this node, which owns its stream */
-    private suspend fun saveHere(event: CheckoutEvent): Result<Unit, CheckoutRepositoryError> =
-        withLock(event.checkoutId) {
+        saving(event) {
             val checkout = store.find(CHECKOUTS, event.checkoutId.toString())
             if (event is CheckoutStarted) {
                 if (checkout != null) {

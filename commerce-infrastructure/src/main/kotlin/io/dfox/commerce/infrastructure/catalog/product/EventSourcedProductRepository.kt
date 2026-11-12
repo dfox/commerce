@@ -1,7 +1,6 @@
 package io.dfox.commerce.infrastructure.catalog.product
 
 import io.dfox.commerce.infrastructure.avro.ProductAvro
-import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -12,7 +11,7 @@ import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
-import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedAggregateRepository
 import io.dfox.commerce.infrastructure.messaging.StripedLocks
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.store.InMemoryStore
@@ -31,7 +30,13 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
 class EventSourcedProductRepository(
     products: AggregateLog<ProductEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.products)),
     store: Store = InMemoryStore()
-) : EventSourcedRepository<ProductId, ProductEvent>(products, store, ProductEvent::productId), ProductRepository {
+) : EventSourcedAggregateRepository<ProductId, ProductEvent, ProductRepositoryError>(
+    aggregates = products,
+    store,
+    keyOf = ProductEvent::productId,
+    mapping = ProductAvro,
+    family = ProductRepositoryError::class
+), ProductRepository {
 
     private val skuLocks = StripedLocks()
 
@@ -76,14 +81,7 @@ class EventSourcedProductRepository(
     override fun newId(sku: Sku): ProductId = idWith(sku.value, ProductId::random)
 
     override suspend fun save(event: ProductEvent): Result<Unit, ProductRepositoryError> =
-        saveAtOwner(event, ProductAvro, ProductRepositoryError::class) { saveHere(event) }
-
-    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
-        get() = super.requests + saveRequest(ProductAvro) { event -> saveHere(event) }
-
-    /** Saves [event] on this node, which owns its stream */
-    private suspend fun saveHere(event: ProductEvent): Result<Unit, ProductRepositoryError> =
-        withLock(event.productId) {
+        saving(event) {
             val product = store.find(PRODUCTS, event.productId.toString())
             when {
                 event is ProductCreated && product != null -> Err(ProductAlreadyExists(event.productId))

@@ -76,7 +76,7 @@ Neither check uses a timestamp. Epochs come from a counter in Redis, and order c
 
 ## Saves go to their owner
 
-Every repository's `save` goes to the owner. `EventSourcedRepository.saveAtOwner` saves on this node if it owns the entity's partition. Otherwise it sends the event to the owner, whose copy of the same repository saves it with the same version check, and it reads any refusal back as the same domain error. So the services never know there's more than one node.
+Every repository's `save` goes to the owner. The repositories that change only by saving an event, which is all of them but stock and the payment processor, extend `EventSourcedAggregateRepository`. A repository's `save` does its checks and records the event inside `saving(event) { … }`. If this node owns the entity's partition, that takes the entity's lock and runs the block here. Otherwise it sends the event to the owner, whose copy of the same repository runs its `save` there, with the same version check, and it reads any refusal back as the same domain error. So the services never know there's more than one node. The base class registers the path that other nodes send saves to, so a repository can't save on one node and forget to answer the others, and `SourceRulesTest` checks that every `save` goes through `saving` rather than plain `withLock`, which would save on whichever node it ran on.
 
 Stock is the tricky case. `InventoryRepository.change` takes a `StockChange`, a sealed class in the domain with one case for each of `InventoryItem`'s commands. That way a command can be sent to the product's owner and handled there, under its lock. A function couldn't be sent over the wire.
 

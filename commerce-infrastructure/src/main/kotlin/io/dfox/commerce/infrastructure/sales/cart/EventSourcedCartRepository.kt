@@ -1,7 +1,6 @@
 package io.dfox.commerce.infrastructure.sales.cart
 
 import io.dfox.commerce.infrastructure.avro.CartAvro
-import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import io.dfox.commerce.domain.sales.cart.*
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -9,7 +8,7 @@ import com.github.michaelbull.result.Result
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
-import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedAggregateRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
@@ -33,7 +32,13 @@ import kotlin.uuid.Uuid
 class EventSourcedCartRepository(
     carts: AggregateLog<CartEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.carts)),
     store: Store = InMemoryStore()
-) : EventSourcedRepository<CartId, CartEvent>(carts, store, CartEvent::id), CartRepository {
+) : EventSourcedAggregateRepository<CartId, CartEvent, CartRepositoryError>(
+    aggregates = carts,
+    store,
+    keyOf = CartEvent::id,
+    mapping = CartAvro,
+    family = CartRepositoryError::class
+), CartRepository {
 
     override suspend fun findCart(id: CartId): Cart? = read(id) { rebuild(id) }
 
@@ -44,14 +49,7 @@ class EventSourcedCartRepository(
         }
 
     override suspend fun save(event: CartEvent): Result<Unit, CartRepositoryError> =
-        saveAtOwner(event, CartAvro, CartRepositoryError::class) { saveHere(event) }
-
-    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
-        get() = super.requests + saveRequest(CartAvro) { event -> saveHere(event) }
-
-    /** Saves [event] on this node, which owns its stream */
-    private suspend fun saveHere(event: CartEvent): Result<Unit, CartRepositoryError> =
-        withLock(event.id) {
+        saving(event) {
             val version = store.find(VERSIONS, event.id.toString())
             if (event is CartCreated) {
                 if (version != null) {

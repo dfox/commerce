@@ -11,6 +11,6 @@ interface RefundRepository {
     /** The outcome recorded for [reference], or null if there's none yet */
     suspend fun findByReference(reference: String): PaymentsIntegrationEvent?
 
-    /** Records [outcome], unless its reference has one already, which a repeated handler can find */
-    suspend fun save(outcome: PaymentsIntegrationEvent): Result<Unit, RefundRepositoryError>
+    /** Records [event], an outcome, unless its reference has one already, which a repeated handler can find */
+    suspend fun save(event: PaymentsIntegrationEvent): Result<Unit, RefundRepositoryError>
 }

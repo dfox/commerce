@@ -1,14 +1,7 @@
 package io.dfox.commerce.infrastructure.messaging
 
-import com.github.michaelbull.result.Err
-import com.github.michaelbull.result.Ok
-import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.getOrElse
-import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.domain.DomainError
-import io.dfox.commerce.infrastructure.avro.AvroCodec
-import io.dfox.commerce.infrastructure.avro.AvroMapping
 import io.dfox.commerce.infrastructure.avro.RemoteAvro
 import io.dfox.commerce.infrastructure.cluster.ClusterNodes
 import io.dfox.commerce.infrastructure.cluster.NodeAnswer
@@ -58,7 +51,7 @@ import kotlin.time.Duration.Companion.seconds
 abstract class EventSourcedRepository<K : Any, E : Any>(
     protected val aggregates: AggregateLog<E>,
     protected val store: Store,
-    private val keyOf: (E) -> K,
+    protected val keyOf: (E) -> K,
     private val flushEvery: Int = FLUSH_EVERY
 ) {
     private val locks = StripedLocks()
@@ -139,62 +132,12 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
     private val catchUpPath: String
         get() = "catch-up/${aggregates.log.name}"
 
-    private val savePath: String
-        get() = "save/${aggregates.log.name}"
-
-    /**
-     * Saves [event] with [here] if this node owns its stream, or sends it to the node that does,
-     * whose copy of this repository saves it there, and reads what it refused back as one of
-     * [family]. [mapping] writes the event as it's sent.
-     */
-    protected suspend fun <F : DomainError> saveAtOwner(
-        event: E,
-        mapping: AvroMapping<E>,
-        family: KClass<F>,
-        here: suspend () -> Result<Unit, F>
-    ): Result<Unit, F> {
-        val nodes = aggregates.nodes
-        val stream = aggregates.log.streamOf(event)
-        if (nodes == null || aggregates.ownership.owns(stream)) {
-            return here()
-        }
-        return when (val reply = nodes.send(stream, savePath, AvroCodec.encodeValue(mapping.toAvro(event)))) {
-            is NodeReply.Done -> Ok(Unit)
-            is NodeReply.Refused -> Err(refusalOf(reply.body, family))
-        }
-    }
-
     /**
      * What this repository answers other nodes, by path: catching up its copy of the streams it
-     * owns, and whatever a repository adds, such as saving an event it owns, with [saveRequest]
+     * owns, and whatever a repository adds, such as saving an event it owns
      */
     open val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
         get() = mapOf(catchUpPath to { body -> catchUp(ClusterNodes.decodeStreams(body)) })
-
-    /**
-     * The request that saves an event another node sent, written by [mapping], with [here], if this
-     * node owns its stream
-     */
-    protected fun saveRequest(
-        mapping: AvroMapping<E>,
-        here: suspend (E) -> Result<Unit, DomainError>
-    ): Map<String, suspend (ByteArray) -> NodeAnswer> =
-        mapOf(
-            savePath to { body ->
-                val event = AvroCodec.decodeValue(body).andThen(mapping::fromAvro).getOrElse { error ->
-                    throw IllegalStateException("A save sent for ${aggregates.log.name} can't be read: ${error.reason}")
-                }
-                if (aggregates.ownership.owns(aggregates.log.streamOf(event))) {
-                    here(event).mapBoth(
-                        success = { NodeAnswer.Done() },
-                        failure = { error -> NodeAnswer.Refused(RemoteAvro.encodeRefusal(error)) }
-                    )
-                }
-                else {
-                    NodeAnswer.NotOwner
-                }
-            }
-        )
 
     /** Brings this node's copy of [streams] up to the topic's end, if it owns every one of them */
     private suspend fun catchUp(streams: List<String>): NodeAnswer =

@@ -1,7 +1,6 @@
 package io.dfox.commerce.infrastructure.inventory
 
 import io.dfox.commerce.infrastructure.avro.InventoryAvro
-import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -14,7 +13,7 @@ import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
-import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedAggregateRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
@@ -28,20 +27,19 @@ class EventSourcedRestockRepository(
     inventory: AggregateLog<InventoryIntegrationEvent> =
         AggregateLog(InMemoryEventLog(TopicSpecs.inventory)),
     store: Store = InMemoryStore()
-) : EventSourcedRepository<RestockId, InventoryIntegrationEvent>(inventory, store, ::restockOf), RestockRepository {
+) : EventSourcedAggregateRepository<RestockId, InventoryIntegrationEvent, RestockRepositoryError>(
+    aggregates = inventory,
+    store,
+    keyOf = ::restockOf,
+    mapping = InventoryAvro,
+    family = RestockRepositoryError::class
+), RestockRepository {
 
     override suspend fun findRestock(restockId: RestockId): StockRestocked? =
         read(restockId) { store.find(RESTOCKS, restockId.toString()) }
 
     override suspend fun save(restocked: StockRestocked): Result<Unit, RestockRepositoryError> =
-        saveAtOwner(restocked, InventoryAvro, RestockRepositoryError::class) { saveHere(restocked) }
-
-    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
-        get() = super.requests + saveRequest(InventoryAvro) { event -> saveHere(event as? StockRestocked ?: throw IllegalStateException("A StockRestocked was expected, not $event")) }
-
-    /** Saves [restocked] on this node, which owns its stream */
-    private suspend fun saveHere(restocked: StockRestocked): Result<Unit, RestockRepositoryError> =
-        withLock(restocked.restockId) {
+        saving(restocked) {
             if (store.find(RESTOCKS, restocked.restockId.toString()) != null) {
                 Err(StockAlreadyReturned(restocked.restockId))
             }
@@ -49,6 +47,12 @@ class EventSourcedRestockRepository(
                 record(restocked)
                 Ok(Unit)
             }
+        }
+
+    // Inventory's topic holds only finished restocks, so this is the save above for any event in it
+    override suspend fun save(event: InventoryIntegrationEvent): Result<Unit, RestockRepositoryError> =
+        when (event) {
+            is StockRestocked -> save(restocked = event)
         }
 
     override suspend fun apply(event: InventoryIntegrationEvent, batch: StoreBatch) {

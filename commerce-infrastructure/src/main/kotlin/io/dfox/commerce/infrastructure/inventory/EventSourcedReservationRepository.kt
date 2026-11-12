@@ -1,7 +1,6 @@
 package io.dfox.commerce.infrastructure.inventory
 
 import io.dfox.commerce.infrastructure.avro.ReservationAvro
-import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -12,7 +11,7 @@ import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
-import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
+import io.dfox.commerce.infrastructure.messaging.EventSourcedAggregateRepository
 import io.dfox.commerce.infrastructure.messaging.StripedLocks
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.store.InMemoryStore
@@ -33,7 +32,13 @@ class EventSourcedReservationRepository(
     reservations: AggregateLog<ReservationEvent> =
         AggregateLog(InMemoryEventLog(TopicSpecs.reservations)),
     store: Store = InMemoryStore()
-) : EventSourcedRepository<ReservationId, ReservationEvent>(reservations, store, ReservationEvent::reservationId), ReservationRepository {
+) : EventSourcedAggregateRepository<ReservationId, ReservationEvent, ReservationRepositoryError>(
+    aggregates = reservations,
+    store,
+    keyOf = ReservationEvent::reservationId,
+    mapping = ReservationAvro,
+    family = ReservationRepositoryError::class
+), ReservationRepository {
 
     private val holderLocks = StripedLocks()
 
@@ -52,14 +57,7 @@ class EventSourcedReservationRepository(
         }
 
     override suspend fun save(event: ReservationEvent): Result<Unit, ReservationRepositoryError> =
-        saveAtOwner(event, ReservationAvro, ReservationRepositoryError::class) { saveHere(event) }
-
-    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
-        get() = super.requests + saveRequest(ReservationAvro) { event -> saveHere(event) }
-
-    /** Saves [event] on this node, which owns its stream */
-    private suspend fun saveHere(event: ReservationEvent): Result<Unit, ReservationRepositoryError> =
-        withLock(event.reservationId) {
+        saving(event) {
             val reservation = store.find(RESERVATIONS, event.reservationId.toString())
             if (event is ReservationRequested) {
                 if (reservation != null) Err(ReservationAlreadyExists(event.reservationId)) else request(event)
