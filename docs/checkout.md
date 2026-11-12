@@ -42,6 +42,8 @@ Starting a checkout copies each product's current price onto the checkout's line
 
 The prices belong to sales, so they're on the `Checkout` rather than on inventory's reservation. That costs a second write when starting, with no shared transaction: if the server stopped between reserving and recording the checkout, the stock would stay held with no checkout. The cart's next start finds it, by the reservation's `requestedAt`, and replaces it, as above. Until the cart starts again, or the reservation expires, other shoppers can't have that stock.
 
+Holding the cart is a third write. If the server stopped after recording the checkout but before holding the cart, the checkout would be active while the cart could still change, and paying would buy the checkout's lines and leave the cart's items behind. So the next start, and any attempt to pay, first checks that the cart holds the checkout. If not, and the reservation was asked for more than a minute ago, the request that started it has stopped: the checkout holds the cart now if the cart is still at the version it recorded, and otherwise ends as `CART_CHANGED` and gives its stock back, and a start then begins a new one. A younger one may still be held by its own request, so the caller gets 409 `CHECKOUT_IN_PROGRESS` and tries again.
+
 ## Completing
 
 `POST /checkout/{id}/complete`, with the chosen card's token, calls `CheckoutService.complete`:

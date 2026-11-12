@@ -26,7 +26,9 @@ import kotlin.uuid.Uuid
  * The projection notes each cart whose events have moved past its snapshot, so updating the
  * snapshots reads only those carts. A snapshot comes from the cart's events rather than its
  * topic, so it's written by [updateSnapshots] rather than the projection, holding the cart's lock
- * so that no save of the cart is waiting on the projection meanwhile.
+ * so that no save of the cart on this node is waiting on the projection meanwhile. The lock doesn't
+ * cover a save on the node that owns the cart, so the version is read again afterwards, to put
+ * back a cart that such a save moved past its new snapshot.
  */
 class EventSourcedCartRepository(
     carts: AggregateLog<CartEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.carts)),
@@ -114,6 +116,10 @@ class EventSourcedCartRepository(
                 changes.put(SNAPSHOTS, id.toString(), cart)
             }
             store.write(changes)
+            // A save projected since the cart was rebuilt was taken out of the index with it
+            if (cart != null && (store.find(VERSIONS, id.toString()) ?: 0) > cart.version) {
+                store.write(StoreChanges().index(BEHIND_SNAPSHOT, id.toString()))
+            }
             behind
         }
 

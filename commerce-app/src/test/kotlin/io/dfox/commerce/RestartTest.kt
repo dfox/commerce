@@ -1,14 +1,22 @@
 package io.dfox.commerce
 
+import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.inventory.InventoryError
+import io.dfox.commerce.domain.inventory.InventoryRepository
+import io.dfox.commerce.domain.inventory.StockChange
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.infrastructure.inventory.EventSourcedInventoryRepository
 import io.dfox.commerce.infrastructure.messaging.Topics
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
+import io.dfox.commerce.infrastructure.store.InMemoryStore
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 
 /**
@@ -42,5 +50,31 @@ class RestartTest {
         // And it carries on where the first left off
         val _ = again.cartService.addItem(cartId, lamp, 1).unwrap()
         assertEquals(1, again.cartRepository.findCart(cartId)?.findItemByProductId(lamp)?.quantity)
+    }
+
+    /** Simulates the server stopping as it receives the third product's stock */
+    private class StoppingInventoryRepository(private val delegate: InventoryRepository) : InventoryRepository by delegate {
+        private var received = 0
+
+        override suspend fun change(productId: ProductId, change: StockChange): Result<Unit, InventoryError> {
+            if (change is StockChange.Receive && ++received == 3) {
+                throw IllegalStateException("The server stopped")
+            }
+            return delegate.change(productId, change)
+        }
+    }
+
+    @Test
+    fun testStartingAgainFinishesASeedThatStoppedBeforeReceivingAProductsStock() = runBlocking {
+        val store = InMemoryStore()
+        val stopping = StoppingInventoryRepository(EventSourcedInventoryRepository(topics.aggregateLogOf(topics.stock), store))
+        val _ = assertFailsWith<IllegalStateException> {
+            Dependencies(topics, store, inventoryRepository = stopping)
+        }
+
+        val again = Dependencies(topics)
+
+        val stock = again.adminService.findProducts().items.associate { it.product.sku.value to it.stock.onHand }
+        assertEquals(Fixtures.stockBySku, stock.filterKeys { it in Fixtures.stockBySku })
     }
 }

@@ -35,6 +35,18 @@ class InMemoryEventLogTest : EventLogContract() {
     }
 
     @Test
+    fun testAKeyWhoseHashIsTheLowestIntStillHasAPartition() = runBlocking {
+        // Its absolute value is still negative, and leaves a remainder when there are three partitions
+        val key = "polygenelubricants"
+        assertEquals(Int.MIN_VALUE, key.hashCode())
+        val log = InMemoryEventLog(TestMessage.spec("test"), partitionCount = 3)
+
+        log.publish(TestMessage(key, "k1"))
+
+        assertEquals(listOf("k1"), log.readAll().toList().map { it.event.unwrap().text })
+    }
+
+    @Test
     fun testAFailureHoldsUpOnlyItsOwnPartition() = runBlocking {
         log.publish(TestMessage("a", "a1"))
         log.publish(TestMessage("b", "b1"))

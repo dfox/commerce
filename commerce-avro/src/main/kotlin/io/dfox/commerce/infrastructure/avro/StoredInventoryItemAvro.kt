@@ -27,6 +27,7 @@ object StoredInventoryItemAvro : StoredMapping<InventoryItem> {
                     .setPinned(hold.pinned)
                     .build()
             })
+            .setUpdatedAt(value.updatedAt?.toAvro())
             .build()
 
     override fun fromAvro(record: Any): Result<InventoryItem, EventDecodeFailed> =
@@ -39,7 +40,8 @@ object StoredInventoryItemAvro : StoredMapping<InventoryItem> {
                     holds = record.holds.associate { hold ->
                         ReservationId(hold.reservationId.toUuid()) to
                             Hold(hold.quantity, hold.expiresAt.toInstant(), hold.pinned)
-                    }
+                    },
+                    updatedAt = record.updatedAt?.toInstant()
                 )
             )
             else -> unknown(record)

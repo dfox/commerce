@@ -33,7 +33,7 @@ Every aggregate changes only through events. Every aggregate is saved as its eve
 | `Order` | Its events, in the order they were saved, and its current state |
 | `Checkout` | Its current state only. Its events are in the `checkouts` topic, which is what it's rebuilt from |
 
-- **Carts are fully event sourced.** A cart read finds the latest snapshot and replays only the events saved since. A periodic job, `CartService.updateSnapshots`, brings the snapshots up to date every 5 seconds, so a cart doesn't replay its whole history each time it's read. The repository notes each cart whose events have moved past its snapshot, so the job reads only those. Reads are correct with an old snapshot, so a snapshot that fails to update is reported and tried again on the next run.
+- **Carts are fully event sourced.** A cart read finds the latest snapshot and replays only the events saved since. A periodic job, `CartService.updateSnapshots`, brings the snapshots up to date every 5 seconds, so a cart doesn't replay its whole history each time it's read. The repository notes each cart whose events have moved past its snapshot, so the job reads only those. In a cluster the job runs on one node, while a cart is saved on the node that owns it, so after writing a snapshot the job reads the cart's version again, and notes the cart again if a save landed meanwhile. Reads are correct with an old snapshot, so a snapshot that fails to update is reported and tried again on the next run.
 - **The others keep their current state as well**, so a read doesn't replay anything. Their events are kept for what needs the history: a product's past versions, the stock ledger, and rebuilding the sales from every order event.
 - **An aggregate's events grow with its own life, not with the business.** A list of carts or orders can grow without limit, so it comes in pages, but `findEvents` reads one aggregate's events, which stay as many as that one aggregate's changes. That's why it still returns a list, and how each kind keeps it short:
 
@@ -147,6 +147,8 @@ available at a time = onHand − every hold that's pinned or hasn't run out by t
 
 **A hold runs out on its own.** Expiry is logical first: once its time has passed, a hold that isn't pinned stops counting against what's available, so its stock can be held for someone else or removed, though it stays among the product's holds until something releases it. It can't be pinned or sold any more. Nothing has to fire on time for stock to come back.
 
+**A product judges a pin by the latest time it knows of.** A pin carries the time its request read the clock, which is before it reaches the product, and in between the hold may have run out and its stock been held for someone else. So the product keeps `updatedAt`, the latest time any of its events happened, and refuses to pin a hold that had run out by then, even if the pin's own time is earlier. This doesn't order events, which their sequence numbers do: it compares the hold with the same times the product used to give stock away, so clocks that differ between nodes can only make it refuse a pin too soon, never sell stock twice. `Inventory.pin` then unpins whatever it pinned, releases the reservation as expired, and the checkout is refused as expired. Replaying a `StockPinned` checks the rule that matters, that pinned and live holds never come to more than is on hand, so pins saved before this rule still read.
+
 ## Reservations are a process across products
 
 Each product is its own aggregate, and a save may only hold one aggregate's change, so holding stock for a cart of several products can't be one change. A `Reservation` is a small aggregate of its own, on the `reservations` topic, that records how far each step has got, and `service.inventory.Inventory` runs the steps:
@@ -154,7 +156,7 @@ Each product is its own aggregate, and a save may only hold one aggregate's chan
 | Step | Recorded on the reservation | Then each product |
 |---|---|---|
 | Reserve | `ReservationRequested` (`Holding`), and `ReservationHeld` (`Active`) once every product holds its part | Holds its line, in the same order every time. If one is short, the holds already taken are released and the reservation is `Released` |
-| Pin, before paying | `ReservationPinned` | Pins its hold, so it can't run out while it's bought |
+| Pin, before paying | `ReservationPinned` | Pins its hold, so it can't run out while it's bought. If one has run out, the pins are undone and the reservation is released as expired |
 | Unpin, after a payment that failed | `ReservationUnpinned` | Unpins its hold |
 | Commit, once paid | `ReservationCommitted`, last | Sells its pinned hold |
 | Release, or expire | `ReservationReleased` with its reason | Releases its hold |

@@ -4,6 +4,7 @@ import io.dfox.commerce.infrastructure.avro.TestMessageAvro
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.CountingClaims
+import io.dfox.commerce.infrastructure.messaging.StreamClaims
 import io.dfox.commerce.infrastructure.messaging.TestMessage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
@@ -15,6 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
@@ -50,6 +52,25 @@ class KafkaOwnershipTest {
     @Test
     fun testANodeOnItsOwnOwnsEveryPartition() {
         assertEquals(every, node().streams())
+    }
+
+    /** Simulates the store being unreachable for the first claim, as when Redis restarts */
+    private class FirstClaimFails(private val delegate: StreamClaims) : StreamClaims by delegate {
+        private val failed = AtomicBoolean(false)
+
+        override suspend fun claim(stream: String): Long {
+            if (failed.compareAndSet(false, true)) {
+                throw IllegalStateException("The store is unreachable")
+            }
+            return delegate.claim(stream)
+        }
+    }
+
+    @Test
+    fun testANodeWhoseClaimFailsJoinsAgainAndOwnsEveryPartition() {
+        val node = KafkaTopics.open(config, reset = false, FirstClaimFails(claims)).also { open.add(it) }
+
+        assertEquals(every, node.streams())
     }
 
     @Test

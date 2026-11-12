@@ -19,14 +19,22 @@ import io.dfox.commerce.infrastructure.messaging.StreamEpoch
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
 import io.dfox.commerce.service.PartitionProgress
 import io.dfox.commerce.service.now
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.apache.kafka.clients.consumer.ConsumerRecord
@@ -42,6 +50,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.TimeSource
 import kotlin.time.toJavaDuration
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The header naming a record's type, such as "io.dfox.commerce.avro.sales.SaleRecorded", which
@@ -90,6 +99,12 @@ internal class KafkaEventLog<E : Any>(
     private val partitions by lazy { connection.partitionsOf(topic) }
 
     private val keptReader = lazy { connection.reader().apply { assign(partitions) } }
+
+    // Where the followers that clients share run, until the log closes
+    private val following = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // One follower for each number of recent records asked for, which every client asking for it shares
+    private val followers = ConcurrentHashMap<Int, Flow<LogRecord<E>>>()
 
     @IgnorableReturnValue
     override suspend fun publish(event: E, epoch: Long): LogPosition {
@@ -221,15 +236,40 @@ internal class KafkaEventLog<E : Any>(
         }
     }
 
-    /** Closes the consumer kept for reading, if one was made, once nothing is reading */
+    /** Stops the followers, and closes the consumer kept for reading, if one was made, once nothing is reading */
     fun close() {
+        following.cancel()
         if (keptReader.isInitialized()) {
             keptReader.value.close()
         }
     }
 
-    // A consumer may be used by one thread at a time, which a dispatcher limited to one gives it
+    /**
+     * Every client following with the same [recent] shares one consumer and its thread, which runs
+     * while any of them is collecting, so a live view costs the broker nothing more per client. A
+     * client that joins later starts with the latest [recent] records for each partition, from any
+     * partition, rather than exactly [recent] from each. One too slow to keep up misses the records
+     * it fell behind on, rather than holding up the others. If the consumer fails, it starts again a
+     * moment later from the most recent records, which a client may already have.
+     */
     override fun follow(recent: Int): Flow<LogRecord<E>> =
+        followers.computeIfAbsent(recent) {
+            followOnce(recent)
+                .retryWhen { _, _ ->
+                    delay(FOLLOW_RETRY)
+                    true
+                }
+                .buffer(FOLLOW_BUFFER, BufferOverflow.DROP_OLDEST)
+                .shareIn(
+                    following,
+                    // Forgets what it holds once nobody follows, since it starts again from the most recent
+                    SharingStarted.WhileSubscribed(stopTimeoutMillis = 0, replayExpirationMillis = 0),
+                    replay = recent * connection.partitionCount
+                )
+        }
+
+    // A consumer may be used by one thread at a time, which a dispatcher limited to one gives it
+    private fun followOnce(recent: Int): Flow<LogRecord<E>> =
         flow {
             connection.consumer(group = null).use { consumer ->
                 val partitions = connection.partitionsOf(topic)
@@ -545,6 +585,10 @@ internal class KafkaEventLog<E : Any>(
     private companion object {
         val READ_POLL = 100.milliseconds
         val FOLLOW_POLL = 500.milliseconds
+        val FOLLOW_RETRY = 1.seconds
+
+        // Records a client can fall behind by before it misses some
+        const val FOLLOW_BUFFER = 1000
 
         /** How long reading one record waits for the broker, which is a moment on a healthy one */
         val READ_WAIT = 10.seconds

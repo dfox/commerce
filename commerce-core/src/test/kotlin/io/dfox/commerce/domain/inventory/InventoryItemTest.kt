@@ -232,6 +232,47 @@ class InventoryItemTest {
         )
     }
 
+    // Version 3, with 4 on hand, the first 4 held for reservationId until expiresAt, and the same 4
+    // held for another reservation once that ran out
+    private fun reheldItem() = InventoryItem.create(productId)
+        .applyEvent(received(1, 4))
+        .applyEvent(reserved(2, 4))
+        .applyEvent(
+            StockReserved(
+                productId,
+                sequenceNumber = 3,
+                createdAt = expiresAt,
+                quantity = 4,
+                ReservationId.random(),
+                expiresAt = expiresAt + 10.minutes
+            )
+        )
+
+    @Test
+    fun testAHoldThatHadRunOutByTheItemsLatestEventCantBePinnedWithAnEarlierTime() {
+        assertEquals(
+            ReservationClosed(ReservationStatus.Released(ReleaseReason.EXPIRED)),
+            reheldItem().pin(reservationId, expiresAt - 1.minutes).getError()
+        )
+    }
+
+    @Test
+    fun testPinningStockThatAnotherHoldHasIsABug() {
+        assertFailsWith<IllegalStateException> {
+            reheldItem().applyEvent(StockPinned(productId, sequenceNumber = 4, createdAt = at, quantity = 4, reservationId))
+        }
+    }
+
+    @Test
+    fun testAPinWithAnEarlierTimeThanTheItemsLatestEventIsKeptIfNothingTookItsStock() {
+        val item = partlyReservedItem()
+            .applyEvent(received(3, 1).copy(createdAt = expiresAt))
+            .applyEvent(StockPinned(productId, sequenceNumber = 4, createdAt = at, quantity = 4, reservationId))
+
+        assertEquals(Hold(4, expiresAt, pinned = true), item.holds[reservationId])
+        assertEquals(expiresAt, item.updatedAt)
+    }
+
     @Test
     fun testReleasingOrSellingAHoldThatsGoneDoesNothing() {
         val other = ReservationId.random()

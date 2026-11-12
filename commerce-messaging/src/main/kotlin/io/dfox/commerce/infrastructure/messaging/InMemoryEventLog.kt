@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.absoluteValue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -115,7 +114,8 @@ class InMemoryEventLog<E : Any>(
 
     override fun streams(): List<String> = (0 until partitionCount).map(PartitionOffset::streamOf)
 
-    private fun partitionOf(key: String): Int = key.hashCode().absoluteValue % partitionCount
+    // mod rather than absoluteValue, which leaves Int.MIN_VALUE negative
+    private fun partitionOf(key: String): Int = key.hashCode().mod(partitionCount)
 
     override fun positionOf(encoded: String): LogPosition = PartitionOffset.parse(encoded)
 

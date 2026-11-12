@@ -127,7 +127,8 @@ class Inventory(
 
     /**
      * Stops a held reservation from expiring, while it's bought. One whose time has run out at
-     * [at] is released, and refused as closed.
+     * [at] is released, and refused as closed. So is one that a product finds has run out, which
+     * happens when [at] was read just before it did, and the product has moved on since.
      */
     suspend fun pin(id: ReservationId, at: Instant): Result<Reservation, InventoryError> {
         val reservation = reservations.findReservation(id) ?: return Err(ReservationNotFound(id))
@@ -137,8 +138,13 @@ class Inventory(
         val pinned = changeReservation(id) { it.pin(at) }.getOrElse { error -> return Err(error) }
         pinned.productIds.forEach { productId ->
             changeItem(productId, StockChange.Pin(id, at)).getError()?.let { error ->
-                // The reservation was held and hadn't run out, so each product still holds its part
-                throw IllegalStateException("Could not pin $productId for $id: $error")
+                if (error !is ReservationClosed) {
+                    throw IllegalStateException("Could not pin $productId for $id: $error")
+                }
+                // Unpinned first, since a pinned reservation can't be released
+                val _ = unpin(id)
+                val _ = release(id, ReleaseReason.EXPIRED, at)
+                return Err(error)
             }
         }
         return Ok(pinned)

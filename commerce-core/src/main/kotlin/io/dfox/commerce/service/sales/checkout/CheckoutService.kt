@@ -78,14 +78,70 @@ class CheckoutService(
     private suspend fun findOpen(cartId: CartId, at: Instant): Checkout? =
         checkoutRepository.findOpen(cartId)?.takeUnless { it.isExpiredAt(at) }
 
-    /** Repeating a start returns the checkout that it started */
+    /**
+     * Repeating a start returns the checkout that it started. One that a stopped request left
+     * without holding its cart, and that had to end because the cart changed, is replaced.
+     */
     private suspend fun tryToStart(cartId: CartId): Result<Checkout, CheckoutServiceError> =
         cartRepository.findCart(cartId)
             .toResultOr { CartRefused(CartNotFound(cartId)) }
             .andThen { cart ->
                 val at = clock()
-                findOpen(cartId, at)?.let { Ok(it) } ?: startNew(cart, at)
+                findOpen(cartId, at)
+                    ?.let { open ->
+                        holdIfStranded(open, at).andThen { checkout ->
+                            if (checkout.status is CheckoutStatus.Ended) startNew(cart, at) else Ok(checkout)
+                        }
+                    }
+                    ?: startNew(cart, at)
             }
+
+    /**
+     * [checkout], once it holds its cart. A request that stops between recording a checkout and
+     * holding its cart leaves one whose cart can still change, which mustn't be paid for. If its
+     * reservation was asked for in the last [STRANDED_AFTER], the request may still be holding the
+     * cart, so the caller is asked to try again. Otherwise the request stopped, and the checkout
+     * holds the cart now if the cart is still at the version it recorded, or else ends, giving its
+     * stock back, since its lines no longer match the cart. One that's due to expire is left to expire.
+     */
+    private suspend fun holdIfStranded(checkout: Checkout, at: Instant): Result<Checkout, CheckoutServiceError> {
+        if (checkout.status != CheckoutStatus.Active || checkout.isExpiredAt(at)) {
+            return Ok(checkout)
+        }
+        val cart = cartRepository.findCart(checkout.cartId)
+            ?: throw IllegalStateException("Cart ${checkout.cartId} of checkout ${checkout.id} is missing")
+        if (cart.heldBy(checkout.id) != null) {
+            return Ok(checkout)
+        }
+        val reservation = inventory.findReservation(checkout.reservationId)
+            ?: throw IllegalStateException("Reservation ${checkout.reservationId} of checkout ${checkout.id} is missing")
+        if (reservation.requestedAt > at - STRANDED_AFTER) {
+            return Err(CheckoutStarting(cart.id))
+        }
+        return if (cart.version == checkout.cartVersion && holdCart(cart, checkout, at)) {
+            Ok(checkout)
+        }
+        else {
+            endStranded(checkout, at)
+        }
+    }
+
+    /** Whether [cart] holds [checkout] now: once it's saved, or if another request held it first */
+    private suspend fun holdCart(cart: Cart, checkout: Checkout, at: Instant): Boolean =
+        cart.startCheckout(checkout.id, at)
+            .andThen { held -> cartRepository.save(held) }
+            .isOk || cartRepository.findCart(cart.id)?.heldBy(checkout.id) != null
+
+    /**
+     * Ends a checkout whose cart changed while a stopped request left it unheld, and gives its
+     * stock back. Another request may have changed it first, which is why it can't end.
+     */
+    private suspend fun endStranded(checkout: Checkout, at: Instant): Result<Checkout, CheckoutServiceError> =
+        change(checkout) { it.endForCartChange(at) }.onOk { ended ->
+            inventory.release(ended.reservationId, at).onErr { error ->
+                throw IllegalStateException("Could not release ${ended.reservationId} for checkout ${ended.id}, which ended: $error")
+            }
+        }
 
     /** Reserves the cart's items, records the checkout, and then holds the cart */
     private suspend fun startNew(found: Cart, at: Instant): Result<Checkout, CheckoutServiceError> =
@@ -246,15 +302,16 @@ class CheckoutService(
         if (existing.isExpiredAt(at)) {
             expireAndRelease(existing, at)
         }
-        return change(existing) { it.beginCompletion(at) }
+        return holdIfStranded(existing, at)
+            .andThen { held -> change(held) { it.beginCompletion(at) } }
             .andThen { completing -> pinStock(completing, at) }
             .andThen { completing -> payForProducts(completing, method) }
     }
 
     /**
      * Stops the stock expiring while it's paid for. The checkout wasn't due to expire when paying
-     * began, but the sweep may have released its stock in the moment since, which ends this
-     * attempt as if it had expired.
+     * began, but its stock may have run out in the moment since, and been released by the sweep or
+     * given to another hold, which ends this attempt as if it had expired.
      */
     private suspend fun pinStock(completing: Checkout, at: Instant): Result<Checkout, CheckoutServiceError> =
         inventory.pin(completing.reservationId, at).mapBoth(
@@ -685,28 +742,26 @@ class CheckoutService(
         checkoutRepository.findById(id).toResultOr { CheckoutRefused(CheckoutNotFound(id)) }
 
     /**
-     * Saves what [decide] returns. If another request changed the checkout first, it decides again
-     * from the latest, which reports why the change can't happen now, such as it being paid for.
+     * Saves what [decide] returns, and returns the checkout as it is afterwards. If another request
+     * changed the checkout first, it decides again from the latest and saves that, which may refuse,
+     * such as once it's being paid for, or may go ahead, such as when paying began and was
+     * abandoned in between. Each save checks the version, so only one request makes each change.
      */
     private suspend fun change(
         checkout: Checkout,
         decide: (Checkout) -> Result<CheckoutEvent, CheckoutError>
-    ): Result<Checkout, CheckoutServiceError> =
-        decide(checkout)
-            .andThen { event -> checkoutRepository.save(event).map { checkout.applyEvent(event) } }
-            .mapError { error -> CheckoutRefused(refusalAfter(error, checkout, decide)) }
-
-    /** Why the change can't happen, which for a conflict is what the latest checkout says */
-    private suspend fun refusalAfter(
-        error: CheckoutError,
-        checkout: Checkout,
-        decide: (Checkout) -> Result<CheckoutEvent, CheckoutError>
-    ): CheckoutError {
-        if (error !is CheckoutVersionConflict) {
-            return error
+    ): Result<Checkout, CheckoutServiceError> {
+        var current = checkout
+        repeat(MAX_ATTEMPTS) {
+            val event = decide(current).getOrElse { error -> return Err(CheckoutRefused(error)) }
+            val error = checkoutRepository.save(event).getError() ?: return Ok(current.applyEvent(event))
+            if (error !is CheckoutVersionConflict) {
+                return Err(CheckoutRefused(error))
+            }
+            current = checkoutRepository.findById(checkout.id)
+                ?: throw IllegalStateException("Checkout ${checkout.id} is missing after a version conflict")
         }
-        val latest = checkoutRepository.findById(checkout.id) ?: return error
-        return decide(latest).getError() ?: error
+        throw IllegalStateException("Checkout ${checkout.id} kept changing while it was being changed")
     }
 
     /** Saves a change that only this request can make, so a refusal is a bug */
@@ -731,5 +786,8 @@ class CheckoutService(
         // Far longer than any request takes to start a checkout, so a reservation without one
         // after it was left by a request that stopped
         val STRANDED_AFTER = 1.minutes
+
+        // Far more than the few requests that can change one checkout at once would need
+        const val MAX_ATTEMPTS = 10
     }
 }

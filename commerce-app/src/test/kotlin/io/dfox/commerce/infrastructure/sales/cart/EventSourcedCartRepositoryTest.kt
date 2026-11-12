@@ -23,6 +23,9 @@ import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
 import io.dfox.commerce.infrastructure.messaging.storeIn
+import io.dfox.commerce.infrastructure.store.InMemoryStore
+import io.dfox.commerce.infrastructure.store.Store
+import io.dfox.commerce.infrastructure.store.StoreChanges
 
 class EventSourcedCartRepositoryTest {
 
@@ -368,6 +371,50 @@ class EventSourcedCartRepositoryTest {
         ).unwrap()
         assertEquals(1, repository.updateSnapshots().updated)
         assertEquals(0, repository.updateSnapshots().updated)
+    }
+
+    /** Projects [event] just before the next snapshot is written, as the node that owns its cart could */
+    private class ProjectingBeforeSnapshotStore(
+        private val event: CartEvent,
+        private val delegate: Store = InMemoryStore()
+    ) : Store by delegate {
+        private var projected = false
+
+        override suspend fun write(changes: StoreChanges) {
+            val snapshot = changes.changes.any { it is StoreChanges.Change.Put<*> && it.spec == EventSourcedCartRepository.SNAPSHOTS }
+            if (snapshot && !projected) {
+                projected = true
+                val key = event.id.toString()
+                delegate.write(
+                    StoreChanges()
+                        .put(EventSourcedCartRepository.EVENTS, "$key/${event.sequenceNumber}", event)
+                        .put(EventSourcedCartRepository.VERSIONS, key, event.sequenceNumber)
+                        .index(EventSourcedCartRepository.BEHIND_SNAPSHOT, key)
+                )
+            }
+            delegate.write(changes)
+        }
+    }
+
+    @Test
+    fun testASaveProjectedWhileASnapshotIsWrittenLeavesTheCartBehindItsSnapshot() = runBlocking {
+        val cartId = CartId.random()
+        val added = CartItemAdded(
+            id = cartId,
+            sequenceNumber = 1,
+            createdAt = now(),
+            productId = ProductId.random(),
+            productVersion = 0,
+            quantity = 1
+        )
+        val repository = EventSourcedCartRepository(store = ProjectingBeforeSnapshotStore(added))
+        repository.save(Cart.create(cartId, now())).unwrap()
+
+        assertEquals(1, repository.updateSnapshots().updated)
+
+        // The snapshot is of version 0, and the save of version 1 still needs one
+        assertEquals(1, repository.updateSnapshots().updated)
+        assertEquals(1, repository.findCart(cartId)?.version)
     }
 
     @Test

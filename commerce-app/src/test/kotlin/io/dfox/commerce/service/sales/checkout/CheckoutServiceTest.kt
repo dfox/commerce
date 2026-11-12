@@ -72,6 +72,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -111,7 +112,7 @@ class CheckoutServiceTest {
     private val productRepository = EventSourcedProductRepository()
     private val items = EventSourcedInventoryRepository()
     private val reservations = EventSourcedReservationRepository()
-    private val inventory = testInventory(items, reservations)
+    private val inventory = testInventory(items, reservations) { time }
     private val salesLog = InMemoryEventLog(TopicSpecs.sales)
     private val checkoutEvents = InMemoryEventLog(TopicSpecs.checkouts)
     private val checkoutRepository = EventSourcedCheckoutRepository(storeIn(checkoutEvents))
@@ -337,6 +338,70 @@ class CheckoutServiceTest {
         assertEquals(ReservationStatus.Active, inventory.findReservation(reserving.id)?.status)
     }
 
+    /** A checkout for the cart, as if a start recorded it and then stopped before holding the cart */
+    private suspend fun strandedCheckout(): CheckoutId {
+        cartRepository.beforeNextSave = { throw IllegalStateException("The request stopped") }
+        val _ = assertFailsWith<IllegalStateException> { service.start(cartId) }
+        val checkout = assertNotNull(checkoutRepository.findOpen(cartId))
+        assertNull(cartRepository.findCart(cartId)?.checkoutId)
+        return checkout.id
+    }
+
+    @Test
+    fun testACheckoutLeftWithoutHoldingItsCartHoldsItOnTheNextStart() = runBlocking {
+        saveCart()
+        val stranded = strandedCheckout()
+        time += 2.minutes
+
+        assertEquals(stranded, service.start(cartId).unwrap().checkout.id)
+        assertEquals(stranded, cartRepository.findCart(cartId)?.checkoutId)
+        assertStock(productA, 5, 2)
+    }
+
+    @Test
+    fun testACheckoutLeftWithoutHoldingItsCartEndsIfTheCartChangedAndTheNextStartReplacesIt() = runBlocking {
+        saveCart()
+        val stranded = strandedCheckout()
+        val cart = assertNotNull(cartRepository.findCart(cartId))
+        cartRepository.save(cart.updateQuantity(productA, 1, time).unwrap()).unwrap()
+        time += 2.minutes
+
+        val checkout = service.start(cartId).unwrap().checkout
+
+        assertNotEquals(stranded, checkout.id)
+        assertEquals(listOf(CheckoutLine(productA, 1, Money.usd(1000).unwrap()), CheckoutLine(productB, 3, Money.usd(1000).unwrap())), checkout.lines)
+        assertEquals(CheckoutStatus.Ended(EndReason.CART_CHANGED), status(stranded))
+        assertEquals(checkout.id, cartRepository.findCart(cartId)?.checkoutId)
+        // Only the new checkout holds the cart's stock
+        assertStock(productA, 5, 1)
+    }
+
+    @Test
+    fun testACheckoutLeftWithoutHoldingItsCartCantBePaidForOnceTheCartChanged() = runBlocking {
+        saveCart()
+        val stranded = strandedCheckout()
+        val cart = assertNotNull(cartRepository.findCart(cartId))
+        cartRepository.save(cart.updateQuantity(productA, 1, time).unwrap()).unwrap()
+        time += 2.minutes
+
+        assertEquals(
+            CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.CART_CHANGED))),
+            service.complete(stranded, succeedingCard).getError()
+        )
+        assertEquals(emptyList(), orderRepository.findPage(after = null, Page.SIZE).items)
+        assertStock(productA, 5, 0)
+    }
+
+    @Test
+    fun testACheckoutWithoutItsCartIsntPaidForWhileItsStartMayStillBeHoldingIt() = runBlocking {
+        saveCart()
+        val stranded = strandedCheckout()
+        time += 10.seconds
+
+        assertEquals(CheckoutStarting(cartId), service.complete(stranded, succeedingCard).getError())
+        assertEquals(CheckoutStatus.Active, status(stranded))
+    }
+
     /**
      * The service, as if another request reserved stock for the cart just before it, at $7.00 for
      * 2 of productA, and had recorded its checkout if [winnerRecorded]
@@ -378,7 +443,7 @@ class CheckoutServiceTest {
         return CheckoutService(
             cartRepository,
             productRepository,
-            inventory = testInventory(items, racing),
+            inventory = testInventory(items, racing) { time },
             checkoutRepository,
             orderRepository,
             paymentProcessor,
@@ -810,6 +875,32 @@ class CheckoutServiceTest {
         assertEquals(checkout.id, cartRepository.findCart(cartId)?.checkoutId)
         assertCartUntouched()
         assertEquals(CheckoutStatus.Completing, status(checkout.id))
+    }
+
+    @Test
+    fun testCompleteGoesAheadIfAnotherRequestBeganAndAbandonedPayingAfterItReadTheCheckout() = runBlocking {
+        saveCart()
+        val checkout = service.start(cartId).unwrap().checkout
+        val checkouts = InterleavingCheckoutRepository(checkoutRepository)
+        // As if another request began paying and its payment was refused, just before this one saves
+        checkouts.beforeNextSave = {
+            val latest = assertNotNull(checkoutRepository.findById(checkout.id))
+            val began = latest.beginCompletion(time).unwrap()
+            checkoutRepository.save(began).unwrap()
+            checkoutRepository.save(assertNotNull(latest.applyEvent(began).completing).abandon(time)).unwrap()
+        }
+        val service = CheckoutService(
+            cartRepository,
+            productRepository,
+            inventory,
+            checkouts,
+            orderRepository,
+            paymentProcessor,
+            holdDuration,
+            serviceLog = serviceLog
+        ) { time }
+
+        assertEquals(CheckoutStatus.Completed, service.complete(checkout.id, succeedingCard).unwrap().checkout.status)
     }
 
     @Test

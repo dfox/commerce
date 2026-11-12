@@ -184,7 +184,8 @@ class StoredMappingTest {
             holds = mapOf(
                 reservationId to Hold(2, at + 15.minutes),
                 ReservationId.random() to Hold(1, at, pinned = true)
-            )
+            ),
+            updatedAt = at
         )
 
         assertEquals(item, StoredInventoryItemAvro.read(item))

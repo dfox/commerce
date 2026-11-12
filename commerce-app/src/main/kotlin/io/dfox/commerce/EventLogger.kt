@@ -8,6 +8,7 @@ import io.dfox.commerce.infrastructure.messaging.JsonMessages
 import io.dfox.commerce.infrastructure.messaging.LogRecord
 import io.dfox.commerce.infrastructure.messaging.OperationRecord
 import io.dfox.commerce.infrastructure.messaging.Ownership
+import io.dfox.commerce.infrastructure.keepRunning
 import io.dfox.commerce.infrastructure.messaging.SoleOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,16 +33,24 @@ class EventLogger(
     ownership: Ownership = SoleOwner,
     private val pollInterval: Duration = 1.seconds
 ) {
-    private val consumers: List<EventConsumer<*>> = logs.map { it.consumer(GROUP, ownership) }
+    // Each log's consumer, by the log's name
+    private val consumers: Map<String, EventConsumer<*>> = logs.associate { it.name to it.consumer(GROUP, ownership) }
 
     /** Logs everything that's waiting, and returns how many it logged */
-    suspend fun runOnce(): Int = consumers.sumOf { consumer -> logBatch(consumer, Duration.ZERO) }
+    suspend fun runOnce(): Int = consumers.values.sumOf { consumer -> logBatch(consumer, Duration.ZERO) }
 
-    /** Keeps logging until [scope] is cancelled, reading each log side by side, as a broker would */
+    /**
+     * Keeps logging until [scope] is cancelled, reading each log side by side, as a broker would.
+     * A log that can't be read is logged here, since this is the logger, and tried again after
+     * [pollInterval], while the others carry on.
+     */
     fun launchIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.Default) {
-        consumers.forEach { consumer ->
+        consumers.forEach { (name, consumer) ->
             launch {
-                while (true) {
+                keepRunning(
+                    pause = pollInterval,
+                    report = { e -> logger.error("Logging $name failed, and will be tried again", e) }
+                ) {
                     val _ = logBatch(consumer, pollInterval)
                 }
             }

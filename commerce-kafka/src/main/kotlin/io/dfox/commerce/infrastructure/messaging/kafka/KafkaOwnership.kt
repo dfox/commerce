@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
 
 /**
@@ -74,9 +75,23 @@ internal class KafkaOwnership(
                     if (running) {
                         throw e
                     }
+                } catch (_: Exception) {
+                    rejoin()
                 }
             }
         }
+    }
+
+    /**
+     * Leaves the group and joins it again, after a pause, so that it assigns this node's partitions
+     * afresh. That's what a rebalance that threw needs, such as one whose claim failed because the
+     * store was unreachable: the partitions it was assigning stay assigned to this node, but aren't
+     * owned, and nothing would claim them again. Kafka's client logs what the listener threw.
+     */
+    private fun rejoin() {
+        consumer.unsubscribe()
+        Thread.sleep(REJOIN_PAUSE.inWholeMilliseconds)
+        consumer.subscribe(listOf(topic), listener)
     }
 
     override fun owned(): Map<String, Long> = owned.toMap()
@@ -103,5 +118,6 @@ internal class KafkaOwnership(
 
     private companion object {
         val POLL = 500.milliseconds
+        val REJOIN_PAUSE = 1.seconds
     }
 }

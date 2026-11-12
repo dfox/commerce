@@ -18,6 +18,9 @@ interface ProductRepository {
      */
     suspend fun findPage(after: Sku?, size: Int): Page<Product, Sku>
     suspend fun findById(id: ProductId): Product?
+
+    /** The product with [sku], or null if no product has it */
+    suspend fun findBySku(sku: Sku): Product?
     suspend fun findByIds(ids: Set<ProductId>): Map<ProductId, Product>
 
     /**

@@ -36,6 +36,10 @@ import kotlin.time.Duration.Companion.seconds
  */
 internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable {
 
+    /** How many partitions every topic has, which opening the topics checks */
+    val partitionCount: Int
+        get() = config.partitions
+
     val admin: Admin = Admin.create(mapOf(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers))
 
     // Idempotent and waiting for every replica, so a record is only counted as saved once it's safe, and a retry never writes it twice

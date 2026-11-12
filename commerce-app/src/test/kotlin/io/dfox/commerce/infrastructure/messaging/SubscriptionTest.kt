@@ -221,6 +221,39 @@ class SubscriptionTest {
         val _ = assertIs<SubscriptionHandlerFailed>(serviceLog.events.single())
     }
 
+    /** Simulates the broker failing the first poll, as when it restarts */
+    private class FirstPollFails<E : Any>(private val delegate: EventLog<E>) : EventLog<E> by delegate {
+        override fun consumer(group: String, ownership: Ownership): EventConsumer<E> {
+            val consumer = delegate.consumer(group, ownership)
+            var failed = false
+            return object : EventConsumer<E> by consumer {
+                override suspend fun poll(max: Int, wait: Duration): List<List<LogRecord<E>>> {
+                    if (!failed) {
+                        failed = true
+                        throw IllegalStateException("The broker is restarting")
+                    }
+                    return consumer.poll(max, wait)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun testWhenRunningAFailedPollIsReportedAndItCarriesOn() = runBlocking {
+        val job = subscription(FirstPollFails(log)).launchIn(this)
+        val event = restocked()
+
+        publish(event)
+
+        withTimeout(5.seconds) {
+            while (handled != listOf(event)) {
+                delay(5)
+            }
+        }
+        job.cancel()
+        val _ = assertIs<SubscriptionRunFailed>(serviceLog.events.single())
+    }
+
     @Test
     fun testWhenRunningItHandlesEventsAsTheyArrive() = runBlocking {
         val subscription = subscription()

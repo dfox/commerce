@@ -196,15 +196,15 @@ open class Dependencies(
         ).mapNotNull { repository -> (repository as? EventSourcedRepository<*, *>)?.requests } + productSales.requests
     )
 
-    val cartSnapshotUpdates = PeriodicJob(jobInterval) {
+    val cartSnapshotUpdates = PeriodicJob("cart-snapshots", jobInterval, serviceLog("jobs")) {
         onSweeper { val _ = cartService.updateSnapshots() }
     }
 
-    val completionRecovery = PeriodicJob(jobInterval) {
+    val completionRecovery = PeriodicJob("completion-recovery", jobInterval, serviceLog("jobs")) {
         onSweeper { val _ = checkoutService.recoverCompletions() }
     }
 
-    val reservationExpiry = PeriodicJob(jobInterval) {
+    val reservationExpiry = PeriodicJob("reservation-expiry", jobInterval, serviceLog("jobs")) {
         onSweeper { val _ = checkoutService.expireReservations() }
     }
 
@@ -269,8 +269,9 @@ open class Dependencies(
     /**
      * Seeds the shop the first time it starts, and builds the sales again. Everything else is
      * saved in its topic and rebuilt from it, so a later start finds the seed data already there:
-     * a product whose SKU or ID is taken was seeded before, with its stock, and is passed over,
-     * which also finishes a seed that stopped part way. Each node seeds only what it owns, so that
+     * a product whose SKU or ID is taken was seeded before, and is passed over. Its stock is
+     * received only if it has never had any, which also finishes a seed that stopped between
+     * saving a product and receiving its stock. Each node seeds only what it owns, so that
      * nodes starting together don't wait for each other. A product is seeded by the owner of its
      * SKU, since the catalog keeps it there, and its stock has the same key as the product.
      */
@@ -280,7 +281,8 @@ open class Dependencies(
         runBlocking {
             // Each product is seeded by the owner of its SKU, where the catalog keeps it
             Fixtures.products.filter { product -> owns(topics.products, product.sku) }.forEach { product ->
-                val id = productRepository.newId(Sku.of(product.sku).unwrap())
+                val sku = Sku.of(product.sku).unwrap()
+                val id = productRepository.newId(sku)
                 val created = Product.create(
                     id = id,
                     sku = product.sku,
@@ -289,11 +291,18 @@ open class Dependencies(
                     createdAt = now()
                 ).unwrap()
                 val saved = productRepository.save(created)
-                val error = saved.getError()
-                if (error !is DuplicateSku && error !is ProductAlreadyExists) {
-                    saved.unwrap()
+                val seeded = when (saved.getError()) {
+                    // Seeded by an earlier start
+                    is DuplicateSku -> productRepository.findBySku(sku)?.id
+                    is ProductAlreadyExists -> id
+                    else -> {
+                        saved.unwrap()
+                        id
+                    }
+                }
+                if (seeded != null && inventory.findItem(seeded) == null) {
                     Fixtures.stockBySku[product.sku]?.let { quantity ->
-                        inventory.receive(id, quantity, now()).unwrap()
+                        inventory.receive(seeded, quantity, now()).unwrap()
                     }
                 }
             }

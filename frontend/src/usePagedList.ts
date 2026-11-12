@@ -35,7 +35,12 @@ export function usePagedList<T>(
 
   async function load(signal?: AbortSignal) {
     generation.current += 1;
+    const started = generation.current;
     const page = await loadPages((after) => fetchPage(after, signal), shown.current);
+    // Another reload began meanwhile, and the list it reads is newer, whichever finishes first
+    if (generation.current !== started) {
+      return;
+    }
     shown.current = page.items.length;
     setState({ status: "loaded", ...page });
   }

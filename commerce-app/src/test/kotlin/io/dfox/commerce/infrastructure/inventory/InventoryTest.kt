@@ -39,7 +39,8 @@ class InventoryTest {
     private val items = EventSourcedInventoryRepository(storeIn(stock))
     private val repository = testInventory(
         items = items,
-        restocks = EventSourcedRestockRepository(storeIn(inventoryLog))
+        restocks = EventSourcedRestockRepository(storeIn(inventoryLog)),
+        clock = { at }
     )
 
     private fun reservationOf(
@@ -378,6 +379,31 @@ class InventoryTest {
             result
         )
         assertStock(productA, 10, 0)
+    }
+
+    @Test
+    fun testPinningWithATimeReadBeforeAnotherHoldTookTheStockReleasesItAndSellsNothingTwice() = runBlocking {
+        repository.receive(productA, 1, at).assertOk()
+        repository.receive(productB, 1, at).assertOk()
+        val first = reservationOf(productA to 1, productB to 1)
+        repository.reserve(first, at).assertOk()
+        val second = reservationOf(productB to 1).copy(expiresAt = afterExpiry + 10.minutes)
+        repository.reserve(second, afterExpiry).assertOk()
+
+        // Read just before the first ran out, and only reaching its products now
+        val result = repository.pin(first.id, expiresAt - 1.minutes)
+
+        assertInventoryError(
+            ReservationClosed(ReservationStatus.Released(ReleaseReason.EXPIRED)),
+            result
+        )
+        assertEquals(
+            ReservationStatus.Released(ReleaseReason.EXPIRED),
+            repository.findReservation(first.id)?.status
+        )
+        assertStock(productA, 1, 0)
+        assertStock(productB, 1, 1)
+        assertEquals(ReservationStatus.Pinned, repository.pin(second.id, afterExpiry).unwrap().status)
     }
 
     @Test

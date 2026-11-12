@@ -10,12 +10,15 @@ import io.lettuce.core.Range
 import io.lettuce.core.RedisClient
 import io.lettuce.core.ZRange
 import io.lettuce.core.api.StatefulRedisConnection
+import io.lettuce.core.api.async.RedisAsyncCommands
 import io.lettuce.core.codec.ByteArrayCodec
 import io.lettuce.core.codec.RedisCodec
 import io.lettuce.core.codec.StringCodec
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * A store on Redis. Each kind of value is written with its codec in [codecs], under a key of its
@@ -27,6 +30,9 @@ import kotlinx.coroutines.sync.withLock
  * epoch is a counter that a claim increments. A fenced write watches the counters of its streams,
  * checks them, and then makes its changes, so a claim that lands in between discards it, and it
  * checks again.
+ *
+ * A transaction that has begun always ends, by EXEC or DISCARD, since one left open would leave
+ * the connection inside it, and Redis would refuse every write after it.
  */
 class RedisStore(
     config: RedisConfig,
@@ -97,50 +103,89 @@ class RedisStore(
 
     override suspend fun write(changes: StoreChanges) {
         val fences = changes.changes.filterIsInstance<StoreChanges.Change.Fence>()
+        // Before the transaction begins, so a value that can't be encoded fails with nothing to undo
+        val values = changes.changes.map { change -> (change as? StoreChanges.Change.Put<*>)?.let { encoded(it) } }
         writing.withLock {
-            while (!tryToWrite(changes, fences)) {
-                continue
+            // A caller that's cancelled, such as a save that stopped waiting, waits for it to end
+            withContext(NonCancellable) {
+                while (!tryToWrite(changes, values, fences)) {
+                    continue
+                }
             }
         }
     }
 
     /**
-     * Makes [changes] unless a stream in [fences] has been claimed with a later epoch, and says
-     * whether they were made. False means a claim landed while they were being written, so the
-     * fences have to be checked again.
+     * Makes [changes], each Put with its value in [values], unless a stream in [fences] has been
+     * claimed with a later epoch, and says whether they were made. False means a claim landed
+     * while they were being written, so the fences have to be checked again.
      */
-    private suspend fun tryToWrite(changes: StoreChanges, fences: List<StoreChanges.Change.Fence>): Boolean {
+    private suspend fun tryToWrite(
+        changes: StoreChanges,
+        values: List<ByteArray?>,
+        fences: List<StoreChanges.Change.Fence>
+    ): Boolean {
         val transaction = writer.async()
-        if (fences.isNotEmpty()) {
-            val keys = fences.map { epochKey(it.log, it.stream) }
-            val _ = transaction.watch(*keys.toTypedArray()).await()
-            val latest = transaction.mget(*keys.toTypedArray()).await()
-            fences.zip(latest).forEach { (fence, epoch) ->
-                val claimed = epoch.getValueOrElse(null)?.let { String(it).toLong() } ?: 0L
-                if (claimed > fence.epoch) {
-                    val _ = transaction.unwatch().await()
-                    throw IllegalStateException("${fence.log} ${fence.stream} was claimed with epoch $claimed, after this write's ${fence.epoch}")
+        var began = false
+        val result = try {
+            if (fences.isNotEmpty()) {
+                checkFences(transaction, fences)
+            }
+            val _ = transaction.multi().await()
+            began = true
+            changes.changes.zip(values).forEach { (change, value) ->
+                val _ = when (change) {
+                    is StoreChanges.Change.Put<*> -> transaction.set(valueKey(change.spec, change.key), checkNotNull(value))
+                    is StoreChanges.Change.Delete -> transaction.del(valueKey(change.spec, change.key))
+                    is StoreChanges.Change.Index -> transaction.zadd(indexKey(change.index), 0.0, change.member.toByteArray())
+                    is StoreChanges.Change.Unindex -> transaction.zrem(indexKey(change.index), change.member.toByteArray())
+                    is StoreChanges.Change.Position ->
+                        transaction.hset(positionsKey(change.log), change.stream, change.position.toByteArray())
+                    // Checked before the transaction began
+                    is StoreChanges.Change.Fence -> null
                 }
             }
+            transaction.exec().await()
+        } catch (e: Exception) {
+            abandon(transaction, began, e)
+            throw e
         }
-        val _ = transaction.multi().await()
-        changes.changes.forEach { change ->
-            val _ = when (change) {
-                is StoreChanges.Change.Put<*> -> transaction.set(valueKey(change.spec, change.key), encoded(change))
-                is StoreChanges.Change.Delete -> transaction.del(valueKey(change.spec, change.key))
-                is StoreChanges.Change.Index -> transaction.zadd(indexKey(change.index), 0.0, change.member.toByteArray())
-                is StoreChanges.Change.Unindex -> transaction.zrem(indexKey(change.index), change.member.toByteArray())
-                is StoreChanges.Change.Position ->
-                    transaction.hset(positionsKey(change.log), change.stream, change.position.toByteArray())
-                // Checked before the transaction began
-                is StoreChanges.Change.Fence -> null
-            }
-        }
-        val result = transaction.exec().await()
         if (result.wasDiscarded() && fences.isEmpty()) {
             throw IllegalStateException("Redis discarded a write of ${changes.changes.size} changes")
         }
         return !result.wasDiscarded()
+    }
+
+    /**
+     * Watches each of [fences]' epochs, so a claim that lands from now on discards the transaction,
+     * and checks that none has been claimed since its write's epoch already
+     */
+    private suspend fun checkFences(
+        transaction: RedisAsyncCommands<String, ByteArray>,
+        fences: List<StoreChanges.Change.Fence>
+    ) {
+        val keys = fences.map { epochKey(it.log, it.stream) }
+        val _ = transaction.watch(*keys.toTypedArray()).await()
+        val latest = transaction.mget(*keys.toTypedArray()).await()
+        fences.zip(latest).forEach { (fence, epoch) ->
+            val claimed = epoch.getValueOrElse(null)?.let { String(it).toLong() } ?: 0L
+            if (claimed > fence.epoch) {
+                throw IllegalStateException("${fence.log} ${fence.stream} was claimed with epoch $claimed, after this write's ${fence.epoch}")
+            }
+        }
+    }
+
+    /**
+     * Ends a transaction that stopped part way with [failure], so the connection is ready for the
+     * next: DISCARD ends one that [began], and forgets what it watched, and UNWATCH forgets what
+     * one that hadn't begun watched. If that fails too, it's kept with [failure].
+     */
+    private suspend fun abandon(transaction: RedisAsyncCommands<String, ByteArray>, began: Boolean, failure: Exception) {
+        try {
+            val _ = if (began) transaction.discard().await() else transaction.unwatch().await()
+        } catch (e: Exception) {
+            failure.addSuppressed(e)
+        }
     }
 
     private fun <V : Any> encoded(change: StoreChanges.Change.Put<V>): ByteArray = codecOf(change.spec).encode(change.value)

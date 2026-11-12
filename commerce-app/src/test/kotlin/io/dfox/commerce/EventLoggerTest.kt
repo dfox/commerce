@@ -2,7 +2,10 @@ package io.dfox.commerce
 
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
+import io.dfox.commerce.infrastructure.messaging.EventConsumer
 import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.infrastructure.messaging.LogRecord
+import io.dfox.commerce.infrastructure.messaging.Ownership
 import io.dfox.commerce.infrastructure.messaging.EventDeadLettered
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.JsonMessages
@@ -46,7 +49,9 @@ import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutExpi
 import io.dfox.commerce.validation.Required
 import io.dfox.commerce.validation.FieldInvalid
 import io.dfox.commerce.validation.MissingKey
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.toList
 import org.slf4j.LoggerFactory
 import java.util.Locale
@@ -56,6 +61,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class EventLoggerTest {
@@ -349,5 +357,39 @@ class EventLoggerTest {
         assertEquals("inventory", json["log"].asText())
         assertEquals("p0@0", json["position"].asText())
         assertEquals(restockId.toString(), json["payload"]["restockId"].asText())
+    }
+
+    /** Simulates a log the broker can't serve, whose every poll throws */
+    private class UnreachableLog<E : Any>(private val delegate: EventLog<E>) : EventLog<E> by delegate {
+        override fun consumer(group: String, ownership: Ownership): EventConsumer<E> =
+            object : EventConsumer<E> by delegate.consumer(group, ownership) {
+                override suspend fun poll(max: Int, wait: Duration): List<List<LogRecord<E>>> =
+                    throw IllegalStateException("The broker is unreachable")
+            }
+    }
+
+    @Test
+    fun testWhenRunningALogThatCantBeReadIsLoggedAsAnErrorAndTheOthersCarryOn() = runBlocking {
+        val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger") as Logger
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(appender)
+        val unreachable = UnreachableLog(InMemoryEventLog(TopicSpec<Any>("unreachable") { "test" }, partitionCount = 1))
+        val working = InMemoryEventLog(TopicSpec<Any>("working") { "test" }, partitionCount = 1)
+        val job = EventLogger(listOf(unreachable, working), pollInterval = 10.milliseconds).launchIn(this)
+        try {
+            working.publish(StockRestocked(RestockId.random()))
+
+            // Appending holds the appender's lock, so a copy taken under it is whole
+            fun logged() = synchronized(appender) { appender.list.toList() }
+            withTimeout(5.seconds) {
+                while (logged().none { it.level == Level.INFO } || logged().count { it.level == Level.ERROR } < 2) {
+                    delay(5)
+                }
+            }
+            assertEquals("Logging unreachable failed, and will be tried again", logged().first { it.level == Level.ERROR }.formattedMessage)
+        } finally {
+            job.cancel()
+            logger.detachAppender(appender)
+        }
     }
 }

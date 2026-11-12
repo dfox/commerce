@@ -3,13 +3,17 @@ package io.dfox.commerce.infrastructure.cluster
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
 import io.ktor.server.routing.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /** How a node answers another over HTTP, on a port the system picks */
 class HttpNodeTransportTest {
@@ -19,7 +23,11 @@ class HttpNodeTransportTest {
             mapOf(
                 "echo/things" to { body -> NodeAnswer.Done(body) },
                 "refuse/things" to { body -> NodeAnswer.Refused(body) },
-                "elsewhere/things" to { _ -> NodeAnswer.NotOwner }
+                "elsewhere/things" to { _ -> NodeAnswer.NotOwner },
+                "slow/things" to { body ->
+                    delay(5.seconds)
+                    NodeAnswer.Done(body)
+                }
             )
         )
     )
@@ -28,7 +36,7 @@ class HttpNodeTransportTest {
 
     private val address = runBlocking { "http://localhost:${server.engine.resolvedConnectors().first().port}" }
 
-    private val transport = HttpNodeTransport()
+    private val transport = HttpNodeTransport(requestTimeout = 500.milliseconds)
 
     @AfterTest
     fun stopServer() = server.stop(gracePeriodMillis = 0, timeoutMillis = 1000)
@@ -47,5 +55,10 @@ class HttpNodeTransportTest {
         server.stop(gracePeriodMillis = 0, timeoutMillis = 1000)
 
         assertNull(transport.post(address, "echo/things", ByteArray(0)))
+    }
+
+    @Test
+    fun testARequestWhoseAnswerDoesntComeInTimeFailsRatherThanBeingAskedAgain() = runBlocking {
+        val _ = assertFailsWith<IllegalStateException> { transport.post(address, "slow/things", ByteArray(0)) }
     }
 }

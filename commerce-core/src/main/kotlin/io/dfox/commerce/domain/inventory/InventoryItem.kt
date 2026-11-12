@@ -30,8 +30,8 @@ data class Hold(val quantity: Int, val expiresAt: Instant, val pinned: Boolean =
 }
 
 /**
- * One product's stock. [version] is the sequence number of its latest event, or 0 if none.
- * [holds] are its stock held for reservations, by reservation. Which restocks it has taken back
+ * One product's stock. [version] is the sequence number of its latest event, or 0 if none, and
+ * [updatedAt] the latest time any of its events happened, or null if none. [holds] are its stock held for reservations, by reservation. Which restocks it has taken back
  * isn't kept here, since that grows with every return: its repository refuses the same restock
  * twice, as it would a duplicate.
  *
@@ -44,7 +44,8 @@ data class InventoryItem private constructor(
     val productId: ProductId,
     val version: Int,
     val onHand: Int,
-    val holds: Map<ReservationId, Hold> = emptyMap()
+    val holds: Map<ReservationId, Hold> = emptyMap(),
+    val updatedAt: Instant? = null
 ) {
     /** Everything held, including holds that have run out but haven't been released */
     val reserved: Int
@@ -67,12 +68,13 @@ data class InventoryItem private constructor(
             productId: ProductId,
             version: Int,
             onHand: Int,
-            holds: Map<ReservationId, Hold>
+            holds: Map<ReservationId, Hold>,
+            updatedAt: Instant?
         ): InventoryItem {
             if (version < 0) {
                 throw IllegalArgumentException("Invalid version: $version")
             }
-            return InventoryItem(productId, version, onHand, holds)
+            return InventoryItem(productId, version, onHand, holds, updatedAt)
         }
     }
 
@@ -171,10 +173,14 @@ data class InventoryItem private constructor(
     /**
      * Stops the hold for [reservationId] running out, while it's bought. A hold that has run out,
      * or that's gone, can't be bought any more. Pinning a pinned hold does nothing.
+     *
+     * A hold that had run out by [updatedAt] is refused too, even if [at] is earlier. [at] is read
+     * before the request reaches the item, and in between another hold may have been given the
+     * stock this one let go, so pinning it then would sell that stock twice.
      */
     fun pin(reservationId: ReservationId, at: Instant): Result<StockPinned?, InventoryError> {
         val hold = holds[reservationId]
-        return if (hold == null || !hold.isLiveAt(at)) {
+        return if (hold == null || !hold.isLiveAt(latest(at))) {
             Err(ReservationClosed(ReservationStatus.Released(ReleaseReason.EXPIRED)))
         }
         else if (hold.pinned) {
@@ -242,7 +248,7 @@ data class InventoryItem private constructor(
             is StockReturned -> applyReturned(event)
             is StockRemoved -> applyRemoved(event)
             is StockReserved -> applyReserved(event)
-            is StockPinned -> copy(holds = holds + (event.reservationId to heldFor(event).copy(pinned = true)))
+            is StockPinned -> applyPinned(event)
             is StockUnpinned -> copy(holds = holds + (event.reservationId to heldFor(event).copy(pinned = false)))
             is StockReleased -> {
                 val _ = heldFor(event)
@@ -250,7 +256,25 @@ data class InventoryItem private constructor(
             }
             is StockCommitted -> applyCommitted(event)
         }
-        return next.copy(version = event.sequenceNumber)
+        return next.copy(version = event.sequenceNumber, updatedAt = latest(event.createdAt))
+    }
+
+    /** The later of [at] and [updatedAt], since an event can carry a time read before the item's latest one */
+    private fun latest(at: Instant): Instant = updatedAt?.let { maxOf(it, at) } ?: at
+
+    /**
+     * Checks that the pin doesn't hold more than is on hand, rather than repeating [pin]'s rule,
+     * so that pins saved before that rule still read
+     */
+    private fun applyPinned(event: StockPinned): InventoryItem {
+        val pinned = copy(holds = holds + (event.reservationId to heldFor(event).copy(pinned = true)))
+        val at = latest(event.createdAt)
+        if (pinned.reservedAt(at) > onHand) {
+            throw IllegalStateException(
+                "Can't pin stock for ${event.reservationId}: On hand: $onHand, Reserved: ${pinned.reservedAt(at)}"
+            )
+        }
+        return pinned
     }
 
     private fun applyReceived(event: StockReceived): InventoryItem {

@@ -10,6 +10,7 @@ import io.dfox.commerce.infrastructure.cluster.StreamOwners
 import io.dfox.commerce.infrastructure.cluster.nodeRoutes
 import io.dfox.commerce.infrastructure.messaging.Nodes
 import io.dfox.commerce.infrastructure.messaging.Topics
+import io.dfox.commerce.infrastructure.messaging.TopicServiceLog
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.redis.RedisConfig
 import io.dfox.commerce.infrastructure.store.redis.RedisStore
@@ -66,7 +67,10 @@ fun commerceNode(kafka: KafkaTopics?, redis: RedisStore?, port: Int, address: St
         configureSerialization()
         install(AutoHeadResponse)
 
-        owners?.let { val _ = PeriodicJob(OWNERS_INTERVAL) { it.register() }.launchIn(this) }
+        owners?.let {
+            val ownersLog = TopicServiceLog("cluster", topics.operations)
+            val _ = PeriodicJob("stream-owners", OWNERS_INTERVAL, ownersLog) { it.register() }.launchIn(this)
+        }
         routing { nodeRoutes(dependencies.nodeRequests) }
         val _ = dependencies.eventLogger.launchIn(this)
         val _ = dependencies.cartSnapshotUpdates.launchIn(this)

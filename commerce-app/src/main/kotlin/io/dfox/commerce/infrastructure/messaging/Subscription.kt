@@ -5,6 +5,7 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.getError
+import io.dfox.commerce.infrastructure.keepRunning
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceFailure
 import io.dfox.commerce.service.ServiceLog
@@ -24,6 +25,16 @@ data class SubscriptionHandlerFailed(
     override val createdAt: Instant,
     val subscription: String,
     val record: LogRecord<*>,
+    override val cause: Exception
+): ServiceFailure
+
+/**
+ * Reading or acknowledging records threw, such as when the broker restarted, and the subscription
+ * carries on after a pause, reading again whatever it hadn't acknowledged
+ */
+data class SubscriptionRunFailed(
+    override val createdAt: Instant,
+    val subscription: String,
     override val cause: Exception
 ): ServiceFailure
 
@@ -113,10 +124,14 @@ class Subscription<E : Any> private constructor(
 
     /**
      * Keeps handling events until [scope] is cancelled. The log wakes it when a record arrives or
-     * is due again, but that's only a hint: it polls every [pollInterval] as well.
+     * is due again, but that's only a hint: it polls every [pollInterval] as well. A run that
+     * throws is reported as [SubscriptionRunFailed], and it tries again after [pollInterval].
      */
     fun launchIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.Default) {
-        while (true) {
+        keepRunning(
+            pause = pollInterval,
+            report = { e -> serviceLog.recordEvent(SubscriptionRunFailed(clock(), name, cause = e)) }
+        ) {
             val _ = runOnce(wait = pollInterval)
         }
     }

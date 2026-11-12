@@ -92,6 +92,8 @@ protocol Stored {
         int version;
         int onHand;
         array<Hold> holds;
+        /** The latest time any of its events happened, which was not kept before this was added */
+        union { null, @logicalType("timestamp-nanos") long } updatedAt = null;
     }
 
     enum ReservationStatus {

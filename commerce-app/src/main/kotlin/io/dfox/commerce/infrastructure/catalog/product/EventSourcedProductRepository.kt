@@ -44,6 +44,14 @@ class EventSourcedProductRepository(
 
     override suspend fun findById(id: ProductId): Product? = read(id) { store.find(PRODUCTS, id.toString()) }
 
+    // A SKU's one member sorts just after the SKU itself
+    override suspend fun findBySku(sku: Sku): Product? =
+        read {
+            store.findMembers(BY_SKU, sku.value, 1)
+                .firstOrNull { it.startsWith(skuPrefix(sku)) }
+                ?.let { member -> store.find(PRODUCTS, IndexMembers.idOf(member).toString()) }
+        }
+
     override suspend fun findByIds(ids: Set<ProductId>): Map<ProductId, Product> =
         read { findAll(ids.map { it.toString() }).associateBy { it.id } }
 

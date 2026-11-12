@@ -10,13 +10,19 @@ import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.EventLogContract
 import io.dfox.commerce.infrastructure.messaging.TestMessage
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import org.apache.kafka.clients.producer.ProducerRecord
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -60,6 +66,43 @@ class KafkaEventLogTest : EventLogContract() {
             override fun toAvro(event: TestMessage) =
                 if (event.text == text) throw IllegalStateException("Can't write $text") else TestMessageAvro.toAvro(event)
         }
+
+    @Test
+    fun testClientsFollowingAtOnceShareOneFollowerAndEachGetsEveryRecord() = runBlocking {
+        val log = log(topicName)
+        log.publish(TestMessage("a", "a1"))
+        log.publish(TestMessage("a", "a2"))
+        val firstStarted = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+
+        assertSame(log.follow(recent = 1), log.follow(recent = 1))
+        // Each takes the most recent, a2, and then a3, which is published once both have a2
+        fun followed(started: CompletableDeferred<Unit>) = async {
+            log.follow(recent = 1)
+                .onEach { record -> if (record.event.unwrap().text == "a2") started.complete(Unit) }
+                .take(2)
+                .toList()
+                .map { it.event.unwrap().text }
+        }
+        val first = followed(firstStarted)
+        val second = followed(secondStarted)
+        withTimeout(30.seconds) {
+            firstStarted.await()
+            secondStarted.await()
+        }
+        log.publish(TestMessage("a", "a3"))
+
+        assertEquals(listOf("a2", "a3"), withTimeout(30.seconds) { first.await() })
+        assertEquals(listOf("a2", "a3"), withTimeout(30.seconds) { second.await() })
+
+        // Once nobody follows, the next client starts it again
+        val again = withTimeout(30.seconds) {
+            log.follow(recent = 1)
+                .onEach { record -> if (record.event.unwrap().text == "a3") log.publish(TestMessage("a", "a4")) }
+                .first { record -> record.event.unwrap().text == "a4" }
+        }
+        assertEquals("a4", again.event.unwrap().text)
+    }
 
     @Test
     fun testAChangeThatCantBeWrittenPublishesNothingAndTheNextOneGoesThrough() = runBlocking {
