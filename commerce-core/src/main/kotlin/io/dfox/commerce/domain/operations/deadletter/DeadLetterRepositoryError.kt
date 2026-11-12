@@ -6,6 +6,7 @@ data class DeadLetterAlreadyExists(val deadLetterId: DeadLetterId): DeadLetterRe
 
 data class DeadLetterNotFound(val deadLetterId: DeadLetterId): DeadLetterRepositoryError
 
+/** Another change was saved first, so the dead letter is at [currentVersion], which an event numbered [sequenceNumber] doesn't follow */
 data class DeadLetterVersionConflict(
     val deadLetterId: DeadLetterId,
     val currentVersion: Int,

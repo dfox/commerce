@@ -179,14 +179,14 @@ object RemoteAvro {
         when (this) {
             is OrderAlreadyExists -> AvroOrderAlreadyExists(orderId.value.toAvro())
             is OrderNotFound -> AvroOrderNotFound(orderId.value.toAvro())
-            is OrderVersionConflict -> AvroOrderVersionConflict(orderId.value.toAvro(), expected, actual)
+            is OrderVersionConflict -> AvroOrderVersionConflict(orderId.value.toAvro(), sequenceNumber - 1, currentVersion)
         }
 
     private fun CheckoutRepositoryError.toAvro(): SpecificRecord =
         when (this) {
             is CheckoutAlreadyExists -> AvroCheckoutAlreadyExists(checkoutId.value.toAvro())
             is CheckoutNotFound -> AvroCheckoutNotFound(checkoutId.value.toAvro())
-            is CheckoutVersionConflict -> AvroCheckoutVersionConflict(checkoutId.value.toAvro(), expected, actual)
+            is CheckoutVersionConflict -> AvroCheckoutVersionConflict(checkoutId.value.toAvro(), sequenceNumber - 1, currentVersion)
         }
 
     private fun ProductRepositoryError.toAvro(): SpecificRecord =
@@ -225,7 +225,7 @@ object RemoteAvro {
             is ReservationBeingBought -> AvroReservationBeingBought(reservationId.value.toAvro())
             is ActiveReservationExists -> AvroActiveReservationExists(StoredReservationAvro.toAvro(existing) as AvroStoredReservation)
             is ReservationAlreadyExists -> AvroReservationAlreadyExists(reservationId.value.toAvro())
-            is ReservationVersionConflict -> AvroReservationVersionConflict(reservationId.value.toAvro(), expected, actual)
+            is ReservationVersionConflict -> AvroReservationVersionConflict(reservationId.value.toAvro(), sequenceNumber - 1, currentVersion)
         }
 
     /** The refusal is a union in the schema, so it's read back as whichever record it holds */
@@ -237,11 +237,11 @@ object RemoteAvro {
                 Ok(CartVersionConflict(CartId(record.cartId.toUuid()), record.currentVersion, record.sequenceNumber))
             is AvroOrderAlreadyExists -> Ok(OrderAlreadyExists(OrderId(record.orderId.toUuid())))
             is AvroOrderNotFound -> Ok(OrderNotFound(OrderId(record.orderId.toUuid())))
-            is AvroOrderVersionConflict -> Ok(OrderVersionConflict(OrderId(record.orderId.toUuid()), record.expected, record.actual))
+            is AvroOrderVersionConflict -> Ok(OrderVersionConflict(OrderId(record.orderId.toUuid()), record.actual, record.expected + 1))
             is AvroCheckoutAlreadyExists -> Ok(CheckoutAlreadyExists(CheckoutId(record.checkoutId.toUuid())))
             is AvroCheckoutNotFound -> Ok(CheckoutNotFound(CheckoutId(record.checkoutId.toUuid())))
             is AvroCheckoutVersionConflict ->
-                Ok(CheckoutVersionConflict(CheckoutId(record.checkoutId.toUuid()), record.expected, record.actual))
+                Ok(CheckoutVersionConflict(CheckoutId(record.checkoutId.toUuid()), record.actual, record.expected + 1))
             is AvroProductAlreadyExists -> Ok(ProductAlreadyExists(ProductId(record.productId.toUuid())))
             is AvroProductNotFound -> Ok(ProductNotFound(ProductId(record.productId.toUuid())))
             is AvroDuplicateSku -> record.sku.toSku().map(::DuplicateSku)
@@ -264,7 +264,7 @@ object RemoteAvro {
             is AvroActiveReservationExists -> StoredReservationAvro.fromAvro(record.existing).map(::ActiveReservationExists)
             is AvroReservationAlreadyExists -> Ok(ReservationAlreadyExists(ReservationId(record.reservationId.toUuid())))
             is AvroReservationVersionConflict ->
-                Ok(ReservationVersionConflict(ReservationId(record.reservationId.toUuid()), record.expected, record.actual))
+                Ok(ReservationVersionConflict(ReservationId(record.reservationId.toUuid()), record.actual, record.expected + 1))
             else -> unknown(record)
         }
 

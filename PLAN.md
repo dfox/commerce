@@ -52,6 +52,14 @@ The admin's products come a page at a time in SKU order, so finding one means pa
 - *2026-11-10:* search goes in OpenSearch, as a read model built from the products topic, which can be thrown away and rebuilt like the sales. Kafka stays the record of truth, so OpenSearch never holds anything that can't be rebuilt from a topic, and there's no second write or outbox to keep in step.
 - *2026-11-10:* postponed. Redis keeps the repositories' copies, so OpenSearch is only for search.
 
+### #44. Hide clustering from the payment processor
+
+**Proposed** · Payments
+
+`FakePaymentProcessor` still sends its calls to the account's owner itself, with `aggregates.nodes`, `NodeReply` and `NodeAnswer`, and registers its own path in `requests`. Stock now declares `change` with `atOwner`, but that only returns `Result<Unit, F>`, and a call answers with a value, such as an `Authorization`.
+
+**Direction.** Let `atOwner` return `Result<T, F>`, taking how to write `T` for the wire as well, and declare the processor's calls with it, answering each as a `ProcessorAnswer`. Its `answerHere` and `callSent` would go.
+
 ## Out of scope
 
 ### #1. Real payment

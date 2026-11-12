@@ -80,7 +80,7 @@ class EventSourcedCheckoutRepository(
                 Err(CheckoutNotFound(event.checkoutId))
             }
             else if (checkout.version != event.sequenceNumber - 1) {
-                Err(CheckoutVersionConflict(event.checkoutId, expected = event.sequenceNumber - 1, actual = checkout.version))
+                Err(CheckoutVersionConflict(event.checkoutId, checkout.version, event.sequenceNumber))
             }
             else {
                 record(event)

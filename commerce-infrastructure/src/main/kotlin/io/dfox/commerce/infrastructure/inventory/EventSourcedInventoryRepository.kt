@@ -1,11 +1,6 @@
 package io.dfox.commerce.infrastructure.inventory
 
-import com.github.michaelbull.result.getOrElse
-import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.infrastructure.avro.RemoteAvro
-import io.dfox.commerce.infrastructure.cluster.NodeAnswer
-import io.dfox.commerce.infrastructure.messaging.NodeReply
-import io.dfox.commerce.infrastructure.messaging.owns
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -59,45 +54,24 @@ class EventSourcedInventoryRepository(
             }
         }
 
-    /** Handles [change] on the node that owns the product, under its lock, since many checkouts change one product at once */
-    override suspend fun change(productId: ProductId, change: StockChange): Result<Unit, InventoryError> {
-        val nodes = aggregates.nodes
-        val stream = aggregates.log.streamOfKey(productId.toString())
-        if (nodes == null || aggregates.ownership.owns(stream)) {
-            return changeHere(productId, change)
-        }
-        return when (val reply = nodes.send(stream, CHANGE_PATH, RemoteAvro.encodeStockChange(productId, change))) {
-            is NodeReply.Done -> Ok(Unit)
-            is NodeReply.Refused -> Err(refusalOf(reply.body, InventoryError::class))
-        }
+    override suspend fun change(productId: ProductId, change: StockChange): Result<Unit, InventoryError> =
+        changing(productId to change)
+
+    /** Handles a change on the node that owns the product, under its lock, since many checkouts change one product at once */
+    private val changing = atOwner(
+        name = "change",
+        keyOf = { (productId, _): Pair<ProductId, StockChange> -> productId },
+        encode = { (productId, change) -> RemoteAvro.encodeStockChange(productId, change) },
+        decode = RemoteAvro::decodeStockChange,
+        family = InventoryError::class
+    ) { (productId, change) ->
+        change.decide(store.find(ITEMS, productId.toString()) ?: InventoryItem.create(productId))
+            .andThen { event -> refuseRepeatedReturn(event) }
+            .andThen { event ->
+                event?.let { record(it) }
+                Ok(Unit)
+            }
     }
-
-    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
-        get() = super.requests + mapOf(CHANGE_PATH to { body -> changeSent(body) })
-
-    /** Handles a change that another node sent, if this node owns its product */
-    private suspend fun changeSent(body: ByteArray): NodeAnswer {
-        val (productId, change) = RemoteAvro.decodeStockChange(body).getOrElse { error ->
-            throw IllegalStateException("A stock change sent by another node can't be read: ${error.reason}")
-        }
-        if (!aggregates.ownership.owns(aggregates.log.streamOfKey(productId.toString()))) {
-            return NodeAnswer.NotOwner
-        }
-        return changeHere(productId, change).mapBoth(
-            success = { NodeAnswer.Done() },
-            failure = { error -> NodeAnswer.Refused(RemoteAvro.encodeRefusal(error)) }
-        )
-    }
-
-    private suspend fun changeHere(productId: ProductId, change: StockChange): Result<Unit, InventoryError> =
-        withLock(productId) {
-            change.decide(store.find(ITEMS, productId.toString()) ?: InventoryItem.create(productId))
-                .andThen { event -> refuseRepeatedReturn(event) }
-                .andThen { event ->
-                    event?.let { record(it) }
-                    Ok(Unit)
-                }
-        }
 
     /** [event], unless it takes back a restock that the product already has */
     private suspend fun refuseRepeatedReturn(event: InventoryEvent?): Result<InventoryEvent?, InventoryError> =
@@ -119,9 +93,6 @@ class EventSourcedInventoryRepository(
     }
 
     companion object {
-        /** Where another node sends a change to a product this node owns */
-        const val CHANGE_PATH = "change/stock"
-
         val ITEMS = ValueSpec<InventoryItem>("inventory-items")
         val EVENTS = ValueSpec<InventoryEvent>("stock-events")
         val RETURNS = ValueSpec<InventoryEvent>("stock-returns")

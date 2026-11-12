@@ -148,7 +148,7 @@ class EventSourcedOrderRepositoryTest {
 
         assertEquals(1, repository.findById(order.orderId)?.version)
         assertEquals(
-            OrderVersionConflict(order.orderId, expected = 0, actual = 1),
+            OrderVersionConflict(order.orderId, currentVersion = 1, sequenceNumber = 1),
             repository.save(started).getError()
         )
         assertEquals(listOf(OrderPlaced::class, ReturnStarted::class), orders.events().map { it::class })

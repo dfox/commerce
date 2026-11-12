@@ -43,11 +43,11 @@ sealed interface ReservationRepositoryError : InventoryError
 
 data class ReservationAlreadyExists(val reservationId: ReservationId): ReservationRepositoryError
 
-/** The reservation changed since [expected], when the command was handled */
+/** Another change was saved first, so the reservation is at [currentVersion], which an event numbered [sequenceNumber] doesn't follow */
 data class ReservationVersionConflict(
     val reservationId: ReservationId,
-    val expected: Int,
-    val actual: Int
+    val currentVersion: Int,
+    val sequenceNumber: Int
 ): ReservationRepositoryError
 
 /** What recording a finished restock can refuse */

@@ -1,6 +1,10 @@
 package io.dfox.commerce.infrastructure.messaging
 
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
+import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getOrElse
+import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.infrastructure.avro.RemoteAvro
 import io.dfox.commerce.infrastructure.cluster.ClusterNodes
@@ -59,6 +63,9 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
     private val unsure: MutableSet<K> = ConcurrentHashMap.newKeySet()
 
     private val projecting = Mutex()
+
+    // What other nodes may ask this one to do at a key's owner, by path, from [atOwner]
+    private val ownerRequests = mutableMapOf<String, suspend (ByteArray) -> NodeAnswer>()
 
     // How many runs of the projection have begun and ended. Each run begins and ends under
     // [projecting], so they only differ while one is running.
@@ -137,7 +144,8 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
      * owns, and whatever a repository adds, such as saving an event it owns
      */
     open val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
-        get() = mapOf(catchUpPath to { body -> catchUp(ClusterNodes.decodeStreams(body)) })
+        get() = mapOf<String, suspend (ByteArray) -> NodeAnswer>(catchUpPath to { body -> catchUp(ClusterNodes.decodeStreams(body)) }) +
+            ownerRequests
 
     /** Brings this node's copy of [streams] up to the topic's end, if it owns every one of them */
     private suspend fun catchUp(streams: List<String>): NodeAnswer =
@@ -148,6 +156,56 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
         else {
             NodeAnswer.NotOwner
         }
+
+    /**
+     * A request about one key that only the node owning the key's stream may carry out, such as a
+     * change to a product's stock. Calling what this returns runs [block] holding the key's lock,
+     * here if this node owns the key, and otherwise on the node that does, which [encode] and
+     * [decode] carry the request to. What the owner refused is read back as one of [family], so a
+     * caller sees the same error wherever it runs.
+     *
+     * The path that other nodes send it to is registered here, with the same [block], so a
+     * repository can't carry it out on one node and forget to answer the others.
+     */
+    protected fun <R : Any, F : DomainError> atOwner(
+        name: String,
+        keyOf: (R) -> K,
+        encode: (R) -> ByteArray,
+        decode: (ByteArray) -> Result<R, EventDecodeFailed>,
+        family: KClass<F>,
+        block: suspend (R) -> Result<Unit, F>
+    ): suspend (R) -> Result<Unit, F> {
+        val path = "$name/${aggregates.log.name}"
+        val streamOf = { request: R -> aggregates.log.streamOfKey(keyOf(request).toString()) }
+        ownerRequests[path] = { body ->
+            val request = decode(body).getOrElse { error ->
+                throw IllegalStateException("A request sent to $path can't be read: ${error.reason}")
+            }
+            // Checked here first, so that a stream that has moved since is answered as not owned, rather than sent on
+            if (!aggregates.ownership.owns(streamOf(request))) {
+                NodeAnswer.NotOwner
+            }
+            else {
+                withLock(keyOf(request)) { block(request) }.mapBoth(
+                    success = { NodeAnswer.Done() },
+                    failure = { error -> NodeAnswer.Refused(RemoteAvro.encodeRefusal(error)) }
+                )
+            }
+        }
+        return { request ->
+            val nodes = aggregates.nodes
+            val stream = streamOf(request)
+            if (nodes == null || aggregates.ownership.owns(stream)) {
+                withLock(keyOf(request)) { block(request) }
+            }
+            else {
+                when (val reply = nodes.send(stream, path, encode(request))) {
+                    is NodeReply.Done -> Ok(Unit)
+                    is NodeReply.Refused -> Err(refusalOf(reply.body, family))
+                }
+            }
+        }
+    }
 
     /**
      * Runs [block] with [key]'s lock held, as a save must, once the store's copy of it can be

@@ -16,6 +16,10 @@ protocol Remote {
 
     record OrderAlreadyExists { uuid orderId; }
     record OrderNotFound { uuid orderId; }
+    // This, CheckoutVersionConflict and ReservationVersionConflict were written as the version
+    // expected and the version found, before every conflict carried its current version and
+    // sequence number. The fields keep their names, so that nodes on either side of the change
+    // read each other, and RemoteAvro converts them.
     record OrderVersionConflict { uuid orderId; int expected; int actual; }
 
     record CheckoutAlreadyExists { uuid checkoutId; }

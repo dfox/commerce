@@ -8,9 +8,9 @@ data class OrderAlreadyExists(val orderId: OrderId): OrderRepositoryError
 
 data class OrderNotFound(val orderId: OrderId): OrderRepositoryError
 
-/** Another change was saved first, so the order is at [actual] rather than the [expected] version */
+/** Another change was saved first, so the order is at [currentVersion], which an event numbered [sequenceNumber] doesn't follow */
 data class OrderVersionConflict(
     val orderId: OrderId,
-    val expected: Int,
-    val actual: Int
+    val currentVersion: Int,
+    val sequenceNumber: Int
 ): OrderRepositoryError

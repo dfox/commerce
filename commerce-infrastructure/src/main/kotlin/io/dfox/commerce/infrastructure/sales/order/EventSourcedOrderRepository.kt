@@ -58,17 +58,23 @@ class EventSourcedOrderRepository(
             val order = store.find(ORDERS, event.orderId.toString())
             if (event is OrderPlaced) {
                 if (order != null) {
-                    return@saving Err(OrderAlreadyExists(event.orderId))
+                    Err(OrderAlreadyExists(event.orderId))
+                }
+                else {
+                    record(event)
+                    Ok(Unit)
                 }
             }
             else if (order == null) {
-                return@saving Err(OrderNotFound(event.orderId))
+                Err(OrderNotFound(event.orderId))
             }
             else if (order.version != event.sequenceNumber - 1) {
-                return@saving Err(OrderVersionConflict(event.orderId, expected = event.sequenceNumber - 1, actual = order.version))
+                Err(OrderVersionConflict(event.orderId, order.version, event.sequenceNumber))
             }
-            record(event)
-            Ok(Unit)
+            else {
+                record(event)
+                Ok(Unit)
+            }
         }
 
     override suspend fun apply(event: OrderEvent, batch: StoreBatch) {

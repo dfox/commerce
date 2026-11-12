@@ -66,7 +66,7 @@ class EventSourcedReservationRepository(
                 Err(ReservationNotFound(event.reservationId))
             }
             else if (reservation.version != event.sequenceNumber - 1) {
-                Err(ReservationVersionConflict(event.reservationId, expected = event.sequenceNumber - 1, actual = reservation.version))
+                Err(ReservationVersionConflict(event.reservationId, reservation.version, event.sequenceNumber))
             }
             else {
                 record(event)

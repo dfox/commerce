@@ -8,9 +8,9 @@ data class CheckoutAlreadyExists(val checkoutId: CheckoutId): CheckoutRepository
 
 data class CheckoutNotFound(val checkoutId: CheckoutId): CheckoutRepositoryError
 
-/** Another change was saved first, so the checkout is at [actual] rather than the [expected] version */
+/** Another change was saved first, so the checkout is at [currentVersion], which an event numbered [sequenceNumber] doesn't follow */
 data class CheckoutVersionConflict(
     val checkoutId: CheckoutId,
-    val expected: Int,
-    val actual: Int
+    val currentVersion: Int,
+    val sequenceNumber: Int
 ): CheckoutRepositoryError

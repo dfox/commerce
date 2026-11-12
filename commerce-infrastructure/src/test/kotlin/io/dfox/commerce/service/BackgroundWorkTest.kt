@@ -89,7 +89,7 @@ class BackgroundWorkTest {
         private val refused: CheckoutId
     ) : CheckoutRepository by delegate {
         override suspend fun save(event: CheckoutEvent) =
-            if (event.checkoutId == refused) Err(CheckoutVersionConflict(refused, expected = 0, actual = 1)) else delegate.save(event)
+            if (event.checkoutId == refused) Err(CheckoutVersionConflict(refused, currentVersion = 1, sequenceNumber = 1)) else delegate.save(event)
     }
 
     /** A checkout with no stock behind it, due to expire at [expiresAt] */
