@@ -4,6 +4,8 @@
 
 ## Routes
 
+The API serves two audiences: the shop, used by shoppers, and the admin page. Here's every route.
+
 | Method and path | Purpose |
 |---|---|
 | `GET /products` | A page of products in SKU order, with availability. See [Long lists come in pages](#long-lists-come-in-pages). |
@@ -36,24 +38,31 @@
 | `POST /admin/products/{id}/stock/remove` | Remove stock that isn't reserved |
 | `GET /`, `GET /admin` | The shop and the admin page, from static resources |
 
-Checkout actions are `POST` sub-resources such as `/complete` and `/cancel`, because they're commands rather than state replacements *(inferred)*. Mutations return the full updated cart or checkout.
+Checkout actions are `POST` sub-resources, such as `/complete` and `/cancel`. Paying for a checkout is a command, and it doesn't fit neatly into replacing the checkout's state with a `PUT` *(inferred)*. Mutations return the full updated cart or checkout.
 
-The `api` package has its own wire types, separate from the domain ones. Each route makes one service call and converts what it returns with `toApi`. Where a response needs more than one aggregate, the service returns a view that holds everything it needs: `CartView` and `CartItemView` (the cart with its products, line totals, total and changes), `ProductView` (a product with its availability), `CheckoutView` (a checkout with its products) and `AdminProductView` (a product with its stock). Views hold domain values, so `toApi` only picks the request's language and formats IDs and money. IDs are UUIDs, and money is a decimal string with its currency.
+The `api` package has its own wire types, separate from the domain ones. That way the API can change without changing the model, and the other way around. Each route makes one service call and converts what it returns with `toApi`. When a response needs more than one aggregate, the service returns a view that holds everything the response needs: `CartView` and `CartItemView` (the cart with its products, line totals, total and changes), `ProductView` (a product with its availability), `CheckoutView` (a checkout with its products) and `AdminProductView` (a product with its stock). Views hold domain values, so all `toApi` does is pick the request's language and format IDs and money. IDs are UUIDs, and money is a decimal string with its currency, such as `"39.00"` in `USD`.
 
 ## Long lists come in pages
 
-The product and order lists could grow without limit, so each returns a page of at most 50, as `{"items":[…],"next":"…"}`. To get the following page, the client sends `next` back as `?after=…`, and `next` is null on the last page.
+A store with 12 products can send them all at once. A store with 12,000 can't, and its order history grows every day. So the product and order lists each return a page of at most 50, as `{"items":[…],"next":"…"}`. To get the next page, the client sends `next` back as `?after=…`. On the last page, `next` is null.
 
-- A page starts after a place, not after a count. `next` is the last item's place in the list's order: its SKU for products, and when it was placed and its ID for orders. An item added since doesn't shift later pages, so nothing is shown twice or skipped, and a database could read a page straight from an index. An offset would do neither.
-- The order is fixed. Products are in SKU order rather than by name, because a name's order depends on the language, and each language would need its own index. Orders are newest first, with the ID breaking a tie between two placed at the same moment.
-- `next` is opaque. It's base64, so that a client passes it on rather than building one, which leaves the server free to change what's inside. One that can't be read is a 400 with an empty body, as a malformed ID is.
-- The server picks the page size, `Page.SIZE`, so there's no limit to check. A client that wants more makes more requests.
+A page starts after a place in the list, not after a count of items. `next` is the last item's place in the list's order: its SKU for products, and when it was placed plus its ID for orders. Think about what an offset would do here. If the admin is looking at orders 51 to 100 and a new order comes in, every order shifts down by one, and the next page shows order 100 again. Starting after a place avoids that, so nothing is shown twice or skipped. It also means a database could read a page straight from an index.
 
-Each cart item has a `changes` list saying what's different about the product since it was added, in the request's language, such as `{"type":"PRICE_CHANGED","from":{"amount":"45.00","currency":"USD"},"to":{"amount":"39.00","currency":"USD"}}`. The types are `PRICE_CHANGED`, `NAME_CHANGED` and `DESCRIPTION_CHANGED`, and the list is empty if nothing has changed. `frontend/src/productChange.ts` mirrors the type.
+The order of each list is fixed. Products are in SKU order, not by name, because the order of names depends on the language, and each language would need its own index. Orders are newest first, and the ID breaks a tie between two placed at the same moment.
 
-Each cart item also has the product's current `productVersion`. To dismiss the changes, the client sends that version back to `/acknowledge`, rather than the server taking the latest, so a change made after the client read the cart is still shown. Acknowledging a version the cart already has, or an earlier one, returns 409 `CHANGES_ALREADY_ACKNOWLEDGED`, and a version the product hasn't reached returns 400 `INVALID_PRODUCT_VERSION`.
+`next` is opaque on purpose. It's base64, so a client simply passes it back and never tries to build one, which leaves the server free to change what's inside it. One that can't be read gets a 400 with an empty body, the same as a malformed ID.
+
+The server picks the page size, `Page.SIZE`, so there's no limit parameter to check. A client that wants more makes more requests.
+
+## Product changes in the cart
+
+Prices and names change while things sit in carts. Each cart item has a `changes` list saying what's different about the product since it was added, in the request's language, such as `{"type":"PRICE_CHANGED","from":{"amount":"45.00","currency":"USD"},"to":{"amount":"39.00","currency":"USD"}}`. The types are `PRICE_CHANGED`, `NAME_CHANGED` and `DESCRIPTION_CHANGED`, and the list is empty if nothing has changed. `frontend/src/productChange.ts` mirrors the type.
+
+Each cart item also has the product's current `productVersion`. To dismiss the changes, the client sends that version back to `/acknowledge`. Why not have the server use the latest version? Because the price might change again between the shopper reading the cart and clicking Dismiss, and they'd never see that second change. Sending the version means only what the shopper was actually shown gets dismissed. Acknowledging a version the cart already has, or an earlier one, returns 409 `CHANGES_ALREADY_ACKNOWLEDGED`, and a version the product hasn't reached returns 400 `INVALID_PRODUCT_VERSION`.
 
 ## Status codes
+
+Each status code means one kind of failure, so a client can decide what to do from the code alone.
 
 | Status | Meaning | Body |
 |---|---|---|
@@ -63,14 +72,14 @@ Each cart item also has the product's current `productVersion`. To dismiss the c
 | 409 | A valid request that conflicts with current state: the cart or product changed, insufficient stock, a checkout in progress or closed, products in the cart gone, changes already acknowledged, an order changed by another request, an empty cart, a duplicate SKU | `ApiError` |
 | 503 | The payment processor is unavailable | `ApiError` |
 
-`ApiError` is JSON with a stable `code` and the values a message needs, such as `{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"…","name":"Dutch Oven","available":2}]}`. The client owns the wording, so all translations live in one place.
+`ApiError` is JSON with a stable `code` and the values a message needs, such as `{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"…","name":"Dutch Oven","available":2}]}`. The client owns the wording, so all the translations live in one place, and the server never has to know how to phrase a message in Spanish.
 
-A product's field problems are each a `FieldProblem` with a dotted path, a code and its values, such as `{"field":"translations.es.name","error":"MAX_LENGTH_EXCEEDED","expected":200,"actual":201}`. Every problem comes back in one response, so a form can mark every wrong field at once.
+A product's field problems are each a `FieldProblem` with a dotted path, a code and its values, such as `{"field":"translations.es.name","error":"MAX_LENGTH_EXCEEDED","expected":200,"actual":201}`. Every problem comes back in one response, so a form can mark every wrong field at once. Nobody likes fixing one field only to be told about the next.
 
 ## Language
 
-Product text in a response follows the request's `Accept-Language`, read with its weights. `es-MX` falls back to `es`, and then to the default language, `en`. A header that can't be read gets the default language rather than an error. The routes resolve the language and pass it to the mapping, so services and the domain never see a current language.
+Product text in a response follows the request's `Accept-Language`, read with its weights. `es-MX` falls back to `es`, and then to the default language, `en`. A header that can't be read gets the default language. It isn't worth failing a request over. The routes resolve the language and pass it to the mapping, so services and the domain never see a current language.
 
 ## Seed data
 
-`Fixtures` holds 12 products and a stock level per SKU, and `Dependencies` saves them through the same events as any other product. The levels exercise the UI's healthy, low-stock and out-of-stock cases, and a product with no entry (`OUT-4001`) is out of stock. Product IDs are random per JVM. The cart's ID is fixed, because the frontend hard-codes it.
+`Fixtures` holds 12 products and a stock level per SKU, and `Dependencies` saves them through the same events as any other product. The levels are chosen so the UI shows its healthy, low-stock and out-of-stock cases, and a product with no entry (`OUT-4001`) is out of stock. Product IDs are random per JVM. The cart's ID is fixed, because the frontend hard-codes it.

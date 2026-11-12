@@ -2,7 +2,7 @@
 
 [← README](../README.md)
 
-The domain is split into bounded contexts: parts that each have their own model and language, and that change for their own reasons. Each keeps to what the context map below allows from the others, and `SourceRulesTest` checks it.
+In a store, "product" means different things to different people. To the catalog it's a name, a description and a price. To the warehouse it's a count on a shelf. If one model tries to be both, every change to one side risks breaking the other. So the domain is split into bounded contexts. Each one has its own model and its own language, and changes for its own reasons. Each context only uses what the context map below allows from the others, and `SourceRulesTest` checks that it does.
 
 ## The contexts
 
@@ -13,7 +13,9 @@ The domain is split into bounded contexts: parts that each have their own model 
 | Sales | `sales.cart`, `sales.checkout`, `sales.order` | Shopping, buying and returning: carts, the `Checkout` that fixes prices and decides whether a purchase can go ahead, and orders with their returns |
 | Payments | `payments` | Taking and refunding money, in the language of card processors' APIs |
 
-Each context is a package under `domain`, and the same names group `service` and `infrastructure`, such as `service.sales.checkout` and `infrastructure.sales.checkout`. Reporting, such as revenue and product sales, is a read side built from sales' events, in `service.reporting` and `infrastructure.reporting`. `AdminService` serves the admin page across contexts, so it's in `service.backoffice` rather than in any one of them. Dead letters, in `domain.operations.deadletter`, are about running the application rather than the business, so operations isn't a context either, and no context depends on it. See [Dead letters](processes.md#dead-letters).
+Each context is a package under `domain`, and the same names group `service` and `infrastructure`, such as `service.sales.checkout` and `infrastructure.sales.checkout`.
+
+A few things sit outside the contexts. Reporting, such as revenue and product sales, is a read side built from sales' events, in `service.reporting` and `infrastructure.reporting`. `AdminService` serves the admin page, which spans every context, so it lives in `service.backoffice`. Dead letters, in `domain.operations.deadletter`, are about running the application and not about the business. So operations isn't a context either, and no context depends on it. There's more on that in [Dead letters](processes.md#dead-letters).
 
 ## The map
 
@@ -30,25 +32,29 @@ Each context is a package under `domain`, and the same names group `service` and
                                    Reporting
 ```
 
-- Inventory's and the catalog's domains don't depend on sales at all, not even its IDs. That's why a reservation's holder is a plain string, which sales sets to the cart's ID, and why returned stock comes back under inventory's own `RestockId`, which sales makes from the return's ID.
-- Contexts react to each other's integration events. Starting and completing a checkout are calls from sales to inventory and payments. Returns, and selling a paid checkout's stock, are [choreography](processes.md): inventory and payments react to sales' events, and sales reacts to theirs. So `InventoryService` and `RefundService` depend on sales' `published` package. Their domains still don't.
-- What a context lets others use is in its `published` package, and that includes its integration events:
+Inventory's and the catalog's domains don't depend on sales at all, not even on its IDs. That's why a reservation's holder is a plain string, which sales sets to the cart's ID. It's also why returned stock comes back under inventory's own `RestockId`, which sales makes from the return's ID.
 
-  | Context | Publishes |
-  |---|---|
-  | Catalog | `ProductId`, and the shared kernel `Sku` and `ProductTranslations` |
-  | Inventory | `ReservationId`, `RestockId`, and `InventoryIntegrationEvent`: `StockRestocked` |
-  | Sales | `OrderId`, `ReturnId`, `CheckoutId`, and `SalesIntegrationEvent`: `SaleRecorded`, `CheckoutPaid`, `ReturnAccepted`, `RefundRequested` and `RefundIssued` |
-  | Payments | `PaymentsIntegrationEvent`: `RefundSucceeded` and `RefundRejected` |
+The contexts talk in two ways. Starting and completing a checkout are direct calls from sales to inventory and payments. Returns, and selling a paid checkout's stock, are [choreography](processes.md): inventory and payments react to sales' integration events, and sales reacts to theirs. So `InventoryService` and `RefundService` depend on sales' `published` package, even though their domains still don't.
 
-  Everything else in a context is its own, so it can change without the others noticing. Domain events, such as `OrderPlaced`, stay internal.
-- `Sku` and `ProductTranslations` are a shared kernel, which the catalog publishes. An order keeps what was bought as the catalog described it, in every language, so it uses the catalog's types rather than copying them. Copying would mean sales re-implementing translated text, for little gain. The cost is that a change to how the catalog models text changes how orders store it, so both contexts have to agree to it.
-- Payments is upstream of sales, which conforms to it. `PaymentProcessor` speaks the language of card processors' APIs, such as authorizations, captures and refunds, and sales uses that language as it is.
+Whatever a context lets the others use goes in its `published` package, and that includes its integration events:
+
+| Context | Publishes |
+|---|---|
+| Catalog | `ProductId`, and the shared kernel `Sku` and `ProductTranslations` |
+| Inventory | `ReservationId`, `RestockId`, and `InventoryIntegrationEvent`: `StockRestocked` |
+| Sales | `OrderId`, `ReturnId`, `CheckoutId`, and `SalesIntegrationEvent`: `SaleRecorded`, `CheckoutPaid`, `ReturnAccepted`, `RefundRequested` and `RefundIssued` |
+| Payments | `PaymentsIntegrationEvent`: `RefundSucceeded` and `RefundRejected` |
+
+Everything else in a context is its own, so it can change without the others noticing. Domain events, such as `OrderPlaced`, stay internal.
+
+`Sku` and `ProductTranslations` are a shared kernel, published by the catalog. An order keeps what was bought exactly as the catalog described it, in every language, so it uses the catalog's types instead of copying them. A copy would mean sales writing its own version of translated text, for very little gain. The cost is that if the catalog changes how it models text, orders change how they store it too, so both contexts have to agree to the change.
+
+Payments is upstream of sales, and sales conforms to it. `PaymentProcessor` speaks the language of card processors' APIs, with authorizations, captures and refunds, and sales simply uses that language as it is.
 
 ## What enforces it
 
-`testDomainContextsUseOnlyWhatOthersPublish` in `SourceRulesTest` reads every import in `commerce-core`'s domain packages. A context may import its own packages, the shared root such as `Money`, and other contexts' `published` packages. Anything else fails the build. The rule has no list of exceptions: making something available to another context means moving it into the `published` package, which shows in the file tree and in review.
+`testDomainContextsUseOnlyWhatOthersPublish` in `SourceRulesTest` reads every import in `commerce-core`'s domain packages. A context may import its own packages, the shared root (such as `Money`) and other contexts' `published` packages. Anything else fails the build. The rule has no list of exceptions. If another context needs something, you move it into the `published` package, and that move shows up in the file tree and in review.
 
-The rule only covers the domain. Services still use other contexts' repositories directly: `CartService` reads the catalog and inventory, and `CheckoutService` coordinates all four. Closing that would mean ports owned by sales, such as "what's available", with adapters in infrastructure that call the other contexts. That's a translation layer for every cross-context call, so it's left as [#33 in the plan](../PLAN.md#33-services-still-use-other-contexts-repositories).
+However, the rule only covers the domain. Services still use other contexts' repositories directly: `CartService` reads the catalog and inventory, and `CheckoutService` coordinates all four contexts. Closing that gap would mean sales owning ports, such as "what's available", with adapters in infrastructure that call the other contexts. That's a translation layer for every call between contexts, so for now it's left as [#33 in the plan](../PLAN.md#33-services-still-use-other-contexts-repositories).
 
-[Checkout](checkout.md) explains how the two work together.
+[Checkout](checkout.md) shows how sales and inventory work together in practice.

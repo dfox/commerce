@@ -165,7 +165,9 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > - Write plain, short sentences in everyday words. Avoid jargon where a plain word works. Explain the reason for a non-obvious choice, as in `// The return-value checker only warns, so a dropped Result would otherwise still build`.
 > - Build files get a one-line comment at the top saying what the module is, and a comment on any dependency or setting whose reason isn't obvious.
 > - Don't leave commented-out code, TODOs without context, or comments that restate the code.
-> - In `README.md` and `docs/`, follow the existing structure: sections with short paragraphs, bullet points without bold lead-ins, and tables for comparisons. Don't use bold in them. Mark guesses as *(inferred)*.
+> - In `README.md` and `docs/`, follow the existing structure: sections of paragraphs, tables for comparisons, and bullet points only for things that really are lists. Don't use bold or em dashes in them. Mark guesses as *(inferred)*.
+> - Write the docs the way the author explains things to a colleague. Open a document or section with a plain observation that sets the scene, then walk through the problem, why it matters and what the code does about it. Use "we" when guiding the reader and "you" when speaking to them. Make examples concrete, such as two admins editing the same product, or a shopper who clicks "Pay" and loses their connection. Mix medium sentences with short ones, and use contractions where they come naturally. End a section by pointing to the next document, not by summing up.
+> - Avoid the habits that make writing sound generated: words such as "crucial", "robust", "leverage", "seamless" and "additionally", "serves as" where "is" works, "not just X but Y" and "it's not X, it's Y", reflexive lists of three, and closing summaries.
 
 ---
 

@@ -2,6 +2,8 @@
 
 [← README](../README.md)
 
+The domain is where the business rules live, and it's the part of the code you'd most want to read first. Before we look at how it works, here are the things it models.
+
 | Concept | What it models |
 |---|---|
 | `Cart` | A shopper's basket: the products they've chosen and how many of each, before they check out. |
@@ -13,16 +15,17 @@
 
 ## Deciding is separate from applying
 
-Entities are immutable. When one changes, it doesn't return a new version of itself. It returns an event describing what happened, and that event is applied to calculate the new state. `Cart`, `InventoryItem`, `Product` and `Order` split every change into two steps:
+Entities are immutable. When one changes, it doesn't hand back a new version of itself. It returns an event describing what happened, and that event is applied to work out the new state. `Cart`, `InventoryItem`, `Product` and `Order` split every change into two steps.
 
-- Decide: methods such as `Cart.addItem`, `InventoryItem.receive` and `Product.update` check the request and return `Result<Event, Error>`. They don't change anything.
-- Apply: `applyEvent` takes an event and returns a new aggregate. It checks that the event belongs to this aggregate and that its sequence number is the next one, and throws otherwise.
+The first step decides. Methods such as `Cart.addItem`, `InventoryItem.receive` and `Product.update` check the request and return `Result<Event, Error>`. They don't change anything.
 
-So an aggregate only ever changes through events, and replaying a log uses the same code as a live change. Separating events in this way also ensures that all of the data required for the state change is captured.
+The second step applies. `applyEvent` takes an event and returns a new aggregate. It checks that the event belongs to this aggregate and that its sequence number is the next one, and throws if not.
+
+So an aggregate only ever changes through events, and replaying a log uses exactly the same code as a live change. Splitting it this way also means the event has to carry everything the change needs, since applying it can't go back and look anything up.
 
 ## How aggregates are stored
 
-Every aggregate changes only through events. Every aggregate is saved as its events in its topic, which is the record of truth, and each repository keeps a copy in a store, built from its topic and changed only once the topic has an event. What each copy holds differs:
+Every aggregate is saved as its events in its topic, and the topic is the record of truth. Each repository also keeps a copy in a store, built from its topic and changed only once the topic has the event. What that copy holds depends on the aggregate:
 
 | Aggregate | Stored as |
 |---|---|
@@ -33,32 +36,40 @@ Every aggregate changes only through events. Every aggregate is saved as its eve
 | `Order` | Its events, in the order they were saved, and its current state |
 | `Checkout` | Its current state only. Its events are in the `checkouts` topic, which is what it's rebuilt from |
 
-- Carts are fully event sourced. A cart read finds the latest snapshot and replays only the events saved since. A periodic job, `CartService.updateSnapshots`, brings the snapshots up to date every 5 seconds, so a cart doesn't replay its whole history each time it's read. The repository notes each cart whose events have moved past its snapshot, so the job reads only those. In a cluster the job runs on one node, while a cart is saved on the node that owns it, so after writing a snapshot the job reads the cart's version again, and notes the cart again if a save landed meanwhile. Reads are correct with an old snapshot, so a snapshot that fails to update is reported and tried again on the next run.
-- The others keep their current state as well, so a read doesn't replay anything. Their events are kept for what needs the history: a product's past versions, the stock ledger, and rebuilding the sales from every order event.
-- An aggregate's events grow with its own life, not with the business. A list of carts or orders can grow without limit, so it comes in pages, but `findEvents` reads one aggregate's events, which stay as many as that one aggregate's changes. That's why it still returns a list, and how each kind keeps it short:
+Carts are fully event sourced. Reading a cart finds the latest snapshot and replays only the events saved since. A periodic job, `CartService.updateSnapshots`, brings the snapshots up to date every 5 seconds, so a cart doesn't replay its whole history every time it's read. The repository notes each cart whose events have moved past its snapshot, and the job only reads those.
 
-  | Aggregate | What reads its events | What keeps that short |
-  |---|---|---|
-  | `Cart` | Every read | A snapshot, so only the events since are replayed |
-  | `Product` | `findVersion`, once per cart item on each cart read, and the admin's product history | Nothing yet. A product has as many events as it's had edits, and both replay from its creation |
-  | `InventoryItem` | Nothing outside the repository's tests | Its current state is kept, so its ledger, which grows with every sale, is never replayed |
-  | `Order` | Nothing outside the repository's tests | An order changes only through returns |
+In a cluster that job runs on one node, while a cart is saved on whichever node owns it. So a save could land while the job is writing a snapshot. To catch that, the job reads the cart's version again after writing, and notes the cart again if it moved. Reads are correct even with an old snapshot, so a snapshot that fails to update is simply reported and tried again on the next run.
 
-  A product edited very often is the one that would grow, and the answer is the one carts have: a snapshot every so many versions, so a past version is rebuilt from the nearest snapshot before it rather than from the start. Paging the product history wouldn't help on its own, because building even the newest page needs every event before it. For now, a product's edits are few enough that replaying them is cheap *(inferred)*.
-- Lists are read a page at a time. `ProductRepository.findPage` and `OrderRepository.findPage` return a `Page` that starts after a given place, a SKU or an `OrderCursor`, rather than every product or order. The in-memory repositories keep a sorted index for this, as a database would.
-- Checkouts keep nothing but their state, because nothing reads a checkout's history yet. Its events still go to the `checkouts` topic, so the log and `/events` see every change.
+The other aggregates keep their current state as well, so reading them doesn't replay anything. Their events are kept for the things that need history: a product's past versions, the stock ledger, and rebuilding the sales from every order event.
+
+You might worry about `findEvents` returning a list. Lists that can grow without limit, such as all carts or all orders, come in pages. But `findEvents` reads one aggregate's events, and those only grow with that one aggregate's life, not with the business. Here's how each kind keeps its list short:
+
+| Aggregate | What reads its events | What keeps that short |
+|---|---|---|
+| `Cart` | Every read | A snapshot, so only the events since are replayed |
+| `Product` | `findVersion`, once per cart item on each cart read, and the admin's product history | Nothing yet. A product has as many events as it's had edits, and both replay from its creation |
+| `InventoryItem` | Nothing outside the repository's tests | Its current state is kept, so its ledger, which grows with every sale, is never replayed |
+| `Order` | Nothing outside the repository's tests | An order changes only through returns |
+
+A product that's edited very often is the one that would grow. The answer would be the same as for carts: a snapshot every so many versions, so a past version is rebuilt from the nearest snapshot before it. Paging the product history wouldn't help on its own, because building even the newest page needs every event before it. For now, products get few enough edits that replaying them is cheap *(inferred)*.
+
+Lists are read a page at a time. `ProductRepository.findPage` and `OrderRepository.findPage` return a `Page` that starts after a given place, a SKU or an `OrderCursor`, instead of every product or order. The in-memory repositories keep a sorted index for this, as a database would.
+
+Checkouts keep nothing but their state, because nothing reads a checkout's history yet. Its events still go to the `checkouts` topic, so the log and `/events` see every change.
 
 ## Objects are always valid
 
-No domain object can be created in an invalid state, or made invalid by its methods. Code given an object can therefore assume its invariants hold.
+How many times have you seen the same check repeated in three layers, because nobody was sure whether the value had been checked yet? Here, no domain object can be created in an invalid state, or made invalid by its methods. So code that's given an object can assume it's valid, and never checks again.
 
-- Value objects such as `Money`, `Sku`, `ProductText` and `ProductTranslations` have private constructors and a validating `of` or `parse` that returns a `Result`.
-- Aggregates have private constructors, so they can only be created through `create` and their events. `@ConsistentCopyVisibility` stops `copy` from getting around this.
-- Creation events such as `CartCreated` and `ProductCreated` have a private primary constructor that fixes their sequence number at 0.
-- `init` blocks enforce constructor invariants, such as `reserved in 0..onHand`, and a `Reservation` or `Checkout` that's non-empty with no repeated product.
-- Safe paths are types. Where a value can't fail, it has a factory that returns it directly, such as `Money.zero`. A cart held by a checkout is reached through `Cart.heldBy`, whose `HeldCart` methods can't fail, and a checkout being paid for through `Checkout.completing`, whose `complete` and `abandon` can't fail.
+Value objects such as `Money`, `Sku`, `ProductText` and `ProductTranslations` have private constructors and a validating `of` or `parse` that returns a `Result`.
 
-`Sku` is a small example. Nothing else needs to know the SKU format, but anything holding a `Sku` knows it's valid:
+Aggregates have private constructors too, so they can only be created through `create` and their events. `@ConsistentCopyVisibility` stops `copy` from getting around this. Creation events such as `CartCreated` and `ProductCreated` have a private primary constructor that fixes their sequence number at 0.
+
+`init` blocks enforce constructor invariants, such as `reserved in 0..onHand`, or a `Reservation` or `Checkout` being non-empty with no product repeated.
+
+Where a path is safe, it's a type. A value that can't fail has a factory that returns it directly, such as `Money.zero`. A cart held by a checkout is reached through `Cart.heldBy`, whose `HeldCart` methods can't fail. A checkout being paid for is reached through `Checkout.completing`, whose `complete` and `abandon` can't fail.
+
+`Sku` is a small example. Nothing else needs to know what a valid SKU looks like, but anything holding a `Sku` knows it's valid:
 
 ```kotlin
 @JvmInline
@@ -99,34 +110,47 @@ fun create(
     }
 ```
 
-`field` wraps an error in `FieldInvalid` to say which field it's about, taking a `KProperty` rather than a string so a rename can't break it. Fields nest, so the Spanish name's error is under `translations`, then `es`, then `name`, and the API reports it as `translations.es.name`.
+`field` wraps an error in `FieldInvalid` to say which field it's about. It takes a `KProperty` instead of a string, so renaming the property can't break it. Fields nest, so an error in the Spanish name sits under `translations`, then `es`, then `name`, and the API reports it as `translations.es.name`.
 
 ## Time is passed in
 
-Domain methods take an `Instant` rather than reading the clock, so they stay pure and testable. `now()` in `service/Clock.kt` is the only place that reads the system clock, and services take it as an injected `clock`.
+Domain methods take an `Instant` and never read the clock themselves, so they stay pure and easy to test. `now()` in `service/Clock.kt` is the only place that reads the system clock, and services take it as an injected `clock`. That's what lets a test say "it's now 10 minutes later" and check that a checkout has expired.
 
 ## Products, prices and languages
 
-- Prices are `Money` in USD, held to the currency's decimal places and never floating point. They have no upper limit. Over the wire, money is a decimal string, such as `{"amount":"30.00","currency":"USD"}`.
-- A cart always shows current prices. Starting a checkout fixes them for as long as the checkout lasts. See [Checkout](checkout.md#prices-are-fixed-when-a-checkout-starts).
-- Name and description are translated. Every product must have the default language, `en`. Each translation needs both a name and a description. A translation's language tag is read strictly, so a malformed tag is reported as one of the product's problems rather than quietly trimmed, and tags that mean the same locale, such as `es-MX` and `es-mx`, are reported as duplicates.
-- A SKU can't change, and products can't be deleted. SKUs sort by their characters' codes, which is the order the product lists are in, the same in every language.
-- An edit is versioned. The admin sends the version it read, and a stale save is refused with `ProductVersionConflict` rather than overwriting someone else's change.
-- Every version can be seen. `Product.versions(events)` gives the product as it was after each of its events, using the same `applyEvent` as a live change, and `Product.replay` is the last of them. `AdminService.findProductHistory` pairs each version with `changesSince` the one before, which the admin page shows as the product's history. Nothing extra is stored for this, because the events already are the history.
-- Orders keep every translation as it was when they were placed, so a later rename can't rewrite past sales.
-- Orders change only through returns. An `Order` has a version and applies `ReturnStarted`, `ReturnRestocked`, `ReturnRefunded` and `ReturnRefundFailed` like any aggregate, and its repository locks it optimistically. It records the payment's `captureId` when it's placed, so a refund can go back through it. See [Returns](returns.md).
+Prices are `Money` in USD, held to the currency's decimal places and never floating point. They have no upper limit. Over the wire, money is a decimal string, such as `{"amount":"30.00","currency":"USD"}`.
+
+A cart always shows current prices. Starting a checkout fixes them for as long as the checkout lasts, as [Checkout](checkout.md#prices-are-fixed-when-a-checkout-starts) explains.
+
+Names and descriptions are translated. Every product must have the default language, `en`, and each translation needs both a name and a description. A translation's language tag is read strictly. A malformed tag is reported as one of the product's problems, not quietly trimmed, and tags that mean the same locale, such as `es-MX` and `es-mx`, are reported as duplicates.
+
+A SKU can't change, and products can't be deleted. SKUs sort by their characters' codes, which is the order the product lists are in, and it's the same in every language.
+
+Edits are versioned. The admin sends the version it read, and a stale save is refused with `ProductVersionConflict`, so it can't overwrite someone else's change.
+
+Every version of a product can be seen. `Product.versions(events)` gives the product as it was after each of its events, using the same `applyEvent` as a live change, and `Product.replay` is the last of them. `AdminService.findProductHistory` pairs each version with `changesSince` the one before, and the admin page shows that as the product's history. Nothing extra is stored for this, because the events already are the history.
+
+Orders keep every translation as it was when they were placed. If a product is renamed next year, last year's orders still say what the customer actually bought.
+
+Orders change only through returns. An `Order` has a version and applies `ReturnStarted`, `ReturnRestocked`, `ReturnRefunded` and `ReturnRefundFailed` like any aggregate, and its repository locks it optimistically. It records the payment's `captureId` when it's placed, so a refund can go back through it. [Returns](returns.md) has the details.
 
 ## What changed since it was added
 
-A cart item records the version of its product when it was added, on `CartItemAdded`. A change of quantity keeps that version, and removing the item and adding it again records the new one. So a cart can show the shopper what's different about a product since they chose it.
+Say a shopper puts a jacket in their cart at $45 and comes back two days later. In the meantime the price has dropped to $39. It would be nice to tell them. To do that, a cart item records the version of its product when it was added, on `CartItemAdded`. Changing the quantity keeps that version, while removing the item and adding it again records the new one. So a cart can show the shopper what's different about a product since they chose it.
 
-- Any past version can be loaded. `ProductRepository.findVersion(id, version)` rebuilds a product from its events with `Product.replay`, the same code that applies a live change. Products and their events are never deleted, so a version a cart recorded is always there, and a missing one is a bug.
-- Changes are worked out when they're read, not stored. `Product.changesSince(earlier)` compares the two versions' values and returns a `ProductChange`: `PriceChanged` or `TranslationsChanged`. Comparing values rather than events means an edit that changed nothing isn't reported. An edit that changes nothing isn't recorded at all, since `Product.update` decides no event for it.
-- The domain doesn't pick a language. `TranslationsChanged` holds every translation from both versions, and the API reports a name or description as changed only if it differs in the reader's language.
-- A checkout's prices count as the current ones. While a checkout holds the cart, `CartService` passes the price it fixed to `changesSince`, so a price change made after the checkout started isn't shown, because the shopper won't pay it. Once the checkout ends, the cart is compared to current prices again.
-- The shopper can dismiss what changed. `CartService.acknowledgeChanges` calls `Cart.changeProductVersion`, which records a later version on the item with `CartItemProductVersionChanged`, so only changes made after it are shown. The cart only knows that the item's version changed, and the service gives that change its meaning. It records the version the shopper was shown rather than the latest, so a change made while they were reading is still shown afterwards. The cart refuses a version that isn't later than the one it holds with `ProductVersionNotNewer`, so the event always changes something, and `CartService` refuses a version the product hasn't reached with `ProductVersionNotFound`, since the cart can't know the product's versions. Like any item change, it's refused while a checkout holds the cart.
-- Dismissing doesn't fix a price. The recorded version only decides what's shown. Checkout still charges the current price, and a later edit shows a new change.
-- The recorded version can be one behind. The service reads the product before the cart is saved, so an edit in between leaves an older version on the cart. The shopper is then shown a change they may already have seen, never fewer than happened. Nothing locks against this.
+Any past version can be loaded. `ProductRepository.findVersion(id, version)` rebuilds a product from its events with `Product.replay`, the same code that applies a live change. Products and their events are never deleted, so a version a cart recorded is always there, and a missing one means there's a bug.
+
+Changes are worked out when they're read, and never stored. `Product.changesSince(earlier)` compares the two versions' values and returns a `ProductChange`: `PriceChanged` or `TranslationsChanged`. Because it compares values and not events, an edit that changed nothing isn't reported. In fact such an edit isn't even recorded, since `Product.update` decides no event for it.
+
+The domain doesn't pick a language. `TranslationsChanged` holds every translation from both versions, and the API only reports a name or description as changed if it differs in the reader's language.
+
+A checkout's prices count as the current ones. While a checkout holds the cart, `CartService` passes the price it fixed to `changesSince`. So a price change made after the checkout started isn't shown, because the shopper won't be paying it. Once the checkout ends, the cart is compared with current prices again.
+
+The shopper can dismiss what changed. `CartService.acknowledgeChanges` calls `Cart.changeProductVersion`, which records a later version on the item with `CartItemProductVersionChanged`, so only changes made after that are shown. The cart only knows that the item's version changed, and it's the service that gives that change its meaning. It records the version the shopper was shown, not the latest one, so a change made while they were reading still shows up afterwards. The cart refuses a version that isn't later than the one it holds with `ProductVersionNotNewer`, so the event always changes something. `CartService` refuses a version the product hasn't reached with `ProductVersionNotFound`, since the cart has no way to know the product's versions. Like any change to an item, it's refused while a checkout holds the cart.
+
+Dismissing doesn't fix a price. The recorded version only decides what's shown. Checkout still charges the current price, and a later edit shows up as a new change.
+
+The recorded version can be one behind. The service reads the product before the cart is saved, so an edit in between leaves an older version on the cart. The shopper may then be shown a change they've already seen, but never fewer changes than happened. Nothing locks against this, since the worst case is harmless.
 
 ## Stock
 
@@ -145,13 +169,15 @@ available at a time = onHand − every hold that's pinned or hasn't run out by t
 | `StockReleased` | | removes the hold |
 | `StockCommitted` | − quantity | removes the pinned hold, which is sold |
 
-A hold runs out on its own. Expiry is logical first: once its time has passed, a hold that isn't pinned stops counting against what's available, so its stock can be held for someone else or removed, though it stays among the product's holds until something releases it. It can't be pinned or sold any more. Nothing has to fire on time for stock to come back.
+A hold runs out on its own. Expiry is logical first. Once its time has passed, a hold that isn't pinned stops counting against what's available, so its stock can be held for someone else or removed. It stays among the product's holds until something releases it, but it can't be pinned or sold any more. Nothing has to fire on time for stock to come back.
 
-A product judges a pin by the latest time it knows of. A pin carries the time its request read the clock, which is before it reaches the product, and in between the hold may have run out and its stock been held for someone else. So the product keeps `updatedAt`, the latest time any of its events happened, and refuses to pin a hold that had run out by then, even if the pin's own time is earlier. This doesn't order events, which their sequence numbers do: it compares the hold with the same times the product used to give stock away, so clocks that differ between nodes can only make it refuse a pin too soon, never sell stock twice. `Inventory.pin` then unpins whatever it pinned, releases the reservation as expired, and the checkout is refused as expired. Replaying a `StockPinned` checks only the rule that matters, that pinned and live holds never come to more than is on hand.
+Pinning has a subtle race. A pin carries the time its request read the clock, and that's before the pin reaches the product. In between, the hold may have run out and its stock been held for someone else. If the product trusted the pin's time, it could sell the same unit twice. So the product keeps `updatedAt`, the latest time any of its events happened, and refuses to pin a hold that had run out by then, even if the pin's own time is earlier.
+
+This doesn't order events, since their sequence numbers do that. It compares the hold with the same times the product used when it gave stock away. That way, clocks that differ between nodes can only make it refuse a pin too soon, never sell stock twice. When a pin is refused, `Inventory.pin` unpins whatever it already pinned and releases the reservation as expired, and the checkout is refused as expired. Replaying a `StockPinned` only checks the rule that matters, which is that pinned and live holds never come to more than is on hand.
 
 ## Reservations are a process across products
 
-Each product is its own aggregate, and a save may only hold one aggregate's change, so holding stock for a cart of several products can't be one change. A `Reservation` is a small aggregate of its own, on the `reservations` topic, that records how far each step has got, and `service.inventory.Inventory` runs the steps:
+A cart can hold several products, and each product is its own aggregate. A save can only hold one aggregate's change, so holding stock for the whole cart can't be one change. Instead, a `Reservation` is a small aggregate of its own, on the `reservations` topic, that records how far each step has got, and `service.inventory.Inventory` runs the steps:
 
 | Step | Recorded on the reservation | Then each product |
 |---|---|---|
@@ -161,14 +187,16 @@ Each product is its own aggregate, and a save may only hold one aggregate's chan
 | Commit, once paid | `ReservationCommitted`, last | Sells its pinned hold |
 | Release, or expire | `ReservationReleased` with its reason | Releases its hold |
 
-- The decision comes first, so a step that stopped part way can be found and finished, except committing, which records the reservation last, so it's repeated until it's done.
-- Every product's part can be repeated. Holding for the same reservation again, or releasing or selling a hold that's gone, does nothing.
-- A crash part way strands nothing for long. Each hold runs out at the reservation's time, and the sweep releases reservations that are due, including one that stopped while `Holding`.
-- A holder may have one open reservation, which no one reservation can check, so the reservation repository takes the holder's lock while it checks the holder's latest reservation and saves a new one, as the product repository does for a SKU. A pinned reservation is being bought, so it doesn't count. A holder's reservations are given IDs in the holder's partition, and products IDs in their SKU's, so that with several nodes one node still holds each lock. See [Running as a cluster](cluster.md#keys-kept-in-one-partition).
-- Returns put stock back product by product under the restock ID, passing over a product that already took its part back, and record `StockRestocked` once at the end, in the `inventory` topic, which is also what tells sales. A return that stopped part way finishes when it's tried again.
+The decision is recorded first, so a step that stopped partway can be found and finished. Committing is the exception. It records the reservation last, so it's repeated until it's done.
 
-Admins change stock by an amount. An admin receives or removes a quantity rather than setting a total. Setting a total from a form that's been open for a while would overwrite any sale made in the meantime, whereas an amount can't lose one, and it's what the ledger records anyway.
+Every product's part can be repeated. Holding for the same reservation again, or releasing or selling a hold that's already gone, does nothing.
 
-Only available stock can be removed, so a checkout always gets what it holds. Stock whose hold has run out is available, and asking for too much returns `InsufficientStock`. Removing stock that's in someone's cart is allowed, because a cart holds nothing, and checkout then reports the shortage.
+A crash partway through doesn't strand stock for long. Each hold runs out at the reservation's time, and the sweep releases reservations that are due, including one that stopped while `Holding`.
 
+A holder may only have one open reservation, and no single reservation can check that. So the reservation repository takes the holder's lock while it checks the holder's latest reservation and saves a new one, the same way the product repository does for a SKU. A pinned reservation is being bought, so it doesn't count. A holder's reservations are given IDs in the holder's partition, and products get IDs in their SKU's, so that with several nodes each lock is still held by one node. [Running as a cluster](cluster.md#keys-kept-in-one-partition) explains why.
 
+Returns put stock back product by product under the restock ID, skipping any product that already took its part back. They record `StockRestocked` once at the end, in the `inventory` topic, which is also what tells sales. A return that stopped partway finishes when it's tried again.
+
+Admins change stock by an amount. An admin receives or removes a quantity and never sets a total. Imagine an admin opens the stock form, sees 20 units, goes to lunch, and comes back to set it to 25 after a delivery of 5. Meanwhile, three units sold. Setting a total would quietly erase those sales. Adding 5 can't lose anything, and an amount is what the ledger records anyway.
+
+Only available stock can be removed, so a checkout always gets what it holds. Stock whose hold has run out counts as available, and asking for too much returns `InsufficientStock`. Removing stock that's sitting in someone's cart is allowed, because a cart holds nothing. Checkout reports the shortage when it happens.

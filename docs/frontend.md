@@ -2,26 +2,27 @@
 
 [← README](../README.md)
 
-React 19 with TypeScript in strict mode, bundled by esbuild, with plain CSS. There's no router, state library or data-fetching library: `useState`, `useEffect` and `fetch` cover two simple pages, the shop and the admin page, which are separate bundles and navigate with plain links. The server serves both, so there's one origin and no CORS or proxy.
+Frontends tend to collect libraries: a router, a state library, a data-fetching library, each with its own way of doing things. This one has two simple pages, the shop and the admin page, so it doesn't need any of them. It's React 19 with TypeScript in strict mode, bundled by esbuild, with plain CSS. `useState`, `useEffect` and `fetch` are enough. The two pages are separate bundles and link to each other with plain links. The server serves both, so there's one origin and no CORS or proxy to set up.
 
 ## The server is the source of truth
 
-The client holds a copy of server state and never predicts changes:
+Most of the bugs in a frontend like this come from the client guessing what the server did. So the client holds a copy of the server's state and never predicts how it will change.
 
-- Every action reloads. `runAction` runs the action and then reloads the cart, its checkout and the products, whether or not the action worked, because a failure usually means the page was out of date, such as when a checkout expired or stock ran out.
-- Mutation responses are ignored. One reload path keeps the logic simple, at the cost of extra requests.
-- The server does all the money arithmetic. It sends every line total and total, and `formatMoney` only displays them. `parseMoneyInput` turns a typed price into an exact decimal string, which `Intl.NumberFormat` formats without converting to a float.
-- The server decides business rules. The UI disables what it knows won't work, but the server decides. When the checkout countdown reaches zero, the client asks the server, because "clocks can differ", and only says the checkout expired if the server agrees. If the browser's clock is ahead, the server still has it active, so the client asks again every 5 seconds until it agrees, skipping a check while an action is running.
+Every action reloads. `runAction` runs the action and then reloads the cart, its checkout and the products, whether the action worked or not. A failure usually means the page was out of date, because a checkout expired or stock ran out, so that's exactly when a reload is needed. Mutation responses are ignored. Having one path for loading state keeps the logic simple, and the cost is a few extra requests.
 
-- Long lists show a page at a time. The products, the admin's products and the orders each come from `usePagedList`, with a "Show more" button that adds the next page. A reload reads pages again from the first until it has as many items as were showing, with `loadPages`, so the user keeps their place and every row is still the server's. A page asked for before a reload is dropped rather than added to the new list, and when two reloads overlap, the list from the one that began last is kept, whichever finishes first. The product being edited is loaded on its own, from `GET /admin/products/{id}`, since it can be on a page that isn't showing.
+The server does all the money arithmetic. It sends every line total and total, and `formatMoney` only displays them. `parseMoneyInput` turns a typed price into an exact decimal string, which `Intl.NumberFormat` formats without ever turning it into a float.
 
-Loading state is a discriminated union (`loading`, `error` or `loaded`), so invalid combinations can't be represented. Effects cancel in-flight requests with `AbortController`.
+The server also decides the business rules. The UI disables what it knows won't work, but it's the server that decides. The checkout countdown is a good example. When it reaches zero, the client doesn't announce that the checkout has expired. It asks the server first, because clocks can differ, and only says so if the server agrees. If the browser's clock is running ahead, the server still has the checkout active, so the client asks again every 5 seconds until the server agrees. It skips a check while an action is running.
+
+Long lists show a page at a time. The products, the admin's products and the orders each come from `usePagedList`, with a "Show more" button that adds the next page. When the list reloads, `loadPages` reads the pages again from the first until it has as many items as were showing. That way the user keeps their place and every row still comes from the server. Two edge cases are handled. A page asked for before a reload is dropped, so it can't be added to the new list. When two reloads overlap, the list from the one that began last is kept, whichever finishes first. The product being edited is loaded on its own, from `GET /admin/products/{id}`, since it might be on a page that isn't showing.
+
+Loading state is a discriminated union (`loading`, `error` or `loaded`), so there's no way to be loading and in error at the same time. Effects cancel requests that are still running with `AbortController`.
 
 ## Product changes
 
-A cart line whose product has changed since it was added shows "This product has changed since you added it:" and a list of what changed, from the server's `changes`. `describeChange` words each one: a price or name as its old and new values, and a description only as having changed, since the new one is already showing.
+Say a shopper adds a Dutch oven at $45, and the admin drops the price to $39 the next day. When the shopper comes back, the cart line shows "This product has changed since you added it:" and a list of what changed, from the server's `changes`. `describeChange` words each one. A price or name shows its old and new values. A description just says it changed, since the new one is already on screen.
 
-A Dismiss button under the list sends the item's `productVersion` to `/acknowledge`, so the server records what the shopper was shown, and the cart reloads as after any action. Dismissing removes the button, so focus moves to the item's name. If the notice is still there, because the request failed or the product changed again, the button keeps focus.
+A Dismiss button under the list sends the item's `productVersion` to `/acknowledge`, so the server records what the shopper was shown, and then the cart reloads as it does after any action. Dismissing removes the button, so focus moves to the item's name. If the notice is still there, because the request failed or the product changed again, the button keeps focus.
 
 ## Errors
 
@@ -31,31 +32,42 @@ Each failed action or load is shown in its own band, in a stack at the top of th
 
 The admin page lists products with their stock, edits one at a time, and shows revenue live over its own `EventSource`. It can also show the order history, return items from an order, and show the sales for each product.
 
-- Each form remembers the version it was filled from, so saving can't overwrite a change made since. When a newer version arrives, the form offers to load it without discarding what's been typed.
-- Rejected fields are marked with `aria-invalid`, using each problem's field path, and the form switches to a language that has a problem so a mistake can't hide in a language that isn't showing.
-- Prices accept either decimal separator and no group separators, because `1,000` could mean 1 or 1000.
-- The product panel shows its history, newest first, using `describeChange` as the cart does. It reloads when the product's version changes, so a save appears straight away. A version with no changes to show changed only text in another language.
-- An order's items are returned from the orders view. "Return items" opens a quantity for each line that can still come back, limited by the server's `returnable`. An order's returns appear in a small table under it, with when each started, its items, its amount and a status badge. Each badge has a symbol as well as its text, so the status isn't told by colour alone, and a refused refund is marked "Needs attention" in the error colour. The form takes focus when it opens and gives it back to the button when it closes. A return comes back just started, so the orders reload every second until every return has finished.
-- The sales view can rebuild its read model. "Rebuild from events" asks the server to build the sales again and then reloads them, as after any action. How many orders they're counted from is a `role="status"` region, so the result of a rebuild is announced.
-- The subscriptions view shows the contexts catching up. It lists each subscription with how much it has handled in each partition, its backlog, its dead letters and its latest error, and refreshes every second. See [Processes across contexts](processes.md#seeing-it-lag).
-- Dead letters are dealt with one at a time, or a subscription's all at once. Under the subscriptions, `DeadLettersTable` lists those waiting, oldest first, with why each failed. "Replay" hands one to its subscription again, and "Dismiss" opens a field for the reason, which takes focus. A subscription with dead letters has "Replay all". The list reloads after every action and whenever the subscriptions' count changes, and what an action did is announced in a `role="status"` region. See [Dead letters](processes.md#dead-letters).
+Editing a product has to cope with someone else editing it too. Each form remembers the version it was filled from, so saving can't overwrite a change made since. When a newer version arrives, the form offers to load it, without throwing away what's been typed.
+
+Mistakes need to be easy to find. Rejected fields are marked with `aria-invalid`, using each problem's field path. If a problem is in a language that isn't showing, the form switches to that language, so an error in the Spanish name can't hide behind the English tab.
+
+Prices accept either decimal separator and no group separators, because `1,000` could mean 1 or 1000.
+
+The product panel shows the product's history, newest first, using `describeChange` as the cart does. It reloads when the product's version changes, so a save appears straight away. If a version shows no changes, it changed only the text in another language.
+
+Items are returned from the orders view. "Return items" opens a quantity for each line that can still come back, up to the server's `returnable`. An order's returns appear in a small table under it, with when each started, its items, its amount and a status badge. Each badge has a symbol as well as its text, so colour isn't the only way to tell the status, and a refused refund is marked "Needs attention" in the error colour. The form takes focus when it opens and gives it back to the button when it closes. A return comes back just started, so the orders reload every second until every return has finished.
+
+The sales view can rebuild its read model. "Rebuild from events" asks the server to build the sales again and then reloads them, as it would after any action. How many orders the sales are counted from is shown in a `role="status"` region, so a screen reader announces the result of a rebuild.
+
+The subscriptions view shows the contexts catching up with each other. It lists each subscription with how much it has handled in each partition, its backlog, its dead letters and its latest error, and refreshes every second. [Processes across contexts](processes.md#seeing-it-lag) explains what you're looking at.
+
+Dead letters can be dealt with one at a time, or a whole subscription's at once. Under the subscriptions, `DeadLettersTable` lists those waiting, oldest first, with why each one failed. "Replay" hands one to its subscription again, and "Dismiss" opens a field for the reason, which takes focus. A subscription with dead letters has a "Replay all" button. The list reloads after every action and whenever the subscriptions' count changes, and what an action did is announced in a `role="status"` region. There's more in [Dead letters](processes.md#dead-letters).
 
 ## Event log
 
-The event log shows the `/events` stream. It only displays events: it doesn't drive updates to the cart or products.
+The event log shows the `/events` stream. It's only there to look at, and it doesn't drive any updates to the cart or products.
 
-- Events are placed by `createdAt` and then sequence number, not by arrival, because replay and concurrent saves can deliver them out of order. Duplicates from reconnecting are removed by ID, and the log is capped at 500 events.
-- `LogEvent` is a union that mirrors `api.Event`, and each type is formatted by its own case, so a new event type is a compile error until it has one. An event from a newer server shows as raw JSON rather than being lost.
+Events can arrive out of order, through replay or saves happening at the same time. So the log places them by `createdAt` and then sequence number, not by when they arrived. Duplicates from reconnecting are removed by ID, and the log keeps at most 500 events.
+
+`LogEvent` is a union that mirrors `api.Event`, and each type is formatted by its own case. So when someone adds a new event type, it's a compile error until it has one. An event from a newer server shows as raw JSON, so it isn't lost.
 
 ## Internationalization
 
-Text uses `i18next` in English and Spanish, with keys type-checked from `en.json`, so a missing key fails `tsc`. The language comes from a switcher in the header, remembered in `localStorage`, or else the browser. `apiFetch` sends it as `Accept-Language`, so product text arrives translated, and prices are formatted for it through `Intl.NumberFormat`. To add a language, add its file to `frontend/src/locales` and list it in `i18n.ts`.
+Text uses `i18next` in English and Spanish, with keys type-checked from `en.json`, so a missing key fails `tsc`. The language comes from a switcher in the header, remembered in `localStorage`, or else from the browser. `apiFetch` sends it as `Accept-Language`, so product text arrives already translated, and prices are formatted for it through `Intl.NumberFormat`. To add a language, add its file to `frontend/src/locales` and list it in `i18n.ts`.
 
 ## Accessibility
 
-Accessibility is a design requirement, and several decisions exist only for it:
+Accessibility is a requirement here, and some of the design decisions exist only because of it.
 
-- `ActionButton` uses `aria-disabled`, not `disabled`. A disabled button loses keyboard focus, which would send the user back to the top of the page each time it was briefly disabled during a request.
-- Focus moves deliberately when the focused element is removed, such as a removed cart line or a dismissed error band.
-- Live regions: errors use `role="alert"`, notices and connection status use `role="status"`, and the event log uses `role="log"`.
-- Labels: icon-like buttons have specific labels, such as "Decrease quantity of …".
+`ActionButton` uses `aria-disabled`, not `disabled`. A disabled button loses keyboard focus. If every button were disabled for the moment a request was running, a keyboard user would be sent back to the top of the page every time they clicked one.
+
+Focus moves deliberately when the focused element is removed, such as a cart line that's been removed or an error band that's been dismissed.
+
+Live regions tell screen readers what changed. Errors use `role="alert"`, notices and the connection status use `role="status"`, and the event log uses `role="log"`.
+
+Icon-like buttons have specific labels, such as "Decrease quantity of …", so a screen reader user knows which line a "−" belongs to.

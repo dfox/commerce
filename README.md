@@ -1,10 +1,10 @@
-# Commerce Example
+# Commerce example
 
-A small e-commerce application that demonstrates Domain Driven Design, event sourcing and lightweight CQRS. A shopper fills a cart, checks out with stock held for 10 minutes, and pays with a fake card processor. An admin page edits products and stock, returns items from orders, and shows revenue live.
+Domain Driven Design, event sourcing and CQRS are a lot easier to understand when you can see them in code that actually runs. This is a small e-commerce application built to show them. A shopper fills a cart, checks out with the stock held for 10 minutes, and pays with a fake card processor. An admin page edits products and stock, returns items from orders, and shows revenue as it comes in.
 
-It's a teaching example, so clarity matters more than features. There's no database or DI framework: every component has a simple in-memory implementation, wired by hand, which shows where a production version would plug in. The topics are in memory too, unless Kafka is configured, which shows one such version plugged in. The stack is Kotlin on JVM 21 with Ktor, `kotlin-result` and coroutines, and a React 19 frontend built by Gradle.
+It's a teaching example, so clarity matters more than features. There's no database and no DI framework. Every component has a simple in-memory version, wired up by hand, so you can see where a production version would plug in. The topics are in memory too, unless you configure Kafka, and that's one of those production versions plugged in. The stack is Kotlin on JVM 21 with Ktor, `kotlin-result` and coroutines, plus a React 19 frontend that Gradle builds.
 
-This page gives the design in brief. The [`docs/`](docs) folder explains each part in detail, and [`PLAN.md`](PLAN.md) holds what isn't built yet: what's planned, what's out of scope on purpose, and the known gaps.
+This page gives you the design in brief. The [`docs/`](docs) folder goes through each part in detail, and [`PLAN.md`](PLAN.md) has everything that isn't built yet: what's planned, what's out of scope on purpose, and the gaps we know about.
 
 ## Quick start
 
@@ -17,9 +17,11 @@ This page gives the design in brief. The [`docs/`](docs) folder explains each pa
 | `./gradlew check` | Run every module's tests, the architecture rules and the frontend's tests and type check. The Kafka and Redis tests start them in Docker, so Docker must be running |
 | `./gradlew build` | Build the project |
 
-Gradle downloads Node and builds the frontend itself, so nothing else needs installing. See [Build and test](docs/build-and-test.md) for working on the frontend.
+Gradle downloads Node and builds the frontend itself, so there's nothing else to install. If you're working on the frontend, [Build and test](docs/build-and-test.md) explains how.
 
 ## Design at a glance
+
+Every design choice here has a cost, and a teaching example should be upfront about it. The table gives each decision, why it was made, and what it costs. Each one links to the document that explains it.
 
 | Decision | Why | Cost |
 |---|---|---|
@@ -44,7 +46,7 @@ Gradle downloads Node and builds the frontend itself, so nothing else needs inst
 
 ### Modules and layers
 
-The application is split into Gradle modules, so each layer can only use what its build file declares. These boundaries are enforced by the compiler rather than by convention:
+Layering rules tend to erode when the only thing holding them up is convention. Sooner or later someone imports a repository into a route because it's the quickest fix. So the application is split into Gradle modules, and each layer can only use what its build file declares. If a layer reaches for something it shouldn't, the build fails.
 
 | Module | Packages | Depends on |
 |---|---|---|
@@ -58,15 +60,19 @@ The application is split into Gradle modules, so each layer can only use what it
 | `commerce-http` | `http`: routes and serialization<br>`api`: wire types and domain-to-wire mapping<br>the React frontend's build | `commerce-core`, Ktor, Jackson |
 | `commerce-app` | `infrastructure`: repositories that save to topics, the fake payment processor, periodic jobs, the subscriptions, and the sales read model with its revenue total<br>`Dependencies`, `Fixtures`, `EventLogger`, `main` | All of the above, Netty, logback |
 
-- `commerce-core` has no framework or infrastructure. It can't log, use Ktor, read a repository's implementation or schedule work. It uses coroutines only because its functions suspend and its events are flows. `now()` in `service/Clock.kt` is its only access to the clock.
-- `commerce-http` never sees infrastructure. Each route makes one service call and converts what it returns to wire types with `toApi`. Where a response needs several aggregates, the service returns a view, such as `CartView`, so lookups and money arithmetic stay out of the HTTP layer. The wire types are separate from the domain ones, so the API can differ from the model.
-- `commerce-messaging` is the seam for a broker. Logs carry events as objects, and how they're written down is each log's own business, so the in-memory log doesn't write them at all and service tests need no broker. A broker's log only has to pass the same `EventLogContract`.
-- `commerce-app` puts it together. `Dependencies` is a plain class that builds the repositories and services, taking repositories as default arguments so tests can swap one. It seeds the data from `Fixtures` through the same events as anything else.
-- `SourceRulesTest` checks what the compiler can't, such as no `var` in the domain and no `unwrap` in main code. See [Build and test](docs/build-and-test.md#architecture-rules).
+The most important module is `commerce-core`, because it holds the business logic, and it has no framework or infrastructure at all. It can't log, use Ktor, see how a repository is implemented or schedule work. It only uses coroutines because its functions suspend and its events are flows. The one place it reads the clock is `now()` in `service/Clock.kt`.
+
+`commerce-http` never sees infrastructure either. Each route makes one service call and converts the result to wire types with `toApi`. When a response needs several aggregates, the service puts them together in a view, such as `CartView`, so lookups and money arithmetic stay out of the HTTP layer. The wire types are separate from the domain types, so the API is free to differ from the model.
+
+`commerce-messaging` is where a broker plugs in. Logs carry events as objects, and how they get written down is up to each log. The in-memory log doesn't write them down at all, which is why the service tests don't need a broker. A broker's log simply has to pass the same `EventLogContract`.
+
+`commerce-app` puts it all together. `Dependencies` is a plain class that builds the repositories and services. It takes the repositories as default arguments, so a test can swap one out. It also seeds the data from `Fixtures`, using the same events as anything else.
+
+There are some rules the compiler can't check, such as no `var` in the domain and no `unwrap` in main code. `SourceRulesTest` checks those, as [Build and test](docs/build-and-test.md#architecture-rules) explains.
 
 ### Packages follow the business
 
-Within `domain`, `service` and `infrastructure`, packages are grouped by [bounded context](docs/contexts.md), and then by part of the business. So everything about carts is in `domain.sales.cart`, `service.sales.cart` and `infrastructure.sales.cart`. What a context lets the others use is in its `published` package, such as `domain.catalog.published`. What every context shares stays at the layer's root, such as `Money` in `domain` and `eventFlow()` in `service`.
+If you want to find the code for carts, you shouldn't have to look through a `models` package, a `services` package and a `repositories` package. Within `domain`, `service` and `infrastructure`, packages are grouped by [bounded context](docs/contexts.md) first, and then by part of the business. So everything about carts is in `domain.sales.cart`, `service.sales.cart` and `infrastructure.sales.cart`. What a context lets the others use is in its `published` package, such as `domain.catalog.published`. What every context shares stays at the layer's root, such as `Money` in `domain` and `eventFlow()` in `service`.
 
 | Context | Package | `domain` | `service` | `infrastructure` |
 |---|---|---|---|---|
@@ -87,6 +93,8 @@ Within `domain`, `service` and `infrastructure`, packages are grouped by [bounde
 
 ### How a change travels
 
+Let's follow a single change, such as a shopper adding an item to their cart, from the browser to the log.
+
 ```
 App.tsx ──HTTP──▶ ShopRouting.kt ──▶ CartService / CheckoutService ──▶ aggregate decides an event
                                                                             │
@@ -99,16 +107,17 @@ App.tsx ──HTTP──▶ ShopRouting.kt ──▶ CartService / CheckoutServi
 
 ### How far CQRS goes
 
-- Commands go through an aggregate that decides what happened, producing an event that's then saved.
-- Queries read from the repositories and compose read models, such as a cart with its product details, or a product with its availability.
-- Domain events are saved to a topic for each aggregate, which is where the aggregate is stored, and which the event log in the UI follows.
-- Integration events carry what one context tells the others. They're published from the saved change that causes them, and delivered by subscriptions, which is how reporting is kept up to date and how returns are [choreographed](docs/processes.md).
+CQRS can mean anything from separate method names to separate databases. Here it's kept light.
 
-Apart from the sales, there's no separate read store: reads and writes share a repository. The sales show what a separate one involves: it's built from events, can be rebuilt, and can lag. Carts are fully event sourced, rebuilt from their events on top of a snapshot, while the other aggregates also keep their current state. [How aggregates are stored](docs/domain.md#how-aggregates-are-stored) has the detail.
+A command goes through an aggregate, which decides what happened and produces an event, and then that event is saved. A query reads from the repositories and puts together a read model, such as a cart with its product details, or a product with how many are in stock. Domain events are saved to one topic per aggregate. That topic is where the aggregate is stored, and it's what the event log in the UI follows. Integration events are what one context tells the others. They're published from the saved change that causes them and delivered by subscriptions, which is how reporting stays up to date and how returns are [choreographed](docs/processes.md).
 
-Background work, such as expiring reservations, is an ordinary service method that does one run, so it's tested by calling it. `PeriodicJob` in infrastructure provides only the timer, and reports a run that throws as `PeriodicJobFailed` and runs again at its next interval. Every loop that runs for the life of the server, the subscriptions, the logger's consumers, the periodic jobs and the Kafka ownership thread, carries on after a failure, since one that ended would stop its work for good while the server kept serving.
+Apart from the sales, there's no separate read store, so reads and writes share a repository. The sales are there to show what a separate read store involves: it's built from events, it can be rebuilt, and it can fall behind. Carts are fully event sourced, rebuilt from their events on top of a snapshot. The other aggregates also keep their current state. The details are in [How aggregates are stored](docs/domain.md#how-aggregates-are-stored).
+
+Background work, such as expiring reservations, is an ordinary service method that does one run. That way a test can simply call it. `PeriodicJob` in infrastructure only provides the timer. If a run throws, it reports `PeriodicJobFailed` and tries again at the next interval. In fact every loop that lives as long as the server keeps going after a failure: the subscriptions, the logger's consumers, the periodic jobs and the Kafka ownership thread. If one of them stopped, its work would stop for good while the server carried on serving as if nothing was wrong.
 
 ## A purchase, end to end
+
+Here's what happens as a shopper goes from opening the shop to paying, and what the admin does when something comes back.
 
 | Step | Request | Handled by | Events |
 |---|---|---|---|
@@ -121,9 +130,11 @@ Background work, such as expiring reservations, is an ordinary service method th
 | Let it expire | none: a sweep runs every 5 seconds | `CheckoutService.expireReservations` | `StockReleased(EXPIRED)`, `CheckoutEnded(EXPIRED)`, then `CartCheckoutEnded` on the cart's next change |
 | Return items (admin) | `POST /admin/orders/{id}/returns` | `ReturnService.startReturn`, then `InventoryService`, `RefundService` and `ReturnService` as each hears of the last | `ReturnStarted`, then `StockReturned`, `ReturnRestocked`, `PaymentRefunded`, and `ReturnRefunded` or `ReturnRefundFailed` |
 
-After each action the shop reloads the cart, its checkout and the products, whether or not the action worked. [Checkout](docs/checkout.md) explains each step and why it's ordered as it is.
+After each action the shop reloads the cart, its checkout and the products, whether the action worked or not. Why the steps happen in this order is covered in [Checkout](docs/checkout.md).
 
 ## Further reading
+
+Each part of the design has its own document. If you're new to the code, the domain model is a good place to start.
 
 | Document | Covers |
 |---|---|
