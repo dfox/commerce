@@ -43,6 +43,7 @@ include(
     "commerce-kafka",
     "commerce-store",
     "commerce-redis",
+    "commerce-infrastructure",
     "commerce-http",
     "commerce-app"
 )

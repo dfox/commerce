@@ -58,7 +58,8 @@ Layering rules tend to erode when the only thing holding them up is convention. 
 | `commerce-store` | `infrastructure.store`: the `Store` port, where repositories keep their copy of the topics, and `InMemoryStore`. Its test fixtures hold `StoreContract`, which every store must pass | coroutines |
 | `commerce-redis` | `infrastructure.store.redis`: `RedisStore`, the store on Redis, chosen when `REDIS_URL` is set. Its test fixtures hold `RedisTestServer` | `commerce-store`, Lettuce |
 | `commerce-http` | `http`: routes and serialization<br>`api`: wire types and domain-to-wire mapping<br>the React frontend's build | `commerce-core`, Ktor, Jackson |
-| `commerce-app` | `infrastructure`: repositories that save to topics, the fake payment processor, periodic jobs, the subscriptions, and the sales read model with its revenue total<br>`Dependencies`, `Fixtures`, `EventLogger`, `main` | All of the above, Netty, logback |
+| `commerce-infrastructure` | `infrastructure`: repositories that save to topics, the fake payment processor, periodic jobs, the subscriptions, the cluster's requests between nodes, and the sales read model with its revenue total. Its test fixtures hold the helpers for reading topics | `commerce-messaging`, `commerce-avro`, `commerce-store`, Ktor's server core, Jackson |
+| `commerce-app` | `Dependencies`, `Fixtures`, `StoreCodecs`, `EventLogger`, `main` | All of the above, Netty, logback |
 
 The most important module is `commerce-core`, because it holds the business logic, and it has no framework or infrastructure at all. It can't log, use Ktor, see how a repository is implemented or schedule work. It only uses coroutines because its functions suspend and its events are flows. The one place it reads the clock is `now()` in `service/Clock.kt`.
 
@@ -66,7 +67,9 @@ The most important module is `commerce-core`, because it holds the business logi
 
 `commerce-messaging` is where a broker plugs in. Logs carry events as objects, and how they get written down is up to each log. The in-memory log doesn't write them down at all, which is why the service tests don't need a broker. A broker's log simply has to pass the same `EventLogContract`.
 
-`commerce-app` puts it all together. `Dependencies` is a plain class that builds the repositories and services. It takes the repositories as default arguments, so a test can swap one out. It also seeds the data from `Fixtures`, using the same events as anything else.
+`commerce-infrastructure` holds the repositories and everything else that runs the services on topics. It doesn't know about Kafka or Redis, only the ports, so it can be tested entirely in memory.
+
+`commerce-app` puts it all together, and it's the only module that chooses Kafka and Redis. `Dependencies` is a plain class that builds the repositories and services. It takes the repositories as default arguments, so a test can swap one out. It also seeds the data from `Fixtures`, using the same events as anything else.
 
 There are some rules the compiler can't check, such as no `var` in the domain and no `unwrap` in main code. `SourceRulesTest` checks those, as [Build and test](docs/build-and-test.md#architecture-rules) explains.
 

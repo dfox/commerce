@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure
+package io.dfox.commerce
 
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen

@@ -1,4 +1,4 @@
-// The application: the infrastructure, and what puts it together with the services and routes
+// The application: what puts the infrastructure together with the services and routes, and runs it
 plugins {
     id("commerce.kotlin")
     alias(ktorLibs.plugins.ktor)
@@ -10,9 +10,9 @@ application {
 }
 
 dependencies {
-    implementation(project(":commerce-validation"))
     implementation(project(":commerce-core"))
     implementation(project(":commerce-messaging"))
+    implementation(project(":commerce-infrastructure"))
     implementation(project(":commerce-kafka"))
     implementation(project(":commerce-store"))
     implementation(project(":commerce-redis"))
@@ -25,6 +25,7 @@ dependencies {
 
     testImplementation(testFixtures(project(":commerce-core")))
     testImplementation(testFixtures(project(":commerce-messaging")))
+    testImplementation(testFixtures(project(":commerce-infrastructure")))
     // The repositories are tested on a real Redis too, in a container
     testImplementation(testFixtures(project(":commerce-redis")))
     // And several nodes on a real broker, as a cluster
@@ -45,7 +46,8 @@ tasks.test {
     systemProperty("commerce.rootDir", rootDir.path)
 }
 
-// One report across every module, since the services are tested here with the infrastructure
+// One report across every module, since the services are tested with the infrastructure, and the
+// routes through the whole application
 tasks.named<JacocoReport>("testCodeCoverageReport") {
     val classes = classDirectories.from.toList()
     // The collect overloads only pass their results on to the list version, which has the tests

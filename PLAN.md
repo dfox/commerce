@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#40**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#41**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -37,7 +37,31 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
-Nothing is in progress.
+### #40. Split the infrastructure out of commerce-app
+
+**In progress** · Build
+
+`commerce-app` holds two different things. One is the infrastructure: the repositories that save to topics, the subscriptions and translators, the cluster's routing, the fake payment processor, the periodic jobs and the sales read model. The other is what puts the application together: `Dependencies`, `Fixtures`, `EventLogger` and `main`. Because they share a module, nothing stops a repository from reaching for `Dependencies`, or for Kafka, Redis or Netty directly, and the repository and service tests sit beside `ServerTest` and the restart tests, so a change to one repository retests the whole application.
+
+**Direction.** A new module, `commerce-infrastructure`, takes everything under `io.dfox.commerce.infrastructure` and its tests. `commerce-app` keeps `Dependencies`, `Fixtures`, `EventLogger`, `main`, `logback.xml`, and the tests that need them: `ServerTest`, `EventsTest`, `EventLoggerTest`, `RestartTest`, `RedisRestartTest`, `ClusterTest`, `ClusterOnKafkaTest`, `StoreCodecsTest` and `SourceRulesTest`. Packages don't change. The name matches the package, as `commerce-messaging` and `commerce-store` do theirs, though those are infrastructure too; `commerce-adapters` would fit the port and adapter wording `docs/` already uses for `EventLog` and `Store`. Three pieces of code don't move cleanly:
+
+- `JsonMessages` copies `commerceObjectMapper` from `commerce-http`, so moving it as it is would put the infrastructure on top of the routes. It could build its own mapper with `jacksonObjectMapper()`, adding the `Uuid` and `Instant` string serializers to the module it already registers. The log and the API would then each say how they write those two types.
+- `StoreCodecs` implements `commerce-redis`'s `StoreCodec`. If it stays in `commerce-app`, in the `io.dfox.commerce` package beside `Dependencies`, the new module needs neither Kafka nor Redis, and `commerce-app` is the only place that picks them. Its test already builds a `Dependencies`.
+- `nodeRoutes` is a Ktor `Route`. Keeping it in `infrastructure.cluster` beside `HttpNodeTransport` keeps both ends of a node request together, at the cost of `api(ktorLibs.server.core)` in the new module. It could move to `commerce-app` beside `main` instead.
+
+**Decisions.**
+
+- *2026-11-12:* the module is `commerce-infrastructure`. `JsonMessages` builds its own mapper, `StoreCodecs` stays in `commerce-app` in the `io.dfox.commerce` package, and `nodeRoutes` stays in `infrastructure.cluster`, with the new module depending on Ktor's server core.
+
+Steps:
+
+- [ ] Add the module to `settings.gradle.kts`, before `commerce-http`, with a build file that depends on `commerce-core`, `commerce-messaging`, `commerce-avro` and `commerce-store`, `api` only for what its public types expose.
+- [ ] Move the main sources with `git mv`, and make the changes decided above.
+- [ ] Move the tests that don't need `Dependencies` or `Fixtures`. Helpers that tests left in `commerce-app` still use, such as `RecordingServiceLog` or `FailingLog`, go in the new module's `testFixtures`.
+- [ ] Trim `commerce-app`'s dependencies to what it still uses, and reword the comment on its coverage report, which says the services are tested there.
+- [ ] Update the module tables in `README.md` and `CLAUDE.md`, the infrastructure and tests prompts in `CLAUDE.md`, and `docs/build-and-test.md`.
+- [ ] Run `./gradlew check`, and `./start-cluster.sh` to see the cluster still starts.
+
 
 ## Planned and proposed
 

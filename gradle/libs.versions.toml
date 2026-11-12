@@ -8,6 +8,8 @@ avro = "1.12.2"
 kafka = "4.4.0"
 testcontainers = "2.0.5"
 lettuce = "7.8.0.RELEASE"
+jackson = "2.22.2"
+slf4j = "2.0.19"
 
 [libraries]
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -22,6 +24,8 @@ kafka-clients = { module = "org.apache.kafka:kafka-clients", version.ref = "kafk
 testcontainers-kafka = { module = "org.testcontainers:testcontainers-kafka", version.ref = "testcontainers" }
 testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
 lettuce = { module = "io.lettuce:lettuce-core", version.ref = "lettuce" }
+jackson-module-kotlin = { module = "com.fasterxml.jackson.module:jackson-module-kotlin", version.ref = "jackson" }
+slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 
 [plugins]
 node = { id = "com.github.node-gradle.node", version = "7.1.0" }

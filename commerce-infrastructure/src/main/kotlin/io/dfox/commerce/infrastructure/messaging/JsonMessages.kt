@@ -11,16 +11,18 @@ import com.fasterxml.jackson.databind.cfg.JsonNodeFeature
 import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.domain.payments.PaymentFailed
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
-import io.dfox.commerce.http.commerceObjectMapper
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceFailure
 import io.dfox.commerce.validation.ValidationError
 import java.util.Locale
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
 
 /** An error inside a message says which one it is, since several have the same fields or none */
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.PROPERTY, property = "type")
@@ -35,15 +37,18 @@ private interface TypedError
  */
 object JsonMessages {
 
-    // These stay out of the domain as annotations. A failure's stack trace goes in the envelope
-    // rather than its payload, some reservation and checkout statuses have no fields for JSON to
-    // show, and a locale is written as its tag, such as es-MX, as the API writes it.
-    val mapper: ObjectMapper = commerceObjectMapper.copy()
+    // These stay out of the domain as annotations. IDs and times are written as strings, as the
+    // API writes them. A failure's stack trace goes in the envelope rather than its payload, some
+    // reservation and checkout statuses have no fields for JSON to show, and a locale is written
+    // as its tag, such as es-MX, as the API writes it.
+    val mapper: ObjectMapper = jacksonObjectMapper()
         // An operation's payload is read back to be logged, so 10.00 must stay 10.00, not 10.0
         .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
         .configure(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES, false)
         .registerModule(
             SimpleModule("messages").apply {
+                addSerializer(Uuid::class.java, ToStringSerializer(Uuid::class.java))
+                addSerializer(Instant::class.java, ToStringSerializer(Instant::class.java))
                 addSerializer(Throwable::class.java, ToStringSerializer(Throwable::class.java))
                 addSerializer(ReservationStatus::class.java, ToStringSerializer(ReservationStatus::class.java))
                 addSerializer(CheckoutStatus::class.java, ToStringSerializer(CheckoutStatus::class.java))

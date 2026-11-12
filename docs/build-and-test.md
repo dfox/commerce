@@ -24,7 +24,7 @@ Run `./gradlew run` in one terminal and `./gradlew -t :commerce-http:processReso
 
 The server tests use `kotlin.test`. Domain and service tests call the code directly with in-memory repositories and an injected clock. That way a test can set up expiry or a race exactly, without waiting on a real clock. `ServerTest` drives the HTTP API through Ktor's test host.
 
-Each test lives in the lowest module that has what it needs. Domain and validation tests sit beside their code. Service, infrastructure and HTTP tests need the in-memory repositories, so they're in `commerce-app`. Product helpers are in `commerce-core`'s test fixtures. `commerce-messaging`'s test fixtures hold `EventLogContract`, which `InMemoryEventLogTest` runs, and `UnreadableRecordLog`, for testing what happens to a record that can't be read.
+Each test lives in the lowest module that has what it needs. Domain and validation tests sit beside their code. Service and infrastructure tests need the in-memory repositories, so they're in `commerce-infrastructure`, whose test fixtures hold the helpers for reading what reached a topic. Tests that need the whole application, such as `ServerTest`, the restart tests and the cluster tests, are in `commerce-app`, because that's where `Dependencies` is. Product helpers are in `commerce-core`'s test fixtures. `commerce-messaging`'s test fixtures hold `EventLogContract`, which `InMemoryEventLogTest` runs, and `UnreadableRecordLog`, for testing what happens to a record that can't be read.
 
 Some things can only really be tested against the real server:
 
@@ -54,4 +54,4 @@ Each failure names the line and says what to do instead.
 
 ## Coverage
 
-`./gradlew testCodeCoverageReport` writes one coverage report across every module to `commerce-app/build/reports/jacoco/testCodeCoverageReport/html`. It has to be one report, because the services are tested from `commerce-app`. A module's own report would show them as never run.
+`./gradlew testCodeCoverageReport` writes one coverage report across every module to `commerce-app/build/reports/jacoco/testCodeCoverageReport/html`. It has to be one report, because the services are tested from `commerce-infrastructure` and the routes from `commerce-app`. A module's own report would show them as never run.

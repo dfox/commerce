@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure
+package io.dfox.commerce
 
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.Dependencies

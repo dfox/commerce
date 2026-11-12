@@ -2,7 +2,6 @@ package io.dfox.commerce
 
 import io.dfox.commerce.http.configureRouting
 import io.dfox.commerce.http.configureSerialization
-import io.dfox.commerce.infrastructure.StoreCodecs
 import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.infrastructure.cluster.ClusterNodes
 import io.dfox.commerce.infrastructure.cluster.HttpNodeTransport
