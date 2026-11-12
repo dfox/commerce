@@ -6,15 +6,33 @@ One server is easy to reason about. Every save goes through one process, so a lo
 
 Several copies of the server can run against one Kafka and one Redis, and `./start-cluster.sh` runs three of them behind a balancer. A single server works exactly the same way, as a cluster of one. [#30 in the plan](../PLAN.md#30-several-servers-can-run-with-some-limits) lists what's still open.
 
+## What a partition is
+
+A topic isn't one long list of records. Kafka splits each topic into partitions, and each partition is a list of its own that only ever grows at the end. A record's place in its partition is its offset.
+
+Which partition a record goes to depends on its key. Each topic's key is set in `TopicSpecs`: a domain event's key is its aggregate's ID, an integration event has a key of its own, such as its order's ID, and an operation's key is the service that reported it. The log hashes the key and takes the remainder after dividing by the number of partitions. So every event with the same key lands in the same partition, every time.
+
+That's where order comes from. A partition keeps its records in the order they were written, but there's no order between partitions. Say a shopper adds a lamp to their cart and then changes the quantity to two. Both events have the cart's ID as their key, so they're in one partition, in that order, and everyone who reads the topic sees them that way. Another shopper's cart may well be in a different partition, and a reader can see its events before or after the first cart's. That's fine, since nothing depends on the order of two different carts.
+
+Partitions are also how the work is shared out. A consumer group gives each partition to one of its members, so 12 partitions can be split among as many as 12 readers, each working through its share in order. That's why the number of partitions is also the most nodes that can share the work.
+
+The number can't change once the topics are made. A key's hash stays the same, but the remainder changes with the count. With 13 partitions, most keys would land somewhere new, and a cart's old events would sit in one partition while its new ones went to another.
+
+The code mostly says stream rather than partition. `EventLog` is meant to work on any broker, and a stream is the part of a log that keeps its records in order, which on Kafka is a partition. A stream is named after its partition's number, such as `p7`, and a position such as `p7@12` is offset 12 in partition 7.
+
+In memory, each topic has two partitions, and keys are hashed with Kotlin's `hashCode`. A single server owns both, so it doesn't matter that a key lands somewhere other than it would on Kafka.
+
+Every topic has the same number of partitions and hashes keys the same way, so a partition's number means the same set of keys in every topic. That's what a node owns, as the next section explains.
+
 ## Each entity has one owner
 
 Every entity is owned by one node at a time, and only its owner saves it. Ownership follows the broker's partitions, so there's no second hashing scheme to keep in step with Kafka's.
 
-All topics have the same number of partitions, 12, fixed when the topics are made. A node that owns partition 7 owns partition 7 of every topic, and so it owns every entity whose key lands there. The server refuses to start on topics with any other count, since keys would move to different partitions if it changed.
+All topics have the same number of partitions, 12, fixed when the topics are made. A node that owns partition 7 owns partition 7 of every topic, and so it owns every entity whose key lands there. The server refuses to start on topics with any other count.
 
 Kafka hands the partitions out. Every node joins one consumer group on a coordination topic with 12 partitions, `commerce.ownership`. The partitions a node is assigned are the ones it owns. When a node joins, leaves or dies, the group rebalances within seconds.
 
-A log says which stream an event goes to. `EventLog.streamOf(event)` names the partition, the same way its positions do, such as `p7`. The Kafka log picks the partition itself, using the same hash as Kafka's default partitioner, and sets it on the record, so the two can't disagree.
+`EventLog.streamOf(event)` says which partition an event goes to. The Kafka log picks the partition itself, using the same hash as Kafka's default partitioner, and sets it on the record, so the two can't disagree.
 
 Owning whole partitions keeps three things that a single server relies on:
 
@@ -80,7 +98,7 @@ When a node reads something in another node's partition, it first asks the owner
 
 ## Keys kept in one partition
 
-Some checks span more than one entity. Two products can't share a SKU, for example, and a cart can only have one open checkout. On one server, a lock handles that. Across nodes, the trick is to make sure everything such a check needs is in the same partition. So a new entity's ID is chosen in the same partition as the key it must be checked or looked up by. One node then saves everything with that key, in order, and the locks and lookups that a single server relies on still hold, with no extra aggregate or topic.
+Some checks span more than one entity. Two products can't share a SKU, for example, and a cart can only have one open checkout. On one server, a lock handles that. Across nodes, the trick is to make sure everything such a check needs is in the same partition. So a new entity's ID is chosen to [land in the same partition](#what-a-partition-is) as the key it must be checked or looked up by. One node then saves everything with that key, in order, and the locks and lookups that a single server relies on still hold, with no extra aggregate or topic.
 
 | Kept together | Chosen by | What it makes safe |
 |---|---|---|
