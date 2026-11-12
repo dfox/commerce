@@ -44,10 +44,10 @@ The `api` package has its own wire types, separate from the domain ones. Each ro
 
 The product and order lists could grow without limit, so each returns a page of at most 50, as `{"items":[…],"next":"…"}`. To get the following page, the client sends `next` back as `?after=…`, and `next` is null on the last page.
 
-- **A page starts after a place, not after a count.** `next` is the last item's place in the list's order: its SKU for products, and when it was placed and its ID for orders. An item added since doesn't shift later pages, so nothing is shown twice or skipped, and a database could read a page straight from an index. An offset would do neither.
-- **The order is fixed.** Products are in SKU order rather than by name, because a name's order depends on the language, and each language would need its own index. Orders are newest first, with the ID breaking a tie between two placed at the same moment.
-- **`next` is opaque.** It's base64, so that a client passes it on rather than building one, which leaves the server free to change what's inside. One that can't be read is a 400 with an empty body, as a malformed ID is.
-- **The server picks the page size**, `Page.SIZE`, so there's no limit to check. A client that wants more makes more requests.
+- A page starts after a place, not after a count. `next` is the last item's place in the list's order: its SKU for products, and when it was placed and its ID for orders. An item added since doesn't shift later pages, so nothing is shown twice or skipped, and a database could read a page straight from an index. An offset would do neither.
+- The order is fixed. Products are in SKU order rather than by name, because a name's order depends on the language, and each language would need its own index. Orders are newest first, with the ID breaking a tie between two placed at the same moment.
+- `next` is opaque. It's base64, so that a client passes it on rather than building one, which leaves the server free to change what's inside. One that can't be read is a 400 with an empty body, as a malformed ID is.
+- The server picks the page size, `Page.SIZE`, so there's no limit to check. A client that wants more makes more requests.
 
 Each cart item has a `changes` list saying what's different about the product since it was added, in the request's language, such as `{"type":"PRICE_CHANGED","from":{"amount":"45.00","currency":"USD"},"to":{"amount":"39.00","currency":"USD"}}`. The types are `PRICE_CHANGED`, `NAME_CHANGED` and `DESCRIPTION_CHANGED`, and the list is empty if nothing has changed. `frontend/src/productChange.ts` mirrors the type.
 

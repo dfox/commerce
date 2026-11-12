@@ -165,7 +165,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > - Write plain, short sentences in everyday words. Avoid jargon where a plain word works. Explain the reason for a non-obvious choice, as in `// The return-value checker only warns, so a dropped Result would otherwise still build`.
 > - Build files get a one-line comment at the top saying what the module is, and a comment on any dependency or setting whose reason isn't obvious.
 > - Don't leave commented-out code, TODOs without context, or comments that restate the code.
-> - In `README.md` and `docs/`, follow the existing structure: sections with short paragraphs, bold lead-ins on bullet points, and tables for comparisons. Mark guesses as *(inferred)*.
+> - In `README.md` and `docs/`, follow the existing structure: sections with short paragraphs, bullet points without bold lead-ins, and tables for comparisons. Don't use bold in them. Mark guesses as *(inferred)*.
 
 ---
 

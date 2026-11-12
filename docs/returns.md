@@ -2,7 +2,7 @@
 
 [← README](../README.md)
 
-An admin can return some or all of an order's items, over as many returns as the order allows. A return touches the order, the stock and the payment processor, which share no transaction. Nothing coordinates it: each context reacts to the others' events, which is [choreography](processes.md). The lesson is that **every event can arrive more than once, so every step must be safe to repeat, and a return carries on from wherever it stopped**.
+An admin can return some or all of an order's items, over as many returns as the order allows. A return touches the order, the stock and the payment processor, which share no transaction. Nothing coordinates it: each context reacts to the others' events, which is [choreography](processes.md). The lesson is that every event can arrive more than once, so every step must be safe to repeat, and a return carries on from wherever it stopped.
 
 ## The steps
 
@@ -20,11 +20,11 @@ admin ─▶ Sales: Order.startReturn ─▶ ReturnStarted ── publishes Retu
           Reporting: takes the refund off product sales and revenue
 ```
 
-1. **The order accepts the return.** `Order.startReturn` checks every product and quantity and records `ReturnStarted`, with each line priced at what the order paid. It refuses with `NothingToReturn`, `InvalidReturnQuantity`, `ProductNotInOrder` or `ReturnExceedsPurchase`, which says how many can still come back. This is the only step that can refuse a return, and the only one the admin waits for: the request returns with the return `STARTED`.
-2. **Inventory takes the items back.** `InventoryService` hears of `ReturnAccepted` and calls `returnStock` for every product or none, under a `RestockId` that sales made from the return's ID.
-3. **Sales records that.** `ReturnService` hears of `StockRestocked` and records `ReturnRestocked`, which publishes `RefundRequested` with the capture that the order recorded when it was placed.
-4. **Payments refunds the money.** `RefundService` hears of `RefundRequested`, refunds through the processor, and records the outcome in its `RefundRepository`, which publishes it.
-5. **Sales records the outcome.** `ReturnRefunded`, or `ReturnRefundFailed` if the card's issuer refused for good.
+1. The order accepts the return. `Order.startReturn` checks every product and quantity and records `ReturnStarted`, with each line priced at what the order paid. It refuses with `NothingToReturn`, `InvalidReturnQuantity`, `ProductNotInOrder` or `ReturnExceedsPurchase`, which says how many can still come back. This is the only step that can refuse a return, and the only one the admin waits for: the request returns with the return `STARTED`.
+2. Inventory takes the items back. `InventoryService` hears of `ReturnAccepted` and calls `returnStock` for every product or none, under a `RestockId` that sales made from the return's ID.
+3. Sales records that. `ReturnService` hears of `StockRestocked` and records `ReturnRestocked`, which publishes `RefundRequested` with the capture that the order recorded when it was placed.
+4. Payments refunds the money. `RefundService` hears of `RefundRequested`, refunds through the processor, and records the outcome in its `RefundRepository`, which publishes it.
+5. Sales records the outcome. `ReturnRefunded`, or `ReturnRefundFailed` if the card's issuer refused for good.
 
 The order records each step only once it has really happened, so `Order.returns` always says what's left to do, and `Order.recordRestocked` and the rest refuse a step out of order with `UnexpectedReturnStatus`.
 
@@ -53,5 +53,5 @@ The fake processor refuses every refund of a payment made with `pm_card_refundFa
 
 ## What's reported
 
-- **Refunds reduce sales and revenue.** The sales take a refund off when they hear of `RefundIssued`, which carries the lines and amount so that they don't have to look the return up, and the revenue total follows. A return whose refund failed isn't taken off, because no money went back.
-- **The admin's orders show each return and its status**, and reload every second while any return is unfinished. Each line says how many can still come back, from `Order.returnableQuantity`. A return whose refund failed still counts, since its items came back.
+- Refunds reduce sales and revenue. The sales take a refund off when they hear of `RefundIssued`, which carries the lines and amount so that they don't have to look the return up, and the revenue total follows. A return whose refund failed isn't taken off, because no money went back.
+- The admin's orders show each return and its status, and reload every second while any return is unfinished. Each line says how many can still come back, from `Order.returnableQuantity`. A return whose refund failed still counts, since its items came back.

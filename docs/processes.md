@@ -6,11 +6,11 @@ Some work crosses [bounded contexts](contexts.md) that share no transaction, suc
 
 | | Orchestration | Choreography |
 |---|---|---|
-| **Who drives it** | One service calls each context in turn | Nothing does: each context reacts to the others' events |
-| **Used for** | [Starting and completing a checkout](checkout.md) | [Returns](returns.md), selling stock once a checkout is paid for, and reporting |
-| **Why** | The shopper is waiting for the answer, such as "your items are held" or "your card was declined" | Nobody is waiting, so the work can finish a moment later |
-| **Where the flow is** | In one place, `CheckoutService` | Spread across the contexts, and shown by the events they publish |
-| **Dependencies** | The orchestrator depends on every context it calls | The context that reacts depends on the events of the one that publishes them |
+| Who drives it | One service calls each context in turn | Nothing does: each context reacts to the others' events |
+| Used for | [Starting and completing a checkout](checkout.md) | [Returns](returns.md), selling stock once a checkout is paid for, and reporting |
+| Why | The shopper is waiting for the answer, such as "your items are held" or "your card was declined" | Nobody is waiting, so the work can finish a moment later |
+| Where the flow is | In one place, `CheckoutService` | Spread across the contexts, and shown by the events they publish |
+| Dependencies | The orchestrator depends on every context it calls | The context that reacts depends on the events of the one that publishes them |
 
 ## Choreography's building blocks
 
@@ -18,19 +18,19 @@ Choreography needs every event to arrive, even to a reader that's behind or has 
 
 | Pattern | What it does | Here |
 |---|---|---|
-| **Integration events** | Each context publishes a small, stable set of public events, separate from its internal domain events | `SalesIntegrationEvent`, `InventoryIntegrationEvent` and `PaymentsIntegrationEvent`, in each context's `published` package |
-| **The log as the store** | An event is saved by writing it to its topic, so there's no separate store for it to be copied from, and nothing to lose in between. An integration event is published afterwards from the topic of the change that causes it | `EventSourcedRepository` and `AggregateLog`, which write one aggregate's event to its own topic, and `IntegrationEventTranslator`, which publishes what it tells other contexts |
-| **A partitioned log** | Holds a context's events for anyone to read. Events with the same key keep their order. | `EventLog`, with `InMemoryEventLog` working as a Kafka topic with two partitions |
-| **Consumer groups** | Each subscriber reads at its own pace, and the log remembers how far each has got | `EventConsumer`, one group per `Subscription` |
-| **Idempotent handlers** | An event is marked handled only after it's handled, so it can arrive twice, and handling it twice must be harmless | Each handler checks whether its work has already happened |
+| Integration events | Each context publishes a small, stable set of public events, separate from its internal domain events | `SalesIntegrationEvent`, `InventoryIntegrationEvent` and `PaymentsIntegrationEvent`, in each context's `published` package |
+| The log as the store | An event is saved by writing it to its topic, so there's no separate store for it to be copied from, and nothing to lose in between. An integration event is published afterwards from the topic of the change that causes it | `EventSourcedRepository` and `AggregateLog`, which write one aggregate's event to its own topic, and `IntegrationEventTranslator`, which publishes what it tells other contexts |
+| A partitioned log | Holds a context's events for anyone to read. Events with the same key keep their order. | `EventLog`, with `InMemoryEventLog` working as a Kafka topic with two partitions |
+| Consumer groups | Each subscriber reads at its own pace, and the log remembers how far each has got | `EventConsumer`, one group per `Subscription` |
+| Idempotent handlers | An event is marked handled only after it's handled, so it can arrive twice, and handling it twice must be harmless | Each handler checks whether its work has already happened |
 
-**Infrastructure owns the plumbing.** Everything here is in `infrastructure.messaging`, and the domain only knows `IntegrationEvent` and its `key`. Services only see four ports: `SubscriptionMonitor`, which reports `MessagingStatus`, `ServiceLog`, which they report to, `DomainEventFeed`, which `/events` reads, and `DeadLetterReplayer`, which hands a dead letter's record to its subscription again.
+Infrastructure owns the plumbing. Everything here is in `infrastructure.messaging`, and the domain only knows `IntegrationEvent` and its `key`. Services only see four ports: `SubscriptionMonitor`, which reports `MessagingStatus`, `ServiceLog`, which they report to, `DomainEventFeed`, which `/events` reads, and `DeadLetterReplayer`, which hands a dead letter's record to its subscription again.
 
-**Each event has a key**, such as its order's ID, and the log keeps events with the same key in order. So a return's `ReturnAccepted` and `RefundIssued` stay in order, while events about different orders can be handled side by side. A failure only holds up its own partition.
+Each event has a key, such as its order's ID, and the log keeps events with the same key in order. So a return's `ReturnAccepted` and `RefundIssued` stay in order, while events about different orders can be handled side by side. A failure only holds up its own partition.
 
-**A consumer says what happened, and the log decides what to do.** `Subscription` polls, decodes and handles each record, then calls `acknowledge` or `retryLater`. The retry policy is the log's: a record is tried again 200ms later, then 400ms, and so on, doubling up to 30 seconds. After 10 failures in a row, which is about 80 seconds, the log sets it aside as a dead letter so that the records behind it can go on, and the subscription reports `EventDeadLettered` to the operations topic and records a `DeadLetter` for a person to look at, as [Dead letters](#dead-letters) describes. A record that can't be decoded fails the same way. A handler that throws is a bug, so it's reported as `SubscriptionHandlerFailed`, and its record is tried again like any other. If polling or acknowledging throws instead, such as when the broker restarts, the run is reported as `SubscriptionRunFailed` and the subscription carries on after a pause, reading again whatever it hadn't acknowledged.
+A consumer says what happened, and the log decides what to do. `Subscription` polls, decodes and handles each record, then calls `acknowledge` or `retryLater`. The retry policy is the log's: a record is tried again 200ms later, then 400ms, and so on, doubling up to 30 seconds. After 10 failures in a row, which is about 80 seconds, the log sets it aside as a dead letter so that the records behind it can go on, and the subscription reports `EventDeadLettered` to the operations topic and records a `DeadLetter` for a person to look at, as [Dead letters](#dead-letters) describes. A record that can't be decoded fails the same way. A handler that throws is a bug, so it's reported as `SubscriptionHandlerFailed`, and its record is tried again like any other. If polling or acknowledging throws instead, such as when the broker restarts, the run is reported as `SubscriptionRunFailed` and the subscription carries on after a pause, reading again whatever it hadn't acknowledged.
 
-**Waking up is only a hint.** A subscription asks its consumer to wait for a record to arrive or be due again, as Kafka's `poll` does, and also polls every second, so a missed signal costs a second at most, never an event.
+Waking up is only a hint. A subscription asks its consumer to wait for a record to arrive or be due again, as Kafka's `poll` does, and also polls every second, so a missed signal costs a second at most, never an event.
 
 ## Topics
 
@@ -38,22 +38,22 @@ Integration events aren't the only thing on the broker. Everything the applicati
 
 | Kind | Topics | Key | Carries | Read by |
 |---|---|---|---|---|
-| **Integration** | `sales`, `inventory`, `payments` | The order, restock or reference | The classes in each context's `published` package | Other contexts, the read models, the logger |
-| **Domain events** | `carts`, `checkouts`, `orders`, `products`, `stock` | The aggregate's ID | Each aggregate's events | `/events`, the logger |
-| **Webhooks** | `payment-webhooks` | The payment's reference | `PaymentEvent` | Sales, which finishes a sale from its capture, `/events`, the logger |
-| **Dead letters** | `dead-letters` | The dead letter's ID | `DeadLetterEvent`: each record a subscription gave up on, and what a person did about it | The admin page, the logger |
-| **Operations** | `operations` | The service's name | `OperationRecord`, written only | The logger |
+| Integration | `sales`, `inventory`, `payments` | The order, restock or reference | The classes in each context's `published` package | Other contexts, the read models, the logger |
+| Domain events | `carts`, `checkouts`, `orders`, `products`, `stock` | The aggregate's ID | Each aggregate's events | `/events`, the logger |
+| Webhooks | `payment-webhooks` | The payment's reference | `PaymentEvent` | Sales, which finishes a sale from its capture, `/events`, the logger |
+| Dead letters | `dead-letters` | The dead letter's ID | `DeadLetterEvent`: each record a subscription gave up on, and what a person did about it | The admin page, the logger |
+| Operations | `operations` | The service's name | `OperationRecord`, written only | The logger |
 
-**The topics are the store of record.** Products, carts, checkouts, orders, refunds, each product's stock, reservations and finished restocks are saved as their events in their topics, through a `EventSourcedRepository`, and each repository keeps a copy of its topic in a `Store`, built from the topic. The fake payment processor keeps its records the same way: each call it answers sends exactly one webhook, which is how it's saved, and its authorizations, captures, refunds and answers are built from them. Using a broker as an event store has two well-known problems, and this is how each is met:
+The topics are the store of record. Products, carts, checkouts, orders, refunds, each product's stock, reservations and finished restocks are saved as their events in their topics, through a `EventSourcedRepository`, and each repository keeps a copy of its topic in a `Store`, built from the topic. The fake payment processor keeps its records the same way: each call it answers sends exactly one webhook, which is how it's saved, and its authorizations, captures, refunds and answers are built from them. Using a broker as an event store has two well-known problems, and this is how each is met:
 
-- **A topic can't refuse a write that conflicts.** So the version check happens against the store, holding the aggregate's lock until the store has the event. That's only safe with one writer for each aggregate, so with several nodes, only the node that owns an aggregate's partition saves it, and a node that lost one is fenced off, as [Running as a cluster](cluster.md) explains.
-- **Loading one aggregate would mean reading a whole partition.** So nothing is loaded from the topic one at a time: the store keeps every aggregate, and the projection carries it on from where it got to in the topic. Only a store that starts empty reads the whole topic.
+- A topic can't refuse a write that conflicts. So the version check happens against the store, holding the aggregate's lock until the store has the event. That's only safe with one writer for each aggregate, so with several nodes, only the node that owns an aggregate's partition saves it, and a node that lost one is fenced off, as [Running as a cluster](cluster.md) explains.
+- Loading one aggregate would mean reading a whole partition. So nothing is loaded from the topic one at a time: the store keeps every aggregate, and the projection carries it on from where it got to in the topic. Only a store that starts empty reads the whole topic.
 
 A save changes the copy only once the topic has the event. If the topic doesn't confirm it, or the caller stops waiting, the event may or may not be there, so the projection runs again before that aggregate is used again. With no outbox between a save and its topic, there's no gap in which an event that was saved can be lost before it's sent.
 
-**A read catches up with the topic first.** A save writes its event to its topic, and only then to its copy, and a translator reads the topic too, so another context can hear of the change before the copy shows it. If its handler then read the copy, it would find the state before the change, such as a return not yet restocked when its refund comes back. So every read runs the projection up to the topic's end first, which the save that caused the event has already reached, and reads waiting together share a run. [#31 in the plan](../PLAN.md#31-every-save-and-every-read-reads-its-topic) has the cost.
+A read catches up with the topic first. A save writes its event to its topic, and only then to its copy, and a translator reads the topic too, so another context can hear of the change before the copy shows it. If its handler then read the copy, it would find the state before the change, such as a return not yet restocked when its refund comes back. So every read runs the projection up to the topic's end first, which the save that caused the event has already reached, and reads waiting together share a run. [#31 in the plan](../PLAN.md#31-every-save-and-every-read-reads-its-topic) has the cost.
 
-**Every reader is either a group or a follower.** Subscriptions and the logger are consumer groups, so each keeps its place and sees every record at least once. The event log in the UI follows each topic from its newest records with `EventLog.follow`, belonging to no group, because a live view only needs what's happening now.
+Every reader is either a group or a follower. Subscriptions and the logger are consumer groups, so each keeps its place and sees every record at least once. The event log in the UI follows each topic from its newest records with `EventLog.follow`, belonging to no group, because a live view only needs what's happening now.
 
 ## Who reacts to what
 
@@ -73,26 +73,26 @@ The handlers are ordinary service methods, such as `InventoryService.handle` and
 
 A checkout or order is saved to its own topic alone, and an `IntegrationEventTranslator` publishes what it tells the other contexts afterwards, so no save writes to two topics. `sales-from-checkouts` reads the `checkouts` topic and `sales-from-orders` reads `orders`, and each publishes what `integrationEventFor` gives to `sales`.
 
-- **The domain topic does the job an outbox would.** It's the record of truth, so an event that was saved is translated sooner or later.
-- **An event carries what its integration event needs.** `CheckoutEvent.integrationEventFor` and `OrderEvent.integrationEventFor` work from the event alone, since the aggregate may have moved on by the time it's read. So `CheckoutCompleted` carries its `reservationId`, for `CheckoutPaid`, and `ReturnRestocked` its `captureId` and amount, for `RefundRequested`.
-- **Only the stream's owner publishes.** A translator publishes through the sales topic's `AggregateLog`, fenced as a save is, and `SourceRulesTest` lets it use one, as well as repositories.
-- **A second copy is passed over by its reader.** A translator that stops after publishing, before acknowledging its event, publishes the integration event again. The group acknowledges each event before handling the next, and only the partition's owner publishes, so the second copy comes straight after the first among what that translator publishes to the stream. `inventory-from-sales` and `payments-from-sales` allow for a repeat already, and `product-sales` remembers the last sale or refund it counted in each partition, and passes over the same one straight after itself. That's one value per partition, so it remembers nothing per order. If acknowledgements were batched, as [#21 in the plan](../PLAN.md#21-the-kafka-log-commits-after-every-record) suggests, a crash could repeat a run of integration events, and `product-sales` would need to remember more.
-- **A translation that keeps failing becomes a dead letter** like any other, which holds up its integration event until it's replayed ([#17 in the plan](../PLAN.md#17-a-long-outage-makes-dead-letters)).
-- **Integration events arrive one hop after their change**, and `CheckoutPaid` and `SaleRecorded` come from two topics, so their order can vary. Nothing relies on it *(inferred)*.
+- The domain topic does the job an outbox would. It's the record of truth, so an event that was saved is translated sooner or later.
+- An event carries what its integration event needs. `CheckoutEvent.integrationEventFor` and `OrderEvent.integrationEventFor` work from the event alone, since the aggregate may have moved on by the time it's read. So `CheckoutCompleted` carries its `reservationId`, for `CheckoutPaid`, and `ReturnRestocked` its `captureId` and amount, for `RefundRequested`.
+- Only the stream's owner publishes. A translator publishes through the sales topic's `AggregateLog`, fenced as a save is, and `SourceRulesTest` lets it use one, as well as repositories.
+- A second copy is passed over by its reader. A translator that stops after publishing, before acknowledging its event, publishes the integration event again. The group acknowledges each event before handling the next, and only the partition's owner publishes, so the second copy comes straight after the first among what that translator publishes to the stream. `inventory-from-sales` and `payments-from-sales` allow for a repeat already, and `product-sales` remembers the last sale or refund it counted in each partition, and passes over the same one straight after itself. That's one value per partition, so it remembers nothing per order. If acknowledgements were batched, as [#21 in the plan](../PLAN.md#21-the-kafka-log-commits-after-every-record) suggests, a crash could repeat a run of integration events, and `product-sales` would need to remember more.
+- A translation that keeps failing becomes a dead letter like any other, which holds up its integration event until it's replayed ([#17 in the plan](../PLAN.md#17-a-long-outage-makes-dead-letters)).
+- Integration events arrive one hop after their change, and `CheckoutPaid` and `SaleRecorded` come from two topics, so their order can vary. Nothing relies on it *(inferred)*.
 
 ## Seeing it lag
 
-Choreography is eventually consistent, so the admin page's **Subscriptions** view shows, for each subscription, how far it has got in each partition, its backlog, how many of its events became dead letters, and its latest error. It refreshes every second. Starting a return, or paying for a checkout, shows the counts move and then settle.
+Choreography is eventually consistent, so the admin page's Subscriptions view shows, for each subscription, how far it has got in each partition, its backlog, how many of its events became dead letters, and its latest error. It refreshes every second. Starting a return, or paying for a checkout, shows the counts move and then settle.
 
 ## Dead letters
 
 A record that a subscription fails to handle 10 times is set aside, so that the records behind it can go on. It's never replayed on its own: something failed ten times, so a person looks at why first. The Subscriptions view lists every dead letter that's waiting, oldest first, with its subscription, the event's type, where the record is, and why it failed.
 
-**A dead letter is an aggregate.** `DeadLetter`, in `domain.operations.deadletter`, is saved on the dead-letters topic like any other aggregate, so it survives a restart and every decision about it is kept. It goes from waiting to replayed or dismissed. A replay that fails is recorded too, and leaves it waiting with the new reason. Operations sits outside the four contexts, since it's about running the application rather than the business.
+A dead letter is an aggregate. `DeadLetter`, in `domain.operations.deadletter`, is saved on the dead-letters topic like any other aggregate, so it survives a restart and every decision about it is kept. It goes from waiting to replayed or dismissed. A replay that fails is recorded too, and leaves it waiting with the new reason. Operations sits outside the four contexts, since it's about running the application rather than the business.
 
-**It holds where the record is, not a copy.** The source topics keep every record, so a replay reads the record afresh with `EventLog.read` and decodes it with the code that's running then. That's what lets a record that couldn't be read, such as one written with a schema this version doesn't have, be replayed once a version that has it is deployed.
+It holds where the record is, not a copy. The source topics keep every record, so a replay reads the record afresh with `EventLog.read` and decodes it with the code that's running then. That's what lets a record that couldn't be read, such as one written with a schema this version doesn't have, be replayed once a version that has it is deployed.
 
-**A replay goes through the subscription's own handler.** `DeadLetterService.replay` hands the record to the subscription that gave up on it, once, through the `DeadLetterReplayer` port, which `Messaging` implements. It isn't published again, since every other group would get it a second time. Each handler already checks the current state, because any event can arrive twice, so a record that no longer fits is refused, and the admin sees why:
+A replay goes through the subscription's own handler. `DeadLetterService.replay` hands the record to the subscription that gave up on it, once, through the `DeadLetterReplayer` port, which `Messaging` implements. It isn't published again, since every other group would get it a second time. Each handler already checks the current state, because any event can arrive twice, so a record that no longer fits is refused, and the admin sees why:
 
 | Subscription | What a late replay does |
 |---|---|
@@ -101,36 +101,36 @@ A record that a subscription fails to handle 10 times is set aside, so that the 
 | `payments-from-sales` | A reference that already has a refund is left alone, and the processor's idempotency key keeps it from paying twice |
 | `sales-from-inventory`, `sales-from-payments` | A return that has passed the event's step was handled before, so it's left alone. One that hasn't reached it yet refuses the event, so it's tried again rather than dropped. |
 
-**A dead letter halts its process where it is.** Each step of a return is caused by the one before, so nothing after a dead letter can have happened yet, and replaying it carries the process on. To keep records with the same key in order, a dead letter can't be replayed while an older one from the same subscription with the same key is waiting.
+A dead letter halts its process where it is. Each step of a return is caused by the one before, so nothing after a dead letter can have happened yet, and replaying it carries the process on. To keep records with the same key in order, a dead letter can't be replayed while an older one from the same subscription with the same key is waiting.
 
-**Nothing is undone.** Replay never makes up for anything. If the business needs putting right, such as refunding an order whose stock is gone, that's a change of its own for a person to make, and the dead letter is dismissed with a reason saying so.
+Nothing is undone. Replay never makes up for anything. If the business needs putting right, such as refunding an order whose stock is gone, that's a change of its own for a person to make, and the dead letter is dismissed with a reason saying so.
 
-**A subscription's dead letters can be replayed together**, oldest first, such as after an outage, or once a fix for why they failed is deployed. One that fails again holds back the rest with its key, which stay waiting.
+A subscription's dead letters can be replayed together, oldest first, such as after an outage, or once a fix for why they failed is deployed. One that fails again holds back the rest with its key, which stay waiting.
 
-**Why a record failed decides what fixes it:**
+Why a record failed decides what fixes it:
 
-- **It couldn't be read.** A reader in one build knows every schema it has recorded, so this means a record from a newer version, such as after a rollback. Deploying a version that knows the schema, and replaying, fixes it.
-- **It was read, but the handler refused it.** The fix belongs in the code: a handler that's wrong, or a mapping that turns an older meaning of an event into the current one, which a replay then goes through. The stored record is never edited, since events are kept for good.
-- **Its meaning changed but not its shape.** Nothing fails, so there's no dead letter at all. That has to be caught before deploying, by treating a change to a published event as a contract change ([#25 in the plan](../PLAN.md#25-a-change-in-what-an-event-means-isnt-caught)).
+- It couldn't be read. A reader in one build knows every schema it has recorded, so this means a record from a newer version, such as after a rollback. Deploying a version that knows the schema, and replaying, fixes it.
+- It was read, but the handler refused it. The fix belongs in the code: a handler that's wrong, or a mapping that turns an older meaning of an event into the current one, which a replay then goes through. The stored record is never edited, since events are kept for good.
+- Its meaning changed but not its shape. Nothing fails, so there's no dead letter at all. That has to be caught before deploying, by treating a change to a published event as a contract change ([#25 in the plan](../PLAN.md#25-a-change-in-what-an-event-means-isnt-caught)).
 
 ## Trade-offs
 
-- **The flow is harder to follow**, because no one place describes it. The diagrams in [Returns](returns.md) and the table above are the price.
-- **The dependencies point the other way.** Inventory reacts to sales' events, so it depends on sales' `published` package, where with orchestration sales would depend on inventory. See [Bounded contexts](contexts.md).
-- **Views can be a moment behind.** A return comes back from the request with only its first step done, and stock stays held, not sold, for a moment after a checkout completes.
-- **On Kafka, everything survives a restart.** With Redis, every repository's copy and the sales figures carry on from where they got to in their topics. Without it, the store is in memory, so each is built from its whole topic at start. Either way, and each subscription carries on from its group's committed position, handling a few events twice, which idempotent handlers make harmless. In memory, nothing does.
+- The flow is harder to follow, because no one place describes it. The diagrams in [Returns](returns.md) and the table above are the price.
+- The dependencies point the other way. Inventory reacts to sales' events, so it depends on sales' `published` package, where with orchestration sales would depend on inventory. See [Bounded contexts](contexts.md).
+- Views can be a moment behind. A return comes back from the request with only its first step done, and stock stays held, not sold, for a moment after a checkout completes.
+- On Kafka, everything survives a restart. With Redis, every repository's copy and the sales figures carry on from where they got to in their topics. Without it, the store is in memory, so each is built from its whole topic at start. Either way, and each subscription carries on from its group's committed position, handling a few events twice, which idempotent handlers make harmless. In memory, nothing does.
 
-**A position can be kept, and read from.** `publish` says where a record went, a `LogPosition` can be written as text and read back by its own log with `positionOf`, and `readAll(after)` reads only what came after a set of positions, one for each stream, such as a partition. That's what lets a store remember how far through a topic its copy has got, and catch up from there.
+A position can be kept, and read from. `publish` says where a record went, a `LogPosition` can be written as text and read back by its own log with `positionOf`, and `readAll(after)` reads only what came after a set of positions, one for each stream, such as a partition. That's what lets a store remember how far through a topic its copy has got, and catch up from there.
 
-**A repository's copy is in a store.** `EventSourcedRepository` keeps its copy in a `Store`, such as Redis, so it needn't fit in memory and survives a restart:
+A repository's copy is in a store. `EventSourcedRepository` keeps its copy in a `Store`, such as Redis, so it needn't fit in memory and survives a restart:
 
-- **Only the projection writes to the store.** It reads the topic in order with `readAll(after)`, from where the store says it got to, and hands each event to the repository's `apply`, which adds its changes to a `StoreBatch`. A batch reads through its own changes, so five events on one cart become one write of that cart.
-- **A batch is written with the positions it reached, in one go.** So the store never holds part of a batch, its positions only move forward, and a crash between batches costs nothing: the next run starts from the last batch written. A batch is written when nothing more is ready, or once it has `FLUSH_EVERY` (100) events, which is where catching up after a restart gains.
-- **A save waits for the projection to write its event.** Its lock is held throughout, so the next read sees the change and the version check stays right. Saves waiting at the same time share one run, and a save is done once the projection's position in its stream `reaches` its event. A broker can confirm a record a moment before a reader sees it, so a run can stop just short of the event, and runs again until it gets there.
-- **An aggregate that can't be trusted waits for the projection.** If recording or writing fails, the topic may have the event while the store doesn't, so the projection runs again before that aggregate is next used. A write whose answer was lost may or may not have reached the store, so the projection reads the store's positions again rather than trusting its own.
-- **Locks are a fixed set,** chosen by each key's hash, so they don't grow with the aggregates. Two keys can share one, which only makes one wait, so nothing may hold two from the same set. A rule across aggregates, such as a unique SKU or one open reservation per holder, takes a lock from a second set while it checks the store and saves.
-- **Nothing that grows is kept in memory.** Each aggregate, each event and each lookup, such as the order a return belongs to, is a value under its own key, and lists, such as orders newest first, are indexes, whose members `IndexMembers` writes so they sort by time.
-- **On Kafka, one reader is kept for each topic.** Making a consumer for every run took several seconds over a checkout's saves, so `KafkaEventLog` keeps one for `readAll`, and a read that finds it busy makes its own.
+- Only the projection writes to the store. It reads the topic in order with `readAll(after)`, from where the store says it got to, and hands each event to the repository's `apply`, which adds its changes to a `StoreBatch`. A batch reads through its own changes, so five events on one cart become one write of that cart.
+- A batch is written with the positions it reached, in one go. So the store never holds part of a batch, its positions only move forward, and a crash between batches costs nothing: the next run starts from the last batch written. A batch is written when nothing more is ready, or once it has `FLUSH_EVERY` (100) events, which is where catching up after a restart gains.
+- A save waits for the projection to write its event. Its lock is held throughout, so the next read sees the change and the version check stays right. Saves waiting at the same time share one run, and a save is done once the projection's position in its stream `reaches` its event. A broker can confirm a record a moment before a reader sees it, so a run can stop just short of the event, and runs again until it gets there.
+- An aggregate that can't be trusted waits for the projection. If recording or writing fails, the topic may have the event while the store doesn't, so the projection runs again before that aggregate is next used. A write whose answer was lost may or may not have reached the store, so the projection reads the store's positions again rather than trusting its own.
+- Locks are a fixed set, chosen by each key's hash, so they don't grow with the aggregates. Two keys can share one, which only makes one wait, so nothing may hold two from the same set. A rule across aggregates, such as a unique SKU or one open reservation per holder, takes a lock from a second set while it checks the store and saves.
+- Nothing that grows is kept in memory. Each aggregate, each event and each lookup, such as the order a return belongs to, is a value under its own key, and lists, such as orders newest first, are indexes, whose members `IndexMembers` writes so they sort by time.
+- On Kafka, one reader is kept for each topic. Making a consumer for every run took several seconds over a checkout's saves, so `KafkaEventLog` keeps one for `readAll`, and a read that finds it busy makes its own.
 
 ## On Kafka
 
@@ -153,20 +153,20 @@ The messaging is shaped so that a broker can replace the in-memory log without c
 | `readAll` for a rebuild | A consumer with no group, reading every partition from the start, a poll at a time, up to the end offsets it found first | A reader from `MessageId.earliest` up to the last message ID it found first |
 | `progress` and the backlog | The group's place against each partition's end | Subscription backlog |
 
-**The topics are kept between starts**, since they're where everything is saved. The broker keeps its data in a volume, which outlives `docker compose down`. `./reset.sh` deletes every topic and group under the prefix, and every key in Redis, for a fresh start, and the next start makes the seed data again. A server never resets on its own, since with several nodes one would delete the topics from under the others.
+The topics are kept between starts, since they're where everything is saved. The broker keeps its data in a volume, which outlives `docker compose down`. `./reset.sh` deletes every topic and group under the prefix, and every key in Redis, for a fresh start, and the next start makes the seed data again. A server never resets on its own, since with several nodes one would delete the topics from under the others.
 
-**A consumer reads its node's partitions itself.** Each group's consumer is assigned the partitions its node owns rather than joining the group, since the nodes already share the partitions out through the ownership group, and joining would mean waiting on a rebalance of its own. See [Running as a cluster](cluster.md#background-work). Kafka's consumer moves past what it returns, so before each poll it seeks back to the group's place, which makes a record that wasn't acknowledged come again, as the contract requires.
+A consumer reads its node's partitions itself. Each group's consumer is assigned the partitions its node owns rather than joining the group, since the nodes already share the partitions out through the ownership group, and joining would mean waiting on a rebalance of its own. See [Running as a cluster](cluster.md#background-work). Kafka's consumer moves past what it returns, so before each poll it seeks back to the group's place, which makes a record that wasn't acknowledged come again, as the contract requires.
 
-**What's never delivered counts as handled.** A claim marker, and a record a claim fenced off, take an offset but are never delivered. When a poll finds only those past the group's place, the consumer commits past them, with the epoch in force there.
+What's never delivered counts as handled. A claim marker, and a record a claim fenced off, take an offset but are never delivered. When a poll finds only those past the group's place, the consumer commits past them, with the epoch in force there.
 
-**A save writes one aggregate's change, and nothing else.** An aggregate is the only boundary the application keeps consistent at once. `AggregateLog.record(event)` writes one aggregate's event to its topic, and what other contexts hear of it is published afterwards by a translator. There are no log transactions: a node that lost a partition is fenced by its claim, as [Running as a cluster](cluster.md#fencing-a-node-that-doesnt-know-it-lost-its-partitions) explains, and `SourceRulesTest` keeps `AggregateLog` to repositories and the translator. A change across aggregates, such as buying a cart, stays a process of separate saves.
+A save writes one aggregate's change, and nothing else. An aggregate is the only boundary the application keeps consistent at once. `AggregateLog.record(event)` writes one aggregate's event to its topic, and what other contexts hear of it is published afterwards by a translator. There are no log transactions: a node that lost a partition is fenced by its claim, as [Running as a cluster](cluster.md#fencing-a-node-that-doesnt-know-it-lost-its-partitions) explains, and `SourceRulesTest` keeps `AggregateLog` to repositories and the translator. A change across aggregates, such as buying a cart, stays a process of separate saves.
 
 Some choices make the move easier:
 
-- **Positions are opaque.** `LogPosition` is only passed back to the log that made it, because a Kafka offset is a number in a partition, and a Pulsar `MessageId` isn't a number at all.
-- **The consumer reports outcomes rather than moving a checkpoint.** Kafka and Pulsar retry in different ways, so `Subscription` only says whether a record was handled, and the log carries that out.
-- **Logs carry events, not bytes.** Encoding belongs to the log, so a broker's log can use its own format, such as Avro, and the in-memory log needn't encode at all. A record the log can't read still arrives, as an `EventDecodeFailed`, so it's retried and set aside as a dead letter rather than lost. See [Integration events on the wire](events.md#integration-events-on-the-wire).
-- **One contract for every log.** `EventLogContract`, in `commerce-messaging`'s test fixtures, says what a log must do, partition by partition, so a broker's log can be held to the same rules as the one the other tests use.
-- **Status is a backlog.** Both brokers report how far behind a consumer is, but neither has one global position to compare, so the panel shows a backlog and each partition's progress.
+- Positions are opaque. `LogPosition` is only passed back to the log that made it, because a Kafka offset is a number in a partition, and a Pulsar `MessageId` isn't a number at all.
+- The consumer reports outcomes rather than moving a checkpoint. Kafka and Pulsar retry in different ways, so `Subscription` only says whether a record was handled, and the log carries that out.
+- Logs carry events, not bytes. Encoding belongs to the log, so a broker's log can use its own format, such as Avro, and the in-memory log needn't encode at all. A record the log can't read still arrives, as an `EventDecodeFailed`, so it's retried and set aside as a dead letter rather than lost. See [Integration events on the wire](events.md#integration-events-on-the-wire).
+- One contract for every log. `EventLogContract`, in `commerce-messaging`'s test fixtures, says what a log must do, partition by partition, so a broker's log can be held to the same rules as the one the other tests use.
+- Status is a backlog. Both brokers report how far behind a consumer is, but neither has one global position to compare, so the panel shows a backlog and each partition's progress.
 
 What would still need work *(inferred)*: a schema registry with a compatibility rule once the contexts are deployed separately and can't change together.
