@@ -11,7 +11,6 @@ import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.StripedLocks
@@ -32,7 +31,7 @@ import kotlin.time.Instant
  */
 class EventSourcedReservationRepository(
     reservations: AggregateLog<ReservationEvent> =
-        AggregateLog(InMemoryEventLog(TopicSpecs.reservations), InMemoryLogTransactions),
+        AggregateLog(InMemoryEventLog(TopicSpecs.reservations)),
     store: Store = InMemoryStore()
 ) : EventSourcedRepository<ReservationId, ReservationEvent>(reservations, store, ReservationEvent::reservationId), ReservationRepository {
 

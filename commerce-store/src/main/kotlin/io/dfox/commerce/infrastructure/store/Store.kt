@@ -40,4 +40,7 @@ interface Store {
 
     /** Takes [log]'s [stream] over, returning an epoch later than any it has been claimed with before */
     suspend fun claim(log: String, stream: String): Long
+
+    /** The epoch that [log]'s [stream] was last claimed with, or 0 if it never has been */
+    suspend fun findEpoch(log: String, stream: String): Long
 }

@@ -38,7 +38,7 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
 
     val admin: Admin = Admin.create(mapOf(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers))
 
-    // Idempotent and waiting for every replica, so a relay only marks an event sent once it's safe
+    // Idempotent and waiting for every replica, so a record is only counted as saved once it's safe, and a retry never writes it twice
     private val producer = KafkaProducer(
         mapOf(
             ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
@@ -49,21 +49,6 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
         ByteArraySerializer()
     )
 
-    /**
-     * A producer for the transactions of the node that owns [stream]. Its ID is the stream's, so
-     * the next owner's producer fences off this one's, and the broker refuses any transaction this
-     * one tries after that, such as from a node that was paused while its stream moved.
-     */
-    fun transactionalProducer(stream: String): KafkaProducer<String, ByteArray> =
-        KafkaProducer(
-            mapOf(
-                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
-                ProducerConfig.TRANSACTIONAL_ID_CONFIG to "${config.prefix}writer-$stream"
-            ),
-            StringSerializer(),
-            ByteArraySerializer()
-        ).apply { initTransactions() }
-
     /** The broker's name for [name], such as "commerce.sales" */
     fun topicName(name: String): String = config.prefix + name
 
@@ -73,7 +58,8 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
     /**
      * A consumer in [group], or in none if it's null, as following needs.
      * It commits only when told to, and a group with nothing committed starts at the beginning.
-     * It reads only committed records, so it sees all of a transaction or none of it.
+     * It reads only committed records, which topics written in transactions before claims fenced
+     * writes still have.
      */
     fun consumer(group: String?): KafkaConsumer<String, ByteArray> =
         KafkaConsumer(

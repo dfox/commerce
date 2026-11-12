@@ -34,11 +34,11 @@ class SourceRulesTest {
 
     /**
      * An aggregate is the only boundary kept consistent at once, so only a repository saves through
-     * an AggregateLog, one aggregate's change at a time. AggregateLog is what opens a transaction,
-     * and nothing else can, since only it can make an AggregateChange. A class that keeps its own
-     * records as a EventSourcedRepository, such as the fake payment processor, counts as one. So
-     * does IntegrationEventTranslator, which publishes what a saved change tells other contexts,
-     * fenced in the change's own stream as its save was.
+     * an AggregateLog, one aggregate's change at a time. AggregateLog is what writes with the epoch
+     * the node claimed the stream with, and checks afterwards that no other node has claimed it
+     * since. A class that keeps its own records as a EventSourcedRepository, such as the fake
+     * payment processor, counts as one. So does IntegrationEventTranslator, which publishes what a
+     * saved change tells other contexts, fenced in the change's own stream as its save was.
      */
     @Test
     fun testOnlyRepositoriesSaveThroughAnAggregateLog() {

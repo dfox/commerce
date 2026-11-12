@@ -15,6 +15,7 @@ import io.dfox.commerce.infrastructure.store.redis.RedisConfig
 import io.dfox.commerce.infrastructure.store.redis.RedisStore
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaConfig
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
+import io.dfox.commerce.infrastructure.messaging.StoreClaims
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
@@ -24,17 +25,19 @@ import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration.Companion.seconds
 
 fun main(args: Array<String>) {
-    val kafka = kafkaConfig()?.let { config ->
+    val kafkaConfig = kafkaConfig()
+    val redisConfig = redisConfig()
+    // Redis holds a copy of the topics, which in memory start empty every time, and the claims
+    // that fence a node off from the partitions it lost, which in memory would start again at
+    // every restart, below the claims already in the topics
+    if ((kafkaConfig == null) != (redisConfig == null)) {
+        throw IllegalStateException("KAFKA_BOOTSTRAP_SERVERS and REDIS_URL are set together or not at all")
+    }
+    val redis = redisConfig?.let { config -> RedisStore(config, StoreCodecs.all) }
+    val kafka = kafkaConfig?.let { config ->
         // The topics are the store, so they're kept. Only reset.sh clears them, since a node that
         // cleared them as it started would delete them from under the others.
-        KafkaTopics.open(config, reset = false)
-    }
-    val redis = redisConfig()?.let { config ->
-        // Redis holds a copy of the topics, which in memory start empty every time
-        if (kafka == null) {
-            throw IllegalStateException("REDIS_URL needs KAFKA_BOOTSTRAP_SERVERS, since Redis keeps a copy of the topics")
-        }
-        RedisStore(config, StoreCodecs.all)
+        KafkaTopics.open(config, reset = false, StoreClaims(checkNotNull(redis)))
     }
 
     val port = System.getenv("COMMERCE_PORT")?.toInt() ?: DEFAULT_PORT
@@ -113,7 +116,6 @@ private fun topicsOn(kafka: KafkaTopics, nodes: Nodes?): Topics =
         paymentWebhooks = kafka.paymentWebhooks,
         deadLetters = kafka.deadLetters,
         operations = kafka.operations,
-        transactions = kafka.transactions,
         ownership = kafka.ownership,
         nodes = nodes
     )

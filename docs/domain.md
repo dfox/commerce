@@ -149,7 +149,7 @@ available at a time = onHand − every hold that's pinned or hasn't run out by t
 
 ## Reservations are a process across products
 
-Each product is its own aggregate, and a transaction may only hold one aggregate's change, so holding stock for a cart of several products can't be one change. A `Reservation` is a small aggregate of its own, on the `reservations` topic, that records how far each step has got, and `service.inventory.Inventory` runs the steps:
+Each product is its own aggregate, and a save may only hold one aggregate's change, so holding stock for a cart of several products can't be one change. A `Reservation` is a small aggregate of its own, on the `reservations` topic, that records how far each step has got, and `service.inventory.Inventory` runs the steps:
 
 | Step | Recorded on the reservation | Then each product |
 |---|---|---|

@@ -92,6 +92,9 @@ class RedisStore(
 
     override suspend fun claim(log: String, stream: String): Long = commands.incr(epochKey(log, stream)).await()
 
+    override suspend fun findEpoch(log: String, stream: String): Long =
+        commands.get(epochKey(log, stream)).await()?.let { String(it).toLong() } ?: 0L
+
     override suspend fun write(changes: StoreChanges) {
         val fences = changes.changes.filterIsInstance<StoreChanges.Change.Fence>()
         writing.withLock {

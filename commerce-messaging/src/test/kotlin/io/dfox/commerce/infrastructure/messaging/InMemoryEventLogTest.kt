@@ -19,8 +19,6 @@ class InMemoryEventLogTest : EventLogContract() {
             clock = { time }
         )
 
-    override fun transactions(): LogTransactions = InMemoryLogTransactions
-
     // "a" and "b" hash to different partitions of two: 97 is odd and 98 is even
     private val log = log()
 

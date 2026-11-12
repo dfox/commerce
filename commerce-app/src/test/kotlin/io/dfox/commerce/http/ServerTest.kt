@@ -143,9 +143,9 @@ class ServerTest {
         val topics = Topics()
         val dependencies = Dependencies(
             topics = topics,
-            cartRepository = repository ?: EventSourcedCartRepository(AggregateLog(topics.carts, topics.transactions)),
-            productRepository = productRepository ?: EventSourcedProductRepository(AggregateLog(topics.products, topics.transactions)),
-            paymentProcessor = paymentProcessor ?: FakePaymentProcessor(AggregateLog(topics.paymentWebhooks, topics.transactions))
+            cartRepository = repository ?: EventSourcedCartRepository(AggregateLog(topics.carts)),
+            productRepository = productRepository ?: EventSourcedProductRepository(AggregateLog(topics.products)),
+            paymentProcessor = paymentProcessor ?: FakePaymentProcessor(AggregateLog(topics.paymentWebhooks))
         )
 
         application {

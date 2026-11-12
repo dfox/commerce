@@ -58,9 +58,11 @@ class ClusterTest {
         }
     }
 
-    /** A node that owns only [streams], each taken over as the number given */
+    /** A node that owns only [streams], each claimed with the epoch given, which it holds while it owns it */
     private class Owning(@Volatile var streams: Map<String, Long>) : Ownership {
         override fun owned(): Map<String, Long> = streams
+
+        override suspend fun holds(stream: String, epoch: Long): Boolean = streams[stream] == epoch
     }
 
     private val shared = Topics()
@@ -85,7 +87,6 @@ class ClusterTest {
             paymentWebhooks = shared.paymentWebhooks,
             deadLetters = shared.deadLetters,
             operations = shared.operations,
-            transactions = shared.transactions,
             ownership = ownership,
             nodes = ClusterNodes(owners, transport)
         )

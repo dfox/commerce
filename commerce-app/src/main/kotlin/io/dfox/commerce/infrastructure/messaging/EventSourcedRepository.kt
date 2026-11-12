@@ -38,14 +38,13 @@ import kotlin.time.Duration.Companion.seconds
  *
  * A save holds its aggregate's lock while it checks the change against the store, records its
  * event, and waits for the projection to write it, so the next read sees it and saves to the same
- * aggregate take turns. Saves that wait together share one run of the projection. Only one copy of
- * the application may write, since the topic itself can't refuse a stale event.
+ * aggregate take turns. Saves that wait together share one run of the projection.
  *
  * On a node that shares the store with others, the projection reads and writes only the streams
- * that [AggregateLog.ownership] says this node owns, and claims each one in the store the first
- * time it writes it after taking it over, fencing every write with the epoch the claim gave it. A
- * node that has lost a stream without knowing, such as one that was paused, has its write refused,
- * and its positions are read again from the store when its streams change. See docs/cluster.md.
+ * that [AggregateLog.ownership] says this node owns, and fences every write with the epoch the node
+ * claimed each with when it took it over, under [StoreClaims.LOG]. A node that has lost a stream
+ * without knowing, such as one that was paused, has its write refused, and its positions are read
+ * again from the store when its streams change. See docs/cluster.md.
  *
  * A read runs the projection first too, so it sees every event the topic had when it was asked,
  * not only those saved by this repository. Another context can hear of a change before this
@@ -84,10 +83,6 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
     // The streams this node owned when [positions] were read, which are read again when they change
     @Volatile
     private var positionsOwned: Map<String, Long>? = null
-
-    // The epoch each owned stream was claimed with, and the number the node took it over as, so a
-    // stream is claimed again only when it's taken over again. Only touched under [projecting].
-    private val claims = mutableMapOf<String, Pair<Long, Long>>()
 
     /** Adds what [event] changes to [batch], reading the state it changes through [batch] */
     protected abstract suspend fun apply(event: E, batch: StoreBatch)
@@ -318,22 +313,10 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
         val changes = batch.changes()
         reached.forEach { position ->
             changes.position(log, position.stream, position.encoded())
-            owned?.get(position.stream)?.let { takenOver -> changes.fence(log, position.stream, epochOf(position.stream, takenOver)) }
+            owned?.get(position.stream)?.let { epoch -> changes.fence(StoreClaims.LOG, position.stream, epoch) }
         }
         store.write(changes)
         positions = reached.toList()
-    }
-
-    /** The epoch that [stream] was claimed with since this node took it over as [takenOver], claiming it if it hasn't been */
-    private suspend fun epochOf(stream: String, takenOver: Long): Long {
-        claims[stream]?.let { (claimedAs, epoch) ->
-            if (claimedAs == takenOver) {
-                return epoch
-            }
-        }
-        val epoch = store.claim(aggregates.log.name, stream)
-        claims[stream] = takenOver to epoch
-        return epoch
     }
 
     /** The application wrote every event in the topic, so one it can't read means the topic is corrupt */

@@ -27,8 +27,9 @@ Owning whole partitions keeps three things that the single server relies on:
 
 | | How a stale owner is refused |
 |---|---|
-| **Kafka** | Every save is a transaction, under a transactional ID of its partition's own, such as `commerce.writer-p7`. When a new owner starts its producer for partition 7, Kafka refuses the old owner's transactions. A save to one topic used to skip the transaction, which left it unfenced. |
-| **Redis** | When a node takes a partition over, it claims it in the store, which gives it an **epoch** higher than any before. Every projection write carries the epoch of each partition it covers, and the store refuses the write, atomically, if a later epoch has claimed one of them. Redis can check this, where Kafka couldn't check a token in an event. |
+| **The claim** | When a node takes a partition over, it claims it in Redis, through `StoreClaims`, which gives it an **epoch** higher than any before, and only then owns it. |
+| **Kafka** | Kafka can't refuse a write, so the log fences instead. Before it owns the partition, the new owner writes a claim marker with its epoch to that partition of every topic, and each record it writes carries its epoch in a header. Every reader leaves out a record written with an earlier epoch after a claim marker, so a stale owner's write is in the topic but never read. A writer checks its partition's latest claim in Redis once the broker has its record, and fails the save if another node has claimed it since, so it never counts a fenced write as saved. See [Saving without log transactions](without-transactions.md#phase-2-fencing-in-the-log-done). |
+| **Redis** | Every projection write carries the epoch of each partition it covers, and the store refuses the write, atomically, if a later epoch has claimed one of them. |
 
 ## What changes
 

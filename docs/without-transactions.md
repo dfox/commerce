@@ -2,18 +2,18 @@
 
 [← README](../README.md)
 
-This is a plan for saving events without Kafka transactions. Phase 1 is done. Each phase leaves the build passing and the server working as before, so the work can stop after either one.
+This is how saving stopped using Kafka transactions, in two phases, both done. Each phase leaves the build passing and the server working as before, so the work can stop after either one.
 
-## Why there are transactions now
+## Why there were transactions
 
-Every save is a Kafka transaction, for two reasons:
+Every save was a Kafka transaction, for two reasons:
 
 | Reason | Where | What a transaction gives |
 |---|---|---|
 | **A change other contexts must hear of** | `EventSourcedCheckoutRepository` and `EventSourcedOrderRepository` publish the `SalesIntegrationEvent` that `integrationEventFor` gives, through `AggregateLog.record(event, alsoPublish)` | The aggregate's event and its integration event are both in their topics, or neither is |
 | **Fencing a node that lost its partitions** | Every save, through `KafkaTransactions`, under the partition's own transactional ID, such as `commerce.writer-p7` | Once a new owner starts its producer, Kafka refuses the old owner's writes. See [Running as a cluster](cluster.md#fencing-a-node-that-doesnt-know-it-lost-its-partitions). |
 
-Transactions bring costs of their own:
+Transactions brought costs of their own:
 
 - **Every save waits longer.** The transaction adds a few milliseconds to every save, as [known gap 29](../README.md#choreography) says.
 - **Readers have to work around commit markers.**
@@ -60,37 +60,29 @@ This relies on the group acknowledging each record before the next. If acknowled
 
 **Tests:** `IntegrationEventTranslatorTest` checks what's published, that a group that acknowledged an event doesn't publish it again, and that a lost confirmation publishes it twice. `StoredProductSalesReportTest` checks that a sale and a refund published twice in a row are counted once, kept up and rebuilt alike. The service tests that read sales run a translator.
 
-## Phase 2: fencing in the log
+## Phase 2: fencing in the log (done)
 
-**Each record carries its writer's epoch**, in a Kafka header, so the Avro schemas don't change. A record without one has epoch 0, which covers everything written before this change and a node on its own.
+**Kafka needs Redis.** A node on Kafka refuses to start without `REDIS_URL`, as it already did the other way round. Epochs must only go up, and a counter in memory would start again below the claims already in the topics after a restart, so the claims live in Redis, through `StoreClaims`.
 
-**The epoch is the store's claim.** `Store.claim(log, stream)` already gives a number that only goes up, from Redis `INCR`. Using it for the log too means the log and the store are fenced by the same number. Today the projection claims a stream the first time it writes it after a takeover. The claim has to move earlier, to the takeover itself, so it comes before the marker:
+**One claim per partition.** When the ownership group assigns a node a partition, `KafkaOwnership` claims it in the store, writes a claim marker with that epoch to the partition in every topic, and only then counts it as owned. `Ownership.owned()` gives each stream's epoch rather than the group's generation, and every write the node makes for the stream uses it: records in the log, the projection's fences in the store, and `StreamOwners`. Claims made by each repository's projection, and by `StreamOwners`, are gone.
 
-1. **Kafka assigns this node partition 7.**
-2. **For each topic, the node claims `p7` in the store** and writes a claim marker with that epoch to partition 7, before it starts owning the partition. A marker is a record with a header and no event, and readers never see it.
-3. **The node's projections catch up through their markers before it saves anything.** A read already runs the projection to the topic's end, and the end includes the marker.
-4. **Its saves are stamped with that epoch.**
+**Each record carries its writer's epoch**, in a Kafka header, so the Avro schemas don't change. A record written by something that never claims a stream, such as a report on the operations topic, has none, and is never fenced off, so writers that don't need fencing don't need claims.
 
-`KafkaOwnership` is in `commerce-kafka`, which can't depend on `commerce-store`. So `Ownership` needs a takeover hook that `Dependencies` fills in, and the log needs a call such as `EventLog.claim(stream, epoch)`, which writes the marker and remembers the epoch to stamp later records with.
+**Every reader leaves out stale records**, through `StreamEpoch`: in a stream, a record written with an epoch lower than a claim marker's before it isn't delivered, and claim markers never are. That's in both logs, for `readAll`, consumers and `follow`, and `EventLogContract` holds them to it.
 
-**Every reader drops stale records.** The rule is inside the log, so subscriptions, the logger, `/events` and the projection all get it without doing anything:
+**Positions carry the epoch in force.** `PartitionOffset` has an epoch, written into its text only when there is one, so positions kept before still read. A projection that starts from the store's position, or a consumer from its group's committed offset, whose metadata holds the epoch, knows which claim it's under without reading the partition from the start. `follow` starts near the end without one, so it can show a fenced record until it reads a claim marker, which is known gap 34.
 
-> In a stream, a record whose epoch is lower than that of a claim marker before it is never delivered.
+**A writer checks its claim after writing**, rather than reading its record back. Once the log has a record, `AggregateLog.record` asks `Ownership.holds`, which reads the partition's latest claim from Redis. If no later claim has been made, any later claim marker comes after the record, so it's kept. If one has, the save fails, though the record may have come before the marker and be kept. Then it's like a confirmation that was lost: the caller sees a failure, a repository marks the aggregate unsure, and a translator doesn't acknowledge its event, so the new owner translates it again, straight after the first copy. A record is never counted as saved and then left out. That's one read from Redis per save, rather than reading the topic again.
 
-Records written before the marker stay valid, since the old owner was still the owner as far as the log can tell. `EventLogContract` gains this rule, so the in-memory log and Kafka's both keep it.
+**What's never delivered counts as handled.** A consumer commits past claim markers and fenced records, with the epoch in force there, and an acknowledgement may skip records the last poll fenced off. A claim marker counts toward a group's backlog until its next poll.
 
-**A node that has lost its stream learns of it at once.** A save waits until its projection reads its event back. If the projection finds a claim marker with an epoch higher than this node's own in a stream it thinks it owns, the log throws. The save fails and the aggregate is marked unsure, as for any failed save. Without this, the save would wait the full 10 seconds of `PROJECTION_WAIT`. The store's fence refuses the old owner's copy as well, as it does now.
-
-**Writes use one idempotent producer per node** (`enable.idempotence`, `acks=all`), so a retry doesn't write a record twice.
-
-**What goes:** `KafkaTransactions`, `LogTransactions`, `AggregateChange`, the transactional producers and their IDs, the `SourceRulesTest` rule about transactions, and the consumer's step past commit markers. `read_committed` can stay, since it changes nothing once there are no transactions.
-
-**What it allows later:** a read of another node's partition could compare the copy's position with the topic's end, rather than asking the owner to catch up. That's left out of this plan.
+**What went:** `KafkaTransactions`, `LogTransactions`, `AggregateChange` and `Publication`, the transactional producers, and the `transactions` on `Topics` and `KafkaTopics`. `read_committed` stays, since topics written before this still hold transactions' commit markers, which are passed over as before.
 
 **Tests:**
-- `EventLogContract`: a record with an old epoch after a claim isn't delivered to a consumer, `readAll` or `follow`; records before the claim are; and a reader that finds a later claim in a stream it owns throws.
-- `KafkaOwnershipTest`'s stale-owner test keeps passing, now through the marker rather than a transaction.
-- `EventSourcedRepositoryProjectionTest`: a node whose stream was claimed has its save fail rather than time out.
+- `EventLogContract`: what an earlier epoch writes after a claim is left out by `readAll`, consumers and `follow`. A read starting after a claim still leaves it out. A group moves past it and remembers the claim when made again. A record written without a claim is never left out. A change is written with its node's epoch, and one whose claim was overtaken isn't counted as saved.
+- `KafkaOwnershipTest`: a node claims each partition it takes over. A node whose stream another claims can't save in it, and what it writes is left out, on a real broker.
+- `StoreContract`: the latest epoch a stream was claimed with.
+- `EventSourcedRepositoryProjectionTest`: a node that lost its stream can't save, and its event, though in the log, isn't counted.
 
 ## Comparison
 
@@ -98,8 +90,9 @@ Records written before the marker stay valid, since the old owner was still the 
 |---|---|---|
 | A change other contexts hear of | Written with the change, as one transaction | Derived afterwards, at least once, a little later |
 | A stale owner's write | Refused by Kafka | Written, but never delivered to any reader, and its save fails |
-| Per save | One transaction, with its markers | One write |
-| New moving parts | | Two translator subscriptions, an epoch on every record, claim markers and a takeover hook |
+| Per save | One transaction, with its markers | One write, and one read of the claim from Redis |
+| Kafka without Redis | Allowed | Refused |
+| New moving parts | | Two translator subscriptions, an epoch on every record, claim markers, claims in Redis |
 | What the guarantees rest on | Kafka transactions | This code, tested by `EventLogContract` against both logs |
 
 ## Decisions
@@ -107,6 +100,7 @@ Records written before the marker stay valid, since the old owner was still the 
 - **A translator gives up as a subscription does**, after the log's limit, and its event becomes a dead letter.
 - **Events carry what their integration events need**, so `ReturnRestocked` carries `captureId` and the amount, and `CheckoutCompleted` its `reservationId`.
 - **Topics written before that need a reset**, rather than nullable fields.
+- **Kafka needs Redis**, which keeps the claims, rather than running without fencing or keeping epochs in Kafka.
 
 ## Fixed before phase 1: a new owner checked saves against a copy that was behind
 

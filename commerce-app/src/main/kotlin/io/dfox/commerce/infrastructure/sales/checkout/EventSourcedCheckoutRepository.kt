@@ -11,7 +11,6 @@ import io.dfox.commerce.domain.sales.checkout.*
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
@@ -33,7 +32,7 @@ import kotlin.time.Instant
  * checkout. Each cart names its open checkout, if it has one.
  */
 class EventSourcedCheckoutRepository(
-    checkouts: AggregateLog<CheckoutEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.checkouts), InMemoryLogTransactions),
+    checkouts: AggregateLog<CheckoutEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.checkouts)),
     store: Store = InMemoryStore()
 ) : EventSourcedRepository<CheckoutId, CheckoutEvent>(checkouts, store, CheckoutEvent::checkoutId), CheckoutRepository {
 

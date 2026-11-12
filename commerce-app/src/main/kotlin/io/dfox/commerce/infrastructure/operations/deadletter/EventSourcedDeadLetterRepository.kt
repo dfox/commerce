@@ -10,7 +10,6 @@ import io.dfox.commerce.domain.operations.deadletter.*
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
@@ -27,7 +26,7 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  */
 class EventSourcedDeadLetterRepository(
     deadLetters: AggregateLog<DeadLetterEvent> =
-        AggregateLog(InMemoryEventLog(TopicSpecs.deadLetters), InMemoryLogTransactions),
+        AggregateLog(InMemoryEventLog(TopicSpecs.deadLetters)),
     store: Store = InMemoryStore()
 ) : EventSourcedRepository<DeadLetterId, DeadLetterEvent>(deadLetters, store, DeadLetterEvent::deadLetterId), DeadLetterRepository {
 

@@ -10,6 +10,7 @@ import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.infrastructure.StoreCodecs
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTestServer
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
+import io.dfox.commerce.infrastructure.messaging.StoreClaims
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
 import io.dfox.commerce.infrastructure.store.redis.RedisConfig
 import io.dfox.commerce.infrastructure.store.redis.RedisStore
@@ -51,7 +52,8 @@ class ClusterOnKafkaTest {
     /** A node, started on a port of its own, which has joined the group that hands out partitions */
     private fun start(): CommerceNode {
         val port = ServerSocket(0).use { it.localPort }
-        val node = commerceNode(KafkaTopics.open(kafka, reset = false), RedisStore(redis, StoreCodecs.all), port, "http://localhost:$port")
+        val store = RedisStore(redis, StoreCodecs.all)
+        val node = commerceNode(KafkaTopics.open(kafka, reset = false, StoreClaims(store)), store, port, "http://localhost:$port")
         node.server.start(wait = false)
         running.add(node)
         return node

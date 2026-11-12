@@ -9,12 +9,10 @@ import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.EventLogContract
-import io.dfox.commerce.infrastructure.messaging.LogTransactions
 import io.dfox.commerce.infrastructure.messaging.TestMessage
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.toList
 import org.apache.kafka.clients.producer.ProducerRecord
-import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
@@ -33,13 +31,6 @@ class KafkaEventLogTest : EventLogContract() {
     private val connection = KafkaTestBroker.connection
 
     private val topicName = "test-${Uuid.random()}"
-
-    private val transactions = KafkaTransactions(connection)
-
-    override fun transactions(): LogTransactions = transactions
-
-    @AfterTest
-    fun closeTransactions() = transactions.close()
 
     override fun log(retryDelay: Duration, maxRetryDelay: Duration, maxAttempts: Int): EventLog<TestMessage> =
         log(name = "test-${Uuid.random()}", retryDelay, maxRetryDelay, maxAttempts)
@@ -63,7 +54,7 @@ class KafkaEventLogTest : EventLogContract() {
         )
     }
 
-    /** Simulates a record that can't be written, which fails its transaction */
+    /** Simulates a record that can't be written */
     private fun refusing(text: String) =
         object : AvroMapping<TestMessage> by TestMessageAvro {
             override fun toAvro(event: TestMessage) =
@@ -71,14 +62,14 @@ class KafkaEventLogTest : EventLogContract() {
         }
 
     @Test
-    fun testATransactionThatFailsPublishesNothingAndTheNextOneGoesThrough() = runBlocking {
+    fun testAChangeThatCantBeWrittenPublishesNothingAndTheNextOneGoesThrough() = runBlocking {
         val orders = log(topicName, mapping = refusing("unwritable"))
-        val aggregate = AggregateLog(orders, transactions)
+        val aggregate = AggregateLog(orders)
 
         val _ = assertFailsWith<IllegalStateException> { aggregate.record(TestMessage("a", "unwritable")) }
         aggregate.record(TestMessage("a", "placed"))
 
-        // A committed transaction can show a moment after the commit returns
+        // A broker can take a moment to show what it has just confirmed
         val read = withTimeout(10.seconds) {
             var records = orders.readAll().toList()
             while (records.isEmpty()) {

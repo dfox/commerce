@@ -11,7 +11,6 @@ import io.dfox.commerce.domain.payments.RefundRepositoryError
 import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
@@ -24,7 +23,7 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  * so the payments topic is where it's saved, and saving it is publishing it.
  */
 class EventSourcedRefundRepository(
-    payments: AggregateLog<PaymentsIntegrationEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.payments), InMemoryLogTransactions),
+    payments: AggregateLog<PaymentsIntegrationEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.payments)),
     store: Store = InMemoryStore()
 ) : EventSourcedRepository<String, PaymentsIntegrationEvent>(payments, store, PaymentsIntegrationEvent::reference), RefundRepository {
 

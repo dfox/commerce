@@ -11,7 +11,6 @@ import io.dfox.commerce.domain.Page
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.StripedLocks
@@ -30,7 +29,7 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  * one writer, that's enough.
  */
 class EventSourcedProductRepository(
-    products: AggregateLog<ProductEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.products), InMemoryLogTransactions),
+    products: AggregateLog<ProductEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.products)),
     store: Store = InMemoryStore()
 ) : EventSourcedRepository<ProductId, ProductEvent>(products, store, ProductEvent::productId), ProductRepository {
 

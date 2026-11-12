@@ -48,6 +48,9 @@ class InMemoryStore : Store {
     override suspend fun claim(log: String, stream: String): Long =
         lock.withLock { epochs.merge(log to stream, 1L, Long::plus) ?: 1L }
 
+    override suspend fun findEpoch(log: String, stream: String): Long =
+        lock.withLock { epochs[log to stream] ?: 0L }
+
     override suspend fun write(changes: StoreChanges) {
         lock.withLock {
             changes.changes.filterIsInstance<StoreChanges.Change.Fence>().forEach { fence ->

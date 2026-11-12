@@ -13,7 +13,6 @@ import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
@@ -27,7 +26,7 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  */
 class EventSourcedRestockRepository(
     inventory: AggregateLog<InventoryIntegrationEvent> =
-        AggregateLog(InMemoryEventLog(TopicSpecs.inventory), InMemoryLogTransactions),
+        AggregateLog(InMemoryEventLog(TopicSpecs.inventory)),
     store: Store = InMemoryStore()
 ) : EventSourcedRepository<RestockId, InventoryIntegrationEvent>(inventory, store, ::restockOf), RestockRepository {
 

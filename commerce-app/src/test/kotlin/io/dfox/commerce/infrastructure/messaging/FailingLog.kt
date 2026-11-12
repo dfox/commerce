@@ -14,14 +14,14 @@ class FailingLog<E : Any>(
     private var failed = false
 
     @IgnorableReturnValue
-    override suspend fun publish(event: E): LogPosition {
+    override suspend fun publish(event: E, epoch: Long): LogPosition {
         if (!failed) {
             failed = true
             if (lands) {
-                delegate.publish(event)
+                delegate.publish(event, epoch)
             }
             throw IllegalStateException("No confirmation from ${delegate.name}")
         }
-        return delegate.publish(event)
+        return delegate.publish(event, epoch)
     }
 }

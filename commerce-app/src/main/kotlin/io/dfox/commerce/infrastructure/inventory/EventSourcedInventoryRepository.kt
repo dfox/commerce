@@ -20,7 +20,6 @@ import io.dfox.commerce.domain.inventory.StockAlreadyReturned
 import io.dfox.commerce.domain.inventory.StockReturned
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
@@ -36,7 +35,7 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  * restock can't come back twice without the item growing with every return.
  */
 class EventSourcedInventoryRepository(
-    stock: AggregateLog<InventoryEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.stock), InMemoryLogTransactions),
+    stock: AggregateLog<InventoryEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.stock)),
     store: Store = InMemoryStore()
 ) : EventSourcedRepository<ProductId, InventoryEvent>(stock, store, InventoryEvent::productId), InventoryRepository {
 

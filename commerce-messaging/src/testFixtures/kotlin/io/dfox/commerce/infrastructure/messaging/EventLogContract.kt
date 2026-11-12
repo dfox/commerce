@@ -38,9 +38,6 @@ abstract class EventLogContract {
         maxAttempts: Int = 3
     ): EventLog<TestMessage>
 
-    /** Publishes to several logs that [log] made, as one */
-    protected abstract fun transactions(): LogTransactions
-
     private val log by lazy { log() }
 
     private suspend fun publish(vararg texts: String, key: String = "a", log: EventLog<TestMessage> = this.log) =
@@ -168,7 +165,18 @@ abstract class EventLogContract {
     /** A node that owns [streams], which a test can change, as a rebalance would */
     private class Owning(@Volatile var streams: Set<String>) : Ownership {
         override fun owned(): Map<String, Long> = streams.associateWith { 1L }
+
+        override suspend fun holds(stream: String, epoch: Long): Boolean = true
     }
+
+    /** A node that claimed [stream] with [epoch], which is the latest claim on it while [latest] */
+    private class Claimed(private val stream: String, private val epoch: Long, @Volatile var latest: Boolean = true) : Ownership {
+        override fun owned(): Map<String, Long> = mapOf(stream to epoch)
+
+        override suspend fun holds(stream: String, epoch: Long): Boolean = latest && stream == this.stream && epoch == this.epoch
+    }
+
+    private val stream by lazy { log.streamOf(TestMessage("a", "")) }
 
     @Test
     fun testAConsumerReadsOnlyItsNodesStreamsAndCarriesOnFromTheGroupsPlaceInOneItTakesOver() = runBlocking {
@@ -244,7 +252,7 @@ abstract class EventLogContract {
 
     @Test
     fun testAConsumerThatHandledEveryRecordedChangeHasNoBacklog() = runBlocking {
-        AggregateLog(log, transactions()).record(TestMessage("a", "placed"))
+        AggregateLog(log).record(TestMessage("a", "placed"))
         val consumer = log.consumer("test")
 
         consumer.acknowledge(consumer.ready(1).single().single())
@@ -258,29 +266,28 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testEveryChangeIsATransactionOnItsAggregatesStream() = runBlocking {
-        val streams = mutableListOf<String>()
-        val recording = object : LogTransactions {
-            override suspend fun publish(change: AggregateChange): LogPosition {
-                streams.add(change.stream)
-                return transactions().publish(change)
-            }
-        }
+    fun testAChangeIsWrittenWithTheEpochItsNodeClaimedItsStreamWith() = runBlocking {
+        log.claim(stream, 3)
 
-        val position = AggregateLog(log, recording).record(TestMessage("a", "a1"))
+        val position = AggregateLog(log, Claimed(stream, 3)).record(TestMessage("a", "a1"))
 
-        assertEquals(listOf(position.stream), streams)
-        assertEquals(listOf("a1"), log.readAll().toList().map { it.event.unwrap().text })
+        assertEquals(listOf(position), log.readAll().toList().map { it.position })
+        assertEquals(3, (position as PartitionOffset).epoch)
+    }
+
+    @Test
+    fun testANodeWhoseClaimWasOvertakenCantCountItsChangeAsSaved() = runBlocking {
+        val overtaken = Claimed(stream, 3, latest = false)
+
+        val _ = assertFailsWith<IllegalStateException> { AggregateLog(log, overtaken).record(TestMessage("a", "a1")) }
     }
 
     @Test
     fun testANodeCantRecordAChangeInAStreamItDoesntOwn() = runBlocking {
-        val ownsNothing = object : Ownership {
-            override fun owned(): Map<String, Long> = emptyMap()
-        }
+        val ownsNothing = Owning(emptySet())
 
         val _ = assertFailsWith<IllegalStateException> {
-            AggregateLog(log, transactions(), ownsNothing).record(TestMessage("a", "a1"))
+            AggregateLog(log, ownsNothing).record(TestMessage("a", "a1"))
         }
 
         assertEquals(emptyList(), log.readAll().toList())
@@ -349,7 +356,7 @@ abstract class EventLogContract {
 
     @Test
     fun testRecordingAChangeSaysWhereItsEventWent() = runBlocking {
-        val aggregate = AggregateLog(log, transactions())
+        val aggregate = AggregateLog(log)
 
         val first = aggregate.record(TestMessage("a", "a1"))
         val second = aggregate.record(TestMessage("a", "a2"))
@@ -385,6 +392,66 @@ abstract class EventLogContract {
         }
 
         assertEquals(listOf("a2", "a3", "a4"), followed.map { it.event.unwrap().text })
+    }
+
+    /** "before" from the stream's first owner, then a claim by the next, after which the first writes "stale" and the next "after" */
+    @IgnorableReturnValue
+    private suspend fun claimedPartWay(): LogPosition {
+        log.publish(TestMessage("a", "before"), epoch = 1)
+        log.claim(stream, 2)
+        log.publish(TestMessage("a", "stale"), epoch = 1)
+        return log.publish(TestMessage("a", "after"), epoch = 2)
+    }
+
+    @Test
+    fun testEveryReaderLeavesOutWhatAnEarlierOwnerWritesAfterAClaim() = runBlocking {
+        claimedPartWay()
+
+        assertEquals(listOf("before", "after"), log.readAll().toList().map { it.event.unwrap().text })
+        assertEquals(listOf(listOf("before", "after")), log.consumer("test").ready(2).texts())
+        val followed = withTimeout(10.seconds) { log.follow(recent = 10).take(2).toList() }
+        assertEquals(listOf("before", "after"), followed.map { it.event.unwrap().text })
+    }
+
+    @Test
+    fun testARecordWrittenWithoutAClaimIsNeverLeftOut() = runBlocking {
+        log.claim(stream, 2)
+
+        log.publish(TestMessage("a", "report"))
+
+        assertEquals(listOf("report"), log.readAll().toList().map { it.event.unwrap().text })
+    }
+
+    @Test
+    fun testAReadStartingAfterAClaimStillLeavesOutWhatItFencesOff() = runBlocking {
+        val after = claimedPartWay()
+        log.publish(TestMessage("a", "later stale"), epoch = 1)
+        log.publish(TestMessage("a", "later"), epoch = 2)
+
+        // As a store keeps a position as text and gives it back
+        val kept = log.positionOf(after.encoded())
+
+        assertEquals(listOf("later"), log.readAll(after = listOf(kept)).toList().map { it.event.unwrap().text })
+    }
+
+    @Test
+    fun testAGroupMovesPastWhatAClaimFencesOffAndRemembersTheClaim() = runBlocking {
+        claimedPartWay()
+        val consumer = log.consumer("test")
+        consumer.ready(2).flatten().forEach { consumer.acknowledge(it) }
+        log.publish(TestMessage("a", "later stale"), epoch = 1)
+        log.publish(TestMessage("a", "later"), epoch = 2)
+
+        // Made again, it carries on from the group's place, still knowing of the claim
+        val again = log.consumer("test")
+
+        assertEquals(listOf(listOf("later")), again.ready(1).texts())
+        again.acknowledge(again.ready(1).single().single())
+        withTimeout(10.seconds) {
+            while (again.progress().backlog > 0) {
+                assertEquals(emptyList(), again.poll(max = 10, wait = 100.milliseconds))
+            }
+        }
     }
 
     @Test

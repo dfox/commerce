@@ -34,7 +34,6 @@ import io.dfox.commerce.domain.payments.RefundRefused
 import io.dfox.commerce.domain.payments.PaymentVoided
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
@@ -56,7 +55,7 @@ import kotlin.uuid.Uuid
  */
 class FakePaymentProcessor(
     webhooks: AggregateLog<PaymentEvent> =
-        AggregateLog(InMemoryEventLog(TopicSpecs.paymentWebhooks), InMemoryLogTransactions),
+        AggregateLog(InMemoryEventLog(TopicSpecs.paymentWebhooks)),
     store: Store = InMemoryStore(),
     private val clock: () -> Instant = ::now
 ) : EventSourcedRepository<String, PaymentEvent>(webhooks, store, { ACCOUNT }), PaymentProcessor {

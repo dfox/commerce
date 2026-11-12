@@ -28,7 +28,7 @@ class EventSourcedRepositoryProjectionTest {
         flushEvery: Int = FLUSH_EVERY,
         ownership: Ownership = SoleOwner
     ) : EventSourcedRepository<String, TestMessage>(
-        AggregateLog(log, InMemoryLogTransactions, ownership),
+        AggregateLog(log, ownership),
         store,
         TestMessage::key,
         flushEvery
@@ -93,7 +93,7 @@ class EventSourcedRepositoryProjectionTest {
         private var hidden: LogPosition? = null
 
         @IgnorableReturnValue
-        override suspend fun publish(event: TestMessage): LogPosition = delegate.publish(event).also { hidden = it }
+        override suspend fun publish(event: TestMessage, epoch: Long): LogPosition = delegate.publish(event, epoch).also { hidden = it }
 
         override fun readAll(after: Collection<LogPosition>, streams: (String) -> Boolean): Flow<LogRecord<TestMessage>> =
             flow {
@@ -104,14 +104,21 @@ class EventSourcedRepositoryProjectionTest {
 
     private fun message(key: String, text: String = "$key text") = TestMessage(key, text)
 
-    /** A node that owns only [streams], each taken over as the number given */
-    private class Owning(private val streams: Map<String, Long>) : Ownership {
+    /**
+     * A node that owns only [streams], each claimed with the epoch given, which it holds until a
+     * later claim is made in [claims], or for good without them
+     */
+    private class Owning(private val streams: Map<String, Long>, private val claims: StreamClaims? = null) : Ownership {
         override fun owned(): Map<String, Long> = streams
+
+        override suspend fun holds(stream: String, epoch: Long): Boolean = claims?.let { it.latest(stream) == epoch } ?: true
     }
 
     /** A node whose streams change when [streams] is set, as when partitions move */
     private class MovingOwnership(@Volatile var streams: Map<String, Long>) : Ownership {
         override fun owned(): Map<String, Long> = streams
+
+        override suspend fun holds(stream: String, epoch: Long): Boolean = streams[stream] == epoch
     }
 
     /** Two keys whose messages go to different streams of [log] */
@@ -189,17 +196,20 @@ class EventSourcedRepositoryProjectionTest {
 
     @Test
     fun testANodeThatLostItsStreamWithoutKnowingCantWriteOverTheNewOwnersCopy() = runBlocking {
+        val claims = StoreClaims(store)
         val stream = log.streamOf(message("a"))
-        val stale = MessageCounts(log, store, ownership = Owning(mapOf(stream to 1)))
+        val stale = MessageCounts(log, store, ownership = Owning(mapOf(stream to claims.claim(stream)), claims))
         stale.save(message("a"))
 
         // Another node takes the stream over, while this one still thinks it owns it
-        val current = MessageCounts(log, store, ownership = Owning(mapOf(stream to 2)))
+        val epoch = claims.claim(stream)
+        log.claim(stream, epoch)
+        val current = MessageCounts(log, store, ownership = Owning(mapOf(stream to epoch), claims))
         current.save(message("a"))
 
         val _ = assertFailsWith<IllegalStateException> { stale.save(message("a")) }
-        // In memory, the log took the stale node's event, which Kafka's fencing would have refused
-        assertEquals(3, current.findCount("a"))
+        // The log has the stale node's event, but leaves it out
+        assertEquals(2, current.findCount("a"))
     }
 
     @Test

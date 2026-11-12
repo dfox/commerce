@@ -1,15 +1,20 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
 import io.dfox.commerce.infrastructure.avro.TestMessageAvro
+import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
+import io.dfox.commerce.infrastructure.messaging.CountingClaims
 import io.dfox.commerce.infrastructure.messaging.TestMessage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
@@ -23,8 +28,11 @@ class KafkaOwnershipTest {
 
     private val open = mutableListOf<KafkaTopics>()
 
+    // Shared by every node, as the store is
+    private val claims = CountingClaims()
+
     /** A node, which has joined the group once this returns */
-    private fun node(): KafkaTopics = KafkaTopics.open(config, reset = false).also { open.add(it) }
+    private fun node(): KafkaTopics = KafkaTopics.open(config, reset = false, claims).also { open.add(it) }
 
     private fun KafkaTopics.streams(): Set<String> = ownership.owned()?.keys.orEmpty()
 
@@ -59,24 +67,32 @@ class KafkaOwnershipTest {
     }
 
     @Test
-    fun testANodeThatLostAStreamCanNoLongerSaveInIt() = runBlocking {
+    fun testANodeClaimsEachPartitionItTakesOverInEveryTopic() = runBlocking {
+        val node = node()
+
+        val stream = node.carts.streams().first()
+        val epoch = assertNotNull(node.ownership.owned()?.get(stream))
+        assertEquals(epoch, claims.latest(stream))
+        assertTrue(node.ownership.holds(stream, epoch))
+    }
+
+    @Test
+    fun testANodeThatLostAStreamCanNoLongerSaveInItAndWhatItWritesIsLeftOut() = runBlocking {
+        val node = node()
         val connection = KafkaTestBroker.connection
         val name = "test-${Uuid.random()}"
         connection.createTopic(connection.topicName(name))
         val log = KafkaEventLog(TestMessage.spec(name), TestMessageAvro, connection)
-        val stale = KafkaTransactions(connection)
-        val current = KafkaTransactions(connection)
-        val message = TestMessage("a", "a1")
-        val stream = log.streamOf(message)
-        stale.takeOver(stream)
-        AggregateLog(log, stale).record(message)
+        val stream = log.streamOf(TestMessage("a", "a1"))
+        val aggregate = AggregateLog(log, node.ownership)
+        aggregate.record(TestMessage("a", "a1"))
 
         // Another node takes the stream over, as if this one had been paused while it moved
-        current.takeOver(stream)
+        val next = claims.claim(stream)
+        log.claim(stream, next)
 
-        val _ = assertFails { AggregateLog(log, stale).record(TestMessage("a", "a2")) }
-        AggregateLog(log, current).record(TestMessage("a", "a3"))
-        stale.close()
-        current.close()
+        val _ = assertFails { aggregate.record(TestMessage("a", "a2")) }
+        log.publish(TestMessage("a", "a3"), next)
+        assertEquals(listOf("a1", "a3"), log.readAll().toList().map { it.event.unwrap().text })
     }
 }

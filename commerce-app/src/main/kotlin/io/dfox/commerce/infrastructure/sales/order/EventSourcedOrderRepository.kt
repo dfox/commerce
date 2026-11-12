@@ -12,7 +12,6 @@ import io.dfox.commerce.domain.Page
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
@@ -30,7 +29,7 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  * an order by a return reads one key.
  */
 class EventSourcedOrderRepository(
-    orders: AggregateLog<OrderEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.orders), InMemoryLogTransactions),
+    orders: AggregateLog<OrderEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.orders)),
     store: Store = InMemoryStore()
 ) : EventSourcedRepository<OrderId, OrderEvent>(orders, store, OrderEvent::orderId), OrderRepository {
 

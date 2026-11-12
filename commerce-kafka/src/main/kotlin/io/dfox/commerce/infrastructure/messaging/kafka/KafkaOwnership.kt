@@ -2,6 +2,7 @@ package io.dfox.commerce.infrastructure.messaging.kafka
 
 import io.dfox.commerce.infrastructure.messaging.Ownership
 import io.dfox.commerce.infrastructure.messaging.PartitionOffset
+import io.dfox.commerce.infrastructure.messaging.StreamClaims
 import kotlinx.coroutines.runBlocking
 import org.apache.kafka.clients.consumer.ConsumerRebalanceListener
 import org.apache.kafka.common.TopicPartition
@@ -20,16 +21,17 @@ import kotlin.time.toJavaDuration
  * the streams it owns. A Kafka consumer must poll to stay in its group, so it polls on a thread of
  * its own, and the group's rebalances run there.
  *
- * A stream is owned only once its producer has started, which fences off the previous owner's, and
- * stops being owned before its producer is closed, so a save is never made without fencing.
+ * A stream is owned only once it has been claimed in [claims] and a claim marker written to every
+ * log by [mark], which fences off the previous owner, so a save is never made without fencing.
  */
 internal class KafkaOwnership(
     private val connection: KafkaConnection,
-    private val transactions: KafkaTransactions,
-    private val topic: String
+    private val topic: String,
+    private val claims: StreamClaims,
+    private val mark: suspend (stream: String, epoch: Long) -> Unit
 ) : Ownership, AutoCloseable {
 
-    // Each owned stream, with the group's generation when it was assigned, which only goes up
+    // Each owned stream, with the epoch this node claimed it with
     private val owned = ConcurrentHashMap<String, Long>()
 
     private val assigned = CountDownLatch(1)
@@ -41,20 +43,20 @@ internal class KafkaOwnership(
 
     private val listener = object : ConsumerRebalanceListener {
         override fun onPartitionsAssigned(partitions: Collection<TopicPartition>) {
-            val generation = consumer.groupMetadata().generationId().toLong()
             partitions.forEach { partition ->
                 val stream = PartitionOffset.streamOf(partition.partition())
-                runBlocking { transactions.takeOver(stream) }
-                owned[stream] = generation
+                owned[stream] = runBlocking {
+                    val epoch = claims.claim(stream)
+                    mark(stream, epoch)
+                    epoch
+                }
             }
             assigned.countDown()
         }
 
         override fun onPartitionsRevoked(partitions: Collection<TopicPartition>) {
             partitions.forEach { partition ->
-                val stream = PartitionOffset.streamOf(partition.partition())
-                val _ = owned.remove(stream)
-                runBlocking { transactions.release(stream) }
+                val _ = owned.remove(PartitionOffset.streamOf(partition.partition()))
             }
         }
 
@@ -78,6 +80,8 @@ internal class KafkaOwnership(
     }
 
     override fun owned(): Map<String, Long> = owned.toMap()
+
+    override suspend fun holds(stream: String, epoch: Long): Boolean = claims.latest(stream) == epoch
 
     /**
      * Returns once the group has assigned this node its first partitions, if any

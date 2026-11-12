@@ -8,7 +8,6 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
@@ -30,7 +29,7 @@ import kotlin.uuid.Uuid
  * so that no save of the cart is waiting on the projection meanwhile.
  */
 class EventSourcedCartRepository(
-    carts: AggregateLog<CartEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.carts), InMemoryLogTransactions),
+    carts: AggregateLog<CartEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.carts)),
     store: Store = InMemoryStore()
 ) : EventSourcedRepository<CartId, CartEvent>(carts, store, CartEvent::id), CartRepository {
 

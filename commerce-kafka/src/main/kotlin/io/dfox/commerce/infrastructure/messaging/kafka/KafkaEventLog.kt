@@ -15,6 +15,7 @@ import io.dfox.commerce.infrastructure.messaging.LogRecord
 import io.dfox.commerce.infrastructure.messaging.Ownership
 import io.dfox.commerce.infrastructure.messaging.owns
 import io.dfox.commerce.infrastructure.messaging.PartitionOffset
+import io.dfox.commerce.infrastructure.messaging.StreamEpoch
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
 import io.dfox.commerce.service.PartitionProgress
 import io.dfox.commerce.service.now
@@ -48,6 +49,12 @@ import kotlin.time.toJavaDuration
  */
 internal const val TYPE_HEADER = "commerce.type"
 
+/** The header holding the epoch a record was written with, which a record without one wasn't */
+internal const val EPOCH_HEADER = "commerce.epoch"
+
+/** The header that makes a record a claim marker, holding the epoch its stream was claimed with */
+internal const val CLAIM_HEADER = "commerce.claim"
+
 /**
  * [spec]'s topic on Kafka, with each event written as Avro by [mapping] and [AvroCodec]. The topic
  * must already exist.
@@ -56,6 +63,10 @@ internal const val TYPE_HEADER = "commerce.type"
  * record that fails is tried again after [retryDelay], doubling up to [maxRetryDelay], and after
  * [maxAttempts] the group moves past it, leaving it in the topic, which keeps every record, for a
  * replay to read. Attempts are only counted in memory, so a restart starts them again.
+ *
+ * A record's epoch is in a header, so the Avro it holds doesn't change, and a claim marker is a
+ * record with no value and a header of its own. A group commits the epoch in force at its place
+ * as the offset's metadata, so a consumer that carries on from it knows which claim it's under.
  */
 internal class KafkaEventLog<E : Any>(
     private val spec: TopicSpec<E>,
@@ -81,9 +92,18 @@ internal class KafkaEventLog<E : Any>(
     private val keptReader = lazy { connection.reader().apply { assign(partitions) } }
 
     @IgnorableReturnValue
-    override suspend fun publish(event: E): LogPosition {
-        val sent = connection.send(recordOf(event))
-        return PartitionOffset(sent.partition(), sent.offset())
+    override suspend fun publish(event: E, epoch: Long): LogPosition {
+        val sent = connection.send(recordOf(event, epoch))
+        return PartitionOffset(sent.partition(), sent.offset(), epoch)
+    }
+
+    override suspend fun claim(stream: String, epoch: Long) {
+        val partition = partitions.firstOrNull { PartitionOffset.streamOf(it.partition()) == stream }
+            ?: throw IllegalArgumentException("$name has no stream $stream")
+        val headers = RecordHeaders()
+        val _ = headers.add(CLAIM_HEADER, epoch.toString().toByteArray())
+        val marker = ProducerRecord<String, ByteArray>(topic, partition.partition(), null, ByteArray(0), headers)
+        val _ = connection.send(marker)
     }
 
     override fun positionOf(encoded: String): LogPosition = PartitionOffset.parse(encoded)
@@ -101,11 +121,14 @@ internal class KafkaEventLog<E : Any>(
      */
     private fun partitionOf(key: String): Int = Utils.toPositive(Utils.murmur2(key.toByteArray())) % partitions.size
 
-    /** [event] as a record for this topic, written as Avro */
-    fun recordOf(event: E): ProducerRecord<String, ByteArray> {
+    /** [event] as a record for this topic, written as Avro, with [epoch] */
+    private fun recordOf(event: E, epoch: Long): ProducerRecord<String, ByteArray> {
         val headers = RecordHeaders()
         val record = mapping.toAvro(event)
         val _ = headers.add(TYPE_HEADER, AvroCodec.typeOf(record).toByteArray())
+        if (epoch != EventLog.UNFENCED) {
+            val _ = headers.add(EPOCH_HEADER, epoch.toString().toByteArray())
+        }
         val value = AvroCodec.encode(record)
         val key = spec.key(event)
         return ProducerRecord(topic, partitionOf(key), key, value, headers)
@@ -133,7 +156,7 @@ internal class KafkaEventLog<E : Any>(
                     }
                     records = consumer.poll(READ_POLL.toJavaDuration()).records(partition)
                 }
-                records.firstOrNull()?.takeIf { it.offset() == offset }?.let(::read)
+                records.firstOrNull()?.takeIf { it.offset() == offset && claimOf(it) == null }?.let { read(it, epochOf(it)) }
             }
         }
 
@@ -176,11 +199,13 @@ internal class KafkaEventLog<E : Any>(
         }
         consumer.pause(partitions - selected.toSet())
         consumer.seekToBeginning(selected)
-        // A partition with a position starts just after it, and the rest from the beginning
+        val epochs = selected.associateWith { StreamEpoch(EventLog.UNFENCED) }.toMutableMap()
+        // A partition with a position starts just after it, under its epoch, and the rest from the beginning
         after.forEach { position ->
             val (partition, offset) = partitionOffsetOf(position)
             if (partition in selected) {
                 consumer.seek(partition, offset + 1)
+                epochs[partition] = StreamEpoch((position as PartitionOffset).epoch)
             }
         }
         val ends = consumer.endOffsets(selected)
@@ -191,7 +216,7 @@ internal class KafkaEventLog<E : Any>(
             selected.forEach { partition ->
                 records.records(partition)
                     .filter { it.offset() < ends.getValue(partition) }
-                    .forEach { emit(read(it)) }
+                    .forEach { record -> admit(record, epochs.getValue(partition))?.let { emit(it) } }
             }
         }
     }
@@ -214,11 +239,14 @@ internal class KafkaEventLog<E : Any>(
                 partitions.forEach { partition ->
                     consumer.seek(partition, maxOf(starts.getValue(partition), ends.getValue(partition) - recent))
                 }
+                val epochs = partitions.associateWith { StreamEpoch(EventLog.UNFENCED) }
                 // A poll blocks rather than suspends, so a quiet topic would otherwise never notice
                 // that its collector has gone, and would keep its consumer and thread for good
                 while (true) {
                     currentCoroutineContext().ensureActive()
-                    consumer.poll(FOLLOW_POLL.toJavaDuration()).forEach { emit(read(it)) }
+                    consumer.poll(FOLLOW_POLL.toJavaDuration()).forEach { record ->
+                        admit(record, epochs.getValue(TopicPartition(record.topic(), record.partition())))?.let { emit(it) }
+                    }
                 }
             }
         }.flowOn(Dispatchers.IO.limitedParallelism(1))
@@ -230,15 +258,36 @@ internal class KafkaEventLog<E : Any>(
         return TopicPartition(topic, partition) to offset
     }
 
+    /** The epoch a claim marker carries, or null if [record] isn't one */
+    private fun claimOf(record: ConsumerRecord<String, ByteArray>): Long? =
+        record.headers().lastHeader(CLAIM_HEADER)?.value()?.let { String(it).toLong() }
+
+    /** The epoch [record] was written with */
+    private fun epochOf(record: ConsumerRecord<String, ByteArray>): Long =
+        record.headers().lastHeader(EPOCH_HEADER)?.value()?.let { String(it).toLong() } ?: EventLog.UNFENCED
+
     /**
-     * [record] as a record of events. Its bytes come from outside the process, so anything that goes
-     * wrong reading them, from bytes that aren't Avro to a schema this reader doesn't have, is a
-     * failure to decode, which the consumer retries and then sets aside as a dead letter.
+     * [record], if a reader that has got to [epochs] delivers it, which a claim marker it takes in
+     * never is
      */
-    private fun read(record: ConsumerRecord<String, ByteArray>): LogRecord<E> =
+    private fun admit(record: ConsumerRecord<String, ByteArray>, epochs: StreamEpoch): LogRecord<E>? {
+        claimOf(record)?.let { claimed ->
+            epochs.claim(claimed)
+            return null
+        }
+        return if (epochs.admits(epochOf(record))) read(record, epochs.epoch) else null
+    }
+
+    /**
+     * [record] as a record of events, under [epoch]. Its bytes come from outside the process, so
+     * anything that goes wrong reading them, from bytes that aren't Avro to a schema this reader
+     * doesn't have, is a failure to decode, which the consumer retries and then sets aside as a
+     * dead letter.
+     */
+    private fun read(record: ConsumerRecord<String, ByteArray>, epoch: Long): LogRecord<E> =
         LogRecord(
             log = name,
-            position = PartitionOffset(record.partition(), record.offset()),
+            position = PartitionOffset(record.partition(), record.offset(), epoch),
             key = record.key(),
             event = decode(record)
         )
@@ -274,8 +323,15 @@ internal class KafkaEventLog<E : Any>(
 
         private val partitions = connection.partitionsOf(topic)
 
-        // The next offset to deliver in each partition it's assigned, which is one past the last acknowledged
+        // The next offset to deliver in each partition it's assigned, which is one past the last
+        // acknowledged, and the epoch in force there
         private val next = mutableMapOf<TopicPartition, Long>()
+
+        private val epochs = mutableMapOf<TopicPartition, Long>()
+
+        // Offsets the last poll left out of each partition after a record it delivered, which an
+        // acknowledgement may skip over
+        private val fenced = mutableMapOf<TopicPartition, Set<Long>>()
 
         private val attempts = mutableMapOf<TopicPartition, Int>()
 
@@ -307,11 +363,14 @@ internal class KafkaEventLog<E : Any>(
                 val starts = consumer.beginningOffsets(added)
                 added.forEach { partition ->
                     next[partition] = committed[partition]?.offset() ?: starts.getValue(partition)
+                    epochs[partition] = committed[partition]?.metadata()?.toLongOrNull() ?: EventLog.UNFENCED
                     consumer.seek(partition, next.getValue(partition))
                 }
             }
             (assigned - owned).forEach { partition ->
                 val _ = next.remove(partition)
+                val _ = epochs.remove(partition)
+                val _ = fenced.remove(partition)
                 val _ = attempts.remove(partition)
                 val _ = retryAt.remove(partition)
             }
@@ -343,21 +402,57 @@ internal class KafkaEventLog<E : Any>(
                 val timeout = untilRetry?.let { minOf(wait, it) } ?: wait
                 val records = consumer.poll(timeout.coerceAtLeast(Duration.ZERO).toJavaDuration())
                 due.mapNotNull { partition ->
-                    val received = records.records(partition).take(max)
+                    val received = records.records(partition)
                     // Retention dropped what the group hadn't reached, so it carries on from the oldest left
                     received.firstOrNull()?.offset()?.let { first ->
                         if (first > next.getValue(partition)) {
                             next[partition] = first
                         }
                     }
-                    // A transaction's commit marker takes an offset but is never delivered, so when
-                    // only markers are left, the group moves past them rather than stay one behind
-                    if (received.isEmpty() && consumer.position(partition) > next.getValue(partition)) {
-                        skipTo(partition, consumer.position(partition))
+                    val delivered = deliverable(partition, received, max)
+                    // A transaction's commit marker, in a topic written before claims fenced writes,
+                    // takes an offset but is never delivered, so the group moves past those too
+                    if (delivered.isEmpty() && consumer.position(partition) > next.getValue(partition)) {
+                        skipTo(partition, consumer.position(partition), epochs.getValue(partition))
                     }
-                    received.map { read(it) }.takeIf { it.isNotEmpty() }
+                    delivered.takeIf { it.isNotEmpty() }
                 }
             }
+
+        /**
+         * Up to [max] of [received] that [partition]'s place and epoch deliver. What's left out
+         * before the first is finished at once, so the group's place moves past it, and what's
+         * left out after it is remembered, so acknowledging the record after it skips it.
+         */
+        private fun deliverable(
+            partition: TopicPartition,
+            received: List<ConsumerRecord<String, ByteArray>>,
+            max: Int
+        ): List<LogRecord<E>> {
+            val epoch = StreamEpoch(epochs.getValue(partition))
+            val delivered = mutableListOf<LogRecord<E>>()
+            val skipped = mutableSetOf<Long>()
+            // Where the records left out before the first delivered end, and the epoch in force there
+            var skipTo: Pair<Long, Long>? = null
+            for (record in received.filter { it.offset() >= next.getValue(partition) }) {
+                if (delivered.size >= max) {
+                    break
+                }
+                val admitted = admit(record, epoch)
+                if (admitted != null) {
+                    delivered.add(admitted)
+                }
+                else if (delivered.isEmpty()) {
+                    skipTo = record.offset() + 1 to epoch.epoch
+                }
+                else {
+                    skipped.add(record.offset())
+                }
+            }
+            skipTo?.let { (offset, epochThere) -> skipTo(partition, offset, epochThere) }
+            fenced[partition] = skipped
+            return delivered
+        }
 
         // A partition that moved since it was polled is the new owner's to finish, which it reads again
         override suspend fun acknowledge(record: LogRecord<E>) {
@@ -367,10 +462,12 @@ internal class KafkaEventLog<E : Any>(
                 if (partition !in assigned) {
                     return@withContext
                 }
-                if (offset != next.getValue(partition)) {
+                // What a claim fenced off between the group's place and this record was never delivered
+                val skipped = fenced[partition].orEmpty()
+                if (offset < next.getValue(partition) || (next.getValue(partition) until offset).any { it !in skipped }) {
                     throw IllegalStateException("$group acknowledged ${record.position} out of order")
                 }
-                moveFrom(partition, offset)
+                moveFrom(partition, offset, (record.position as PartitionOffset).epoch)
             }
         }
 
@@ -384,7 +481,7 @@ internal class KafkaEventLog<E : Any>(
                 val tries = (attempts[partition] ?: 0) + 1
                 lastError = reason
                 if (tries >= maxAttempts) {
-                    moveFrom(partition, offset)
+                    moveFrom(partition, offset, (record.position as PartitionOffset).epoch)
                     EventDeadLettered(
                         createdAt = clock(),
                         group,
@@ -419,13 +516,14 @@ internal class KafkaEventLog<E : Any>(
                 )
             }
 
-        /** Commits past [offset] in [partition], so the group won't see it again */
-        private fun moveFrom(partition: TopicPartition, offset: Long) = skipTo(partition, offset + 1)
+        /** Commits past [offset] in [partition], under [epoch], so the group won't see it again */
+        private fun moveFrom(partition: TopicPartition, offset: Long, epoch: Long) = skipTo(partition, offset + 1, epoch)
 
-        /** Commits [offset] as the group's place in [partition] */
-        private fun skipTo(partition: TopicPartition, offset: Long) {
-            consumer.commitSync(mapOf(partition to OffsetAndMetadata(offset)))
+        /** Commits [offset] as the group's place in [partition], with [epoch] in force there */
+        private fun skipTo(partition: TopicPartition, offset: Long, epoch: Long) {
+            consumer.commitSync(mapOf(partition to OffsetAndMetadata(offset, epoch.toString())))
             next[partition] = offset
+            epochs[partition] = epoch
             val _ = attempts.remove(partition)
             val _ = retryAt.remove(partition)
             if (retryAt.isEmpty()) {

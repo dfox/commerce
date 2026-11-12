@@ -18,7 +18,7 @@ suspend fun EventLog<*>.types(): List<String> =
 suspend fun <E : Any> EventLog<E>.events(): List<E> = readAll().toList().map { it.event.unwrap() }
 
 /** [log] as an aggregate's store, in memory */
-fun <E : Any> storeIn(log: EventLog<E>): AggregateLog<E> = AggregateLog(log, InMemoryLogTransactions)
+fun <E : Any> storeIn(log: EventLog<E>): AggregateLog<E> = AggregateLog(log)
 
 /** Publishes to [sales] what each of [source]'s events tells other contexts, as the group [name], in memory */
 fun <E : Any> salesTranslator(

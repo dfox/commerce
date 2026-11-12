@@ -102,6 +102,17 @@ abstract class StoreContract {
     }
 
     @Test
+    fun testFindsTheEpochAStreamWasLastClaimedWithOrZero() = runBlocking {
+        assertEquals(0, store.findEpoch("things", "p0"))
+
+        val _ = store.claim("things", "p0")
+        val latest = store.claim("things", "p0")
+
+        assertEquals(latest, store.findEpoch("things", "p0"))
+        assertEquals(0, store.findEpoch("others", "p0"))
+    }
+
+    @Test
     fun testAWriteFromAStreamsLatestClaimIsMadeAndOneFromAnEarlierClaimIsRefusedWhole() = runBlocking {
         val stale = store.claim("things", "p0")
         val latest = store.claim("things", "p0")
