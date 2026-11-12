@@ -1,0 +1,6 @@
+{
+  // Type checks FrontendMirrorTest's examples of the server's wire types against the copies here
+  "extends": "./tsconfig.json",
+  "include": [],
+  "files": ["../commerce-http/build/frontend-mirror/examples.ts"]
+}

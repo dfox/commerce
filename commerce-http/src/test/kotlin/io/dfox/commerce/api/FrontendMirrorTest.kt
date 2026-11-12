@@ -1,0 +1,325 @@
+package io.dfox.commerce.api
+
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.catalog.product.ProductCreated
+import io.dfox.commerce.domain.catalog.product.ProductUpdated
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductText
+import io.dfox.commerce.domain.catalog.published.ProductTranslations
+import io.dfox.commerce.domain.catalog.published.Sku
+import io.dfox.commerce.domain.inventory.ReleaseReason
+import io.dfox.commerce.domain.inventory.StockCommitted
+import io.dfox.commerce.domain.inventory.StockPinned
+import io.dfox.commerce.domain.inventory.StockReceived
+import io.dfox.commerce.domain.inventory.StockReleased
+import io.dfox.commerce.domain.inventory.StockRemoved
+import io.dfox.commerce.domain.inventory.StockReserved
+import io.dfox.commerce.domain.inventory.StockReturned
+import io.dfox.commerce.domain.inventory.StockUnpinned
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import io.dfox.commerce.domain.inventory.published.RestockId
+import io.dfox.commerce.domain.payments.AuthorizationClosed
+import io.dfox.commerce.domain.payments.AuthorizationNotFound
+import io.dfox.commerce.domain.payments.CaptureNotFound
+import io.dfox.commerce.domain.payments.DeclineReason
+import io.dfox.commerce.domain.payments.InvalidPaymentMethod
+import io.dfox.commerce.domain.payments.PaymentAuthorized
+import io.dfox.commerce.domain.payments.PaymentCaptured
+import io.dfox.commerce.domain.payments.PaymentDeclined
+import io.dfox.commerce.domain.payments.PaymentError
+import io.dfox.commerce.domain.payments.PaymentFailed
+import io.dfox.commerce.domain.payments.PaymentMethod
+import io.dfox.commerce.domain.payments.PaymentRefunded
+import io.dfox.commerce.domain.payments.PaymentUnavailable
+import io.dfox.commerce.domain.payments.PaymentVoided
+import io.dfox.commerce.domain.payments.RefundExceedsCapture
+import io.dfox.commerce.domain.payments.RefundRefused
+import io.dfox.commerce.domain.sales.cart.CartCheckedOut
+import io.dfox.commerce.domain.sales.cart.CartCheckoutEnded
+import io.dfox.commerce.domain.sales.cart.CartCheckoutStarted
+import io.dfox.commerce.domain.sales.cart.CartCreated
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.cart.CartItemAdded
+import io.dfox.commerce.domain.sales.cart.CartItemProductVersionChanged
+import io.dfox.commerce.domain.sales.cart.CartItemQuantityUpdated
+import io.dfox.commerce.domain.sales.cart.CartItemRemoved
+import io.dfox.commerce.domain.sales.checkout.CheckoutCompleted
+import io.dfox.commerce.domain.sales.checkout.CheckoutCompletionAbandoned
+import io.dfox.commerce.domain.sales.checkout.CheckoutCompletionBegan
+import io.dfox.commerce.domain.sales.checkout.CheckoutEnded
+import io.dfox.commerce.domain.sales.checkout.CheckoutLine
+import io.dfox.commerce.domain.sales.checkout.CheckoutStarted
+import io.dfox.commerce.domain.sales.checkout.EndReason
+import io.dfox.commerce.domain.sales.order.OrderPlaced
+import io.dfox.commerce.domain.sales.order.ReturnRefundFailed
+import io.dfox.commerce.domain.sales.order.ReturnRefunded
+import io.dfox.commerce.domain.sales.order.ReturnRestocked
+import io.dfox.commerce.domain.sales.order.ReturnStarted
+import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.domain.sales.published.ReturnId
+import io.dfox.commerce.http.commerceObjectMapper
+import java.nio.file.Path
+import kotlin.io.path.createParentDirectories
+import kotlin.io.path.invariantSeparatorsPathString
+import kotlin.io.path.writeText
+import kotlin.reflect.KClass
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+import io.dfox.commerce.domain.Money as DomainMoney
+import io.dfox.commerce.domain.sales.order.OrderLine as DomainOrderLine
+import io.dfox.commerce.domain.sales.order.ReturnLine as DomainReturnLine
+
+/**
+ * The frontend keeps its own copy of the wire types that it switches on, and nothing in either
+ * compiler compares the two. So this writes an example of every case, as the server writes it, into
+ * a TypeScript file typed by the frontend's copies, and Gradle's checkFrontendMirrors type checks
+ * it. A case, field or value the frontend doesn't know of fails there, as does a case the frontend
+ * has that the server never sends.
+ */
+class FrontendMirrorTest {
+
+    private val at = Instant.parse("2026-01-01T12:00:00Z")
+    private val productId = ProductId.random()
+    private val cartId = CartId.random()
+    private val checkoutId = CheckoutId.random()
+    private val orderId = OrderId.random()
+    private val returnId = ReturnId.random()
+    private val reservationId = ReservationId.random()
+    private val restockId = RestockId.random()
+    private val twenty = DomainMoney.usd(2000).unwrap()
+    private val translations = ProductTranslations.of(
+        mapOf(ProductTranslations.DEFAULT_LOCALE to ProductText.of("Lamp", "A lamp").unwrap())
+    ).unwrap()
+    private val returnLines = listOf(DomainReturnLine(productId, quantity = 1, unitPrice = twenty))
+
+    private val apiErrors: List<ApiError> = DeclineReason.entries.map { reason -> ApiError.PaymentDeclined(reason.name) } +
+        listOf(
+            ApiError.InvalidQuantity(0),
+            ApiError.QuantityLimitExceeded(existingQuantity = 8, requestedQuantity = 5),
+            ApiError.InsufficientStock(listOf(ApiError.Shortage(productId.value, name = "Lamp", available = 1))),
+            ApiError.CartChanged,
+            ApiError.CartEmpty,
+            ApiError.CheckoutInProgress,
+            ApiError.ChangesAlreadyAcknowledged,
+            ApiError.InvalidProductVersion,
+            ApiError.CheckoutCompleted,
+            ApiError.CheckoutCancelled,
+            ApiError.CheckoutExpired,
+            ApiError.InvalidPaymentMethod,
+            ApiError.PaymentUnavailable,
+            ApiError.ProductsNotFound(listOf(productId.value)),
+            ApiError.InvalidProduct(listOf(FieldProblem.Required("sku"))),
+            ApiError.DuplicateSku("KIT-1"),
+            ApiError.ProductChanged,
+            ApiError.OrderChanged,
+            ApiError.NothingToReturn,
+            ApiError.ReturnRequestReused,
+            ApiError.ReturnExceedsPurchase(productId.value, returnable = 1),
+            ApiError.StockLimitExceeded(onHand = 10, received = 5),
+            ApiError.DeadLetterClosed,
+            ApiError.DeadLetterChanged,
+            ApiError.EarlierDeadLetterWaiting(Uuid.random()),
+            ApiError.ReplayFailed("OrderRefused(error=OrderVersionConflict)"),
+            ApiError.InvalidDismissal(listOf(FieldProblem.Required("reason")))
+        )
+
+    private val fieldProblems: List<FieldProblem> = listOf(
+        FieldProblem.Required("sku"),
+        FieldProblem.MaxLengthExceeded("sku", expected = 32, actual = 40),
+        FieldProblem.PatternMismatch("sku"),
+        FieldProblem.Negative("price", actual = "-1.00"),
+        FieldProblem.MaxDecimalPlacesExceeded("price", expected = 2, actual = 3),
+        FieldProblem.MaxWholeDigitsExceeded("price", expected = 10, actual = 12),
+        FieldProblem.MissingKey("translations", expected = "en"),
+        FieldProblem.DuplicateKey("translations.en-US", actual = "en-US"),
+        FieldProblem.NoLanguage("translations.und", actual = "und"),
+        FieldProblem.MalformedLanguageTag("translations.e_s", tag = "e_s"),
+        FieldProblem.InvalidUuid("lines.productId", actual = "not-a-uuid")
+    )
+
+    private val productChanges: List<ProductChange> = listOf(
+        ProductChange.PriceChanged(from = twenty.toApi(), to = DomainMoney.usd(1500).unwrap().toApi()),
+        ProductChange.NameChanged(from = "Lamp", to = "Desk Lamp"),
+        ProductChange.DescriptionChanged(from = "A lamp", to = "A brighter lamp")
+    )
+
+    /** Mapped from domain events, so that every reason and error code is one the server really sends */
+    private val events: List<Event> = cartEvents() + stockEvents() + checkoutEvents() + productEvents() +
+        orderEvents() + paymentEvents()
+
+    private fun cartEvents() =
+        listOf(
+            CartCreated(cartId, at),
+            CartItemAdded(cartId, sequenceNumber = 1, createdAt = at, productId, productVersion = 2, quantity = 3),
+            CartItemQuantityUpdated(cartId, sequenceNumber = 2, createdAt = at, productId, quantity = 4),
+            CartItemProductVersionChanged(cartId, sequenceNumber = 3, createdAt = at, productId, productVersion = 3),
+            CartItemRemoved(cartId, sequenceNumber = 4, createdAt = at, productId),
+            CartCheckoutStarted(cartId, sequenceNumber = 5, createdAt = at, checkoutId),
+            CartCheckoutEnded(cartId, sequenceNumber = 6, createdAt = at, checkoutId),
+            CartCheckedOut(cartId, sequenceNumber = 7, createdAt = at, checkoutId)
+        ).map { it.toApi() }
+
+    private fun stockEvents() =
+        (
+            listOf(
+                StockReceived(productId, sequenceNumber = 1, createdAt = at, quantity = 5),
+                StockRemoved(productId, sequenceNumber = 2, createdAt = at, quantity = 1),
+                StockReserved(productId, sequenceNumber = 3, createdAt = at, quantity = 2, reservationId, expiresAt = at + 10.minutes),
+                StockReturned(productId, sequenceNumber = 5, createdAt = at, quantity = 1, restockId),
+                StockPinned(productId, sequenceNumber = 6, createdAt = at, quantity = 2, reservationId),
+                StockUnpinned(productId, sequenceNumber = 7, createdAt = at, quantity = 2, reservationId),
+                StockCommitted(productId, sequenceNumber = 8, createdAt = at, quantity = 1, reservationId)
+            ) + ReleaseReason.entries.map { reason ->
+                StockReleased(productId, sequenceNumber = 4, createdAt = at, quantity = 1, reservationId, reason)
+            }
+        ).map { it.toApi() }
+
+    private fun checkoutEvents() =
+        (
+            listOf(
+                CheckoutStarted(
+                    checkoutId,
+                    createdAt = at,
+                    cartId,
+                    cartVersion = 2,
+                    reservationId,
+                    lines = listOf(CheckoutLine(productId, 2, twenty)),
+                    expiresAt = at + 10.minutes
+                ),
+                CheckoutCompletionBegan(checkoutId, sequenceNumber = 1, createdAt = at),
+                CheckoutCompletionAbandoned(checkoutId, sequenceNumber = 2, createdAt = at),
+                CheckoutCompleted(checkoutId, sequenceNumber = 2, createdAt = at, reservationId)
+            ) + EndReason.entries.map { reason ->
+                CheckoutEnded(checkoutId, sequenceNumber = 2, createdAt = at, reason)
+            }
+        ).map { it.toApi() }
+
+    private fun productEvents() =
+        listOf(
+            ProductCreated(productId, createdAt = at, Sku.of("KIT-1").unwrap(), translations, price = twenty),
+            ProductUpdated(productId, sequenceNumber = 1, createdAt = at, translations, price = twenty)
+        ).map { it.toApi() }
+
+    private fun orderEvents() =
+        listOf(
+            OrderPlaced(
+                orderId,
+                createdAt = at,
+                cartId,
+                lines = listOf(
+                    DomainOrderLine(productId, Sku.of("KIT-1").unwrap(), translations, quantity = 2, unitPrice = twenty)
+                ),
+                captureId = "cap_1"
+            ),
+            ReturnStarted(orderId, sequenceNumber = 1, createdAt = at, returnId, returnLines),
+            ReturnRestocked(orderId, sequenceNumber = 2, createdAt = at, returnId, captureId = "cap_1", amount = twenty),
+            ReturnRefunded(orderId, sequenceNumber = 3, createdAt = at, returnId, refundId = "re_1", returnLines),
+            ReturnRefundFailed(orderId, sequenceNumber = 3, createdAt = at, returnId)
+        ).map { it.toApi() }
+
+    private fun paymentEvents(): List<Event> {
+        val errors: List<PaymentError> = DeclineReason.entries.map(::PaymentDeclined) + listOf(
+            InvalidPaymentMethod("tok_bad"),
+            PaymentUnavailable,
+            AuthorizationNotFound("auth_1"),
+            AuthorizationClosed("auth_1"),
+            CaptureNotFound("cap_1"),
+            RefundExceedsCapture("cap_1", refundable = twenty, requested = DomainMoney.usd(2500).unwrap()),
+            RefundRefused("cap_1")
+        )
+        assertEquals(PaymentError::class.sealedSubclasses.toSet(), errors.map { it::class }.toSet())
+        // The reference and authorization are only known for some failures
+        val failed = errors.map { error ->
+            PaymentFailed(sequenceNumber = 5, createdAt = at, reference = null, idempotencyKey = "key_5", authorizationId = null, error = error)
+        }
+        return (
+            listOf(
+                PaymentAuthorized(
+                    1,
+                    createdAt = at,
+                    reference = "ref_1",
+                    idempotencyKey = "key_1",
+                    authorizationId = "auth_1",
+                    amount = twenty,
+                    method = PaymentMethod("pm_card_visa")
+                ),
+                PaymentCaptured(2, createdAt = at, reference = "ref_1", idempotencyKey = "key_2", authorizationId = "auth_1", captureId = "cap_1", amount = twenty),
+                PaymentVoided(3, createdAt = at, reference = "ref_1", idempotencyKey = "key_3", authorizationId = "auth_1"),
+                PaymentRefunded(4, createdAt = at, reference = "ref_1", idempotencyKey = "key_4", captureId = "cap_1", refundId = "re_1", amount = twenty),
+                PaymentFailed(5, createdAt = at, reference = "ref_1", idempotencyKey = "key_5", authorizationId = "auth_1", error = PaymentUnavailable)
+            ) + failed
+        ).map { it.toApi() }
+    }
+
+    /** Fails naming the cases of [family] that [examples] leaves out */
+    private fun <T : Any> assertCoversEveryCase(family: KClass<T>, examples: List<T>) {
+        assertEquals(emptySet(), family.sealedSubclasses.toSet() - examples.map { it::class }.toSet())
+    }
+
+    @Test
+    fun testThereIsAnExampleOfEveryWireTypeTheFrontendMirrors() {
+        assertCoversEveryCase(ApiError::class, apiErrors)
+        assertCoversEveryCase(FieldProblem::class, fieldProblems)
+        assertCoversEveryCase(ProductChange::class, productChanges)
+        assertCoversEveryCase(Event::class, events)
+    }
+
+    @Test
+    fun testWritesTheExamplesForTheFrontendToTypeCheck() {
+        val file = Path.of(checkNotNull(System.getProperty(EXAMPLES)) { "Gradle sets $EXAMPLES to where the examples go" })
+        val frontend = Path.of(checkNotNull(System.getProperty(FRONTEND)) { "Gradle sets $FRONTEND to the frontend's sources" })
+        val sources = file.parent.relativize(frontend).invariantSeparatorsPathString
+
+        val header = """
+            // Written by FrontendMirrorTest. Each example is what the server writes, and type checking
+            // this file fails if the frontend's copy of its type doesn't match.
+            import type { ApiError, ServerFieldProblem } from "$sources/apiError";
+            import type { LogEvent } from "$sources/EventLog";
+            import type { ProductChange } from "$sources/productChange";
+
+            // Fails, naming the case, when the frontend has one that the server never sends
+            type Covers<Missing extends never> = Missing;
+
+            // The client adds the id, from the SSE event's id
+            type Sent<T> = T extends unknown ? Omit<T, "id"> : never;
+            """.trimIndent()
+
+        file.createParentDirectories().writeText(
+            listOf(
+                header,
+                examples("apiErrors", "ApiError", "code", apiErrors.map { it to it.code }),
+                examples("fieldProblems", "ServerFieldProblem", "error", fieldProblems.map { it to it.error }),
+                examples("productChanges", "ProductChange", "type", productChanges.map { it to it.type }),
+                examples("events", "Sent<LogEvent>", "type", events.map { it to it.type }, union = "LogEvent")
+            ).joinToString(separator = "\n\n", postfix = "\n")
+        )
+    }
+
+    /**
+     * An array of [examples], each with its value of [discriminator], typed as [type], and a check
+     * that [union] has no case they leave out
+     */
+    private fun examples(
+        name: String,
+        type: String,
+        discriminator: String,
+        examples: List<Pair<Any, String>>,
+        union: String = type
+    ): String {
+        val json = commerceObjectMapper.writerWithDefaultPrettyPrinter()
+            .writeValueAsString(examples.map { (example, _) -> example })
+        val cases = examples.map { (_, case) -> case }.distinct().joinToString(" | ") { case -> "\"$case\"" }
+        val typeName = name.replaceFirstChar { it.uppercase() }
+        return "export const $name: $type[] = $json;\n\n" +
+            "export type ${typeName}Covered = Covers<Exclude<$union[\"$discriminator\"], $cases>>;"
+    }
+
+    companion object {
+        const val EXAMPLES = "commerce.frontendMirror.examples"
+        const val FRONTEND = "commerce.frontendMirror.frontend"
+    }
+}
