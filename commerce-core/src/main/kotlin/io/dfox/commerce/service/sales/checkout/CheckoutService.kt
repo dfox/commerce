@@ -57,8 +57,15 @@ class CheckoutService(
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
-    suspend fun findActive(cartId: CartId): CheckoutView? =
-        findOpen(cartId, clock())?.let { viewOf(it) }
+    /**
+     * The cart's checkout that is active or completing, or null if it has none. A cart that doesn't
+     * exist is refused, so it can be told apart from one with no checkout.
+     */
+    suspend fun findActive(cartId: CartId): Result<CheckoutView?, CheckoutServiceError> =
+        cartRepository.findCart(cartId)
+            .toResultOr { CartRefused(CartNotFound(cartId)) }
+            .map { findOpen(cartId, clock())?.let { viewOf(it) } }
+            .publishError()
 
     /**
      * Holds stock for everything in the cart at today's prices, or returns the cart's checkout if

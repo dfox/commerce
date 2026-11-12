@@ -46,12 +46,12 @@ Integration events aren't the only thing on the broker. Everything the applicati
 
 **The topics are the store of record.** Products, carts, checkouts, orders, refunds, each product's stock, reservations and finished restocks are saved as their events in their topics, through a `EventSourcedRepository`, and each repository keeps a copy of its topic in a `Store`, built from the topic. The fake payment processor keeps its records the same way: each call it answers sends exactly one webhook, which is how it's saved, and its authorizations, captures, refunds and answers are built from them. Using a broker as an event store has two well-known problems, and this is how each is met:
 
-- **A topic can't refuse a write that conflicts.** So the version check happens against the store, holding the aggregate's lock until the store has the event. That's only safe with one copy of the application writing, which is [known gap 34](../README.md#choreography), along with the plan for running several.
+- **A topic can't refuse a write that conflicts.** So the version check happens against the store, holding the aggregate's lock until the store has the event. That's only safe with one copy of the application writing, which is [known gap 30](../README.md#choreography), along with the plan for running several.
 - **Loading one aggregate would mean reading a whole partition.** So nothing is loaded from the topic one at a time: the store keeps every aggregate, and the projection carries it on from where it got to in the topic. Only a store that starts empty reads the whole topic.
 
 A save changes the copy only once the topic has the event. If the topic doesn't confirm it, or the caller stops waiting, the event may or may not be there, so the projection runs again before that aggregate is used again. With no outbox between a save and its topic, there's no gap in which an event that was saved can be lost before it's sent.
 
-**A read catches up with the topic first.** A save publishes to other contexts in the same transaction as its own event, and only then writes the event to its copy, so another context can hear of the change before the copy shows it. If its handler then read the copy, it would find the state before the change, such as a return not yet restocked when its refund comes back. So every read runs the projection up to the topic's end first, which the save that caused the event has already reached, and reads waiting together share a run. [Known gap 33](../README.md#choreography) has the cost.
+**A read catches up with the topic first.** A save publishes to other contexts in the same transaction as its own event, and only then writes the event to its copy, so another context can hear of the change before the copy shows it. If its handler then read the copy, it would find the state before the change, such as a return not yet restocked when its refund comes back. So every read runs the projection up to the topic's end first, which the save that caused the event has already reached, and reads waiting together share a run. [Known gap 29](../README.md#choreography) has the cost.
 
 **Every reader is either a group or a follower.** Subscriptions and the logger are consumer groups, so each keeps its place and sees every record at least once. The event log in the UI follows each topic from its newest records with `EventLog.follow`, belonging to no group, because a live view only needs what's happening now.
 
@@ -98,7 +98,7 @@ A record that a subscription fails to handle 10 times is set aside, so that the 
 
 - **It couldn't be read.** A reader in one build knows every schema it has recorded, so this means a record from a newer version, such as after a rollback. Deploying a version that knows the schema, and replaying, fixes it.
 - **It was read, but the handler refused it.** The fix belongs in the code: a handler that's wrong, or a mapping that turns an older meaning of an event into the current one, which a replay then goes through. The stored record is never edited, since events are kept for good.
-- **Its meaning changed but not its shape.** Nothing fails, so there's no dead letter at all. That has to be caught before deploying, by treating a change to a published event as a contract change ([known gap 35](../README.md#choreography)).
+- **Its meaning changed but not its shape.** Nothing fails, so there's no dead letter at all. That has to be caught before deploying, by treating a change to a published event as a contract change ([known gap 31](../README.md#choreography)).
 
 ## Trade-offs
 

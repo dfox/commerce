@@ -837,7 +837,7 @@ class ServerTest {
         val receipts = received.filter { it.id == "inventory:$productA:1" || it.id == "inventory:$productB:1" }
         assertEquals(listOf("StockReceived", "StockReceived"), receipts.map { it.eventType })
 
-        val checkout = dependencies.checkoutService.findActive(cartId)
+        val checkout = dependencies.checkoutService.findActive(cartId).unwrap()
         val reserved = received.filter { it.eventType == "StockReserved" }
         assertEquals(
             setOf("inventory:$productA:2", "inventory:$productB:2"),
@@ -2119,13 +2119,20 @@ class ServerTest {
     }
 
     @Test
-    fun `get checkout returns not found when there is none`() = serverTest {
-        assertEquals(HttpStatusCode.NotFound, client.get("/cart/$cartId/checkout").status)
+    fun `get checkout returns no content when the cart has none`() = serverTest {
+        assertEquals(HttpStatusCode.NoContent, client.get("/cart/$cartId/checkout").status)
 
         val _ = client.post("/checkout/${startCheckout().id}/cancel")
 
-        assertEquals(HttpStatusCode.NotFound, client.get("/cart/$cartId/checkout").status)
-        assertEquals(HttpStatusCode.NotFound, client.get("/cart/${Uuid.random()}/checkout").status)
+        assertEquals(HttpStatusCode.NoContent, client.get("/cart/$cartId/checkout").status)
+    }
+
+    @Test
+    fun `get checkout returns not found for an unknown cart`() = serverTest {
+        val response = client.get("/cart/${Uuid.random()}/checkout")
+
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        assertEquals("", response.bodyAsText())
     }
 
     @Test
@@ -2260,7 +2267,7 @@ class ServerTest {
                 assertEquals("PRODUCTS_NOT_FOUND", body["code"].asText())
                 assertEquals(setOf(productA.toString(), productB.toString()), body["productIds"].map { it.asText() }.toSet())
             }
-            assertEquals(HttpStatusCode.NotFound, client.get("/cart/$cartId/checkout").status)
+            assertEquals(HttpStatusCode.NoContent, client.get("/cart/$cartId/checkout").status)
             assertEquals(0, dependencies.inventory.findItem(productA)?.reserved)
         }
     }
@@ -2311,7 +2318,7 @@ class ServerTest {
     fun `complete returns conflict after expiry and returns the stock`() = serverTest { dependencies ->
         val checkoutId = dependencies.reserve(cartId, productA, 1, expiresIn = (-1).minutes, holdCart = false)
 
-        assertEquals(HttpStatusCode.NotFound, client.get("/cart/$cartId/checkout").status)
+        assertEquals(HttpStatusCode.NoContent, client.get("/cart/$cartId/checkout").status)
 
         val response = completeCheckout(checkoutId.value)
 
@@ -2343,7 +2350,7 @@ class ServerTest {
             assertEquals(HttpStatusCode.Conflict, response.status)
             assertErrorBody("""{"code":"CART_CHANGED"}""", response)
             assertEquals(0, dependencies.inventory.findItem(productA)?.reserved)
-            assertEquals(HttpStatusCode.NotFound, client.get("/cart/$cartId/checkout").status)
+            assertEquals(HttpStatusCode.NoContent, client.get("/cart/$cartId/checkout").status)
 
             // Nothing holds the cart, so the shopper can start again with what it now holds
             assertEquals(3, startCheckout().items.single { it.productId == productA.value }.quantity)

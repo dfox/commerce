@@ -406,7 +406,7 @@ class CheckoutServiceTest {
         val _ = service.complete(checkout.id, succeedingCard).unwrap().checkout
         val product = assertNotNull(productRepository.findById(productA))
 
-        productRepository.save(product.update(ProductTranslations.default("Renamed", "New").unwrap().toInput(), cents(1), time).unwrap()).unwrap()
+        productRepository.save(assertNotNull(product.update(ProductTranslations.default("Renamed", "New").unwrap().toInput(), cents(1), time).unwrap())).unwrap()
 
         val line = orderRepository.findPage(after = null, Page.SIZE).items.single().lines.single { it.productId == productA }
         assertEquals("Product A", line.translations.defaultText().name)
@@ -442,7 +442,7 @@ class CheckoutServiceTest {
         assertStock(productA, 5, 0)
         assertStock(productB, 5, 0)
         assertNull(cartRepository.findCart(cartId)?.checkoutId)
-        assertNull(service.findActive(cartId))
+        assertNull(service.findActive(cartId).unwrap())
     }
 
     @Test
@@ -615,7 +615,7 @@ class CheckoutServiceTest {
         assertStock(productA, 1, 0)
         assertStock(productB, 2, 0)
         assertStock(productC, 1, 0)
-        assertNull(service.findActive(cartId))
+        assertNull(service.findActive(cartId).unwrap())
     }
 
     @Test
@@ -636,15 +636,22 @@ class CheckoutServiceTest {
     fun testFindActive() = runBlocking {
         saveCart()
 
-        assertNull(service.findActive(cartId))
+        assertNull(service.findActive(cartId).unwrap())
 
         val checkout = service.start(cartId).unwrap().checkout
 
-        assertEquals(checkout, service.findActive(cartId)?.checkout)
+        assertEquals(checkout, service.findActive(cartId).unwrap()?.checkout)
 
         time = afterExpiry
 
-        assertNull(service.findActive(cartId))
+        assertNull(service.findActive(cartId).unwrap())
+    }
+
+    @Test
+    fun testFindActiveRefusesAnUnknownCart() = runBlocking {
+        val unknown = CartId.random()
+
+        assertEquals(CartRefused(CartNotFound(unknown)), service.findActive(unknown).getError())
     }
 
     @Test
@@ -682,7 +689,7 @@ class CheckoutServiceTest {
             ),
             cartRepository.findEvents(cartId, 3)
         )
-        assertNull(service.findActive(cartId))
+        assertNull(service.findActive(cartId).unwrap())
     }
 
     @Test
@@ -820,7 +827,7 @@ class CheckoutServiceTest {
 
         assertCartChanged(service.start(cartId).getError())
 
-        assertNull(service.findActive(cartId))
+        assertNull(service.findActive(cartId).unwrap())
         assertStock(productA, 5, 0)
         assertStock(productB, 5, 0)
 
@@ -940,7 +947,7 @@ class CheckoutServiceTest {
         assertStock(productA, 5, 0)
         assertStock(productB, 5, 0)
         assertCartUntouched()
-        assertNull(service.findActive(cartId))
+        assertNull(service.findActive(cartId).unwrap())
         assertNotEquals(checkout.id, service.start(cartId).unwrap().checkout.id)
     }
 

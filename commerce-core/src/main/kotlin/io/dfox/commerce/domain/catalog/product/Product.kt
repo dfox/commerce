@@ -123,22 +123,31 @@ data class Product private constructor(
         )
     }
 
+    /**
+     * Changes the product's text and price, or decides nothing, as null, if they're what it has
+     * already, so saving a form unchanged records nothing
+     */
     fun update(
         texts: Map<String, ProductTextInput>,
         price: BigDecimal,
         updatedAt: Instant
-    ): Result<ProductUpdated, List<ValidationError>> =
+    ): Result<ProductUpdated?, List<ValidationError>> =
         collect(
             field(Product::translations, ProductTranslations.parse(texts).asOneError()),
             field(Product::price, Money.of(price, USD))
         ) { translations, money ->
-            ProductUpdated(
-                productId = id,
-                sequenceNumber = version + 1,
-                createdAt = updatedAt,
-                translations,
-                price = money
-            )
+            if (translations == this.translations && money == this.price) {
+                null
+            }
+            else {
+                ProductUpdated(
+                    productId = id,
+                    sequenceNumber = version + 1,
+                    createdAt = updatedAt,
+                    translations,
+                    price = money
+                )
+            }
         }
 
     fun applyEvent(event: ProductEvent): Product =

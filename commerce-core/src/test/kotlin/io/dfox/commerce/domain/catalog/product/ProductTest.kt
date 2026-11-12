@@ -23,6 +23,7 @@ import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Instant
 import io.dfox.commerce.domain.Money
@@ -43,6 +44,10 @@ class ProductTest {
     ).unwrap()
 
     private fun product() = Product.applyCreate(created())
+
+    /** The event that updating [product] decides, which changes something */
+    private fun Product.edit(texts: Map<String, ProductTextInput>, price: BigDecimal): ProductUpdated =
+        assertNotNull(update(texts, price, at).unwrap())
 
     private fun problems(result: Result<*, List<ValidationError>>) = result.getError()
 
@@ -143,7 +148,7 @@ class ProductTest {
     fun testUpdateAppliesTheNewValuesAndKeepsTheSku() {
         val product = product()
 
-        val updated = product.applyEvent(product.update(ProductTranslations.default("Desk Lamp", "New").unwrap().toInput(), cents(2500), at).unwrap())
+        val updated = product.applyEvent(product.edit(ProductTranslations.default("Desk Lamp", "New").unwrap().toInput(), cents(2500)))
 
         assertEquals(1, updated.version)
         assertEquals(sku("SKU-1"), updated.sku)
@@ -220,7 +225,7 @@ class ProductTest {
                 createdAt = at
             ).unwrap()
         )
-        val updated = product().applyEvent(product().update(translations.toInput(), cents(1), at).unwrap())
+        val updated = product().applyEvent(product().edit(translations.toInput(), cents(1)))
 
         assertEquals(translations, created.translations)
         assertEquals(translations, updated.translations)
@@ -267,7 +272,7 @@ class ProductTest {
 
     @Test
     fun testReplayRebuildsTheProductAsItsEventsLeaveIt() {
-        val updated = product().update(lamp.toInput(), cents(2499), at).unwrap()
+        val updated = product().edit(lamp.toInput(), cents(2499))
 
         assertEquals(product(), Product.replay(listOf(created())))
         assertEquals(product().applyEvent(updated), Product.replay(listOf(created(), updated)))
@@ -276,14 +281,14 @@ class ProductTest {
 
     @Test
     fun testReplayRejectsHistoryThatDoesNotStartWithCreation() {
-        val updated = product().update(lamp.toInput(), cents(2499), at).unwrap()
+        val updated = product().edit(lamp.toInput(), cents(2499))
 
         assertFailsWith<IllegalStateException> { Product.replay(listOf(updated)) }
     }
 
     @Test
     fun testVersionsGivesEveryVersionOldestFirst() {
-        val updated = product().update(lamp.toInput(), cents(2499), at).unwrap()
+        val updated = product().edit(lamp.toInput(), cents(2499))
         val second = product().applyEvent(updated)
 
         assertEquals(listOf(product(), second), Product.versions(listOf(created(), updated)))
@@ -294,7 +299,7 @@ class ProductTest {
     @Test
     fun testChangesSinceReportsTheOldAndNewPriceAndText() {
         val deskLamp = ProductTranslations.default("Desk Lamp", "A lamp").unwrap()
-        val changed = product().applyEvent(product().update(deskLamp.toInput(), cents(2499), at).unwrap())
+        val changed = product().applyEvent(product().edit(deskLamp.toInput(), cents(2499)))
 
         assertEquals(
             listOf(
@@ -306,8 +311,15 @@ class ProductTest {
     }
 
     @Test
+    fun testUpdateThatChangesNothingDecidesNothing() {
+        assertNull(product().update(lamp.toInput(), cents(1999), at).unwrap())
+    }
+
+    @Test
     fun testChangesSinceIgnoresAnEditThatChangedNothing() {
-        val saved = product().applyEvent(product().update(lamp.toInput(), cents(1999), at).unwrap())
+        // Such an edit could be recorded before an unchanged update decided nothing
+        val unchanged = ProductUpdated(id, sequenceNumber = 1, createdAt = at, translations = lamp, price = Money.usd(1999).unwrap())
+        val saved = product().applyEvent(unchanged)
 
         assertEquals(1, saved.version)
         assertEquals(emptyList(), saved.changesSince(product()))
@@ -315,7 +327,7 @@ class ProductTest {
 
     @Test
     fun testChangesSinceMeasuresThePriceToTheOneGiven() {
-        val raised = product().applyEvent(product().update(lamp.toInput(), cents(2499), at).unwrap())
+        val raised = product().applyEvent(product().edit(lamp.toInput(), cents(2499)))
 
         assertEquals(emptyList(), raised.changesSince(product(), Money.usd(1999).unwrap()))
     }

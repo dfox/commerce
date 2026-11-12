@@ -13,7 +13,7 @@
 | `POST /cart/{id}/items/{productId}/acknowledge` | Stop showing the product's changes up to the `productVersion` in the body |
 | `DELETE /cart/{id}/items/{productId}` | Remove a line. Repeating it returns 404. |
 | `POST /cart/{id}/checkout` | Start a checkout, or return the active one |
-| `GET /cart/{id}/checkout` | The active checkout, or 404 |
+| `GET /cart/{id}/checkout` | The active checkout, 204 if the cart has none, or 404 for an unknown cart |
 | `POST /checkout/{id}/complete` | Complete, paying with the `paymentMethod` token in the body. Safe to retry. |
 | `POST /checkout/{id}/cancel` | Cancel. Safe to retry. |
 | `GET /events` | SSE stream of domain events. See [Events](events.md#the-event-stream-over-sse). |

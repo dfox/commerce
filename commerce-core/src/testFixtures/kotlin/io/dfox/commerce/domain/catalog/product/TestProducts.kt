@@ -32,7 +32,7 @@ suspend fun ProductRepository.saveNew(
 
 suspend fun ProductRepository.changePrice(id: ProductId, priceMinorUnits: Long) {
     val product = assertNotNull(findById(id))
-    save(product.update(product.translations.toInput(), cents(priceMinorUnits), savedAt).unwrap()).unwrap()
+    save(assertNotNull(product.update(product.translations.toInput(), cents(priceMinorUnits), savedAt).unwrap())).unwrap()
 }
 
 /** The text as a client would give it, for a product to check again */

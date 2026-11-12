@@ -2,7 +2,7 @@
 
 [← README](../README.md)
 
-This is the plan for running several copies of the server, and how far it has got. Each phase leaves the build passing and a single server working as it did before, so the work can stop after any phase. Every phase is done, and `./start-cluster.sh` runs three servers behind a balancer. [Known gap 34](../README.md#choreography) says what's left open.
+This is the plan for running several copies of the server, and how far it has got. Each phase leaves the build passing and a single server working as it did before, so the work can stop after any phase. Every phase is done, and `./start-cluster.sh` runs three servers behind a balancer. [Known gap 30](../README.md#choreography) says what's left open.
 
 ## The idea: each entity has one owner
 
@@ -109,10 +109,10 @@ Topics made before phase 3 have entities with random IDs, which these checks don
 - **A consumer reads the partitions its node owns.** `EventLog.consumer(group, ownership)` gives a node's consumer only the streams it owns, and looks again before every poll, acknowledgement and retry. A stream it has just taken over starts from where the group committed, and one it has lost is forgotten, so the new owner carries on from there. On Kafka, the consumer is still assigned its partitions rather than joining its group, since nodes already share the partitions out through the ownership group, and each node commits only its own partitions' places. An acknowledgement or retry for a stream that moved since its record was polled is ignored, and the new owner reads the record again. `EventLogContract` holds both logs to this.
 - **Each subscription, and the logger, uses the node's ownership**, so every event is handled on the node that owns its partition, which is where the entities it changes are saved, and every record is logged once.
 - **The Subscriptions view shows every partition's progress.** A partition this node handles shows where its consumer has got to, and one another node handles shows what the group committed.
-- **One node sweeps, rather than each sweeping its own partitions** as the plan said. A sweep reads indexes that span every partition and sends each save to its owner, so splitting it by partition would mean an index for each, and two nodes sweeping at once would only do the same work twice. Whichever node owns `p0` sweeps, and another takes over if it goes. Building the sales on a new store is done there too.
+- **One node sweeps, rather than each sweeping its own partitions** as the plan said. A sweep reads indexes that span every partition and sends each save to its owner, so splitting it by partition would mean an index for each, and two nodes sweeping at once would only do the same work twice. Whichever node owns `p0` sweeps, and another takes over if it goes. Building the sales on a new store is done there too. Rebuilding the sales isn't a sweep: whichever node is asked rebuilds the partitions it owns, and asks the owners of the others to rebuild theirs, through `/internal/rebuild/product-sales`. Each owner rebuilds under the same lock as it counts, so a sale counted during a rebuild is either read by it or passed over by it, and never written over by another node.
 - **The revenue total follows other nodes' sales** by reading the total from the store every 2 seconds as well as when this node counts a sale.
 - **`COMMERCE_KAFKA_RESET` is gone.** A node that cleared the topics as it started would delete them from under the others, so only `reset.sh` resets.
-- **Tests:** `EventLogContract` checks that a consumer reads only its node's streams, and carries on from the group's place in one it takes over. `ClusterTest`'s purchase settles both nodes' subscriptions, since each handles its own partitions.
+- **Tests:** `EventLogContract` checks that a consumer reads only its node's streams, and carries on from the group's place in one it takes over. `ClusterTest`'s purchase settles both nodes' subscriptions, since each handles its own partitions. A rebuild through one node is asked of the other for its partition.
 
 ## Phase 5 in detail
 

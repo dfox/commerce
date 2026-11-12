@@ -103,14 +103,19 @@ fun Route.shopRoutes(
 
     get("/cart/{id}/checkout") {
         val id = call.pathId("id", ::CartId)
-        val checkout = checkoutService.findActive(id)
 
-        if (checkout == null) {
-            call.respond(HttpStatusCode.NotFound)
-        }
-        else {
-            call.respond(checkout.toApi(call.languages()))
-        }
+        checkoutService.findActive(id).mapBoth(
+            success = { checkout ->
+                if (checkout == null) {
+                    // The cart is there, with no checkout
+                    call.respond(HttpStatusCode.NoContent)
+                }
+                else {
+                    call.respond(checkout.toApi(call.languages()))
+                }
+            },
+            failure = { error -> call.respondCheckoutServiceError(error) }
+        )
     }
 
     post("/checkout/{id}/complete") {

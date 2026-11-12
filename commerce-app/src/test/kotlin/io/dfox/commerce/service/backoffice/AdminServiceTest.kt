@@ -203,6 +203,17 @@ class AdminServiceTest {
     }
 
     @Test
+    fun testUpdateProductThatChangesNothingSavesNothing() = runBlocking {
+        saveProduct()
+        val product = assertNotNull(productRepository.findById(id))
+
+        val updated = service.updateProduct(id, version = 0, texts = product.translations.toInput(), price = cents(1000)).unwrap()
+
+        assertEquals(product, updated.product)
+        assertEquals(product, productRepository.findById(id))
+    }
+
+    @Test
     fun testUpdateProductReportsUnknownProduct() = runBlocking {
         assertEquals(
             ProductRefused(ProductNotFound(id)),

@@ -12,6 +12,7 @@ import io.dfox.commerce.domain.sales.order.OrderError
 import io.dfox.commerce.domain.sales.order.OrderEvent
 import io.dfox.commerce.domain.sales.order.OrderNotFound
 import io.dfox.commerce.domain.sales.order.OrderRepository
+import io.dfox.commerce.domain.sales.order.OrderVersionConflict
 import io.dfox.commerce.domain.sales.order.ReturnAlreadyStarted
 import io.dfox.commerce.domain.sales.order.ReturnStatus
 import io.dfox.commerce.domain.sales.published.OrderId
@@ -37,19 +38,23 @@ class ReturnService(
      * Starts a return of [quantities] of each product, which publishes it for inventory. The rest
      * happens as the other contexts react, so the order comes back with the return just started.
      * [requestId] is the caller's key for the request, so sending it again, such as after a
-     * timeout, returns the order rather than starting a second return.
+     * timeout, returns the order rather than starting a second return. If the order changed while
+     * the return was being decided, it's decided once more on the order as it is now, so a copy of
+     * the request sent at the same time finds the return its twin started.
      */
     suspend fun startReturn(
         orderId: OrderId,
         requestId: Uuid,
         quantities: Map<ProductId, Int>
     ): Result<Order, ReturnServiceError> =
-        orderRepository.findById(orderId)
-            .toResultOr { OrderRefused(OrderNotFound(orderId)) }
-            .andThen { order ->
-                val returnId = order.returnIdFor(requestId)
-                record(order) { it.startReturn(returnId, quantities, clock()) }
-                    .recoverIf({ error -> error == OrderRefused(ReturnAlreadyStarted(returnId)) }) { order }
+        tryStartReturn(orderId, requestId, quantities)
+            .orElse { error ->
+                if (error is OrderRefused && error.error is OrderVersionConflict) {
+                    tryStartReturn(orderId, requestId, quantities)
+                }
+                else {
+                    Err(error)
+                }
             }
             .publishError()
 
@@ -78,6 +83,20 @@ class ReturnService(
             },
             failure = { Ok(Unit) }
         ).publishError()
+
+    /** Starts the return on the order as it is now, or finds it started already by the same request */
+    private suspend fun tryStartReturn(
+        orderId: OrderId,
+        requestId: Uuid,
+        quantities: Map<ProductId, Int>
+    ): Result<Order, ReturnServiceError> =
+        orderRepository.findById(orderId)
+            .toResultOr { OrderRefused(OrderNotFound(orderId)) }
+            .andThen { order ->
+                val returnId = order.returnIdFor(requestId)
+                record(order) { it.startReturn(returnId, quantities, clock()) }
+                    .recoverIf({ error -> error == OrderRefused(ReturnAlreadyStarted(returnId)) }) { order }
+            }
 
     private suspend fun <T> Result<T, ReturnServiceError>.publishError(): Result<T, ReturnServiceError> =
         onErr { error -> serviceLog.recordError(error) }

@@ -114,7 +114,7 @@ async function acknowledgeCartItemChanges(id: string, item: CartItem): Promise<v
 /** The cart's active checkout, or null if it doesn't have one */
 async function fetchCheckout(cartId: string, signal?: AbortSignal): Promise<Checkout | null> {
   const response = await apiFetch(`/cart/${cartId}/checkout`, { signal });
-  if (response.status === 404) {
+  if (response.status === 204) {
     return null;
   }
   if (!response.ok) {

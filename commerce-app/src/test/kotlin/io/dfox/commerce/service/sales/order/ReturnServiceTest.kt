@@ -21,8 +21,11 @@ import io.dfox.commerce.domain.payments.PaymentUnavailable
 import io.dfox.commerce.domain.payments.Refund
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.order.Order
+import io.dfox.commerce.domain.sales.order.OrderEvent
 import io.dfox.commerce.domain.sales.order.OrderLine
 import io.dfox.commerce.domain.sales.order.OrderNotFound
+import io.dfox.commerce.domain.sales.order.OrderRepository
+import io.dfox.commerce.domain.sales.order.OrderRepositoryError
 import io.dfox.commerce.domain.sales.order.ReturnExceedsPurchase
 import io.dfox.commerce.domain.sales.order.ReturnRequestReused
 import io.dfox.commerce.domain.sales.order.ReturnStatus
@@ -109,6 +112,22 @@ class ReturnServiceTest {
             idempotencyKey: String
         ): Result<Refund, PaymentError> =
             if (down) Err(PaymentUnavailable) else delegate.refund(captureId, amount, reference, idempotencyKey)
+    }
+
+    /**
+     * Saves the first event it's given twice, as if a copy of the same request had saved it just
+     * before, so the request itself finds the order has changed
+     */
+    private class TwinSavedFirstOrderRepository(private val delegate: OrderRepository) : OrderRepository by delegate {
+        private var raced = false
+
+        override suspend fun save(event: OrderEvent): Result<Unit, OrderRepositoryError> {
+            if (!raced) {
+                raced = true
+                delegate.save(event).unwrap()
+            }
+            return delegate.save(event)
+        }
     }
 
     // An order for 3 lamps at $10.00, paid with [method]
@@ -243,6 +262,18 @@ class ReturnServiceTest {
         running.runUntilSettled()
         assertEquals(1, refunds().size)
         assertEquals(1, inventory.findItem(lamp)?.onHand)
+    }
+
+    @Test
+    fun testTwoCopiesOfARequestSentAtOnceBothReturnTheOrderWithOneReturn() = runBlocking {
+        val orderId = placeOrder()
+        val racing = ReturnService(TwinSavedFirstOrderRepository(orderRepository), serviceLog) { at }
+
+        val order = racing.startReturn(orderId, Uuid.random(), mapOf(lamp to 1)).unwrap()
+
+        assertEquals(1, order.returns.size)
+        assertEquals(order.returns, assertNotNull(orderRepository.findById(orderId)).returns)
+        assertEquals(emptyList(), serviceLog.errors)
     }
 
     @Test

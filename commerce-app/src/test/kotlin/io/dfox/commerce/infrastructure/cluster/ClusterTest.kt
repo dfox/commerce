@@ -6,9 +6,11 @@ import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.Dependencies
 import io.dfox.commerce.Fixtures
 import io.dfox.commerce.seededProductId
+import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.catalog.product.DuplicateSku
 import io.dfox.commerce.domain.catalog.product.sku
+import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.sales.cart.Cart
@@ -16,6 +18,9 @@ import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.cart.CartItemAdded
 import io.dfox.commerce.domain.sales.cart.CartVersionConflict
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
+import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.domain.sales.published.SaleRecorded
+import io.dfox.commerce.domain.sales.published.SalesLine
 import io.dfox.commerce.infrastructure.messaging.Ownership
 import io.dfox.commerce.infrastructure.messaging.Topics
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
@@ -29,6 +34,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -43,8 +49,13 @@ class ClusterTest {
     private class InProcessTransport : NodeTransport {
         val nodes = ConcurrentHashMap<String, NodeRequests>()
 
-        override suspend fun post(address: String, path: String, body: ByteArray): NodeAnswer? =
-            nodes[address]?.answer(path, body)
+        // Each request as the node it went to, its path and its body
+        val sent = ConcurrentLinkedQueue<Triple<String, String, String>>()
+
+        override suspend fun post(address: String, path: String, body: ByteArray): NodeAnswer? {
+            sent.add(Triple(address, path, String(body)))
+            return nodes[address]?.answer(path, body)
+        }
     }
 
     /** A node that owns only [streams], each taken over as the number given */
@@ -107,6 +118,13 @@ class ClusterTest {
             first.messaging.runUntilSettled()
             second.messaging.runUntilSettled()
         }
+    }
+
+    /** A sale of one [productId] for $10, whose key lands in [stream] */
+    private fun saleIn(stream: String, productId: ProductId): SaleRecorded {
+        val total = Money.usd(1000).unwrap()
+        return generateSequence { SaleRecorded(OrderId.random(), lines = listOf(SalesLine(productId, 1, total)), total) }
+            .first { sale -> shared.sales.streamOf(sale) == stream }
     }
 
     /** A cart whose key lands in [stream], which only its owner saves */
@@ -214,6 +232,22 @@ class ClusterTest {
             started.mapNotNull { it.getError() }.forEach { error -> val _ = assertIs<CheckoutServiceError.CheckoutStarting>(error) }
             assertEquals(reservedBefore + 1, first.inventory.findItem(lamp)?.reserved)
         }
+    }
+
+    @Test
+    fun testARebuildThroughOneNodeHasEachOwnerRebuildItsOwnStreams() = runBlocking {
+        val lamp = ProductId.random()
+        val _ = shared.sales.publish(saleIn("p0", lamp))
+        val _ = shared.sales.publish(saleIn("p1", lamp))
+        settle()
+        transport.sent.clear()
+
+        val sales = first.productSales.rebuild()
+
+        // The second node counts p1 as it rebuilds it, so the first never writes over its count
+        assertEquals(listOf(Triple("second", "rebuild/product-sales", "p1")), transport.sent.toList())
+        assertEquals(2, sales.byProduct[lamp]?.unitsSold)
+        assertEquals(2, second.productSales.findSales().byProduct[lamp]?.unitsSold)
     }
 
     private companion object {

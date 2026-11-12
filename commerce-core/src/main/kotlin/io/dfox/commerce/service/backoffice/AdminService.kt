@@ -123,7 +123,7 @@ class AdminService(
             .andThen { product ->
                 product.update(texts, price, clock())
                     .mapError(::InvalidProduct)
-                    .andThen { event -> saveUpdate(product, event) }
+                    .andThen { event -> if (event == null) Ok(withStock(product)) else saveUpdate(product, event) }
             }
 
     /** Saves the change to [product], unless something else changed it since it was read */

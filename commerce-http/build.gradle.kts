@@ -43,9 +43,12 @@ val buildFrontend = tasks.register<NpmTask>("buildFrontend") {
         frontend.file("tsconfig.json")
     )
     // package.json builds into this module, whose resources serve it
-    outputs.dir(layout.buildDirectory.dir("frontend"))
+    val bundles = layout.buildDirectory.dir("frontend")
+    outputs.dir(bundles)
     // npm tasks aren't cacheable by default, but this one's inputs and outputs are all declared
     outputs.cacheIf { true }
+    // The pages share chunks named by their hash, so an old build's chunks would otherwise pile up
+    doFirst { bundles.get().asFile.deleteRecursively() }
 }
 
 val testFrontend = tasks.register<NpmTask>("testFrontend") {

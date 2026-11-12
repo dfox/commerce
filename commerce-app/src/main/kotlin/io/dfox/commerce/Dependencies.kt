@@ -123,7 +123,14 @@ open class Dependencies(
     // on through the service, so they're given this, which only finds the service once one does
     private val deadLetterRecorder = DeadLetterRecorder { deadLettered -> recordDeadLetter(deadLettered) }
 
-    val productSales = StoredProductSalesReport(topics.sales, serviceLog("product-sales"), store, deadLetterRecorder, topics.ownership)
+    val productSales = StoredProductSalesReport(
+        salesLog = topics.sales,
+        serviceLog = serviceLog("product-sales"),
+        store,
+        deadLetters = deadLetterRecorder,
+        ownership = topics.ownership,
+        nodes = topics.nodes
+    )
 
     /** Who reacts to what. Each subscription is its own consumer group, so each keeps its own place. */
     val messaging = Messaging(
@@ -163,7 +170,7 @@ open class Dependencies(
 
     val eventLogger = EventLogger(topics.all, topics.ownership)
 
-    /** What this node answers other nodes about the entities it owns */
+    /** What this node answers other nodes about the entities it owns, and the sales it counts */
     val nodeRequests = NodeRequests(
         listOf(
             cartRepository,
@@ -176,7 +183,7 @@ open class Dependencies(
             refundRepository,
             paymentProcessor,
             deadLetterRepository
-        ).mapNotNull { repository -> (repository as? EventSourcedRepository<*, *>)?.requests }
+        ).mapNotNull { repository -> (repository as? EventSourcedRepository<*, *>)?.requests } + productSales.requests
     )
 
     val cartSnapshotUpdates = PeriodicJob(jobInterval) {

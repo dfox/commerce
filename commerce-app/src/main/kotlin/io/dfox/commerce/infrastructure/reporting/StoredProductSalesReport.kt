@@ -5,11 +5,15 @@ import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.infrastructure.cluster.ClusterNodes
+import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.LogPosition
 import io.dfox.commerce.infrastructure.messaging.LogRecord
 import io.dfox.commerce.infrastructure.messaging.DeadLetterRecorder
+import io.dfox.commerce.infrastructure.messaging.Nodes
 import io.dfox.commerce.infrastructure.messaging.Ownership
+import io.dfox.commerce.infrastructure.messaging.owns
 import io.dfox.commerce.infrastructure.messaging.SoleOwner
 import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.store.InMemoryStore
@@ -38,20 +42,22 @@ import kotlin.uuid.Uuid
  * Sales kept in a store and kept up to date from sales' log by a subscription: each product's
  * line, the number of orders, and how far through the log they've got. An event at or before that
  * place has been counted already, so one that's delivered again, or that a rebuild has read, is
- * passed over, without remembering every order. A rebuild reads the whole log again and can
- * overlap the subscription, so the lock keeps each change whole.
+ * passed over, without remembering every order. A rebuild reads the log again and can overlap the
+ * subscription, so the lock keeps each change whole.
  *
  * Each stream of the log is counted on its own, under keys of its own, and the streams are added
  * up when the sales are read. A sale and its refunds have the same key, so they're in the same
  * stream. Nodes that share the store each count the streams they handle, and never write the
- * same value.
+ * same value. A rebuild works the same way: each node rebuilds the streams it owns, and is asked
+ * through [nodes] to do so by whichever node the rebuild was asked of.
  */
 class StoredProductSalesReport(
     private val salesLog: EventLog<SalesIntegrationEvent>,
     serviceLog: ServiceLog,
     private val store: Store = InMemoryStore(),
     deadLetters: DeadLetterRecorder = DeadLetterRecorder.NONE,
-    private val ownership: Ownership = SoleOwner
+    private val ownership: Ownership = SoleOwner,
+    private val nodes: Nodes? = null
 ) : ProductSalesReport {
     private val lock = Mutex()
 
@@ -69,33 +75,70 @@ class StoredProductSalesReport(
 
     override suspend fun findSales(): ProductSales = lock.withLock { load() }
 
-    override suspend fun rebuild(): ProductSales =
+    // Each stream is rebuilt by its owner, under the same lock as its counting, so a sale counted
+    // meanwhile is either read by the rebuild or passed over by it, never written over
+    override suspend fun rebuild(): ProductSales {
+        val streams = salesLog.streams()
+        val others = streams.filterNot { ownership.owns(it) }
+        rebuild(streams - others.toSet())
+        if (others.isNotEmpty()) {
+            checkNotNull(nodes) { "Another node owns sales' streams $others, but this node can't reach it" }
+                .sendToOwners(others, REBUILD_PATH)
+        }
+        return lock.withLock {
+            load().also { sales -> revenue.value = sales.revenue }
+        }
+    }
+
+    /**
+     * What this report answers other nodes: rebuilding the streams it owns. One it has lost is
+     * answered as such, so the request goes to the stream's new owner.
+     */
+    val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
+        get() = mapOf(
+            REBUILD_PATH to { body ->
+                val streams = ClusterNodes.decodeStreams(body)
+                if (streams.all { ownership.owns(it) }) {
+                    rebuild(streams)
+                    NodeAnswer.Done()
+                }
+                else {
+                    NodeAnswer.NotOwner
+                }
+            }
+        )
+
+    /**
+     * Builds [streams]' sales again from sales' log and writes them over what the store has. A
+     * product is left among those sold even if it no longer is, since other streams may have sold
+     * it, and a read passes over a product with no lines.
+     */
+    private suspend fun rebuild(streams: Collection<String>) {
+        if (streams.isEmpty()) {
+            return
+        }
         lock.withLock {
             val positions = mutableMapOf<String, LogPosition>()
-            val byStream = salesLog.streams().associateWithTo(mutableMapOf()) { ProductSales.EMPTY }
-            salesLog.readAll().collect { record ->
+            val byStream = streams.associateWithTo(mutableMapOf()) { ProductSales.EMPTY }
+            salesLog.readAll(streams = { it in byStream }).collect { record ->
                 positions[record.position.stream] = record.position
                 byStream[record.position.stream] = byStream.getValue(record.position.stream).apply(eventOf(record))
             }
-            val sales = byStream.values.fold(ProductSales.EMPTY, ProductSales::plus)
             val changes = StoreChanges()
             // Products are never deleted, so this is never more than the catalog
             store.findMembers(SOLD, after = null, limit = Int.MAX_VALUE)
                 .map { key -> ProductId(Uuid.parse(key)) }
                 .forEach { productId ->
-                    if (productId !in sales.byProduct) {
-                        changes.unindex(SOLD, productId.toString())
-                    }
                     byStream.forEach { (stream, counted) ->
                         if (productId !in counted.byProduct) {
                             changes.delete(LINES, lineKey(productId, stream))
                         }
                     }
                 }
-            write(changes, byStream, positions, known = emptyMap())
-            revenue.value = sales.revenue
-            sales
+            val known = reached ?: store.findPositions(PROGRESS).mapValues { (_, encoded) -> salesLog.positionOf(encoded) }
+            write(changes, byStream, positions, known = known - streams.toSet())
         }
+    }
 
     /** Builds the sales from sales' log if the store has none yet, as when it's new */
     suspend fun buildIfNew() {
@@ -210,5 +253,7 @@ class StoredProductSalesReport(
         const val PROGRESS = "product-sales"
 
         private val REVENUE_REFRESH = 2.seconds
+
+        private const val REBUILD_PATH = "rebuild/product-sales"
     }
 }
