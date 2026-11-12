@@ -19,7 +19,7 @@ Owning whole partitions keeps three things that the single server relies on:
 | **The copy in Redis** | Each repository's projection writes one partition's events in order, and the store already records how far it has got by stream, which is a partition |
 | **Fencing** | A node can be paused, lose its partitions, and carry on when it wakes as if it still owned them. Kafka and Redis both refuse what it writes then, partition by partition, as below. |
 
-**The version check stays where it is.** A save already checks the aggregate's version against the store while holding its lock in memory, and then appends its event. On its owner, that's still true, so a decision made from an out-of-date read gets the conflict it gets today, and the services keep their conflict handling.
+**The version check stays where it is.** A save already checks the aggregate's version against the store while holding its lock in memory, and then appends its event. On its owner, that's still true, so a decision made from an out-of-date read gets the conflict it gets today, and the services keep their conflict handling. A node that has just taken a partition over runs its projection before its first save there, since the previous owner may have saved an event without projecting it, and the check would otherwise read an older copy.
 
 **With one node, it owns every partition**, so a single server and the tests in memory work as they do now.
 

@@ -36,6 +36,18 @@ class EventSourcedRepositoryProjectionTest {
 
         suspend fun save(message: TestMessage) = withLock(message.key) { record(message) }
 
+        /** Saves [message] only if its key has had [expected] messages, as a version check does */
+        suspend fun save(message: TestMessage, expected: Int): Boolean =
+            withLock(message.key) {
+                if ((store.find(COUNTS, message.key) ?: 0) != expected) {
+                    false
+                }
+                else {
+                    record(message)
+                    true
+                }
+            }
+
         suspend fun findCount(key: String): Int? = read(key) { store.find(COUNTS, key) }
 
         override suspend fun apply(event: TestMessage, batch: StoreBatch) {
@@ -94,6 +106,11 @@ class EventSourcedRepositoryProjectionTest {
 
     /** A node that owns only [streams], each taken over as the number given */
     private class Owning(private val streams: Map<String, Long>) : Ownership {
+        override fun owned(): Map<String, Long> = streams
+    }
+
+    /** A node whose streams change when [streams] is set, as when partitions move */
+    private class MovingOwnership(@Volatile var streams: Map<String, Long>) : Ownership {
         override fun owned(): Map<String, Long> = streams
     }
 
@@ -183,6 +200,26 @@ class EventSourcedRepositoryProjectionTest {
         val _ = assertFailsWith<IllegalStateException> { stale.save(message("a")) }
         // In memory, the log took the stale node's event, which Kafka's fencing would have refused
         assertEquals(3, current.findCount("a"))
+    }
+
+    @Test
+    fun testANodeThatTakesAStreamOverChecksASaveAgainstThePreviousOwnersLastSave() = runBlocking {
+        val (moving, other) = keysInTwoStreams()
+        val stream = log.streamOf(message(moving))
+        val previous = MessageCounts(log, store, ownership = Owning(mapOf(stream to 1)))
+        assertEquals(true, previous.save(message(moving), expected = 0))
+        // A node that has already projected the stream it owns
+        val ownership = MovingOwnership(mapOf(log.streamOf(message(other)) to 1))
+        val next = MessageCounts(log, store, ownership = ownership)
+        assertEquals(null, next.findCount(other))
+
+        // The previous owner's second save reaches the topic, and it stops before projecting it
+        log.publish(message(moving))
+        ownership.streams = ownership.streams + (stream to 2)
+
+        // A save decided from the first save alone conflicts with the second
+        assertEquals(false, next.save(message(moving), expected = 1))
+        assertEquals(2, next.findCount(moving))
     }
 
     @Test

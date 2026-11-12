@@ -211,11 +211,16 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
             NodeAnswer.NotOwner
         }
 
-    /** Runs [block] with [key]'s lock held, as a save must, once the store's copy of it can be trusted */
+    /**
+     * Runs [block] with [key]'s lock held, as a save must, once the store's copy of it can be
+     * trusted. A stream this node has taken over since the projection last ran may be missing an
+     * event that its last owner saved without projecting, so the projection runs again first, or
+     * a save could pass its version check against an older copy.
+     */
     protected suspend fun <T> withLock(key: K, block: suspend () -> T): T {
         load()
         return locks.withLock(key) {
-            if (key in unsure) {
+            if (key in unsure || aggregates.ownership.owned() != positionsOwned) {
                 project()
                 unsure.remove(key)
             }
