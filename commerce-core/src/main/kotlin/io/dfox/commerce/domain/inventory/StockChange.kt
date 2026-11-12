@@ -8,8 +8,8 @@ import kotlin.time.Instant
 
 /**
  * A change to one product's stock, as data rather than a function, so that it can be sent to the
- * node that owns the product and decided there, under the product's lock. Each kind is one of
- * [InventoryItem]'s decisions, made at [at].
+ * node that owns the product and handled there, under the product's lock. Each kind is one of
+ * [InventoryItem]'s commands, made at [at].
  */
 sealed interface StockChange {
     val at: Instant

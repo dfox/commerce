@@ -272,7 +272,7 @@ class CartServiceTest {
         saveCart()
         val unknownProduct = ProductId.random()
 
-        // The cart needs the product's version to decide, so the product is found first
+        // The cart needs the product's version to handle the command, so the product is found first
         assertEquals(
             ProductNotFound(unknownProduct),
             service.addItem(cartId, unknownProduct, 0).getError()

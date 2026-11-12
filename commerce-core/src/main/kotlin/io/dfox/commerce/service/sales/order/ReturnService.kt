@@ -39,7 +39,7 @@ class ReturnService(
      * happens as the other contexts react, so the order comes back with the return just started.
      * [requestId] is the caller's key for the request, so sending it again, such as after a
      * timeout, returns the order rather than starting a second return. If the order changed while
-     * the return was being decided, it's decided once more on the order as it is now, so a copy of
+     * the command was being handled, it's handled once more on the order as it is now, so a copy of
      * the request sent at the same time finds the return its twin started.
      */
     suspend fun startReturn(

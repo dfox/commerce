@@ -290,7 +290,7 @@ class FakePaymentProcessor(
         )
 
     /**
-     * Answers the first call with [idempotencyKey] by deciding its webhook with [decide], which is
+     * Answers the first call with [idempotencyKey] with the webhook that [decide] makes, which is
      * given the account's next sequence number, and sending it, and every later call with the same
      * answer, which the webhook recorded
      */

@@ -23,8 +23,8 @@ import kotlin.time.Instant
 /**
  * Checkouts saved as their events in the checkouts topic, with each one's current state kept in
  * the store. Checkouts are locked optimistically, as carts and orders are: a change is saved only
- * if the checkout is still at the version it was decided from, and that check is what lets only
- * one request begin paying. What other contexts should hear of a change is published afterwards,
+ * if the checkout is still at the version its command was handled on, and that check is what lets
+ * only one request begin paying. What other contexts should hear of a change is published afterwards,
  * from the checkouts topic, by an `IntegrationEventTranslator`.
  *
  * Active checkouts are indexed by when they expire, so a sweep reads only those that are due, and

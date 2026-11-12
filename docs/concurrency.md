@@ -7,8 +7,8 @@ There's no single right way to handle two requests that change the same thing at
 | | Cart, product, checkout, order and reservation | A product's stock |
 |---|---|---|
 | Strategy | Optimistic, per aggregate | Pessimistic, per product |
-| Mechanism | A lock per aggregate, held while the version is checked and the event is saved to its topic | The product's lock, held while the change is decided and saved |
-| On contention | A version conflict, such as `CartVersionConflict`, mapped to 409 or decided again | Callers wait for that one product |
+| Mechanism | A lock per aggregate, held while the version is checked and the event is saved to its topic | The product's lock, held while the command is handled and its event saved |
+| On contention | A version conflict, such as `CartVersionConflict`, mapped to 409 or handled again | Callers wait for that one product |
 | Atomic unit | One event on one aggregate | One event on one product |
 
 ## Carts
@@ -23,15 +23,15 @@ SKUs need something more. A SKU doesn't belong to any one product, so no product
 
 ## Checkouts
 
-The version check is what makes sure only one request can begin paying for a checkout. Say a shopper double-clicks "Pay", or a payment races a cancel or the expiry sweep. Whichever saves second gets a conflict. It then decides again from the latest checkout and reports why it can't go ahead, such as `CHECKOUT_IN_PROGRESS`.
+The version check is what makes sure only one request can begin paying for a checkout. Say a shopper double-clicks "Pay", or a payment races a cancel or the expiry sweep. Whichever saves second gets a conflict. It then handles its command again on the latest checkout and reports why it can't go ahead, such as `CHECKOUT_IN_PROGRESS`.
 
 ## Stock
 
-Stock is where optimistic locking stops working well. A popular product can be held by many checkouts at once, and if they all saved optimistically they'd conflict over and over, and one might give up. So `InventoryRepository.change` decides and saves a product's change while holding that product's lock, and the checkouts take turns. That way a product never oversells. `testConcurrentReservationsNeverOversell` checks this with 50 checkouts at once. Only that one product waits, so checkouts of different products don't get in each other's way.
+Stock is where optimistic locking stops working well. A popular product can be held by many checkouts at once, and if they all saved optimistically they'd conflict over and over, and one might give up. So `InventoryRepository.change` handles a command for a product and saves its event while holding that product's lock, and the checkouts take turns. That way a product never oversells. `testConcurrentReservationsNeverOversell` checks this with 50 checkouts at once. Only that one product waits, so checkouts of different products don't get in each other's way.
 
 ## Reservations
 
-A reservation is only changed by its own steps and by the sweep, so optimistic locking is fine. If the sweep gets there first, the step simply decides again. A reservation can cover several products, though, and holding every line or none of them can't be one change. It's a [process](domain.md#reservations-are-a-process-across-products), and if a request runs short partway through, it gives back what it already took.
+A reservation is only changed by its own steps and by the sweep, so optimistic locking is fine. If the sweep gets there first, the step simply handles its command again. A reservation can cover several products, though, and holding every line or none of them can't be one change. It's a [process](domain.md#reservations-are-a-process-across-products), and if a request runs short partway through, it gives back what it already took.
 
 ## Across aggregates
 

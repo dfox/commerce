@@ -172,7 +172,7 @@ class Inventory(
      */
     suspend fun commit(id: ReservationId, at: Instant): Result<Reservation, InventoryError> {
         val reservation = reservations.findReservation(id) ?: return Err(ReservationNotFound(id))
-        // Decided before anything changes, so a released one is refused and one that's done is left alone
+        // Handled before anything changes, so a released one is refused and one that's done is left alone
         val _ = reservation.commit(at).getOrElse { error -> return Err(error) } ?: return Ok(reservation)
         reservation.productIds.forEach { productId -> val _ = changeItem(productId, StockChange.Commit(id, at)) }
         return changeReservation(id) { it.commit(at) }
@@ -240,15 +240,15 @@ class Inventory(
     }
 
     /**
-     * Decides [change] to one product and saves it, taking turns with any other change to the
-     * product. A decision of nothing saves nothing. Unpinning, selling and releasing a hold can't
+     * Handles [change] to one product and saves its event, taking turns with any other change to
+     * the product. A change that makes no event saves nothing. Unpinning, selling and releasing a hold can't
      * be refused, so for those this can't fail, and their callers discard it.
      */
     private suspend fun changeItem(productId: ProductId, change: StockChange): Result<Unit, InventoryError> =
         items.change(productId, change)
 
     /**
-     * Decides a change to one reservation with [decide] and saves it, deciding again if the
+     * Makes a change to one reservation with [decide] and saves it, handling it again if the
      * reservation changed in between, such as the sweep releasing it as it's pinned, and returns
      * the reservation as it is afterwards. Only a reservation's own steps and the sweep change it,
      * so this rarely happens, unlike for a product, which many reservations hold at once.

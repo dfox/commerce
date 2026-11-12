@@ -29,9 +29,9 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
 
 /**
  * Each product's stock saved as its events in the stock topic, which is its ledger, with each
- * product's current stock and events kept in the store, each event under its own key. A change is
- * decided and saved holding the product's lock, so changes to one product take turns and others
- * don't wait. Each restock a product has taken back is kept under its own key too, so the same
+ * product's current stock and events kept in the store, each event under its own key. A command
+ * is handled and its event saved holding the product's lock, so changes to one product take turns
+ * and others don't wait. Each restock a product has taken back is kept under its own key too, so the same
  * restock can't come back twice without the item growing with every return.
  */
 class EventSourcedInventoryRepository(
@@ -59,7 +59,7 @@ class EventSourcedInventoryRepository(
             }
         }
 
-    /** Decides [change] on the node that owns the product, under its lock, since many checkouts change one product at once */
+    /** Handles [change] on the node that owns the product, under its lock, since many checkouts change one product at once */
     override suspend fun change(productId: ProductId, change: StockChange): Result<Unit, InventoryError> {
         val nodes = aggregates.nodes
         val stream = aggregates.log.streamOfKey(productId.toString())
@@ -75,7 +75,7 @@ class EventSourcedInventoryRepository(
     override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
         get() = super.requests + mapOf(CHANGE_PATH to { body -> changeSent(body) })
 
-    /** Decides a change that another node sent, if this node owns its product */
+    /** Handles a change that another node sent, if this node owns its product */
     private suspend fun changeSent(body: ByteArray): NodeAnswer {
         val (productId, change) = RemoteAvro.decodeStockChange(body).getOrElse { error ->
             throw IllegalStateException("A stock change sent by another node can't be read: ${error.reason}")

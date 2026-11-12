@@ -43,7 +43,7 @@ sealed interface ReservationRepositoryError : InventoryError
 
 data class ReservationAlreadyExists(val reservationId: ReservationId): ReservationRepositoryError
 
-/** The reservation changed since [expected], when the change was decided */
+/** The reservation changed since [expected], when the command was handled */
 data class ReservationVersionConflict(
     val reservationId: ReservationId,
     val expected: Int,

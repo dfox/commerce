@@ -13,13 +13,13 @@ The domain is where the business rules live, and it's the part of the code you'd
 | `Order` | A completed purchase: what was bought, how many, and at what price, as it was at the time. |
 | `Product` | Something the store sells: its SKU, its name and description in each language, and its price. |
 
-## Deciding is separate from applying
+## Handling a command is separate from applying its event
 
 Entities are immutable. When one changes, it doesn't hand back a new version of itself. It returns an event describing what happened, and that event is applied to work out the new state. `Cart`, `InventoryItem`, `Product` and `Order` split every change into two steps.
 
-The first step decides. Methods such as `Cart.addItem`, `InventoryItem.receive` and `Product.update` check the request and return `Result<Event, Error>`. They don't change anything.
+The first step handles a command. Methods such as `Cart.addItem`, `InventoryItem.receive` and `Product.update` are the commands. Each one checks the request and returns `Result<Event, Error>`: an event saying what happened, or an error saying why it can't. They don't change anything.
 
-The second step applies. `applyEvent` takes an event and returns a new aggregate. It checks that the event belongs to this aggregate and that its sequence number is the next one, and throws if not.
+The second step applies the event. `applyEvent` takes an event and returns a new aggregate. It checks that the event belongs to this aggregate and that its sequence number is the next one, and throws if not.
 
 So an aggregate only ever changes through events, and replaying a log uses exactly the same code as a live change. Splitting it this way also means the event has to carry everything the change needs, since applying it can't go back and look anything up.
 
@@ -140,7 +140,7 @@ Say a shopper puts a jacket in their cart at $45 and comes back two days later. 
 
 Any past version can be loaded. `ProductRepository.findVersion(id, version)` rebuilds a product from its events with `Product.replay`, the same code that applies a live change. Products and their events are never deleted, so a version a cart recorded is always there, and a missing one means there's a bug.
 
-Changes are worked out when they're read, and never stored. `Product.changesSince(earlier)` compares the two versions' values and returns a `ProductChange`: `PriceChanged` or `TranslationsChanged`. Because it compares values and not events, an edit that changed nothing isn't reported. In fact such an edit isn't even recorded, since `Product.update` decides no event for it.
+Changes are worked out when they're read, and never stored. `Product.changesSince(earlier)` compares the two versions' values and returns a `ProductChange`: `PriceChanged` or `TranslationsChanged`. Because it compares values and not events, an edit that changed nothing isn't reported. In fact such an edit isn't even recorded, since `Product.update` gives no event for it.
 
 The domain doesn't pick a language. `TranslationsChanged` holds every translation from both versions, and the API only reports a name or description as changed if it differs in the reader's language.
 
@@ -187,7 +187,7 @@ A cart can hold several products, and each product is its own aggregate. A save 
 | Commit, once paid | `ReservationCommitted`, last | Sells its pinned hold |
 | Release, or expire | `ReservationReleased` with its reason | Releases its hold |
 
-The decision is recorded first, so a step that stopped partway can be found and finished. Committing is the exception. It records the reservation last, so it's repeated until it's done.
+Each step is recorded on the reservation first, so a step that stopped partway can be found and finished. Committing is the exception. It records the reservation last, so it's repeated until it's done.
 
 Every product's part can be repeated. Holding for the same reservation again, or releasing or selling a hold that's already gone, does nothing.
 

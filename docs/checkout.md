@@ -81,7 +81,7 @@ Selling the stock isn't part of completing. Inventory hears of `CheckoutPaid` an
 
 The order of these steps is deliberate. It's arranged so that a failure can't lose a sale, strand stock, or take money for nothing. Here's how each part does that.
 
-The checkout is the gate. Recording `CheckoutCompletionBegan` changes its version, so of two requests completing at once, or a completion racing a cancel or the sweep, only one can save. The other decides again from the latest checkout and reports why it can't go ahead, such as `CHECKOUT_IN_PROGRESS`. Only the request that began paying holds `Checkout.completing`, whose `complete` and `abandon` can't fail.
+The checkout is the gate. Recording `CheckoutCompletionBegan` changes its version, so of two requests completing at once, or a completion racing a cancel or the sweep, only one can save. The other handles its command again on the latest checkout and reports why it can't go ahead, such as `CHECKOUT_IN_PROGRESS`. Only the request that began paying holds `Checkout.completing`, whose `complete` and `abandon` can't fail.
 
 Everything that can fail happens before the payment. The products are found first, because the order copies each one's SKU and every translation. If any are gone, completing returns `ProductsNotFound` and the checkout stays active with nothing charged.
 

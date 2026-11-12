@@ -26,7 +26,7 @@ Every design choice here has a cost, and a teaching example should be upfront ab
 | Decision | Why | Cost |
 |---|---|---|
 | [Objects are always valid](docs/domain.md#objects-are-always-valid). Value objects and aggregates have private constructors and a validating factory that returns a `Result`. | Code that's given a `Sku` or a `Product` can assume it's valid, and never checks again. | Every type needs a factory, and `collect` to report every problem at once. |
-| [Aggregates decide, then apply](docs/domain.md#deciding-is-separate-from-applying). A method returns an event, and `applyEvent` turns it into a new immutable object. | Every change is recorded as it happened, and replaying history uses the same code as a live change. | Two steps for each change. |
+| [Aggregates handle commands, then apply events](docs/domain.md#handling-a-command-is-separate-from-applying-its-event). A command returns an event, and `applyEvent` turns it into a new immutable object. | Every change is recorded as it happened, and replaying history uses the same code as a live change. | Two steps for each change. |
 | [The core is pure, and the compiler enforces it](#architecture). `domain` and `service` are in a module with no framework, logging or clock. | The business logic can be tested directly, and infrastructure can be swapped. | Wiring is done by hand in `Dependencies`. |
 | [Errors are `Result`s, and exceptions are bugs](docs/errors.md). Anything a caller can cause is an error class. | Every failure is in the type, and an exhaustive `when` at each layer means a new error can't be forgotten. | Each service wraps each domain error family. |
 | [Nothing logs, everything goes through a broker](docs/events.md). Repositories save their events to topics, which are the store of record, and services report their events and errors to an operations topic. The topics work as Kafka or Pulsar topics would. | The logs, the event log in the UI, the other contexts and the read models all read topics, so nothing is lost when a reader falls behind, and a broker could replace the in-memory one. | More moving parts, and the logs and the UI see a change a moment after it happens. |
@@ -96,7 +96,7 @@ If you want to find the code for carts, you shouldn't have to look through a `mo
 Let's follow a single change, such as a shopper adding an item to their cart, from the browser to the log.
 
 ```
-App.tsx ──HTTP──▶ ShopRouting.kt ──▶ CartService / CheckoutService ──▶ aggregate decides an event
+App.tsx ──HTTP──▶ ShopRouting.kt ──▶ CartService / CheckoutService ──▶ aggregate handles a command
                                                                             │
                                                repository saves it to its topic, such as carts
                                                                             │
@@ -109,7 +109,7 @@ App.tsx ──HTTP──▶ ShopRouting.kt ──▶ CartService / CheckoutServi
 
 CQRS can mean anything from separate method names to separate databases. Here it's kept light.
 
-A command goes through an aggregate, which decides what happened and produces an event, and then that event is saved. A query reads from the repositories and puts together a read model, such as a cart with its product details, or a product with how many are in stock. Domain events are saved to one topic per aggregate. That topic is where the aggregate is stored, and it's what the event log in the UI follows. Integration events are what one context tells the others. They're published from the saved change that causes them and delivered by subscriptions, which is how reporting stays up to date and how returns are [choreographed](docs/processes.md).
+A command goes to an aggregate, which handles it and gives back an event or an error, and then the event is saved. A query reads from the repositories and puts together a read model, such as a cart with its product details, or a product with how many are in stock. Domain events are saved to one topic per aggregate. That topic is where the aggregate is stored, and it's what the event log in the UI follows. Integration events are what one context tells the others. They're published from the saved change that causes them and delivered by subscriptions, which is how reporting stays up to date and how returns are [choreographed](docs/processes.md).
 
 Apart from the sales, there's no separate read store, so reads and writes share a repository. The sales are there to show what a separate read store involves: it's built from events, it can be rebuilt, and it can fall behind. Carts are fully event sourced, rebuilt from their events on top of a snapshot. The other aggregates also keep their current state. The details are in [How aggregates are stored](docs/domain.md#how-aggregates-are-stored).
 
@@ -138,7 +138,7 @@ Each part of the design has its own document. If you're new to the code, the dom
 
 | Document | Covers |
 |---|---|
-| [Domain model](docs/domain.md) | Aggregates, decide and apply, always-valid objects, validation, money, products and languages, stock |
+| [Domain model](docs/domain.md) | Aggregates, commands and events, always-valid objects, validation, money, products and languages, stock |
 | [Bounded contexts](docs/contexts.md) | The contexts, the map between them, the shared kernel and the rule that checks it |
 | [Processes across contexts](docs/processes.md) | Orchestration and choreography, topics as the store, subscriptions, what reacts to what, and moving to Kafka or Pulsar |
 | [Checkout](docs/checkout.md) | The checkout and its reservation, starting and completing, payment, idempotency, expiry |

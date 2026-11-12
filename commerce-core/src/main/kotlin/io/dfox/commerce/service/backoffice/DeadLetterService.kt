@@ -122,7 +122,7 @@ class DeadLetterService(
 
     private suspend fun tryToReplay(id: DeadLetterId): Result<DeadLetter, DeadLetterServiceError> =
         load(id).andThen { deadLetter ->
-            // Decided first, so that one that's closed, or waiting behind another, isn't handed over
+            // Handled first, so that one that's closed, or waiting behind another, isn't handed over
             deadLetter.replayed(clock())
                 .andThen { replayed -> isFirstWaiting(deadLetter).map { replayed } }
                 .mapError(::DeadLetterRefused)

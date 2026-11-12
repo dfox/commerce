@@ -21,9 +21,9 @@ interface ReservationRepository {
     suspend fun findDue(at: Instant, after: ReservationCursor?, size: Int): Page<Reservation, ReservationCursor>
 
     /**
-     * Saves [event] if the reservation is still at the version it was decided from. A new one is
-     * refused with [ActiveReservationExists] if its holder has another that's open when it's
-     * requested, which no one reservation could check on its own.
+     * Saves [event] if the reservation is still at the version its command was handled on. A new
+     * one is refused with [ActiveReservationExists] if its holder has another that's open when
+     * it's requested, which no one reservation could check on its own.
      */
     suspend fun save(event: ReservationEvent): Result<Unit, ReservationRepositoryError>
 }

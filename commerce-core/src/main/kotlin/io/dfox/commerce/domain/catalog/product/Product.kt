@@ -124,7 +124,7 @@ data class Product private constructor(
     }
 
     /**
-     * Changes the product's text and price, or decides nothing, as null, if they're what it has
+     * Changes the product's text and price, or gives no event, as null, if they're what it has
      * already, so saving a form unchanged records nothing
      */
     fun update(

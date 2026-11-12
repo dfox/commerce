@@ -45,7 +45,7 @@ class ProductTest {
 
     private fun product() = Product.applyCreate(created())
 
-    /** The event that updating [product] decides, which changes something */
+    /** The event that updating [product] gives, which changes something */
     private fun Product.edit(texts: Map<String, ProductTextInput>, price: BigDecimal): ProductUpdated =
         assertNotNull(update(texts, price, at).unwrap())
 
@@ -317,7 +317,7 @@ class ProductTest {
 
     @Test
     fun testChangesSinceIgnoresAnEditThatChangedNothing() {
-        // Such an edit could be recorded before an unchanged update decided nothing
+        // Such an edit could be recorded before an unchanged update gave no event
         val unchanged = ProductUpdated(id, sequenceNumber = 1, createdAt = at, translations = lamp, price = Money.usd(1999).unwrap())
         val saved = product().applyEvent(unchanged)
 

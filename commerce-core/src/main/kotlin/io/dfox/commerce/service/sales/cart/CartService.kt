@@ -50,7 +50,7 @@ class CartService(
     /**
      * Records the product's current version on the cart, so it can show what changes later. An
      * unknown product is reported after the cart is found but before the cart's own checks, since
-     * the cart needs its version to decide.
+     * the cart needs its version to handle the command.
      */
     suspend fun addItem(
         cartId: CartId,

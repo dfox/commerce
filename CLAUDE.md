@@ -37,7 +37,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > 2. **Never unwrap a `Result` in main code.** `unwrap`, `expect`, `getOrThrow` and their error versions are for tests only (enforced by `SourceRulesTest`). If a value can't fail, give it a factory that returns it directly, such as `Money.zero`, or a type that makes the safe path the only path, such as `Cart.heldBy`.
 > 3. **Never drop a `Result`.** The return-value checker and warnings-as-errors fail the build. A deliberate discard is written `val _ = …`.
 > 4. **Objects are always valid.** Value objects and aggregates have private constructors and a validating factory (`of`, `create`, `parse`) that returns a `Result`. Once one exists, code may assume it's valid.
-> 5. **The domain is immutable and changes only through events.** No `var` and no mutable collections in `domain` (enforced). A change is decided by a method that returns `Result<Event, Error>` and applied by `applyEvent`, which returns a new object.
+> 5. **The domain is immutable and changes only through events.** No `var` and no mutable collections in `domain` (enforced). A command is a method that returns `Result<Event, Error>`, and its event is applied by `applyEvent`, which returns a new object.
 > 6. **Time is passed in.** Domain methods take an `Instant`. `now()` in `service/Clock.kt` is the only place that reads the clock (enforced), and services take a `clock: () -> Instant = ::now`.
 > 7. **Everything goes through a topic.** A repository saves each event to its topic, which is the store of record, and its copy in the store changes only once the topic has it. The fake payment processor saves each call as the one webhook it sends, which is how its records are kept. Services report every error they return, and their own events, to a `ServiceLog`, which writes to the operations topic. Application code doesn't log: `EventLogger` reads every topic as a consumer group and logs it. Errors raised by Ktor itself can just go to Ktor's logger. See `docs/processes.md#topics`.
 >
@@ -59,7 +59,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 >
 > **Aggregates** (`Cart`, `Checkout`, `Order`, `Product`, `InventoryItem`, `Reservation`):
 > - Have a `private constructor` (enforced for any class with an `apply…` function) and are made through a `create` that returns an event and an `applyCreate` that turns the creation event into the aggregate.
-> - Split every change into **decide** and **apply**. A decide method such as `addItem(productId, quantity, updatedAt)` checks the request and returns `Result<XEvent, XError>`, changing nothing. `applyEvent(event)` returns a new instance and is used both for live changes and replaying history.
+> - Split every change into **handling a command** and **applying its event**. A command is a method such as `addItem(productId, quantity, updatedAt)`, which checks the request and returns `Result<XEvent, XError>`, changing nothing. Don't name commands with a `handle` prefix: the method name is the command. `applyEvent(event)` returns a new instance and is used both for live changes and replaying history.
 > - `applyEvent` checks that the event belongs to this aggregate and that its `sequenceNumber` is `version + 1`, and throws `IllegalStateException` otherwise. Match on the sealed event type exhaustively, with one `private fun applyXxx(event)` per non-trivial case.
 > - Use `init` blocks to enforce constructor invariants, throwing `IllegalArgumentException`.
 > - If only a particular caller may perform an operation, express that with a type rather than a check, as `Cart.heldBy(checkoutId)` returns a `HeldCart`, and `Checkout.completing` a `CompletingCheckout`, whose methods can't fail.
@@ -84,12 +84,12 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 
 > You're changing a service, in `commerce-core/src/main/kotlin/io/dfox/commerce/service`.
 >
-> - A service is a class named `XService`, taking repository interfaces, a `serviceLog: ServiceLog` and `clock: () -> Instant = ::now` in its constructor. It loads aggregates, asks them to decide, saves the events and returns domain objects or views. It holds no business rules that belong on an aggregate.
+> - A service is a class named `XService`, taking repository interfaces, a `serviceLog: ServiceLog` and `clock: () -> Instant = ::now` in its constructor. It loads aggregates, gives them commands, saves the events and returns domain objects or views. It holds no business rules that belong on an aggregate.
 > - When a caller needs more than one aggregate, such as a cart with its products, the service puts them together in a view named `XView` (`CartView`, `ProductView`, `CheckoutView`, `AdminProductView`), in its own file in the service's package. A view holds domain values, including any totals worked out from them, and never a language or wire format. Don't add separate query methods for a route to combine.
 > - Report the service's own events with `serviceLog.recordEvent`. Don't expose a repository's events: `/events` reads the domain topics through `DomainEventFeed`.
 > - **Every error a public method returns is also reported**, through a small extension such as `private suspend fun <T> Result<T, XServiceError>.publishError() = onErr { error -> serviceLog.recordError(error) }`.
 > - Errors are one sealed interface per service, `XServiceError : ServiceError`, in `XServiceError.kt`, with every case nested inside it. Pass a domain error on unchanged inside one wrapper per domain family, named `XRefused`, such as `CartRefused(val error: CartError)`. Add cases of the service's own only for what the domain can't say, such as `CartEmpty` or `ProductsNotFound`. Where a nested name collides with a domain one, import the domain's under an alias, such as `RepositoryInsufficientStock`.
-> - Chain results with `toResultOr`, `andThen`, `map` and `mapError` rather than nested `when`s. Keep each step a small private function with a KDoc saying what it decides.
+> - Chain results with `toResultOr`, `andThen`, `map` and `mapError` rather than nested `when`s. Keep each step a small private function with a KDoc saying what it checks or does.
 > - Background work is an ordinary method, such as `updateSnapshots()` or `expireReservations()`, that does one run, reports what happened and returns it. It catches `Exception` (rethrowing `CancellationException`) and reports it as a `ServiceFailure` case named `XFailed`, holding `createdAt` and `cause`. The timer belongs to `PeriodicJob` in infrastructure, never the service.
 > - If a wrapped domain error can't happen for this operation, throw `IllegalStateException` saying why rather than inventing a recovery.
 
@@ -122,7 +122,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > - Kafka stays inside `commerce-kafka`, as an `implementation` dependency, and `KafkaEventLog` is internal. The rest of the application only sees `KafkaTopics`, whose properties are `EventLog`s. Avro stays inside `commerce-avro`, which Kafka's log and Redis's store share.
 > - A store keeps each aggregate's state as a record in `stored.avdl`, mapped by a `StoredMapping` such as `StoredCartAvro`, which rebuilds the aggregate with its `restore` factory. Only infrastructure may call `restore` (enforced). A new property on an aggregate needs a field in its stored record, with a default so older values still read.
 > - Return error classes for anything a caller can cause, such as a version conflict or duplicate SKU. Throw only for bugs.
-> - Follow each repository's concurrency strategy and keep its reasoning: carts, products, checkouts and orders are optimistic per aggregate, checked under the aggregate's lock while its event is saved, and a checkout's version check is what lets only one request pay for it; a product's stock is decided and saved under that product's lock with `InventoryRepository.change`, because many checkouts hold the same product at once; reservations are optimistic. Anything spanning products goes through `service.inventory.Inventory` as a process of one-aggregate saves, recording each step on the `Reservation` first, never as one change.
+> - Follow each repository's concurrency strategy and keep its reasoning: carts, products, checkouts and orders are optimistic per aggregate, checked under the aggregate's lock while its event is saved, and a checkout's version check is what lets only one request pay for it; a product's stock commands are handled and their events saved under that product's lock with `InventoryRepository.change`, because many checkouts hold the same product at once; reservations are optimistic. Anything spanning products goes through `service.inventory.Inventory` as a process of one-aggregate saves, recording each step on the `Reservation` first, never as one change.
 > - Wire new components in `Dependencies` by hand, as default constructor arguments where tests may want to swap them. Seed data goes in `Fixtures` and is saved through the same events as anything else.
 
 ---
@@ -184,7 +184,7 @@ These are the conventions visible in the existing Kotlin code. Formatting follow
 | Constants | `const val` in a `companion object` or at file level, in SCREAMING_SNAKE: `MAX_QUANTITY`, `OPERATIONS_RETENTION` |
 | Queries | `findX` for reads (`findCart`, `findAvailability`, `findEvery`) |
 | Factories | `of` for value objects, `create` / `applyCreate` for aggregates, `parse` for structured input, `random()` for IDs |
-| Changes | Verbs for decisions (`addItem`, `startCheckout`, `receive`), `applyEvent` / `applyXxx` for applying |
+| Changes | Verbs for commands (`addItem`, `startCheckout`, `receive`), `applyEvent` / `applyXxx` for applying events |
 | Mapping | `toApi()` for domain or view to wire, `toServerSentEvent()` for SSE |
 | Views | `XView` for a service's read model: `CartView`, `CartItemView`, `ProductView`, `CheckoutView`, `AdminProductView` |
 | Events | Past tense: `CartItemAdded`, `StockReserved`, `ProductUpdated` |

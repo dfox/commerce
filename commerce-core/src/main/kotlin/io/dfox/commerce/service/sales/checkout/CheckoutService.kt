@@ -743,9 +743,9 @@ class CheckoutService(
 
     /**
      * Saves what [decide] returns, and returns the checkout as it is afterwards. If another request
-     * changed the checkout first, it decides again from the latest and saves that, which may refuse,
-     * such as once it's being paid for, or may go ahead, such as when paying began and was
-     * abandoned in between. Each save checks the version, so only one request makes each change.
+     * changed the checkout first, it handles the command again on the latest and saves that, which
+     * may refuse, such as once it's being paid for, or may go ahead, such as when paying began and
+     * was abandoned in between. Each save checks the version, so only one request makes each change.
      */
     private suspend fun change(
         checkout: Checkout,

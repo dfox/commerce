@@ -27,6 +27,6 @@ interface DeadLetterRepository {
     /** How many are waiting from each subscription. One with none waiting isn't there. */
     suspend fun countWaiting(): Map<String, Int>
 
-    /** Saves [event] if the dead letter is still at the version it was decided from */
+    /** Saves [event] if the dead letter is still at the version its command was handled on */
     suspend fun save(event: DeadLetterEvent): Result<Unit, DeadLetterRepositoryError>
 }

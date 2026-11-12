@@ -8,9 +8,10 @@ import com.github.michaelbull.result.Result
  * stock for a reservation, saves each product's part on its own, so it's run as a process by the
  * inventory service rather than here.
  *
- * A popular product is changed by many checkouts at once, so a change is decided and saved while
- * holding the product's own lock, and they take turns, where another aggregate's changes are
- * checked against the version they were decided from. Only the one product waits.
+ * A popular product is changed by many checkouts at once, so a command is handled and its event
+ * saved while holding the product's own lock, and they take turns, where another aggregate's
+ * changes are checked against the version their command was handled on. Only the one product
+ * waits.
  */
 interface InventoryRepository {
     /** The product's stock, or null if it has never had any */
@@ -23,8 +24,8 @@ interface InventoryRepository {
     suspend fun findEvents(productId: ProductId, fromSequenceNumber: Int): List<InventoryEvent>
 
     /**
-     * Decides [change] from the product's stock as it is, or as it would be with none, and saves
-     * the event it makes, if any, before another change to the product is decided. What the change
+     * Handles [change] on the product's stock as it is, or as it would be with none, and saves
+     * the event it makes, if any, before another change to the product is handled. What the change
      * refuses is returned, and nothing is saved. A [StockReturned] under a restock the product has
      * already taken back is refused with [StockAlreadyReturned].
      */

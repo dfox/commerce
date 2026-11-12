@@ -179,7 +179,7 @@ private suspend fun RoutingCall.respondCheckoutError(error: CheckoutError) {
             respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
         is CheckoutClosed ->
             respond(HttpStatusCode.Conflict, error.status.toClosedError())
-        // A conflict is decided again from the latest checkout, a new checkout has a new ID, and
+        // A conflict is handled again on the latest checkout, a new checkout has a new ID, and
         // only the sweep expires one
         is CheckoutVersionConflict, is CheckoutAlreadyExists, is CheckoutNotExpired ->
             throw IllegalStateException("A checkout request can't be refused this way: $error")

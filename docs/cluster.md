@@ -24,7 +24,7 @@ Owning whole partitions keeps three things that a single server relies on:
 | The copy in Redis | Each repository's projection writes one partition's events in order, and the store records how far it has got by stream, which is a partition |
 | Fencing | A node can be paused, lose its partitions, and carry on when it wakes as if it still owned them. Readers of the log, and Redis, both refuse what it writes then, partition by partition, as below. |
 
-The version check stays on the owner. A save checks the aggregate's version against the store while holding its lock in memory, and then appends its event. So a decision made from an out-of-date read gets a conflict, and the services handle it just as they would on one server.
+The version check stays on the owner. A save checks the aggregate's version against the store while holding its lock in memory, and then appends its event. So a command handled on an out-of-date read gets a conflict, and the services handle it just as they would on one server.
 
 There's one catch when a partition changes hands. The previous owner may have saved an event without projecting it into the store yet. If the new owner checked its first save against the store straight away, it would read an older copy and accept a second event with the same version. So a node that has just taken a partition over runs its projection before its first save there.
 
@@ -60,7 +60,7 @@ Neither check uses a timestamp. Epochs come from a counter in Redis, and order c
 
 Every repository's `save` goes to the owner. `EventSourcedRepository.saveAtOwner` saves on this node if it owns the entity's partition. Otherwise it sends the event to the owner, whose copy of the same repository saves it with the same version check, and it reads any refusal back as the same domain error. So the services never know there's more than one node.
 
-Stock is the tricky case. `InventoryRepository.change` takes a `StockChange`, a sealed class in the domain with one case for each of `InventoryItem`'s decisions. That way a change can be sent to the product's owner and decided there, under its lock. A function couldn't be sent over the wire.
+Stock is the tricky case. `InventoryRepository.change` takes a `StockChange`, a sealed class in the domain with one case for each of `InventoryItem`'s commands. That way a command can be sent to the product's owner and handled there, under its lock. A function couldn't be sent over the wire.
 
 The payment processor's account is one entity. Every webhook is keyed by the account, so the account is in one partition, and its owner answers every call that changes it. It stands in for an outside vendor, so that bottleneck is acceptable. Its lookups are reads, like any other.
 

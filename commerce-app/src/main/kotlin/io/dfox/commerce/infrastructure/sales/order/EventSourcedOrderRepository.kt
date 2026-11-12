@@ -22,7 +22,7 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
 /**
  * Orders saved as their events in the orders topic, with each one's current state kept in the
  * store. Orders are locked optimistically, as carts are: a change is saved only if the order is
- * still at the version it was decided from. What other contexts should hear of a change is
+ * still at the version its command was handled on. What other contexts should hear of a change is
  * published afterwards, from the orders topic, by an `IntegrationEventTranslator`. Orders are
  * indexed newest first, so a page is read from its
  * starting place rather than by sorting every order, and each return names its order, so finding

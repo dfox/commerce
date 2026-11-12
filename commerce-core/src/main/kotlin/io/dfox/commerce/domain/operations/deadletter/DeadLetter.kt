@@ -118,7 +118,7 @@ data class DeadLetter private constructor(
         }
     }
 
-    /** The record was handled when it was replayed. Decided before replaying, so a closed one isn't replayed. */
+    /** The record was handled when it was replayed. Handled before replaying, so a closed one isn't replayed. */
     fun replayed(at: Instant): Result<DeadLetterReplayed, DeadLetterError> =
         whileWaiting { DeadLetterReplayed(id, sequenceNumber = version + 1, createdAt = at) }
 

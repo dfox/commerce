@@ -227,7 +227,7 @@ class EventSourcedRepositoryProjectionTest {
         log.publish(message(moving))
         ownership.streams = ownership.streams + (stream to 2)
 
-        // A save decided from the first save alone conflicts with the second
+        // A save made knowing only the first save conflicts with the second
         assertEquals(false, next.save(message(moving), expected = 1))
         assertEquals(2, next.findCount(moving))
     }
