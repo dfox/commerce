@@ -214,6 +214,7 @@
   "errors": {
     "dismiss": "Cerrar",
     "withStatus": "{{message}} (HTTP {{status}})",
+    "createCart": "No se pudo crear el carrito",
     "loadCart": "No se pudo cargar el carrito",
     "loadCheckout": "No se pudo cargar la compra",
     "loadProducts": "No se pudieron cargar los productos",

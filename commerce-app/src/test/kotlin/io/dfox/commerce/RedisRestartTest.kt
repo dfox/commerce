@@ -3,7 +3,6 @@ package io.dfox.commerce
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.payments.PaymentMethod
-import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.LogPosition
 import io.dfox.commerce.infrastructure.messaging.LogRecord
@@ -33,7 +32,6 @@ class RedisRestartTest {
     private val topics = Topics()
     private val config = RedisConfig(RedisTestServer.url, prefix = "test-${Uuid.random()}:")
     private val stores = mutableListOf<RedisStore>()
-    private val cartId = CartId.of("9044d7c4-7bea-4370-b9a5-cb6461b67ca2").unwrap()
 
     /** Counts the records read from [delegate] to build a copy of it */
     private class CountingLog<E : Any>(private val delegate: EventLog<E>) : EventLog<E> by delegate {
@@ -52,6 +50,7 @@ class RedisRestartTest {
     fun testStartingAgainFindsWhatWasSavedWithoutReadingItFromTheTopics() = runBlocking {
         val first = Dependencies(topics, store())
         val lamp = first.seededProductId("KIT-1001")
+        val cartId = first.cartService.createCart().unwrap().cart.id
         val _ = first.cartService.addItem(cartId, lamp, 2).unwrap()
         val checkout = first.checkoutService.start(cartId).unwrap().checkout
         val _ = first.checkoutService.complete(checkout.id, PaymentMethod(FakePaymentProcessor.SUCCEEDS)).unwrap()

@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#42**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#44**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -70,9 +70,9 @@ Kafka is the store: every aggregate is saved as its events in its topic. Redis k
 
 **Out of scope** · HTTP
 
-There is one seeded cart, and its ID is hard-coded in `App.tsx`. `/admin` has no authentication, since this is a demonstration, and the server listens on all interfaces. `adminRoutes` keeps every admin route in one place for when that changes. `/internal`, where nodes send each other saves, has none either, so only the other nodes may be able to reach it, which `cluster/nginx.conf` sees to for the balancer.
+Every cart is a guest cart, made by `POST /carts`, and its random ID, which the shop keeps in `localStorage`, is all that lets someone use it. When users come, a cart could be claimed by whoever signs in. `/admin` has no authentication, since this is a demonstration, and the server listens on all interfaces. `adminRoutes` keeps every admin route in one place for when that changes. `/internal`, where nodes send each other saves, has none either, so only the other nodes may be able to reach it, which `cluster/nginx.conf` sees to for the balancer.
 
-**Decisions.** *2026-11-09:* not yet, though authentication for `/admin` may come later.
+**Decisions.** *2026-11-09:* not yet, though authentication for `/admin` may come later. *2026-11-12:* shoppers get guest carts for now, rather than users.
 
 ### #4. Deleting products
 
@@ -121,6 +121,14 @@ The loser of a race to reserve finds the winner's checkout once it's recorded, b
 The cart's next start finds the reservation with no checkout, and if it was asked for more than a minute ago, releases it and reserves again. Until then, or until it expires, other shoppers can't have that stock. A start that stops one step later, after recording its checkout but before holding the cart, is repaired by the next start or attempt to pay, which holds the cart or ends the checkout. See [Checkout](docs/checkout.md).
 
 **Direction.** A sweep of reservations that no checkout claims would free the stock sooner, at the cost of an index from each reservation to its checkout.
+
+#### #43. An expired cart stays in its topic
+
+**Accepted** · Sales
+
+A cart left for 30 days expires, and its copy in the store is removed. But the carts topic keeps its events, since Kafka can't drop one key's records, so the topic grows with every cart ever made. The store also keeps the version each cart expired at, so its ID can't be used again, which is one small value per expired cart. A cart whose snapshot was stored before carts recorded when they last changed isn't indexed until its next change, so it can't expire until then. See [Guest carts](docs/domain.md#guest-carts-and-how-they-expire).
+
+**Direction.** If the topic's size mattered, carts could be written to a compacted topic as their whole state, rather than as events, at the cost of carts no longer being event sourced.
 
 ### Inventory
 

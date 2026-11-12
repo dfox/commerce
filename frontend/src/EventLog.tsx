@@ -41,6 +41,7 @@ export type LogEvent =
   | (CartEvent & { type: "CartCheckoutStarted"; checkoutId: string })
   | (CartEvent & { type: "CartCheckoutEnded"; checkoutId: string })
   | (CartEvent & { type: "CartCheckedOut"; checkoutId: string })
+  | (CartEvent & { type: "CartExpired" })
   | (CheckoutEvent & {
       type: "CheckoutStarted";
       cartId: string;
@@ -200,6 +201,7 @@ function EventDetails({ event }: { event: LogEvent }) {
   switch (event.type) {
     case "CartCreated":
     case "CartItemRemoved":
+    case "CartExpired":
       return null;
     case "CartItemAdded":
       return (

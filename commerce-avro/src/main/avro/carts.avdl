@@ -59,4 +59,10 @@ protocol Carts {
         @logicalType("timestamp-nanos") long createdAt;
         uuid checkoutId;
     }
+
+    record CartExpired {
+        uuid cartId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+    }
 }

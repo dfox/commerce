@@ -77,3 +77,10 @@ data class CartCheckedOut(
     override val createdAt: Instant,
     val checkoutId: CheckoutId
 ): CartEvent
+
+/** No one changed the cart for long enough that it was reaped, so it's gone, and its ID can't be used again. */
+data class CartExpired(
+    override val id: CartId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant
+): CartEvent

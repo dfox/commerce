@@ -10,8 +10,28 @@ import { PageHeader } from "./PageHeader";
 import { describeChange, type ProductChange } from "./productChange";
 import { ProductList, useProducts } from "./ProductList";
 
-// The cart seeded by Dependencies.kt on the server
-const CART_ID = "9044d7c4-7bea-4370-b9a5-cb6461b67ca2";
+const CART_ID_KEY = "cartId";
+
+// The shopper's cart, kept in memory as well, since storage can be unavailable, for example in a
+// private window. Then the cart lasts only as long as the page.
+let shopperCartId: string | null = savedCartId();
+
+function savedCartId(): string | null {
+  try {
+    return localStorage.getItem(CART_ID_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveCartId(id: string) {
+  shopperCartId = id;
+  try {
+    localStorage.setItem(CART_ID_KEY, id);
+  } catch {
+    // The cart just won't outlast this page
+  }
+}
 
 type CartItem = {
   productId: string;
@@ -56,10 +76,29 @@ function withCheckoutPrices(items: CartItem[], checkout: Checkout | null): CartI
   });
 }
 
-async function fetchCart(id: string, signal?: AbortSignal): Promise<Cart> {
-  const response = await apiFetch(`/cart/${id}`, { signal });
+/**
+ * The shopper's cart. A shopper who has none yet, or whose cart is gone because it was left long
+ * enough to expire, gets a new one.
+ */
+async function fetchCart(signal?: AbortSignal): Promise<Cart> {
+  if (shopperCartId !== null) {
+    const response = await apiFetch(`/cart/${shopperCartId}`, { signal });
+    if (response.ok) {
+      return response.json();
+    }
+    if (response.status !== 404) {
+      throw await responseError(response, i18n.t("errors.loadCart"));
+    }
+  }
+  const cart = await createCart(signal);
+  saveCartId(cart.id);
+  return cart;
+}
+
+async function createCart(signal?: AbortSignal): Promise<Cart> {
+  const response = await apiFetch("/carts", { method: "POST", signal });
   if (!response.ok) {
-    throw await responseError(response, i18n.t("errors.loadCart"));
+    throw await responseError(response, i18n.t("errors.createCart"));
   }
   return response.json();
 }
@@ -123,6 +162,12 @@ async function fetchCheckout(cartId: string, signal?: AbortSignal): Promise<Chec
   return response.json();
 }
 
+/** The checkout is found from the cart, which may be a new one, so the cart comes first */
+async function fetchCartAndCheckout(signal?: AbortSignal): Promise<[Cart, Checkout | null]> {
+  const cart = await fetchCart(signal);
+  return [cart, await fetchCheckout(cart.id, signal)];
+}
+
 async function startCheckout(cartId: string): Promise<void> {
   const response = await apiFetch(`/cart/${cartId}/checkout`, { method: "POST" });
   if (!response.ok) {
@@ -180,10 +225,7 @@ export function App() {
   useEffect(() => {
     const controller = new AbortController();
 
-    Promise.all([
-      fetchCart(CART_ID, controller.signal),
-      fetchCheckout(CART_ID, controller.signal),
-    ])
+    fetchCartAndCheckout(controller.signal)
       .then(([cart, checkout]) => {
         setState({ status: "loaded", cart });
         setCheckout(checkout);
@@ -200,7 +242,7 @@ export function App() {
 
   /** Brings the page up to date with the server, and returns the active checkout */
   async function reload(): Promise<Checkout | null> {
-    const [cart, checkout] = await Promise.all([fetchCart(CART_ID), fetchCheckout(CART_ID)]);
+    const [cart, checkout] = await fetchCartAndCheckout();
     setState({ status: "loaded", cart });
     setCheckout(checkout);
     setProductsVersion((version) => version + 1);
@@ -225,6 +267,14 @@ export function App() {
       showError((error as Error).message);
     } finally {
       setUpdating(false);
+    }
+  }
+
+  // The cart's controls are only enabled once it has loaded, so there's always a cart to change
+  function runCartAction(action: (cartId: string) => Promise<void>) {
+    if (state.status === "loaded") {
+      const id = state.cart.id;
+      void runAction(() => action(id));
     }
   }
 
@@ -266,7 +316,7 @@ export function App() {
             list={products}
             cartQuantities={cartQuantities}
             canAdd={canUpdate}
-            onAdd={(productId) => runAction(() => addCartItem(CART_ID, productId))}
+            onAdd={(productId) => runCartAction((id) => addCartItem(id, productId))}
           />
           <section>
             <h2>{t("cart.title")}</h2>
@@ -278,12 +328,12 @@ export function App() {
                   items={withCheckoutPrices(state.cart.items, checkout)}
                   availability={availability}
                   canUpdate={canUpdate}
-                  onIncrease={(item) => runAction(() => addCartItem(CART_ID, item.productId))}
+                  onIncrease={(item) => runCartAction((id) => addCartItem(id, item.productId))}
                   onDecrease={(item) =>
-                    runAction(() => setCartItemQuantity(CART_ID, item.productId, item.quantity - 1))
+                    runCartAction((id) => setCartItemQuantity(id, item.productId, item.quantity - 1))
                   }
-                  onRemove={(item) => runAction(() => removeCartItem(CART_ID, item.productId))}
-                  onAcknowledge={(item) => runAction(() => acknowledgeCartItemChanges(CART_ID, item))}
+                  onRemove={(item) => runCartAction((id) => removeCartItem(id, item.productId))}
+                  onAcknowledge={(item) => runCartAction((id) => acknowledgeCartItemChanges(id, item))}
                 />
               </div>
             )}
@@ -292,7 +342,7 @@ export function App() {
                 <CheckoutTotal total={state.cart.total} />
                 <ActionButton
                   disabled={!canUpdate}
-                  onClick={() => runAction(() => startCheckout(CART_ID))}
+                  onClick={() => runCartAction(startCheckout)}
                 >
                   {t("checkout.start")}
                 </ActionButton>

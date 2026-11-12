@@ -95,16 +95,25 @@ class StoredMappingTest {
     }
 
     @Test
-    fun testACartIsReadBackWithItsItemsAndTheCheckoutHoldingIt() {
+    fun testACartIsReadBackWithItsItemsWhenItLastChangedAndTheCheckoutHoldingIt() {
         val items = listOf(
             Cart.StoredItem(productId, productVersion = 1, quantity = 2, updatedAt = at),
             Cart.StoredItem(otherProductId, productVersion = 3, quantity = 1, updatedAt = at + 1.minutes)
         )
         listOf(null, checkoutId).forEach { holder ->
-            val cart = StoredCartAvro.read(Cart.restore(cartId, version = 5, items, holder))
+            val cart = StoredCartAvro.read(
+                Cart.restore(
+                    cartId,
+                    version = 5,
+                    items,
+                    updatedAt = at + 2.minutes,
+                    checkoutId = holder
+                )
+            )
 
             assertEquals(cartId, cart.id)
             assertEquals(5, cart.version)
+            assertEquals(at + 2.minutes, cart.updatedAt)
             assertEquals(holder, cart.checkoutId)
             assertEquals(
                 items,

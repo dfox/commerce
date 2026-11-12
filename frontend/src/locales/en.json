@@ -212,6 +212,7 @@
   "errors": {
     "dismiss": "Dismiss",
     "withStatus": "{{message}} (HTTP {{status}})",
+    "createCart": "Could not create a cart",
     "loadCart": "Could not load the cart",
     "loadCheckout": "Could not load the checkout",
     "loadProducts": "Could not load the products",

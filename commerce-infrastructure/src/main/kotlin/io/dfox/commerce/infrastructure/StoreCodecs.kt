@@ -53,6 +53,7 @@ object StoreCodecs {
         state(EventSourcedCartRepository.SNAPSHOTS, StoredCartAvro),
         event(EventSourcedCartRepository.EVENTS, CartAvro),
         number(EventSourcedCartRepository.VERSIONS),
+        number(EventSourcedCartRepository.EXPIRED),
         state(EventSourcedCheckoutRepository.CHECKOUTS, StoredCheckoutAvro),
         text(EventSourcedCheckoutRepository.OPEN_BY_CART),
         state(EventSourcedOrderRepository.ORDERS, StoredOrderAvro),

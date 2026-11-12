@@ -19,6 +19,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
@@ -643,5 +645,132 @@ class EventSourcedCartRepositoryTest {
         repository.save(added).unwrap()
 
         assertEquals(listOf(created, added), carts.events())
+    }
+
+    private val createdAt = Instant.parse("2026-01-01T12:00:00Z")
+
+    // Version 1, holding 1 of a product added at [addedAt]
+    private suspend fun EventSourcedCartRepository.saveCart(cartId: CartId, addedAt: Instant) {
+        save(Cart.create(cartId, createdAt)).unwrap()
+        save(
+            CartItemAdded(
+                id = cartId,
+                sequenceNumber = 1,
+                createdAt = addedAt,
+                productId = ProductId.random(),
+                productVersion = 0,
+                quantity = 1
+            )
+        ).unwrap()
+    }
+
+    private suspend fun EventSourcedCartRepository.expire(cartId: CartId, at: Instant) {
+        val cart = assertNotNull(findCart(cartId))
+        save(cart.expire(at).unwrap()).unwrap()
+    }
+
+    @Test
+    fun testFindDueReturnsCartsLeftLongEnoughLongestUnchangedFirst() = runBlocking {
+        val repository = EventSourcedCartRepository()
+        val older = CartId.random()
+        val newer = CartId.random()
+        val recent = CartId.random()
+        repository.saveCart(newer, addedAt = createdAt + 2.hours)
+        repository.saveCart(older, addedAt = createdAt + 1.hours)
+        repository.saveCart(recent, addedAt = createdAt + 3.hours)
+        val at = createdAt + 2.hours + Cart.EXPIRES_AFTER
+
+        val due = repository.findDue(at, after = null, size = 10)
+
+        assertEquals(listOf(older, newer), due.items.map { it.id })
+        assertNull(due.next)
+    }
+
+    @Test
+    fun testFindDuePagesThroughTheDueCarts() = runBlocking {
+        val repository = EventSourcedCartRepository()
+        val ids = (1..3).map { hour -> CartId.random().also { repository.saveCart(it, addedAt = createdAt + hour.hours) } }
+        val at = createdAt + 3.hours + Cart.EXPIRES_AFTER
+
+        val first = repository.findDue(at, after = null, size = 2)
+        val second = repository.findDue(at, after = first.next, size = 2)
+
+        assertEquals(ids.take(2), first.items.map { it.id })
+        assertEquals(ids.drop(2), second.items.map { it.id })
+        assertNull(second.next)
+    }
+
+    @Test
+    fun testAnExpiredCartIsGoneAndItsIdCannotBeUsedAgain() = runBlocking {
+        val repository = EventSourcedCartRepository()
+        val cartId = CartId.random()
+        repository.saveCart(cartId, addedAt = createdAt)
+        val at = createdAt + Cart.EXPIRES_AFTER
+
+        repository.expire(cartId, at)
+
+        assertNull(repository.findCart(cartId))
+        assertEquals(emptyList(), repository.findEvents(cartId, 0))
+        assertEquals(emptyList(), repository.findDue(at, after = null, size = 10).items)
+        assertEquals(CartAlreadyExists(cartId), repository.save(Cart.create(cartId, at)).getError())
+        assertEquals(
+            CartNotFound(cartId),
+            repository.save(CartItemRemoved(cartId, sequenceNumber = 3, createdAt = at, ProductId.random())).getError()
+        )
+    }
+
+    @Test
+    fun testAnExpiredCartLeavesOnlyTheVersionItExpiredAtInTheStore() = runBlocking {
+        val store = InMemoryStore()
+        val repository = EventSourcedCartRepository(store = store)
+        val cartId = CartId.random()
+        val key = cartId.toString()
+        repository.saveCart(cartId, addedAt = createdAt)
+        assertEquals(1, repository.updateSnapshots().updated)
+
+        repository.expire(cartId, createdAt + Cart.EXPIRES_AFTER)
+
+        assertNull(store.find(EventSourcedCartRepository.VERSIONS, key))
+        assertNull(store.find(EventSourcedCartRepository.SNAPSHOTS, key))
+        assertEquals(emptyMap(), store.findAll(EventSourcedCartRepository.EVENTS, listOf("$key/0", "$key/1")))
+        assertEquals(emptyList(), store.findMembers(EventSourcedCartRepository.BEHIND_SNAPSHOT, null, 10))
+        assertEquals(emptyList(), store.findMembers(EventSourcedCartRepository.BY_LAST_CHANGE, null, 10))
+        assertEquals(2, store.find(EventSourcedCartRepository.EXPIRED, key))
+    }
+
+    /** Projects the cart's expiry just before the next snapshot is written, as the node that owns it could */
+    private class ExpiringBeforeSnapshotStore(
+        private val cartId: CartId,
+        private val delegate: Store = InMemoryStore()
+    ) : Store by delegate {
+        private var expired = false
+
+        override suspend fun write(changes: StoreChanges) {
+            val snapshot = changes.changes.any { it is StoreChanges.Change.Put<*> && it.spec == EventSourcedCartRepository.SNAPSHOTS }
+            if (snapshot && !expired) {
+                expired = true
+                val key = cartId.toString()
+                delegate.write(
+                    StoreChanges()
+                        .delete(EventSourcedCartRepository.EVENTS, "$key/0")
+                        .delete(EventSourcedCartRepository.VERSIONS, key)
+                        .delete(EventSourcedCartRepository.SNAPSHOTS, key)
+                        .put(EventSourcedCartRepository.EXPIRED, key, 1)
+                )
+            }
+            delegate.write(changes)
+        }
+    }
+
+    @Test
+    fun testAnExpiryProjectedWhileASnapshotIsWrittenLeavesNoSnapshot() = runBlocking {
+        val cartId = CartId.random()
+        val store = ExpiringBeforeSnapshotStore(cartId)
+        val repository = EventSourcedCartRepository(store = store)
+        repository.save(Cart.create(cartId, createdAt)).unwrap()
+
+        val _ = repository.updateSnapshots()
+
+        assertNull(store.find(EventSourcedCartRepository.SNAPSHOTS, cartId.toString()))
     }
 }

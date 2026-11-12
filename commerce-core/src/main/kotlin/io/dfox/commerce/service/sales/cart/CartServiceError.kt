@@ -36,4 +36,9 @@ sealed interface CartServiceError : ServiceError {
         override val createdAt: Instant,
         override val cause: Exception
     ): ServiceFailure, CartServiceError
+
+    data class CartExpiryFailed(
+        override val createdAt: Instant,
+        override val cause: Exception
+    ): ServiceFailure, CartServiceError
 }

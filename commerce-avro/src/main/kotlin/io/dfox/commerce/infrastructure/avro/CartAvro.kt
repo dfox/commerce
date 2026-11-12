@@ -8,6 +8,7 @@ import io.dfox.commerce.domain.sales.cart.CartCheckoutEnded
 import io.dfox.commerce.domain.sales.cart.CartCheckoutStarted
 import io.dfox.commerce.domain.sales.cart.CartCreated
 import io.dfox.commerce.domain.sales.cart.CartEvent
+import io.dfox.commerce.domain.sales.cart.CartExpired
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.cart.CartItemAdded
 import io.dfox.commerce.domain.sales.cart.CartItemProductVersionChanged
@@ -20,6 +21,7 @@ import io.dfox.commerce.avro.carts.CartCheckedOut as AvroCartCheckedOut
 import io.dfox.commerce.avro.carts.CartCheckoutEnded as AvroCartCheckoutEnded
 import io.dfox.commerce.avro.carts.CartCheckoutStarted as AvroCartCheckoutStarted
 import io.dfox.commerce.avro.carts.CartCreated as AvroCartCreated
+import io.dfox.commerce.avro.carts.CartExpired as AvroCartExpired
 import io.dfox.commerce.avro.carts.CartItemAdded as AvroCartItemAdded
 import io.dfox.commerce.avro.carts.CartItemProductVersionChanged as AvroCartItemProductVersionChanged
 import io.dfox.commerce.avro.carts.CartItemQuantityUpdated as AvroCartItemQuantityUpdated
@@ -79,6 +81,11 @@ object CartAvro : AvroMapping<CartEvent> {
                 .setSequenceNumber(event.sequenceNumber)
                 .setCreatedAt(event.createdAt.toAvro())
                 .setCheckoutId(event.checkoutId.value.toAvro())
+                .build()
+            is CartExpired -> AvroCartExpired.newBuilder()
+                .setCartId(event.id.value.toAvro())
+                .setSequenceNumber(event.sequenceNumber)
+                .setCreatedAt(event.createdAt.toAvro())
                 .build()
         }
 
@@ -143,6 +150,13 @@ object CartAvro : AvroMapping<CartEvent> {
                     sequenceNumber = record.sequenceNumber,
                     createdAt = record.createdAt.toInstant(),
                     checkoutId = CheckoutId(record.checkoutId.toUuid())
+                )
+            )
+            is AvroCartExpired -> Ok(
+                CartExpired(
+                    id = CartId(record.cartId.toUuid()),
+                    sequenceNumber = record.sequenceNumber,
+                    createdAt = record.createdAt.toInstant()
                 )
             )
             else -> unknown(record)

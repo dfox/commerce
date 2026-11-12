@@ -1,6 +1,7 @@
 package io.dfox.commerce.service.sales.cart
 
 import com.github.michaelbull.result.*
+import io.dfox.commerce.service.sales.cart.CartServiceError.CartExpiryFailed
 import io.dfox.commerce.service.sales.cart.CartServiceError.CartRefused
 import io.dfox.commerce.service.sales.cart.CartServiceError.CartSnapshotFailed
 import io.dfox.commerce.service.sales.cart.CartServiceError.CartSnapshotUpdatesFailed
@@ -39,6 +40,18 @@ class CartService(
         val products = productRepository.findPage(after, Page.SIZE)
         val availability = findAvailability(products.items.map { it.id }.toSet())
         return products.map { product -> ProductView(product, availability.getValue(product.id)) }
+    }
+
+    /**
+     * Makes an empty cart for a new shopper. Its ID is random, so only whoever is given it can
+     * find the cart again.
+     */
+    suspend fun createCart(): Result<CartView, CartServiceError> {
+        val created = Cart.create(CartId.random(), clock())
+        return cartRepository.save(created)
+            .mapError(::CartRefused)
+            .andThen { viewOf(Cart.applyCreate(created)) }
+            .publishError()
     }
 
     suspend fun findCart(cartId: CartId): Result<CartView, CartServiceError> =
@@ -122,6 +135,48 @@ class CartService(
             serviceLog.recordError(failed)
             listOf(failed)
         }
+    }
+
+    /**
+     * Reaps the carts that no one has changed for [Cart.EXPIRES_AFTER], so that carts that
+     * shoppers have left don't pile up. A failure is reported rather than thrown, and the next run
+     * tries again. What happened is reported as well as returned.
+     */
+    suspend fun expireCarts(): List<ServiceEvent> {
+        val at = clock()
+        return try {
+            val expired = expireDue(at)
+            if (expired > 0) {
+                val event = CartsExpired(at, expired)
+                serviceLog.recordEvent(event)
+                listOf(event)
+            }
+            else {
+                emptyList()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val failed = CartExpiryFailed(at, e)
+            serviceLog.recordError(failed)
+            listOf(failed)
+        }
+    }
+
+    /**
+     * How many due carts were recorded as expired, read a batch at a time so that a backlog never
+     * has to be held at once. A cart that a checkout holds is passed over, and so is one that a
+     * shopper changed since it was read, since its save then conflicts.
+     */
+    private suspend fun expireDue(at: Instant): Int {
+        var expired = 0
+        var after: CartCursor? = null
+        do {
+            val due = cartRepository.findDue(at, after, Page.SIZE)
+            expired += due.items.count { cart -> cart.expire(at).andThen { event -> cartRepository.save(event) }.isOk }
+            after = due.next
+        } while (after != null)
+        return expired
     }
 
     /** The view is built after the change is saved, so failing to build it doesn't undo the change */
@@ -228,7 +283,7 @@ class CartService(
             is CartItemAdded -> event.productId to event.quantity
             is CartItemQuantityUpdated -> event.productId to event.quantity
             is CartCreated, is CartItemProductVersionChanged, is CartItemRemoved, is CartCheckoutStarted,
-            is CartCheckoutEnded, is CartCheckedOut -> null
+            is CartCheckoutEnded, is CartCheckedOut, is CartExpired -> null
         }
             ?.takeIf { (productId, quantity) -> quantity > (cart.findItemByProductId(productId)?.quantity ?: 0) }
 

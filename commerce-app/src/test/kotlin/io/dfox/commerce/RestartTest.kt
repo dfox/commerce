@@ -8,7 +8,6 @@ import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.inventory.StockChange
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.payments.PaymentMethod
-import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.infrastructure.inventory.EventSourcedInventoryRepository
 import io.dfox.commerce.infrastructure.messaging.Topics
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
@@ -26,12 +25,12 @@ import kotlin.test.assertNotNull
 class RestartTest {
 
     private val topics = Topics()
-    private val cartId = CartId.of("9044d7c4-7bea-4370-b9a5-cb6461b67ca2").unwrap()
 
     @Test
     fun testStartingAgainFindsWhatWasSavedAndSeedsNothingTwice() = runBlocking {
         val first = Dependencies(topics)
         val lamp = first.seededProductId("KIT-1001")
+        val cartId = first.cartService.createCart().unwrap().cart.id
         val _ = first.cartService.addItem(cartId, lamp, 2).unwrap()
         val checkout = first.checkoutService.start(cartId).unwrap().checkout
         val _ = first.checkoutService.complete(checkout.id, PaymentMethod(FakePaymentProcessor.SUCCEEDS)).unwrap()

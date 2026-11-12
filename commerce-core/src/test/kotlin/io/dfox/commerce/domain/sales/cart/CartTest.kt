@@ -11,6 +11,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class CartTest {
@@ -990,5 +991,43 @@ class CartTest {
             .applyMutation { it.updateQuantity(productA, 3, updatedAt) }.unwrap().entity
 
         assertEquals(2, cart.findItemByProductId(productA)?.productVersion)
+    }
+
+    @Test
+    fun testEachEventMovesWhenTheCartWasLastChanged() {
+        assertEquals(createdAt, emptyCart().updatedAt)
+        assertEquals(addedAt, cartWithTwoItems().updatedAt)
+    }
+
+    @Test
+    fun testACartExpiresOnceItHasGoneUnchangedForLongEnough() {
+        val cart = cartWithTwoItems()
+        val at = addedAt + Cart.EXPIRES_AFTER
+
+        assertEquals(Ok(CartExpired(cartId, sequenceNumber = 3, createdAt = at)), cart.expire(at))
+    }
+
+    @Test
+    fun testACartChangedRecentlyCannotExpire() {
+        val cart = cartWithTwoItems()
+        val at = addedAt + Cart.EXPIRES_AFTER - 1.seconds
+
+        assertEquals(CartNotExpired(cartId, expiresAt = addedAt + Cart.EXPIRES_AFTER), cart.expire(at).getError())
+    }
+
+    @Test
+    fun testACartHeldByACheckoutCannotExpire() {
+        val checkoutId = CheckoutId.random()
+        val at = updatedAt + Cart.EXPIRES_AFTER
+
+        assertEquals(CheckoutInProgress(checkoutId), checkingOut(checkoutId).expire(at).getError())
+    }
+
+    @Test
+    fun testAnExpiredCartIsRemovedRatherThanChanged() {
+        val cart = cartWithTwoItems()
+        val expired = cart.expire(addedAt + Cart.EXPIRES_AFTER).unwrap()
+
+        assertFailsWith<IllegalStateException> { cart.applyEvent(expired) }
     }
 }

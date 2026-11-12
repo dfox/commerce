@@ -62,6 +62,7 @@ import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
 import io.dfox.commerce.domain.payments.published.RefundRejected
 import io.dfox.commerce.domain.payments.published.RefundSucceeded
 import io.dfox.commerce.domain.sales.cart.CartCheckedOut
+import io.dfox.commerce.domain.sales.cart.CartExpired
 import io.dfox.commerce.domain.sales.cart.CartCheckoutEnded
 import io.dfox.commerce.domain.sales.cart.CartCheckoutStarted
 import io.dfox.commerce.domain.sales.cart.CartCreated
@@ -181,7 +182,8 @@ class AvroMappingTest {
                 CartItemRemoved(cartId, sequenceNumber = 4, createdAt = at, productId),
                 CartCheckoutStarted(cartId, sequenceNumber = 5, createdAt = at, checkoutId),
                 CartCheckoutEnded(cartId, sequenceNumber = 6, createdAt = at, checkoutId),
-                CartCheckedOut(cartId, sequenceNumber = 7, createdAt = at, checkoutId)
+                CartCheckedOut(cartId, sequenceNumber = 7, createdAt = at, checkoutId),
+                CartExpired(cartId, sequenceNumber = 8, createdAt = at)
             )
         )
     }

@@ -5,7 +5,9 @@ import io.dfox.commerce.domain.sales.cart.*
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import io.dfox.commerce.domain.Page
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
+import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedAggregateRepository
@@ -15,6 +17,7 @@ import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.StoreChanges
 import io.dfox.commerce.infrastructure.store.ValueSpec
 import kotlinx.coroutines.CancellationException
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /**
@@ -28,6 +31,10 @@ import kotlin.uuid.Uuid
  * so that no save of the cart on this node is waiting on the projection meanwhile. The lock doesn't
  * cover a save on the node that owns the cart, so the version is read again afterwards, to put
  * back a cart that such a save moved past its new snapshot.
+ *
+ * Carts are indexed by when they last changed, so the sweep reads only those left long enough to
+ * expire. An expired cart's events, snapshot and version are removed, leaving only the version
+ * it expired at, so that its ID can't be used again. The topic keeps its history.
  */
 class EventSourcedCartRepository(
     carts: AggregateLog<CartEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.carts)),
@@ -42,6 +49,14 @@ class EventSourcedCartRepository(
 
     override suspend fun findCart(id: CartId): Cart? = read(id) { rebuild(id) }
 
+    override suspend fun findDue(at: Instant, after: CartCursor?, size: Int): Page<Cart, CartCursor> =
+        read {
+            val members = store.findMembers(BY_LAST_CHANGE, after?.let { memberOf(it) }, size + 1)
+            // A cart that expired since its member was read is gone
+            val carts = members.mapNotNull { member -> rebuild(CartId(IndexMembers.idOf(member))) }
+            Page.of(carts.asSequence().takeWhile { it.isExpiredAt(at) }, size, CartCursor::of)
+        }
+
     override suspend fun findEvents(cartId: CartId, fromSequenceNumber: Int): List<CartEvent> =
         read(cartId) {
             val version = store.find(VERSIONS, cartId.toString())
@@ -52,7 +67,7 @@ class EventSourcedCartRepository(
         saving(event) {
             val version = store.find(VERSIONS, event.id.toString())
             if (event is CartCreated) {
-                if (version != null) {
+                if (version != null || store.find(EXPIRED, event.id.toString()) != null) {
                     Err(CartAlreadyExists(event.id))
                 }
                 else {
@@ -75,9 +90,33 @@ class EventSourcedCartRepository(
 
     override suspend fun apply(event: CartEvent, batch: StoreBatch) {
         val key = event.id.toString()
-        batch.put(EVENTS, eventKey(event.id, event.sequenceNumber), event)
-        batch.put(VERSIONS, key, event.sequenceNumber)
-        batch.index(BEHIND_SNAPSHOT, key)
+        // The cart's place in the index is when its previous event happened, which this one moves
+        if (event !is CartCreated) {
+            val previous = batch.find(EVENTS, eventKey(event.id, event.sequenceNumber - 1))
+                ?: throw IllegalStateException("No event before $event")
+            batch.unindex(BY_LAST_CHANGE, memberOf(previous))
+        }
+        if (event is CartExpired) {
+            remove(event, batch)
+        }
+        else {
+            batch.put(EVENTS, eventKey(event.id, event.sequenceNumber), event)
+            batch.put(VERSIONS, key, event.sequenceNumber)
+            batch.index(BEHIND_SNAPSHOT, key)
+            batch.index(BY_LAST_CHANGE, memberOf(event))
+        }
+    }
+
+    /** Removes everything kept for the cart but the version it expired at */
+    private fun remove(event: CartExpired, batch: StoreBatch) {
+        val key = event.id.toString()
+        (0 until event.sequenceNumber).forEach { sequenceNumber ->
+            batch.delete(EVENTS, eventKey(event.id, sequenceNumber))
+        }
+        batch.delete(VERSIONS, key)
+        batch.delete(SNAPSHOTS, key)
+        batch.unindex(BEHIND_SNAPSHOT, key)
+        batch.put(EXPIRED, key, event.sequenceNumber)
     }
 
     override suspend fun updateSnapshots(): SnapshotUpdates {
@@ -114,8 +153,13 @@ class EventSourcedCartRepository(
                 changes.put(SNAPSHOTS, id.toString(), cart)
             }
             store.write(changes)
-            // A save projected since the cart was rebuilt was taken out of the index with it
-            if (cart != null && (store.find(VERSIONS, id.toString()) ?: 0) > cart.version) {
+            // A save projected since the cart was rebuilt was taken out of the index with it, and
+            // an expiry projected since has already removed the snapshot just written
+            val version = store.find(VERSIONS, id.toString())
+            if (cart != null && version == null) {
+                store.write(StoreChanges().delete(SNAPSHOTS, id.toString()))
+            }
+            else if (cart != null && version != null && version > cart.version) {
                 store.write(StoreChanges().index(BEHIND_SNAPSHOT, id.toString()))
             }
             behind
@@ -149,10 +193,17 @@ class EventSourcedCartRepository(
         val EVENTS = ValueSpec<CartEvent>("cart-events")
         val VERSIONS = ValueSpec<Int>("cart-versions")
         val SNAPSHOTS = ValueSpec<Cart>("cart-snapshots")
+        /** The version each expired cart expired at */
+        val EXPIRED = ValueSpec<Int>("expired-cart-versions")
         const val BEHIND_SNAPSHOT = "carts-behind-snapshot"
+        const val BY_LAST_CHANGE = "carts-by-last-change"
 
         private const val SNAPSHOT_PAGE = 100
 
         private fun eventKey(cartId: CartId, sequenceNumber: Int) = "$cartId/$sequenceNumber"
+
+        private fun memberOf(event: CartEvent) = IndexMembers.soonestFirst(event.createdAt, event.id.value)
+
+        private fun memberOf(cursor: CartCursor) = IndexMembers.soonestFirst(cursor.updatedAt, cursor.cartId.value)
     }
 }

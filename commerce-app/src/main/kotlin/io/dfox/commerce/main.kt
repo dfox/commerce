@@ -74,6 +74,7 @@ fun commerceNode(kafka: KafkaTopics?, redis: RedisStore?, port: Int, address: St
         routing { nodeRoutes(dependencies.nodeRequests) }
         val _ = dependencies.eventLogger.launchIn(this)
         val _ = dependencies.cartSnapshotUpdates.launchIn(this)
+        val _ = dependencies.cartExpiry.launchIn(this)
         val _ = dependencies.reservationExpiry.launchIn(this)
         val _ = dependencies.completionRecovery.launchIn(this)
         val _ = dependencies.messaging.launchIn(this)

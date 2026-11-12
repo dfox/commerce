@@ -12,6 +12,7 @@ import io.dfox.commerce.domain.sales.checkout.CheckoutEnded
 import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
 import io.dfox.commerce.domain.sales.checkout.CheckoutStarted
 import io.dfox.commerce.domain.sales.cart.CartCheckedOut
+import io.dfox.commerce.domain.sales.cart.CartExpired
 import io.dfox.commerce.domain.sales.cart.CartCheckoutEnded
 import io.dfox.commerce.domain.sales.cart.CartCheckoutStarted
 import io.dfox.commerce.domain.sales.cart.CartCreated
@@ -118,6 +119,12 @@ sealed class Event(val type: String) {
         override val createdAt: Instant,
         val checkoutId: Uuid
     ): Event("CartCheckedOut")
+
+    data class CartExpired(
+        val cartId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant
+    ): Event("CartExpired")
 
     data class StockReceived(
         val productId: Uuid,
@@ -384,6 +391,12 @@ fun CartEvent.toApi(): Event =
                 sequenceNumber,
                 createdAt,
                 checkoutId = checkoutId.value
+            )
+        is CartExpired ->
+            Event.CartExpired(
+                cartId = id.value,
+                sequenceNumber,
+                createdAt
             )
     }
 

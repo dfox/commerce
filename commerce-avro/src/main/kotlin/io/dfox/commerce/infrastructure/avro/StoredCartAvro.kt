@@ -27,6 +27,7 @@ object StoredCartAvro : StoredMapping<Cart> {
                     .build()
             })
             .setCheckoutId(value.checkoutId?.value?.toAvro())
+            .setUpdatedAt(value.updatedAt.toAvro())
             .build()
 
     override fun fromAvro(record: Any): Result<Cart, EventDecodeFailed> =
@@ -43,6 +44,7 @@ object StoredCartAvro : StoredMapping<Cart> {
                             updatedAt = item.updatedAt.toInstant()
                         )
                     },
+                    updatedAt = record.updatedAt.toInstant(),
                     checkoutId = record.checkoutId?.let { CheckoutId(it.toUuid()) }
                 )
             )

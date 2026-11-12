@@ -25,12 +25,16 @@ protocol Stored {
         @logicalType("timestamp-nanos") long updatedAt;
     }
 
-    /** checkoutId is the checkout holding the cart, if one is */
+    /**
+     * checkoutId is the checkout holding the cart, if one is. updatedAt is when its latest event
+     * happened, which a cart stored before it was recorded reads as the epoch
+     */
     record Cart {
         uuid cartId;
         int version;
         array<CartItem> items;
         union { null, uuid } checkoutId = null;
+        @logicalType("timestamp-nanos") long updatedAt = 0;
     }
 
     enum CheckoutStatus {

@@ -16,6 +16,8 @@ The server also decides the business rules. The UI disables what it knows won't 
 
 Long lists show a page at a time. The products, the admin's products and the orders each come from `usePagedList`, with a "Show more" button that adds the next page. When the list reloads, `loadPages` reads the pages again from the first until it has as many items as were showing. That way the user keeps their place and every row still comes from the server. Two edge cases are handled. A page asked for before a reload is dropped, so it can't be added to the new list. When two reloads overlap, the list from the one that began last is kept, whichever finishes first. The product being edited is loaded on its own, from `GET /admin/products/{id}`, since it might be on a page that isn't showing.
 
+The shopper's cart ID is kept in `localStorage`. On the first visit there's none, so `fetchCart` asks for a new cart with `POST /carts` and saves its ID. If the saved cart comes back 404, because it was left long enough to expire, it does the same. The ID is also kept in memory, so in a private window, where storage can be unavailable, the cart still lasts as long as the page. The checkout is found from the cart, so it's fetched once the cart is known.
+
 Loading state is a discriminated union (`loading`, `error` or `loaded`), so there's no way to be loading and in error at the same time. Effects cancel requests that are still running with `AbortController`.
 
 ## Product changes

@@ -41,7 +41,12 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.time.Instant
+import io.dfox.commerce.domain.Page
+import io.dfox.commerce.domain.sales.cart.CartCursor
+import io.dfox.commerce.service.ServiceEvent
 import kotlin.test.assertIs
 import io.dfox.commerce.domain.sales.cart.CartCheckoutEnded
 import kotlin.time.Duration
@@ -672,5 +677,63 @@ class CartServiceTest {
         val unknown = ProductId.random()
 
         assertEquals(ProductNotFound(unknown), service.acknowledgeChanges(cartId, unknown, 1).getError())
+    }
+
+    private val createdAt = Instant.parse("2026-01-01T12:00:00Z")
+
+    /** The cart service at [at], as the sweep would run it */
+    private fun serviceAt(at: Instant, carts: CartRepository = cartRepository) =
+        CartService(carts, productRepository, inventory, checkoutRepository, serviceLog, clock = { at })
+
+    @Test
+    fun testCreateCartMakesAnEmptyCartThatCanBeFoundAgain() = runBlocking {
+        val created = serviceAt(createdAt).createCart().unwrap()
+
+        assertEquals(emptyList(), created.items)
+        assertEquals(created.cart.id, service.findCart(created.cart.id).unwrap().cart.id)
+        assertNotEquals(created.cart.id, serviceAt(createdAt).createCart().unwrap().cart.id)
+    }
+
+    @Test
+    fun testExpireCartsReapsCartsLeftLongEnoughAndKeepsTheRest() = runBlocking {
+        val left = serviceAt(createdAt).createCart().unwrap().cart.id
+        val recent = serviceAt(createdAt + 1.minutes).createCart().unwrap().cart.id
+        val at = createdAt + Cart.EXPIRES_AFTER
+
+        assertEquals(listOf<ServiceEvent>(CartsExpired(at, 1)), serviceAt(at).expireCarts())
+
+        assertEquals(CartRefused(CartNotFound(left)), service.findCart(left).getError())
+        assertNotNull(cartRepository.findCart(recent))
+        assertEquals(listOf<CartServiceEvent>(CartsExpired(at, 1)), serviceLog.events)
+    }
+
+    @Test
+    fun testExpireCartsKeepsACartHeldByACheckout() = runBlocking<Unit> {
+        val held = serviceAt(createdAt).createCart().unwrap().cart.id
+        val cart = assertNotNull(cartRepository.findCart(held))
+        cartRepository.save(cart.startCheckout(CheckoutId.random(), createdAt).unwrap()).unwrap()
+
+        assertEquals(emptyList(), serviceAt(createdAt + Cart.EXPIRES_AFTER).expireCarts())
+
+        assertNotNull(cartRepository.findCart(held))
+    }
+
+    /** Fails to find due carts, as if the store couldn't be reached */
+    private class UnreachableCartRepository(
+        private val delegate: CartRepository,
+        val cause: Exception = IllegalStateException("Store unreachable")
+    ) : CartRepository by delegate {
+
+        override suspend fun findDue(at: Instant, after: CartCursor?, size: Int): Page<Cart, CartCursor> = throw cause
+    }
+
+    @Test
+    fun testExpireCartsReportsAFailureRatherThanThrowing() = runBlocking {
+        val carts = UnreachableCartRepository(cartRepository)
+
+        val result = serviceAt(createdAt, carts).expireCarts()
+
+        assertEquals(listOf<ServiceEvent>(CartExpiryFailed(createdAt, carts.cause)), result)
+        assertEquals(listOf<CartServiceError>(CartExpiryFailed(createdAt, carts.cause)), serviceLog.errors)
     }
 }

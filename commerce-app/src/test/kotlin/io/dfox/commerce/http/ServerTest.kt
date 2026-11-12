@@ -304,11 +304,13 @@ class ServerTest {
     }
 
     @Test
-    fun `the built-in cart starts empty`() = seededServerTest {
-        val response = client.get("/cart/9044d7c4-7bea-4370-b9a5-cb6461b67ca2")
+    fun `POST carts makes an empty cart that can be read back`() = serverTest {
+        val created = client.post("/carts")
 
-        assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals(emptyList(), response.toCart().items)
+        assertEquals(HttpStatusCode.Created, created.status)
+        val cart = created.toCart()
+        assertEquals(emptyList(), cart.items)
+        assertEquals(cart.id, client.get("/cart/${cart.id}").toCart().id)
     }
 
     @Test
@@ -777,27 +779,26 @@ class ServerTest {
         val received = mutableListOf<ServerSentEvent>()
         val sseClient = createClient { install(SSE) }
 
-        // Seeding Dependencies saves 1 cart event and seeding this test's cart saves 3 more, which
-        // all fit in the replay. Other events aren't cart events.
+        // Seeding this test's cart saves 3 cart events, which all fit in the replay. Other events
+        // aren't cart events.
         sseClient.sse("/events") {
             incoming
                 .filter { it.eventType?.startsWith("Cart") == true }
-                .take(5)
+                .take(4)
                 .collect { event ->
                 received.add(event)
-                if (received.size == 4) {
+                if (received.size == 3) {
                     val response = postItem(body = """{"productId":"$newProduct","quantity":3}""")
                     assertEquals(HttpStatusCode.OK, response.status)
                 }
             }
         }
 
-        val testCartEvents = received.takeLast(4)
         assertEquals(
             listOf("$cartId:0", "$cartId:1", "$cartId:2", "$cartId:3"),
-            testCartEvents.map { it.id }
+            received.map { it.id }
         )
-        assertEquals("CartCreated", testCartEvents.first().eventType)
+        assertEquals("CartCreated", received.first().eventType)
 
         val added = received.last()
         assertEquals("$cartId:3", added.id)

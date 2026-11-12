@@ -9,3 +9,8 @@ data class CartSnapshotsUpdated(
     override val createdAt: Instant,
     val updated: Int
 ): CartServiceEvent
+
+data class CartsExpired(
+    override val createdAt: Instant,
+    val expired: Int
+): CartServiceEvent

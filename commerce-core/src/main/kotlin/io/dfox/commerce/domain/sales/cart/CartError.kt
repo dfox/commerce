@@ -3,6 +3,7 @@ package io.dfox.commerce.domain.sales.cart
 import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.sales.published.CheckoutId
+import kotlin.time.Instant
 
 
 sealed interface CartError : DomainError
@@ -26,3 +27,6 @@ data class ProductVersionNotNewer(
 
 /** A checkout holds the cart, so its items can't change until that checkout ends */
 data class CheckoutInProgress(val checkoutId: CheckoutId): CartError
+
+/** The cart changed too recently to expire before [expiresAt] */
+data class CartNotExpired(val cartId: CartId, val expiresAt: Instant): CartError

@@ -38,6 +38,9 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import io.dfox.commerce.domain.Page
+import io.dfox.commerce.domain.sales.cart.Cart
+import io.dfox.commerce.domain.sales.cart.CartCursor
 import io.dfox.commerce.infrastructure.inventory.failingSweeps
 
 /** What reaches the topics once [Dependencies] has wired everything together */
@@ -54,6 +57,7 @@ class EventsTest {
     @Test
     fun testEveryRepositorysEventsReachItsTopic() = runBlocking {
         val dependencies = Dependencies()
+        val _ = dependencies.cartService.createCart().unwrap()
 
         dependencies.messaging.runUntilSettled()
 
@@ -110,6 +114,7 @@ class EventsTest {
     @Test
     fun testEventsFromBackgroundJobsReachTheOperationsTopic() = runBlocking {
         val dependencies = Dependencies(jobInterval = 1.milliseconds)
+        val _ = dependencies.cartService.createCart().unwrap()
 
         val job = dependencies.cartSnapshotUpdates.launchIn(this)
         dependencies.topics.operations.await("CartSnapshotsUpdated")
@@ -120,18 +125,25 @@ class EventsTest {
     fun testErrorsFromBackgroundJobsReachTheOperationsTopic() = runBlocking {
         val cartRepository = object : CartRepository by EventSourcedCartRepository() {
             override suspend fun updateSnapshots(): SnapshotUpdates = throw IllegalStateException("Update failed")
+
+            override suspend fun findDue(at: Instant, after: CartCursor?, size: Int): Page<Cart, CartCursor> =
+                throw IllegalStateException("Sweep failed")
         }
         val dependencies = Dependencies(
             cartRepository = cartRepository,
             reservationRepository = failingSweeps(IllegalStateException("Sweep failed")),
-            jobInterval = 1.milliseconds
+            jobInterval = 1.milliseconds,
+            cartExpiryInterval = 1.milliseconds
         )
 
         val snapshots = dependencies.cartSnapshotUpdates.launchIn(this)
+        val cartExpiry = dependencies.cartExpiry.launchIn(this)
         val expiry = dependencies.reservationExpiry.launchIn(this)
         dependencies.topics.operations.await("CartSnapshotUpdatesFailed")
+        dependencies.topics.operations.await("CartExpiryFailed")
         dependencies.topics.operations.await("CheckoutExpiryFailed")
         snapshots.cancel()
+        cartExpiry.cancel()
         expiry.cancel()
     }
 
@@ -164,6 +176,7 @@ class EventsTest {
     @Test
     fun testTheFeedStartsWithRecentEventsFromItsTopic() = runBlocking {
         val dependencies = Dependencies()
+        val _ = dependencies.cartService.createCart().unwrap()
 
         dependencies.messaging.runUntilSettled()
 

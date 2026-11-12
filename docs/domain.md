@@ -57,6 +57,16 @@ Lists are read a page at a time. `ProductRepository.findPage` and `OrderReposito
 
 Checkouts keep nothing but their state, because nothing reads a checkout's history yet. Its events still go to the `checkouts` topic, so the log and `/events` see every change.
 
+## Guest carts, and how they expire
+
+There are no users yet, but each shopper still needs a cart of their own. So every cart is a guest cart. The first time the shop opens in a browser, it asks for a new cart with `POST /carts` and keeps the cart's ID in `localStorage`. The ID is a random UUID made by the server, and it's the only thing that lets someone use the cart. That's about as secure as `/admin` is today, which is fine for a demonstration. When users come, a cart can be claimed by whoever signs in, the way most shops carry a guest's cart over when they log in.
+
+Anyone can make a cart, and most shoppers never come back to theirs. Left alone, carts would pile up in the store for good. So a cart that no one has changed for 30 days (`Cart.EXPIRES_AFTER`) expires. `Cart` knows when its latest event happened, as `updatedAt`, and `Cart.expire` refuses with `CartNotExpired` until the time is up. A checkout holding the cart keeps it too, since the shopper is still using it. A sweep, `CartService.expireCarts`, runs once an hour and records `CartExpired` for each cart that's due. A cart can sit for 30 days, so it doesn't matter if one is reaped up to an hour late, and the sweep doesn't keep reading the index for nothing. The repository indexes carts by when they last changed, so the sweep only reads carts that have been left long enough, a page at a time. A cart a shopper changes after the sweep read it has a newer version, so its expiry conflicts and it's passed over.
+
+An expired cart is gone. When the projection applies `CartExpired`, it deletes the cart's events, its snapshot and its version from the store, and keeps only the version it expired at. That one small value is there so the ID can't be used for a new cart, and a save of any other event for it is `CartNotFound`. The shop gets a 404 for its saved ID and quietly makes a new cart.
+
+The carts topic still keeps the expired cart's events, as every topic keeps everything. Kafka can't drop one cart's records from a topic: compaction keeps the latest record for each key, which would leave each cart with only its last event, and a time limit would also drop the first events of carts that are still in use. So the store stays the size of the carts in use, while the topic grows with every cart ever made.
+
 ## Objects are always valid
 
 How many times have you seen the same check repeated in three layers, because nobody was sure whether the value had been checked yet? Here, no domain object can be created in an invalid state, or made invalid by its methods. So code that's given an object can assume it's valid, and never checks again.

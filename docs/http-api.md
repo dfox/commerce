@@ -9,7 +9,8 @@ The API serves two audiences: the shop, used by shoppers, and the admin page. He
 | Method and path | Purpose |
 |---|---|
 | `GET /products` | A page of products in SKU order, with availability. See [Long lists come in pages](#long-lists-come-in-pages). |
-| `GET /cart/{id}` | The cart with product details |
+| `POST /carts` | Make an empty cart for a new shopper, and return it with 201. See [Guest carts](domain.md#guest-carts-and-how-they-expire). |
+| `GET /cart/{id}` | The cart with product details, or 404 for an unknown or expired cart |
 | `POST /cart/{id}/items` | Add a product, summing with any existing quantity |
 | `PATCH /cart/{id}/items/{productId}` | Set an absolute quantity |
 | `POST /cart/{id}/items/{productId}/acknowledge` | Stop showing the product's changes up to the `productVersion` in the body |

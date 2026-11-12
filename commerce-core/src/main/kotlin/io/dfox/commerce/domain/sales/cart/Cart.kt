@@ -7,17 +7,25 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.map
 import io.dfox.commerce.domain.EntityWithEvent
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
-/** [checkoutId] is the checkout holding the cart, if one is, which stops its items changing. */
+/**
+ * [updatedAt] is when the cart's latest event happened, so how long it's been left for. [checkoutId]
+ * is the checkout holding the cart, if one is, which stops its items changing.
+ */
 class Cart private constructor(
     val id: CartId,
     val version: Int,
     val items: List<CartItem>,
+    val updatedAt: Instant,
     val checkoutId: CheckoutId? = null
 ) {
     companion object {
         const val MAX_QUANTITY = Int.MAX_VALUE
+
+        /** How long a cart can go without a change before it's reaped */
+        val EXPIRES_AFTER = 30.days
 
         private fun isValidQuantity(quantity: Int) = quantity in 1..MAX_QUANTITY
 
@@ -36,7 +44,7 @@ class Cart private constructor(
                 is CartItemAdded -> checkEventQuantity(event.quantity)
                 is CartItemQuantityUpdated -> checkEventQuantity(event.quantity)
                 is CartCreated, is CartItemProductVersionChanged, is CartItemRemoved, is CartCheckoutStarted,
-                is CartCheckoutEnded, is CartCheckedOut -> Unit
+                is CartCheckoutEnded, is CartCheckedOut, is CartExpired -> Unit
             }
         }
 
@@ -44,7 +52,7 @@ class Cart private constructor(
             CartCreated(id, createdAt)
 
         fun applyCreate(event: CartCreated) =
-            Cart(event.id, 0, emptyList())
+            Cart(event.id, version = 0, items = emptyList(), updatedAt = event.createdAt)
 
         fun applyCreate(id: CartId, createdAt: Instant): Cart =
             applyCreate(create(id, createdAt))
@@ -57,6 +65,7 @@ class Cart private constructor(
             id: CartId,
             version: Int,
             items: List<StoredItem>,
+            updatedAt: Instant,
             checkoutId: CheckoutId?
         ): Cart {
             if (version < 0) {
@@ -76,6 +85,7 @@ class Cart private constructor(
                         updatedAt = item.updatedAt
                     )
                 },
+                updatedAt,
                 checkoutId
             )
         }
@@ -122,19 +132,23 @@ class Cart private constructor(
                     id,
                     version = version + 1,
                     items,
+                    updatedAt = event.createdAt,
                     checkoutId = event.checkoutId
                 )
             }
             is CartCheckoutEnded -> {
                 checkEventCheckout(event.checkoutId)
-                Cart(id, version + 1, items)
+                Cart(id, version + 1, items, updatedAt = event.createdAt)
             }
             is CartCheckedOut -> {
                 checkEventCheckout(event.checkoutId)
-                Cart(id, version + 1, emptyList())
+                Cart(id, version + 1, emptyList(), updatedAt = event.createdAt)
             }
             is CartCreated ->
                 throw IllegalStateException("Cannot apply CartCreated to existing cart")
+            // The repository removes an expired cart, so there's nothing left to apply it to
+            is CartExpired ->
+                throw IllegalStateException("An expired cart is removed rather than changed: $id")
         }
     }
 
@@ -164,6 +178,7 @@ class Cart private constructor(
                 quantity = event.quantity,
                 updatedAt = event.createdAt
             ),
+            updatedAt = event.createdAt,
             checkoutId
         )
     }
@@ -176,6 +191,7 @@ class Cart private constructor(
             items = items.filterNot { item ->
                 item.productId == event.productId
             },
+            updatedAt = event.createdAt,
             checkoutId
         )
     }
@@ -198,6 +214,7 @@ class Cart private constructor(
                     item
                 }
             },
+            updatedAt = event.createdAt,
             checkoutId
         )
     }
@@ -227,6 +244,7 @@ class Cart private constructor(
                     item
                 }
             },
+            updatedAt = event.createdAt,
             checkoutId
         )
     }
@@ -398,6 +416,27 @@ class Cart private constructor(
             )
         }
     }
+
+    /** When the cart can be reaped, if nothing changes it before then */
+    val expiresAt: Instant
+        get() = updatedAt + EXPIRES_AFTER
+
+    fun isExpiredAt(at: Instant): Boolean = at >= expiresAt
+
+    /**
+     * Ends a cart that no one has changed for [EXPIRES_AFTER]. A checkout holding the cart keeps it
+     * until the checkout ends, since the shopper is still using it.
+     */
+    fun expire(at: Instant): Result<CartEvent, CartError> =
+        if (checkoutId != null) {
+            Err(CheckoutInProgress(checkoutId))
+        }
+        else if (!isExpiredAt(at)) {
+            Err(CartNotExpired(id, expiresAt))
+        }
+        else {
+            Ok(CartExpired(id, sequenceNumber = version + 1, createdAt = at))
+        }
 
     /** Holds the cart for the checkout [checkoutId], so that its items can't change */
     fun startCheckout(checkoutId: CheckoutId, at: Instant): Result<CartEvent, CartError> =

@@ -1,8 +1,6 @@
 package io.dfox.commerce
 
-import io.dfox.commerce.domain.sales.cart.CartId
 import com.github.michaelbull.result.unwrap
-import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
 import io.dfox.commerce.infrastructure.inventory.EventSourcedInventoryRepository
@@ -63,6 +61,7 @@ import io.dfox.commerce.infrastructure.store.Store
 import java.math.BigDecimal
 import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -94,7 +93,9 @@ open class Dependencies(
         FakePaymentProcessor(topics.aggregateLogOf(topics.paymentWebhooks), store),
     val deadLetterRepository: DeadLetterRepository =
         EventSourcedDeadLetterRepository(topics.aggregateLogOf(topics.deadLetters), store),
-    jobInterval: Duration = 5.seconds
+    jobInterval: Duration = 5.seconds,
+    // A cart only expires after 30 days, so an hour late makes no difference
+    cartExpiryInterval: Duration = 1.hours
 ) {
     /** Inventory's steps across products, which the services share */
     val inventory = Inventory(inventoryRepository, reservationRepository, restockRepository)
@@ -200,6 +201,10 @@ open class Dependencies(
         onSweeper { val _ = cartService.updateSnapshots() }
     }
 
+    val cartExpiry = PeriodicJob("cart-expiry", cartExpiryInterval, serviceLog("jobs")) {
+        onSweeper { val _ = cartService.expireCarts() }
+    }
+
     val completionRecovery = PeriodicJob("completion-recovery", jobInterval, serviceLog("jobs")) {
         onSweeper { val _ = checkoutService.recoverCompletions() }
     }
@@ -276,8 +281,6 @@ open class Dependencies(
      * SKU, since the catalog keeps it there, and its stock has the same key as the product.
      */
     init {
-        val cartId = CartId.of("9044d7c4-7bea-4370-b9a5-cb6461b67ca2").unwrap()
-
         runBlocking {
             // Each product is seeded by the owner of its SKU, where the catalog keeps it
             Fixtures.products.filter { product -> owns(topics.products, product.sku) }.forEach { product ->
@@ -305,10 +308,6 @@ open class Dependencies(
                         inventory.receive(seeded, quantity, now()).unwrap()
                     }
                 }
-            }
-
-            if (owns(topics.carts, cartId) && cartRepository.findCart(cartId) == null) {
-                cartRepository.save(Cart.create(cartId, now())).unwrap()
             }
 
             // A new store has no sales, but their subscription carries on from where it got to,

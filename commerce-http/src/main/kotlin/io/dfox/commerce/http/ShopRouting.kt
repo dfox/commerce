@@ -5,6 +5,7 @@ import io.dfox.commerce.domain.sales.checkout.*
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.cart.CartAlreadyExists
 import io.dfox.commerce.domain.sales.cart.CartError
+import io.dfox.commerce.domain.sales.cart.CartNotExpired
 import io.dfox.commerce.domain.sales.cart.CartNotFound
 import io.dfox.commerce.domain.sales.cart.CartVersionConflict
 import io.dfox.commerce.domain.sales.cart.CheckoutInProgress
@@ -51,6 +52,13 @@ fun Route.shopRoutes(
     cartService: CartService,
     checkoutService: CheckoutService
 ) {
+    post("/carts") {
+        cartService.createCart().mapBoth(
+            success = { cart -> call.respond(HttpStatusCode.Created, cart.toApi(call.languages())) },
+            failure = { error -> call.respondCartServiceError(error) }
+        )
+    }
+
     get("/cart/{id}") {
         val id = call.pathId("id", ::CartId)
 
@@ -227,7 +235,8 @@ private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError)
             respond(HttpStatusCode.Conflict, error.shortages.toApiError(languages()))
         is CartServiceError.ProductsNotFound ->
             respond(HttpStatusCode.Conflict, ApiError.ProductsNotFound(error.productIds.map { it.value }))
-        is CartServiceError.CartSnapshotFailed, is CartServiceError.CartSnapshotUpdatesFailed ->
+        is CartServiceError.CartSnapshotFailed, is CartServiceError.CartSnapshotUpdatesFailed,
+        is CartServiceError.CartExpiryFailed ->
             throw IllegalStateException("Background failure returned to a request: $error")
     }
 }
@@ -249,8 +258,8 @@ private suspend fun RoutingCall.respondCartError(error: CartError) {
             respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
         is ProductVersionNotNewer ->
             respond(HttpStatusCode.Conflict, ApiError.ChangesAlreadyAcknowledged)
-        // A route only changes a cart that already exists, which the service didn't need to know
-        is CartAlreadyExists ->
-            throw IllegalStateException("A cart change can't create a cart: $error")
+        // A new cart has a new random ID, and only the sweep expires one
+        is CartAlreadyExists, is CartNotExpired ->
+            throw IllegalStateException("A cart request can't be refused this way: $error")
     }
 }

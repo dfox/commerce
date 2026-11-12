@@ -35,6 +35,7 @@ import io.dfox.commerce.domain.payments.PaymentVoided
 import io.dfox.commerce.domain.payments.RefundExceedsCapture
 import io.dfox.commerce.domain.payments.RefundRefused
 import io.dfox.commerce.domain.sales.cart.CartCheckedOut
+import io.dfox.commerce.domain.sales.cart.CartExpired
 import io.dfox.commerce.domain.sales.cart.CartCheckoutEnded
 import io.dfox.commerce.domain.sales.cart.CartCheckoutStarted
 import io.dfox.commerce.domain.sales.cart.CartCreated
@@ -160,7 +161,8 @@ class FrontendMirrorTest {
             CartItemRemoved(cartId, sequenceNumber = 4, createdAt = at, productId),
             CartCheckoutStarted(cartId, sequenceNumber = 5, createdAt = at, checkoutId),
             CartCheckoutEnded(cartId, sequenceNumber = 6, createdAt = at, checkoutId),
-            CartCheckedOut(cartId, sequenceNumber = 7, createdAt = at, checkoutId)
+            CartCheckedOut(cartId, sequenceNumber = 7, createdAt = at, checkoutId),
+            CartExpired(cartId, sequenceNumber = 8, createdAt = at)
         ).map { it.toApi() }
 
     private fun stockEvents() =
