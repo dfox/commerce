@@ -17,8 +17,8 @@ import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
  * each family of domain events is the record of what its aggregates did, dead letters are what
  * the subscriptions gave up on and what people did about them, and operations holds what services
  * did and the errors they returned, for the people running the application.
- * [transactions] publishes to several of them as one, for an aggregate's change that others must
- * hear of in the same step, [ownership] says which of their streams this node may write, and
+ * [transactions] publishes an aggregate's change, fenced so that only its stream's owner can,
+ * [ownership] says which of their streams this node may write, and
  * [nodes] are the other nodes, which a change to an entity this node doesn't own is sent to.
  */
 class Topics(

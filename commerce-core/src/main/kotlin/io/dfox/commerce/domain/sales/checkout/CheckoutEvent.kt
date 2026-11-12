@@ -5,6 +5,8 @@ import io.dfox.commerce.domain.DomainEvent
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.inventory.published.ReservationId
+import io.dfox.commerce.domain.sales.published.CheckoutPaid
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import kotlin.time.Instant
 
 /** A change to one checkout. A checkout's sequence numbers start at 0, with [CheckoutStarted]. */
@@ -12,6 +14,18 @@ sealed interface CheckoutEvent : DomainEvent {
     val checkoutId: CheckoutId
     val sequenceNumber: Int
     val createdAt: Instant
+
+    companion object {
+        /**
+         * What the other contexts hear of [event], or null if it's nothing they need. It's made
+         * from the event alone, since it's published after the event is saved.
+         */
+        fun integrationEventFor(event: CheckoutEvent): SalesIntegrationEvent? =
+            when (event) {
+                is CheckoutCompleted -> CheckoutPaid(event.checkoutId, event.reservationId)
+                is CheckoutStarted, is CheckoutCompletionBegan, is CheckoutCompletionAbandoned, is CheckoutEnded -> null
+            }
+    }
 }
 
 /**
@@ -66,11 +80,12 @@ data class CheckoutCompletionAbandoned(
     override val createdAt: Instant
 ): CheckoutEvent
 
-/** The checkout's items were bought */
+/** The checkout's items were bought, so the stock held under [reservationId] is sold */
 data class CheckoutCompleted(
     override val checkoutId: CheckoutId,
     override val sequenceNumber: Int,
-    override val createdAt: Instant
+    override val createdAt: Instant,
+    val reservationId: ReservationId
 ): CheckoutEvent
 
 /** The checkout ended without a sale, for [reason] */

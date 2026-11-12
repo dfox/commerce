@@ -10,7 +10,6 @@ import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.EventLogContract
 import io.dfox.commerce.infrastructure.messaging.LogTransactions
-import io.dfox.commerce.infrastructure.messaging.Publication
 import io.dfox.commerce.infrastructure.messaging.TestMessage
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.toList
@@ -22,7 +21,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlin.uuid.Uuid
 
 /** The log on a real broker, held to the same contract as the log in memory */
@@ -61,7 +63,7 @@ class KafkaEventLogTest : EventLogContract() {
         )
     }
 
-    /** Simulates a record that can't be written, which fails a transaction part way through */
+    /** Simulates a record that can't be written, which fails its transaction */
     private fun refusing(text: String) =
         object : AvroMapping<TestMessage> by TestMessageAvro {
             override fun toAvro(event: TestMessage) =
@@ -69,19 +71,23 @@ class KafkaEventLogTest : EventLogContract() {
         }
 
     @Test
-    fun testATransactionThatFailsPartWayPublishesNothingAndTheNextOneGoesThrough() = runBlocking {
-        val orders = log(topicName)
-        val sales = log(name = "test-${Uuid.random()}", mapping = refusing("unwritable"))
+    fun testATransactionThatFailsPublishesNothingAndTheNextOneGoesThrough() = runBlocking {
+        val orders = log(topicName, mapping = refusing("unwritable"))
         val aggregate = AggregateLog(orders, transactions)
 
-        // The order is sent before the sale fails, so only aborting keeps it from being seen
-        val _ = assertFailsWith<IllegalStateException> {
-            aggregate.record(TestMessage("a", "placed"), listOf(Publication(sales, TestMessage("a", "unwritable"))))
-        }
-        aggregate.record(TestMessage("a", "placed again"), listOf(Publication(sales, TestMessage("a", "sold"))))
+        val _ = assertFailsWith<IllegalStateException> { aggregate.record(TestMessage("a", "unwritable")) }
+        aggregate.record(TestMessage("a", "placed"))
 
-        assertEquals(listOf("placed again"), orders.readAll().toList().map { it.event.unwrap().text })
-        assertEquals(listOf("sold"), sales.readAll().toList().map { it.event.unwrap().text })
+        // A committed transaction can show a moment after the commit returns
+        val read = withTimeout(10.seconds) {
+            var records = orders.readAll().toList()
+            while (records.isEmpty()) {
+                delay(50.milliseconds)
+                records = orders.readAll().toList()
+            }
+            records
+        }
+        assertEquals(listOf("placed"), read.map { it.event.unwrap().text })
     }
 
     @Test

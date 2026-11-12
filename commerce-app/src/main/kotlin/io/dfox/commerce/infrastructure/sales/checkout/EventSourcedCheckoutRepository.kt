@@ -8,13 +8,10 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.checkout.*
-import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
-import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
-import io.dfox.commerce.infrastructure.messaging.Publication
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
@@ -28,8 +25,8 @@ import kotlin.time.Instant
  * Checkouts saved as their events in the checkouts topic, with each one's current state kept in
  * the store. Checkouts are locked optimistically, as carts and orders are: a change is saved only
  * if the checkout is still at the version it was decided from, and that check is what lets only
- * one request begin paying. What other contexts should hear of a change goes to [sales] in the
- * same transaction.
+ * one request begin paying. What other contexts should hear of a change is published afterwards,
+ * from the checkouts topic, by an `IntegrationEventTranslator`.
  *
  * Active checkouts are indexed by when they expire, so a sweep reads only those that are due, and
  * those being paid for are indexed too, so a stopped payment is found without reading every
@@ -37,7 +34,6 @@ import kotlin.time.Instant
  */
 class EventSourcedCheckoutRepository(
     checkouts: AggregateLog<CheckoutEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.checkouts), InMemoryLogTransactions),
-    private val sales: EventLog<SalesIntegrationEvent> = InMemoryEventLog(TopicSpecs.sales),
     store: Store = InMemoryStore()
 ) : EventSourcedRepository<CheckoutId, CheckoutEvent>(checkouts, store, CheckoutEvent::checkoutId), CheckoutRepository {
 
@@ -90,9 +86,7 @@ class EventSourcedCheckoutRepository(
                 Err(CheckoutVersionConflict(event.checkoutId, expected = event.sequenceNumber - 1, actual = checkout.version))
             }
             else {
-                // Applied ahead of saving only to learn what sales should hear, so nothing is kept from it
-                val told = checkout.applyEvent(event).integrationEventFor(event)
-                record(event, alsoPublish = listOfNotNull(told?.let { Publication(sales, it) }))
+                record(event)
                 Ok(Unit)
             }
         }

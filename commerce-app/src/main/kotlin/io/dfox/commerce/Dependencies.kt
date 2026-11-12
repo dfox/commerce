@@ -39,6 +39,10 @@ import io.dfox.commerce.infrastructure.messaging.DeadLetterRecorder
 import io.dfox.commerce.infrastructure.messaging.EventDeadLettered
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
+import io.dfox.commerce.infrastructure.messaging.IntegrationEventTranslator
+import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
+import io.dfox.commerce.domain.sales.order.OrderEvent
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.owns
 import io.dfox.commerce.infrastructure.cluster.NodeRequests
 import io.dfox.commerce.infrastructure.messaging.Messaging
@@ -81,9 +85,9 @@ open class Dependencies(
     val restockRepository: RestockRepository =
         EventSourcedRestockRepository(topics.aggregateLogOf(topics.inventory), store),
     val checkoutRepository: CheckoutRepository =
-        EventSourcedCheckoutRepository(topics.aggregateLogOf(topics.checkouts), topics.sales, store),
+        EventSourcedCheckoutRepository(topics.aggregateLogOf(topics.checkouts), store),
     val orderRepository: OrderRepository =
-        EventSourcedOrderRepository(topics.aggregateLogOf(topics.orders), topics.sales, store),
+        EventSourcedOrderRepository(topics.aggregateLogOf(topics.orders), store),
     val refundRepository: RefundRepository =
         EventSourcedRefundRepository(topics.aggregateLogOf(topics.payments), store),
     val paymentProcessor: PaymentProcessor =
@@ -132,9 +136,15 @@ open class Dependencies(
         nodes = topics.nodes
     )
 
+    /** What sales tells the other contexts, published from the checkouts and orders topics once they're saved */
+    private val salesTranslators = listOf(
+        translator("sales-from-checkouts", topics.checkouts, CheckoutEvent.Companion::integrationEventFor),
+        translator("sales-from-orders", topics.orders, OrderEvent.Companion::integrationEventFor)
+    )
+
     /** Who reacts to what. Each subscription is its own consumer group, so each keeps its own place. */
     val messaging = Messaging(
-        subscriptions = listOf(
+        subscriptions = salesTranslators.map { it.subscription } + listOf(
             subscription("inventory-from-sales", topics.sales, inventoryService::handle),
             subscription("payments-from-sales", topics.sales, refundService::handle),
             subscription("sales-from-inventory", topics.inventory, returnService::handle),
@@ -224,6 +234,20 @@ open class Dependencies(
         deadLetters = deadLetterRecorder,
         ownership = topics.ownership,
         handle = handle
+    )
+
+    private fun <E : Any> translator(
+        name: String,
+        log: EventLog<E>,
+        translate: (E) -> SalesIntegrationEvent?
+    ) = IntegrationEventTranslator(
+        name,
+        source = log,
+        target = topics.aggregateLogOf(topics.sales),
+        serviceLog = serviceLog(name),
+        deadLetters = deadLetterRecorder,
+        ownership = topics.ownership,
+        translate = translate
     )
 
     private suspend fun recordDeadLetter(deadLettered: EventDeadLettered) {

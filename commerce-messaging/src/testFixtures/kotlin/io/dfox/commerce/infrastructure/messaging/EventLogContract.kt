@@ -243,27 +243,9 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testAChangeAndWhatItPublishesWithItEachReachTheirOwnLog() = runBlocking {
-        val sales = log()
-
-        AggregateLog(log, transactions()).record(
-            TestMessage("a", "placed"),
-            alsoPublish = listOf(Publication(sales, TestMessage("a", "sold")))
-        )
-
-        assertEquals(listOf("placed"), log.readAll().toList().map { it.event.unwrap().text })
-        assertEquals(listOf("sold"), sales.readAll().toList().map { it.event.unwrap().text })
-        assertEquals(listOf(listOf("sold")), sales.consumer("test").ready(1).texts())
-    }
-
-    @Test
-    fun testAConsumerThatHandledEverythingPublishedTogetherHasNoBacklog() = runBlocking {
-        val sales = log()
-        AggregateLog(log, transactions()).record(
-            TestMessage("a", "placed"),
-            alsoPublish = listOf(Publication(sales, TestMessage("a", "sold")))
-        )
-        val consumer = sales.consumer("test")
+    fun testAConsumerThatHandledEveryRecordedChangeHasNoBacklog() = runBlocking {
+        AggregateLog(log, transactions()).record(TestMessage("a", "placed"))
+        val consumer = log.consumer("test")
 
         consumer.acknowledge(consumer.ready(1).single().single())
 
@@ -279,9 +261,9 @@ abstract class EventLogContract {
     fun testEveryChangeIsATransactionOnItsAggregatesStream() = runBlocking {
         val streams = mutableListOf<String>()
         val recording = object : LogTransactions {
-            override suspend fun publishTogether(change: AggregateChange): List<LogPosition> {
+            override suspend fun publish(change: AggregateChange): LogPosition {
                 streams.add(change.stream)
-                return transactions().publishTogether(change)
+                return transactions().publish(change)
             }
         }
 
@@ -366,13 +348,13 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testRecordingAChangeSaysWhereItsEventWentWithOrWithoutATransaction() = runBlocking {
+    fun testRecordingAChangeSaysWhereItsEventWent() = runBlocking {
         val aggregate = AggregateLog(log, transactions())
 
-        val alone = aggregate.record(TestMessage("a", "a1"))
-        val together = aggregate.record(TestMessage("a", "a2"), alsoPublish = listOf(Publication(log(), TestMessage("a", "sold"))))
+        val first = aggregate.record(TestMessage("a", "a1"))
+        val second = aggregate.record(TestMessage("a", "a2"))
 
-        assertEquals(listOf(alone, together), log.readAll().toList().map { it.position })
+        assertEquals(listOf(first, second), log.readAll().toList().map { it.position })
     }
 
     @Test

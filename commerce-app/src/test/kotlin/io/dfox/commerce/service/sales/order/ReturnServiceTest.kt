@@ -45,6 +45,7 @@ import io.dfox.commerce.infrastructure.payments.succeedingCard
 import io.dfox.commerce.infrastructure.payments.webhooks
 import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
+import io.dfox.commerce.infrastructure.messaging.salesTranslator
 import io.dfox.commerce.service.inventory.InventoryService
 import io.dfox.commerce.service.payments.RefundService
 import io.dfox.commerce.service.payments.RefundServiceError
@@ -76,7 +77,11 @@ class ReturnServiceTest {
     private val salesLog = InMemoryEventLog(TopicSpecs.sales, retryDelay = Duration.ZERO)
     private val inventoryLog = InMemoryEventLog(TopicSpecs.inventory, retryDelay = Duration.ZERO)
     private val paymentsLog = InMemoryEventLog(TopicSpecs.payments, retryDelay = Duration.ZERO)
-    private val orderRepository = EventSourcedOrderRepository(sales = salesLog)
+    private val ordersLog = InMemoryEventLog(TopicSpecs.orders, retryDelay = Duration.ZERO)
+    private val orderRepository = EventSourcedOrderRepository(storeIn(ordersLog))
+
+    // Translated once, whichever generation reads sales, so sales holds each event once
+    private val salesFromOrders = salesTranslator("sales-from-orders", ordersLog, salesLog, OrderEvent.Companion::integrationEventFor)
     private val inventory = testInventory(restocks = EventSourcedRestockRepository(storeIn(inventoryLog)))
 
     private val service = ReturnService(orderRepository, serviceLog) { at }
@@ -90,6 +95,7 @@ class ReturnServiceTest {
     private fun messaging(generation: String = "") =
         Messaging(
             subscriptions = listOf(
+                salesFromOrders,
                 Subscription("inventory-from-sales$generation", salesLog, serviceLog) { inventoryService.handle(it) },
                 Subscription("payments-from-sales$generation", salesLog, serviceLog) { refundService.handle(it) },
                 Subscription("sales-from-inventory$generation", inventoryLog, serviceLog) { service.handle(it) },

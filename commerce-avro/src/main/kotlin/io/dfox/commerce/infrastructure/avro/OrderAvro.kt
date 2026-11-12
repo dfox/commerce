@@ -50,6 +50,8 @@ object OrderAvro : AvroMapping<OrderEvent> {
                 .setSequenceNumber(event.sequenceNumber)
                 .setCreatedAt(event.createdAt.toAvro())
                 .setReturnId(event.returnId.value.toAvro())
+                .setCaptureId(event.captureId)
+                .setAmount(event.amount.toAvro())
                 .build()
             is ReturnRefunded -> AvroReturnRefunded.newBuilder()
                 .setOrderId(event.orderId.value.toAvro())
@@ -87,14 +89,16 @@ object OrderAvro : AvroMapping<OrderEvent> {
                     lines = record.lines.map { it.toReturnLine().bind() }
                 )
             }
-            is AvroReturnRestocked -> Ok(
+            is AvroReturnRestocked -> record.amount.toMoney().map { amount ->
                 ReturnRestocked(
                     orderId = OrderId(record.orderId.toUuid()),
                     sequenceNumber = record.sequenceNumber,
                     createdAt = record.createdAt.toInstant(),
-                    returnId = ReturnId(record.returnId.toUuid())
+                    returnId = ReturnId(record.returnId.toUuid()),
+                    captureId = record.captureId,
+                    amount
                 )
-            )
+            }
             is AvroReturnRefunded -> binding {
                 ReturnRefunded(
                     orderId = OrderId(record.orderId.toUuid()),

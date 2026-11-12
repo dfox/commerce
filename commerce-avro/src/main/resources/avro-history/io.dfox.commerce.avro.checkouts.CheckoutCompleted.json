@@ -17,5 +17,11 @@
       "type" : "long",
       "logicalType" : "timestamp-nanos"
     }
+  }, {
+    "name" : "reservationId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
   } ]
 } ]

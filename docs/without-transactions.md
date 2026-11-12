@@ -2,7 +2,7 @@
 
 [← README](../README.md)
 
-This is a plan for saving events without Kafka transactions, and nothing in it is built yet. Each phase leaves the build passing and the server working as before, so the work can stop after either one.
+This is a plan for saving events without Kafka transactions. Phase 1 is done. Each phase leaves the build passing and the server working as before, so the work can stop after either one.
 
 ## Why there are transactions now
 
@@ -29,51 +29,36 @@ Transactions bring costs of their own:
 
 Neither uses a timestamp. Epochs come from a counter and order comes from the log, as now.
 
-## Phase 1: integration events derived from the domain topics
+## Phase 1: integration events derived from the domain topics (done)
 
-**A translator publishes sales' integration events.** A new subscription, `sales-from-checkouts`, reads the `checkouts` topic, and `sales-from-orders` reads `orders`. Both publish what `integrationEventFor` gives to `sales`. The repositories go back to saving with `record(event)`. The translator only moves events between topics, so it's infrastructure, in `infrastructure.sales`, as the repositories are.
+**A translator publishes sales' integration events.** `sales-from-checkouts` reads the `checkouts` topic and `sales-from-orders` reads `orders`, and each is an `IntegrationEventTranslator`, in `infrastructure.messaging`, that publishes what `integrationEventFor` gives to `sales`. The repositories save with `record(event)` and write to their own topic alone. See [Translating a change for other contexts](processes.md#translating-a-change-for-other-contexts).
 
-**The translator needs what the integration event says, and the event should carry it.** Today `integrationEventFor` reads the aggregate as well as the event. The translator would have to read it from the repository's copy, which is at the topic's end rather than at that event. Instead, every event that other contexts hear of carries what they need:
+**Events carry what their integration events need.** `integrationEventFor` is on each event family's companion, `CheckoutEvent` and `OrderEvent`, and works from the event alone, since the aggregate may have moved on by the time the translator reads it:
 
-| Event | Reads from the aggregate today | Change |
+| Event | Read from the aggregate before | Now carries |
 |---|---|---|
-| `CheckoutCompleted` → `CheckoutPaid` | `reservationId` | `CheckoutCompleted` carries `reservationId` |
-| `ReturnRestocked` → `RefundRequested` | `captureId` and the return's amount | `ReturnRestocked` carries `captureId` and `amount` |
-| Every other order event | Nothing beyond the event | None |
+| `CheckoutCompleted` → `CheckoutPaid` | `reservationId` | `reservationId` |
+| `ReturnRestocked` → `RefundRequested` | `captureId` and the return's amount | `captureId` and `amount` |
 
-`integrationEventFor` then becomes a function of the event alone, on the event family's companion, so nothing can translate an event with state from after it.
+**Topics written before this can't be read.** The new fields have no defaults, so the domain never sees a missing value, and the two records' schema histories start again with them. Older topics have to be cleared with `./reset.sh`. That was chosen over nullable fields or filling values in from the aggregate. For the same reason, a translator starts from the beginning of its topic, which is empty after a reset.
 
-**Old records have no values for the new fields.** Each new field needs a default in the IDL, so it's null in older records, as `SchemaHistoryTest` requires. The domain fields stay non-null, so the domain doesn't have to deal with missing values. The repository fills them in from the aggregate when it reads an old record back. The translator reads an old record the same way, so it needs the repository only for records written before this change. `recordSchemas` records the new schemas.
+**Partitions line up.** An order has its checkout's ID, and sales events are keyed by order, so a checkout's, order's and sales' records with the same key are in the same partition number. A translator publishes through the sales topic's `AggregateLog`, so only the partition's owner writes it, in a transaction under the partition's ID, fenced as a save is. `SourceRulesTest` lets `IntegrationEventTranslator` use an `AggregateLog`, as well as repositories.
 
-**Partitions already line up.** An order has its checkout's ID, and the sales events are keyed by order, so checkout, order and sales records with the same key are all in the same partition number. The node that owns `p7` translates `p7`'s checkout and order records into `sales` `p7`.
+**A second copy is passed over by its reader, not prevented by its writer.** The plan had the translator read its own output to write each integration event once. That needed the log to keep each record's source position and read back a partition's last records, which `EventLog` can't do. Instead:
 
-**A crash can publish an integration event twice.** That breaks one reader today:
+- A translator that stops after publishing, before acknowledging its event, publishes the integration event again. The group acknowledges each event before handling the next, and only the partition's owner publishes, so the second copy comes straight after the first among what that translator publishes to the partition.
+- `inventory-from-sales` and `payments-from-sales` already allow for a repeat.
+- `product-sales` remembers, for each partition, the last sale or refund it counted, and passes over the same one straight after itself. That's one value per partition, so it still remembers nothing per order, and a rebuild does the same.
 
-| Reader | Handles a second copy? |
-|---|---|
-| `inventory-from-sales` | Committing a reservation or restocking under a restock ID that's already done changes nothing *(inferred: check while doing this)* |
-| `payments-from-sales` | Refunds carry an idempotency key *(inferred: check while doing this)* |
-| `product-sales` | **No.** It skips records at or before its place in the log. A second copy has a later position, so it would count the sale twice. |
+This relies on the group acknowledging each record before the next. If acknowledgements were batched, as known gap 26 suggests, a crash could repeat a run of integration events, and `product-sales` would need to remember more.
 
-Rather than changing every reader, the translator should **write each integration event once**:
+**A translation that keeps failing becomes a dead letter**, after the log's limit of about 80 seconds, as any subscription's failure does, and its integration event waits until it's replayed. That's in known gap 20.
 
-- **Each `sales` record names its source**, the source topic's position, in a Kafka header (as a field of the in-memory record).
-- **The owner is the only writer.** The node that owns a `sales` partition is the only one that writes to it.
-- **It resumes from its own output.** When the owner takes the partition over, it reads the last records it wrote there. For each source topic it starts after the last source position it finds, not at the group's committed place.
+**Integration events arrive a little later**, after one more consumer hop, and `CheckoutPaid` and `SaleRecorded` now come from two topics, so their order can change. Nothing relies on it *(inferred)*.
 
-Readers then stay as they are. Once phase 2's fencing is in, a node that lost its partition can't add copies either. Until then, the transaction fences it.
+**What went:** `alsoPublish`, and `publishTogether` with several publications. `LogTransactions.publish` takes an `AggregateChange` of one record, still in a transaction, for fencing, until phase 2.
 
-**A translator that fails turns into a dead letter.** It retries as any subscription does, and gives up after the log's limit, about 80 seconds, which is what known gap 20 describes. The source event then becomes a dead letter, and until someone replays it, its stock isn't sold or its refund isn't asked for. A transaction can't partly fail, so this risk is new. It's accepted: a translator that never gave up would hold up its whole partition for as long as `sales` was down. It goes in the known gaps beside gap 20.
-
-**Integration events arrive a little later**, after one more consumer hop. Nothing I found relies on `CheckoutPaid` and `SaleRecorded` arriving in a particular order *(inferred)*. Their order can change, because they now come from two topics.
-
-**What goes:** `alsoPublish`, `Publication` and `publishTogether` with several publications. The transactions stay, for fencing, until phase 2.
-
-**Tests:**
-- A purchase and a return still settle, through the translator.
-- A translator that stops after publishing and before acknowledging doesn't publish again on restart.
-- `product-sales` counts each sale once after that restart.
-- `ClusterTest`'s purchase across two nodes still settles.
+**Tests:** `IntegrationEventTranslatorTest` checks what's published, that a group that acknowledged an event doesn't publish it again, and that a lost confirmation publishes it twice. `StoredProductSalesReportTest` checks that a sale and a refund published twice in a row are counted once, kept up and rebuilt alike. The service tests that read sales run a translator.
 
 ## Phase 2: fencing in the log
 
@@ -109,9 +94,9 @@ Records written before the marker stay valid, since the old owner was still the 
 
 ## Comparison
 
-| | Now | After both phases |
+| | Before | After both phases |
 |---|---|---|
-| A change other contexts hear of | Written with the change, as one transaction | Derived afterwards and written once, a little later |
+| A change other contexts hear of | Written with the change, as one transaction | Derived afterwards, at least once, a little later |
 | A stale owner's write | Refused by Kafka | Written, but never delivered to any reader, and its save fails |
 | Per save | One transaction, with its markers | One write |
 | New moving parts | | Two translator subscriptions, an epoch on every record, claim markers and a takeover hook |
@@ -121,6 +106,7 @@ Records written before the marker stay valid, since the old owner was still the 
 
 - **A translator gives up as a subscription does**, after the log's limit, and its event becomes a dead letter.
 - **Events carry what their integration events need**, so `ReturnRestocked` carries `captureId` and the amount, and `CheckoutCompleted` its `reservationId`.
+- **Topics written before that need a reset**, rather than nullable fields.
 
 ## Fixed before phase 1: a new owner checked saves against a copy that was behind
 

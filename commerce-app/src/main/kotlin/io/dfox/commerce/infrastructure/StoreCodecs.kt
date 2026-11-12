@@ -73,6 +73,7 @@ object StoreCodecs {
         event(FakePaymentProcessor.LATEST, PaymentWebhookAvro),
         state(StoredProductSalesReport.LINES, StoredProductSalesLineAvro),
         number(StoredProductSalesReport.ORDERS),
+        text(StoredProductSalesReport.LAST_COUNTED),
         state(EventSourcedDeadLetterRepository.DEAD_LETTERS, StoredDeadLetterAvro),
         number(EventSourcedDeadLetterRepository.WAITING_COUNTS),
         text(StreamOwners.OWNERS)

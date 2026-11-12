@@ -9,13 +9,10 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import io.dfox.commerce.domain.sales.order.*
 import io.dfox.commerce.domain.Page
-import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
-import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryLogTransactions
-import io.dfox.commerce.infrastructure.messaging.Publication
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
@@ -26,14 +23,14 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
 /**
  * Orders saved as their events in the orders topic, with each one's current state kept in the
  * store. Orders are locked optimistically, as carts are: a change is saved only if the order is
- * still at the version it was decided from. What other contexts should hear of a change goes to
- * [sales] in the same transaction. Orders are indexed newest first, so a page is read from its
+ * still at the version it was decided from. What other contexts should hear of a change is
+ * published afterwards, from the orders topic, by an `IntegrationEventTranslator`. Orders are
+ * indexed newest first, so a page is read from its
  * starting place rather than by sorting every order, and each return names its order, so finding
  * an order by a return reads one key.
  */
 class EventSourcedOrderRepository(
     orders: AggregateLog<OrderEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.orders), InMemoryLogTransactions),
-    private val sales: EventLog<SalesIntegrationEvent> = InMemoryEventLog(TopicSpecs.sales),
     store: Store = InMemoryStore()
 ) : EventSourcedRepository<OrderId, OrderEvent>(orders, store, OrderEvent::orderId), OrderRepository {
 
@@ -62,11 +59,10 @@ class EventSourcedOrderRepository(
     private suspend fun saveHere(event: OrderEvent): Result<Unit, OrderRepositoryError> =
         withLock(event.orderId) {
             val order = store.find(ORDERS, event.orderId.toString())
-            val saved = if (event is OrderPlaced) {
+            if (event is OrderPlaced) {
                 if (order != null) {
                     return@withLock Err(OrderAlreadyExists(event.orderId))
                 }
-                Order.applyPlaced(event)
             }
             else if (order == null) {
                 return@withLock Err(OrderNotFound(event.orderId))
@@ -74,12 +70,7 @@ class EventSourcedOrderRepository(
             else if (order.version != event.sequenceNumber - 1) {
                 return@withLock Err(OrderVersionConflict(event.orderId, expected = event.sequenceNumber - 1, actual = order.version))
             }
-            else {
-                order.applyEvent(event)
-            }
-            // Applied ahead of saving only to learn what sales should hear, so nothing is kept from it
-            val told = saved.integrationEventFor(event)
-            record(event, alsoPublish = listOfNotNull(told?.let { Publication(sales, it) }))
+            record(event)
             Ok(Unit)
         }
 

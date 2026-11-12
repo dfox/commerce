@@ -100,6 +100,20 @@ class StoredProductSalesReportTest {
     }
 
     @Test
+    fun testASalePublishedTwiceInARowIsCountedOnce() = runBlocking {
+        val sale = sale(2)
+        val refund = refundOf(sale)
+        // As a translator publishes each again when it stops before acknowledging its event
+        listOf(sale, sale, refund, refund).forEach { publish(it) }
+
+        val _ = report.subscription.runOnce()
+
+        assertEquals(0, unitsSold())
+        assertEquals(1, report.findSales().orders)
+        assertEquals(report.findSales(), report.rebuild())
+    }
+
+    @Test
     fun testARebuildForgetsProductsThatNoLongerSold() = runBlocking {
         // Sold before the store was last built, such as in a log that has since been reset
         val other = ProductId.random().toString()

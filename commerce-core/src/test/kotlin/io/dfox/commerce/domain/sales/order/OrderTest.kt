@@ -242,7 +242,16 @@ class OrderTest {
             started.applyEvent(ReturnRefundFailed(id, sequenceNumber = 2, createdAt = at, returnId))
         }
         assertFailsWith<IllegalStateException> {
-            started.applyEvent(ReturnRestocked(OrderId.random(), sequenceNumber = 2, createdAt = at, returnId))
+            started.applyEvent(
+                ReturnRestocked(
+                    OrderId.random(),
+                    sequenceNumber = 2,
+                    createdAt = at,
+                    returnId,
+                    captureId = "cap_test",
+                    amount = Money.usd(1000).unwrap()
+                )
+            )
         }
         assertNull(placed().findReturn(returnId))
     }
@@ -250,7 +259,6 @@ class OrderTest {
     @Test
     fun testPublishesASaleWithWhatEachLineCost() {
         val placed = Order.place(id, cartId, lines = listOf(lamp, desk), captureId = "cap_test", placedAt = at)
-        val order = Order.applyPlaced(placed)
 
         assertEquals(
             SaleRecorded(
@@ -261,7 +269,7 @@ class OrderTest {
                 ),
                 total = Money.usd(27000).unwrap()
             ),
-            order.integrationEventFor(placed)
+            OrderEvent.integrationEventFor(placed)
         )
     }
 
@@ -276,15 +284,15 @@ class OrderTest {
 
         assertEquals(
             ReturnAccepted(id, returnId, restockId = RestockId(returnId.value), lines = listOf(returnedLamp)),
-            returning.integrationEventFor(started)
+            OrderEvent.integrationEventFor(started)
         )
         assertEquals(
             RefundRequested(id, returnId, captureId = "cap_test", amount = Money.usd(1000).unwrap()),
-            awaitingRefund.integrationEventFor(restocked)
+            OrderEvent.integrationEventFor(restocked)
         )
         assertEquals(
             RefundIssued(id, returnId, lines = listOf(returnedLamp), amount = Money.usd(1000).unwrap()),
-            awaitingRefund.applyEvent(refunded).integrationEventFor(refunded)
+            OrderEvent.integrationEventFor(refunded)
         )
     }
 }

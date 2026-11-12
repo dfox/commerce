@@ -54,6 +54,7 @@ object CheckoutAvro : AvroMapping<CheckoutEvent> {
                 .setCheckoutId(event.checkoutId.value.toAvro())
                 .setSequenceNumber(event.sequenceNumber)
                 .setCreatedAt(event.createdAt.toAvro())
+                .setReservationId(event.reservationId.value.toAvro())
                 .build()
             is CheckoutEnded -> AvroCheckoutEnded.newBuilder()
                 .setCheckoutId(event.checkoutId.value.toAvro())
@@ -94,7 +95,8 @@ object CheckoutAvro : AvroMapping<CheckoutEvent> {
                 CheckoutCompleted(
                     CheckoutId(record.checkoutId.toUuid()),
                     sequenceNumber = record.sequenceNumber,
-                    createdAt = record.createdAt.toInstant()
+                    createdAt = record.createdAt.toInstant(),
+                    reservationId = ReservationId(record.reservationId.toUuid())
                 )
             )
             is AvroCheckoutEnded -> Ok(

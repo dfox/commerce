@@ -42,6 +42,7 @@ protocol Checkouts {
         uuid checkoutId;
         int sequenceNumber;
         @logicalType("timestamp-nanos") long createdAt;
+        uuid reservationId;
     }
 
     record CheckoutEnded {

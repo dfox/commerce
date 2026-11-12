@@ -121,7 +121,7 @@ class CheckoutTest {
         val checkout = started()
 
         assertFailsWith<IllegalStateException> {
-            checkout.applyEvent(CheckoutCompleted(id, sequenceNumber = 1, createdAt = at))
+            checkout.applyEvent(CheckoutCompleted(id, sequenceNumber = 1, createdAt = at, checkout.reservationId))
         }
         assertFailsWith<IllegalStateException> {
             checkout.applyEvent(CheckoutCompletionBegan(id, sequenceNumber = 2, createdAt = at))
@@ -129,12 +129,11 @@ class CheckoutTest {
     }
 
     @Test
-    fun testPublishesOnlyThatItWasPaidFor() {
+    fun testPublishesOnlyThatItWasPaidForWithTheReservationItSells() {
         val checkout = completing()
-        val completedEvent = assertNotNull(checkout.completing).complete(at)
-        val completed = checkout.applyEvent(completedEvent)
+        val completed = assertNotNull(checkout.completing).complete(at)
 
-        assertEquals(CheckoutPaid(id, completed.reservationId), completed.integrationEventFor(completedEvent))
-        assertNull(started().integrationEventFor(CheckoutCompletionBegan(id, sequenceNumber = 1, createdAt = at)))
+        assertEquals(CheckoutPaid(id, checkout.reservationId), CheckoutEvent.integrationEventFor(completed))
+        assertNull(CheckoutEvent.integrationEventFor(CheckoutCompletionBegan(id, sequenceNumber = 1, createdAt = at)))
     }
 }

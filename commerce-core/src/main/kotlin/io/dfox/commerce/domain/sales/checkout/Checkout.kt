@@ -8,8 +8,6 @@ import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.domain.catalog.published.ProductId
-import io.dfox.commerce.domain.sales.published.CheckoutPaid
-import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import kotlin.time.Instant
 
 /**
@@ -169,13 +167,6 @@ data class Checkout private constructor(
             CheckoutStatus.Completed, is CheckoutStatus.Ended -> Err(CheckoutClosed(status))
         }
 
-    /** What the other contexts hear of [event], or null if it's nothing they need */
-    fun integrationEventFor(event: CheckoutEvent): SalesIntegrationEvent? =
-        when (event) {
-            is CheckoutCompleted -> CheckoutPaid(id, reservationId)
-            is CheckoutStarted, is CheckoutCompletionBegan, is CheckoutCompletionAbandoned, is CheckoutEnded -> null
-        }
-
     /** The checkout as the request paying for it sees it, if one is */
     val completing: CompletingCheckout?
         get() = if (status == CheckoutStatus.Completing) Paying() else null
@@ -197,7 +188,7 @@ data class Checkout private constructor(
             CheckoutCompletionAbandoned(id, sequenceNumber = version + 1, createdAt = at)
 
         override fun complete(at: Instant): CheckoutEvent =
-            CheckoutCompleted(id, sequenceNumber = version + 1, createdAt = at)
+            CheckoutCompleted(id, sequenceNumber = version + 1, createdAt = at, reservationId)
     }
 
     fun applyEvent(event: CheckoutEvent): Checkout {

@@ -48,9 +48,9 @@ import kotlin.time.Duration.Companion.seconds
  * and its positions are read again from the store when its streams change. See docs/cluster.md.
  *
  * A read runs the projection first too, so it sees every event the topic had when it was asked,
- * not only those saved by this repository. A save publishes to other logs before its own copy has
- * its event, so another context can hear of the change straight away, and its handler would
- * otherwise read a copy that doesn't show it yet. Reads waiting together share a run, as saves do.
+ * not only those saved by this repository. Another context can hear of a change before this
+ * copy has its event, since a translator reads the topic too, and its handler would otherwise read
+ * a copy that doesn't show it yet. Reads waiting together share a run, as saves do.
  *
  * If recording or projecting fails, or the caller stops waiting, the topic may have the event
  * while the store doesn't, so that aggregate can't be trusted until the projection has run again,
@@ -228,13 +228,10 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
         }
     }
 
-    /**
-     * Records [event], with what other logs hear of it, and returns once the store has it. Its
-     * aggregate's lock must be held.
-     */
-    protected suspend fun record(event: E, alsoPublish: List<Publication<*>> = emptyList()) {
+    /** Records [event], and returns once the store has it. Its aggregate's lock must be held. */
+    protected suspend fun record(event: E) {
         try {
-            projectThrough(aggregates.record(event, alsoPublish))
+            projectThrough(aggregates.record(event))
         } catch (e: Exception) {
             // Cancellation included, since the event can be in the topic without the store having it
             unsure.add(keyOf(event))

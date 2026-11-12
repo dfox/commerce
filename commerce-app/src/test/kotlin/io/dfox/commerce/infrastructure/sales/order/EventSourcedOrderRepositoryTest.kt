@@ -1,9 +1,6 @@
 package io.dfox.commerce.infrastructure.sales.order
 
 
-import io.dfox.commerce.domain.sales.published.ReturnAccepted
-import io.dfox.commerce.domain.sales.published.SaleRecorded
-import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.domain.sales.published.ReturnId
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.catalog.product.sku
@@ -32,11 +29,8 @@ import io.dfox.commerce.infrastructure.messaging.storeIn
 class EventSourcedOrderRepositoryTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
-    private val sales = InMemoryEventLog(TopicSpecs.sales)
     private val orders = InMemoryEventLog(TopicSpecs.orders)
-    private val repository = EventSourcedOrderRepository(storeIn(orders), sales)
-
-    private suspend fun published() = sales.events()
+    private val repository = EventSourcedOrderRepository(storeIn(orders))
 
     private fun placed(id: OrderId = OrderId.random(), placedAt: Instant = at) =
         Order.place(
@@ -142,20 +136,6 @@ class EventSourcedOrderRepositoryTest {
     }
 
     @Test
-    fun testPublishesEachSavedSaleToSalesButNotARefusedOne() = runBlocking {
-        val first = placed()
-        val second = placed()
-        repository.save(first).unwrap()
-        repository.save(second).unwrap()
-        val _ = repository.save(first).getError()
-
-        // Each order is its own key, so the log keeps no order between them
-        val sold = published().map { (it as SaleRecorded).orderId }
-        assertEquals(2, sold.size)
-        assertEquals(setOf(first.orderId, second.orderId), sold.toSet())
-    }
-
-    @Test
     fun testSavesAChangeOnlyAtTheNextVersion() = runBlocking {
         val order = placed()
         repository.save(order).unwrap()
@@ -171,10 +151,7 @@ class EventSourcedOrderRepositoryTest {
             OrderVersionConflict(order.orderId, expected = 0, actual = 1),
             repository.save(started).getError()
         )
-        assertEquals(
-            listOf(SaleRecorded::class, ReturnAccepted::class),
-            published().map { it::class }
-        )
+        assertEquals(listOf(OrderPlaced::class, ReturnStarted::class), orders.events().map { it::class })
         assertEquals(order.orderId, repository.findByReturn(returnId)?.id)
         assertNull(repository.findByReturn(ReturnId.random()))
     }
@@ -185,7 +162,7 @@ class EventSourcedOrderRepositoryTest {
 
         assertEquals(
             OrderNotFound(orderId),
-            repository.save(ReturnRestocked(orderId, sequenceNumber = 1, createdAt = at, ReturnId.random())).getError()
+            repository.save(ReturnRefundFailed(orderId, sequenceNumber = 1, createdAt = at, ReturnId.random())).getError()
         )
     }
 
@@ -195,7 +172,7 @@ class EventSourcedOrderRepositoryTest {
         val newer = placed(placedAt = at + 1.minutes)
         listOf(older, newer).forEach { repository.save(it).unwrap() }
 
-        val rebuilt = EventSourcedOrderRepository(storeIn(orders), sales)
+        val rebuilt = EventSourcedOrderRepository(storeIn(orders))
 
         assertEquals(listOf(newer.orderId, older.orderId), rebuilt.findPage(after = null, size = 10).items.map { it.id })
         assertEquals(repository.findById(older.orderId), rebuilt.findById(older.orderId))

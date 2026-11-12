@@ -14,9 +14,10 @@ import org.apache.kafka.clients.producer.ProducerRecord
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Publishes to several topics in one Kafka transaction, which consumers reading only committed
- * records see all of or none of. Each stream a node owns has a transactional producer of its own,
- * so changes in different streams don't wait for each other, and changes in one take turns.
+ * Publishes each aggregate's change in a Kafka transaction. Each stream a node owns has a
+ * transactional producer of its own, whose ID is the stream's, so the stream's next owner fences
+ * this one's off. Changes in different streams don't wait for each other, and changes in one take
+ * turns.
  */
 internal class KafkaTransactions(private val connection: KafkaConnection) : LogTransactions, AutoCloseable {
 
@@ -32,19 +33,19 @@ internal class KafkaTransactions(private val connection: KafkaConnection) : LogT
     private val writers = ConcurrentHashMap<String, Writer>()
 
     /**
-     * Each record is written inside the transaction, so a record that can't be written aborts it
-     * too. Committing waits for every record, so each one's position is known once it's done.
+     * The record is written inside the transaction, so one that can't be written aborts it too.
+     * Committing waits for the record, so its position is known once it's done.
      */
-    override suspend fun publishTogether(change: AggregateChange): List<LogPosition> {
+    override suspend fun publish(change: AggregateChange): LogPosition {
         val writer = writers.computeIfAbsent(change.stream) { Writer() }
         return writer.lock.withLock {
             withContext(Dispatchers.IO) {
                 val producer = writer.producer ?: connection.transactionalProducer(change.stream).also { writer.producer = it }
                 try {
                     producer.beginTransaction()
-                    val sent = change.publications.map { publication -> producer.send(publication.toRecord()) }
+                    val sent = producer.send(change.publication.toRecord())
                     producer.commitTransaction()
-                    sent.map { future -> future.get().let { PartitionOffset(it.partition(), it.offset()) } }
+                    sent.get().let { PartitionOffset(it.partition(), it.offset()) }
                 } catch (e: Exception) {
                     abandon(writer, producer)
                     throw e

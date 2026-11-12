@@ -4,6 +4,11 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.sales.published.CheckoutPaid
+import io.dfox.commerce.domain.sales.published.RefundIssued
+import io.dfox.commerce.domain.sales.published.RefundRequested
+import io.dfox.commerce.domain.sales.published.ReturnAccepted
+import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.cluster.ClusterNodes
 import io.dfox.commerce.infrastructure.cluster.NodeAnswer
@@ -42,7 +47,10 @@ import kotlin.uuid.Uuid
  * Sales kept in a store and kept up to date from sales' log by a subscription: each product's
  * line, the number of orders, and how far through the log they've got. An event at or before that
  * place has been counted already, so one that's delivered again, or that a rebuild has read, is
- * passed over, without remembering every order. A rebuild reads the log again and can overlap the
+ * passed over, without remembering every order. An event can also be in the log twice, since a
+ * translator publishes at least once, but the second copy comes straight after the first among
+ * the order's events, so each stream remembers the last sale or refund it counted, and passes
+ * over the same one again. A rebuild reads the log again and can overlap the
  * subscription, so the lock keeps each change whole.
  *
  * Each stream of the log is counted on its own, under keys of its own, and the streams are added
@@ -120,11 +128,27 @@ class StoredProductSalesReport(
         lock.withLock {
             val positions = mutableMapOf<String, LogPosition>()
             val byStream = streams.associateWithTo(mutableMapOf()) { ProductSales.EMPTY }
+            val lastCounted = mutableMapOf<String, String>()
             salesLog.readAll(streams = { it in byStream }).collect { record ->
-                positions[record.position.stream] = record.position
-                byStream[record.position.stream] = byStream.getValue(record.position.stream).apply(eventOf(record))
+                val stream = record.position.stream
+                val event = eventOf(record)
+                val countedAs = countedAs(event)
+                positions[stream] = record.position
+                if (countedAs == null || countedAs != lastCounted[stream]) {
+                    byStream[stream] = byStream.getValue(stream).apply(event)
+                    countedAs?.let { lastCounted[stream] = it }
+                }
             }
             val changes = StoreChanges()
+            streams.forEach { stream ->
+                val counted = lastCounted[stream]
+                if (counted == null) {
+                    changes.delete(LAST_COUNTED, stream)
+                }
+                else {
+                    changes.put(LAST_COUNTED, stream, counted)
+                }
+            }
             // Products are never deleted, so this is never more than the catalog
             store.findMembers(SOLD, after = null, limit = Int.MAX_VALUE)
                 .map { key -> ProductId(Uuid.parse(key)) }
@@ -179,8 +203,14 @@ class StoredProductSalesReport(
         if (positions[record.position.stream]?.reaches(record.position) == true) {
             return
         }
-        val total = revenue.value ?: load().revenue
         val stream = record.position.stream
+        val countedAs = countedAs(event)
+        if (countedAs != null && countedAs == store.find(LAST_COUNTED, stream)) {
+            // The same sale or refund again, so only the place in the log moves on
+            write(StoreChanges(), emptyMap(), mapOf(stream to record.position), known = positions)
+            return
+        }
+        val total = revenue.value ?: load().revenue
         val products = ProductSales.productsChangedBy(event)
         val found = store.findAll(LINES, products.map { lineKey(it, stream) })
         val before = ProductSales.of(
@@ -188,8 +218,10 @@ class StoredProductSalesReport(
             store.find(ORDERS, stream) ?: 0
         )
         val after = before.apply(event)
+        val changes = StoreChanges()
+        countedAs?.let { changes.put(LAST_COUNTED, stream, it) }
         // Only this stream's place is written, since another node may be counting the others
-        write(StoreChanges(), mapOf(stream to after), mapOf(stream to record.position), known = positions)
+        write(changes, mapOf(stream to after), mapOf(stream to record.position), known = positions)
         revenue.value = total + after.revenue - before.revenue
     }
 
@@ -232,6 +264,17 @@ class StoredProductSalesReport(
         }
     }
 
+    /**
+     * The sale or refund that [event] counts, which is never counted twice in a row, or null if it
+     * changes no sales
+     */
+    private fun countedAs(event: SalesIntegrationEvent): String? =
+        when (event) {
+            is SaleRecorded -> "sale ${event.orderId}"
+            is RefundIssued -> "refund ${event.returnId}"
+            is CheckoutPaid, is ReturnAccepted, is RefundRequested -> null
+        }
+
     /** The key of [productId]'s line in [stream] */
     private fun lineKey(productId: ProductId, stream: String) = "$productId@$stream"
 
@@ -247,6 +290,9 @@ class StoredProductSalesReport(
 
         /** How many orders each stream has had */
         val ORDERS = ValueSpec<Int>("sales-orders")
+
+        /** The last sale or refund each stream counted, as [countedAs] names it */
+        val LAST_COUNTED = ValueSpec<String>("sales-last-counted")
         const val SOLD = "products-sold"
 
         // The sales aren't a log's copy, so their place in sales' log is kept under a name of their own

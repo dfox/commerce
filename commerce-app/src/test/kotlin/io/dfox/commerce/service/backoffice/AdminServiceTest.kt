@@ -26,6 +26,9 @@ import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.service.backoffice.AdminServiceError.*
 import io.dfox.commerce.infrastructure.inventory.testInventory
 import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
+import io.dfox.commerce.infrastructure.messaging.salesTranslator
+import io.dfox.commerce.infrastructure.messaging.storeIn
+import io.dfox.commerce.domain.sales.order.OrderEvent
 import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
 import io.dfox.commerce.domain.sales.order.Order
 import io.dfox.commerce.domain.sales.published.OrderId
@@ -75,7 +78,9 @@ class AdminServiceTest {
     private val productRepository = InterleavingProductRepository()
     private val inventory = testInventory()
     private val salesLog = InMemoryEventLog(TopicSpecs.sales)
-    private val orderRepository = EventSourcedOrderRepository(sales = salesLog)
+    private val ordersLog = InMemoryEventLog(TopicSpecs.orders)
+    private val orderRepository = EventSourcedOrderRepository(storeIn(ordersLog))
+    private val salesFromOrders = salesTranslator("sales-from-orders", ordersLog, salesLog, OrderEvent.Companion::integrationEventFor)
     private val serviceLog = RecordingServiceLog()
     private val service = AdminService(
         productRepository,
@@ -373,9 +378,10 @@ class AdminServiceTest {
         assertEquals(ProductRefused(ProductNotFound(id)), service.findProductHistory(id).getError())
     }
 
-    /** Saves [order], which publishes its sale to sales' log, where a rebuild reads it */
+    /** Saves [order], and publishes its sale to sales' log, where a rebuild reads it */
     private suspend fun recordSale(order: OrderPlaced) {
         orderRepository.save(order).unwrap()
+        val _ = salesFromOrders.runOnce()
     }
 
     @Test

@@ -208,7 +208,7 @@ class AvroMappingTest {
                 started,
                 CheckoutCompletionBegan(checkoutId, sequenceNumber = 1, createdAt = at),
                 CheckoutCompletionAbandoned(checkoutId, sequenceNumber = 2, createdAt = at),
-                CheckoutCompleted(checkoutId, sequenceNumber = 2, createdAt = at)
+                CheckoutCompleted(checkoutId, sequenceNumber = 2, createdAt = at, started.reservationId)
             ) + ended
         )
     }
@@ -229,7 +229,14 @@ class AvroMappingTest {
             listOf(
                 placed,
                 ReturnStarted(orderId, sequenceNumber = 1, createdAt = at, returnId, returnLines),
-                ReturnRestocked(orderId, sequenceNumber = 2, createdAt = at, returnId),
+                ReturnRestocked(
+                    orderId,
+                    sequenceNumber = 2,
+                    createdAt = at,
+                    returnId,
+                    captureId = "cap_1",
+                    amount = twenty
+                ),
                 ReturnRefunded(orderId, sequenceNumber = 3, createdAt = at, returnId, refundId = "re_1", returnLines),
                 ReturnRefundFailed(orderId, sequenceNumber = 3, createdAt = at, returnId)
             )

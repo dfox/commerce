@@ -15,13 +15,6 @@ import kotlin.uuid.toKotlinUuid
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.published.Sku
-import io.dfox.commerce.domain.inventory.published.RestockId
-import io.dfox.commerce.domain.sales.published.RefundIssued
-import io.dfox.commerce.domain.sales.published.RefundRequested
-import io.dfox.commerce.domain.sales.published.ReturnAccepted
-import io.dfox.commerce.domain.sales.published.SaleRecorded
-import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
-import io.dfox.commerce.domain.sales.published.SalesLine
 
 /**
  * What was bought, as it was at the time, so that later changes to the product don't alter it. It
@@ -141,46 +134,6 @@ data class Order private constructor(
     fun findReturn(returnId: ReturnId): OrderReturn? = returns.find { it.id == returnId }
 
     /**
-     * What the other contexts hear of [event], which this order has just applied, or null if it's
-     * nothing they need. A return's restock is named after the return, so inventory can't take the
-     * same return back twice.
-     */
-    fun integrationEventFor(event: OrderEvent): SalesIntegrationEvent? =
-        when (event) {
-            is OrderPlaced ->
-                SaleRecorded(
-                    orderId = id,
-                    lines = lines.map { line -> SalesLine(line.productId, line.quantity, line.lineTotal) },
-                    total
-                )
-            is ReturnStarted ->
-                ReturnAccepted(
-                    orderId = id,
-                    event.returnId,
-                    restockId = RestockId(event.returnId.value),
-                    lines = event.lines.toSalesLines()
-                )
-            is ReturnRestocked ->
-                RefundRequested(
-                    orderId = id,
-                    event.returnId,
-                    captureId,
-                    amount = (findReturn(event.returnId) ?: throw IllegalStateException("No return ${event.returnId}")).amount
-                )
-            is ReturnRefunded ->
-                RefundIssued(
-                    orderId = id,
-                    event.returnId,
-                    lines = event.lines.toSalesLines(),
-                    event.amount
-                )
-            is ReturnRefundFailed -> null
-        }
-
-    private fun List<ReturnLine>.toSalesLines(): List<SalesLine> =
-        map { line -> SalesLine(line.productId, line.quantity, line.lineTotal) }
-
-    /**
      * The ID of the return that the request [requestId] starts on this order. The same request
      * always gets the same one, so a request that's sent again is recognised, and another order's
      * request can't get it, so a caller can't reuse another order's return.
@@ -230,12 +183,14 @@ data class Order private constructor(
 
     /** Records that the return's items are back in stock, which follows starting it */
     fun recordRestocked(returnId: ReturnId, at: Instant): Result<OrderEvent, OrderError> =
-        returnAt(returnId, ReturnStatus.Started).map {
+        returnAt(returnId, ReturnStatus.Started).map { orderReturn ->
             ReturnRestocked(
                 orderId = id,
                 sequenceNumber = version + 1,
                 createdAt = at,
-                returnId
+                returnId,
+                captureId,
+                amount = orderReturn.amount
             )
         }
 

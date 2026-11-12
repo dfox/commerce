@@ -86,6 +86,7 @@ import io.dfox.commerce.service.sales.cart.CartServiceError
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.infrastructure.messaging.events
 import io.dfox.commerce.infrastructure.messaging.storeIn
+import io.dfox.commerce.infrastructure.messaging.salesTranslator
 import io.dfox.commerce.infrastructure.inventory.EventSourcedInventoryRepository
 import io.dfox.commerce.infrastructure.inventory.EventSourcedReservationRepository
 import io.dfox.commerce.domain.inventory.ReservationRepository
@@ -112,12 +113,16 @@ class CheckoutServiceTest {
     private val reservations = EventSourcedReservationRepository()
     private val inventory = testInventory(items, reservations)
     private val salesLog = InMemoryEventLog(TopicSpecs.sales)
-    private val checkoutRepository = EventSourcedCheckoutRepository(sales = salesLog)
+    private val checkoutEvents = InMemoryEventLog(TopicSpecs.checkouts)
+    private val checkoutRepository = EventSourcedCheckoutRepository(storeIn(checkoutEvents))
     private val serviceLog = RecordingServiceLog()
+    private val salesFromCheckouts =
+        salesTranslator("sales-from-checkouts", checkoutEvents, salesLog, CheckoutEvent.Companion::integrationEventFor)
 
     /** How inventory sells paid-for stock: it hears of each paid checkout through sales' log */
     private val inventoryReactions = Messaging(
         subscriptions = listOf(
+            salesFromCheckouts,
             Subscription("inventory-from-sales", salesLog, serviceLog) { event ->
                 InventoryService(inventory, serviceLog) { time }.handle(event)
             }
@@ -1244,7 +1249,10 @@ class CheckoutServiceTest {
 
     private suspend fun orders() = orderRepository.findPage(after = null, Page.SIZE).items
 
-    private suspend fun paidCheckouts() = salesLog.events().filterIsInstance<CheckoutPaid>()
+    private suspend fun paidCheckouts(): List<CheckoutPaid> {
+        val _ = salesFromCheckouts.runOnce()
+        return salesLog.events().filterIsInstance<CheckoutPaid>()
+    }
 
     @Test
     fun testTheCaptureWebhookFinishesASaleWhoseRequestStoppedAfterTakingTheMoneyWithoutWaitingForRecovery() = runBlocking {

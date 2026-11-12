@@ -40,6 +40,8 @@ protocol Orders {
         int sequenceNumber;
         @logicalType("timestamp-nanos") long createdAt;
         uuid returnId;
+        string captureId;
+        io.dfox.commerce.avro.Money amount;
     }
 
     record ReturnRefunded {
