@@ -49,6 +49,6 @@ Each context is a package under `domain`, and the same names group `service` and
 
 `testDomainContextsUseOnlyWhatOthersPublish` in `SourceRulesTest` reads every import in `commerce-core`'s domain packages. A context may import its own packages, the shared root such as `Money`, and other contexts' `published` packages. Anything else fails the build. The rule has no list of exceptions: making something available to another context means moving it into the `published` package, which shows in the file tree and in review.
 
-The rule only covers the domain. Services still use other contexts' repositories directly: `CartService` reads the catalog and inventory, and `CheckoutService` coordinates all four. Closing that would mean ports owned by sales, such as "what's available", with adapters in infrastructure that call the other contexts. That's a translation layer for every cross-context call, so it's left as a [known gap](../README.md#bounded-contexts).
+The rule only covers the domain. Services still use other contexts' repositories directly: `CartService` reads the catalog and inventory, and `CheckoutService` coordinates all four. Closing that would mean ports owned by sales, such as "what's available", with adapters in infrastructure that call the other contexts. That's a translation layer for every cross-context call, so it's left as [#33 in the plan](../PLAN.md#33-services-still-use-other-contexts-repositories).
 
-[Checkout](checkout.md) explains how the two now work together.
+[Checkout](checkout.md) explains how the two work together.

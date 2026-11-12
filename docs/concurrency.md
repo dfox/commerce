@@ -17,7 +17,7 @@ The repositories use different strategies because they protect different things.
 
 **Checkouts:** the version check is what lets only one request begin paying for a checkout. Of two completions, or a completion racing a cancel or the sweep, the one that saves second gets a conflict, decides again from the latest checkout, and reports why it can't go ahead, such as `CHECKOUT_IN_PROGRESS`.
 
-**Stock:** many checkouts hold the same popular product at once, so optimistic saves would conflict over and over, and one could give up. `InventoryRepository.change` decides and saves a product's change holding that product's lock, so they take turns instead, and a product never oversells, which `testConcurrentReservationsNeverOversell` checks with 50 at once. Only that product waits, where inventory used to be one lock for everything.
+**Stock:** many checkouts hold the same popular product at once, so optimistic saves would conflict over and over, and one could give up. `InventoryRepository.change` decides and saves a product's change holding that product's lock, so they take turns instead, and a product never oversells, which `testConcurrentReservationsNeverOversell` checks with 50 at once. Only that product waits, so checkouts of different products don't.
 
 **Reservations:** a reservation is changed only by its own steps and the sweep, so they're optimistic, and a step decides again if the sweep got there first. A reservation spans products, so holding every line or none is a [process](domain.md#reservations-are-a-process-across-products) rather than one change, and a request that's short partway gives back what it took.
 
