@@ -8,6 +8,16 @@ This page gives you the design in brief. The [`docs/`](docs) folder goes through
 
 ## Quick start
 
+What you need to install depends on how far you want to go. Running the shop in memory needs only Java, and everything else comes in when you want Kafka and Redis.
+
+| To | You need |
+|---|---|
+| Build and run the server in memory | A JDK, version 17 or later, which Gradle needs to run. Gradle downloads JDK 21 for the build if it can't find one, and Node for the frontend, so you needn't install either |
+| Run `./gradlew check` | Docker, running, since the Kafka and Redis tests start them in containers. On Linux, your user must be able to use Docker without `sudo`, such as by being in the `docker` group |
+| Run on Kafka and Redis, or as a cluster | Docker with Compose (`docker compose`), and bash for the scripts. Compose starts Kafka, Redis and the cluster's balancer, so they needn't be installed |
+
+The first build downloads Gradle, the dependencies, Node and perhaps a JDK, so it needs an internet connection and takes a few minutes.
+
 | Task | Description |
 |---|---|
 | `./gradlew run` | Run the server. The shop is at http://localhost:8080/ and the admin page at http://localhost:8080/admin |
@@ -17,7 +27,7 @@ This page gives you the design in brief. The [`docs/`](docs) folder goes through
 | `./gradlew check` | Run every module's tests, the architecture rules and the frontend's tests and type check. The Kafka and Redis tests start them in Docker, so Docker must be running |
 | `./gradlew build` | Build the project |
 
-Gradle downloads Node and builds the frontend itself, so there's nothing else to install. If you're working on the frontend, [Build and test](docs/build-and-test.md) explains how.
+Gradle builds the frontend itself. If you're working on the frontend, [Build and test](docs/build-and-test.md) explains how.
 
 ## Design at a glance
 
