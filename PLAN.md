@@ -293,14 +293,6 @@ A product's past versions and its history are rebuilt from its creation, so they
 
 The cart and availability only refresh after the user's own actions or on page load, although the SSE stream carries what's needed. Notices pushed to shoppers are out of scope (#5). Whether reloading what's on the page, when an event about it arrives, counts as one is for the user to say.
 
-#### #37. Wire types and their frontend mirrors are kept in step by hand
-
-**Open** · HTTP, frontend
-
-`api.Event` is mirrored by `LogEvent` in `EventLog.tsx`, `ApiError` and `FieldProblem` by `frontend/src/apiError.ts`, and `api.ProductChange` by `frontend/src/productChange.ts`. Each side's compiler catches a missing case on its own side, but nothing checks that the two match.
-
-**Direction.** Generating the TypeScript types from the Kotlin ones, or a test that compares them, would catch a mismatch.
-
 ### Build
 
 #### #38. Gradle warns that the Kotlin Gradle plugin was loaded multiple times

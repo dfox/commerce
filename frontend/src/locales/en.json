@@ -264,6 +264,7 @@
     "stockLimitExceeded": "Too much stock: {{onHand}} + {{received}}",
     "loadOrders": "Could not load the orders",
     "invalidLanguage": "\"{{tag}}\" isn't a valid language",
+    "invalidId": "{{field}}: \"{{actual}}\" isn't a valid ID",
     "loadHistory": "Could not load the product history",
     "loadSales": "Could not load the sales",
     "rebuildSales": "Could not rebuild the sales",

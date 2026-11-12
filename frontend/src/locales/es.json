@@ -270,6 +270,7 @@
     "stockLimitExceeded": "Demasiadas existencias: {{onHand}} + {{received}}",
     "loadOrders": "No se pudieron cargar los pedidos",
     "invalidLanguage": "«{{tag}}» no es un idioma válido",
+    "invalidId": "{{field}}: «{{actual}}» no es un identificador válido",
     "loadHistory": "No se pudo cargar el historial del producto",
     "loadSales": "No se pudieron cargar las ventas",
     "rebuildSales": "No se pudieron reconstruir las ventas",

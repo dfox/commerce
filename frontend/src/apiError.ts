@@ -7,10 +7,10 @@ type Shortage = {
 };
 
 /**
- * Matches FieldProblem.kt on the server. The field is a path such as "translations.es.name".
- * NOT_AN_AMOUNT comes from the form instead, when it can't read the price that was typed.
+ * Matches FieldProblem.kt on the server, which FrontendMirrorTest checks. The field is a path such
+ * as "translations.es.name".
  */
-export type FieldProblem = { field: string } & (
+export type ServerFieldProblem = { field: string } & (
   | { error: "REQUIRED" }
   | { error: "MAX_LENGTH_EXCEEDED"; expected: number; actual: number }
   | { error: "PATTERN_MISMATCH" }
@@ -21,8 +21,11 @@ export type FieldProblem = { field: string } & (
   | { error: "DUPLICATE_KEY"; actual: string }
   | { error: "NO_LANGUAGE"; actual: string }
   | { error: "MALFORMED_LANGUAGE_TAG"; tag: string }
-  | { error: "NOT_AN_AMOUNT" }
+  | { error: "INVALID_UUID"; actual: string }
 );
+
+// NOT_AN_AMOUNT comes from the form instead, when it can't read the price that was typed
+export type FieldProblem = ServerFieldProblem | { field: string; error: "NOT_AN_AMOUNT" };
 
 // Matches DeclineReason in PaymentProcessor.kt on the server
 type DeclineReason = "CARD_DECLINED" | "INSUFFICIENT_FUNDS" | "EXPIRED_CARD" | "PROCESSING_ERROR";
@@ -40,9 +43,9 @@ function declineMessage(reason: DeclineReason): string {
   }
 }
 
-// Matches ApiError.kt on the server
-type ApiError =
-  | { code: "INVALID_PRODUCT"; problems: FieldProblem[] }
+// Matches ApiError.kt on the server, which FrontendMirrorTest checks
+export type ApiError =
+  | { code: "INVALID_PRODUCT"; problems: ServerFieldProblem[] }
   | { code: "DUPLICATE_SKU"; sku: string }
   | { code: "PRODUCT_CHANGED" }
   | { code: "ORDER_CHANGED" }
@@ -69,7 +72,7 @@ type ApiError =
   | { code: "DEAD_LETTER_CHANGED" }
   | { code: "EARLIER_DEAD_LETTER_WAITING"; earlierId: string }
   | { code: "REPLAY_FAILED"; reason: string }
-  | { code: "INVALID_DISMISSAL"; problems: FieldProblem[] };
+  | { code: "INVALID_DISMISSAL"; problems: ServerFieldProblem[] };
 
 function shortageMessage({ name, available }: Shortage): string {
   return available === 0
@@ -127,6 +130,8 @@ function problemMessage(problem: FieldProblem): string {
       return i18n.t("errors.invalidLanguage", { tag: problem.actual });
     case "MALFORMED_LANGUAGE_TAG":
       return i18n.t("errors.invalidLanguage", { tag: problem.tag });
+    case "INVALID_UUID":
+      return i18n.t("errors.invalidId", { field, actual: problem.actual });
     case "NOT_AN_AMOUNT":
       return i18n.t("errors.notAnAmount", { field });
   }

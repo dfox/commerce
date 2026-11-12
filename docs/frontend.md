@@ -26,7 +26,7 @@ A Dismiss button under the list sends the item's `productVersion` to `/acknowled
 
 ## Errors
 
-Each failed action or load is shown in its own band, in a stack at the top of the window, until it's dismissed or 10 seconds pass. `frontend/src/apiError.ts` mirrors `ApiError` and turns each code into a translated message.
+Each failed action or load is shown in its own band, in a stack at the top of the window, until it's dismissed or 10 seconds pass. `frontend/src/apiError.ts` mirrors `ApiError` and turns each code into a translated message. `FrontendMirrorTest` checks that the two match, as [Build and test](build-and-test.md#tests) explains.
 
 ## Admin page
 
@@ -54,7 +54,7 @@ The event log shows the `/events` stream. It's only there to look at, and it doe
 
 Events can arrive out of order, through replay or saves happening at the same time. So the log places them by `createdAt` and then sequence number, not by when they arrived. Duplicates from reconnecting are removed by ID, and the log keeps at most 500 events.
 
-`LogEvent` is a union that mirrors `api.Event`, and each type is formatted by its own case. So when someone adds a new event type, it's a compile error until it has one. An event from a newer server shows as raw JSON, so it isn't lost.
+`LogEvent` is a union that mirrors `api.Event`, and each type is formatted by its own case. So when someone adds a new event type, `FrontendMirrorTest` fails until `LogEvent` has it, and then it's a compile error until it has a case. An event from a newer server shows as raw JSON, so it isn't lost.
 
 ## Internationalization
 

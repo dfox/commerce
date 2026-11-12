@@ -70,8 +70,32 @@ val testFrontend = tasks.register<NpmTask>("testFrontend") {
     doFirst { bundles.get().asFile.deleteRecursively() }
 }
 
+// FrontendMirrorTest writes an example of every wire type that the frontend keeps its own copy of
+val mirrorExamples = layout.buildDirectory.file("frontend-mirror/examples.ts")
+
 tasks.test {
     dependsOn(testFrontend)
+    systemProperty("commerce.frontendMirror.examples", mirrorExamples.get().asFile.path)
+    systemProperty("commerce.frontendMirror.frontend", frontend.dir("src").asFile.path)
+    outputs.file(mirrorExamples)
+}
+
+val checkFrontendMirrors = tasks.register<NpmTask>("checkFrontendMirrors") {
+    description = "Type checks the server's examples of its wire types against the frontend's copies."
+    dependsOn(tasks.npmInstall, tasks.test)
+    args = listOf("run", "check-mirrors")
+    inputs.file(mirrorExamples)
+    inputs.dir(frontend.dir("src"))
+    inputs.files(
+        frontend.file("package.json"),
+        frontend.file("package-lock.json"),
+        frontend.file("tsconfig.json"),
+        frontend.file("tsconfig.mirror.json")
+    )
+}
+
+tasks.check {
+    dependsOn(checkFrontendMirrors)
 }
 
 tasks.processResources {

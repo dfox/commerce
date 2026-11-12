@@ -19,7 +19,19 @@ type StockEvent = Common & { productId: string; quantity: number };
 type ReturnEvent = Common & { orderId: string; returnId: string };
 type CheckoutEvent = Common & { checkoutId: string };
 
-// Matches Event.kt on the server
+type OrderLine = {
+  productId: string;
+  sku: string;
+  name: string;
+  quantity: number;
+  unitPrice: Money;
+  lineTotal: Money;
+  returnable: number;
+};
+
+type ReturnLine = { productId: string; quantity: number; unitPrice: Money; lineTotal: Money };
+
+// Matches Event.kt on the server, which FrontendMirrorTest checks
 export type LogEvent =
   | (CartEvent & { type: "CartCreated" })
   | (CartEvent & { type: "CartItemAdded"; productId: string; productVersion: number; quantity: number })
@@ -82,9 +94,10 @@ export type LogEvent =
       type: "OrderPlaced";
       orderId: string;
       cartId: string;
+      lines: OrderLine[];
       total: Money;
     })
-  | (ReturnEvent & { type: "ReturnStarted"; amount: Money })
+  | (ReturnEvent & { type: "ReturnStarted"; lines: ReturnLine[]; amount: Money })
   | (ReturnEvent & { type: "ReturnRestocked" })
   | (ReturnEvent & { type: "ReturnRefunded"; refundId: string; amount: Money })
   | (ReturnEvent & { type: "ReturnRefundFailed" })

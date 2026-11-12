@@ -97,6 +97,15 @@ describe("responseError", () => {
     ]);
   });
 
+  test("names the field holding an ID that can't be read", async () => {
+    const error = await responseError(
+      jsonResponse({ code: "INVALID_DISMISSAL", problems: [{ field: "id", error: "INVALID_UUID", actual: "abc" }] }, 400),
+      "Could not dismiss the dead letter",
+    );
+
+    assert.equal(error.message, 'id: "abc" isn\'t a valid ID');
+  });
+
   test("falls back to the status for a failure the server doesn't explain", async () => {
     const response = new Response("", { status: 500 });
 

@@ -105,7 +105,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > - Map errors exhaustively: match the service's wrapper, then the domain error inside it. Status codes: 400 for invalid input, 402 for a declined card, 404 (empty body) for something unknown, 409 for a valid request that conflicts with current state, 503 when payment is unavailable. Treat a `ServiceFailure` or an impossible wrapped error as a bug and throw.
 > - Error bodies are `ApiError`: a sealed class with a stable SCREAMING_SNAKE `code` and only the values needed to word a message. The client owns the wording. Field problems are `FieldProblem` with a dotted path, such as `translations.es.name`.
 > - New domain events need a case in their family's `toApi` for `/events`, and that `when` is exhaustive, so the compiler will point to it.
-> - **Keep the frontend in step by hand.** `api.Event` is mirrored by `LogEvent` in `EventLog.tsx`, `ApiError`/`FieldProblem` by `frontend/src/apiError.ts`, and `api.ProductChange` by `frontend/src/productChange.ts`. Nothing checks they match, so change both sides together.
+> - **Keep the frontend in step.** `api.Event` is mirrored by `LogEvent` in `EventLog.tsx`, `ApiError`/`FieldProblem` by `frontend/src/apiError.ts`, and `api.ProductChange` by `frontend/src/productChange.ts`. Change both sides together. `FrontendMirrorTest` needs an example of every new case, and `checkFrontendMirrors` type checks its examples against the frontend's copies, so a mismatch fails `check`.
 
 ---
 
