@@ -16,8 +16,6 @@ dependencies {
     implementation(project(":commerce-kafka"))
     implementation(project(":commerce-store"))
     implementation(project(":commerce-redis"))
-    // How the stored values are written in Redis, as the same Avro the events use
-    implementation(project(":commerce-avro"))
     implementation(project(":commerce-http"))
     implementation(ktorLibs.server.netty)
     implementation(ktorLibs.server.autoHeadResponse)

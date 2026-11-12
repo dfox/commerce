@@ -4,6 +4,7 @@ import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.StoreContract
 import io.dfox.commerce.infrastructure.store.TestValue
 import io.dfox.commerce.infrastructure.store.StoreChanges
+import io.dfox.commerce.infrastructure.store.StoreCodec
 import io.dfox.commerce.infrastructure.store.ValueSpec
 import io.lettuce.core.RedisClient
 import kotlinx.coroutines.runBlocking

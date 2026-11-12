@@ -1,4 +1,4 @@
-package io.dfox.commerce
+package io.dfox.commerce.infrastructure
 
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen
@@ -34,8 +34,8 @@ import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
 import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
 import io.dfox.commerce.infrastructure.sales.checkout.EventSourcedCheckoutRepository
 import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
+import io.dfox.commerce.infrastructure.store.StoreCodec
 import io.dfox.commerce.infrastructure.store.ValueSpec
-import io.dfox.commerce.infrastructure.store.redis.StoreCodec
 
 /**
  * How every kind of value the repositories keep is written in a store that keeps bytes, such as

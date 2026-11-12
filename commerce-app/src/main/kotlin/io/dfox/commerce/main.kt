@@ -16,6 +16,7 @@ import io.dfox.commerce.infrastructure.store.redis.RedisStore
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaConfig
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
 import io.dfox.commerce.infrastructure.messaging.StoreClaims
+import io.dfox.commerce.infrastructure.StoreCodecs
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*

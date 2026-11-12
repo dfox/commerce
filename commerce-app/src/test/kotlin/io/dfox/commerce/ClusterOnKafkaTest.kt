@@ -14,6 +14,7 @@ import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
 import io.dfox.commerce.infrastructure.store.redis.RedisConfig
 import io.dfox.commerce.infrastructure.store.redis.RedisStore
 import io.dfox.commerce.infrastructure.store.redis.RedisTestServer
+import io.dfox.commerce.infrastructure.StoreCodecs
 import io.dfox.commerce.service.now
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError
 import kotlinx.coroutines.Dispatchers

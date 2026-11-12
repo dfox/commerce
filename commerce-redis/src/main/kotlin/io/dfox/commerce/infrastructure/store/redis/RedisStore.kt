@@ -2,6 +2,7 @@ package io.dfox.commerce.infrastructure.store.redis
 
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.StoreChanges
+import io.dfox.commerce.infrastructure.store.StoreCodec
 import io.dfox.commerce.infrastructure.store.ValueSpec
 import io.lettuce.core.KeyScanCursor
 import io.lettuce.core.Limit

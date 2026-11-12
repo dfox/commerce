@@ -36,7 +36,7 @@ class HttpNodeTransportTest {
 
     private val address = runBlocking { "http://localhost:${server.engine.resolvedConnectors().first().port}" }
 
-    private val transport = HttpNodeTransport(requestTimeout = 500.milliseconds)
+    private val transport = HttpNodeTransport()
 
     @AfterTest
     fun stopServer() = server.stop(gracePeriodMillis = 0, timeoutMillis = 1000)
@@ -59,6 +59,9 @@ class HttpNodeTransportTest {
 
     @Test
     fun testARequestWhoseAnswerDoesntComeInTimeFailsRatherThanBeingAskedAgain() = runBlocking {
-        val _ = assertFailsWith<IllegalStateException> { transport.post(address, "slow/things", ByteArray(0)) }
+        // Only this test waits so little, since a fresh server's first answer can take longer
+        val impatient = HttpNodeTransport(requestTimeout = 500.milliseconds)
+
+        val _ = assertFailsWith<IllegalStateException> { impatient.post(address, "slow/things", ByteArray(0)) }
     }
 }

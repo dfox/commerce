@@ -55,11 +55,11 @@ Layering rules tend to erode when the only thing holding them up is convention. 
 | `commerce-messaging` | `infrastructure.messaging`: the broker-neutral port, `EventLog` and `EventConsumer`, and `InMemoryEventLog`. Its test fixtures hold `EventLogContract`, which every log must pass | `commerce-core` |
 | `commerce-avro` | `infrastructure.avro`: events and stored state as Avro, from the IDL in `src/main/avro`, with each schema's history and `AvroCodec` | `commerce-messaging`, Avro |
 | `commerce-kafka` | `infrastructure.messaging.kafka`: `KafkaTopics`, a `KafkaEventLog` for each topic | `commerce-messaging`, `commerce-avro`, Kafka |
-| `commerce-store` | `infrastructure.store`: the `Store` port, where repositories keep their copy of the topics, and `InMemoryStore`. Its test fixtures hold `StoreContract`, which every store must pass | coroutines |
+| `commerce-store` | `infrastructure.store`: the `Store` port, where repositories keep their copy of the topics, `StoreCodec`, for a store that keeps bytes, and `InMemoryStore`. Its test fixtures hold `StoreContract`, which every store must pass | coroutines |
 | `commerce-redis` | `infrastructure.store.redis`: `RedisStore`, the store on Redis, chosen when `REDIS_URL` is set. Its test fixtures hold `RedisTestServer` | `commerce-store`, Lettuce |
 | `commerce-http` | `http`: routes and serialization<br>`api`: wire types and domain-to-wire mapping<br>the React frontend's build | `commerce-core`, Ktor, Jackson |
-| `commerce-infrastructure` | `infrastructure`: repositories that save to topics, the fake payment processor, periodic jobs, the subscriptions, the cluster's requests between nodes, and the sales read model with its revenue total. Its test fixtures hold the helpers for reading topics | `commerce-messaging`, `commerce-avro`, `commerce-store`, Ktor's server core, Jackson |
-| `commerce-app` | `Dependencies`, `Fixtures`, `StoreCodecs`, `EventLogger`, `main` | All of the above, Netty, logback |
+| `commerce-infrastructure` | `infrastructure`: repositories that save to topics, the fake payment processor, periodic jobs, the subscriptions, the cluster's requests between nodes, the sales read model with its revenue total, and `StoreCodecs`, which writes every value the repositories keep as bytes. Its test fixtures hold the helpers for reading topics | `commerce-messaging`, `commerce-avro`, `commerce-store`, Ktor's server core, Jackson |
+| `commerce-app` | `Dependencies`, `Fixtures`, `EventLogger`, `main` | All of the above, Netty, logback |
 
 The most important module is `commerce-core`, because it holds the business logic, and it has no framework or infrastructure at all. It can't log, use Ktor, see how a repository is implemented or schedule work. It only uses coroutines because its functions suspend and its events are flows. The one place it reads the clock is `now()` in `service/Clock.kt`.
 

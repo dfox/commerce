@@ -317,10 +317,3 @@ The cart and availability only refresh after the user's own actions or on page l
 
 It may be because `commerce-app` applies the Ktor plugin and `commerce-http` the Node plugin, so each subproject gets its own plugin classpath *(inferred)*. Nothing has broken from it so far.
 
-#### #41. HttpNodeTransportTest's first request times out on a cold JVM
-
-**Open** · Build
-
-`testEachAnswerComesBackAsItWasGiven` fails every time on this machine, with or without the rest of the suite. The test's transport waits 500 ms for an answer, so that `testARequestWhoseAnswerDoesntComeInTimeFailsRatherThanBeingAskedAgain` doesn't take long, but the first request to a freshly started Netty server can take longer than that. When the time runs out while still connecting, `HttpClient` throws `HttpConnectTimeoutException`, which the transport reads as a node it can't reach, so the test gets `null`. With 5 seconds it passes. It failed the same way before the module split, so the split didn't cause it.
-
-**Direction.** Give the slow test its own transport with the short timeout, and let the others use the default.

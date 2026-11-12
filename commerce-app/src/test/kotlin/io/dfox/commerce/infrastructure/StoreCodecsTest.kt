@@ -1,4 +1,4 @@
-package io.dfox.commerce
+package io.dfox.commerce.infrastructure
 
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.Dependencies
@@ -12,7 +12,7 @@ import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.StoreChanges
-import io.dfox.commerce.infrastructure.store.redis.StoreCodec
+import io.dfox.commerce.infrastructure.store.StoreCodec
 import io.dfox.commerce.service.now
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
