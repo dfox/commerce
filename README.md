@@ -83,7 +83,7 @@ The most important module is `commerce-core`, because it holds the business logi
 
 `commerce-infrastructure` holds the repositories and everything else that runs the services on topics. It doesn't know about Kafka or Redis, only the ports, so it can be tested entirely in memory.
 
-`commerce-app` puts it all together, and it's the only module that chooses Kafka and Redis. `Dependencies` is a plain class that builds the repositories and services. It takes the repositories as default arguments, so a test can swap one out. It also seeds the data it's given, using the same events as anything else: the 12 products in `Fixtures` for tests, and a running server adds the few hundred in `catalog.json`, read by `Catalog`, so that search has something to find.
+`commerce-app` puts it all together, and it's the only module that chooses Kafka and Redis. `Dependencies` is a plain class that builds the repositories and services. It takes the repositories as default arguments, so a test can swap one out. Its `seedShop` seeds the data it's given, which a node does once its server has started, using the same events as anything else: the 12 products in `Fixtures` for tests, and a running server adds the few hundred in `catalog.json`, read by `Catalog`, so that search has something to find.
 
 There are some rules the compiler can't check, such as no `var` in the domain and no `unwrap` in main code. `SourceRulesTest` checks those, as [Build and test](docs/build-and-test.md#architecture-rules) explains.
 

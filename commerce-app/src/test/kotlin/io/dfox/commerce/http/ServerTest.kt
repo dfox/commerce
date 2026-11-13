@@ -35,6 +35,7 @@ import com.fasterxml.jackson.module.kotlin.jacksonTypeRef
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.Dependencies
+import io.dfox.commerce.seeded
 import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
@@ -155,7 +156,7 @@ class ServerTest {
             productRepository = productRepository ?: EventSourcedProductRepository(AggregateLog(topics.products)),
             paymentProcessor = paymentProcessor ?: FakePaymentProcessor(AggregateLog(topics.paymentWebhooks)),
             searchIndex = searchIndex
-        )
+        ).seeded()
         searchIndex.search = dependencies.productSearch
 
         application {
@@ -199,7 +200,7 @@ class ServerTest {
     /** The app as it starts for real, with only the seeded data */
     private fun seededServerTest(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         val searchIndex = CaughtUpSearchIndex()
-        val dependencies = Dependencies(searchIndex = searchIndex)
+        val dependencies = Dependencies(searchIndex = searchIndex).seeded()
         searchIndex.search = dependencies.productSearch
 
         application {

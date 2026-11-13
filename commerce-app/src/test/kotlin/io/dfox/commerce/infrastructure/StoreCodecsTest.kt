@@ -2,6 +2,7 @@ package io.dfox.commerce.infrastructure
 
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.Dependencies
+import io.dfox.commerce.seeded
 import io.dfox.commerce.seededProductId
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.payments.PaymentMethod
@@ -55,7 +56,7 @@ class StoreCodecsTest {
 
     @Test
     fun testEveryValueAPurchaseAReturnAndARefundStoreIsReadBackThroughItsCodec() = runBlocking {
-        val dependencies = Dependencies(store = EncodingStore())
+        val dependencies = Dependencies(store = EncodingStore()).seeded()
         val cartId = CartId.random()
         val lamp = dependencies.seededProductId("KIT-1001")
         dependencies.cartRepository.save(Cart.create(cartId, now())).unwrap()
@@ -76,7 +77,7 @@ class StoreCodecsTest {
 
     @Test
     fun testADeadLetterAndItsSubscriptionsCountAreReadBackThroughTheirCodecs() = runBlocking {
-        val dependencies = Dependencies(store = EncodingStore())
+        val dependencies = Dependencies(store = EncodingStore()).seeded()
         val deadLetter = dependencies.deadLetterService.record(
             subscription = "inventory-from-sales",
             source = "sales",

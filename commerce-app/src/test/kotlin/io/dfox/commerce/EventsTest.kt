@@ -56,7 +56,7 @@ class EventsTest {
 
     @Test
     fun testEveryRepositorysEventsReachItsTopic() = runBlocking {
-        val dependencies = Dependencies()
+        val dependencies = Dependencies().seeded()
         val _ = dependencies.cartService.createCart().unwrap()
 
         dependencies.messaging.runUntilSettled()
@@ -68,7 +68,7 @@ class EventsTest {
 
     @Test
     fun testOrderEventsReachTheirTopicAndSalesTopic() = runBlocking {
-        val dependencies = Dependencies()
+        val dependencies = Dependencies().seeded()
         val placed = Order.place(
             id = OrderId.random(),
             cartId = CartId.random(),
@@ -94,7 +94,7 @@ class EventsTest {
 
     @Test
     fun testEveryServicesErrorsReachTheOperationsTopicUnderItsName() = runBlocking {
-        val dependencies = Dependencies()
+        val dependencies = Dependencies().seeded()
         val unknownCart = CartId.random()
         val unknownCheckout = CheckoutId.random()
         val unknownProduct = ProductId.random()
@@ -113,7 +113,7 @@ class EventsTest {
 
     @Test
     fun testEventsFromBackgroundJobsReachTheOperationsTopic() = runBlocking {
-        val dependencies = Dependencies(jobInterval = 1.milliseconds)
+        val dependencies = Dependencies(jobInterval = 1.milliseconds).seeded()
         val _ = dependencies.cartService.createCart().unwrap()
 
         val job = dependencies.cartSnapshotUpdates.launchIn(this)
@@ -134,7 +134,7 @@ class EventsTest {
             reservationRepository = failingSweeps(IllegalStateException("Sweep failed")),
             jobInterval = 1.milliseconds,
             cartExpiryInterval = 1.milliseconds
-        )
+        ).seeded()
 
         val snapshots = dependencies.cartSnapshotUpdates.launchIn(this)
         val cartExpiry = dependencies.cartExpiry.launchIn(this)
@@ -152,7 +152,7 @@ class EventsTest {
         val cartRepository = object : CartRepository by EventSourcedCartRepository() {
             override suspend fun updateSnapshots(): SnapshotUpdates = throw IllegalStateException("Update failed")
         }
-        val dependencies = Dependencies(cartRepository = cartRepository)
+        val dependencies = Dependencies(cartRepository = cartRepository).seeded()
 
         val _ = dependencies.cartService.updateSnapshots()
 
@@ -161,7 +161,7 @@ class EventsTest {
 
     @Test
     fun testABurstOfEventsIsNotLost() = runBlocking {
-        val dependencies = Dependencies()
+        val dependencies = Dependencies().seeded()
         val productId = ProductId.random()
         val burst = 1000
 
@@ -175,7 +175,7 @@ class EventsTest {
 
     @Test
     fun testTheFeedStartsWithRecentEventsFromItsTopic() = runBlocking {
-        val dependencies = Dependencies()
+        val dependencies = Dependencies().seeded()
         val _ = dependencies.cartService.createCart().unwrap()
 
         dependencies.messaging.runUntilSettled()

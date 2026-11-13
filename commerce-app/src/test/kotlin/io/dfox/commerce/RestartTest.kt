@@ -29,7 +29,7 @@ class RestartTest {
 
     @Test
     fun testStartingAgainFindsWhatWasSavedAndSeedsNothingTwice() = runBlocking {
-        val first = Dependencies(topics)
+        val first = Dependencies(topics).seeded()
         val lamp = first.seededProductId("KIT-1001")
         val cartId = first.cartService.createCart().unwrap().cart.id
         val _ = first.cartService.addItem(cartId, lamp, 2).unwrap()
@@ -37,7 +37,7 @@ class RestartTest {
         val _ = first.checkoutService.complete(checkout.id, PaymentMethod(FakePaymentProcessor.SUCCEEDS)).unwrap()
         first.messaging.runUntilSettled()
 
-        val again = Dependencies(topics)
+        val again = Dependencies(topics).seeded()
 
         val products = again.adminService.findProducts(SortLanguage.ENGLISH).items
         assertEquals(Fixtures.products.size, products.size)
@@ -69,10 +69,10 @@ class RestartTest {
         val store = InMemoryStore()
         val stopping = StoppingInventoryRepository(EventSourcedInventoryRepository(topics.aggregateLogOf(topics.stock), store))
         val _ = assertFailsWith<IllegalStateException> {
-            Dependencies(topics, store, inventoryRepository = stopping)
+            Dependencies(topics, store, inventoryRepository = stopping).seeded()
         }
 
-        val again = Dependencies(topics)
+        val again = Dependencies(topics).seeded()
 
         val stock = again.adminService.findProducts(SortLanguage.ENGLISH).items.associate { it.product.sku.value to it.stock.onHand }
         assertEquals(Fixtures.stockBySku, stock.filterKeys { it in Fixtures.stockBySku })

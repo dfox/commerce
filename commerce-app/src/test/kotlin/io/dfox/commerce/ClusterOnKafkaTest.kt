@@ -55,8 +55,8 @@ class ClusterOnKafkaTest {
     @AfterTest
     fun stopNodes() = running.forEach { it.server.stop(gracePeriodMillis = 0, timeoutMillis = 1000) }
 
-    /** A node, started on a port of its own, which has joined the group that hands out partitions */
-    private fun start(): CommerceNode {
+    /** A node, started on a port of its own, which has joined the group that hands out partitions and seeded what it owns */
+    private suspend fun start(): CommerceNode {
         val port = ServerSocket(0).use { it.localPort }
         val store = RedisStore(redis, StoreCodecs.all)
         val node = commerceNode(
@@ -66,8 +66,8 @@ class ClusterOnKafkaTest {
             port,
             address = "http://localhost:$port"
         )
-        node.server.start(wait = false)
         running.add(node)
+        node.start()
         return node
     }
 

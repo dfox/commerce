@@ -26,6 +26,7 @@ import io.ktor.server.engine.*
 import io.ktor.server.netty.*
 import io.ktor.server.plugins.autohead.*
 import io.ktor.server.routing.*
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration.Companion.seconds
 
@@ -52,18 +53,48 @@ fun main(args: Array<String>) {
     val port = System.getenv("COMMERCE_PORT")?.toInt() ?: DEFAULT_PORT
     // Where other nodes reach this one, which they find in the store
     val address = System.getenv("COMMERCE_ADDRESS") ?: "http://localhost:$port"
-    commerceNode(kafka, redis, openSearch, port, address, seed = Fixtures.seed + Catalog.load()).server.start(wait = true)
+    val node = commerceNode(kafka, redis, openSearch, port, address, seed = Fixtures.seed + Catalog.load())
+    runBlocking {
+        node.start()
+        // Until the server stops, as it does when the process is told to
+        node.server.application.coroutineContext.job.join()
+    }
 }
 
-/** A node's HTTP server, which isn't started yet, and everything it serves, wired together */
-class CommerceNode(val server: EmbeddedServer<*, *>, val dependencies: Dependencies)
+/** A node's HTTP server and everything it serves, wired together, which [start] starts */
+class CommerceNode(val server: EmbeddedServer<*, *>, val dependencies: Dependencies) {
+
+    /**
+     * Starts the server, then seeds the shop, and once it has, starts the subscriptions, the logger
+     * and the sweeps. The server comes first so that this node answers the others while they seed,
+     * as they may need it to. Shoppers are served while it seeds too, so on a first start the
+     * products appear as they're saved. If the seed fails, the server stops, as there's nothing
+     * left to do about it but start again.
+     */
+    suspend fun start() {
+        val _ = server.startSuspend(wait = false)
+        try {
+            dependencies.seedShop()
+        } catch (e: Exception) {
+            server.stopSuspend()
+            throw e
+        }
+        val application = server.application
+        val _ = dependencies.eventLogger.launchIn(application)
+        val _ = dependencies.cartSnapshotUpdates.launchIn(application)
+        val _ = dependencies.cartExpiry.launchIn(application)
+        val _ = dependencies.reservationExpiry.launchIn(application)
+        val _ = dependencies.completionRecovery.launchIn(application)
+        val _ = dependencies.messaging.launchIn(application)
+    }
+}
 
 /**
  * A node on [kafka], [redis] and [openSearch], or in memory where they're null, serving on [port],
  * where other nodes reach it at [address]. Nodes share the store and the search, so only with
- * Redis and OpenSearch can there be more than one. Starting the server starts the subscriptions,
- * the logger and the sweeps, and stopping it closes [kafka], [redis] and [openSearch], which hands
- * this node's partitions to the others. [seed] is what the shop starts with the first time.
+ * Redis and OpenSearch can there be more than one. Stopping the server closes [kafka], [redis]
+ * and [openSearch], which hands this node's partitions to the others. [seed] is what the shop
+ * starts with the first time.
  */
 fun commerceNode(
     kafka: KafkaTopics?,
@@ -93,12 +124,6 @@ fun commerceNode(
             val _ = PeriodicJob("stream-owners", OWNERS_INTERVAL, ownersLog) { it.register() }.launchIn(this)
         }
         routing { nodeRoutes(dependencies.nodeRequests) }
-        val _ = dependencies.eventLogger.launchIn(this)
-        val _ = dependencies.cartSnapshotUpdates.launchIn(this)
-        val _ = dependencies.cartExpiry.launchIn(this)
-        val _ = dependencies.reservationExpiry.launchIn(this)
-        val _ = dependencies.completionRecovery.launchIn(this)
-        val _ = dependencies.messaging.launchIn(this)
         monitor.subscribe(ApplicationStopped) {
             kafka?.close()
             redis?.close()

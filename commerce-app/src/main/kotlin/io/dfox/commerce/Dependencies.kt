@@ -62,7 +62,6 @@ import com.github.michaelbull.result.get
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import java.math.BigDecimal
-import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
@@ -102,7 +101,7 @@ open class Dependencies(
     // A cart only expires after 30 days, so an hour late makes no difference
     cartExpiryInterval: Duration = 1.hours,
     // What the shop starts with, which is only the small shop unless the caller asks for more
-    seed: Seed = Fixtures.seed
+    private val seed: Seed = Fixtures.seed
 ) {
     /** Inventory's steps across products, which the services share */
     val inventory = Inventory(inventoryRepository, reservationRepository, restockRepository)
@@ -299,44 +298,47 @@ open class Dependencies(
      * saving a product and receiving its stock. Each node seeds only what it owns, so that
      * nodes starting together don't wait for each other. A product is seeded by the owner of its
      * SKU, since the catalog keeps it there, and its stock has the same key as the product.
+     *
+     * It still reads from other nodes, as finding a product by its SKU catches up every node's
+     * copy first, so a node only seeds once it answers the others. Nodes that started together and
+     * seeded as they were made would each wait for the others to answer, and none would. The
+     * subscriptions start once it's done, since the sales and the search are built before theirs run.
      */
-    init {
-        runBlocking {
-            // Each product is seeded by the owner of its SKU, where the catalog keeps it
-            seed.products.filter { product -> owns(topics.products, product.sku) }.forEach { product ->
-                val sku = Sku.of(product.sku).unwrap()
-                val id = productRepository.newId(sku)
-                val created = Product.create(
-                    id = id,
-                    sku = product.sku,
-                    texts = product.texts,
-                    price = BigDecimal.valueOf(product.priceMinorUnits, 2),
-                    createdAt = now()
-                ).unwrap()
-                val saved = productRepository.save(created)
-                val seeded = when (saved.getError()) {
-                    // Seeded by an earlier start
-                    is DuplicateSku -> productRepository.findBySku(sku)?.id
-                    is ProductAlreadyExists -> id
-                    else -> {
-                        saved.unwrap()
-                        id
-                    }
-                }
-                if (seeded != null && inventory.findItem(seeded) == null) {
-                    seed.stockBySku[product.sku]?.let { quantity ->
-                        inventory.receive(seeded, quantity, now()).unwrap()
-                    }
+    suspend fun seedShop() {
+        // Each product is seeded by the owner of its SKU, where the catalog keeps it
+        seed.products.filter { product -> owns(topics.products, product.sku) }.forEach { product ->
+            val sku = Sku.of(product.sku).unwrap()
+            val id = productRepository.newId(sku)
+            val created = Product.create(
+                id = id,
+                sku = product.sku,
+                texts = product.texts,
+                price = BigDecimal.valueOf(product.priceMinorUnits, 2),
+                createdAt = now()
+            ).unwrap()
+            val saved = productRepository.save(created)
+            val seeded = when (saved.getError()) {
+                // Seeded by an earlier start
+                is DuplicateSku -> productRepository.findBySku(sku)?.id
+                is ProductAlreadyExists -> id
+                else -> {
+                    saved.unwrap()
+                    id
                 }
             }
+            if (seeded != null && inventory.findItem(seeded) == null) {
+                seed.stockBySku[product.sku]?.let { quantity ->
+                    inventory.receive(seeded, quantity, now()).unwrap()
+                }
+            }
+        }
 
-            // A new store has no sales, but their subscription carries on from where it got to,
-            // so they're built from every sale before it starts, by one node. The same goes for a
-            // new search index, which also holds what was seeded before its subscription ran.
-            onSweeper {
-                productSales.buildIfNew()
-                productSearch.buildIfNew()
-            }
+        // A new store has no sales, but their subscription carries on from where it got to,
+        // so they're built from every sale before it starts, by one node. The same goes for a
+        // new search index, which also holds what was seeded before its subscription ran.
+        onSweeper {
+            productSales.buildIfNew()
+            productSearch.buildIfNew()
         }
     }
 

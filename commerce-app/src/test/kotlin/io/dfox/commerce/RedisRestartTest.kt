@@ -53,7 +53,7 @@ class RedisRestartTest {
     fun testStartingAgainFindsWhatWasSavedWithoutReadingItFromTheTopics() = runBlocking {
         // Kept across the restart, as OpenSearch would be
         val searchIndex = InMemorySearchIndex(IndexedProductSearch.SORTS)
-        val first = Dependencies(topics, store(), searchIndex = searchIndex)
+        val first = Dependencies(topics, store(), searchIndex = searchIndex).seeded()
         val lamp = first.seededProductId("KIT-1001")
         val cartId = first.cartService.createCart().unwrap().cart.id
         val _ = first.cartService.addItem(cartId, lamp, 2).unwrap()
@@ -79,7 +79,7 @@ class RedisRestartTest {
             ),
             store(),
             searchIndex = searchIndex
-        )
+        ).seeded()
 
         assertEquals(Fixtures.products.size, again.adminService.findProducts(SortLanguage.ENGLISH).items.size)
         assertEquals(checkout.id.value, again.orderRepository.findPage(after = null, Page.SIZE).items.single().id.value)

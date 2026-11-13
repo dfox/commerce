@@ -23,9 +23,11 @@ import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesLine
 import io.dfox.commerce.infrastructure.messaging.Ownership
 import io.dfox.commerce.infrastructure.messaging.Topics
+import io.dfox.commerce.infrastructure.messaging.types
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.service.backoffice.AdminServiceError
+import io.dfox.commerce.service.catalog.search.SortLanguage
 import io.dfox.commerce.service.now
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError
 import java.math.BigDecimal
@@ -91,6 +93,7 @@ class ClusterTest {
             nodes = ClusterNodes(owners, transport)
         )
 
+    /** A node that answers the others, as one does once its server has started, but hasn't seeded yet */
     private fun node(address: String, ownership: Ownership): Dependencies {
         val owners = StreamOwners(ownership, store, address)
         runBlocking { owners.register() }
@@ -98,14 +101,19 @@ class ClusterTest {
             .also { node -> transport.nodes[address] = node.nodeRequests }
     }
 
-    // Both seed the shop when they're made, sending each other what the other owns, so they're
-    // made side by side, and each waits for the other to answer
-    private val nodes = runBlocking(Dispatchers.Default) {
-        listOf(
-            async { node("first", firstOwns) },
-            async { node("second", secondOwns) }
-        ).awaitAll()
+    /**
+     * Both nodes, seeded side by side as nodes starting together are. Each may need the other to
+     * answer while it seeds, which it does, since it was made first.
+     */
+    private fun start(): List<Dependencies> {
+        val nodes = listOf(node("first", firstOwns), node("second", secondOwns))
+        runBlocking(Dispatchers.Default) {
+            nodes.map { node -> async { node.seedShop() } }.awaitAll()
+        }
+        return nodes
     }
+
+    private val nodes = start()
 
     private val first = nodes[0]
     private val second = nodes[1]
@@ -249,6 +257,18 @@ class ClusterTest {
         assertEquals(listOf(Triple("second", "rebuild/product-sales", "p1")), transport.sent.toList())
         assertEquals(2, sales.byProduct[lamp]?.unitsSold)
         assertEquals(2, second.productSales.findSales().byProduct[lamp]?.unitsSold)
+    }
+
+    @Test
+    fun testNodesStartingAgainTogetherFindTheShopTheySeededWithoutWaitingForEachOther() = runBlocking {
+        // The nodes that seeded it have stopped. Seeding again finds each product by its SKU,
+        // which catches up both nodes' copies, so each new node needs the other to answer.
+        transport.nodes.clear()
+        val again = start()
+
+        val skus = again[0].adminService.findProducts(SortLanguage.ENGLISH).items.map { it.product.sku.value }
+        assertEquals(Fixtures.products.map { it.sku }.sorted(), skus.sorted())
+        assertEquals(Fixtures.products.size, shared.products.types().count { it == "ProductCreated" })
     }
 
     private companion object {

@@ -69,7 +69,7 @@ class CatalogTest {
 
     @Test
     fun testAShopSeededWithTheCatalogListsEveryProductAndFindsThemBySearch() = runBlocking {
-        val dependencies = Dependencies(seed = Fixtures.seed + catalog)
+        val dependencies = Dependencies(seed = Fixtures.seed + catalog).seeded()
 
         val listed = generateSequence(dependencies.adminService.findProducts(SortLanguage.ENGLISH)) { page ->
             page.next?.let { next -> runBlocking { dependencies.adminService.findProducts(SortLanguage.ENGLISH, after = next) } }
