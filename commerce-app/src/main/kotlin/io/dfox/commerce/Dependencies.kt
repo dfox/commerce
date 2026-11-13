@@ -100,7 +100,9 @@ open class Dependencies(
     searchIndex: SearchIndex = InMemorySearchIndex(IndexedProductSearch.SORTS),
     jobInterval: Duration = 5.seconds,
     // A cart only expires after 30 days, so an hour late makes no difference
-    cartExpiryInterval: Duration = 1.hours
+    cartExpiryInterval: Duration = 1.hours,
+    // What the shop starts with, which is only the small shop unless the caller asks for more
+    seed: Seed = Fixtures.seed
 ) {
     /** Inventory's steps across products, which the services share */
     val inventory = Inventory(inventoryRepository, reservationRepository, restockRepository)
@@ -301,7 +303,7 @@ open class Dependencies(
     init {
         runBlocking {
             // Each product is seeded by the owner of its SKU, where the catalog keeps it
-            Fixtures.products.filter { product -> owns(topics.products, product.sku) }.forEach { product ->
+            seed.products.filter { product -> owns(topics.products, product.sku) }.forEach { product ->
                 val sku = Sku.of(product.sku).unwrap()
                 val id = productRepository.newId(sku)
                 val created = Product.create(
@@ -322,7 +324,7 @@ open class Dependencies(
                     }
                 }
                 if (seeded != null && inventory.findItem(seeded) == null) {
-                    Fixtures.stockBySku[product.sku]?.let { quantity ->
+                    seed.stockBySku[product.sku]?.let { quantity ->
                         inventory.receive(seeded, quantity, now()).unwrap()
                     }
                 }

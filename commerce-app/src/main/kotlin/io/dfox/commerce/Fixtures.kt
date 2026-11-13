@@ -21,6 +21,16 @@ class FixtureProduct(
         )
 }
 
+/** Products to seed, and the stock each starts with. A product with no stock listed has none. */
+class Seed(val products: List<FixtureProduct>, val stockBySku: Map<String, Int>) {
+    operator fun plus(other: Seed) = Seed(products + other.products, stockBySku + other.stockBySku)
+}
+
+/**
+ * A small shop, whose few products each show one of the cases the UI handles, such as low stock or
+ * none. Tests seed only these, so they're quick to start and fit on one page. A running server seeds
+ * the [Catalog] as well.
+ */
 object Fixtures {
     /** Stock to start with. A product that isn't listed here has none, so it's out of stock. */
     val stockBySku = mapOf(
@@ -135,4 +145,7 @@ object Fixtures {
             priceMinorUnits = 1999
         )
     )
+
+    val seed: Seed
+        get() = Seed(products, stockBySku)
 }

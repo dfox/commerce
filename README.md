@@ -73,7 +73,7 @@ Layering rules tend to erode when the only thing holding them up is convention. 
 | `commerce-opensearch` | `infrastructure.search.opensearch`: `OpenSearchIndex`, the search index on OpenSearch, spoken to over its REST API, chosen when `OPENSEARCH_URL` is set. Its test fixtures hold `OpenSearchTestServer` | `commerce-search`, Jackson |
 | `commerce-http` | `http`: routes and serialization<br>`api`: wire types and domain-to-wire mapping<br>the React frontend's build | `commerce-core`, Ktor, Jackson |
 | `commerce-infrastructure` | `infrastructure`: repositories that save to topics, the fake payment processor, periodic jobs, the subscriptions, the cluster's requests between nodes, the sales read model with its revenue total, `IndexedProductSearch`, which keeps products in a search index, and `StoreCodecs`, which writes every value the repositories keep as bytes. Its test fixtures hold the helpers for reading topics | `commerce-messaging`, `commerce-avro`, `commerce-store`, `commerce-search`, Ktor's server core, Jackson |
-| `commerce-app` | `Dependencies`, `Fixtures`, `EventLogger`, `main` | All of the above, Netty, logback |
+| `commerce-app` | `Dependencies`, `Fixtures` and `Catalog`, `EventLogger`, `main` | All of the above, Netty, logback, Jackson |
 
 The most important module is `commerce-core`, because it holds the business logic, and it has no framework or infrastructure at all. It can't log, use Ktor, see how a repository is implemented or schedule work. It only uses coroutines because its functions suspend and its events are flows. The one place it reads the clock is `now()` in `service/Clock.kt`.
 
@@ -83,7 +83,7 @@ The most important module is `commerce-core`, because it holds the business logi
 
 `commerce-infrastructure` holds the repositories and everything else that runs the services on topics. It doesn't know about Kafka or Redis, only the ports, so it can be tested entirely in memory.
 
-`commerce-app` puts it all together, and it's the only module that chooses Kafka and Redis. `Dependencies` is a plain class that builds the repositories and services. It takes the repositories as default arguments, so a test can swap one out. It also seeds the data from `Fixtures`, using the same events as anything else.
+`commerce-app` puts it all together, and it's the only module that chooses Kafka and Redis. `Dependencies` is a plain class that builds the repositories and services. It takes the repositories as default arguments, so a test can swap one out. It also seeds the data it's given, using the same events as anything else: the 12 products in `Fixtures` for tests, and a running server adds the few hundred in `catalog.json`, read by `Catalog`, so that search has something to find.
 
 There are some rules the compiler can't check, such as no `var` in the domain and no `unwrap` in main code. `SourceRulesTest` checks those, as [Build and test](docs/build-and-test.md#architecture-rules) explains.
 

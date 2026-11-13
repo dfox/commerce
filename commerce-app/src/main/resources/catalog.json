@@ -1,0 +1,4580 @@
+{
+  "products": [
+    {
+      "sku": "KIT-1101",
+      "name": "Speckled Stoneware Mug",
+      "description": "Holds 350 ml of coffee and roughly the same amount of optimism. Dishwasher and microwave safe.",
+      "spanishName": "Taza de gres moteado",
+      "spanishDescription": "Caben 350 ml de café y más o menos la misma cantidad de optimismo. Apta para lavavajillas y microondas.",
+      "priceMinorUnits": 1600,
+      "variants": [
+        {
+          "sku": "SAG",
+          "name": "Sage Green",
+          "spanishName": "verde salvia",
+          "stock": 69
+        },
+        {
+          "sku": "TER",
+          "name": "Terracotta",
+          "spanishName": "terracota",
+          "stock": 109
+        },
+        {
+          "sku": "NAV",
+          "name": "Navy",
+          "spanishName": "azul marino",
+          "stock": 36
+        },
+        {
+          "sku": "OAT",
+          "name": "Oatmeal",
+          "spanishName": "avena",
+          "stock": 19
+        },
+        {
+          "sku": "CHA",
+          "name": "Charcoal",
+          "spanishName": "gris carbón",
+          "stock": 36
+        },
+        {
+          "sku": "MUS",
+          "name": "Mustard",
+          "spanishName": "mostaza",
+          "stock": 27
+        }
+      ]
+    },
+    {
+      "sku": "KIT-1102",
+      "name": "Linen Tea Towel",
+      "description": "Absorbent, quick to dry, and handsome enough that you'll hang it up instead of using it.",
+      "spanishName": "Paño de cocina de lino",
+      "spanishDescription": "Absorbente, se seca rápido y es tan bonito que acabarás colgándolo en vez de usarlo.",
+      "priceMinorUnits": 1200,
+      "variants": [
+        {
+          "sku": "NAT",
+          "name": "Natural",
+          "spanishName": "natural",
+          "stock": 74
+        },
+        {
+          "sku": "RUS",
+          "name": "Rust",
+          "spanishName": "óxido",
+          "stock": 34
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 60
+        },
+        {
+          "sku": "IND",
+          "name": "Indigo",
+          "spanishName": "índigo"
+        },
+        {
+          "sku": "BLS",
+          "name": "Blush",
+          "spanishName": "rosa palo",
+          "stock": 16
+        },
+        {
+          "sku": "SLT",
+          "name": "Slate",
+          "spanishName": "pizarra",
+          "stock": 115
+        }
+      ]
+    },
+    {
+      "sku": "KIT-1103",
+      "name": "Cast Iron Skillet",
+      "description": "Pre-seasoned pan that gets better every time you cook in it, unlike most of us.",
+      "spanishName": "Sartén de hierro fundido",
+      "spanishDescription": "Sartén curada de fábrica que mejora cada vez que cocinas con ella, a diferencia de la mayoría de nosotros.",
+      "priceMinorUnits": 4900,
+      "variants": [
+        {
+          "sku": "20",
+          "name": "20 cm",
+          "spanishName": "20 cm",
+          "priceMinorUnits": 3900,
+          "stock": 90
+        },
+        {
+          "sku": "26",
+          "name": "26 cm",
+          "spanishName": "26 cm",
+          "stock": 1
+        },
+        {
+          "sku": "30",
+          "name": "30 cm",
+          "spanishName": "30 cm",
+          "priceMinorUnits": 5900,
+          "stock": 3
+        }
+      ]
+    },
+    {
+      "sku": "KIT-1104",
+      "name": "Bamboo Utensil Set",
+      "description": "Spatula, spoon and slotted turner that won't scratch your pans or judge your cooking.",
+      "spanishName": "Juego de utensilios de bambú",
+      "spanishDescription": "Espátula, cuchara y pala ranurada que no rayan tus sartenes ni juzgan tu forma de cocinar.",
+      "priceMinorUnits": 1900,
+      "stock": 29
+    },
+    {
+      "sku": "KIT-1105",
+      "name": "Glass Storage Jar",
+      "description": "Airtight borosilicate jar with a bamboo lid, for pasta, oats or the good biscuits you hide from everyone.",
+      "spanishName": "Tarro de vidrio con tapa",
+      "spanishDescription": "Tarro hermético de vidrio borosilicato con tapa de bambú, para pasta, avena o las galletas buenas que escondes de todo el mundo.",
+      "priceMinorUnits": 1400,
+      "variants": [
+        {
+          "sku": "05L",
+          "name": "0.5 litre",
+          "spanishName": "0,5 litros",
+          "priceMinorUnits": 1100,
+          "stock": 42
+        },
+        {
+          "sku": "1L",
+          "name": "1 litre",
+          "spanishName": "1 litro"
+        },
+        {
+          "sku": "2L",
+          "name": "2 litres",
+          "spanishName": "2 litros",
+          "priceMinorUnits": 1900,
+          "stock": 118
+        }
+      ]
+    },
+    {
+      "sku": "KIT-1106",
+      "name": "Chef's Knife",
+      "description": "Japanese steel 20 cm blade, sharp enough that you'll finally stop crushing tomatoes.",
+      "spanishName": "Cuchillo de chef",
+      "spanishDescription": "Hoja de 20 cm de acero japonés, tan afilada que por fin dejarás de aplastar los tomates.",
+      "priceMinorUnits": 8900,
+      "stock": 89
+    },
+    {
+      "sku": "KIT-1107",
+      "name": "Silicone Baking Mat",
+      "description": "Non-stick mat that saves on baking paper and spares you from scrubbing trays.",
+      "spanishName": "Tapete de silicona para hornear",
+      "spanishDescription": "Tapete antiadherente que ahorra papel de horno y te libra de frotar bandejas.",
+      "priceMinorUnits": 1300,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate",
+          "stock": 60
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol"
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 76
+        },
+        {
+          "sku": "LIL",
+          "name": "Lilac",
+          "spanishName": "lila",
+          "stock": 14
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 57
+        }
+      ]
+    },
+    {
+      "sku": "KIT-1108",
+      "name": "French Press",
+      "description": "Brews a litre of rich coffee in four minutes, which is just long enough to find your keys.",
+      "spanishName": "Cafetera de émbolo",
+      "spanishDescription": "Prepara un litro de café intenso en cuatro minutos, justo el tiempo que tardas en encontrar las llaves.",
+      "priceMinorUnits": 3400,
+      "variants": [
+        {
+          "sku": "BRS",
+          "name": "Brass",
+          "spanishName": "latón",
+          "stock": 41
+        },
+        {
+          "sku": "MBK",
+          "name": "Matte Black",
+          "spanishName": "negro mate",
+          "stock": 119
+        },
+        {
+          "sku": "CHR",
+          "name": "Chrome",
+          "spanishName": "cromo",
+          "stock": 86
+        }
+      ]
+    },
+    {
+      "sku": "KIT-1109",
+      "name": "Marble Mortar and Pestle",
+      "description": "Grinds spices, pastes and the occasional bad mood. Polished white marble, 12 cm across.",
+      "spanishName": "Mortero de mármol",
+      "spanishDescription": "Muele especias, pastas y, de vez en cuando, el mal humor. Mármol blanco pulido de 12 cm de diámetro.",
+      "priceMinorUnits": 3600,
+      "stock": 20
+    },
+    {
+      "sku": "KIT-1110",
+      "name": "Wooden Salad Bowl",
+      "description": "Turned from a single piece of wood, big enough for a salad that pretends to be a meal.",
+      "spanishName": "Ensaladera de madera",
+      "spanishDescription": "Torneada en una sola pieza de madera, lo bastante grande para una ensalada que se hace pasar por comida completa.",
+      "priceMinorUnits": 5200,
+      "variants": [
+        {
+          "sku": "OAK",
+          "name": "Oak",
+          "spanishName": "roble",
+          "stock": 35
+        },
+        {
+          "sku": "WAL",
+          "name": "Walnut",
+          "spanishName": "nogal",
+          "stock": 63
+        },
+        {
+          "sku": "ASH",
+          "name": "Ash",
+          "spanishName": "fresno",
+          "stock": 88
+        }
+      ]
+    },
+    {
+      "sku": "KIT-1111",
+      "name": "Canvas Kitchen Apron",
+      "description": "Heavy cotton apron with a deep pocket for your phone, the recipe or emergency chocolate.",
+      "spanishName": "Delantal de cocina de lona",
+      "spanishDescription": "Delantal de algodón grueso con un bolsillo hondo para el móvil, la receta o el chocolate de emergencia.",
+      "priceMinorUnits": 2800,
+      "variants": [
+        {
+          "sku": "NAT",
+          "name": "Natural",
+          "spanishName": "natural"
+        },
+        {
+          "sku": "RUS",
+          "name": "Rust",
+          "spanishName": "óxido",
+          "stock": 23
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 40
+        },
+        {
+          "sku": "IND",
+          "name": "Indigo",
+          "spanishName": "índigo",
+          "stock": 76
+        },
+        {
+          "sku": "BLS",
+          "name": "Blush",
+          "spanishName": "rosa palo"
+        },
+        {
+          "sku": "SLT",
+          "name": "Slate",
+          "spanishName": "pizarra",
+          "stock": 2
+        }
+      ]
+    },
+    {
+      "sku": "KIT-1112",
+      "name": "Digital Kitchen Scale",
+      "description": "Weighs to the gram up to 5 kg, so the recipe can't blame you.",
+      "spanishName": "Báscula digital de cocina",
+      "spanishDescription": "Pesa al gramo hasta 5 kg, para que la receta no pueda echarte la culpa.",
+      "priceMinorUnits": 2400,
+      "variants": [
+        {
+          "sku": "WHT",
+          "name": "White",
+          "spanishName": "blanco",
+          "stock": 91
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 97
+        }
+      ]
+    },
+    {
+      "sku": "KIT-1113",
+      "name": "Loose Leaf Tea",
+      "description": "Small-batch tea in a resealable tin, enough for about 50 thoughtful pauses.",
+      "spanishName": "Té de hoja suelta",
+      "spanishDescription": "Té de pequeños lotes en lata con cierre, suficiente para unas 50 pausas reflexivas.",
+      "priceMinorUnits": 1100,
+      "variants": [
+        {
+          "sku": "EGR",
+          "name": "Earl Grey",
+          "spanishName": "Earl Grey",
+          "stock": 2
+        },
+        {
+          "sku": "SEN",
+          "name": "Sencha",
+          "spanishName": "sencha",
+          "stock": 14
+        },
+        {
+          "sku": "ROO",
+          "name": "Rooibos",
+          "spanishName": "rooibos",
+          "stock": 23
+        },
+        {
+          "sku": "CHA",
+          "name": "Masala Chai",
+          "spanishName": "chai masala",
+          "stock": 36
+        },
+        {
+          "sku": "PEP",
+          "name": "Peppermint",
+          "spanishName": "menta piperita",
+          "stock": 44
+        },
+        {
+          "sku": "CHM",
+          "name": "Chamomile",
+          "spanishName": "manzanilla",
+          "stock": 23
+        }
+      ]
+    },
+    {
+      "sku": "KIT-1114",
+      "name": "Olive Wood Serving Board",
+      "description": "A board for cheese, bread and pretending you planned the snacks all along.",
+      "spanishName": "Tabla de servir de madera de olivo",
+      "spanishDescription": "Una tabla para queso, pan y fingir que tenías los aperitivos planeados desde el principio.",
+      "priceMinorUnits": 3900,
+      "variants": [
+        {
+          "sku": "30",
+          "name": "30 cm",
+          "spanishName": "30 cm",
+          "priceMinorUnits": 2900,
+          "stock": 68
+        },
+        {
+          "sku": "45",
+          "name": "45 cm",
+          "spanishName": "45 cm",
+          "stock": 117
+        },
+        {
+          "sku": "60",
+          "name": "60 cm",
+          "spanishName": "60 cm",
+          "priceMinorUnits": 4900,
+          "stock": 111
+        }
+      ]
+    },
+    {
+      "sku": "KIT-1115",
+      "name": "Enamel Pie Dish",
+      "description": "Speckled enamel dish that goes from oven to table and makes any pie look homemade.",
+      "spanishName": "Molde de esmalte para tartas",
+      "spanishDescription": "Molde de esmalte moteado que va del horno a la mesa y hace que cualquier tarta parezca casera.",
+      "priceMinorUnits": 1700,
+      "variants": [
+        {
+          "sku": "SAG",
+          "name": "Sage Green",
+          "spanishName": "verde salvia",
+          "stock": 113
+        },
+        {
+          "sku": "TER",
+          "name": "Terracotta",
+          "spanishName": "terracota"
+        },
+        {
+          "sku": "NAV",
+          "name": "Navy",
+          "spanishName": "azul marino",
+          "stock": 1
+        },
+        {
+          "sku": "OAT",
+          "name": "Oatmeal",
+          "spanishName": "avena",
+          "stock": 58
+        },
+        {
+          "sku": "CHA",
+          "name": "Charcoal",
+          "spanishName": "gris carbón",
+          "stock": 44
+        },
+        {
+          "sku": "MUS",
+          "name": "Mustard",
+          "spanishName": "mostaza",
+          "stock": 88
+        }
+      ]
+    },
+    {
+      "sku": "KIT-1116",
+      "name": "Insulated Lunch Box",
+      "description": "Two-tier steel box that keeps lunch warm until noon and out of your colleagues' reach.",
+      "spanishName": "Fiambrera térmica",
+      "spanishDescription": "Fiambrera de acero de dos pisos que mantiene la comida caliente hasta mediodía y lejos de las manos de tus compañeros.",
+      "priceMinorUnits": 3100,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate",
+          "stock": 11
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol",
+          "stock": 103
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 66
+        },
+        {
+          "sku": "LIL",
+          "name": "Lilac",
+          "spanishName": "lila",
+          "stock": 1
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 38
+        }
+      ]
+    },
+    {
+      "sku": "HOM-2101",
+      "name": "Chunky Knit Cushion Cover",
+      "description": "45 x 45 cm cover in hand-knitted wool, for sofas that need a hug.",
+      "spanishName": "Funda de cojín de punto grueso",
+      "spanishDescription": "Funda de 45 x 45 cm en lana tejida a mano, para sofás que necesitan un abrazo.",
+      "priceMinorUnits": 3400,
+      "variants": [
+        {
+          "sku": "NAT",
+          "name": "Natural",
+          "spanishName": "natural",
+          "stock": 87
+        },
+        {
+          "sku": "RUS",
+          "name": "Rust",
+          "spanishName": "óxido",
+          "stock": 49
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 46
+        },
+        {
+          "sku": "IND",
+          "name": "Indigo",
+          "spanishName": "índigo",
+          "stock": 1
+        },
+        {
+          "sku": "BLS",
+          "name": "Blush",
+          "spanishName": "rosa palo",
+          "stock": 120
+        },
+        {
+          "sku": "SLT",
+          "name": "Slate",
+          "spanishName": "pizarra",
+          "stock": 44
+        }
+      ]
+    },
+    {
+      "sku": "HOM-2102",
+      "name": "Travel Tin Candle",
+      "description": "Small tin candle with 25 hours of burn time, for rooms that smell of last night's dinner.",
+      "spanishName": "Vela en lata de viaje",
+      "spanishDescription": "Vela pequeña en lata con 25 horas de duración, para habitaciones que huelen a la cena de anoche.",
+      "priceMinorUnits": 1400,
+      "variants": [
+        {
+          "sku": "LAV",
+          "name": "Lavender",
+          "spanishName": "lavanda",
+          "stock": 97
+        },
+        {
+          "sku": "CED",
+          "name": "Cedarwood",
+          "spanishName": "cedro",
+          "stock": 106
+        },
+        {
+          "sku": "FIG",
+          "name": "Fig",
+          "spanishName": "higo",
+          "stock": 91
+        },
+        {
+          "sku": "SEA",
+          "name": "Sea Salt",
+          "spanishName": "sal marina",
+          "stock": 3
+        },
+        {
+          "sku": "ORB",
+          "name": "Orange Blossom",
+          "spanishName": "azahar",
+          "stock": 65
+        },
+        {
+          "sku": "TOM",
+          "name": "Tomato Leaf",
+          "spanishName": "hoja de tomatera",
+          "stock": 59
+        }
+      ]
+    },
+    {
+      "sku": "HOM-2103",
+      "name": "Rattan Storage Basket",
+      "description": "Hand-woven basket for blankets, toys or the pile of things you'll sort out later.",
+      "spanishName": "Cesta de ratán",
+      "spanishDescription": "Cesta tejida a mano para mantas, juguetes o ese montón de cosas que ya ordenarás más adelante.",
+      "priceMinorUnits": 2900,
+      "variants": [
+        {
+          "sku": "S",
+          "name": "Small",
+          "spanishName": "pequeña",
+          "priceMinorUnits": 2200,
+          "stock": 47
+        },
+        {
+          "sku": "M",
+          "name": "Medium",
+          "spanishName": "mediana",
+          "stock": 44
+        },
+        {
+          "sku": "L",
+          "name": "Large",
+          "spanishName": "grande",
+          "priceMinorUnits": 3900,
+          "stock": 90
+        }
+      ]
+    },
+    {
+      "sku": "HOM-2104",
+      "name": "Ceramic Bud Vase",
+      "description": "Holds one flower, which is all most of us can keep alive anyway.",
+      "spanishName": "Florero de cerámica para una flor",
+      "spanishDescription": "Para una sola flor, que es todo lo que la mayoría somos capaces de mantener con vida.",
+      "priceMinorUnits": 1500,
+      "variants": [
+        {
+          "sku": "SAG",
+          "name": "Sage Green",
+          "spanishName": "verde salvia",
+          "stock": 40
+        },
+        {
+          "sku": "TER",
+          "name": "Terracotta",
+          "spanishName": "terracota",
+          "stock": 45
+        },
+        {
+          "sku": "NAV",
+          "name": "Navy",
+          "spanishName": "azul marino",
+          "stock": 87
+        },
+        {
+          "sku": "OAT",
+          "name": "Oatmeal",
+          "spanishName": "avena",
+          "stock": 12
+        },
+        {
+          "sku": "CHA",
+          "name": "Charcoal",
+          "spanishName": "gris carbón",
+          "stock": 112
+        },
+        {
+          "sku": "MUS",
+          "name": "Mustard",
+          "spanishName": "mostaza",
+          "stock": 39
+        }
+      ]
+    },
+    {
+      "sku": "HOM-2105",
+      "name": "Coir Doormat",
+      "description": "Tough coconut-fibre mat that scrapes off mud and politely says hello.",
+      "spanishName": "Felpudo de fibra de coco",
+      "spanishDescription": "Felpudo resistente de fibra de coco que quita el barro y saluda con educación.",
+      "priceMinorUnits": 2600,
+      "variants": [
+        {
+          "sku": "60",
+          "name": "60 x 40 cm",
+          "spanishName": "60 x 40 cm",
+          "stock": 111
+        },
+        {
+          "sku": "90",
+          "name": "90 x 60 cm",
+          "spanishName": "90 x 60 cm",
+          "priceMinorUnits": 3900,
+          "stock": 96
+        }
+      ]
+    },
+    {
+      "sku": "HOM-2106",
+      "name": "Washed Linen Bedding Set",
+      "description": "Duvet cover and two pillowcases in washed linen that looks better slightly rumpled, which saves on ironing.",
+      "spanishName": "Juego de ropa de cama de lino lavado",
+      "spanishDescription": "Funda nórdica y dos fundas de almohada de lino lavado, que queda mejor algo arrugado, así que te ahorras la plancha.",
+      "priceMinorUnits": 12900,
+      "variants": [
+        {
+          "sku": "135",
+          "name": "135 cm bed",
+          "spanishName": "cama de 135 cm",
+          "priceMinorUnits": 11900,
+          "stock": 66
+        },
+        {
+          "sku": "150",
+          "name": "150 cm bed",
+          "spanishName": "cama de 150 cm",
+          "stock": 30
+        },
+        {
+          "sku": "180",
+          "name": "180 cm bed",
+          "spanishName": "cama de 180 cm",
+          "priceMinorUnits": 14900,
+          "stock": 117
+        }
+      ]
+    },
+    {
+      "sku": "HOM-2107",
+      "name": "Metal Picture Frame",
+      "description": "Holds a 13 x 18 cm photo of whoever you're currently on speaking terms with.",
+      "spanishName": "Marco de fotos de metal",
+      "spanishDescription": "Para una foto de 13 x 18 cm de quien sea que te hable ahora mismo.",
+      "priceMinorUnits": 2200,
+      "variants": [
+        {
+          "sku": "BRS",
+          "name": "Brass",
+          "spanishName": "latón",
+          "stock": 77
+        },
+        {
+          "sku": "MBK",
+          "name": "Matte Black",
+          "spanishName": "negro mate",
+          "stock": 67
+        },
+        {
+          "sku": "CHR",
+          "name": "Chrome",
+          "spanishName": "cromo",
+          "stock": 23
+        }
+      ]
+    },
+    {
+      "sku": "HOM-2108",
+      "name": "Silent Wall Clock",
+      "description": "30 cm clock with no ticking, so you can lose track of time in peace.",
+      "spanishName": "Reloj de pared silencioso",
+      "spanishDescription": "Reloj de 30 cm sin tictac, para que pierdas la noción del tiempo en paz.",
+      "priceMinorUnits": 3900,
+      "variants": [
+        {
+          "sku": "OAK",
+          "name": "Oak",
+          "spanishName": "roble",
+          "stock": 21
+        },
+        {
+          "sku": "WAL",
+          "name": "Walnut",
+          "spanishName": "nogal",
+          "stock": 1
+        },
+        {
+          "sku": "ASH",
+          "name": "Ash",
+          "spanishName": "fresno",
+          "stock": 48
+        }
+      ]
+    },
+    {
+      "sku": "HOM-2109",
+      "name": "Ceramic Table Lamp",
+      "description": "Ceramic lamp with a linen shade and a warm glow that flatters everyone in the room.",
+      "spanishName": "Lámpara de mesa de cerámica",
+      "spanishDescription": "Lámpara de cerámica con pantalla de lino y una luz cálida que favorece a todos los presentes.",
+      "priceMinorUnits": 6900,
+      "variants": [
+        {
+          "sku": "SAG",
+          "name": "Sage Green",
+          "spanishName": "verde salvia",
+          "stock": 4
+        },
+        {
+          "sku": "TER",
+          "name": "Terracotta",
+          "spanishName": "terracota"
+        },
+        {
+          "sku": "NAV",
+          "name": "Navy",
+          "spanishName": "azul marino",
+          "stock": 61
+        },
+        {
+          "sku": "OAT",
+          "name": "Oatmeal",
+          "spanishName": "avena",
+          "stock": 91
+        },
+        {
+          "sku": "CHA",
+          "name": "Charcoal",
+          "spanishName": "gris carbón",
+          "stock": 1
+        },
+        {
+          "sku": "MUS",
+          "name": "Mustard",
+          "spanishName": "mostaza",
+          "stock": 8
+        }
+      ]
+    },
+    {
+      "sku": "HOM-2110",
+      "name": "Braided Jute Rug",
+      "description": "Hand-braided jute rug that hides crumbs better than it admits.",
+      "spanishName": "Alfombra de yute trenzado",
+      "spanishDescription": "Alfombra de yute trenzada a mano que disimula las migas mejor de lo que reconoce.",
+      "priceMinorUnits": 7900,
+      "variants": [
+        {
+          "sku": "120",
+          "name": "120 x 170 cm",
+          "spanishName": "120 x 170 cm",
+          "stock": 3
+        },
+        {
+          "sku": "160",
+          "name": "160 x 230 cm",
+          "spanishName": "160 x 230 cm",
+          "priceMinorUnits": 12900,
+          "stock": 108
+        },
+        {
+          "sku": "200",
+          "name": "200 x 300 cm",
+          "spanishName": "200 x 300 cm",
+          "priceMinorUnits": 19900,
+          "stock": 7
+        }
+      ]
+    },
+    {
+      "sku": "HOM-2111",
+      "name": "Velvet Floor Cushion",
+      "description": "Big enough to sit on, small enough to deny you're napping on it.",
+      "spanishName": "Cojín de suelo de terciopelo",
+      "spanishDescription": "Lo bastante grande para sentarse y lo bastante pequeño para negar que te echas la siesta encima.",
+      "priceMinorUnits": 4900,
+      "variants": [
+        {
+          "sku": "EMR",
+          "name": "Emerald",
+          "spanishName": "esmeralda",
+          "stock": 1
+        },
+        {
+          "sku": "RUS",
+          "name": "Rust",
+          "spanishName": "óxido",
+          "stock": 24
+        },
+        {
+          "sku": "NAV",
+          "name": "Navy",
+          "spanishName": "azul marino"
+        },
+        {
+          "sku": "MUS",
+          "name": "Mustard",
+          "spanishName": "mostaza",
+          "stock": 33
+        }
+      ]
+    },
+    {
+      "sku": "HOM-2112",
+      "name": "Reed Diffuser",
+      "description": "Fills a room with scent for about three months, with no flame and no effort.",
+      "spanishName": "Difusor de varillas",
+      "spanishDescription": "Perfuma una habitación durante unos tres meses, sin llama y sin esfuerzo.",
+      "priceMinorUnits": 2400,
+      "variants": [
+        {
+          "sku": "LAV",
+          "name": "Lavender",
+          "spanishName": "lavanda",
+          "stock": 77
+        },
+        {
+          "sku": "CED",
+          "name": "Cedarwood",
+          "spanishName": "cedro",
+          "stock": 117
+        },
+        {
+          "sku": "FIG",
+          "name": "Fig",
+          "spanishName": "higo",
+          "stock": 92
+        },
+        {
+          "sku": "SEA",
+          "name": "Sea Salt",
+          "spanishName": "sal marina",
+          "stock": 58
+        },
+        {
+          "sku": "ORB",
+          "name": "Orange Blossom",
+          "spanishName": "azahar",
+          "stock": 84
+        },
+        {
+          "sku": "TOM",
+          "name": "Tomato Leaf",
+          "spanishName": "hoja de tomatera",
+          "stock": 4
+        }
+      ]
+    },
+    {
+      "sku": "HOM-2113",
+      "name": "Floating Wall Shelf",
+      "description": "Solid wood shelf for plants, books or the trophies you insist are ironic.",
+      "spanishName": "Estante de pared flotante",
+      "spanishDescription": "Estante de madera maciza para plantas, libros o esos trofeos que insistes en que son irónicos.",
+      "priceMinorUnits": 3500,
+      "variants": [
+        {
+          "sku": "OAK",
+          "name": "Oak",
+          "spanishName": "roble",
+          "stock": 2
+        },
+        {
+          "sku": "WAL",
+          "name": "Walnut",
+          "spanishName": "nogal",
+          "stock": 110
+        },
+        {
+          "sku": "ASH",
+          "name": "Ash",
+          "spanishName": "fresno",
+          "stock": 4
+        }
+      ]
+    },
+    {
+      "sku": "HOM-2114",
+      "name": "Blackout Curtains",
+      "description": "Pair of lined curtains that block the morning sun and buy you another hour.",
+      "spanishName": "Cortinas opacas",
+      "spanishDescription": "Par de cortinas forradas que bloquean el sol de la mañana y te regalan una hora más.",
+      "priceMinorUnits": 5900,
+      "variants": [
+        {
+          "sku": "NAT",
+          "name": "Natural",
+          "spanishName": "natural",
+          "stock": 49
+        },
+        {
+          "sku": "RUS",
+          "name": "Rust",
+          "spanishName": "óxido",
+          "stock": 34
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 38
+        },
+        {
+          "sku": "IND",
+          "name": "Indigo",
+          "spanishName": "índigo",
+          "stock": 96
+        },
+        {
+          "sku": "BLS",
+          "name": "Blush",
+          "spanishName": "rosa palo",
+          "stock": 1
+        },
+        {
+          "sku": "SLT",
+          "name": "Slate",
+          "spanishName": "pizarra"
+        }
+      ]
+    },
+    {
+      "sku": "HOM-2115",
+      "name": "Macramé Hanging Planter",
+      "description": "Macramé hanger with a stoneware pot, for plants that like to look down on you.",
+      "spanishName": "Macetero colgante de macramé",
+      "spanishDescription": "Colgador de macramé con maceta de gres, para plantas a las que les gusta mirarte por encima del hombro.",
+      "priceMinorUnits": 2700,
+      "stock": 14
+    },
+    {
+      "sku": "HOM-2116",
+      "name": "Wooden Coat Rack",
+      "description": "Five pegs for coats, bags and the one umbrella nobody claims.",
+      "spanishName": "Perchero de pared de madera",
+      "spanishDescription": "Cinco colgadores para abrigos, bolsos y ese paraguas que nadie reclama.",
+      "priceMinorUnits": 3200,
+      "variants": [
+        {
+          "sku": "OAK",
+          "name": "Oak",
+          "spanishName": "roble",
+          "stock": 119
+        },
+        {
+          "sku": "WAL",
+          "name": "Walnut",
+          "spanishName": "nogal",
+          "stock": 95
+        },
+        {
+          "sku": "ASH",
+          "name": "Ash",
+          "spanishName": "fresno",
+          "stock": 6
+        }
+      ]
+    },
+    {
+      "sku": "OFF-3101",
+      "name": "Lay-Flat Sketchbook",
+      "description": "A5 sketchbook with 120 gsm paper that takes ink, pencil and the occasional coffee ring.",
+      "spanishName": "Cuaderno de bocetos de apertura plana",
+      "spanishDescription": "Cuaderno A5 de papel de 120 g que aguanta tinta, lápiz y algún que otro cerco de café.",
+      "priceMinorUnits": 1800,
+      "variants": [
+        {
+          "sku": "PLN",
+          "name": "Plain",
+          "spanishName": "liso",
+          "stock": 1
+        },
+        {
+          "sku": "GRD",
+          "name": "Grid",
+          "spanishName": "cuadrícula",
+          "stock": 8
+        },
+        {
+          "sku": "DOT",
+          "name": "Dotted",
+          "spanishName": "punteado",
+          "stock": 53
+        }
+      ]
+    },
+    {
+      "sku": "OFF-3102",
+      "name": "Steel Nib Fountain Pen",
+      "description": "A pen that makes even a shopping list look important.",
+      "spanishName": "Pluma estilográfica de plumín de acero",
+      "spanishDescription": "Una pluma que hace que hasta la lista de la compra parezca importante.",
+      "priceMinorUnits": 3400,
+      "variants": [
+        {
+          "sku": "F",
+          "name": "Fine Nib",
+          "spanishName": "plumín fino",
+          "stock": 30
+        },
+        {
+          "sku": "M",
+          "name": "Medium Nib",
+          "spanishName": "plumín medio",
+          "stock": 54
+        },
+        {
+          "sku": "B",
+          "name": "Broad Nib",
+          "spanishName": "plumín ancho",
+          "stock": 21
+        }
+      ]
+    },
+    {
+      "sku": "OFF-3103",
+      "name": "Bottled Fountain Pen Ink",
+      "description": "50 ml of ink in colours that look serious on paper and cheerful on your fingers.",
+      "spanishName": "Tinta para pluma en frasco",
+      "spanishDescription": "50 ml de tinta en colores que quedan serios en el papel y alegres en los dedos.",
+      "priceMinorUnits": 1200,
+      "variants": [
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 1
+        },
+        {
+          "sku": "BLU",
+          "name": "Royal Blue",
+          "spanishName": "azul real",
+          "stock": 40
+        },
+        {
+          "sku": "GRN",
+          "name": "Forest Green",
+          "spanishName": "verde bosque",
+          "stock": 6
+        },
+        {
+          "sku": "BRD",
+          "name": "Burgundy",
+          "spanishName": "burdeos",
+          "stock": 4
+        },
+        {
+          "sku": "SEP",
+          "name": "Sepia",
+          "spanishName": "sepia"
+        }
+      ]
+    },
+    {
+      "sku": "OFF-3104",
+      "name": "Wooden Desk Organiser",
+      "description": "Tray with slots for pens, cards and the cables you swear you need.",
+      "spanishName": "Organizador de escritorio de madera",
+      "spanishDescription": "Bandeja con huecos para bolígrafos, tarjetas y esos cables que juras que necesitas.",
+      "priceMinorUnits": 3600,
+      "variants": [
+        {
+          "sku": "OAK",
+          "name": "Oak",
+          "spanishName": "roble",
+          "stock": 81
+        },
+        {
+          "sku": "WAL",
+          "name": "Walnut",
+          "spanishName": "nogal",
+          "stock": 37
+        },
+        {
+          "sku": "ASH",
+          "name": "Ash",
+          "spanishName": "fresno"
+        }
+      ]
+    },
+    {
+      "sku": "OFF-3105",
+      "name": "Wool Felt Desk Mat",
+      "description": "80 x 30 cm wool felt mat that quiets the keyboard and warms the wrists.",
+      "spanishName": "Alfombrilla de escritorio de fieltro",
+      "spanishDescription": "Alfombrilla de fieltro de lana de 80 x 30 cm que amortigua el teclado y calienta las muñecas.",
+      "priceMinorUnits": 2900,
+      "variants": [
+        {
+          "sku": "GRY",
+          "name": "Light Grey",
+          "spanishName": "gris claro",
+          "stock": 111
+        },
+        {
+          "sku": "CHA",
+          "name": "Charcoal",
+          "spanishName": "gris carbón",
+          "stock": 117
+        },
+        {
+          "sku": "NAV",
+          "name": "Navy",
+          "spanishName": "azul marino",
+          "stock": 1
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 86
+        }
+      ]
+    },
+    {
+      "sku": "OFF-3106",
+      "name": "Metal Mechanical Pencil",
+      "description": "0.5 mm pencil with a knurled grip, for people who erase more than they write.",
+      "spanishName": "Portaminas metálico",
+      "spanishDescription": "Portaminas de 0,5 mm con empuñadura moleteada, para quien borra más de lo que escribe.",
+      "priceMinorUnits": 1500,
+      "variants": [
+        {
+          "sku": "BRS",
+          "name": "Brass",
+          "spanishName": "latón",
+          "stock": 86
+        },
+        {
+          "sku": "MBK",
+          "name": "Matte Black",
+          "spanishName": "negro mate",
+          "stock": 56
+        },
+        {
+          "sku": "CHR",
+          "name": "Chrome",
+          "spanishName": "cromo",
+          "stock": 4
+        }
+      ]
+    },
+    {
+      "sku": "OFF-3107",
+      "name": "Year Wall Planner",
+      "description": "Year-at-a-glance planner, 100 x 70 cm, for plans you'll definitely stick to this time.",
+      "spanishName": "Planificador anual de pared",
+      "spanishDescription": "Planificador anual de 100 x 70 cm, para planes que esta vez sí vas a cumplir.",
+      "priceMinorUnits": 1900,
+      "stock": 103
+    },
+    {
+      "sku": "OFF-3108",
+      "name": "Wooden Monitor Stand",
+      "description": "Solid wood riser that lifts your screen 12 cm and gives your keyboard somewhere to hide.",
+      "spanishName": "Elevador de monitor de madera",
+      "spanishDescription": "Elevador de madera maciza que sube la pantalla 12 cm y le da al teclado un sitio donde esconderse.",
+      "priceMinorUnits": 4900,
+      "variants": [
+        {
+          "sku": "OAK",
+          "name": "Oak",
+          "spanishName": "roble",
+          "stock": 10
+        },
+        {
+          "sku": "WAL",
+          "name": "Walnut",
+          "spanishName": "nogal",
+          "stock": 3
+        },
+        {
+          "sku": "ASH",
+          "name": "Ash",
+          "spanishName": "fresno",
+          "stock": 85
+        }
+      ]
+    },
+    {
+      "sku": "OFF-3109",
+      "name": "Recycled Sticky Notes",
+      "description": "Twelve pads of recycled sticky notes, for reminders you'll stick somewhere and forget.",
+      "spanishName": "Notas adhesivas recicladas",
+      "spanishDescription": "Doce blocs de notas adhesivas recicladas, para recordatorios que pegarás en algún sitio y olvidarás.",
+      "priceMinorUnits": 900,
+      "variants": [
+        {
+          "sku": "PAS",
+          "name": "Pastels",
+          "spanishName": "tonos pastel",
+          "stock": 119
+        },
+        {
+          "sku": "BRT",
+          "name": "Brights",
+          "spanishName": "tonos vivos",
+          "stock": 112
+        },
+        {
+          "sku": "KRA",
+          "name": "Kraft",
+          "spanishName": "kraft",
+          "stock": 54
+        }
+      ]
+    },
+    {
+      "sku": "OFF-3110",
+      "name": "Leather Pencil Case",
+      "description": "Zipped case for pens, pencils and one mysterious key.",
+      "spanishName": "Estuche de piel",
+      "spanishDescription": "Estuche con cremallera para bolígrafos, lápices y una llave misteriosa.",
+      "priceMinorUnits": 2500,
+      "variants": [
+        {
+          "sku": "TAN",
+          "name": "Tan",
+          "spanishName": "cuero",
+          "stock": 3
+        },
+        {
+          "sku": "BRN",
+          "name": "Dark Brown",
+          "spanishName": "marrón oscuro",
+          "stock": 2
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 62
+        }
+      ]
+    },
+    {
+      "sku": "OFF-3111",
+      "name": "Weighted Bookends",
+      "description": "Pair of bookends that keep your shelf upright and your reading list optimistic.",
+      "spanishName": "Sujetalibros con peso",
+      "spanishDescription": "Pareja de sujetalibros que mantienen la estantería en pie y la lista de lecturas optimista.",
+      "priceMinorUnits": 3300,
+      "variants": [
+        {
+          "sku": "BRS",
+          "name": "Brass",
+          "spanishName": "latón",
+          "stock": 57
+        },
+        {
+          "sku": "MBK",
+          "name": "Matte Black",
+          "spanishName": "negro mate"
+        },
+        {
+          "sku": "CHR",
+          "name": "Chrome",
+          "spanishName": "cromo",
+          "stock": 105
+        }
+      ]
+    },
+    {
+      "sku": "OFF-3112",
+      "name": "Oak Frame Cork Board",
+      "description": "60 x 40 cm board for to-do lists and postcards from braver friends.",
+      "spanishName": "Tablón de corcho con marco de roble",
+      "spanishDescription": "Tablón de 60 x 40 cm para listas de tareas y postales de amigos más valientes.",
+      "priceMinorUnits": 3100,
+      "stock": 87
+    },
+    {
+      "sku": "OFF-3113",
+      "name": "Compact Wireless Keyboard",
+      "description": "Quiet low-profile keys and a battery that outlasts most New Year's resolutions.",
+      "spanishName": "Teclado inalámbrico compacto",
+      "spanishDescription": "Teclas silenciosas de perfil bajo y una batería que dura más que la mayoría de los propósitos de Año Nuevo.",
+      "priceMinorUnits": 5900,
+      "variants": [
+        {
+          "sku": "WHT",
+          "name": "White",
+          "spanishName": "blanco",
+          "stock": 25
+        },
+        {
+          "sku": "GRY",
+          "name": "Grey",
+          "spanishName": "gris",
+          "stock": 45
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 7
+        }
+      ]
+    },
+    {
+      "sku": "OFF-3114",
+      "name": "Mild Highlighter Set",
+      "description": "Six soft-toned highlighters, for marking what matters without shouting about it.",
+      "spanishName": "Juego de marcadores suaves",
+      "spanishDescription": "Seis marcadores en tonos suaves, para destacar lo importante sin gritar.",
+      "priceMinorUnits": 800,
+      "stock": 69
+    },
+    {
+      "sku": "OFF-3115",
+      "name": "Folding Laptop Stand",
+      "description": "Aluminium stand that raises your laptop to eye level and lowers your shoulders.",
+      "spanishName": "Soporte plegable para portátil",
+      "spanishDescription": "Soporte de aluminio que sube el portátil a la altura de los ojos y te baja los hombros.",
+      "priceMinorUnits": 3900,
+      "variants": [
+        {
+          "sku": "SLV",
+          "name": "Silver",
+          "spanishName": "plata",
+          "stock": 4
+        },
+        {
+          "sku": "SPG",
+          "name": "Space Grey",
+          "spanishName": "gris espacial",
+          "stock": 9
+        }
+      ]
+    },
+    {
+      "sku": "OUT-4101",
+      "name": "Enamel Camping Mug",
+      "description": "Mug that survives campfires, drops and being used as a ladle.",
+      "spanishName": "Taza de camping esmaltada",
+      "spanishDescription": "Taza que sobrevive a hogueras, caídas y a que la uses de cucharón.",
+      "priceMinorUnits": 1300,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate",
+          "stock": 109
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol",
+          "stock": 10
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 6
+        },
+        {
+          "sku": "LIL",
+          "name": "Lilac",
+          "spanishName": "lila",
+          "stock": 8
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 45
+        }
+      ]
+    },
+    {
+      "sku": "OUT-4102",
+      "name": "Down Sleeping Bag",
+      "description": "Packs down to the size of a loaf of bread and keeps you warm to -5 °C.",
+      "spanishName": "Saco de dormir de plumón",
+      "spanishDescription": "Se comprime hasta el tamaño de una barra de pan y te mantiene caliente hasta -5 °C.",
+      "priceMinorUnits": 18900,
+      "variants": [
+        {
+          "sku": "REG",
+          "name": "Regular",
+          "spanishName": "normal",
+          "stock": 113
+        },
+        {
+          "sku": "LNG",
+          "name": "Long",
+          "spanishName": "largo",
+          "priceMinorUnits": 19900,
+          "stock": 12
+        }
+      ]
+    },
+    {
+      "sku": "OUT-4103",
+      "name": "Rechargeable Headlamp",
+      "description": "300 lumens for finding the tent, the path and the snacks.",
+      "spanishName": "Linterna frontal recargable",
+      "spanishDescription": "300 lúmenes para encontrar la tienda, el camino y los aperitivos.",
+      "priceMinorUnits": 3400,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate",
+          "stock": 56
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol",
+          "stock": 1
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 53
+        },
+        {
+          "sku": "LIL",
+          "name": "Lilac",
+          "spanishName": "lila",
+          "stock": 63
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 100
+        }
+      ]
+    },
+    {
+      "sku": "OUT-4104",
+      "name": "Packable Daypack",
+      "description": "20 litre daypack that folds into its own pocket when you're done being outdoorsy.",
+      "spanishName": "Mochila plegable",
+      "spanishDescription": "Mochila de 20 litros que se guarda en su propio bolsillo cuando ya te has cansado de la naturaleza.",
+      "priceMinorUnits": 2900,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate",
+          "stock": 103
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol"
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 116
+        },
+        {
+          "sku": "LIL",
+          "name": "Lilac",
+          "spanishName": "lila",
+          "stock": 63
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 110
+        }
+      ]
+    },
+    {
+      "sku": "OUT-4105",
+      "name": "Carbon Trekking Poles",
+      "description": "Pair of poles that take the strain off your knees on the way down.",
+      "spanishName": "Bastones de trekking de carbono",
+      "spanishDescription": "Pareja de bastones que alivian las rodillas en las bajadas.",
+      "priceMinorUnits": 7900,
+      "stock": 82
+    },
+    {
+      "sku": "OUT-4106",
+      "name": "Compact Camping Stove",
+      "description": "Gas stove that boils a litre of water in three minutes, even in a breeze.",
+      "spanishName": "Hornillo de camping compacto",
+      "spanishDescription": "Hornillo de gas que hierve un litro de agua en tres minutos, incluso con brisa.",
+      "priceMinorUnits": 4500,
+      "stock": 81
+    },
+    {
+      "sku": "OUT-4107",
+      "name": "Waterproof Picnic Blanket",
+      "description": "150 x 200 cm blanket for picnics on lawns that are wetter than they look.",
+      "spanishName": "Manta de pícnic impermeable",
+      "spanishDescription": "Manta de 150 x 200 cm para pícnics en céspedes más húmedos de lo que parecen.",
+      "priceMinorUnits": 3900,
+      "variants": [
+        {
+          "sku": "NAT",
+          "name": "Natural",
+          "spanishName": "natural",
+          "stock": 84
+        },
+        {
+          "sku": "RUS",
+          "name": "Rust",
+          "spanishName": "óxido",
+          "stock": 56
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 120
+        },
+        {
+          "sku": "IND",
+          "name": "Indigo",
+          "spanishName": "índigo",
+          "stock": 20
+        },
+        {
+          "sku": "BLS",
+          "name": "Blush",
+          "spanishName": "rosa palo",
+          "stock": 30
+        },
+        {
+          "sku": "SLT",
+          "name": "Slate",
+          "spanishName": "pizarra",
+          "stock": 61
+        }
+      ]
+    },
+    {
+      "sku": "OUT-4108",
+      "name": "Two-Person Tent",
+      "description": "Freestanding tent that goes up in ten minutes, or twenty if someone reads the instructions aloud.",
+      "spanishName": "Tienda de campaña para dos",
+      "spanishDescription": "Tienda autoportante que se monta en diez minutos, o en veinte si alguien lee las instrucciones en voz alta.",
+      "priceMinorUnits": 22900,
+      "variants": [
+        {
+          "sku": "GRN",
+          "name": "Moss Green",
+          "spanishName": "verde musgo",
+          "stock": 1
+        },
+        {
+          "sku": "ORG",
+          "name": "Orange",
+          "spanishName": "naranja",
+          "stock": 90
+        }
+      ]
+    },
+    {
+      "sku": "OUT-4109",
+      "name": "Folding Camp Chair",
+      "description": "Lightweight chair with a cup holder, for sitting by the fire and advising whoever's cooking.",
+      "spanishName": "Silla plegable de camping",
+      "spanishDescription": "Silla ligera con portavasos, para sentarse junto al fuego y dar consejos a quien esté cocinando.",
+      "priceMinorUnits": 4400,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate"
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol",
+          "stock": 100
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 80
+        },
+        {
+          "sku": "LIL",
+          "name": "Lilac",
+          "spanishName": "lila",
+          "stock": 104
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro"
+        }
+      ]
+    },
+    {
+      "sku": "OUT-4110",
+      "name": "8 x 42 Binoculars",
+      "description": "Sharp enough to tell a hawk from a plastic bag.",
+      "spanishName": "Prismáticos de 8 x 42",
+      "spanishDescription": "Lo bastante nítidos para distinguir un halcón de una bolsa de plástico.",
+      "priceMinorUnits": 12900,
+      "stock": 73
+    },
+    {
+      "sku": "OUT-4111",
+      "name": "Insulated Food Flask",
+      "description": "Keeps soup hot for 12 hours, which is longer than it takes to find a good view.",
+      "spanishName": "Termo para comida",
+      "spanishDescription": "Mantiene la sopa caliente 12 horas, más de lo que se tarda en encontrar unas buenas vistas.",
+      "priceMinorUnits": 2900,
+      "variants": [
+        {
+          "sku": "05L",
+          "name": "500 ml",
+          "spanishName": "500 ml",
+          "stock": 78
+        },
+        {
+          "sku": "75L",
+          "name": "750 ml",
+          "spanishName": "750 ml",
+          "priceMinorUnits": 3400
+        },
+        {
+          "sku": "1L",
+          "name": "1 litre",
+          "spanishName": "1 litro",
+          "priceMinorUnits": 3900,
+          "stock": 111
+        }
+      ]
+    },
+    {
+      "sku": "OUT-4112",
+      "name": "Merino Base Layer",
+      "description": "Long-sleeved top that keeps you warm in the cold and doesn't smell on day three.",
+      "spanishName": "Camiseta térmica de merino",
+      "spanishDescription": "Camiseta de manga larga que abriga cuando hace frío y no huele ni al tercer día.",
+      "priceMinorUnits": 6900,
+      "variants": [
+        {
+          "sku": "S",
+          "name": "Size S",
+          "spanishName": "talla S",
+          "stock": 78
+        },
+        {
+          "sku": "M",
+          "name": "Size M",
+          "spanishName": "talla M",
+          "stock": 108
+        },
+        {
+          "sku": "L",
+          "name": "Size L",
+          "spanishName": "talla L",
+          "stock": 83
+        },
+        {
+          "sku": "XL",
+          "name": "Size XL",
+          "spanishName": "talla XL",
+          "stock": 101
+        }
+      ]
+    },
+    {
+      "sku": "OUT-4113",
+      "name": "Parachute Nylon Hammock",
+      "description": "Hammock with tree straps, for doing nothing professionally.",
+      "spanishName": "Hamaca de nailon de paracaídas",
+      "spanishDescription": "Hamaca con cintas para árboles, para no hacer nada de forma profesional.",
+      "priceMinorUnits": 3900,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate",
+          "stock": 3
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol",
+          "stock": 3
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 60
+        },
+        {
+          "sku": "LIL",
+          "name": "Lilac",
+          "spanishName": "lila",
+          "stock": 47
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 104
+        }
+      ]
+    },
+    {
+      "sku": "OUT-4114",
+      "name": "Baseplate Compass",
+      "description": "Compass with a sighting mirror, for when the phone says no signal.",
+      "spanishName": "Brújula de placa",
+      "spanishDescription": "Brújula con espejo de mira, para cuando el móvil dice que no hay cobertura.",
+      "priceMinorUnits": 2600,
+      "stock": 11
+    },
+    {
+      "sku": "OUT-4115",
+      "name": "Roll-Top Dry Bag",
+      "description": "Keeps your things dry in rain, rivers and overenthusiastic splashing.",
+      "spanishName": "Bolsa estanca",
+      "spanishDescription": "Mantiene tus cosas secas bajo la lluvia, en ríos y ante chapuzones demasiado entusiastas.",
+      "priceMinorUnits": 1600,
+      "variants": [
+        {
+          "sku": "5L",
+          "name": "5 litres",
+          "spanishName": "5 litros",
+          "stock": 85
+        },
+        {
+          "sku": "10L",
+          "name": "10 litres",
+          "spanishName": "10 litros",
+          "priceMinorUnits": 1900,
+          "stock": 33
+        },
+        {
+          "sku": "20L",
+          "name": "20 litres",
+          "spanishName": "20 litros",
+          "priceMinorUnits": 2400,
+          "stock": 6
+        }
+      ]
+    },
+    {
+      "sku": "BAT-5101",
+      "name": "Waffle Bath Towel",
+      "description": "Light, quick-drying waffle weave that gets softer with every wash.",
+      "spanishName": "Toalla de baño de nido de abeja",
+      "spanishDescription": "Tejido de nido de abeja ligero y de secado rápido que se vuelve más suave con cada lavado.",
+      "priceMinorUnits": 2900,
+      "variants": [
+        {
+          "sku": "NAT",
+          "name": "Natural",
+          "spanishName": "natural",
+          "stock": 3
+        },
+        {
+          "sku": "RUS",
+          "name": "Rust",
+          "spanishName": "óxido",
+          "stock": 11
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 8
+        },
+        {
+          "sku": "IND",
+          "name": "Indigo",
+          "spanishName": "índigo",
+          "stock": 109
+        },
+        {
+          "sku": "BLS",
+          "name": "Blush",
+          "spanishName": "rosa palo",
+          "stock": 43
+        },
+        {
+          "sku": "SLT",
+          "name": "Slate",
+          "spanishName": "pizarra",
+          "stock": 24
+        }
+      ]
+    },
+    {
+      "sku": "BAT-5102",
+      "name": "Cotton Bathrobe",
+      "description": "For slow Sunday mornings, or any morning you decide is a Sunday.",
+      "spanishName": "Albornoz de algodón",
+      "spanishDescription": "Para mañanas de domingo tranquilas, o para cualquier mañana que decidas que es domingo.",
+      "priceMinorUnits": 5900,
+      "variants": [
+        {
+          "sku": "S",
+          "name": "Size S",
+          "spanishName": "talla S"
+        },
+        {
+          "sku": "M",
+          "name": "Size M",
+          "spanishName": "talla M",
+          "stock": 31
+        },
+        {
+          "sku": "L",
+          "name": "Size L",
+          "spanishName": "talla L",
+          "stock": 24
+        },
+        {
+          "sku": "XL",
+          "name": "Size XL",
+          "spanishName": "talla XL",
+          "stock": 9
+        }
+      ]
+    },
+    {
+      "sku": "BAT-5103",
+      "name": "Handmade Olive Oil Soap",
+      "description": "Cold-process soap, cut by hand and slightly different every time.",
+      "spanishName": "Jabón artesanal de aceite de oliva",
+      "spanishDescription": "Jabón de proceso en frío, cortado a mano y un poco distinto cada vez.",
+      "priceMinorUnits": 700,
+      "variants": [
+        {
+          "sku": "LAV",
+          "name": "Lavender",
+          "spanishName": "lavanda",
+          "stock": 36
+        },
+        {
+          "sku": "CED",
+          "name": "Cedarwood",
+          "spanishName": "cedro",
+          "stock": 18
+        },
+        {
+          "sku": "FIG",
+          "name": "Fig",
+          "spanishName": "higo",
+          "stock": 1
+        },
+        {
+          "sku": "SEA",
+          "name": "Sea Salt",
+          "spanishName": "sal marina",
+          "stock": 113
+        },
+        {
+          "sku": "ORB",
+          "name": "Orange Blossom",
+          "spanishName": "azahar",
+          "stock": 2
+        },
+        {
+          "sku": "TOM",
+          "name": "Tomato Leaf",
+          "spanishName": "hoja de tomatera",
+          "stock": 49
+        }
+      ]
+    },
+    {
+      "sku": "BAT-5104",
+      "name": "Bamboo Toothbrushes",
+      "description": "Four soft-bristled toothbrushes, one for each season.",
+      "spanishName": "Cepillos de dientes de bambú",
+      "spanishDescription": "Cuatro cepillos de cerdas suaves, uno para cada estación.",
+      "priceMinorUnits": 900,
+      "stock": 1
+    },
+    {
+      "sku": "BAT-5105",
+      "name": "Cotton Bath Mat",
+      "description": "Thick mat that dries fast and catches drips before they reach the hall.",
+      "spanishName": "Alfombra de baño de algodón",
+      "spanishDescription": "Alfombra gruesa que se seca rápido y recoge las gotas antes de que lleguen al pasillo.",
+      "priceMinorUnits": 2400,
+      "variants": [
+        {
+          "sku": "NAT",
+          "name": "Natural",
+          "spanishName": "natural",
+          "stock": 97
+        },
+        {
+          "sku": "RUS",
+          "name": "Rust",
+          "spanishName": "óxido",
+          "stock": 18
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 14
+        },
+        {
+          "sku": "IND",
+          "name": "Indigo",
+          "spanishName": "índigo",
+          "stock": 106
+        },
+        {
+          "sku": "BLS",
+          "name": "Blush",
+          "spanishName": "rosa palo",
+          "stock": 2
+        },
+        {
+          "sku": "SLT",
+          "name": "Slate",
+          "spanishName": "pizarra",
+          "stock": 116
+        }
+      ]
+    },
+    {
+      "sku": "BAT-5106",
+      "name": "Stainless Shower Caddy",
+      "description": "Hangs over the shower head and keeps the bottles off the floor.",
+      "spanishName": "Organizador de ducha de acero",
+      "spanishDescription": "Se cuelga de la alcachofa y deja los botes fuera del suelo.",
+      "priceMinorUnits": 2600,
+      "variants": [
+        {
+          "sku": "BRS",
+          "name": "Brass",
+          "spanishName": "latón",
+          "stock": 93
+        },
+        {
+          "sku": "MBK",
+          "name": "Matte Black",
+          "spanishName": "negro mate",
+          "stock": 105
+        },
+        {
+          "sku": "CHR",
+          "name": "Chrome",
+          "spanishName": "cromo",
+          "stock": 12
+        }
+      ]
+    },
+    {
+      "sku": "BAT-5107",
+      "name": "Magnesium Bath Salts",
+      "description": "For a soak long enough to finish a chapter.",
+      "spanishName": "Sales de baño con magnesio",
+      "spanishDescription": "Para un baño lo bastante largo como para terminar un capítulo.",
+      "priceMinorUnits": 1400,
+      "variants": [
+        {
+          "sku": "LAV",
+          "name": "Lavender",
+          "spanishName": "lavanda",
+          "stock": 106
+        },
+        {
+          "sku": "CED",
+          "name": "Cedarwood",
+          "spanishName": "cedro",
+          "stock": 41
+        },
+        {
+          "sku": "FIG",
+          "name": "Fig",
+          "spanishName": "higo",
+          "stock": 18
+        },
+        {
+          "sku": "SEA",
+          "name": "Sea Salt",
+          "spanishName": "sal marina",
+          "stock": 44
+        },
+        {
+          "sku": "ORB",
+          "name": "Orange Blossom",
+          "spanishName": "azahar",
+          "stock": 104
+        },
+        {
+          "sku": "TOM",
+          "name": "Tomato Leaf",
+          "spanishName": "hoja de tomatera"
+        }
+      ]
+    },
+    {
+      "sku": "BAT-5108",
+      "name": "Shea Butter Hand Cream",
+      "description": "A 75 ml tube for hands that have done too much washing up.",
+      "spanishName": "Crema de manos de karité",
+      "spanishDescription": "Un tubo de 75 ml para manos que han fregado demasiado.",
+      "priceMinorUnits": 1100,
+      "variants": [
+        {
+          "sku": "LAV",
+          "name": "Lavender",
+          "spanishName": "lavanda",
+          "stock": 57
+        },
+        {
+          "sku": "CED",
+          "name": "Cedarwood",
+          "spanishName": "cedro"
+        },
+        {
+          "sku": "FIG",
+          "name": "Fig",
+          "spanishName": "higo",
+          "stock": 85
+        },
+        {
+          "sku": "SEA",
+          "name": "Sea Salt",
+          "spanishName": "sal marina"
+        }
+      ]
+    },
+    {
+      "sku": "BAT-5109",
+      "name": "Long-Handled Bath Brush",
+      "description": "Natural bristles for reaching the bit of your back you've never seen.",
+      "spanishName": "Cepillo de baño de mango largo",
+      "spanishDescription": "Cerdas naturales para llegar a esa parte de la espalda que nunca has visto.",
+      "priceMinorUnits": 1600,
+      "stock": 99
+    },
+    {
+      "sku": "BAT-5110",
+      "name": "Ceramic Soap Dish",
+      "description": "Slotted dish that drains properly, so your soap doesn't turn to soup.",
+      "spanishName": "Jabonera de cerámica",
+      "spanishDescription": "Jabonera con ranuras que escurre bien, para que el jabón no se convierta en sopa.",
+      "priceMinorUnits": 1200,
+      "variants": [
+        {
+          "sku": "SAG",
+          "name": "Sage Green",
+          "spanishName": "verde salvia",
+          "stock": 109
+        },
+        {
+          "sku": "TER",
+          "name": "Terracotta",
+          "spanishName": "terracota",
+          "stock": 1
+        },
+        {
+          "sku": "NAV",
+          "name": "Navy",
+          "spanishName": "azul marino",
+          "stock": 79
+        },
+        {
+          "sku": "OAT",
+          "name": "Oatmeal",
+          "spanishName": "avena",
+          "stock": 43
+        },
+        {
+          "sku": "CHA",
+          "name": "Charcoal",
+          "spanishName": "gris carbón",
+          "stock": 15
+        },
+        {
+          "sku": "MUS",
+          "name": "Mustard",
+          "spanishName": "mostaza",
+          "stock": 93
+        }
+      ]
+    },
+    {
+      "sku": "BAT-5111",
+      "name": "Cotton Shower Curtain",
+      "description": "Water-repellent plain weave that doesn't mind the steam.",
+      "spanishName": "Cortina de ducha de algodón",
+      "spanishDescription": "Tejido liso repelente al agua al que no le molesta el vapor.",
+      "priceMinorUnits": 3400,
+      "variants": [
+        {
+          "sku": "NAT",
+          "name": "Natural",
+          "spanishName": "natural",
+          "stock": 3
+        },
+        {
+          "sku": "RUS",
+          "name": "Rust",
+          "spanishName": "óxido",
+          "stock": 76
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 117
+        },
+        {
+          "sku": "IND",
+          "name": "Indigo",
+          "spanishName": "índigo",
+          "stock": 83
+        },
+        {
+          "sku": "BLS",
+          "name": "Blush",
+          "spanishName": "rosa palo",
+          "stock": 36
+        },
+        {
+          "sku": "SLT",
+          "name": "Slate",
+          "spanishName": "pizarra"
+        }
+      ]
+    },
+    {
+      "sku": "BAT-5112",
+      "name": "Almond Body Oil",
+      "description": "Light oil that sinks in quickly, so you can get dressed before lunch.",
+      "spanishName": "Aceite corporal de almendra",
+      "spanishDescription": "Aceite ligero que se absorbe rápido, para que puedas vestirte antes de comer.",
+      "priceMinorUnits": 2200,
+      "variants": [
+        {
+          "sku": "LAV",
+          "name": "Lavender",
+          "spanishName": "lavanda",
+          "stock": 4
+        },
+        {
+          "sku": "CED",
+          "name": "Cedarwood",
+          "spanishName": "cedro",
+          "stock": 70
+        },
+        {
+          "sku": "FIG",
+          "name": "Fig",
+          "spanishName": "higo",
+          "stock": 24
+        }
+      ]
+    },
+    {
+      "sku": "BAT-5113",
+      "name": "Linen Hand Towels",
+      "description": "Pair of towels that dry faster than guests can hesitate.",
+      "spanishName": "Toallas de mano de lino",
+      "spanishDescription": "Pareja de toallas que se secan antes de que los invitados duden en usarlas.",
+      "priceMinorUnits": 1900,
+      "variants": [
+        {
+          "sku": "NAT",
+          "name": "Natural",
+          "spanishName": "natural",
+          "stock": 98
+        },
+        {
+          "sku": "RUS",
+          "name": "Rust",
+          "spanishName": "óxido",
+          "stock": 120
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 56
+        },
+        {
+          "sku": "IND",
+          "name": "Indigo",
+          "spanishName": "índigo",
+          "stock": 116
+        },
+        {
+          "sku": "BLS",
+          "name": "Blush",
+          "spanishName": "rosa palo",
+          "stock": 107
+        },
+        {
+          "sku": "SLT",
+          "name": "Slate",
+          "spanishName": "pizarra",
+          "stock": 109
+        }
+      ]
+    },
+    {
+      "sku": "GAR-6101",
+      "name": "Terracotta Plant Pot",
+      "description": "Unglazed pot with a drainage hole, for plants that hate wet feet.",
+      "spanishName": "Maceta de terracota",
+      "spanishDescription": "Maceta sin esmaltar con agujero de drenaje, para plantas que odian tener los pies mojados.",
+      "priceMinorUnits": 900,
+      "variants": [
+        {
+          "sku": "12",
+          "name": "12 cm",
+          "spanishName": "12 cm",
+          "stock": 8
+        },
+        {
+          "sku": "18",
+          "name": "18 cm",
+          "spanishName": "18 cm",
+          "priceMinorUnits": 1400,
+          "stock": 99
+        },
+        {
+          "sku": "25",
+          "name": "25 cm",
+          "spanishName": "25 cm",
+          "priceMinorUnits": 2200,
+          "stock": 91
+        },
+        {
+          "sku": "35",
+          "name": "35 cm",
+          "spanishName": "35 cm",
+          "priceMinorUnits": 3600
+        }
+      ]
+    },
+    {
+      "sku": "GAR-6102",
+      "name": "Galvanised Watering Can",
+      "description": "5 litre can with a long spout that reaches the back of the border.",
+      "spanishName": "Regadera galvanizada",
+      "spanishDescription": "Regadera de 5 litros con un pitorro largo que llega al fondo del arriate.",
+      "priceMinorUnits": 3400,
+      "stock": 74
+    },
+    {
+      "sku": "GAR-6103",
+      "name": "Gardening Gloves",
+      "description": "Breathable gloves with grippy palms, for roses, nettles and other things that bite back.",
+      "spanishName": "Guantes de jardinería",
+      "spanishDescription": "Guantes transpirables con palmas antideslizantes, para rosas, ortigas y otras cosas que se defienden.",
+      "priceMinorUnits": 1200,
+      "variants": [
+        {
+          "sku": "S",
+          "name": "Size S",
+          "spanishName": "talla S",
+          "stock": 105
+        },
+        {
+          "sku": "M",
+          "name": "Size M",
+          "spanishName": "talla M",
+          "stock": 4
+        },
+        {
+          "sku": "L",
+          "name": "Size L",
+          "spanishName": "talla L",
+          "stock": 35
+        }
+      ]
+    },
+    {
+      "sku": "GAR-6104",
+      "name": "Ash Handled Trowel",
+      "description": "Stainless blade for digging, planting and finding lost bulbs.",
+      "spanishName": "Desplantador con mango de fresno",
+      "spanishDescription": "Hoja de acero inoxidable para cavar, plantar y encontrar bulbos perdidos.",
+      "priceMinorUnits": 1800,
+      "stock": 4
+    },
+    {
+      "sku": "GAR-6105",
+      "name": "Bypass Secateurs",
+      "description": "Cuts stems up to 2 cm and argues with nothing thicker.",
+      "spanishName": "Tijeras de podar",
+      "spanishDescription": "Cortan tallos de hasta 2 cm y no discuten con nada más grueso.",
+      "priceMinorUnits": 2900,
+      "stock": 99
+    },
+    {
+      "sku": "GAR-6106",
+      "name": "Heritage Seed Packet",
+      "description": "Seeds with growing notes, for a garden that's a little braver this year.",
+      "spanishName": "Sobre de semillas tradicionales",
+      "spanishDescription": "Semillas con instrucciones de cultivo, para un huerto un poco más valiente este año.",
+      "priceMinorUnits": 400,
+      "variants": [
+        {
+          "sku": "TOM",
+          "name": "Cherry Tomato",
+          "spanishName": "tomate cherry",
+          "stock": 84
+        },
+        {
+          "sku": "BAS",
+          "name": "Basil",
+          "spanishName": "albahaca",
+          "stock": 32
+        },
+        {
+          "sku": "SUN",
+          "name": "Sunflower",
+          "spanishName": "girasol"
+        },
+        {
+          "sku": "SWP",
+          "name": "Sweet Pea",
+          "spanishName": "guisante de olor",
+          "stock": 68
+        },
+        {
+          "sku": "RAD",
+          "name": "Radish",
+          "spanishName": "rábano",
+          "stock": 119
+        },
+        {
+          "sku": "CHL",
+          "name": "Chilli",
+          "spanishName": "guindilla",
+          "stock": 70
+        },
+        {
+          "sku": "NAS",
+          "name": "Nasturtium",
+          "spanishName": "capuchina",
+          "stock": 64
+        },
+        {
+          "sku": "ZUC",
+          "name": "Courgette",
+          "spanishName": "calabacín",
+          "stock": 78
+        }
+      ]
+    },
+    {
+      "sku": "GAR-6107",
+      "name": "Hanging Bird Feeder",
+      "description": "Seed and suet feeder with a front-row seat to bird politics.",
+      "spanishName": "Comedero colgante para pájaros",
+      "spanishDescription": "Comedero para semillas y bolas de sebo, con asiento de primera fila para la política aviar.",
+      "priceMinorUnits": 2200,
+      "stock": 3
+    },
+    {
+      "sku": "GAR-6108",
+      "name": "Garden Kneeling Pad",
+      "description": "Thick foam that makes weeding kinder on the knees, if not the back.",
+      "spanishName": "Almohadilla de jardín para arrodillarse",
+      "spanishDescription": "Espuma gruesa que hace el desbroce más amable con las rodillas, aunque no con la espalda.",
+      "priceMinorUnits": 1100,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate",
+          "stock": 37
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol",
+          "stock": 2
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 78
+        },
+        {
+          "sku": "LIL",
+          "name": "Lilac",
+          "spanishName": "lila",
+          "stock": 117
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 44
+        }
+      ]
+    },
+    {
+      "sku": "GAR-6109",
+      "name": "Solar String Lights",
+      "description": "Ten metres of warm white lights that charge by day and show off at night.",
+      "spanishName": "Guirnalda de luces solares",
+      "spanishDescription": "Diez metros de luces blancas cálidas que se cargan de día y presumen de noche.",
+      "priceMinorUnits": 2700,
+      "stock": 103
+    },
+    {
+      "sku": "GAR-6110",
+      "name": "Cedar Raised Planter",
+      "description": "80 x 40 cm planter on legs, for growing herbs without the back pain.",
+      "spanishName": "Jardinera elevada de cedro",
+      "spanishDescription": "Jardinera de 80 x 40 cm con patas, para cultivar hierbas sin dolor de espalda.",
+      "priceMinorUnits": 8900,
+      "stock": 70
+    },
+    {
+      "sku": "GAR-6111",
+      "name": "Kitchen Compost Caddy",
+      "description": "Lidded caddy with a charcoal filter, so peelings go to the heap and not the nose.",
+      "spanishName": "Cubo de compost para cocina",
+      "spanishDescription": "Cubo con tapa y filtro de carbón, para que las mondas vayan al compost y no a la nariz.",
+      "priceMinorUnits": 2400,
+      "variants": [
+        {
+          "sku": "SAG",
+          "name": "Sage Green",
+          "spanishName": "verde salvia",
+          "stock": 29
+        },
+        {
+          "sku": "CRM",
+          "name": "Cream",
+          "spanishName": "crema",
+          "stock": 13
+        },
+        {
+          "sku": "CHA",
+          "name": "Charcoal",
+          "spanishName": "gris carbón",
+          "stock": 105
+        }
+      ]
+    },
+    {
+      "sku": "GAR-6112",
+      "name": "Glass Plant Mister",
+      "description": "Brass-topped mister for ferns that like a bit of fuss.",
+      "spanishName": "Pulverizador de vidrio para plantas",
+      "spanishDescription": "Pulverizador con boquilla de latón para helechos a los que les gusta que les hagan caso.",
+      "priceMinorUnits": 1600,
+      "variants": [
+        {
+          "sku": "CLR",
+          "name": "Clear",
+          "spanishName": "transparente",
+          "stock": 95
+        },
+        {
+          "sku": "AMB",
+          "name": "Amber",
+          "spanishName": "ámbar",
+          "stock": 22
+        },
+        {
+          "sku": "GRN",
+          "name": "Green",
+          "spanishName": "verde",
+          "stock": 11
+        }
+      ]
+    },
+    {
+      "sku": "GAR-6113",
+      "name": "Jute Garden Twine",
+      "description": "Twine on a wooden spool, for tying up tomatoes, sweet peas and loose ends.",
+      "spanishName": "Cordel de yute para jardín",
+      "spanishDescription": "Cordel en carrete de madera, para atar tomateras, guisantes de olor y cabos sueltos.",
+      "priceMinorUnits": 700,
+      "stock": 23
+    },
+    {
+      "sku": "GAR-6114",
+      "name": "Rubber Wellington Boots",
+      "description": "Natural rubber boots that keep mud out and make puddles fun.",
+      "spanishName": "Botas de agua de caucho",
+      "spanishDescription": "Botas de caucho natural que dejan el barro fuera y hacen divertidos los charcos.",
+      "priceMinorUnits": 4900,
+      "variants": [
+        {
+          "sku": "37",
+          "name": "Size 37",
+          "spanishName": "talla 37",
+          "stock": 17
+        },
+        {
+          "sku": "38",
+          "name": "Size 38",
+          "spanishName": "talla 38",
+          "stock": 43
+        },
+        {
+          "sku": "39",
+          "name": "Size 39",
+          "spanishName": "talla 39",
+          "stock": 7
+        },
+        {
+          "sku": "40",
+          "name": "Size 40",
+          "spanishName": "talla 40",
+          "stock": 15
+        },
+        {
+          "sku": "41",
+          "name": "Size 41",
+          "spanishName": "talla 41",
+          "stock": 101
+        },
+        {
+          "sku": "42",
+          "name": "Size 42",
+          "spanishName": "talla 42",
+          "stock": 112
+        },
+        {
+          "sku": "43",
+          "name": "Size 43",
+          "spanishName": "talla 43",
+          "stock": 73
+        },
+        {
+          "sku": "44",
+          "name": "Size 44",
+          "spanishName": "talla 44",
+          "stock": 4
+        }
+      ]
+    },
+    {
+      "sku": "PET-7101",
+      "name": "Braided Rope Dog Lead",
+      "description": "1.5 m lead with a brass clip, strong enough for squirrel sightings.",
+      "spanishName": "Correa de cuerda trenzada",
+      "spanishDescription": "Correa de 1,5 m con mosquetón de latón, lo bastante fuerte para cuando aparece una ardilla.",
+      "priceMinorUnits": 2400,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate",
+          "stock": 94
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol",
+          "stock": 54
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 72
+        },
+        {
+          "sku": "LIL",
+          "name": "Lilac",
+          "spanishName": "lila",
+          "stock": 31
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 59
+        }
+      ]
+    },
+    {
+      "sku": "PET-7102",
+      "name": "Waxed Cotton Dog Collar",
+      "description": "Quick-release buckle and room for a name tag.",
+      "spanishName": "Collar de algodón encerado",
+      "spanishDescription": "Hebilla de apertura rápida y espacio para la placa con el nombre.",
+      "priceMinorUnits": 1800,
+      "variants": [
+        {
+          "sku": "S",
+          "name": "Size S",
+          "spanishName": "talla S",
+          "stock": 46
+        },
+        {
+          "sku": "M",
+          "name": "Size M",
+          "spanishName": "talla M",
+          "stock": 93
+        },
+        {
+          "sku": "L",
+          "name": "Size L",
+          "spanishName": "talla L",
+          "stock": 107
+        }
+      ]
+    },
+    {
+      "sku": "PET-7103",
+      "name": "Sisal Scratching Post",
+      "description": "A post on a heavy base, cheaper than a new sofa.",
+      "spanishName": "Rascador de sisal",
+      "spanishDescription": "Un poste sobre una base pesada, más barato que un sofá nuevo.",
+      "priceMinorUnits": 3900,
+      "stock": 52
+    },
+    {
+      "sku": "PET-7104",
+      "name": "Washable Pet Bed",
+      "description": "Cushion bed with raised sides, for pets who like to lean on something.",
+      "spanishName": "Cama lavable para mascotas",
+      "spanishDescription": "Cama de cojín con bordes elevados, para mascotas a las que les gusta apoyarse en algo.",
+      "priceMinorUnits": 4900,
+      "variants": [
+        {
+          "sku": "S",
+          "name": "Small",
+          "spanishName": "pequeña",
+          "priceMinorUnits": 3900,
+          "stock": 112
+        },
+        {
+          "sku": "M",
+          "name": "Medium",
+          "spanishName": "mediana",
+          "stock": 3
+        },
+        {
+          "sku": "L",
+          "name": "Large",
+          "spanishName": "grande",
+          "priceMinorUnits": 6400,
+          "stock": 91
+        }
+      ]
+    },
+    {
+      "sku": "PET-7105",
+      "name": "Ceramic Pet Bowl",
+      "description": "Heavy bowl that won't slide across the kitchen at dinner time.",
+      "spanishName": "Comedero de cerámica",
+      "spanishDescription": "Comedero pesado que no se desliza por la cocina a la hora de cenar.",
+      "priceMinorUnits": 1500,
+      "variants": [
+        {
+          "sku": "SAG",
+          "name": "Sage Green",
+          "spanishName": "verde salvia"
+        },
+        {
+          "sku": "TER",
+          "name": "Terracotta",
+          "spanishName": "terracota",
+          "stock": 13
+        },
+        {
+          "sku": "NAV",
+          "name": "Navy",
+          "spanishName": "azul marino",
+          "stock": 65
+        },
+        {
+          "sku": "OAT",
+          "name": "Oatmeal",
+          "spanishName": "avena",
+          "stock": 97
+        },
+        {
+          "sku": "CHA",
+          "name": "Charcoal",
+          "spanishName": "gris carbón",
+          "stock": 98
+        },
+        {
+          "sku": "MUS",
+          "name": "Mustard",
+          "spanishName": "mostaza",
+          "stock": 1
+        }
+      ]
+    },
+    {
+      "sku": "PET-7106",
+      "name": "Knotted Rope Tug Toy",
+      "description": "Cotton rope for tug of war, which the dog will win.",
+      "spanishName": "Juguete de cuerda con nudos",
+      "spanishDescription": "Cuerda de algodón para jugar a tirar, juego que ganará el perro.",
+      "priceMinorUnits": 900,
+      "stock": 101
+    },
+    {
+      "sku": "PET-7107",
+      "name": "Catnip Felt Mice",
+      "description": "Three felt mice full of organic catnip, likely to end up under the fridge.",
+      "spanishName": "Ratones de fieltro con hierba gatera",
+      "spanishDescription": "Tres ratones de fieltro rellenos de hierba gatera ecológica, que probablemente acabarán debajo de la nevera.",
+      "priceMinorUnits": 800,
+      "stock": 74
+    },
+    {
+      "sku": "PET-7108",
+      "name": "Reflective Dog Raincoat",
+      "description": "Lined coat for walks your dog would rather skip.",
+      "spanishName": "Chubasquero reflectante para perro",
+      "spanishDescription": "Abrigo forrado para los paseos que tu perro preferiría saltarse.",
+      "priceMinorUnits": 2900,
+      "variants": [
+        {
+          "sku": "S",
+          "name": "Size S",
+          "spanishName": "talla S"
+        },
+        {
+          "sku": "M",
+          "name": "Size M",
+          "spanishName": "talla M",
+          "stock": 98
+        },
+        {
+          "sku": "L",
+          "name": "Size L",
+          "spanishName": "talla L"
+        }
+      ]
+    },
+    {
+      "sku": "PET-7109",
+      "name": "Magnetic Treat Pouch",
+      "description": "Clip-on pouch for training sessions and bribery.",
+      "spanishName": "Bolsa magnética para premios",
+      "spanishDescription": "Bolsa con clip para sesiones de adiestramiento y sobornos.",
+      "priceMinorUnits": 1400,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate",
+          "stock": 73
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol",
+          "stock": 80
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 112
+        }
+      ]
+    },
+    {
+      "sku": "PET-7110",
+      "name": "Double-Sided Pet Brush",
+      "description": "Removes loose fur before it reaches your black trousers.",
+      "spanishName": "Cepillo de doble cara para mascotas",
+      "spanishDescription": "Quita el pelo suelto antes de que llegue a tus pantalones negros.",
+      "priceMinorUnits": 1300,
+      "stock": 34
+    },
+    {
+      "sku": "PET-7111",
+      "name": "Cat Window Perch",
+      "description": "Suction-mounted shelf with a sunny view of everything your cat disapproves of.",
+      "spanishName": "Hamaca de ventana para gatos",
+      "spanishDescription": "Repisa con ventosas y vistas soleadas a todo lo que tu gato desaprueba.",
+      "priceMinorUnits": 3200,
+      "stock": 16
+    },
+    {
+      "sku": "PET-7112",
+      "name": "Dog Travel Water Bottle",
+      "description": "Bottle with a fold-out bowl, for thirsty dogs on long walks.",
+      "spanishName": "Botella de agua de viaje para perros",
+      "spanishDescription": "Botella con cuenco desplegable, para perros sedientos en paseos largos.",
+      "priceMinorUnits": 1600,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate",
+          "stock": 50
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol",
+          "stock": 30
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 1
+        }
+      ]
+    },
+    {
+      "sku": "TRV-8101",
+      "name": "Packing Cubes",
+      "description": "Three zipped cubes that make a suitcase look organised, at least on the way out.",
+      "spanishName": "Organizadores de equipaje",
+      "spanishDescription": "Tres bolsas con cremallera que hacen que la maleta parezca ordenada, al menos a la ida.",
+      "priceMinorUnits": 2900,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate",
+          "stock": 43
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol",
+          "stock": 113
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 2
+        },
+        {
+          "sku": "LIL",
+          "name": "Lilac",
+          "spanishName": "lila",
+          "stock": 105
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 32
+        }
+      ]
+    },
+    {
+      "sku": "TRV-8102",
+      "name": "Memory Foam Travel Pillow",
+      "description": "Neck pillow that turns a red-eye flight into a slightly less red one.",
+      "spanishName": "Almohada de viaje viscoelástica",
+      "spanishDescription": "Almohada cervical que hace un vuelo nocturno un poco menos eterno.",
+      "priceMinorUnits": 2400,
+      "variants": [
+        {
+          "sku": "GRY",
+          "name": "Grey",
+          "spanishName": "gris",
+          "stock": 36
+        },
+        {
+          "sku": "NAV",
+          "name": "Navy",
+          "spanishName": "azul marino",
+          "stock": 54
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 88
+        }
+      ]
+    },
+    {
+      "sku": "TRV-8103",
+      "name": "Leather Passport Cover",
+      "description": "Slim cover with card slots, so your passport stops looking like it's been through a war.",
+      "spanishName": "Funda de pasaporte de piel",
+      "spanishDescription": "Funda fina con ranuras para tarjetas, para que tu pasaporte deje de parecer que ha pasado una guerra.",
+      "priceMinorUnits": 2200,
+      "variants": [
+        {
+          "sku": "TAN",
+          "name": "Tan",
+          "spanishName": "cuero",
+          "stock": 28
+        },
+        {
+          "sku": "BRN",
+          "name": "Dark Brown",
+          "spanishName": "marrón oscuro",
+          "stock": 7
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 30
+        }
+      ]
+    },
+    {
+      "sku": "TRV-8104",
+      "name": "Hard Shell Carry-On Suitcase",
+      "description": "55 cm case on four spinning wheels that fits most overhead lockers.",
+      "spanishName": "Maleta de cabina rígida",
+      "spanishDescription": "Maleta de 55 cm con cuatro ruedas giratorias que cabe en la mayoría de compartimentos superiores.",
+      "priceMinorUnits": 13900,
+      "variants": [
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 50
+        },
+        {
+          "sku": "SAG",
+          "name": "Sage Green",
+          "spanishName": "verde salvia"
+        },
+        {
+          "sku": "TER",
+          "name": "Terracotta",
+          "spanishName": "terracota",
+          "stock": 75
+        },
+        {
+          "sku": "SND",
+          "name": "Sand",
+          "spanishName": "arena",
+          "stock": 34
+        }
+      ]
+    },
+    {
+      "sku": "TRV-8105",
+      "name": "Hanging Toiletry Bag",
+      "description": "Wash bag with a hook and a mirror, for hotel bathrooms with no shelf.",
+      "spanishName": "Neceser colgante",
+      "spanishDescription": "Neceser con gancho y espejo, para baños de hotel sin estantes.",
+      "priceMinorUnits": 2600,
+      "variants": [
+        {
+          "sku": "NAT",
+          "name": "Natural",
+          "spanishName": "natural",
+          "stock": 64
+        },
+        {
+          "sku": "RUS",
+          "name": "Rust",
+          "spanishName": "óxido",
+          "stock": 60
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 117
+        },
+        {
+          "sku": "IND",
+          "name": "Indigo",
+          "spanishName": "índigo",
+          "stock": 3
+        }
+      ]
+    },
+    {
+      "sku": "TRV-8106",
+      "name": "Leather Luggage Tag",
+      "description": "Tag with a privacy flap, so your bag comes home even if you don't.",
+      "spanishName": "Etiqueta de piel para equipaje",
+      "spanishDescription": "Etiqueta con solapa de privacidad, para que tu maleta vuelva a casa aunque tú no.",
+      "priceMinorUnits": 900,
+      "variants": [
+        {
+          "sku": "TAN",
+          "name": "Tan",
+          "spanishName": "cuero"
+        },
+        {
+          "sku": "BRN",
+          "name": "Dark Brown",
+          "spanishName": "marrón oscuro",
+          "stock": 6
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 33
+        }
+      ]
+    },
+    {
+      "sku": "TRV-8107",
+      "name": "Universal Travel Adapter",
+      "description": "One adapter for 150 countries, with two USB ports for everything else.",
+      "spanishName": "Adaptador de viaje universal",
+      "spanishDescription": "Un adaptador para 150 países, con dos puertos USB para todo lo demás.",
+      "priceMinorUnits": 2900,
+      "variants": [
+        {
+          "sku": "WHT",
+          "name": "White",
+          "spanishName": "blanco",
+          "stock": 101
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 78
+        }
+      ]
+    },
+    {
+      "sku": "TRV-8108",
+      "name": "Canvas Tote Bag",
+      "description": "Heavy tote with an inner pocket, for markets, books and whatever didn't fit in the suitcase.",
+      "spanishName": "Bolsa tote de lona",
+      "spanishDescription": "Bolsa gruesa con bolsillo interior, para el mercado, libros y lo que no cupo en la maleta.",
+      "priceMinorUnits": 1900,
+      "variants": [
+        {
+          "sku": "NAT",
+          "name": "Natural",
+          "spanishName": "natural",
+          "stock": 95
+        },
+        {
+          "sku": "RUS",
+          "name": "Rust",
+          "spanishName": "óxido",
+          "stock": 51
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 51
+        },
+        {
+          "sku": "IND",
+          "name": "Indigo",
+          "spanishName": "índigo",
+          "stock": 2
+        },
+        {
+          "sku": "BLS",
+          "name": "Blush",
+          "spanishName": "rosa palo",
+          "stock": 96
+        },
+        {
+          "sku": "SLT",
+          "name": "Slate",
+          "spanishName": "pizarra",
+          "stock": 67
+        }
+      ]
+    },
+    {
+      "sku": "TRV-8109",
+      "name": "Silk Eye Mask",
+      "description": "Blocks the light without squashing your eyelashes.",
+      "spanishName": "Antifaz de seda",
+      "spanishDescription": "Bloquea la luz sin aplastarte las pestañas.",
+      "priceMinorUnits": 1800,
+      "variants": [
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro"
+        },
+        {
+          "sku": "CHM",
+          "name": "Champagne",
+          "spanishName": "champán",
+          "stock": 20
+        },
+        {
+          "sku": "BLS",
+          "name": "Blush",
+          "spanishName": "rosa palo",
+          "stock": 14
+        },
+        {
+          "sku": "NAV",
+          "name": "Navy",
+          "spanishName": "azul marino"
+        }
+      ]
+    },
+    {
+      "sku": "TRV-8110",
+      "name": "Pocket Travel Journal",
+      "description": "Notebook with a map pocket and a pen loop, for memories and train times.",
+      "spanishName": "Diario de viaje de bolsillo",
+      "spanishDescription": "Libreta con bolsillo para mapas y portaplumas, para recuerdos y horarios de tren.",
+      "priceMinorUnits": 1600,
+      "variants": [
+        {
+          "sku": "TAN",
+          "name": "Tan",
+          "spanishName": "cuero",
+          "stock": 90
+        },
+        {
+          "sku": "BRN",
+          "name": "Dark Brown",
+          "spanishName": "marrón oscuro",
+          "stock": 6
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 95
+        }
+      ]
+    },
+    {
+      "sku": "TRV-8111",
+      "name": "Compression Travel Socks",
+      "description": "Knee-high socks that keep your legs happy on long flights.",
+      "spanishName": "Calcetines de compresión para viajar",
+      "spanishDescription": "Calcetines hasta la rodilla que mantienen las piernas contentas en vuelos largos.",
+      "priceMinorUnits": 1700,
+      "variants": [
+        {
+          "sku": "S",
+          "name": "Size 36-39",
+          "spanishName": "talla 36-39",
+          "stock": 92
+        },
+        {
+          "sku": "M",
+          "name": "Size 40-43",
+          "spanishName": "talla 40-43",
+          "stock": 22
+        },
+        {
+          "sku": "L",
+          "name": "Size 44-47",
+          "spanishName": "talla 44-47"
+        }
+      ]
+    },
+    {
+      "sku": "TRV-8112",
+      "name": "Collapsible Coffee Cup",
+      "description": "Silicone cup that folds flat when you're not drinking from it, which is rarely.",
+      "spanishName": "Vaso de café plegable",
+      "spanishDescription": "Vaso de silicona que se pliega cuando no estás bebiendo de él, cosa que pasa poco.",
+      "priceMinorUnits": 1400,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate",
+          "stock": 90
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol",
+          "stock": 97
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 90
+        },
+        {
+          "sku": "LIL",
+          "name": "Lilac",
+          "spanishName": "lila",
+          "stock": 33
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 13
+        }
+      ]
+    },
+    {
+      "sku": "TOY-9101",
+      "name": "Wooden Jigsaw Puzzle",
+      "description": "500 whimsically shaped pieces, for evenings that need a quiet project.",
+      "spanishName": "Puzle de madera",
+      "spanishDescription": "500 piezas con formas caprichosas, para tardes que piden un proyecto tranquilo.",
+      "priceMinorUnits": 3900,
+      "variants": [
+        {
+          "sku": "MAP",
+          "name": "Old World Map",
+          "spanishName": "mapamundi antiguo",
+          "stock": 3
+        },
+        {
+          "sku": "GAR",
+          "name": "Botanical Garden",
+          "spanishName": "jardín botánico",
+          "stock": 23
+        },
+        {
+          "sku": "CAT",
+          "name": "Cats in Hats",
+          "spanishName": "gatos con sombrero",
+          "stock": 111
+        },
+        {
+          "sku": "OCE",
+          "name": "Ocean Life",
+          "spanishName": "vida marina",
+          "stock": 115
+        }
+      ]
+    },
+    {
+      "sku": "TOY-9102",
+      "name": "Linen Finish Playing Cards",
+      "description": "Cards that shuffle well and survive spilled drinks.",
+      "spanishName": "Baraja con acabado de lino",
+      "spanishDescription": "Cartas que se barajan bien y sobreviven a las bebidas derramadas.",
+      "priceMinorUnits": 900,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Red",
+          "spanishName": "roja",
+          "stock": 76
+        },
+        {
+          "sku": "BLU",
+          "name": "Blue",
+          "spanishName": "azul",
+          "stock": 87
+        }
+      ]
+    },
+    {
+      "sku": "TOY-9103",
+      "name": "Folding Wooden Chess Set",
+      "description": "Weighted pieces for slow games and fast rematches.",
+      "spanishName": "Ajedrez plegable de madera",
+      "spanishDescription": "Piezas lastradas para partidas lentas y revanchas rápidas.",
+      "priceMinorUnits": 5900,
+      "stock": 52
+    },
+    {
+      "sku": "TOY-9104",
+      "name": "Diamond Kite",
+      "description": "Easy-flying kite with a 30 m line, for windy days and patient adults.",
+      "spanishName": "Cometa de rombo",
+      "spanishDescription": "Cometa fácil de volar con 30 m de hilo, para días de viento y adultos con paciencia.",
+      "priceMinorUnits": 2200,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate",
+          "stock": 2
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol",
+          "stock": 30
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 100
+        },
+        {
+          "sku": "LIL",
+          "name": "Lilac",
+          "spanishName": "lila",
+          "stock": 52
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 8
+        }
+      ]
+    },
+    {
+      "sku": "TOY-9105",
+      "name": "Polyhedral Dice Set",
+      "description": "Seven dice in a cloth bag, for any game that needs more than six sides.",
+      "spanishName": "Juego de dados poliédricos",
+      "spanishDescription": "Siete dados en bolsa de tela, para cualquier juego que necesite más de seis caras.",
+      "priceMinorUnits": 1100,
+      "variants": [
+        {
+          "sku": "MRB",
+          "name": "Marbled Blue",
+          "spanishName": "azul jaspeado",
+          "stock": 3
+        },
+        {
+          "sku": "GLD",
+          "name": "Gold",
+          "spanishName": "dorado",
+          "stock": 22
+        },
+        {
+          "sku": "GLW",
+          "name": "Glow in the Dark",
+          "spanishName": "fosforescente",
+          "stock": 51
+        },
+        {
+          "sku": "CLR",
+          "name": "Clear",
+          "spanishName": "transparente",
+          "stock": 73
+        }
+      ]
+    },
+    {
+      "sku": "TOY-9106",
+      "name": "Beech Building Blocks",
+      "description": "Sixty natural blocks for towers, bridges and knocking things over.",
+      "spanishName": "Bloques de construcción de haya",
+      "spanishDescription": "Sesenta bloques naturales para torres, puentes y derribarlo todo.",
+      "priceMinorUnits": 3400,
+      "stock": 93
+    },
+    {
+      "sku": "TOY-9107",
+      "name": "Travel Watercolour Set",
+      "description": "Twenty-four pans and a brush, for sunsets and happy accidents.",
+      "spanishName": "Caja de acuarelas de viaje",
+      "spanishDescription": "Veinticuatro pastillas y un pincel, para atardeceres y accidentes afortunados.",
+      "priceMinorUnits": 2900,
+      "stock": 25
+    },
+    {
+      "sku": "TOY-9108",
+      "name": "Plush Animal",
+      "description": "Soft and 30 cm tall, with a slightly worried expression.",
+      "spanishName": "Peluche",
+      "spanishDescription": "Suave y de 30 cm de alto, con una expresión ligeramente preocupada.",
+      "priceMinorUnits": 1900,
+      "variants": [
+        {
+          "sku": "BEA",
+          "name": "Bear",
+          "spanishName": "oso",
+          "stock": 30
+        },
+        {
+          "sku": "FOX",
+          "name": "Fox",
+          "spanishName": "zorro",
+          "stock": 73
+        },
+        {
+          "sku": "OWL",
+          "name": "Owl",
+          "spanishName": "búho",
+          "stock": 78
+        },
+        {
+          "sku": "SLO",
+          "name": "Sloth",
+          "spanishName": "perezoso",
+          "stock": 23
+        },
+        {
+          "sku": "WHA",
+          "name": "Whale",
+          "spanishName": "ballena",
+          "stock": 16
+        },
+        {
+          "sku": "RAB",
+          "name": "Rabbit",
+          "spanishName": "conejo",
+          "stock": 55
+        }
+      ]
+    },
+    {
+      "sku": "TOY-9109",
+      "name": "Flying Disc",
+      "description": "Glides straight, unless the dog gets there first.",
+      "spanishName": "Disco volador",
+      "spanishDescription": "Planea recto, a no ser que el perro llegue antes.",
+      "priceMinorUnits": 1200,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate",
+          "stock": 23
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol",
+          "stock": 46
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 5
+        },
+        {
+          "sku": "LIL",
+          "name": "Lilac",
+          "spanishName": "lila",
+          "stock": 20
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 79
+        }
+      ]
+    },
+    {
+      "sku": "TOY-9110",
+      "name": "Speed Cube",
+      "description": "Smooth corners for learning algorithms or peeling off the stickers.",
+      "spanishName": "Cubo de velocidad",
+      "spanishDescription": "Giro suave para aprender algoritmos o despegar las pegatinas.",
+      "priceMinorUnits": 1300,
+      "variants": [
+        {
+          "sku": "2X2",
+          "name": "2 x 2",
+          "spanishName": "2 x 2",
+          "priceMinorUnits": 900,
+          "stock": 43
+        },
+        {
+          "sku": "3X3",
+          "name": "3 x 3",
+          "spanishName": "3 x 3"
+        },
+        {
+          "sku": "4X4",
+          "name": "4 x 4",
+          "spanishName": "4 x 4",
+          "priceMinorUnits": 1900
+        }
+      ]
+    },
+    {
+      "sku": "TOY-9111",
+      "name": "Party Word Game",
+      "description": "Word-guessing card game for three to eight players and at least one sore loser.",
+      "spanishName": "Juego de palabras para fiestas",
+      "spanishDescription": "Juego de cartas para adivinar palabras, de tres a ocho jugadores y al menos un mal perdedor.",
+      "priceMinorUnits": 1900,
+      "stock": 40
+    },
+    {
+      "sku": "TOY-9112",
+      "name": "Wooden Handle Skipping Rope",
+      "description": "Adjustable rope for fitness or reliving the playground.",
+      "spanishName": "Comba con mangos de madera",
+      "spanishDescription": "Comba ajustable para hacer ejercicio o revivir el patio del colegio.",
+      "priceMinorUnits": 1100,
+      "variants": [
+        {
+          "sku": "RED",
+          "name": "Tomato Red",
+          "spanishName": "rojo tomate",
+          "stock": 89
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol",
+          "stock": 76
+        },
+        {
+          "sku": "TEA",
+          "name": "Teal",
+          "spanishName": "verde azulado",
+          "stock": 34
+        },
+        {
+          "sku": "LIL",
+          "name": "Lilac",
+          "spanishName": "lila",
+          "stock": 85
+        },
+        {
+          "sku": "BLK",
+          "name": "Black",
+          "spanishName": "negro",
+          "stock": 8
+        }
+      ]
+    },
+    {
+      "sku": "APP-1501",
+      "name": "Organic Cotton T-Shirt",
+      "description": "Heavyweight tee that keeps its shape through countless washes and questionable dancing.",
+      "spanishName": "Camiseta de algodón orgánico",
+      "spanishDescription": "Camiseta de gramaje alto que mantiene la forma tras incontables lavados y bailes cuestionables.",
+      "priceMinorUnits": 2400,
+      "variants": [
+        {
+          "sku": "WHT-S",
+          "name": "White, Size S",
+          "spanishName": "blanco, talla S",
+          "stock": 103
+        },
+        {
+          "sku": "WHT-M",
+          "name": "White, Size M",
+          "spanishName": "blanco, talla M",
+          "stock": 68
+        },
+        {
+          "sku": "WHT-L",
+          "name": "White, Size L",
+          "spanishName": "blanco, talla L",
+          "stock": 29
+        },
+        {
+          "sku": "WHT-XL",
+          "name": "White, Size XL",
+          "spanishName": "blanco, talla XL",
+          "stock": 31
+        },
+        {
+          "sku": "BLK-S",
+          "name": "Black, Size S",
+          "spanishName": "negro, talla S",
+          "stock": 116
+        },
+        {
+          "sku": "BLK-M",
+          "name": "Black, Size M",
+          "spanishName": "negro, talla M",
+          "stock": 89
+        },
+        {
+          "sku": "BLK-L",
+          "name": "Black, Size L",
+          "spanishName": "negro, talla L",
+          "stock": 88
+        },
+        {
+          "sku": "BLK-XL",
+          "name": "Black, Size XL",
+          "spanishName": "negro, talla XL",
+          "stock": 115
+        },
+        {
+          "sku": "NAV-S",
+          "name": "Navy, Size S",
+          "spanishName": "azul marino, talla S",
+          "stock": 60
+        },
+        {
+          "sku": "NAV-M",
+          "name": "Navy, Size M",
+          "spanishName": "azul marino, talla M",
+          "stock": 19
+        },
+        {
+          "sku": "NAV-L",
+          "name": "Navy, Size L",
+          "spanishName": "azul marino, talla L",
+          "stock": 45
+        },
+        {
+          "sku": "NAV-XL",
+          "name": "Navy, Size XL",
+          "spanishName": "azul marino, talla XL"
+        },
+        {
+          "sku": "SAG-S",
+          "name": "Sage Green, Size S",
+          "spanishName": "verde salvia, talla S",
+          "stock": 119
+        },
+        {
+          "sku": "SAG-M",
+          "name": "Sage Green, Size M",
+          "spanishName": "verde salvia, talla M",
+          "stock": 91
+        },
+        {
+          "sku": "SAG-L",
+          "name": "Sage Green, Size L",
+          "spanishName": "verde salvia, talla L",
+          "stock": 87
+        },
+        {
+          "sku": "SAG-XL",
+          "name": "Sage Green, Size XL",
+          "spanishName": "verde salvia, talla XL",
+          "stock": 58
+        }
+      ]
+    },
+    {
+      "sku": "APP-1502",
+      "name": "Ribbed Merino Beanie",
+      "description": "Keeps your ears warm and your hair interesting.",
+      "spanishName": "Gorro de merino acanalado",
+      "spanishDescription": "Mantiene las orejas calientes y el pelo interesante.",
+      "priceMinorUnits": 2200,
+      "variants": [
+        {
+          "sku": "NAT",
+          "name": "Natural",
+          "spanishName": "natural",
+          "stock": 5
+        },
+        {
+          "sku": "RUS",
+          "name": "Rust",
+          "spanishName": "óxido",
+          "stock": 83
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 41
+        },
+        {
+          "sku": "IND",
+          "name": "Indigo",
+          "spanishName": "índigo",
+          "stock": 108
+        },
+        {
+          "sku": "BLS",
+          "name": "Blush",
+          "spanishName": "rosa palo",
+          "stock": 115
+        },
+        {
+          "sku": "SLT",
+          "name": "Slate",
+          "spanishName": "pizarra",
+          "stock": 65
+        }
+      ]
+    },
+    {
+      "sku": "APP-1503",
+      "name": "Everyday Cotton Socks",
+      "description": "Three pairs with cushioned soles, for people who lose one of each pair.",
+      "spanishName": "Calcetines de algodón para diario",
+      "spanishDescription": "Tres pares con planta acolchada, para quien siempre pierde uno de cada par.",
+      "priceMinorUnits": 1400,
+      "variants": [
+        {
+          "sku": "S",
+          "name": "Size 36-39",
+          "spanishName": "talla 36-39",
+          "stock": 4
+        },
+        {
+          "sku": "M",
+          "name": "Size 40-43",
+          "spanishName": "talla 40-43"
+        },
+        {
+          "sku": "L",
+          "name": "Size 44-47",
+          "spanishName": "talla 44-47"
+        }
+      ]
+    },
+    {
+      "sku": "APP-1504",
+      "name": "Recycled Fleece Jacket",
+      "description": "Zipped pockets, warm enough for autumn and light enough for spring.",
+      "spanishName": "Chaqueta polar reciclada",
+      "spanishDescription": "Bolsillos con cremallera, abrigada para el otoño y ligera para la primavera.",
+      "priceMinorUnits": 5900,
+      "variants": [
+        {
+          "sku": "NAV-S",
+          "name": "Navy, Size S",
+          "spanishName": "azul marino, talla S",
+          "stock": 83
+        },
+        {
+          "sku": "NAV-M",
+          "name": "Navy, Size M",
+          "spanishName": "azul marino, talla M",
+          "stock": 24
+        },
+        {
+          "sku": "NAV-L",
+          "name": "Navy, Size L",
+          "spanishName": "azul marino, talla L",
+          "stock": 19
+        },
+        {
+          "sku": "NAV-XL",
+          "name": "Navy, Size XL",
+          "spanishName": "azul marino, talla XL",
+          "stock": 110
+        },
+        {
+          "sku": "OLV-S",
+          "name": "Olive, Size S",
+          "spanishName": "oliva, talla S",
+          "stock": 93
+        },
+        {
+          "sku": "OLV-M",
+          "name": "Olive, Size M",
+          "spanishName": "oliva, talla M",
+          "stock": 67
+        },
+        {
+          "sku": "OLV-L",
+          "name": "Olive, Size L",
+          "spanishName": "oliva, talla L",
+          "stock": 34
+        },
+        {
+          "sku": "OLV-XL",
+          "name": "Olive, Size XL",
+          "spanishName": "oliva, talla XL"
+        },
+        {
+          "sku": "RUS-S",
+          "name": "Rust, Size S",
+          "spanishName": "óxido, talla S",
+          "stock": 62
+        },
+        {
+          "sku": "RUS-M",
+          "name": "Rust, Size M",
+          "spanishName": "óxido, talla M",
+          "stock": 78
+        },
+        {
+          "sku": "RUS-L",
+          "name": "Rust, Size L",
+          "spanishName": "óxido, talla L",
+          "stock": 119
+        },
+        {
+          "sku": "RUS-XL",
+          "name": "Rust, Size XL",
+          "spanishName": "óxido, talla XL",
+          "stock": 42
+        }
+      ]
+    },
+    {
+      "sku": "APP-1505",
+      "name": "Relaxed Linen Shirt",
+      "description": "Looks deliberately rumpled from the moment you put it on.",
+      "spanishName": "Camisa de lino holgada",
+      "spanishDescription": "Parece arrugada a propósito desde el momento en que te la pones.",
+      "priceMinorUnits": 4900,
+      "variants": [
+        {
+          "sku": "WHT-S",
+          "name": "White, Size S",
+          "spanishName": "blanco, talla S",
+          "stock": 93
+        },
+        {
+          "sku": "WHT-M",
+          "name": "White, Size M",
+          "spanishName": "blanco, talla M"
+        },
+        {
+          "sku": "WHT-L",
+          "name": "White, Size L",
+          "spanishName": "blanco, talla L",
+          "stock": 54
+        },
+        {
+          "sku": "WHT-XL",
+          "name": "White, Size XL",
+          "spanishName": "blanco, talla XL",
+          "stock": 58
+        },
+        {
+          "sku": "SND-S",
+          "name": "Sand, Size S",
+          "spanishName": "arena, talla S",
+          "stock": 8
+        },
+        {
+          "sku": "SND-M",
+          "name": "Sand, Size M",
+          "spanishName": "arena, talla M",
+          "stock": 58
+        },
+        {
+          "sku": "SND-L",
+          "name": "Sand, Size L",
+          "spanishName": "arena, talla L",
+          "stock": 8
+        },
+        {
+          "sku": "SND-XL",
+          "name": "Sand, Size XL",
+          "spanishName": "arena, talla XL",
+          "stock": 64
+        },
+        {
+          "sku": "SKY-S",
+          "name": "Sky Blue, Size S",
+          "spanishName": "azul cielo, talla S"
+        },
+        {
+          "sku": "SKY-M",
+          "name": "Sky Blue, Size M",
+          "spanishName": "azul cielo, talla M",
+          "stock": 14
+        },
+        {
+          "sku": "SKY-L",
+          "name": "Sky Blue, Size L",
+          "spanishName": "azul cielo, talla L"
+        },
+        {
+          "sku": "SKY-XL",
+          "name": "Sky Blue, Size XL",
+          "spanishName": "azul cielo, talla XL",
+          "stock": 15
+        }
+      ]
+    },
+    {
+      "sku": "APP-1506",
+      "name": "Lambswool Scarf",
+      "description": "Wraps twice and still has enough left to tuck in.",
+      "spanishName": "Bufanda de lana de cordero",
+      "spanishDescription": "Da dos vueltas y aún sobra para remeter.",
+      "priceMinorUnits": 3400,
+      "variants": [
+        {
+          "sku": "NAT",
+          "name": "Natural",
+          "spanishName": "natural",
+          "stock": 4
+        },
+        {
+          "sku": "RUS",
+          "name": "Rust",
+          "spanishName": "óxido",
+          "stock": 61
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 63
+        },
+        {
+          "sku": "IND",
+          "name": "Indigo",
+          "spanishName": "índigo",
+          "stock": 117
+        },
+        {
+          "sku": "BLS",
+          "name": "Blush",
+          "spanishName": "rosa palo",
+          "stock": 92
+        },
+        {
+          "sku": "SLT",
+          "name": "Slate",
+          "spanishName": "pizarra",
+          "stock": 42
+        }
+      ]
+    },
+    {
+      "sku": "APP-1507",
+      "name": "Canvas Sneakers",
+      "description": "Natural rubber soles, for errands, strolls and pretending you're on holiday.",
+      "spanishName": "Zapatillas de lona",
+      "spanishDescription": "Suela de caucho natural, para recados, paseos y hacer como que estás de vacaciones.",
+      "priceMinorUnits": 5400,
+      "variants": [
+        {
+          "sku": "37",
+          "name": "Size 37",
+          "spanishName": "talla 37",
+          "stock": 49
+        },
+        {
+          "sku": "38",
+          "name": "Size 38",
+          "spanishName": "talla 38",
+          "stock": 4
+        },
+        {
+          "sku": "39",
+          "name": "Size 39",
+          "spanishName": "talla 39",
+          "stock": 19
+        },
+        {
+          "sku": "40",
+          "name": "Size 40",
+          "spanishName": "talla 40",
+          "stock": 1
+        },
+        {
+          "sku": "41",
+          "name": "Size 41",
+          "spanishName": "talla 41",
+          "stock": 102
+        },
+        {
+          "sku": "42",
+          "name": "Size 42",
+          "spanishName": "talla 42",
+          "stock": 34
+        },
+        {
+          "sku": "43",
+          "name": "Size 43",
+          "spanishName": "talla 43",
+          "stock": 85
+        },
+        {
+          "sku": "44",
+          "name": "Size 44",
+          "spanishName": "talla 44",
+          "stock": 46
+        }
+      ]
+    },
+    {
+      "sku": "APP-1508",
+      "name": "Full-Grain Leather Belt",
+      "description": "A brass buckle that only gets better with age, like you.",
+      "spanishName": "Cinturón de piel plena flor",
+      "spanishDescription": "Una hebilla de latón que mejora con los años, como tú.",
+      "priceMinorUnits": 3900,
+      "variants": [
+        {
+          "sku": "TAN-S",
+          "name": "Tan, Size S",
+          "spanishName": "cuero, talla S",
+          "stock": 71
+        },
+        {
+          "sku": "TAN-M",
+          "name": "Tan, Size M",
+          "spanishName": "cuero, talla M",
+          "stock": 90
+        },
+        {
+          "sku": "TAN-L",
+          "name": "Tan, Size L",
+          "spanishName": "cuero, talla L",
+          "stock": 109
+        },
+        {
+          "sku": "BLK-S",
+          "name": "Black, Size S",
+          "spanishName": "negro, talla S",
+          "stock": 88
+        },
+        {
+          "sku": "BLK-M",
+          "name": "Black, Size M",
+          "spanishName": "negro, talla M"
+        },
+        {
+          "sku": "BLK-L",
+          "name": "Black, Size L",
+          "spanishName": "negro, talla L"
+        }
+      ]
+    },
+    {
+      "sku": "APP-1509",
+      "name": "Brushed Cotton Pyjamas",
+      "description": "So soft that getting up becomes the hardest part of the day.",
+      "spanishName": "Pijama de algodón perchado",
+      "spanishDescription": "Tan suave que levantarse se convierte en lo más difícil del día.",
+      "priceMinorUnits": 4400,
+      "variants": [
+        {
+          "sku": "S",
+          "name": "Size S",
+          "spanishName": "talla S",
+          "stock": 61
+        },
+        {
+          "sku": "M",
+          "name": "Size M",
+          "spanishName": "talla M",
+          "stock": 69
+        },
+        {
+          "sku": "L",
+          "name": "Size L",
+          "spanishName": "talla L",
+          "stock": 41
+        },
+        {
+          "sku": "XL",
+          "name": "Size XL",
+          "spanishName": "talla XL",
+          "stock": 4
+        }
+      ]
+    },
+    {
+      "sku": "APP-1510",
+      "name": "Packable Bucket Hat",
+      "description": "Wide brim for sun, light rain and bad hair days.",
+      "spanishName": "Gorro de pescador plegable",
+      "spanishDescription": "Ala ancha para el sol, la llovizna y los días de pelo rebelde.",
+      "priceMinorUnits": 2400,
+      "variants": [
+        {
+          "sku": "NAT",
+          "name": "Natural",
+          "spanishName": "natural",
+          "stock": 77
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 39
+        },
+        {
+          "sku": "NAV",
+          "name": "Navy",
+          "spanishName": "azul marino",
+          "stock": 22
+        },
+        {
+          "sku": "YEL",
+          "name": "Sunshine Yellow",
+          "spanishName": "amarillo sol",
+          "stock": 91
+        }
+      ]
+    },
+    {
+      "sku": "APP-1511",
+      "name": "Lined Wool Mittens",
+      "description": "Warmer than gloves and better at holding hot drinks.",
+      "spanishName": "Manoplas de lana forradas",
+      "spanishDescription": "Más calientes que los guantes y mejores para sujetar bebidas calientes.",
+      "priceMinorUnits": 2600,
+      "variants": [
+        {
+          "sku": "NAT",
+          "name": "Natural",
+          "spanishName": "natural",
+          "stock": 114
+        },
+        {
+          "sku": "RUS",
+          "name": "Rust",
+          "spanishName": "óxido",
+          "stock": 31
+        },
+        {
+          "sku": "OLV",
+          "name": "Olive",
+          "spanishName": "oliva",
+          "stock": 56
+        },
+        {
+          "sku": "IND",
+          "name": "Indigo",
+          "spanishName": "índigo",
+          "stock": 30
+        },
+        {
+          "sku": "BLS",
+          "name": "Blush",
+          "spanishName": "rosa palo",
+          "stock": 12
+        },
+        {
+          "sku": "SLT",
+          "name": "Slate",
+          "spanishName": "pizarra",
+          "stock": 116
+        }
+      ]
+    },
+    {
+      "sku": "APP-1512",
+      "name": "Loopback Cotton Hoodie",
+      "description": "A kangaroo pocket for hands, snacks and small secrets.",
+      "spanishName": "Sudadera de algodón con capucha",
+      "spanishDescription": "Un bolsillo canguro para las manos, los aperitivos y algún que otro secreto.",
+      "priceMinorUnits": 4900,
+      "variants": [
+        {
+          "sku": "GRY-S",
+          "name": "Grey Marl, Size S",
+          "spanishName": "gris jaspeado, talla S",
+          "stock": 77
+        },
+        {
+          "sku": "GRY-M",
+          "name": "Grey Marl, Size M",
+          "spanishName": "gris jaspeado, talla M",
+          "stock": 38
+        },
+        {
+          "sku": "GRY-L",
+          "name": "Grey Marl, Size L",
+          "spanishName": "gris jaspeado, talla L",
+          "stock": 120
+        },
+        {
+          "sku": "GRY-XL",
+          "name": "Grey Marl, Size XL",
+          "spanishName": "gris jaspeado, talla XL",
+          "stock": 36
+        },
+        {
+          "sku": "NAV-S",
+          "name": "Navy, Size S",
+          "spanishName": "azul marino, talla S",
+          "stock": 18
+        },
+        {
+          "sku": "NAV-M",
+          "name": "Navy, Size M",
+          "spanishName": "azul marino, talla M",
+          "stock": 97
+        },
+        {
+          "sku": "NAV-L",
+          "name": "Navy, Size L",
+          "spanishName": "azul marino, talla L",
+          "stock": 25
+        },
+        {
+          "sku": "NAV-XL",
+          "name": "Navy, Size XL",
+          "spanishName": "azul marino, talla XL"
+        },
+        {
+          "sku": "FOR-S",
+          "name": "Forest Green, Size S",
+          "spanishName": "verde bosque, talla S",
+          "stock": 109
+        },
+        {
+          "sku": "FOR-M",
+          "name": "Forest Green, Size M",
+          "spanishName": "verde bosque, talla M",
+          "stock": 36
+        },
+        {
+          "sku": "FOR-L",
+          "name": "Forest Green, Size L",
+          "spanishName": "verde bosque, talla L",
+          "stock": 1
+        },
+        {
+          "sku": "FOR-XL",
+          "name": "Forest Green, Size XL",
+          "spanishName": "verde bosque, talla XL",
+          "stock": 35
+        }
+      ]
+    },
+    {
+      "sku": "PAN-1401",
+      "name": "Single Origin Coffee Beans",
+      "description": "250 g of freshly roasted beans, for mornings that deserve more than instant.",
+      "spanishName": "Café en grano de origen único",
+      "spanishDescription": "250 g de café recién tostado, para mañanas que merecen algo más que café soluble.",
+      "priceMinorUnits": 1300,
+      "variants": [
+        {
+          "sku": "ETH",
+          "name": "Ethiopia",
+          "spanishName": "Etiopía",
+          "stock": 43
+        },
+        {
+          "sku": "COL",
+          "name": "Colombia",
+          "spanishName": "Colombia",
+          "stock": 106
+        },
+        {
+          "sku": "GUA",
+          "name": "Guatemala",
+          "spanishName": "Guatemala",
+          "stock": 4
+        },
+        {
+          "sku": "KEN",
+          "name": "Kenya",
+          "spanishName": "Kenia",
+          "stock": 2
+        },
+        {
+          "sku": "BRA",
+          "name": "Brazil",
+          "spanishName": "Brasil",
+          "stock": 73
+        }
+      ]
+    },
+    {
+      "sku": "PAN-1402",
+      "name": "Dark Chocolate Bar",
+      "description": "70% cocoa from a small maker, best shared but rarely is.",
+      "spanishName": "Tableta de chocolate negro",
+      "spanishDescription": "Un 70 % de cacao de un pequeño obrador, mejor compartida aunque casi nunca lo está.",
+      "priceMinorUnits": 450,
+      "variants": [
+        {
+          "sku": "PLN",
+          "name": "Plain",
+          "spanishName": "natural",
+          "stock": 108
+        },
+        {
+          "sku": "SSL",
+          "name": "Sea Salt",
+          "spanishName": "sal marina",
+          "stock": 29
+        },
+        {
+          "sku": "ORG",
+          "name": "Orange",
+          "spanishName": "naranja",
+          "stock": 24
+        },
+        {
+          "sku": "CHL",
+          "name": "Chilli",
+          "spanishName": "guindilla",
+          "stock": 15
+        },
+        {
+          "sku": "HAZ",
+          "name": "Hazelnut",
+          "spanishName": "avellana",
+          "stock": 97
+        }
+      ]
+    },
+    {
+      "sku": "PAN-1403",
+      "name": "Extra Virgin Olive Oil",
+      "description": "Cold-pressed oil from a single estate, peppery enough to make you cough politely.",
+      "spanishName": "Aceite de oliva virgen extra",
+      "spanishDescription": "Aceite prensado en frío de una sola finca, tan picante que te hará toser con educación.",
+      "priceMinorUnits": 1600,
+      "variants": [
+        {
+          "sku": "05L",
+          "name": "500 ml",
+          "spanishName": "500 ml",
+          "stock": 17
+        },
+        {
+          "sku": "1L",
+          "name": "1 litre",
+          "spanishName": "1 litro",
+          "priceMinorUnits": 2800,
+          "stock": 19
+        }
+      ]
+    },
+    {
+      "sku": "PAN-1404",
+      "name": "Raw Honey",
+      "description": "Unfiltered honey from hillside hives, which the bees would like back.",
+      "spanishName": "Miel cruda",
+      "spanishDescription": "Miel sin filtrar de colmenas en una ladera, que a las abejas les gustaría recuperar.",
+      "priceMinorUnits": 1200,
+      "variants": [
+        {
+          "sku": "WLD",
+          "name": "Wildflower",
+          "spanishName": "milflores",
+          "stock": 1
+        },
+        {
+          "sku": "HEA",
+          "name": "Heather",
+          "spanishName": "brezo",
+          "stock": 4
+        },
+        {
+          "sku": "ORB",
+          "name": "Orange Blossom",
+          "spanishName": "azahar",
+          "stock": 114
+        },
+        {
+          "sku": "CHS",
+          "name": "Chestnut",
+          "spanishName": "castaño",
+          "stock": 89
+        }
+      ]
+    },
+    {
+      "sku": "PAN-1405",
+      "name": "Small Batch Hot Sauce",
+      "description": "Labelled honestly, from mild to regrettable.",
+      "spanishName": "Salsa picante artesanal",
+      "spanishDescription": "Etiquetada con sinceridad, de suave a arrepentimiento.",
+      "priceMinorUnits": 800,
+      "variants": [
+        {
+          "sku": "MLD",
+          "name": "Mild",
+          "spanishName": "suave",
+          "stock": 21
+        },
+        {
+          "sku": "MED",
+          "name": "Medium",
+          "spanishName": "media",
+          "stock": 89
+        },
+        {
+          "sku": "HOT",
+          "name": "Hot",
+          "spanishName": "picante",
+          "stock": 86
+        },
+        {
+          "sku": "REG",
+          "name": "Regrettable",
+          "spanishName": "arrepentimiento",
+          "stock": 87
+        }
+      ]
+    },
+    {
+      "sku": "PAN-1406",
+      "name": "Maple Oat Granola",
+      "description": "Crunchy until the second it meets milk.",
+      "spanishName": "Granola de avena y arce",
+      "spanishDescription": "Crujiente hasta el instante en que toca la leche.",
+      "priceMinorUnits": 900,
+      "variants": [
+        {
+          "sku": "NUT",
+          "name": "Nutty",
+          "spanishName": "frutos secos",
+          "stock": 94
+        },
+        {
+          "sku": "BER",
+          "name": "Berry",
+          "spanishName": "frutos rojos",
+          "stock": 26
+        },
+        {
+          "sku": "CHO",
+          "name": "Chocolate",
+          "spanishName": "chocolate"
+        }
+      ]
+    },
+    {
+      "sku": "PAN-1407",
+      "name": "Bronze-Cut Pasta",
+      "description": "Durum wheat pasta whose rough surface holds sauce like it means it.",
+      "spanishName": "Pasta trefilada en bronce",
+      "spanishDescription": "Pasta de trigo duro cuya superficie rugosa se agarra a la salsa con ganas.",
+      "priceMinorUnits": 500,
+      "variants": [
+        {
+          "sku": "SPA",
+          "name": "Spaghetti",
+          "spanishName": "espaguetis",
+          "stock": 83
+        },
+        {
+          "sku": "RIG",
+          "name": "Rigatoni",
+          "spanishName": "rigatoni",
+          "stock": 69
+        },
+        {
+          "sku": "ORE",
+          "name": "Orecchiette",
+          "spanishName": "orecchiette",
+          "stock": 1
+        },
+        {
+          "sku": "FUS",
+          "name": "Fusilli",
+          "spanishName": "fusilli",
+          "stock": 58
+        },
+        {
+          "sku": "PAP",
+          "name": "Pappardelle",
+          "spanishName": "pappardelle",
+          "stock": 90
+        }
+      ]
+    },
+    {
+      "sku": "PAN-1408",
+      "name": "Sea Salt Flakes",
+      "description": "Pyramid flakes for finishing dishes and feeling like a chef.",
+      "spanishName": "Escamas de sal marina",
+      "spanishDescription": "Escamas piramidales para terminar los platos y sentirte un chef.",
+      "priceMinorUnits": 600,
+      "stock": 23
+    },
+    {
+      "sku": "PAN-1409",
+      "name": "Hand-Mixed Spice Blend",
+      "description": "A tin for when the recipe just says 'season well'.",
+      "spanishName": "Mezcla de especias hecha a mano",
+      "spanishDescription": "Una lata para cuando la receta solo dice «salpimentar al gusto».",
+      "priceMinorUnits": 700,
+      "variants": [
+        {
+          "sku": "ZAA",
+          "name": "Za'atar",
+          "spanishName": "za'atar",
+          "stock": 1
+        },
+        {
+          "sku": "RAS",
+          "name": "Ras el Hanout",
+          "spanishName": "ras el hanout",
+          "stock": 27
+        },
+        {
+          "sku": "GAR",
+          "name": "Garam Masala",
+          "spanishName": "garam masala",
+          "stock": 75
+        },
+        {
+          "sku": "BBQ",
+          "name": "Smoky Barbecue",
+          "spanishName": "barbacoa ahumada",
+          "stock": 80
+        },
+        {
+          "sku": "HRB",
+          "name": "Herbes de Provence",
+          "spanishName": "hierbas provenzales"
+        }
+      ]
+    },
+    {
+      "sku": "PAN-1410",
+      "name": "Grated Drinking Chocolate",
+      "description": "Real hot chocolate, which ruins the powdered kind forever.",
+      "spanishName": "Chocolate a la taza rallado",
+      "spanishDescription": "Chocolate caliente de verdad, que te arruinará para siempre el de sobre.",
+      "priceMinorUnits": 1100,
+      "stock": 68
+    }
+  ]
+}

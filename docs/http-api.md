@@ -90,4 +90,10 @@ Product text in a response follows the request's `Accept-Language`, read with it
 
 ## Seed data
 
-`Fixtures` holds 12 products and a stock level per SKU, and `Dependencies` saves them through the same events as any other product. The levels are chosen so the UI shows its healthy, low-stock and out-of-stock cases, and a product with no entry (`OUT-4001`) is out of stock. Product IDs are random per JVM. The cart's ID is fixed, because the frontend hard-codes it.
+A shop with a dozen products doesn't give search much to do, but a test that seeds a thousand products every time it starts would make the build slow. So there are two sets of seed data, and `Dependencies` saves whichever it's given through the same events as any other product.
+
+`Fixtures` is a small shop of 12 products, each with a stock level chosen so the UI shows its healthy, low-stock and out-of-stock cases. A product with no stock listed, such as `OUT-4001`, is out of stock. It's all the tests seed, so they start quickly and every seeded product fits on one page.
+
+A running server seeds `Catalog` as well, which `main` reads from `catalog.json` in `commerce-app`'s resources. It lists about 150 base products across the kitchen, home, office, outdoors, bath, garden, pets, travel, games, clothing and pantry, many of them in a few variants, such as a mug in six glazes or a hoodie in three colours and four sizes. Each variant is seeded as a product of its own, named and given a SKU after its base, so `KIT-1101-SAG` is "Speckled Stoneware Mug, Sage Green", and it costs what its base does unless it has a price of its own. That gives a little over 550 products, and searches like "navy" or "taza" find a good handful. Like the small shop, some are sold out and some are low. On Kafka, the first start takes a while to save them all, one at a time, but a later start finds them already there.
+
+Product IDs are random per JVM.

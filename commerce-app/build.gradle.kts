@@ -22,6 +22,8 @@ dependencies {
     implementation(ktorLibs.server.netty)
     implementation(ktorLibs.server.autoHeadResponse)
     implementation(libs.logback.classic)
+    // The catalog to seed is a JSON resource
+    implementation(libs.jackson.module.kotlin)
 
     testImplementation(testFixtures(project(":commerce-core")))
     testImplementation(testFixtures(project(":commerce-messaging")))

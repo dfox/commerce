@@ -1,0 +1,83 @@
+package io.dfox.commerce
+
+import com.github.michaelbull.result.getError
+import io.dfox.commerce.domain.catalog.product.Product
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.service.catalog.search.ProductQuery
+import io.dfox.commerce.service.catalog.search.SortLanguage
+import io.dfox.commerce.service.now
+import kotlinx.coroutines.runBlocking
+import java.math.BigDecimal
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import com.github.michaelbull.result.unwrap
+
+class CatalogTest {
+
+    private val catalog = Catalog.load()
+
+    @Test
+    fun testTheCatalogHasEnoughProductsToMakeSearchingWorthIt() {
+        assertTrue(catalog.products.size in 500..1000, "${catalog.products.size} products")
+    }
+
+    @Test
+    fun testEveryProductIsOneTheCatalogWouldAccept() {
+        catalog.products.forEach { product ->
+            val created = Product.create(
+                id = ProductId.random(),
+                sku = product.sku,
+                texts = product.texts,
+                price = BigDecimal.valueOf(product.priceMinorUnits, 2),
+                createdAt = now()
+            )
+            assertNull(created.getError(), product.sku)
+        }
+    }
+
+    @Test
+    fun testEverySkuIsUniqueIncludingAgainstTheSmallShop() {
+        val skus = (Fixtures.products + catalog.products).map { it.sku }
+
+        assertEquals(skus.distinct(), skus)
+    }
+
+    @Test
+    fun testAVariantIsNamedAfterItsBaseAndCostsWhatItDoesUnlessItsOwnPriceIsGiven() {
+        val products = catalog.products.associateBy { it.sku }
+
+        val mug = products.getValue("KIT-1101-SAG")
+        assertEquals("Speckled Stoneware Mug, Sage Green", mug.name)
+        assertEquals("Taza de gres moteado, verde salvia", mug.spanishName)
+        assertEquals(1600, mug.priceMinorUnits)
+        assertEquals(3900, products.getValue("KIT-1103-20").priceMinorUnits)
+        // A product with no variants keeps its own SKU
+        assertEquals("Chef's Knife", products.getValue("KIT-1106").name)
+    }
+
+    @Test
+    fun testStockIsOnlyForProductsInTheCatalogAndSomeAreLowOrSoldOut() {
+        val skus = catalog.products.map { it.sku }.toSet()
+
+        assertTrue(skus.containsAll(catalog.stockBySku.keys))
+        assertTrue(catalog.stockBySku.values.all { it > 0 })
+        assertTrue(skus.any { it !in catalog.stockBySku }, "Nothing is sold out")
+        assertTrue(catalog.stockBySku.values.any { it < 5 }, "Nothing is low")
+    }
+
+    @Test
+    fun testAShopSeededWithTheCatalogListsEveryProductAndFindsThemBySearch() = runBlocking {
+        val dependencies = Dependencies(seed = Fixtures.seed + catalog)
+
+        val listed = generateSequence(dependencies.adminService.findProducts(SortLanguage.ENGLISH)) { page ->
+            page.next?.let { next -> runBlocking { dependencies.adminService.findProducts(SortLanguage.ENGLISH, after = next) } }
+        }.flatMap { it.items }.toList()
+        val mugs = dependencies.cartService.findProducts(SortLanguage.SPANISH, ProductQuery.of("taza gres").unwrap()).items
+
+        assertEquals(Fixtures.products.size + catalog.products.size, listed.size)
+        assertEquals(6, mugs.size)
+        assertEquals(catalog.stockBySku["KIT-1101-SAG"] ?: 0, listed.single { it.product.sku.value == "KIT-1101-SAG" }.stock.onHand)
+    }
+}

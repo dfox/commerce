@@ -52,7 +52,7 @@ fun main(args: Array<String>) {
     val port = System.getenv("COMMERCE_PORT")?.toInt() ?: DEFAULT_PORT
     // Where other nodes reach this one, which they find in the store
     val address = System.getenv("COMMERCE_ADDRESS") ?: "http://localhost:$port"
-    commerceNode(kafka, redis, openSearch, port, address).server.start(wait = true)
+    commerceNode(kafka, redis, openSearch, port, address, seed = Fixtures.seed + Catalog.load()).server.start(wait = true)
 }
 
 /** A node's HTTP server, which isn't started yet, and everything it serves, wired together */
@@ -63,14 +63,15 @@ class CommerceNode(val server: EmbeddedServer<*, *>, val dependencies: Dependenc
  * where other nodes reach it at [address]. Nodes share the store and the search, so only with
  * Redis and OpenSearch can there be more than one. Starting the server starts the subscriptions,
  * the logger and the sweeps, and stopping it closes [kafka], [redis] and [openSearch], which hands
- * this node's partitions to the others.
+ * this node's partitions to the others. [seed] is what the shop starts with the first time.
  */
 fun commerceNode(
     kafka: KafkaTopics?,
     redis: RedisStore?,
     openSearch: OpenSearchIndex?,
     port: Int,
-    address: String
+    address: String,
+    seed: Seed = Fixtures.seed
 ): CommerceNode {
     val owners = if (kafka != null && redis != null) StreamOwners(kafka.ownership, redis, address) else null
     owners?.let { runBlocking { it.register() } }
@@ -79,7 +80,8 @@ fun commerceNode(
     val dependencies = Dependencies(
         topics = topics,
         store = redis ?: InMemoryStore(),
-        searchIndex = openSearch ?: InMemorySearchIndex(IndexedProductSearch.SORTS)
+        searchIndex = openSearch ?: InMemorySearchIndex(IndexedProductSearch.SORTS),
+        seed = seed
     )
 
     val server = embeddedServer(Netty, port = port) {

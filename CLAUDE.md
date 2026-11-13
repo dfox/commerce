@@ -27,7 +27,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > | `commerce-opensearch` | `infrastructure.search.opensearch`: the search index on OpenSearch | `commerce-search`, Jackson |
 > | `commerce-infrastructure` | `infrastructure`: repositories, subscriptions, translators, the cluster, periodic jobs, the fake payment processor, the product search, `StoreCodecs` | `commerce-messaging`, `commerce-avro`, `commerce-store`, `commerce-search`, Ktor's server core, Jackson |
 > | `commerce-http` | `http`, `api`, frontend build | `commerce-core`, Ktor, Jackson |
-> | `commerce-app` | `Dependencies`, `Fixtures`, `EventLogger`, `main` | everything |
+> | `commerce-app` | `Dependencies`, `Fixtures`, `Catalog`, `EventLogger`, `main` | everything |
 >
 > - `domain` and `service` are pure. They don't log, schedule work, read the clock or use any framework. Infrastructure depends on them, never the other way round.
 > - Routes call services and never touch repositories. Each route makes one service call. Services return domain objects, or a view such as `CartView` when a response needs several aggregates, and routes convert them with `toApi`.
@@ -126,7 +126,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > - A store keeps each aggregate's state as a record in `stored.avdl`, mapped by a `StoredMapping` such as `StoredCartAvro`, which rebuilds the aggregate with its `restore` factory. Only infrastructure may call `restore` (enforced). A new property on an aggregate needs a field in its stored record, with a default so older values still read.
 > - Return error classes for anything a caller can cause, such as a version conflict or duplicate SKU. Throw only for bugs.
 > - Follow each repository's concurrency strategy and keep its reasoning: carts, products, checkouts and orders are optimistic per aggregate, checked under the aggregate's lock while its event is saved, and a checkout's version check is what lets only one request pay for it; a product's stock commands are handled and their events saved under that product's lock with `InventoryRepository.change`, because many checkouts hold the same product at once; reservations are optimistic. Anything spanning products goes through `service.inventory.Inventory` as a process of one-aggregate saves, recording each step on the `Reservation` first, never as one change.
-> - Wire new components in `Dependencies` by hand, as default constructor arguments where tests may want to swap them. Seed data goes in `Fixtures` and is saved through the same events as anything else.
+> - Wire new components in `Dependencies` by hand, as default constructor arguments where tests may want to swap them. Seed data is saved through the same events as anything else. The small shop that tests seed is in `Fixtures`, and the larger catalog that only a running server seeds is in `commerce-app`'s `catalog.json`, read by `Catalog`.
 
 ---
 
