@@ -56,11 +56,22 @@ void i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
-/** A request that asks for product text in the chosen language */
-export function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+/**
+ * A request that asks for product text in the chosen language. When the server can't be
+ * reached at all, the browser's own message would be in its wording and language, so it's
+ * replaced with ours. A cancelled request keeps its error, since nobody shows it.
+ */
+export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   headers.set("Accept-Language", i18n.language);
-  return fetch(path, { ...init, headers });
+  try {
+    return await fetch(path, { ...init, headers });
+  } catch (error) {
+    if (init?.signal?.aborted) {
+      throw error;
+    }
+    throw new Error(i18n.t("errors.network"), { cause: error });
+  }
 }
 
 export default i18n;

@@ -52,7 +52,7 @@ describe("responseError", () => {
       "Could not add the item",
     );
 
-    assert.equal(error.message, "Lamp is out of stock; Only 2 of Dutch Oven available");
+    assert.equal(error.message, "Lamp sold out (popular choice!); Only 2 of Dutch Oven available");
   });
 
   test("explains a declined card by its reason", async () => {
