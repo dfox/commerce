@@ -7,6 +7,8 @@ import io.dfox.commerce.infrastructure.store.StoreChanges
 import io.dfox.commerce.infrastructure.store.StoreCodec
 import io.dfox.commerce.infrastructure.store.ValueSpec
 import io.lettuce.core.RedisClient
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.test.AfterTest
@@ -22,19 +24,23 @@ class RedisStoreTest : StoreContract() {
 
     private val stores = mutableListOf<RedisStore>()
 
+    override fun store(): Store = redisStore()
+
     // Each test has keys of its own, so tests never see each other's
-    override fun store(): Store =
-        RedisStore(
-            RedisConfig(RedisTestServer.url, prefix = "test-${Uuid.random()}:"),
-            codecs = listOf(StoreCodec(things, encode = { it.text.toByteArray() }, decode = { TestValue(String(it)) }))
-        ).also { stores.add(it) }
+    private fun redisStore(writers: Int? = null): RedisStore {
+        val config = RedisConfig(RedisTestServer.url, prefix = "test-${Uuid.random()}:")
+        val codecs = listOf(StoreCodec(things, encode = { it.text.toByteArray() }, decode = { TestValue(String(it)) }))
+        val store = writers?.let { RedisStore(config, codecs, it) } ?: RedisStore(config, codecs)
+        stores.add(store)
+        return store
+    }
 
     @AfterTest
     fun closeStores() = stores.forEach { it.close() }
 
     @Test
     fun testClearingDeletesEverythingUnderItsPrefixAndNothingElse() = runBlocking {
-        val store = store() as RedisStore
+        val store = redisStore()
         val other = store()
         store.write(StoreChanges().put(things, "a", TestValue("a1")).index("letters", "a").position("products", "p0", "0@1"))
         other.write(StoreChanges().put(things, "a", TestValue("a2")))
@@ -63,7 +69,8 @@ class RedisStoreTest : StoreContract() {
 
     @Test
     fun testAWriteRefusedByItsFenceLeavesTheNextWriteToBeMade() = runBlocking {
-        val store = store()
+        // One connection for writing, so the next write is on the one the refused write left
+        val store = redisStore(writers = 1)
         val epoch = store.claim("things", "p0")
         val _ = store.claim("things", "p0")
 
@@ -77,7 +84,8 @@ class RedisStoreTest : StoreContract() {
 
     @Test
     fun testAWriteWhoseCallerStopsWaitingFinishesAndTheNextWriteIsMade() = runBlocking {
-        val store = store()
+        // One connection for writing, so the next write waits for the first and uses its connection
+        val store = redisStore(writers = 1)
         // Holds every command for a while, so the write is still waiting on MULTI when its caller gives up
         RedisClient.create(RedisTestServer.url).use { client ->
             client.connect().use { connection -> val _ = connection.sync().clientPause(PAUSE.inWholeMilliseconds) }
@@ -88,6 +96,18 @@ class RedisStoreTest : StoreContract() {
 
         assertEquals(TestValue("A"), store.find(things, "a"))
         assertEquals(TestValue("B"), store.find(things, "b"))
+    }
+
+    @Test
+    fun testWritesMadeAtTheSameTimeAreAllMade() = runBlocking {
+        val store = store()
+
+        coroutineScope {
+            (1..50).forEach { n -> launch { store.write(StoreChanges().put(things, "$n", TestValue("$n")).index("numbers", "$n")) } }
+        }
+
+        assertEquals((1..50).associate { "$it" to TestValue("$it") }, store.findAll(things, (1..50).map { "$it" }))
+        assertEquals(50, store.findMembers("numbers", after = null, limit = 100).size)
     }
 
     private companion object {

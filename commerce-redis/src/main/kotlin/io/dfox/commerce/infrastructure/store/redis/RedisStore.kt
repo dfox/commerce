@@ -16,9 +16,8 @@ import io.lettuce.core.codec.ByteArrayCodec
 import io.lettuce.core.codec.RedisCodec
 import io.lettuce.core.codec.StringCodec
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -26,8 +25,11 @@ import kotlinx.coroutines.withContext
  * own, an index is a sorted set whose members all score 0, so Redis orders them by their bytes, and
  * each log's positions are a hash by stream.
  *
- * A write is one transaction, on a connection of its own, since a transaction holds its
- * connection until it's done, so writes take turns while reads go on. Each log's stream's latest
+ * A write is one transaction, and a transaction holds its connection until it's done, so the store
+ * keeps [writers] connections for writing apart from the one for reading. A write uses whichever is
+ * free, and only waits when they're all busy, so one repository's write doesn't wait for another's.
+ * Writes that must keep their order already do, since each waits for the one before it to be made.
+ * Each log's stream's latest
  * epoch is a counter that a claim increments. A fenced write watches the counters of its streams,
  * checks them, and then makes its changes, so a claim that lands in between discards it, and it
  * checks again.
@@ -37,7 +39,8 @@ import kotlinx.coroutines.withContext
  */
 class RedisStore(
     config: RedisConfig,
-    codecs: List<StoreCodec<*>>
+    codecs: List<StoreCodec<*>>,
+    writers: Int = WRITERS
 ) : Store, AutoCloseable {
 
     private val prefix = config.prefix
@@ -51,9 +54,12 @@ class RedisStore(
 
     private val connection: StatefulRedisConnection<String, ByteArray> = client.connect(codec)
 
-    private val writer: StatefulRedisConnection<String, ByteArray> = client.connect(codec)
+    private val writerConnections: List<StatefulRedisConnection<String, ByteArray>> = List(writers) { client.connect(codec) }
 
-    private val writing = Mutex()
+    // The connections for writing that are free, which a write takes and gives back
+    private val freeWriters = Channel<StatefulRedisConnection<String, ByteArray>>(writers).apply {
+        writerConnections.forEach { val _ = trySend(it) }
+    }
 
     private val commands = connection.async()
 
@@ -106,22 +112,27 @@ class RedisStore(
         val fences = changes.changes.filterIsInstance<StoreChanges.Change.Fence>()
         // Before the transaction begins, so a value that can't be encoded fails with nothing to undo
         val values = changes.changes.map { change -> (change as? StoreChanges.Change.Put<*>)?.let { encoded(it) } }
-        writing.withLock {
+        val writer = freeWriters.receive()
+        try {
             // A caller that's cancelled, such as a save that stopped waiting, waits for it to end
             withContext(NonCancellable) {
-                while (!tryToWrite(changes, values, fences)) {
+                while (!tryToWrite(writer, changes, values, fences)) {
                     continue
                 }
             }
+        } finally {
+            // There's room for every connection, so giving one back never waits
+            val _ = freeWriters.trySend(writer)
         }
     }
 
     /**
-     * Makes [changes], each Put with its value in [values], unless a stream in [fences] has been
-     * claimed with a later epoch, and says whether they were made. False means a claim landed
+     * Makes [changes] on [writer], each Put with its value in [values], unless a stream in [fences]
+     * has been claimed with a later epoch, and says whether they were made. False means a claim landed
      * while they were being written, so the fences have to be checked again.
      */
     private suspend fun tryToWrite(
+        writer: StatefulRedisConnection<String, ByteArray>,
         changes: StoreChanges,
         values: List<ByteArray?>,
         fences: List<StoreChanges.Change.Fence>
@@ -204,12 +215,16 @@ class RedisStore(
     private fun epochKey(log: String, stream: String) = "${prefix}epoch:$log:$stream"
 
     override fun close() {
-        writer.close()
+        writerConnections.forEach { it.close() }
         connection.close()
         client.shutdown()
     }
 
     private companion object {
         const val CLEAR_BATCH = 500L
+
+        // About one for each repository, so their projections seldom wait for each other
+        const val WRITERS = 8
     }
 }
+

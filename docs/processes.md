@@ -151,6 +151,8 @@ Nothing that grows is kept in memory. Each aggregate, each event and each lookup
 
 On Kafka, one reader is kept for each topic. Making a new consumer for every run took several seconds over a checkout's saves, so `KafkaEventLog` keeps one for `readAll`, and a read that finds it busy makes its own.
 
+On Redis, writes don't wait for each other. A write is a transaction, which holds its connection until it's done, so with one connection for writing, every repository's projection would wait for every other's. In a load test that held the whole server to about 200 writes a second. So `RedisStore` keeps eight connections for writing, and a write takes whichever is free. Writes that must keep their order still do, since each projection's runs take turns and a save waits for its write to be made.
+
 ## On Kafka
 
 The messaging is shaped so that a broker can replace the in-memory log without changing the domain, the services or the handlers. `commerce-kafka` does exactly that for Kafka. `KafkaTopics` opens a `KafkaEventLog` for each topic, and `main` hands them to `Dependencies` in place of the in-memory ones when `KAFKA_BOOTSTRAP_SERVERS` is set. `REDIS_URL` must be set along with it, and `main` hands over a `RedisStore` too, with a codec for each kind of value from `StoreCodecs`. So must `OPENSEARCH_URL`, for an `OpenSearchIndex` that the product search keeps products in, since nodes share it. Redis also keeps the claims on partitions, and a reset clears it along with the topics. Nothing else is different, and every other test uses the log in memory.

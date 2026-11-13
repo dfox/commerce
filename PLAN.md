@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#56**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#57**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -37,7 +37,24 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
-Nothing in progress.
+#### #51. A repository brings its copy up to date one run at a time
+
+**In progress** · Infrastructure
+
+On 2026-11-13 we ran `./shoppers.sh --ramp 10,20,40,80,120 --step 30s --pause 0` against one server on Kafka, Redis and OpenSearch. It kept up at 40 shoppers a second, about 300 requests a second, and fell behind somewhere between 40 and 80. Nothing failed, and the server used under a third of the machine's CPU, so requests were waiting rather than working. Coroutine dumps showed them waiting in `EventSourcedRepository.project()` more than anywhere else, and that group grew with the rate, from 12 coroutines to over 400 in the last step.
+
+Before every read or save of an aggregate, its repository runs the projection, which asks Kafka for the end offsets, fetches what's new and writes it to Redis. A repository has one `projecting` mutex, so a run covers every partition the node owns, and runs take turns. A request that arrives during a run waits for it to end, and then for the next one. That's why `GET /cart/{id}`, which only reads, took 400 milliseconds at the median over the whole test. #31 is about what one run costs, and this item is about runs taking turns. Kafka stayed near a full core of CPU the whole time, which fits every run asking it for offsets and records *(inferred)*.
+
+**Direction.** Let a run that starts while another is going pick up from where that one ends. Timing a run first (#55) would show which part of it costs most.
+
+**Decisions.** *2026-11-13: try a run per partition.* We built it, with a kept Kafka reader for each partition, and it was slower: at 20 shoppers a second the p95 went from about 0.3 seconds to about 4. Runs of different partitions can't share their requests to Kafka, so each repository asked for end offsets and fetched up to twelve times where it had once, and Kafka reached a full core at 20 shoppers a second rather than 120. Reads that run only the partitions of the keys they ask for got about half of that back. *2026-11-13: go back to one run at a time, so the requests stay shared, and overlap runs instead: the next run starts from where the current one has read to while the current one is still writing, and each stream's waiters go as soon as its events are written.*
+
+- [x] Time the parts of a run under load, to see what overlapping would save. Reading Kafka took 5 to 16 ms, writing to Redis 10 to 40 ms even for one or two events, and applying about 3 ms an event, mostly reading Redis. The writes were waiting for one another, on the one connection Redis had for writing. *2026-11-13: fix that first.* With eight connections for writing, a write no longer waits for another, and at 80 shoppers a second the p95 fell from 4.0 seconds to 1.8, and the slowest request from 16 seconds to 4. A write still took 5 to 10 ms under load, against 1 ms on a quiet server, which is the server being busy rather than Redis *(inferred)*.
+- [ ] Time the parts of a run again, now that writes don't wait for each other, and decide whether overlapping is still worth it
+- [ ] Overlap runs in `EventSourcedRepository`
+- [ ] Update `docs/processes.md` and #31, #52 and #53 where they describe one run
+- [ ] `./gradlew check`
+- [ ] Run the load test again and compare with 40 to 80 shoppers a second
 
 ## Planned and proposed
 
@@ -258,7 +275,7 @@ Each node owns some of the partitions, and only the owner saves the entities in 
 
 **Accepted** · Infrastructure
 
-A save waits until the projection has read its event back from the topic, and a read first brings the copy up to the topic's end, so that a context hearing of a change sees it in the copy it reads. On Kafka that's a seek, a request for the end offsets and a fetch on the kept reader, so a checkout's dozen saves take a few hundred milliseconds more than writing alone, and each read a few milliseconds. Every save also reads its partition's latest claim from Redis, so that a node that has lost its partition can't count its write as saved. With more than one node, a read of another node's partition asks that node to catch up first, which is a request to it, and a list asks every other node. Saves and reads waiting together share a run. A record the broker has confirmed can still show a moment later to a reader *(inferred)*, so a handler can now and then read a copy just short of what it heard of, and its event is tried again a moment later. See [Processes](docs/processes.md).
+A save waits until the projection has read its event back from the topic, and a read first brings the copy up to the topic's end, so that a context hearing of a change sees it in the copy it reads. On Kafka that's a seek, a request for the end offsets and a fetch on the reader kept for its partition, so a checkout's dozen saves take a few hundred milliseconds more than writing alone, and each read a few milliseconds. Every save also reads its partition's latest claim from Redis, so that a node that has lost its partition can't count its write as saved. With more than one node, a read of another node's partition asks that node to catch up first, which is a request to it, and a list asks every other node. Saves and reads of one stream waiting together share a run. A record the broker has confirmed can still show a moment later to a reader *(inferred)*, so a handler can now and then read a copy just short of what it heard of, and its event is tried again a moment later. See [Processes](docs/processes.md).
 
 #### #32. Some reads still return everything
 
@@ -267,16 +284,6 @@ A save waits until the projection has read its event back from the topic, and a 
 A product's past versions and its history are rebuilt from its creation, so they grow with its edits, where a cart replays only what's after its snapshot. That's on the shopper's path as well as the admin's. Reading a cart finds each item's product as it was when it was added, with `findVersion`, for every item whose product has changed since, so a cart of 20 products that are edited often replays 20 histories each time it's read. The admin's history of a product loads every event at once, and isn't paged. See [How aggregates are stored](docs/domain.md#how-aggregates-are-stored).
 
 **Direction.** Products would need snapshots of their own, every so many versions, if one were edited very often. Keeping each version under its own key would make `findVersion` one read, at the cost of a copy of the product for each edit.
-
-#### #51. A repository brings its copy up to date one run at a time
-
-**Open** · Infrastructure
-
-On 2026-11-13 we ran `./shoppers.sh --ramp 10,20,40,80,120 --step 30s --pause 0` against one server on Kafka, Redis and OpenSearch. It kept up at 40 shoppers a second, about 300 requests a second, and fell behind somewhere between 40 and 80. Nothing failed, and the server used under a third of the machine's CPU, so requests were waiting rather than working. Coroutine dumps showed them waiting in `EventSourcedRepository.project()` more than anywhere else, and that group grew with the rate, from 12 coroutines to over 400 in the last step.
-
-Before every read or save of an aggregate, its repository runs the projection, which asks Kafka for the end offsets, fetches what's new and writes it to Redis. A repository has one `projecting` mutex, so a run covers every partition the node owns, and runs take turns. A request that arrives during a run waits for it to end, and then for the next one. That's why `GET /cart/{id}`, which only reads, took 400 milliseconds at the median over the whole test. #31 is about what one run costs, and this item is about runs taking turns. Kafka stayed near a full core of CPU the whole time, which fits every run asking it for offsets and records *(inferred)*.
-
-**Direction.** Run the projection per partition, so a request waits only for its own partition, or let a run that starts while another is going pick up from where that one ends. Either one needs the positions kept for each partition rather than as one list. Timing a run first (#55) would show which part of it costs most.
 
 #### #52. A save holds its aggregate's lock while it waits for the projection
 
