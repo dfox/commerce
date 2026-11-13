@@ -27,6 +27,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > | `commerce-opensearch` | `infrastructure.search.opensearch`: the search index on OpenSearch | `commerce-search`, Jackson |
 > | `commerce-infrastructure` | `infrastructure`: repositories, subscriptions, translators, the cluster, periodic jobs, the fake payment processor, the product search, `StoreCodecs` | `commerce-messaging`, `commerce-avro`, `commerce-store`, `commerce-search`, Ktor's server core, Jackson |
 > | `commerce-http` | `http`, `api`, frontend build | `commerce-core`, Ktor, Jackson |
+> | `commerce-shoppers` | `shoppers`: simulated shoppers and an admin who use the shop over HTTP, and their report | `commerce-http`, for its wire types, Ktor's client |
 > | `commerce-app` | `Dependencies`, `Fixtures`, `Catalog`, `EventLogger`, `main` | everything |
 >
 > - `domain` and `service` are pure. They don't log, schedule work, read the clock or use any framework. Infrastructure depends on them, never the other way round.

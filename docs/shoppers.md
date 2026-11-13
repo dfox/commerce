@@ -1,0 +1,92 @@
+# Shoppers
+
+[← README](../README.md)
+
+Clicking through the shop shows one cart at a time. That's fine for seeing how a checkout works, but it never shows what the shop does when hundreds of people use it at once: whether the revenue keeps up, how far the subscriptions fall behind, or which request gets slow first. `./shoppers.sh` sends simulated shoppers to a running shop, along with an admin who looks after it, so you can watch that happen.
+
+It has two uses. In a demo, a light run goes beside the admin page, and the revenue, the orders, the Subscriptions view and the event log all move as people buy. In a stress test, a heavy run, or a ramp, turns the traffic up until something gives, and the report shows where.
+
+## Running it
+
+Start a shop first, such as with `./gradlew run` or `./start.sh`, and then point the shoppers at it:
+
+```
+./shoppers.sh --target http://localhost:8080
+./shoppers.sh --target http://localhost:8080 --profile heavy
+./shoppers.sh --target http://localhost:8080 --ramp 10,20,40,80 --step 30s --pause 0
+```
+
+`--target` is required. The shoppers really buy things, so the script never guesses where a shop is. A shop on port 8080 could be someone else's, and filling it with orders isn't a kind thing to do.
+
+| Option | What it sets |
+|---|---|
+| `--profile` | `light`, the default, is about one shopper a second, each reading the pages as a person would. `heavy` is about 50 a second, each moving on quickly. Both run for 2 minutes, and any other option changes what the profile sets |
+| `--rate` | How many shoppers arrive each second, on average |
+| `--duration` | How long they keep arriving, such as `30s` or `5m` |
+| `--ramp`, `--step` | Rates to step through in turn, each for `--step`, 30 seconds unless it's set |
+| `--pause` | How long shoppers spend on each page. 1 is about a person's, and 0 is none at all, for a stress test |
+| `--seed` | Picks every choice the shoppers make. Each run prints its seed, so you can run it again with the same choices |
+| `--no-admin` | Leaves the admin out |
+
+The script is a module of its own, `commerce-shoppers`, which `shoppers.sh` builds and runs. It speaks to the shop over HTTP only, so it works the same against one server, against the cluster's balancer on 8080, or against a single node of the cluster. It uses the server's own wire types from `commerce-http`'s `api` package, so what it sends and reads can't drift from what the server does.
+
+## What a shopper does
+
+Each shopper is a coroutine that takes a journey picked at random, and pauses between steps for about as long as a person would spend on the page. They browse the first page of products, and some search for a word from a name they saw, narrow the list by an attribute's value, or read the next page. Then they make a cart and add one to three of the products they saw that are still available.
+
+From there it goes the way real shops find it does. A quarter leave with things in their cart, which expires later. Some change a quantity or take something out first. A product they added may have been edited by the admin meanwhile, and they acknowledge the change when the cart shows it, as a person reading the notice would. The rest start a checkout. A few cancel it, and a few walk away from it, so it expires 10 minutes later with its stock.
+
+Everyone else pays. Most use `pm_card_visa`. The others pick a failing card at random: one of the four declines, such as `pm_card_chargeDeclinedInsufficientFunds`, which is a 402, or a token the processor doesn't know, which is a 400. The checkout stays active after a decline, so most try another card and some give up. A few click "Pay" twice at once, and a few send it again after it worked, as if the first answer was lost. The shop promises that both of those are one payment, and the script checks that it keeps that promise.
+
+A shopper who meets something the shop's pages would show them, such as a product that sold out since they saw it, chooses again or leaves. Anything a page would never show, such as a 500 or no answer at all, ends their visit as failed, and the report counts it.
+
+## The admin
+
+The shop is seeded with a fixed amount of stock, so a heavy run would sell most of it within minutes, and from then on shoppers would mostly meet sold-out products. So an admin works alongside the shoppers. Every 5 seconds they go through the catalog and restock any product that has sold down to fewer than 5. Some products are seeded low or sold out on purpose, to show how the shop looks for them, so the admin only restocks a product that has sold since they first saw it.
+
+Now and then the admin edits a product, changing its price by up to a tenth or adding "(new)" to its English name. Shoppers who have it in their cart see the change the next time they read it. An edit sends the version the admin read, so one that loses to another change gets a 409, and the admin reads the product again and makes the edit on top of it. All of this puts admin writes on the same products that checkouts are buying, which is a useful load in itself.
+
+## Traffic
+
+Shoppers arrive at random moments, so many a second on average, rather than a fixed number of them taking turns. The difference matters for a stress test. If a fixed number take turns, each waits for its last request before making the next, so a slow shop just gets fewer requests, and the slowness hides itself. Shoppers who arrive at a rate keep arriving however slow the shop gets, so the number shopping at once grows, as it would in a real shop, and the report shows the queue building.
+
+A ramp steps the rate up, holding each one for a while. That's the way to find where the shop stops keeping up. Each step is timed apart from the others, so the summary shows the requests each step made a second, and how long they took, side by side.
+
+## Reading the report
+
+Every 5 seconds it prints a line about the requests since the last one:
+
+```
+   15s  shopping 338  paid 75  requests 231/s  p95 1989ms  slowest POST /checkout/{id}/complete 4268ms  errors 0  backlog 91
+```
+
+That's how many shoppers are in the shop, how many have paid so far, the requests a second, how long 95 in 100 of them took at most, the route that was slowest by that measure, the errors, and the backlog of every subscription added up. The backlog is how many events the contexts haven't handled yet, so it shows how far the work after a request, such as counting a sale or selling a paid checkout's stock, falls behind the requests themselves. The script's own requests for the report aren't counted in it.
+
+At the end, it prints how each shopper's visit ended, what the admin did, and a table of every route, with how many requests it had, how many were errors, how long they took at the 50th, 95th and 99th percentiles and at most, and how many the shop refused with each status. A refusal, such as a 402 for a declined card or a 409 for a checkout that's paying already, is the shop working as it should. Only a 5xx, or no answer within 30 seconds, counts as an error.
+
+Last, it checks that the shop adds up. It waits for the subscriptions to catch up, for up to a minute, and then compares the sales summary with what it was before the run. The sales should have counted exactly as many new orders as the shoppers paid for, and exactly their totals. If they have, it says "The shop adds up" and exits with 0. If not, it exits with 1. Anything else using the shop during the run, such as a person buying something, would also make the numbers differ.
+
+## What a stress test shows
+
+Here's a heavy run of 30 seconds against a server running in memory, which a moment before had only had a light run:
+
+```
+1089 shoppers in 34s
+  paid                    546   50.1%
+  paid after decline      126   11.6%
+  ...
+route                                           count errors      p50      p95      p99      max
+GET /products                                    1694      0    135ms    406ms    570ms    677ms
+POST /cart/{id}/items                            2095      0    830ms   2004ms   2330ms   2678ms
+POST /checkout/{id}/complete                     1520      0   1151ms   6488ms   6963ms   7869ms
+```
+
+The shop took about 250 requests a second, then 500, and every request still got an answer, but completing a checkout took more than 6 seconds at the 95th percentile, and nearly 470 shoppers were in the shop at once. The subscriptions' backlog reached a few hundred events. Every one of the 672 orders was still counted, so the shop added up. A ramp up to 40 a second on the same server, once it had warmed up, kept every request under 60 milliseconds, so how warm the server is makes a big difference to a short run *(inferred)*.
+
+The reasons we'd expect a heavy run to find are these *(inferred)*. The fake payment processor keeps the whole account under one key, so every payment call takes its turn, which is why completing is the slowest route. Every save waits until its event has been read back from its topic, as #31 in [the plan](../PLAN.md) says. A popular product's stock changes take turns under the product's lock, as [Concurrency](concurrency.md) explains. One node counts every sale, so the `product-sales` backlog grows on a cluster before the others do. And a subscription that falls behind a log in memory copies its whole backlog on every poll, which is #48, so a backlog in memory grows faster than one on Kafka.
+
+## Tests
+
+`SettingsTest` and `StatsTest` in `commerce-shoppers` check the options and the percentiles. `ShoppersTest` in `commerce-app` runs the shoppers against the whole application in Ktor's test host, at 30 a second for 2 seconds, and checks that no visit failed, that some cards were declined, that the admin edited products, that a ramp reports each step, and that the shop adds up. It's in `commerce-app` because that's where `Dependencies` is.
+
+[Build and test](build-and-test.md) has more on how the tests are laid out.

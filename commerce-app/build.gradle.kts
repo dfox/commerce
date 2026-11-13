@@ -34,6 +34,8 @@ dependencies {
     testImplementation(testFixtures(project(":commerce-kafka")))
     testImplementation(testFixtures(project(":commerce-opensearch")))
     testImplementation(ktorLibs.server.testHost)
+    // The shoppers are run against the whole application, as a check that they and it agree
+    testImplementation(project(":commerce-shoppers"))
     // SourceRulesTest reads every module's code as Kotlin declarations
     testImplementation(libs.konsist)
 }

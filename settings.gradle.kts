@@ -47,6 +47,7 @@ include(
     "commerce-opensearch",
     "commerce-infrastructure",
     "commerce-http",
+    "commerce-shoppers",
     "commerce-app"
 )
 

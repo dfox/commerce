@@ -26,6 +26,7 @@ testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "
 lettuce = { module = "io.lettuce:lettuce-core", version.ref = "lettuce" }
 jackson-module-kotlin = { module = "com.fasterxml.jackson.module:jackson-module-kotlin", version.ref = "jackson" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
+slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
 
 [plugins]
 node = { id = "com.github.node-gradle.node", version = "7.1.0" }

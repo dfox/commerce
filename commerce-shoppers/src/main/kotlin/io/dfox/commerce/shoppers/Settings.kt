@@ -1,0 +1,117 @@
+package io.dfox.commerce.shoppers
+
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
+import com.github.michaelbull.result.Result
+import kotlin.random.Random
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * How a run sends shoppers to the shop at [target]. Shoppers arrive at each of [rates] a second in
+ * turn, each for [step], so a run without a ramp has one rate. [pause] scales the time a shopper
+ * spends reading each page, where 1 is about a person's and 0 is none at all. [seed] picks every
+ * shopper's choices, so a run with the same seed makes the same choices, although the shop's
+ * answers, and so where each journey goes, can still differ.
+ */
+data class Settings(
+    val target: String,
+    val rates: List<Double>,
+    val step: Duration,
+    val pause: Double,
+    val seed: Long,
+    val admin: Boolean
+) {
+    init {
+        require(rates.isNotEmpty() && rates.all { it > 0 }) { "Every rate must be above 0: $rates" }
+        require(step.isPositive()) { "A step must last a while: $step" }
+        require(pause >= 0) { "Pauses can't be shorter than none: $pause" }
+    }
+
+    /** How long shoppers keep arriving */
+    val duration: Duration
+        get() = step * rates.size
+
+    /** A way of running that a demo or a stress test starts from, which any option can change */
+    enum class Profile(val rate: Double, val duration: Duration, val pause: Double) {
+        /** About one shopper a second, each reading the pages as a person would */
+        LIGHT(rate = 1.0, duration = 2.minutes, pause = 1.0),
+
+        /** About 50 shoppers a second, each moving on quickly */
+        HEAVY(rate = 50.0, duration = 2.minutes, pause = 0.1)
+    }
+
+    companion object {
+        const val USAGE = """Usage: shoppers --target <url> [options]
+
+  --target <url>        The shop to send shoppers to, such as http://localhost:8080. Required,
+                        since the shoppers buy things, and a server may be someone else's.
+  --profile <name>      light (the default) or heavy
+  --rate <n>            Shoppers arriving each second
+  --duration <time>     How long shoppers keep arriving, such as 30s or 2m
+  --ramp <n,n,...>      Rates to step through in turn, each for --step, instead of --rate
+  --step <time>         How long each rate of a ramp lasts (default 30s)
+  --pause <n>           How long shoppers read each page, where 1 is a person's and 0 none
+  --seed <n>            Picks every choice the shoppers make, to repeat a run
+  --no-admin            Leave out the admin who restocks and edits products"""
+
+        private val DEFAULT_STEP = 30.seconds
+
+        /** The settings that [args] ask for, on top of their profile's */
+        fun parse(args: List<String>, random: Random = Random.Default): Result<Settings, InvalidSettings> {
+            val options = mutableMapOf<String, String>()
+            var admin = true
+            var index = 0
+            while (index < args.size) {
+                val name = args[index]
+                when {
+                    name == "--no-admin" -> admin = false
+                    name in VALUED && index + 1 < args.size -> {
+                        options[name] = args[index + 1]
+                        index += 1
+                    }
+                    name in VALUED -> return Err(InvalidSettings("$name needs a value"))
+                    else -> return Err(InvalidSettings("Unknown option: $name"))
+                }
+                index += 1
+            }
+            val target = options["--target"] ?: return Err(InvalidSettings("--target is required"))
+            val profile = options["--profile"]?.let { name ->
+                Profile.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                    ?: return Err(InvalidSettings("Unknown profile: $name"))
+            } ?: Profile.LIGHT
+            val ramp = options["--ramp"]?.let { text ->
+                text.split(",").map { it.trim().toDoubleOrNull()?.takeIf { rate -> rate > 0 } ?: return Err(InvalidSettings("Not a list of rates: $text")) }
+            }
+            val rate = options["--rate"]?.let { it.toDoubleOrNull()?.takeIf { rate -> rate > 0 } ?: return Err(InvalidSettings("Not a rate: $it")) }
+            if (ramp != null && (rate != null || "--duration" in options)) {
+                return Err(InvalidSettings("A ramp sets its own rates and length, with --step"))
+            }
+            if (ramp == null && "--step" in options) {
+                return Err(InvalidSettings("--step is how long each rate of a --ramp lasts"))
+            }
+            val duration = options["--duration"]?.let { durationOf(it) ?: return Err(InvalidSettings("Not a duration: $it")) }
+            val step = options["--step"]?.let { durationOf(it) ?: return Err(InvalidSettings("Not a duration: $it")) }
+            val pause = options["--pause"]?.let { it.toDoubleOrNull()?.takeIf { pause -> pause >= 0 } ?: return Err(InvalidSettings("Not a pause: $it")) }
+            val seed = options["--seed"]?.let { it.toLongOrNull() ?: return Err(InvalidSettings("Not a seed: $it")) }
+            return Ok(
+                Settings(
+                    target = target.trimEnd('/'),
+                    rates = ramp ?: listOf(rate ?: profile.rate),
+                    step = if (ramp != null) step ?: DEFAULT_STEP else duration ?: profile.duration,
+                    pause = pause ?: profile.pause,
+                    seed = seed ?: random.nextLong(),
+                    admin = admin
+                )
+            )
+        }
+
+        private val VALUED = setOf("--target", "--profile", "--rate", "--duration", "--ramp", "--step", "--pause", "--seed")
+
+        private fun durationOf(text: String): Duration? = Duration.parseOrNull(text)?.takeIf { it.isPositive() }
+    }
+}
+
+/** Why the arguments don't make a run, said so that the person who typed them can fix them */
+data class InvalidSettings(val reason: String)
