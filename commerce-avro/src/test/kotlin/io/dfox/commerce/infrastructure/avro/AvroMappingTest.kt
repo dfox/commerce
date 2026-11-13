@@ -4,6 +4,12 @@ import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.catalog.attribute.AttributeCreated
+import io.dfox.commerce.domain.catalog.attribute.AttributeEvent
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.attribute.AttributeNames
+import io.dfox.commerce.domain.catalog.attribute.AttributeRenamed
+import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.catalog.product.ProductUpdated
@@ -122,6 +128,8 @@ class AvroMappingTest {
     private val reservationId = ReservationId.random()
     private val restockId = RestockId.random()
     private val twenty = Money.usd(2000).unwrap()
+    private val attributeId = AttributeId.random()
+    private val attributes = ProductAttributes.parse(mapOf(attributeId to listOf("Blue", "Red"))).unwrap()
     private val salesLines = listOf(SalesLine(productId, quantity = 2, lineTotal = twenty))
     private val returnLines = listOf(ReturnLine(productId, quantity = 1, unitPrice = twenty))
     private val translations = ProductTranslations.of(
@@ -251,8 +259,36 @@ class AvroMappingTest {
             ProductAvro,
             ProductEvent::class,
             listOf(
-                ProductCreated(productId, createdAt = at, sku("KIT-1"), translations, price = twenty),
-                ProductUpdated(productId, sequenceNumber = 1, createdAt = at, translations, price = twenty)
+                ProductCreated(
+                    productId,
+                    createdAt = at,
+                    sku("KIT-1"),
+                    translations,
+                    attributes,
+                    price = twenty
+                ),
+                ProductUpdated(
+                    productId,
+                    sequenceNumber = 1,
+                    createdAt = at,
+                    translations,
+                    attributes = ProductAttributes.NONE,
+                    price = twenty
+                )
+            )
+        )
+    }
+
+    @Test
+    fun testReadsBackEveryAttributeEvent() {
+        val names = AttributeNames.parse(mapOf("en" to "Color", "es-MX" to "Color")).unwrap()
+
+        assertReadsBack(
+            AttributeAvro,
+            AttributeEvent::class,
+            listOf(
+                AttributeCreated(attributeId, createdAt = at, names),
+                AttributeRenamed(attributeId, sequenceNumber = 1, createdAt = at, names)
             )
         )
     }

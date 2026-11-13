@@ -21,6 +21,7 @@ object ProductAvro : AvroMapping<ProductEvent> {
                 .setCreatedAt(event.createdAt.toAvro())
                 .setSku(event.sku.value)
                 .setTranslations(event.translations.toAvro())
+                .setAttributes(event.attributes.toAvro())
                 .setPrice(event.price.toAvro())
                 .build()
             is ProductUpdated -> AvroProductUpdated.newBuilder()
@@ -28,6 +29,7 @@ object ProductAvro : AvroMapping<ProductEvent> {
                 .setSequenceNumber(event.sequenceNumber)
                 .setCreatedAt(event.createdAt.toAvro())
                 .setTranslations(event.translations.toAvro())
+                .setAttributes(event.attributes.toAvro())
                 .setPrice(event.price.toAvro())
                 .build()
         }
@@ -40,6 +42,7 @@ object ProductAvro : AvroMapping<ProductEvent> {
                     createdAt = record.createdAt.toInstant(),
                     sku = record.sku.toSku().bind(),
                     translations = record.translations.toTranslations().bind(),
+                    attributes = record.attributes.toAttributes().bind(),
                     price = record.price.toMoney().bind()
                 )
             }
@@ -49,6 +52,7 @@ object ProductAvro : AvroMapping<ProductEvent> {
                     sequenceNumber = record.sequenceNumber,
                     createdAt = record.createdAt.toInstant(),
                     translations = record.translations.toTranslations().bind(),
+                    attributes = record.attributes.toAttributes().bind(),
                     price = record.price.toMoney().bind()
                 )
             }

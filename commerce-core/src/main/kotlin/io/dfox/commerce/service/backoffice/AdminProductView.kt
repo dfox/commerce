@@ -1,7 +1,16 @@
 package io.dfox.commerce.service.backoffice
 
 import io.dfox.commerce.domain.inventory.StockLevel
+import io.dfox.commerce.domain.catalog.attribute.Attribute
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.product.Product
 
-/** A product with its stock, as an admin sees it */
-data class AdminProductView(val product: Product, val stock: StockLevel)
+/**
+ * A product with its stock, as an admin sees it, and the [attributes] it has values for, so that
+ * they can be named. Attributes are never deleted, so it has each of them.
+ */
+data class AdminProductView(
+    val product: Product,
+    val stock: StockLevel,
+    val attributes: Map<AttributeId, Attribute>
+)

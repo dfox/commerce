@@ -3,6 +3,7 @@ package io.dfox.commerce.http
 import io.dfox.commerce.service.catalog.search.ProductQuery
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.search.InMemorySearchIndex
+import io.dfox.commerce.infrastructure.search.FacetCount
 import io.dfox.commerce.infrastructure.search.SearchCursor
 import io.dfox.commerce.infrastructure.search.SearchIndex
 import io.dfox.commerce.infrastructure.search.SearchPage
@@ -78,6 +79,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.api.AdminProduct as ApiAdminProduct
+import io.dfox.commerce.api.Attribute as ApiAttribute
 import io.dfox.commerce.api.AdminProductVersion as ApiAdminProductVersion
 import io.dfox.commerce.api.Sales as ApiSales
 import io.dfox.commerce.service.sales.cart.CartServiceError.CartRefused
@@ -229,13 +231,34 @@ class ServerTest {
     ) : SearchIndex by delegate {
         lateinit var search: IndexedProductSearch
 
-        override suspend fun find(text: String, sort: String, after: SearchCursor?, limit: Int): SearchPage {
+        override suspend fun find(
+            text: String,
+            sort: String,
+            after: SearchCursor?,
+            limit: Int,
+            filters: Map<String, Set<String>>
+        ): SearchPage {
+            catchUp()
+            return delegate.find(
+                text,
+                sort,
+                after,
+                limit,
+                filters
+            )
+        }
+
+        override suspend fun countFacets(text: String, filters: Map<String, Set<String>>, limit: Int): Map<String, List<FacetCount>> {
+            catchUp()
+            return delegate.countFacets(text, filters, limit)
+        }
+
+        private suspend fun catchUp() {
             withTimeout(10.seconds) {
                 while (search.subscription.progress().backlog > 0) {
                     delay(10.milliseconds)
                 }
             }
-            return delegate.find(text, sort, after, limit)
         }
     }
 
@@ -1107,7 +1130,7 @@ class ServerTest {
         val _ = sendJson(
             HttpMethod.Put,
             "/admin/products/$productB",
-            """{"version":0,"translations":{"en":{"name":"Renamed","description":"A description"}},"price":"0.01"}"""
+            """{"version":0,"translations":{"en":{"name":"Renamed","description":"A description"}},"attributes":[],"price":"0.01"}"""
         )
 
         val order = adminOrders().single()
@@ -1249,7 +1272,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/$id",
-            """{"version":0,$translatedBody,"price":"10.00"}"""
+            """{"version":0,$translatedBody,"attributes":[],"price":"10.00"}"""
         )
         assertEquals(HttpStatusCode.OK, response.status)
     }
@@ -1299,14 +1322,15 @@ class ServerTest {
     fun `products are in order of their names in the reader's language`() = serverTest { dependencies ->
         listOf("Zapato" to "C", "Árbol" to "A", "Barco" to "B").forEachIndexed { index, (spanish, english) ->
             val _ = dependencies.adminService.createProduct(
-                "SORT-$index",
-                ProductTranslations.of(
+                sku = "SORT-$index",
+                texts = ProductTranslations.of(
                     mapOf(
                         ProductTranslations.DEFAULT_LOCALE to ProductText.of(english, "A description").unwrap(),
                         Locale.forLanguageTag("es") to ProductText.of(spanish, "A description").unwrap()
                     )
                 ).unwrap().toInput(),
-                cents(100)
+                attributes = emptyMap(),
+                price = cents(100)
             ).unwrap()
         }
 
@@ -1356,14 +1380,15 @@ class ServerTest {
     @Test
     fun `a product is found by its name in any language and shown in the reader's`() = serverTest { dependencies ->
         val _ = dependencies.adminService.createProduct(
-            "QUOKKA-1",
-            ProductTranslations.of(
+            sku = "QUOKKA-1",
+            texts = ProductTranslations.of(
                 mapOf(
                     ProductTranslations.DEFAULT_LOCALE to ProductText.of("Quokka lamp", "A lamp").unwrap(),
                     Locale.forLanguageTag("es") to ProductText.of("Lámpara de quokka", "Una lámpara").unwrap()
                 )
             ).unwrap().toInput(),
-            cents(100)
+            attributes = emptyMap(),
+            price = cents(100)
         ).unwrap()
 
         val found = client.get("/products") { parameter("q", "lampara de quo") }.toProducts()
@@ -1400,6 +1425,87 @@ class ServerTest {
                 response
             )
         }
+    }
+
+    @Test
+    fun `products are narrowed by the attribute values picked and facets count them in the reader's language`() = serverTest {
+        val color = createAttribute("""{"names":{"en":"Color","es":"Color"}}""")
+        listOf("FACET-1" to "Blue", "FACET-2" to "Red").forEach { (sku, value) ->
+            val response = sendJson(
+                HttpMethod.Post,
+                "/admin/products",
+                """{"sku":"$sku","translations":{"en":{"name":"Lamp","description":"A lamp"}},""" +
+                    """"attributes":[{"attributeId":"${color.id}","values":["$value"]}],"price":"1.00"}"""
+            )
+            assertEquals(HttpStatusCode.Created, response.status)
+        }
+
+        val blue = client.get("/products") { parameter("attribute", "${color.id}:Blue") }.toProducts()
+        val facets = client.get("/products/facets") {
+            parameter("attribute", "${color.id}:Blue")
+            header(HttpHeaders.AcceptLanguage, "es")
+        }.bodyAsText()
+
+        assertEquals(listOf("FACET-1"), blue.map { it.sku })
+        assertEquals(
+            """[{"attributeId":"${color.id}","name":"Color","values":[""" +
+                """{"value":"Blue","count":1,"picked":true},{"value":"Red","count":1,"picked":false}]}]""",
+            facets
+        )
+    }
+
+    @Test
+    fun `an attribute filter that isn't an ID and a value is a bad request naming it`() = serverTest {
+        val response = client.get("/products") { parameter("attribute", "color:Blue") }
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertErrorBody(
+            """{"code":"INVALID_QUERY","problems":[{"field":"attribute","error":"INVALID_UUID","actual":"color"}]}""",
+            response
+        )
+    }
+
+    @Test
+    fun `a product with values for an attribute that doesn't exist is a bad request`() = serverTest {
+        val unknown = Uuid.random()
+        val response = sendJson(
+            HttpMethod.Post,
+            "/admin/products",
+            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":"A lamp"}},""" +
+                """"attributes":[{"attributeId":"$unknown","values":["Blue"]}],"price":"1.00"}"""
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertErrorBody("""{"code":"ATTRIBUTES_NOT_FOUND","attributeIds":["$unknown"]}""", response)
+    }
+
+    @Test
+    fun `renaming an attribute from a stale version is a conflict`() = serverTest {
+        val color = createAttribute("""{"names":{"en":"Shade"}}""")
+        val renamed = sendJson(HttpMethod.Put, "/admin/attributes/${color.id}", """{"version":0,"names":{"en":"Color"}}""")
+        val stale = sendJson(HttpMethod.Put, "/admin/attributes/${color.id}", """{"version":0,"names":{"en":"Hue"}}""")
+
+        assertEquals(HttpStatusCode.OK, renamed.status)
+        assertEquals(HttpStatusCode.Conflict, stale.status)
+        assertErrorBody("""{"code":"ATTRIBUTE_CHANGED"}""", stale)
+        assertEquals("Color", client.get("/admin/attributes").toPage<ApiAttribute>().items.single { it.id == color.id }.name)
+    }
+
+    @Test
+    fun `an attribute without an English name is a bad request naming it`() = serverTest {
+        val response = sendJson(HttpMethod.Post, "/admin/attributes", """{"names":{"es":"Color"}}""")
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertErrorBody(
+            """{"code":"INVALID_ATTRIBUTE","problems":[{"field":"names","error":"MISSING_KEY","expected":"en"}]}""",
+            response
+        )
+    }
+
+    private suspend fun ApplicationTestBuilder.createAttribute(body: String): ApiAttribute {
+        val response = sendJson(HttpMethod.Post, "/admin/attributes", body)
+        assertEquals(HttpStatusCode.Created, response.status)
+        return commerceObjectMapper.readValue(response.bodyAsText(), ApiAttribute::class.java)
     }
 
     @Test
@@ -1474,7 +1580,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":1,"translations":{"en":{"name":"Lamp","description":"A description"}},"price":"10.00"}"""
+            """{"version":1,"translations":{"en":{"name":"Lamp","description":"A description"}},"attributes":[],"price":"10.00"}"""
         )
 
         assertEquals(HttpStatusCode.OK, response.status)
@@ -1487,7 +1593,7 @@ class ServerTest {
         val noDefault = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":0,"translations":{"es":{"name":"Lámpara","description":"A description"}},"price":"0.01"}"""
+            """{"version":0,"translations":{"es":{"name":"Lámpara","description":"A description"}},"attributes":[],"price":"0.01"}"""
         )
         assertEquals(HttpStatusCode.BadRequest, noDefault.status)
         assertEquals(
@@ -1498,7 +1604,7 @@ class ServerTest {
         val badLanguage = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":0,"translations":{"en":{"name":"Lamp","description":"A description"},"not a language":{"name":"Lamp","description":"A description"}},"price":"0.01"}"""
+            """{"version":0,"translations":{"en":{"name":"Lamp","description":"A description"},"not a language":{"name":"Lamp","description":"A description"}},"attributes":[],"price":"0.01"}"""
         )
         assertEquals(HttpStatusCode.BadRequest, badLanguage.status)
         assertEquals(
@@ -1515,7 +1621,7 @@ class ServerTest {
         val _ = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":1,"translations":{"en":{"name":"Renamed","description":"A description"},"es":{"name":"Renombrada","description":"A description"}},"price":"0.01"}"""
+            """{"version":1,"translations":{"en":{"name":"Renamed","description":"A description"},"es":{"name":"Renombrada","description":"A description"}},"attributes":[],"price":"0.01"}"""
         )
 
         val orders = client.get("/admin/orders") { header(HttpHeaders.AcceptLanguage, "es") }.bodyAsText()
@@ -1565,7 +1671,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":0,"translations":{"en":{"name":"Lamp","description":"A description"},"und":{"name":"Lamp","description":"A description"}},"price":"1.00"}"""
+            """{"version":0,"translations":{"en":{"name":"Lamp","description":"A description"},"und":{"name":"Lamp","description":"A description"}},"attributes":[],"price":"1.00"}"""
         )
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
@@ -1580,7 +1686,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Post,
             "/admin/products",
-            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":"A description"},"en_US":{"name":"Lamp","description":"A description"}},"price":"1.00"}"""
+            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":"A description"},"en_US":{"name":"Lamp","description":"A description"}},"attributes":[],"price":"1.00"}"""
         )
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
@@ -1596,7 +1702,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":0,"translations":{"en":{"name":"Lamp","description":"A description"},"es-MX-!!":{"name":"Lámpara","description":"A description"}},"price":"1.00"}"""
+            """{"version":0,"translations":{"en":{"name":"Lamp","description":"A description"},"es-MX-!!":{"name":"Lámpara","description":"A description"}},"attributes":[],"price":"1.00"}"""
         )
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
@@ -1611,7 +1717,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":0,"translations":{"EN":{"name":"Lamp","description":"A description"},"es-mx":{"name":"Lamparita","description":"A description"}},"price":"1.00"}"""
+            """{"version":0,"translations":{"EN":{"name":"Lamp","description":"A description"},"es-mx":{"name":"Lamparita","description":"A description"}},"attributes":[],"price":"1.00"}"""
         )
 
         assertEquals(setOf("en", "es-MX"), response.toAdminProduct().translations.keys)
@@ -1670,7 +1776,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Post,
             "/admin/products",
-            """{"sku":"NEW-1","translations":{"en":{"name":"Aardvark","description":"New"}},"price":"19.99"}"""
+            """{"sku":"NEW-1","translations":{"en":{"name":"Aardvark","description":"New"}},"attributes":[],"price":"19.99"}"""
         )
 
         assertEquals(HttpStatusCode.Created, response.status)
@@ -1692,7 +1798,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Post,
             "/admin/products",
-            """{"sku":"","translations":{"en":{"name":" ","description":"$description"},"en_US":{"name":"Lamp","description":"A description"}},"price":"-0.01"}"""
+            """{"sku":"","translations":{"en":{"name":" ","description":"$description"},"en_US":{"name":"Lamp","description":"A description"}},"attributes":[],"price":"-0.01"}"""
         )
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
@@ -1713,7 +1819,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":0,"translations":{"es":{"name":"","description":"A description"}},"price":"19.999"}"""
+            """{"version":0,"translations":{"es":{"name":"","description":"A description"}},"attributes":[],"price":"19.999"}"""
         )
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
@@ -1731,7 +1837,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Post,
             "/admin/products",
-            """{"sku":"sku-$productA","translations":{"en":{"name":"Copy","description":"A description"}},"price":"0.01"}"""
+            """{"sku":"sku-$productA","translations":{"en":{"name":"Copy","description":"A description"}},"attributes":[],"price":"0.01"}"""
         )
 
         assertEquals(HttpStatusCode.Conflict, response.status)
@@ -1743,7 +1849,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Post,
             "/admin/products",
-            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":"A description"}},"price":19.99}"""
+            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":"A description"}},"attributes":[],"price":19.99}"""
         )
 
         assertEquals(HttpStatusCode.Created, response.status)
@@ -1755,7 +1861,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Post,
             "/admin/products",
-            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":"A description"}},"price":"19.999"}"""
+            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":"A description"}},"attributes":[],"price":"19.999"}"""
         )
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
@@ -1771,7 +1877,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Post,
             "/admin/products",
-            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":"A description"}},"price":"1e30"}"""
+            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":"A description"}},"attributes":[],"price":"1e30"}"""
         )
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
@@ -1786,7 +1892,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Post,
             "/admin/products",
-            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":"A description"},"es-MX":{"name":"A","description":"A"},"es-mx":{"name":"B","description":"B"}},"price":"1"}"""
+            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":"A description"},"es-MX":{"name":"A","description":"A"},"es-mx":{"name":"B","description":"B"}},"attributes":[],"price":"1"}"""
         )
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
@@ -1804,7 +1910,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Post,
             "/admin/products",
-            """{"sku":"NEW-1","translations":{"en":{"name":"  Lamp ","description":" A description  "}},"price":"1"}"""
+            """{"sku":"NEW-1","translations":{"en":{"name":"  Lamp ","description":" A description  "}},"attributes":[],"price":"1"}"""
         )
 
         assertEquals(HttpStatusCode.Created, response.status)
@@ -1818,7 +1924,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Post,
             "/admin/products",
-            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":"A description"}},"price":"lots"}"""
+            """{"sku":"NEW-1","translations":{"en":{"name":"Lamp","description":"A description"}},"attributes":[],"price":"lots"}"""
         )
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
@@ -1830,7 +1936,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":0,"translations":{"en":{"name":"Product A","description":"A description"}},"price":"$price"}"""
+            """{"version":0,"translations":{"en":{"name":"Product A","description":"A description"}},"attributes":[],"price":"$price"}"""
         )
         assertEquals(HttpStatusCode.OK, response.status)
 
@@ -1848,7 +1954,7 @@ class ServerTest {
         val _ = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":0,"translations":{"en":{"name":"Renamed","description":"A product"}},"price":"12.00"}"""
+            """{"version":0,"translations":{"en":{"name":"Renamed","description":"A product"}},"attributes":[],"price":"12.00"}"""
         )
 
         val response = client.get("/admin/products/$productA/history")
@@ -1893,7 +1999,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":0,"translations":{"en":{"name":"Renamed","description":"New"}},"price":"25.00"}"""
+            """{"version":0,"translations":{"en":{"name":"Renamed","description":"New"}},"attributes":[],"price":"25.00"}"""
         )
 
         assertEquals(HttpStatusCode.OK, response.status)
@@ -1921,7 +2027,7 @@ class ServerTest {
         val _ = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":0,"translations":{"en":{"name":"Renamed","description":"New"}},"price":"25.00"}"""
+            """{"version":0,"translations":{"en":{"name":"Renamed","description":"New"}},"attributes":[],"price":"25.00"}"""
         )
         val before = client.get("/cart/$cartId").toCart().items.single { it.productId == productA.value }
 
@@ -1960,7 +2066,7 @@ class ServerTest {
 
     @Test
     fun `put admin product rejects a stale version`() = serverTest {
-        val body = """{"version":0,"translations":{"en":{"name":"Mine","description":"A description"}},"price":"0.01"}"""
+        val body = """{"version":0,"translations":{"en":{"name":"Mine","description":"A description"}},"attributes":[],"price":"0.01"}"""
         val _ = sendJson(HttpMethod.Put, "/admin/products/$productA", body)
 
         val response = sendJson(HttpMethod.Put, "/admin/products/$productA", body)
@@ -1975,7 +2081,7 @@ class ServerTest {
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/${Uuid.random()}",
-            """{"version":0,"translations":{"en":{"name":"Lamp","description":"A description"}},"price":"0.01"}"""
+            """{"version":0,"translations":{"en":{"name":"Lamp","description":"A description"}},"attributes":[],"price":"0.01"}"""
         )
 
         assertEquals(HttpStatusCode.NotFound, response.status)
@@ -1988,7 +2094,7 @@ class ServerTest {
         val _ = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
-            """{"version":0,"translations":{"en":{"name":"Product A","description":"A description"}},"price":"50.00"}"""
+            """{"version":0,"translations":{"en":{"name":"Product A","description":"A description"}},"attributes":[],"price":"50.00"}"""
         )
 
         assertEquals(checkout, client.get("/cart/$cartId/checkout").toCheckout())
@@ -2049,7 +2155,7 @@ class ServerTest {
         val _ = sendJson(
             HttpMethod.Put,
             "/admin/products/$product",
-            """{"version":0,"translations":{"en":{"name":"Desk Lamp","description":"New"}},"price":"25.00"}"""
+            """{"version":0,"translations":{"en":{"name":"Desk Lamp","description":"New"}},"attributes":[],"price":"25.00"}"""
         )
         val _ = sendJson(HttpMethod.Post, "/admin/products/$product/stock/remove", """{"quantity":4}""")
         val received = mutableListOf<ServerSentEvent>()

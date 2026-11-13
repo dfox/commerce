@@ -9,13 +9,22 @@ protocol Stored {
     import idl "orders.avdl";
     import idl "reservations.avdl";
 
-    /** With its text keyed by language tag, such as "es-MX" */
+    /** With its text keyed by language tag, such as "es-MX", and its attributes' values by attribute ID */
     record Product {
         uuid productId;
         int version;
         string sku;
         map<io.dfox.commerce.avro.ProductText> translations;
+        map<array<string>> attributes = {};
         io.dfox.commerce.avro.Money price;
+    }
+
+    /** With its names keyed by language tag */
+    record Attribute {
+        uuid attributeId;
+        int version;
+        @logicalType("timestamp-nanos") long createdAt;
+        map<string> names;
     }
 
     record CartItem {

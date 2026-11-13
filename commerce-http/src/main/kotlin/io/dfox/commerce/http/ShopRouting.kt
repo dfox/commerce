@@ -68,10 +68,26 @@ fun Route.shopRoutes(
     get("/products") {
         val languages = call.languages()
         val query = call.productQuery() ?: return@get
+        val filter = call.productFilter() ?: return@get
 
-        val products = cartService.findProducts(SortLanguage.of(languages), query, call.after(::productCursor))
+        val products = cartService.findProducts(
+            SortLanguage.of(languages),
+            query,
+            filter,
+            after = call.after(::productCursor)
+        )
 
         call.respond(products.toApi(ProductCursor::toApi) { it.toApi(languages) })
+    }
+
+    get("/products/facets") {
+        val languages = call.languages()
+        val query = call.productQuery() ?: return@get
+        val filter = call.productFilter() ?: return@get
+
+        val facets = cartService.findFacets(query, filter)
+
+        call.respond(facets.toApi(languages))
     }
 
     post("/cart/{id}/items") {

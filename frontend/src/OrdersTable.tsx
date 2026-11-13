@@ -128,37 +128,39 @@ export function OrdersTable({
   }
 
   return (
-    <div className="scrollable">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">{t("admin.placedAt")}</th>
-            <th scope="col">{t("admin.order")}</th>
-            <th scope="col">{t("admin.items")}</th>
-            <th scope="col" className="number">{t("admin.total")}</th>
-            <th scope="col"><span className="visually-hidden">{t("products.actions")}</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {state.items.map((order) => (
-            <OrderRows
-              key={order.id}
-              order={order}
-              returning={returningId === order.id}
-              disabled={updating}
-              onOpenReturn={() => {
-                setReturningId(order.id);
-                setRequestId(crypto.randomUUID());
-              }}
-              onCancelReturn={() => closeReturn(order.id)}
-              onSubmitReturn={(lines) => void submitReturn(order.id, lines)}
-              onError={onError}
-            />
-          ))}
-        </tbody>
-      </table>
+    <>
+      <div className="scrollable">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{t("admin.placedAt")}</th>
+              <th scope="col">{t("admin.order")}</th>
+              <th scope="col">{t("admin.items")}</th>
+              <th scope="col" className="number">{t("admin.total")}</th>
+              <th scope="col"><span className="visually-hidden">{t("products.actions")}</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {state.items.map((order) => (
+              <OrderRows
+                key={order.id}
+                order={order}
+                returning={returningId === order.id}
+                disabled={updating}
+                onOpenReturn={() => {
+                  setReturningId(order.id);
+                  setRequestId(crypto.randomUUID());
+                }}
+                onCancelReturn={() => closeReturn(order.id)}
+                onSubmitReturn={(lines) => void submitReturn(order.id, lines)}
+                onError={onError}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
       <ShowMore list={list} label={t("paging.showMoreOrders")} />
-    </div>
+    </>
   );
 }
 

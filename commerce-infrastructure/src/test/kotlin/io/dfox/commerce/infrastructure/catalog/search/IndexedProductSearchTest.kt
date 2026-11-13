@@ -5,6 +5,7 @@ import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.product.sku
+import io.dfox.commerce.domain.catalog.product.toInput
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
@@ -14,6 +15,10 @@ import io.dfox.commerce.infrastructure.messaging.storeIn
 import io.dfox.commerce.infrastructure.search.InMemorySearchIndex
 import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.service.catalog.search.ProductCursor
+import io.dfox.commerce.service.catalog.search.ProductFilter
+import io.dfox.commerce.service.catalog.search.AttributeValueCount
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.attribute.AttributeValue
 import io.dfox.commerce.service.catalog.search.ProductQuery
 import io.dfox.commerce.service.catalog.search.SortLanguage
 import kotlinx.coroutines.runBlocking
@@ -34,6 +39,8 @@ class IndexedProductSearchTest {
     private val index = InMemorySearchIndex(IndexedProductSearch.SORTS)
     private val serviceLog = RecordingServiceLog()
     private val search = IndexedProductSearch(log, productRepository, index, serviceLog)
+    private val color = AttributeId.random()
+    private val material = AttributeId.random()
 
     @Test
     fun testFindsAProductOnceItsSubscriptionHasRun() = runBlocking {
@@ -93,9 +100,9 @@ class IndexedProductSearchTest {
         val products = (1..5).map { create("SKU-$it", "Lamp $it") }
         val _ = search.subscription.runOnce()
 
-        val first = search.search(ProductQuery.EVERY, SortLanguage.ENGLISH, after = null, size = 2)
-        val second = search.search(ProductQuery.EVERY, SortLanguage.ENGLISH, first.next, size = 2)
-        val last = search.search(ProductQuery.EVERY, SortLanguage.ENGLISH, second.next, size = 2)
+        val first = search.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, after = null, size = 2)
+        val second = search.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, first.next, size = 2)
+        val last = search.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, second.next, size = 2)
 
         assertEquals(products.take(2), first.items)
         assertEquals(products[1], first.next?.productId)
@@ -180,7 +187,7 @@ class IndexedProductSearchTest {
 
         assertEquals(150, search.rebuild())
 
-        assertEquals(150, search.search(ProductQuery.EVERY, SortLanguage.ENGLISH, after = null, size = 200).items.size)
+        assertEquals(150, search.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, after = null, size = 200).items.size)
     }
 
     @Test
@@ -209,29 +216,100 @@ class IndexedProductSearchTest {
         val chair = create("CHAIR-1", "Office chair")
         val _ = search.subscription.runOnce()
 
-        val page = search.search(ProductQuery.EVERY, SortLanguage.ENGLISH, after = null, size = 1)
+        val page = search.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, after = null, size = 1)
         val cursor = assertNotNull(page.next)
 
         assertEquals(lamp, cursor.productId)
-        assertEquals(listOf(chair), search.search(ProductQuery.EVERY, SortLanguage.ENGLISH, ProductCursor(cursor.key, cursor.productId), size = 1).items)
+        assertEquals(listOf(chair), search.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, ProductCursor(cursor.key, cursor.productId), size = 1).items)
     }
 
-    private suspend fun find(text: String, language: SortLanguage = SortLanguage.ENGLISH): List<ProductId> =
-        search.search(ProductQuery.of(text).unwrap(), language, after = null, size = 50).items
+    @Test
+    fun testNarrowsTheListByAProductsAttributesAsTheyAreNow() = runBlocking {
+        val lamp = create("LAMP-1", "Desk lamp", attributes = mapOf(color to listOf("Blue"), material to listOf("Metal")))
+        val chair = create("CHAIR-1", "Office chair", attributes = mapOf(color to listOf("Blue", "Red")))
+        val sofa = create("SOFA-1", "Sofa", attributes = mapOf(color to listOf("Green")))
+        val _ = search.subscription.runOnce()
+
+        assertEquals(listOf(lamp, chair), find("", filter = filter(color to listOf("Blue"))))
+        assertEquals(listOf(chair, sofa), find("", filter = filter(color to listOf("Red", "Green"))))
+        assertEquals(listOf(lamp), find("", filter = filter(color to listOf("Blue"), material to listOf("Metal"))))
+
+        changeAttributes(sofa, mapOf(color to listOf("Blue")))
+        val _ = search.subscription.runOnce()
+
+        assertEquals(listOf(lamp, chair, sofa), find("", filter = filter(color to listOf("Blue"))))
+    }
+
+    @Test
+    fun testCountsEachAttributesValuesIgnoringWhatsPickedForIt() = runBlocking {
+        val _ = create("LAMP-1", "Desk lamp", attributes = mapOf(color to listOf("Blue"), material to listOf("Metal")))
+        val _ = create("CHAIR-1", "Office chair", attributes = mapOf(color to listOf("Red"), material to listOf("Metal")))
+        val _ = create("SOFA-1", "Sofa", attributes = mapOf(color to listOf("Red"), material to listOf("Fabric")))
+        val _ = search.subscription.runOnce()
+
+        assertEquals(
+            mapOf(
+                color to listOf(count("Red", 2), count("Blue", 1)),
+                material to listOf(count("Metal", 1))
+            ),
+            search.countValues(ProductQuery.EVERY, filter(color to listOf("Blue")), limit = 10)
+        )
+    }
+
+    private fun filter(vararg values: Pair<AttributeId, List<String>>) = ProductFilter.of(values.toMap()).unwrap()
+
+    private fun count(value: String, count: Int) = AttributeValueCount(AttributeValue.of(value).unwrap(), count)
+
+    private suspend fun find(
+        text: String,
+        language: SortLanguage = SortLanguage.ENGLISH,
+        filter: ProductFilter = ProductFilter.NONE
+    ): List<ProductId> =
+        search.search(ProductQuery.of(text).unwrap(), filter, language, after = null, size = 50).items
 
     /** Saves a product with [english] as its name, and [spanish] too if it's given */
-    private suspend fun create(sku: String, english: String, spanish: String? = null): ProductId {
+    private suspend fun create(
+        sku: String,
+        english: String,
+        spanish: String? = null,
+        attributes: Map<AttributeId, List<String>> = emptyMap()
+    ): ProductId {
         val texts = mapOf("en" to ProductTextInput(english, "A product")) +
             listOfNotNull(spanish?.let { "es" to ProductTextInput(it, "Un producto") })
         val id = productRepository.newId(sku(sku))
-        productRepository.save(Product.create(id, sku, texts, price = cents(1000), createdAt = at).unwrap()).unwrap()
+        val created = Product.create(
+            id,
+            sku,
+            texts,
+            attributes,
+            price = cents(1000),
+            createdAt = at
+        )
+        productRepository.save(created.unwrap()).unwrap()
         return id
     }
 
     /** Gives the product [english] as its only name */
     private suspend fun rename(id: ProductId, english: String) {
         val product = assertNotNull(productRepository.findById(id))
-        val updated = product.update(mapOf("en" to ProductTextInput(english, "A product")), cents(1000), at).unwrap()
+        val updated = product.update(
+            texts = mapOf("en" to ProductTextInput(english, "A product")),
+            attributes = product.attributes.toInput(),
+            price = cents(1000),
+            updatedAt = at
+        ).unwrap()
+        productRepository.save(assertNotNull(updated)).unwrap()
+    }
+
+    /** Gives the product [attributes] in place of the ones it has */
+    private suspend fun changeAttributes(id: ProductId, attributes: Map<AttributeId, List<String>>) {
+        val product = assertNotNull(productRepository.findById(id))
+        val updated = product.update(
+            texts = product.translations.toInput(),
+            attributes,
+            price = cents(1000),
+            updatedAt = at
+        ).unwrap()
         productRepository.save(assertNotNull(updated)).unwrap()
     }
 

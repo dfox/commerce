@@ -1,10 +1,27 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
+import java.util.UUID
+import kotlin.uuid.toKotlinUuid
+
+/**
+ * An attribute to seed, which seed products name by [key]. Its ID comes from [key], so a later
+ * start, or another node, seeding it again finds it's there already, as a product is found by its
+ * SKU.
+ */
+class FixtureAttribute(val key: String, val name: String, val spanishName: String) {
+    val id: AttributeId
+        get() = AttributeId(UUID.nameUUIDFromBytes("attribute:$key".toByteArray()).toKotlinUuid())
+
+    val names: Map<String, String>
+        get() = mapOf("en" to name, "es" to spanishName)
+}
 
 /**
  * A product to seed. It has no ID of its own, since the catalog chooses one when it's seeded, to
- * keep it with any other product with the same SKU.
+ * keep it with any other product with the same SKU. [attributes] are its values by each
+ * attribute's key, and every product is in the department its SKU starts with as well.
  */
 class FixtureProduct(
     val sku: String,
@@ -12,13 +29,22 @@ class FixtureProduct(
     val description: String,
     val spanishName: String,
     val spanishDescription: String,
-    val priceMinorUnits: Long
+    val priceMinorUnits: Long,
+    private val attributes: Map<String, List<String>> = emptyMap()
 ) {
     val texts: Map<String, ProductTextInput>
         get() = mapOf(
             "en" to ProductTextInput(name, description),
             "es" to ProductTextInput(spanishName, spanishDescription)
         )
+
+    /** Its values by each attribute's ID, with its department */
+    val attributeValues: Map<AttributeId, List<String>>
+        get() {
+            val department = Fixtures.departments[sku.substringBefore('-')]
+            val byKey = attributes + listOfNotNull(department?.let { Fixtures.DEPARTMENT to listOf(it) })
+            return byKey.mapKeys { (key, _) -> Fixtures.attribute(key).id }
+        }
 }
 
 /** Products to seed, and the stock each starts with. A product with no stock listed has none. */
@@ -148,4 +174,42 @@ object Fixtures {
 
     val seed: Seed
         get() = Seed(products, stockBySku)
+
+    const val DEPARTMENT = "department"
+
+    /** Every attribute seed products can have, which are all seeded, whether a product has them or not */
+    val attributes = listOf(
+        FixtureAttribute(DEPARTMENT, name = "Department", spanishName = "Sección"),
+        FixtureAttribute("color", name = "Color", spanishName = "Color"),
+        FixtureAttribute("size", name = "Size", spanishName = "Talla"),
+        FixtureAttribute("scent", name = "Scent", spanishName = "Aroma"),
+        FixtureAttribute("finish", name = "Finish", spanishName = "Acabado"),
+        FixtureAttribute("flavor", name = "Flavor", spanishName = "Sabor")
+    )
+
+    /**
+     * The department each SKU's prefix is in. Values aren't translated, so a Spanish reader sees
+     * these too.
+     */
+    val departments = mapOf(
+        "KIT" to "Kitchen",
+        "HOM" to "Home",
+        "OFF" to "Office",
+        "OUT" to "Outdoors",
+        "GAR" to "Garden",
+        "BAT" to "Bath",
+        "PET" to "Pets",
+        "TRV" to "Travel",
+        "TOY" to "Toys and games",
+        "APP" to "Apparel",
+        "PAN" to "Pantry"
+    )
+
+    /**
+     * The attribute [key] names
+     *
+     * @throws IllegalArgumentException if no attribute has it, since seed data is part of the build
+     */
+    fun attribute(key: String): FixtureAttribute =
+        attributes.find { it.key == key } ?: throw IllegalArgumentException("No seed attribute is called $key")
 }

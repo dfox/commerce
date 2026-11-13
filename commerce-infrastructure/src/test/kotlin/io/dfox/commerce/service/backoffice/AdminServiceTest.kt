@@ -1,7 +1,15 @@
 package io.dfox.commerce.service.backoffice
 
+import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
+import io.dfox.commerce.domain.catalog.attribute.Attribute
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.attribute.AttributeValue
+import io.dfox.commerce.domain.catalog.attribute.AttributeVersionConflict
+import io.dfox.commerce.service.backoffice.AdminServiceError.AttributeRefused
+import io.dfox.commerce.service.backoffice.AdminServiceError.AttributesNotFound
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.service.catalog.search.ProductCursor
+import io.dfox.commerce.service.catalog.search.ProductFilter
 import io.dfox.commerce.service.catalog.search.ProductSearch
 import io.dfox.commerce.service.catalog.search.ProductQuery
 import io.dfox.commerce.service.catalog.search.SortLanguage
@@ -56,6 +64,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import io.dfox.commerce.service.ProductShortage
@@ -93,11 +102,18 @@ class AdminServiceTest {
 
         override suspend fun search(
             query: ProductQuery,
+            filter: ProductFilter,
             language: SortLanguage,
             after: ProductCursor?,
             size: Int
         ): Page<ProductId, ProductCursor> {
-            val found = delegate.search(query, language, after, size)
+            val found = delegate.search(
+                query,
+                filter,
+                language,
+                after,
+                size
+            )
             return Page(listOf(stale) + found.items, found.next)
         }
     }
@@ -110,8 +126,10 @@ class AdminServiceTest {
     private val orderRepository = EventSourcedOrderRepository(storeIn(ordersLog))
     private val salesFromOrders = salesTranslator("sales-from-orders", ordersLog, salesLog, OrderEvent.Companion::integrationEventFor)
     private val serviceLog = RecordingServiceLog()
+    private val attributeRepository = EventSourcedAttributeRepository()
     private val service = AdminService(
         productRepository,
+        attributeRepository,
         productSearch,
         inventory,
         orderRepository,
@@ -195,7 +213,7 @@ class AdminServiceTest {
 
     @Test
     fun testCreateProductSavesIt() = runBlocking {
-        val created = service.createProduct("SKU-1", ProductTranslations.default("Lamp", "A lamp").unwrap().toInput(), cents(1999)).unwrap()
+        val created = service.createProduct(sku = "SKU-1", texts = ProductTranslations.default("Lamp", "A lamp").unwrap().toInput(), attributes = emptyMap(), price = cents(1999)).unwrap()
 
         assertEquals(0, created.product.version)
         assertEquals(Money.usd(1999).unwrap(), created.product.price)
@@ -207,15 +225,15 @@ class AdminServiceTest {
     fun testCreateProductReportsEveryProblem() = runBlocking {
         assertEquals(
             InvalidProduct(listOf(FieldInvalid("sku", PatternMismatch("\\S+", "")), FieldInvalid("price", Negative(BigDecimal("-0.01"))))),
-            service.createProduct("", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(-1)).getError()
+            service.createProduct(sku = "", texts = ProductTranslations.default("Lamp", "A description").unwrap().toInput(), attributes = emptyMap(), price = cents(-1)).getError()
         )
     }
 
     @Test
     fun testCreateProductReportsDuplicateSku() = runBlocking {
-        val _ = service.createProduct("SKU-1", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).unwrap()
+        val _ = service.createProduct(sku = "SKU-1", texts = ProductTranslations.default("Lamp", "A description").unwrap().toInput(), attributes = emptyMap(), price = cents(1)).unwrap()
 
-        assertEquals(ProductRefused(DuplicateSku(sku("SKU-1"))), service.createProduct("SKU-1", ProductTranslations.default("Other", "A description").unwrap().toInput(), cents(1)).getError())
+        assertEquals(ProductRefused(DuplicateSku(sku("SKU-1"))), service.createProduct(sku = "SKU-1", texts = ProductTranslations.default("Other", "A description").unwrap().toInput(), attributes = emptyMap(), price = cents(1)).getError())
     }
 
     @Test
@@ -227,6 +245,7 @@ class AdminServiceTest {
             id,
             version = 0,
             texts = ProductTranslations.default("Desk Lamp", "New").unwrap().toInput(),
+            attributes = emptyMap(),
             price = cents(2500)
         ).unwrap()
 
@@ -241,7 +260,7 @@ class AdminServiceTest {
         saveProduct()
         val product = assertNotNull(productRepository.findById(id))
 
-        val updated = service.updateProduct(id, version = 0, texts = product.translations.toInput(), price = cents(1000)).unwrap()
+        val updated = service.updateProduct(id, version = 0, texts = product.translations.toInput(), attributes = emptyMap(), price = cents(1000)).unwrap()
 
         assertEquals(product, updated.product)
         assertEquals(product, productRepository.findById(id))
@@ -255,6 +274,7 @@ class AdminServiceTest {
                 id,
                 version = 0,
                 texts = ProductTranslations.default("Lamp", "A description").unwrap().toInput(),
+                attributes = emptyMap(),
                 price = cents(1)
             ).getError()
         )
@@ -267,6 +287,7 @@ class AdminServiceTest {
             id,
             version = 0,
             texts = ProductTranslations.default("Newer", "A description").unwrap().toInput(),
+            attributes = emptyMap(),
             price = cents(1)
         ).unwrap()
 
@@ -276,6 +297,7 @@ class AdminServiceTest {
                 id,
                 version = 0,
                 texts = ProductTranslations.default("Stale", "A description").unwrap().toInput(),
+                attributes = emptyMap(),
                 price = cents(2)
             ).getError()
         )
@@ -290,6 +312,7 @@ class AdminServiceTest {
                 id,
                 version = 0,
                 texts = ProductTranslations.default("Newer", "A description").unwrap().toInput(),
+                attributes = emptyMap(),
                 price = cents(1)
             ).unwrap()
         }
@@ -300,6 +323,7 @@ class AdminServiceTest {
                 id,
                 version = 0,
                 texts = ProductTranslations.default("Stale", "A description").unwrap().toInput(),
+                attributes = emptyMap(),
                 price = cents(2)
             ).getError()
         )
@@ -313,6 +337,7 @@ class AdminServiceTest {
             id,
             version = 0,
             texts = ProductTranslations.default("Newer", "A description").unwrap().toInput(),
+            attributes = emptyMap(),
             price = cents(1)
         ).unwrap()
 
@@ -322,6 +347,7 @@ class AdminServiceTest {
                 id,
                 version = 0,
                 texts = ProductTranslations.default("Newest", "A description").unwrap().toInput(),
+                attributes = emptyMap(),
                 price = cents(-1)
             ).getError()
         )
@@ -472,6 +498,7 @@ class AdminServiceTest {
         val stale = ProductId.random()
         val service = AdminService(
             productRepository,
+            attributeRepository,
             StaleProductSearch(productSearch, stale),
             inventory,
             orderRepository,
@@ -501,5 +528,72 @@ class AdminServiceTest {
         val _ = service.rebuildSales()
 
         assertEquals(listOf(SalesRebuilt(time, 1)), serviceLog.events)
+    }
+
+    @Test
+    fun testCreateAttributeSavesIt() = runBlocking {
+        val created = service.createAttribute(mapOf("en" to "Color", "es" to "Color")).unwrap()
+
+        assertEquals(created, attributeRepository.findById(created.id))
+    }
+
+    @Test
+    fun testRenameAttributeRefusesAStaleVersionAndReportsIt() = runBlocking {
+        val created = service.createAttribute(mapOf("en" to "Shade")).unwrap()
+        val _ = service.renameAttribute(created.id, version = 0, names = mapOf("en" to "Color")).unwrap()
+
+        val refused = AttributeRefused(AttributeVersionConflict(created.id, currentVersion = 1, sequenceNumber = 1))
+        assertEquals(refused, service.renameAttribute(created.id, version = 0, names = mapOf("en" to "Hue")).getError())
+        assertEquals(listOf(refused), serviceLog.errors)
+    }
+
+    @Test
+    fun testCreateProductNamesTheAttributesItHasValuesFor() = runBlocking {
+        val color = service.createAttribute(mapOf("en" to "Color")).unwrap()
+
+        val created = service.createProduct(
+            sku = "SKU-1",
+            texts = ProductTranslations.default("Lamp", "A lamp").unwrap().toInput(),
+            attributes = mapOf(color.id to listOf("Blue")),
+            price = cents(1999)
+        ).unwrap()
+
+        assertEquals(setOf(AttributeValue.of("Blue").unwrap()), created.product.attributes.byAttribute[color.id])
+        assertEquals(mapOf(color.id to color), created.attributes)
+    }
+
+    @Test
+    fun testCreateProductRefusesAnAttributeThatDoesNotExistAndSavesNothing() = runBlocking {
+        val unknown = AttributeId.random()
+
+        assertEquals(
+            AttributesNotFound(setOf(unknown)),
+            service.createProduct(
+                sku = "SKU-1",
+                texts = ProductTranslations.default("Lamp", "A lamp").unwrap().toInput(),
+                attributes = mapOf(unknown to listOf("Blue")),
+                price = cents(1999)
+            ).getError()
+        )
+        assertNull(productRepository.findBySku(sku("SKU-1")))
+    }
+
+    @Test
+    fun testUpdateProductRefusesAnAttributeThatDoesNotExist() = runBlocking {
+        saveProduct()
+        val product = assertNotNull(productRepository.findById(id))
+        val unknown = AttributeId.random()
+
+        assertEquals(
+            AttributesNotFound(setOf(unknown)),
+            service.updateProduct(
+                id,
+                version = 0,
+                texts = product.translations.toInput(),
+                attributes = mapOf(unknown to listOf("Blue")),
+                price = cents(1000)
+            ).getError()
+        )
+        assertEquals(0, productRepository.findById(id)?.version)
     }
 }

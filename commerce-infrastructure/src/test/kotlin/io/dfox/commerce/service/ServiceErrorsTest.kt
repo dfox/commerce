@@ -1,5 +1,6 @@
 package io.dfox.commerce.service
 
+import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
 import io.dfox.commerce.infrastructure.messaging.storeIn
 import io.dfox.commerce.infrastructure.catalog.search.CaughtUpProductSearch
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
@@ -55,7 +56,7 @@ class ServiceErrorsTest {
     private val cartLog = RecordingServiceLog()
     private val checkoutLog = RecordingServiceLog()
     private val adminLog = RecordingServiceLog()
-    private val cartService = CartService(cartRepository, productRepository, productSearch, inventory, checkoutRepository, cartLog)
+    private val cartService = CartService(cartRepository, productRepository, EventSourcedAttributeRepository(), productSearch, inventory, checkoutRepository, cartLog)
     private val checkoutService = CheckoutService(
         cartRepository,
         productRepository,
@@ -67,6 +68,7 @@ class ServiceErrorsTest {
     )
     private val adminService = AdminService(
         productRepository,
+        EventSourcedAttributeRepository(),
         productSearch,
         inventory,
         orderRepository,
@@ -117,11 +119,12 @@ class ServiceErrorsTest {
 
     @Test
     fun testAdminServiceReportsWhatItReturns() = runBlocking {
-        val invalid = adminService.createProduct("", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).getError()
+        val invalid = adminService.createProduct(sku = "", texts = ProductTranslations.default("Lamp", "A description").unwrap().toInput(), attributes = emptyMap(), price = cents(1)).getError()
         val notFoundToUpdate = adminService.updateProduct(
             id = productId,
             version = 0,
             texts = ProductTranslations.default("Lamp", "A description").unwrap().toInput(),
+            attributes = emptyMap(),
             price = cents(1)
         ).getError()
         val notFoundToReceive = adminService.receiveStock(productId, 1).getError()
@@ -140,7 +143,7 @@ class ServiceErrorsTest {
         val checkout = checkoutService.start(cartId).unwrap().checkout
         val _ = checkoutService.complete(checkout.id, succeedingCard).unwrap().checkout
         val _ = checkoutService.complete(checkout.id, succeedingCard).unwrap().checkout
-        val _ = adminService.createProduct("NEW", ProductTranslations.default("Lamp", "A description").unwrap().toInput(), cents(1)).unwrap()
+        val _ = adminService.createProduct(sku = "NEW", texts = ProductTranslations.default("Lamp", "A description").unwrap().toInput(), attributes = emptyMap(), price = cents(1)).unwrap()
         val _ = adminService.receiveStock(productId, 1).unwrap()
 
         assertEquals(emptyList(), cartLog.errors)

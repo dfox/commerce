@@ -4,6 +4,7 @@ import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.Page
 import kotlinx.coroutines.flow.Flow
 import com.github.michaelbull.result.*
+import io.dfox.commerce.domain.catalog.attribute.*
 import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
@@ -18,6 +19,7 @@ import io.dfox.commerce.service.backoffice.AdminServiceError.*
 import io.dfox.commerce.service.reporting.ProductSales
 import io.dfox.commerce.service.reporting.ProductSalesReport
 import io.dfox.commerce.service.catalog.search.ProductCursor
+import io.dfox.commerce.service.catalog.search.ProductFilter
 import io.dfox.commerce.service.catalog.search.ProductQuery
 import io.dfox.commerce.service.catalog.search.ProductSearch
 import io.dfox.commerce.service.catalog.search.SortLanguage
@@ -27,6 +29,7 @@ import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsuffic
 
 class AdminService(
     private val productRepository: ProductRepository,
+    private val attributeRepository: AttributeRepository,
     private val productSearch: ProductSearch,
     private val inventory: Inventory,
     private val orderRepository: OrderRepository,
@@ -45,9 +48,16 @@ class AdminService(
         query: ProductQuery = ProductQuery.EVERY,
         after: ProductCursor? = null
     ): Page<AdminProductView, ProductCursor> {
-        val products = productSearch.findPage(productRepository, query, language, after)
+        val products = productSearch.findPage(
+            productRepository,
+            query,
+            filter = ProductFilter.NONE,
+            language,
+            after
+        )
         val stock = inventory.findStock(products.items.map { it.id }.toSet(), clock())
-        return products.map { product -> AdminProductView(product, stock.getValue(product.id)) }
+        val attributes = findAttributesOf(products.items)
+        return products.map { product -> AdminProductView(product, stock.getValue(product.id), attributes) }
     }
 
     /** One product with its stock, wherever it falls in the pages */
@@ -97,9 +107,48 @@ class AdminService(
     /** A page of orders, newest first, after [after] or from the newest */
     suspend fun findOrders(after: OrderCursor? = null): Page<Order, OrderCursor> = orderRepository.findPage(after, Page.SIZE)
 
+    /** A page of attributes, oldest first, after [after] or from the oldest */
+    suspend fun findAttributes(after: AttributeCursor? = null): Page<Attribute, AttributeCursor> =
+        attributeRepository.findPage(after, Page.SIZE)
+
+    suspend fun createAttribute(names: Map<String, String>): Result<Attribute, AdminServiceError> =
+        Attribute.create(AttributeId.random(), names, createdAt = clock())
+            .mapError(::InvalidAttribute)
+            .andThen { event ->
+                attributeRepository.save(event)
+                    .map { Attribute.applyCreate(event) }
+                    .mapError(::AttributeRefused)
+            }
+            .publishError()
+
+    /** [version] is the one that the caller read, so that a stale change can't undo a newer one. */
+    suspend fun renameAttribute(
+        id: AttributeId,
+        version: Int,
+        names: Map<String, String>
+    ): Result<Attribute, AdminServiceError> =
+        attributeRepository.findById(id)
+            .toResultOr { AttributeRefused(AttributeNotFound(id)) }
+            .toErrorIf({ attribute -> attribute.version != version }) { attribute ->
+                AttributeRefused(AttributeVersionConflict(id, attribute.version, version + 1))
+            }
+            .andThen { attribute ->
+                attribute.rename(names, clock())
+                    .mapError(::InvalidAttribute)
+                    .andThen { event -> if (event == null) Ok(attribute) else saveRename(attribute, event) }
+            }
+            .publishError()
+
+    /** Saves the change to [attribute], unless something else changed it since it was read */
+    private suspend fun saveRename(attribute: Attribute, event: AttributeRenamed): Result<Attribute, AdminServiceError> =
+        attributeRepository.save(event)
+            .mapError(::AttributeRefused)
+            .map { attribute.applyEvent(event) }
+
     suspend fun createProduct(
         sku: String,
         texts: Map<String, ProductTextInput>,
+        attributes: Map<AttributeId, List<String>>,
         price: BigDecimal
     ): Result<AdminProductView, AdminServiceError> =
         Product.create(
@@ -107,10 +156,12 @@ class AdminService(
             id = Sku.of(sku).mapBoth(success = productRepository::newId, failure = { ProductId.random() }),
             sku,
             texts,
+            attributes,
             price,
             createdAt = clock()
         )
             .mapError { errors -> InvalidProduct(errors) }
+            .andThen { event -> checkAttributesExist(event.attributes).map { event } }
             .andThen { event ->
                 productRepository.save(event)
                     .map { withStock(Product.applyCreate(event)) }
@@ -123,12 +174,14 @@ class AdminService(
         id: ProductId,
         version: Int,
         texts: Map<String, ProductTextInput>,
+        attributes: Map<AttributeId, List<String>>,
         price: BigDecimal
     ): Result<AdminProductView, AdminServiceError> =
         tryToUpdateProduct(
             id,
             version,
             texts,
+            attributes,
             price
         ).publishError()
 
@@ -136,6 +189,7 @@ class AdminService(
         id: ProductId,
         version: Int,
         texts: Map<String, ProductTextInput>,
+        attributes: Map<AttributeId, List<String>>,
         price: BigDecimal
     ): Result<AdminProductView, AdminServiceError> =
         loadProduct(id)
@@ -145,15 +199,20 @@ class AdminService(
                 ProductRefused(ProductVersionConflict(id, product.version, version + 1))
             }
             .andThen { product ->
-                product.update(texts, price, clock())
+                product.update(
+                    texts,
+                    attributes,
+                    price,
+                    updatedAt = clock()
+                )
                     .mapError(::InvalidProduct)
                     .andThen { event -> if (event == null) Ok(withStock(product)) else saveUpdate(product, event) }
             }
 
     /** Saves the change to [product], unless something else changed it since it was read */
     private suspend fun saveUpdate(product: Product, event: ProductUpdated): Result<AdminProductView, AdminServiceError> =
-        productRepository.save(event)
-            .mapError(::ProductRefused)
+        checkAttributesExist(event.attributes)
+            .andThen { productRepository.save(event).mapError(::ProductRefused) }
             .map { withStock(product.applyEvent(event)) }
 
     suspend fun receiveStock(id: ProductId, quantity: Int): Result<AdminProductView, AdminServiceError> =
@@ -213,8 +272,21 @@ class AdminService(
 
     private suspend fun withStock(product: Product): AdminProductView {
         val stock = inventory.findStock(setOf(product.id), clock())
-        return AdminProductView(product, stock.getValue(product.id))
+        return AdminProductView(product, stock.getValue(product.id), findAttributesOf(listOf(product)))
     }
+
+    /**
+     * That each attribute [attributes] has values for exists. Attributes are never deleted, so one
+     * that exists now still will when the product is saved.
+     */
+    private suspend fun checkAttributesExist(attributes: ProductAttributes): Result<Unit, AdminServiceError> {
+        val missing = attributes.ids - attributeRepository.findByIds(attributes.ids).keys
+        return if (missing.isEmpty()) Ok(Unit) else Err(AttributesNotFound(missing))
+    }
+
+    /** Every attribute that [products] have values for */
+    private suspend fun findAttributesOf(products: List<Product>): Map<AttributeId, Attribute> =
+        attributeRepository.findByIds(products.flatMap { it.attributes.ids }.toSet())
 
     /** A shortage names the product, so that the message can say which it is */
     private fun stockRefused(product: Product, error: InventoryError): AdminServiceError =

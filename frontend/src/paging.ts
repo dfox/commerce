@@ -6,13 +6,14 @@ export type Page<T> = { items: T[]; next: string | null };
 
 /**
  * `path` asking for the page after `after`, or for the first page if it's null, of only what
- * `query` finds, unless it's blank
+ * `query` finds, unless it's blank, and what `extra` narrows it to, such as attribute values
  */
-export function pagePath(path: string, after: string | null, query = ""): string {
+export function pagePath(path: string, after: string | null, query = "", extra: [string, string][] = []): string {
   const params = new URLSearchParams();
   if (query.trim() !== "") {
     params.set("q", query);
   }
+  extra.forEach(([name, value]) => params.append(name, value));
   if (after !== null) {
     params.set("after", after);
   }

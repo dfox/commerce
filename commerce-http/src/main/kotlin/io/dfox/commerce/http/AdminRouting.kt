@@ -1,6 +1,16 @@
 package io.dfox.commerce.http
 
 import io.dfox.commerce.api.SearchRebuild
+import io.dfox.commerce.api.CreateAttribute
+import io.dfox.commerce.api.RenameAttribute
+import io.dfox.commerce.api.attributeCursor
+import io.dfox.commerce.domain.catalog.attribute.AttributeAlreadyExists
+import io.dfox.commerce.domain.catalog.attribute.AttributeCursor
+import io.dfox.commerce.domain.catalog.attribute.AttributeError
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.attribute.AttributeNotFound
+import io.dfox.commerce.domain.catalog.attribute.AttributeVersionConflict
+import io.dfox.commerce.domain.catalog.attribute.Attribute as DomainAttribute
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.ActiveReservationExists
 import io.dfox.commerce.domain.inventory.InsufficientStock
@@ -150,6 +160,28 @@ fun Route.adminRoutes(
         call.respond(SearchRebuild(products = adminService.rebuildSearch()))
     }
 
+    route("/admin/attributes") {
+        get {
+            val languages = call.languages()
+            val attributes = adminService.findAttributes(call.after(::attributeCursor))
+
+            call.respond(attributes.toApi(AttributeCursor::toApi) { it.toApi(languages) })
+        }
+
+        post {
+            val attribute = call.receive<CreateAttribute>()
+
+            call.respondAttribute(adminService.createAttribute(attribute.names), HttpStatusCode.Created)
+        }
+
+        put("/{id}") {
+            val attribute = call.receive<RenameAttribute>()
+            val id = call.pathId("id", ::AttributeId)
+
+            call.respondAttribute(adminService.renameAttribute(id, attribute.version, attribute.names))
+        }
+    }
+
     route("/admin/products") {
         get {
             val languages = call.languages()
@@ -166,8 +198,9 @@ fun Route.adminRoutes(
             call.respondProduct(
                 adminService.createProduct(
                     product.sku,
-                    product.translations.toInput(),
-                    product.price
+                    texts = product.translations.toInput(),
+                    attributes = product.attributes.toInput(),
+                    price = product.price
                 ),
                 HttpStatusCode.Created
             )
@@ -198,6 +231,7 @@ fun Route.adminRoutes(
                     id,
                     version = product.version,
                     texts = product.translations.toInput(),
+                    attributes = product.attributes.toInput(),
                     price = product.price
                 )
             )
@@ -229,10 +263,27 @@ private suspend fun RoutingCall.respondProduct(
     )
 }
 
+private suspend fun RoutingCall.respondAttribute(
+    result: Result<DomainAttribute, AdminServiceError>,
+    status: HttpStatusCode = HttpStatusCode.OK
+) {
+    result.mapBoth(
+        success = { attribute -> respond(status, attribute.toApi(languages())) },
+        failure = { error -> respondAdminServiceError(error) }
+    )
+}
+
 private suspend fun RoutingCall.respondAdminServiceError(error: AdminServiceError) {
     when (error) {
         is AdminServiceError.ProductRefused ->
             respondProductError(error.error)
+        is AdminServiceError.AttributeRefused ->
+            respondAttributeError(error.error)
+        is AdminServiceError.InvalidAttribute ->
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidAttribute(error.errors.toApi()))
+        // Attributes are never deleted, so one that isn't found never existed
+        is AdminServiceError.AttributesNotFound ->
+            respond(HttpStatusCode.BadRequest, ApiError.AttributesNotFound(error.attributeIds.map { it.value }))
         is AdminServiceError.InventoryRefused ->
             respondStockChangeError(error.error)
         is AdminServiceError.InvalidProduct ->
@@ -253,6 +304,18 @@ private suspend fun RoutingCall.respondProductError(error: ProductError) {
         // A new product gets a new random ID, so it can't already exist
         is ProductAlreadyExists ->
             throw IllegalStateException("A product can't be created twice: $error")
+    }
+}
+
+private suspend fun RoutingCall.respondAttributeError(error: AttributeError) {
+    when (error) {
+        is AttributeNotFound ->
+            respond(HttpStatusCode.NotFound)
+        is AttributeVersionConflict ->
+            respond(HttpStatusCode.Conflict, ApiError.AttributeChanged)
+        // A new attribute gets a new random ID, so it can't already exist
+        is AttributeAlreadyExists ->
+            throw IllegalStateException("An attribute can't be created twice: $error")
     }
 }
 

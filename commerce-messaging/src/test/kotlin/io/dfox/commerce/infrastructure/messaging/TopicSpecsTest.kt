@@ -2,6 +2,10 @@ package io.dfox.commerce.infrastructure.messaging
 
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.catalog.attribute.AttributeCreated
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.attribute.AttributeNames
+import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -85,8 +89,11 @@ class TopicSpecsTest {
             createdAt = at,
             sku = sku("SKU-1"),
             translations = ProductTranslations.default("Lamp", "A lamp").unwrap(),
+            attributes = ProductAttributes.NONE,
             price = Money.usd(1000).unwrap()
         )
+        val attributeId = AttributeId.random()
+        val attribute = AttributeCreated(attributeId, createdAt = at, names = AttributeNames.parse(mapOf("en" to "Color")).unwrap())
 
         val reservationId = ReservationId.random()
         val requested = Reservation.request(
@@ -96,6 +103,7 @@ class TopicSpecsTest {
 
         assertKey(TopicSpecs.checkouts, started, key = checkoutId.toString())
         assertKey(TopicSpecs.products, created, key = productId.toString())
+        assertKey(TopicSpecs.attributes, attribute, key = attributeId.toString())
         assertKey(TopicSpecs.reservations, requested, key = reservationId.toString())
     }
 

@@ -108,6 +108,23 @@ class EventSourcedRepositoryProjectionTest {
      * A node that owns only [streams], each claimed with the epoch given, which it holds until a
      * later claim is made in [claims], or for good without them
      */
+    /** Simulates a node whose streams can be taken from it, as a rebalance does */
+    private class Movable(@Volatile var streams: Map<String, Long>) : Ownership {
+        override fun owned(): Map<String, Long> = streams
+
+        override suspend fun holds(stream: String, epoch: Long): Boolean = true
+    }
+
+    /** Simulates a rebalance that takes every stream from [ownership] just after a record is published */
+    private class RebalancingLog(
+        private val delegate: EventLog<TestMessage>,
+        private val ownership: Movable
+    ) : EventLog<TestMessage> by delegate {
+        @IgnorableReturnValue
+        override suspend fun publish(event: TestMessage, epoch: Long): LogPosition =
+            delegate.publish(event, epoch).also { ownership.streams = emptyMap() }
+    }
+
     private class Owning(private val streams: Map<String, Long>, private val claims: StreamClaims? = null) : Ownership {
         override fun owned(): Map<String, Long> = streams
 
@@ -210,6 +227,16 @@ class EventSourcedRepositoryProjectionTest {
         val _ = assertFailsWith<IllegalStateException> { stale.save(message("a")) }
         // The log has the stale node's event, but leaves it out
         assertEquals(2, current.findCount("a"))
+    }
+
+    @Test
+    fun testASaveWhoseStreamMovesBeforeItIsProjectedSaysSoAtOnce() = runBlocking {
+        val stream = log.streamOf(message("a"))
+        val ownership = Movable(mapOf(stream to 1))
+        val moving = MessageCounts(RebalancingLog(log, ownership), store, ownership = ownership)
+
+        val moved = assertFailsWith<StreamMoved> { moving.save(message("a")) }
+        assertEquals(stream, moved.stream)
     }
 
     @Test

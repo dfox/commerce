@@ -25,7 +25,9 @@ import io.dfox.commerce.service.ServiceEvent
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.findEvery
 import io.dfox.commerce.service.findPage
+import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
 import io.dfox.commerce.service.catalog.search.ProductCursor
+import io.dfox.commerce.service.catalog.search.ProductFilter
 import io.dfox.commerce.service.catalog.search.ProductQuery
 import io.dfox.commerce.service.catalog.search.ProductSearch
 import io.dfox.commerce.service.catalog.search.SortLanguage
@@ -35,6 +37,7 @@ import io.dfox.commerce.service.sales.checkout.releaseEndedCheckout
 class CartService(
     private val cartRepository: CartRepository,
     private val productRepository: ProductRepository,
+    private val attributeRepository: AttributeRepository,
     private val productSearch: ProductSearch,
     private val inventory: Inventory,
     private val checkoutRepository: CheckoutRepository,
@@ -42,18 +45,46 @@ class CartService(
     private val clock: () -> Instant = ::now
 ) {
     /**
-     * A page of the products that [query] matches, in order of their names in [language], after
-     * [after] or from the first, with how many of each are available. The search can be a moment
-     * behind the catalog, but each product is as the catalog has it now.
+     * A page of the products that [query] and [filter] match, in order of their names in
+     * [language], after [after] or from the first, with how many of each are available. The search
+     * can be a moment behind the catalog, but each product is as the catalog has it now.
      */
     suspend fun findProducts(
         language: SortLanguage,
         query: ProductQuery = ProductQuery.EVERY,
+        filter: ProductFilter = ProductFilter.NONE,
         after: ProductCursor? = null
     ): Page<ProductView, ProductCursor> {
-        val products = productSearch.findPage(productRepository, query, language, after)
+        val products = productSearch.findPage(
+            productRepository,
+            query,
+            filter,
+            language,
+            after
+        )
         val availability = findAvailability(products.items.map { it.id }.toSet())
         return products.map { product -> ProductView(product, availability.getValue(product.id)) }
+    }
+
+    /**
+     * Each attribute that the products [query] matches have, with how many have each value, as
+     * [ProductSearch.countValues] counts them, so a shopper can see what picking one would give.
+     * Every value [filter] picks is listed, with 0 if no product has it, so it can be unpicked. An
+     * attribute that doesn't exist, which only a made-up filter could name, is left out.
+     */
+    suspend fun findFacets(query: ProductQuery, filter: ProductFilter): List<FacetView> {
+        val counts = productSearch.countValues(query, filter, limit = VALUES_PER_FACET)
+        val attributes = attributeRepository.findByIds(counts.keys + filter.byAttribute.keys)
+        return attributes.values.map { attribute ->
+            val picked = filter.byAttribute[attribute.id].orEmpty()
+            val counted = counts[attribute.id].orEmpty()
+            val unseen = picked - counted.map { it.value }.toSet()
+            FacetView(
+                attribute,
+                values = counted.map { FacetValueView(it.value, it.count, picked = it.value in picked) } +
+                    unseen.map { value -> FacetValueView(value, count = 0, picked = true) }
+            )
+        }
     }
 
     /**
@@ -319,5 +350,9 @@ class CartService(
                     Ok(Unit)
                 }
             }
-}
 
+    private companion object {
+        // Enough values of one attribute for a shopper to pick from, while a list of every one could grow without end
+        const val VALUES_PER_FACET = 20
+    }
+}

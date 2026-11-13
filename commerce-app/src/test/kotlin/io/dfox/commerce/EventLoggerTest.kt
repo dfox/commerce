@@ -21,6 +21,7 @@ import io.dfox.commerce.domain.sales.cart.CartNotFound as DomainCartNotFound
 import io.dfox.commerce.domain.catalog.product.toInput
 import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.product.Product
+import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import com.github.michaelbull.result.unwrap
@@ -124,6 +125,7 @@ class EventLoggerTest {
             id = ProductId.random(),
             sku = "KIT-1001",
             texts = ProductTranslations.default("Lamp", "A lamp").unwrap().toInput(),
+            attributes = emptyMap(),
             price = cents(100),
             createdAt = at
         ).unwrap()
@@ -146,6 +148,7 @@ class EventLoggerTest {
                 sequenceNumber = 1,
                 createdAt = at,
                 translations = ProductTranslations.default("Lamp", "A description").unwrap(),
+                attributes = ProductAttributes.NONE,
                 price = Money.usd(2500).unwrap()
             )
         ).single()
@@ -167,6 +170,7 @@ class EventLoggerTest {
                 sequenceNumber = 1,
                 createdAt = at,
                 translations,
+                attributes = ProductAttributes.NONE,
                 price = Money.usd(1).unwrap()
             )
         ).single()
@@ -186,6 +190,7 @@ class EventLoggerTest {
                 sequenceNumber = 1,
                 createdAt = at,
                 translations,
+                attributes = ProductAttributes.NONE,
                 price = Money.usd(1).unwrap()
             )
         ).single()

@@ -13,6 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.service.catalog.search.ProductFilter
 
 class CatalogTest {
 
@@ -30,6 +31,7 @@ class CatalogTest {
                 id = ProductId.random(),
                 sku = product.sku,
                 texts = product.texts,
+                attributes = product.attributeValues,
                 price = BigDecimal.valueOf(product.priceMinorUnits, 2),
                 createdAt = now()
             )
@@ -55,6 +57,31 @@ class CatalogTest {
         assertEquals(3900, products.getValue("KIT-1103-20").priceMinorUnits)
         // A product with no variants keeps its own SKU
         assertEquals("Chef's Knife", products.getValue("KIT-1106").name)
+    }
+
+    @Test
+    fun testAVariantHasTheValuesItsNameGivesAndEveryProductHasItsDepartment() {
+        val products = catalog.products.associateBy { it.sku }
+        fun valuesOf(sku: String, key: String) = products.getValue(sku).attributeValues[Fixtures.attribute(key).id]
+
+        assertEquals(listOf("Sage Green"), valuesOf("KIT-1101-SAG", "color"))
+        assertEquals(listOf("Kitchen"), valuesOf("KIT-1101-SAG", Fixtures.DEPARTMENT))
+        assertEquals(listOf("White"), valuesOf("APP-1501-WHT-S", "color"))
+        assertEquals(listOf("Size S"), valuesOf("APP-1501-WHT-S", "size"))
+        // A jigsaw's pictures aren't values of any attribute
+        assertEquals(setOf(Fixtures.attribute(Fixtures.DEPARTMENT).id), products.values.first { it.sku.startsWith("TOY-9101") }.attributeValues.keys)
+    }
+
+    @Test
+    fun testAShopSeededWithTheCatalogCountsItsDepartments() = runBlocking {
+        val dependencies = Dependencies(seed = Fixtures.seed + catalog).seeded()
+        val department = Fixtures.attribute(Fixtures.DEPARTMENT)
+
+        val facets = dependencies.cartService.findFacets(ProductQuery.EVERY, ProductFilter.NONE)
+        val departments = facets.single { it.attribute.id == department.id }
+
+        assertEquals(Fixtures.departments.values.toSet(), departments.values.map { it.value.value }.toSet())
+        assertEquals(Fixtures.products.size + catalog.products.size, departments.values.sumOf { it.count })
     }
 
     @Test

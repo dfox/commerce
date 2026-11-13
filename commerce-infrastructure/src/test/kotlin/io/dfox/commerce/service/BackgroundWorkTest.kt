@@ -1,5 +1,6 @@
 package io.dfox.commerce.service
 
+import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.storeIn
@@ -69,7 +70,7 @@ class BackgroundWorkTest {
     private val serviceLog = RecordingServiceLog()
 
     private fun cartService(repository: CartRepository) =
-        CartService(repository, productRepository, productSearch, inventory, checkoutRepository, serviceLog) { startedAt }
+        CartService(repository, productRepository, EventSourcedAttributeRepository(), productSearch, inventory, checkoutRepository, serviceLog) { startedAt }
 
     private fun checkoutService(
         repository: Inventory,

@@ -15,7 +15,7 @@ data class Stock(
 /**
  * What an admin sees of a product. [name] and [description] are for showing it, in the language
  * that the client asked for, and [translations] holds the text in every language for editing it.
- * [version] is sent back with a change to it.
+ * [attributes] are in the order of their names. [version] is sent back with a change to it.
  */
 data class AdminProduct(
     val id: Uuid,
@@ -24,17 +24,20 @@ data class AdminProduct(
     val name: String,
     val description: String,
     val translations: Map<String, ProductText>,
+    val attributes: List<ProductAttribute>,
     val price: Money,
     val stock: Stock
 )
 
 /**
- * [translations] is keyed by language tag. [price] is in the store currency's main unit, such as
- * `"19.99"`, and a JSON number is read exactly too.
+ * [translations] is keyed by language tag. [attributes] are each attribute's values, and an
+ * attribute that isn't listed, or has no values, isn't one the product has. [price] is in the
+ * store currency's main unit, such as `"19.99"`, and a JSON number is read exactly too.
  */
 data class CreateProduct(
     val sku: String,
     val translations: Map<String, ProductText>,
+    val attributes: List<ProductAttributeInput>,
     val price: BigDecimal
 )
 
@@ -42,6 +45,7 @@ data class CreateProduct(
 data class UpdateProduct(
     val version: Int,
     val translations: Map<String, ProductText>,
+    val attributes: List<ProductAttributeInput>,
     val price: BigDecimal
 )
 
@@ -58,6 +62,7 @@ fun AdminProductView.toApi(languages: List<Locale.LanguageRange>): AdminProduct 
         name = text.name,
         description = text.description,
         translations = product.translations.toApi(),
+        attributes = product.attributes.toApi(attributes, languages),
         price = product.price.toApi(),
         stock = stock.toApi()
     )

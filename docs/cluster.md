@@ -46,6 +46,8 @@ The version check stays on the owner. A save checks the aggregate's version agai
 
 There's one catch when a partition changes hands. The previous owner may have saved an event without projecting it into the store yet. If the new owner checked its first save against the store straight away, it would read an older copy and accept a second event with the same version. So a node that has just taken a partition over runs its projection before its first save there.
 
+The old owner has a catch of its own. A save waits until its node has projected the event, but a node only projects the partitions it owns. If the partition moves away in between, the wait could never end, and the node can't tell whether the new owner will count its event. So the save throws `StreamMoved` at once. The new owner projects the event if it counts. That's most likely while nodes are starting together, since the partitions are shared out again as each one joins, and it's then that they seed the shop. So the seed tries a step again when it hits `StreamMoved`, and the second try goes to the partition's new owner, which finds the product or attribute if the first try counted, as a later start would.
+
 With one node, it owns every partition. `SoleOwner` owns everything and neither claims nor fences, which is how a single server and the tests in memory run.
 
 ## Claiming a partition

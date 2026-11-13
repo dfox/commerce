@@ -178,6 +178,62 @@ tr.selected {
   font: inherit;
 }
 
+.facets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.facets fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+}
+
+.attribute-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.attribute-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* The row's input is as wide as what's left, rather than the whole form */
+.admin-form .attribute-row input {
+  width: auto;
+  flex: 1 1 8rem;
+}
+
+.attribute-name {
+  font-weight: bold;
+}
+
+.attribute-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attribute-values li {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0 0 0.5rem;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 1rem;
+}
+
 .admin-actions {
   display: flex;
   flex-wrap: wrap;

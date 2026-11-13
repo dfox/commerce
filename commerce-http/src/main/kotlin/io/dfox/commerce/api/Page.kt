@@ -22,9 +22,9 @@ fun <T, C, R> DomainPage<T, C>.toApi(cursor: (C) -> String, item: (T) -> R): Pag
     Page(items.map(item), next?.let(cursor))
 
 // Base64 keeps a cursor opaque, so that a client doesn't come to rely on what's inside it
-private fun encode(text: String): String = Base64.getUrlEncoder().withoutPadding().encodeToString(text.toByteArray())
+internal fun encode(text: String): String = Base64.getUrlEncoder().withoutPadding().encodeToString(text.toByteArray())
 
-private fun decode(cursor: String): String? =
+internal fun decode(cursor: String): String? =
     try {
         String(Base64.getUrlDecoder().decode(cursor))
     } catch (_: IllegalArgumentException) {

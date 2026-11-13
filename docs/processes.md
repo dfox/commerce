@@ -41,7 +41,7 @@ Integration events aren't the only thing on the broker. Everything the applicati
 | Kind | Topics | Key | Carries | Read by |
 |---|---|---|---|---|
 | Integration | `sales`, `inventory`, `payments` | The order, restock or reference | The classes in each context's `published` package | Other contexts, the read models, the logger |
-| Domain events | `carts`, `checkouts`, `orders`, `products`, `stock` | The aggregate's ID | Each aggregate's events | `/events`, the logger |
+| Domain events | `carts`, `checkouts`, `orders`, `products`, `attributes`, `stock` | The aggregate's ID | Each aggregate's events | `/events`, the logger, except `attributes`, which only the logger reads |
 | Webhooks | `payment-webhooks` | The payment's reference | `PaymentEvent` | Sales, which finishes a sale from its capture, `/events`, the logger |
 | Dead letters | `dead-letters` | The dead letter's ID | `DeadLetterEvent`: each record a subscription gave up on, and what a person did about it | The admin page, the logger |
 | Operations | `operations` | The service's name | `OperationRecord`, written only | The logger |

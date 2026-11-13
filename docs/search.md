@@ -4,7 +4,9 @@
 
 A shopper who wants a lamp shouldn't have to page through every product to find one, and neither should an admin who wants to change its price. So both product lists can be searched, by the start of a SKU or by the start of the words in a name, in any language. The lists are also in order of the products' names, in the reader's language, whether anything has been typed or not.
 
-Neither of those is something the catalog's repository is good at. It keeps each product by its ID and indexes it by SKU, which is what saving and finding one product needs. A list ordered by name, in each language, is a different shape of data. So the search is a read model of its own, kept up to date from the products topic, the same way the sales are kept up from sales' log. This document goes through how it's kept up, how it matches and orders products, the two places it can live and how it's built again.
+A shopper can also narrow the list by the products' [attributes](domain.md#attributes), such as only the blue ones, with a count beside each value.
+
+None of that is something the catalog's repository is good at. It keeps each product by its ID and indexes it by SKU, which is what saving and finding one product needs. A list ordered by name, in each language, is a different shape of data, and so is a count of every blue product. So the search is a read model of its own, kept up to date from the products topic, the same way the sales are kept up from sales' log. This document goes through how it's kept up, how it matches and orders products, how it narrows and counts them, the two places it can live and how it's built again.
 
 ## A read model kept up from the products topic
 
@@ -25,6 +27,16 @@ The order is by name, but a name depends on the language. "Apple" comes before "
 The route turns `Accept-Language` into a `SortLanguage` and passes it to the service, which hands it to the search. That's the one place a service sees the request's language. It only picks an order, and the service never reads text in it, so product text is still picked by the mapping in `api`, as everywhere else.
 
 A page starts after the last product's place in the order, its sort key and ID, which `ProductCursor` holds. [Long lists come in pages](http-api.md#long-lists-come-in-pages) explains why a place is better than a count.
+
+## Narrowing by attributes
+
+Each attribute a product has values for is a facet of its document, named by the attribute's ID, with the product's values. Renaming an attribute doesn't touch the index, since nothing in it is the name. The shop's list takes a `ProductFilter`, the values a shopper picked for each attribute. A product matches if, for each attribute, it has one of the values picked for it. So picking Blue and Red under Color finds either, and picking Cotton under Material as well finds only those that are also cotton. Values are compared exactly, as they're kept.
+
+The counts are the more interesting part. Say a shopper has picked Blue. If Red counted only the products that match what's picked, it would say 0, since none of them are red, and the shopper couldn't tell that picking Red as well would add six more. So each attribute's counts are narrowed by what's picked for every other attribute, but not by what's picked for that one. With Blue picked, Red says how many red products there are, and Material counts only the blue ones. That's what most shops do *(inferred)*, and it's what `SearchIndex.countFacets` promises.
+
+The counts are a separate request from the list. A list comes in pages, and counting again for each page would do the same work every time. `ProductSearch.countValues` gives each attribute's values, those most products have first, and `CartService.findFacets` names the attributes and adds any value that's picked but that no product has, with a count of 0, so a shopper can still unpick it. Each attribute lists at most 20 values, which [#46](../PLAN.md#46-a-facet-lists-only-its-20-most-common-values) describes. An attribute in a filter that doesn't exist, which only a made-up URL could name, is left out.
+
+In memory, a count walks every document the text matches, and counts each facet's values in the documents that match the other facets' filters. OpenSearch does it in one search with no hits. Each document's facets are nested documents, each a field and a value, so that a filter on Color only matches Color's values, and each facet's values can be counted on their own. The facets that aren't filtered on are counted together, under a filter for everything picked. Each facet that is filtered on is counted on its own, under a filter for everything else. `SearchIndexContract` holds both to the same counts, in the same order.
 
 ## Two indexes, one contract
 
@@ -47,6 +59,8 @@ There's one thing a rebuild can't put right. Since it only writes, an index that
 ## What it costs
 
 The search lags the catalog. An admin who creates a product can reload the list and not see it for a moment, and a shopper sees a new product a moment after it's saved. The tests that list products straight after saving them have to wait for the subscription, as `CaughtUpProductSearch` and `ServerTest`'s index do.
+
+An index made before attributes existed gets the facets field the next time it's used, since the mapping is added to each time. Its documents have no facets until they're written again, by a change or by a rebuild.
 
 A product with a name only in a regional language, such as `es-MX`, has no plain Spanish name, so it sorts by its English name in the Spanish list. A reader asking for `es-MX` still sees its `es-MX` name, so in that list it can look out of place. It's rare enough that we leave it.
 

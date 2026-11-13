@@ -3,12 +3,16 @@
 protocol Products {
     import idl "common.avdl";
 
-    /** A product's first event, whose sequence number is always 0. Its text is keyed by language tag. */
+    /**
+     * A product's first event, whose sequence number is always 0. Its text is keyed by language tag,
+     * and its attributes' values by attribute ID. Products saved before attributes have none.
+     */
     record ProductCreated {
         uuid productId;
         @logicalType("timestamp-nanos") long createdAt;
         string sku;
         map<io.dfox.commerce.avro.ProductText> translations;
+        map<array<string>> attributes = {};
         io.dfox.commerce.avro.Money price;
     }
 
@@ -17,6 +21,7 @@ protocol Products {
         int sequenceNumber;
         @logicalType("timestamp-nanos") long createdAt;
         map<io.dfox.commerce.avro.ProductText> translations;
+        map<array<string>> attributes = {};
         io.dfox.commerce.avro.Money price;
     }
 }

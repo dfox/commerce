@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.sales.checkout
 
+import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
 import io.dfox.commerce.infrastructure.catalog.search.CaughtUpProductSearch
 import io.dfox.commerce.domain.payments.PaymentFailed
 import com.github.michaelbull.result.andThen
@@ -479,7 +480,13 @@ class CheckoutServiceTest {
         val _ = service.complete(checkout.id, succeedingCard).unwrap().checkout
         val product = assertNotNull(productRepository.findById(productA))
 
-        productRepository.save(assertNotNull(product.update(ProductTranslations.default("Renamed", "New").unwrap().toInput(), cents(1), time).unwrap())).unwrap()
+        val renamed = product.update(
+            texts = ProductTranslations.default("Renamed", "New").unwrap().toInput(),
+            attributes = product.attributes.toInput(),
+            price = cents(1),
+            updatedAt = time
+        ).unwrap()
+        productRepository.save(assertNotNull(renamed)).unwrap()
 
         val line = orderRepository.findPage(after = null, Page.SIZE).items.single().lines.single { it.productId == productA }
         assertEquals("Product A", line.translations.defaultText().name)
@@ -824,7 +831,7 @@ class CheckoutServiceTest {
 
     /** Changes the cart as another request would, with its own clock */
     private fun cartService(checkouts: CheckoutRepository = checkoutRepository, at: Instant) =
-        CartService(cartRepository, productRepository, productSearch, inventory, checkouts, serviceLog) { at }
+        CartService(cartRepository, productRepository, EventSourcedAttributeRepository(), productSearch, inventory, checkouts, serviceLog) { at }
 
     @Test
     fun testCompleteFailsAfterACartChangeLetGoOfTheExpiredCheckout() = runBlocking {

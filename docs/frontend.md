@@ -20,6 +20,8 @@ The orders and dead letters come from `usePagedList`, with a "Show more" button 
 
 Both product lists have a search box above them. `SearchBox` waits until typing has paused for 300 milliseconds before it passes on what was typed, so the list isn't fetched again for every letter. The query goes to the server as `q`, and a list with a new query is another list, so `usePages` goes back to its first page. So does a change of language, since the list is ordered by name in that language and a page's start would mean little there. The old rows stay until the new ones arrive, which keeps the page from jumping while you type. When nothing matches, `NoProducts` says so in a `role="status"` region, since a screen reader user typing in the box wouldn't otherwise know the list had emptied. The search is kept up from the products topic, so a product you've just created can take a moment to appear.
 
+Below the shop's search box, `FacetPanel` lists the attributes the products found have, as a group of checkboxes for each, such as "Blue (4)". Picking one narrows the list, and the picks go to the server as `attribute` parameters, which `pagePath` adds. Different picks make a different list, so the list goes back to its first page, as it does for a new query. The counts come from `GET /products/facets`, a request of their own, and the old ones stay until the new ones arrive, so the boxes don't jump. The server counts each attribute as if nothing were picked for it, so a count says what picking that value too would give, and a value that's picked stays even when nothing has it, so it can be unpicked. The client never works out a count. "Clear choices" unpicks everything, and since that removes the button, focus moves to the panel. When the picks leave nothing, `NoProducts` says no product has the values picked, which is a different reason from a search that matches nothing.
+
 The shopper's cart ID is kept in `localStorage`. On the first visit there's none, so `fetchCart` asks for a new cart with `POST /carts` and saves its ID. If the saved cart comes back 404, because it was left long enough to expire, it does the same. The ID is also kept in memory, so in a private window, where storage can be unavailable, the cart still lasts as long as the page. The checkout is found from the cart, so it's fetched once the cart is known.
 
 Loading state is a discriminated union (`loading`, `error` or `loaded`), so there's no way to be loading and in error at the same time. Effects cancel requests that are still running with `AbortController`.
@@ -44,6 +46,10 @@ Mistakes need to be easy to find. Rejected fields are marked with `aria-invalid`
 
 Prices accept either decimal separator and no group separators, because `1,000` could mean 1 or 1000.
 
+A product's attributes are edited in the same form. `AttributeFields` shows each attribute the product has, with its values, and an attribute can be added from a list of every one. A value is typed and added with Enter or the Add button, and one typed but not added is added when the field loses focus, so it isn't lost by pressing Save straight away. The field suggests the values other products already have, from the facet counts, since the server tells "Blue" and "blue" apart and the shop would show both. Removing a value removes its button, so focus moves to the field. An attribute whose values are all removed is one the product no longer has.
+
+The attributes view lists every attribute, oldest first, with its name in each language, and a form above it that creates one, or renames the one being edited. The form takes focus when it changes, since it can be a long way above the button that opened it. Attributes can't be deleted, because products name them.
+
 The product panel shows the product's history, newest first, using `describeChange` as the cart does. It reloads when the product's version changes, so a save appears straight away. If a version shows no changes, it changed only the text in another language.
 
 Items are returned from the orders view. "Return items" opens a quantity for each line that can still come back, up to the server's `returnable`. An order's returns appear in a small table under it, with when each started, its items, its amount and a status badge. Each badge has a symbol as well as its text, so colour isn't the only way to tell the status, and a refused refund is marked "Needs attention" in the error colour. The form takes focus when it opens and gives it back to the button when it closes. A return comes back just started, so the orders reload every second until every return has finished.
@@ -58,7 +64,7 @@ Dead letters can be dealt with one at a time, or a whole subscription's at once.
 
 ## Event log
 
-The event log shows the `/events` stream. It's only there to look at, and it doesn't drive any updates to the cart or products.
+The admin page has an event log under its columns, which shows the `/events` stream. It's there for whoever runs the shop to watch the domain at work, so the shop itself doesn't show it. It's only there to look at, and it doesn't drive any updates to the products or stock.
 
 Events can arrive out of order, through replay or saves happening at the same time. So the log places them by `createdAt` and then sequence number, not by when they arrived. Duplicates from reconnecting are removed by ID, and the log keeps at most 500 events.
 

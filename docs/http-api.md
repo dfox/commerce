@@ -8,7 +8,8 @@ The API serves two audiences: the shop, used by shoppers, and the admin page. He
 
 | Method and path | Purpose |
 |---|---|
-| `GET /products` | A page of products in order of their names in the request's language, with availability. `?q=…` finds only those it matches. See [Long lists come in pages](#long-lists-come-in-pages) and [Finding products](#finding-products). |
+| `GET /products` | A page of products in order of their names in the request's language, with availability. `?q=…` finds only those it matches, and `?attribute=…` only those with the values picked. See [Long lists come in pages](#long-lists-come-in-pages) and [Finding products](#finding-products). |
+| `GET /products/facets` | The attributes the products that `q` matches have, each with its name in the request's language and how many products have each value, taking the same `q` and `attribute` as `GET /products`. See [Narrowing by attributes](#narrowing-by-attributes). |
 | `POST /carts` | Make an empty cart for a new shopper, and return it with 201. See [Guest carts](domain.md#guest-carts-and-how-they-expire). |
 | `GET /cart/{id}` | The cart with product details, or 404 for an unknown or expired cart |
 | `POST /cart/{id}/items` | Add a product, summing with any existing quantity |
@@ -31,10 +32,13 @@ The API serves two audiences: the shop, used by shoppers, and the admin page. He
 | `GET /admin/dead-letters` | A page of the dead letters that are waiting, oldest first, each with where its record is and why it failed. See [Dead letters](processes.md#dead-letters). |
 | `POST /admin/dead-letters/{id}/replay` | Hand the record to its subscription again, and return the dead letter, replayed. 409 `REPLAY_FAILED` with the reason if it fails again, which leaves it waiting, and 409 `EARLIER_DEAD_LETTER_WAITING` if an older one with the same key has to be dealt with first. |
 | `POST /admin/dead-letters/{id}/dismiss` | Set it aside for good, as `{"reason":…}`, without handling it. 400 `INVALID_DISMISSAL` without a reason. |
+| `GET /admin/attributes` | A page of attributes, oldest first, each with its version, its name in the request's language and its names in every language |
+| `POST /admin/attributes` | Create an attribute, as `{"names":{"en":"Color","es":"Color"}}`. Returns 201. 400 `INVALID_ATTRIBUTE` with every problem, such as no name in English. |
+| `PUT /admin/attributes/{id}` | Rename an attribute, as `{"version":…,"names":{…}}`, sending the version that was read. 409 `ATTRIBUTE_CHANGED` if it changed since. Attributes can't be deleted. |
 | `GET /admin/products` | A page of products in order of their names in the request's language, with their versions and stock levels. `?q=…` finds only those it matches |
-| `GET /admin/products/{id}` | One product with its version and stock levels, or 404 |
-| `POST /admin/products` | Create a product, with no stock. Returns 201. |
-| `PUT /admin/products/{id}` | Change a product's translations and price, sending the version that was read |
+| `GET /admin/products/{id}` | One product with its version, stock levels and attributes, or 404 |
+| `POST /admin/products` | Create a product, with no stock, and its values for each attribute, as `"attributes":[{"attributeId":…,"values":["Blue"]}]`. Returns 201. 400 `ATTRIBUTES_NOT_FOUND` naming any attribute that doesn't exist. |
+| `PUT /admin/products/{id}` | Change a product's translations, attributes and price, sending the version that was read. An attribute that isn't listed, or has no values, is one the product no longer has. |
 | `GET /admin/products/{id}/history` | Every version of the product, oldest first, each with what changed from the one before, in the request's language |
 | `POST /admin/products/{id}/stock/receive` | Add stock |
 | `POST /admin/products/{id}/stock/remove` | Remove stock that isn't reserved |
@@ -62,6 +66,12 @@ A shopper looking for a lamp shouldn't have to page through the whole catalog. S
 
 The results come in the same pages, in the same order, as the whole list. To get the next page, send `q` again with `next` as `after`. A `next` only says where the last product was in the order, so it works whatever `q` is sent with it, but it only makes sense with the query it came from. A `q` longer than 200 characters gets a 400 with `INVALID_QUERY`, with the problem on the field `q`.
 
+## Narrowing by attributes
+
+The shop's list can be narrowed by the products' attributes. Each value picked is an `attribute` parameter, with the attribute's ID, a colon and the value, such as `?attribute=4f1c…:Blue&attribute=4f1c…:Red`. An ID can't hold a colon, so the value is everything after the first one, and it's matched exactly, case and all. Values picked for one attribute are or'd, and attributes are and'ed, so that asks for products that are blue or red. One that isn't an ID and a value is a 400 with `INVALID_QUERY`, with the problem on the field `attribute`.
+
+`GET /products/facets` takes the same `q` and `attribute` and returns what to show beside the list, in order of the attributes' names in the request's language: `[{"attributeId":"…","name":"Color","values":[{"value":"Blue","count":4,"picked":true},{"value":"Red","count":6,"picked":false}]}]`. A value's count is how many products have it, narrowed by what's picked for the other attributes but not for its own, so Red's 6 is how many red products there are, even with Blue picked. [Product search](search.md#narrowing-by-attributes) explains why. Values aren't translated, so `Blue` is `Blue` in every language. The list and the counts are separate requests, so that turning a page doesn't count everything again.
+
 ## Product changes in the cart
 
 Prices and names change while things sit in carts. Each cart item has a `changes` list saying what's different about the product since it was added, in the request's language, such as `{"type":"PRICE_CHANGED","from":{"amount":"45.00","currency":"USD"},"to":{"amount":"39.00","currency":"USD"}}`. The types are `PRICE_CHANGED`, `NAME_CHANGED` and `DESCRIPTION_CHANGED`, and the list is empty if nothing has changed. `frontend/src/productChange.ts` mirrors the type, and `FrontendMirrorTest` checks that it does.
@@ -74,10 +84,10 @@ Each status code means one kind of failure, so a client can decide what to do fr
 
 | Status | Meaning | Body |
 |---|---|---|
-| 400 | Invalid input: a quantity or stock over the limit, an invalid product, a search that's too long, a product version that doesn't exist, a return of nothing or of more than can come back, an unknown payment method, a malformed ID or body | `ApiError`, except for a malformed ID or body |
+| 400 | Invalid input: a quantity or stock over the limit, an invalid product or attribute, a product with values for an attribute that doesn't exist, a search that's too long or an attribute filter that can't be read, a product version that doesn't exist, a return of nothing or of more than can come back, an unknown payment method, a malformed ID or body | `ApiError`, except for a malformed ID or body |
 | 402 | The card was declined | `ApiError` with the reason |
-| 404 | Unknown cart, checkout, product or cart item | Empty |
-| 409 | A valid request that conflicts with current state: the cart or product changed, insufficient stock, a checkout in progress or closed, products in the cart gone, changes already acknowledged, an order changed by another request, an empty cart, a duplicate SKU | `ApiError` |
+| 404 | Unknown cart, checkout, product, attribute or cart item | Empty |
+| 409 | A valid request that conflicts with current state: the cart, product or attribute changed, insufficient stock, a checkout in progress or closed, products in the cart gone, changes already acknowledged, an order changed by another request, an empty cart, a duplicate SKU | `ApiError` |
 | 503 | The payment processor is unavailable | `ApiError` |
 
 `ApiError` is JSON with a stable `code` and the values a message needs, such as `{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"…","name":"Dutch Oven","available":2}]}`. The client owns the wording, so all the translations live in one place, and the server never has to know how to phrase a message in Spanish.
@@ -95,5 +105,7 @@ A shop with a dozen products doesn't give search much to do, but a test that see
 `Fixtures` is a small shop of 12 products, each with a stock level chosen so the UI shows its healthy, low-stock and out-of-stock cases. A product with no stock listed, such as `OUT-4001`, is out of stock. It's all the tests seed, so they start quickly and every seeded product fits on one page.
 
 A running server seeds `Catalog` as well, which `main` reads from `catalog.json` in `commerce-app`'s resources. It lists about 150 base products across the kitchen, home, office, outdoors, bath, garden, pets, travel, games, clothing and pantry, many of them in a few variants, such as a mug in six glazes or a hoodie in three colours and four sizes. Each variant is seeded as a product of its own, named and given a SKU after its base, so `KIT-1101-SAG` is "Speckled Stoneware Mug, Sage Green", and it costs what its base does unless it has a price of its own. That gives a little over 550 products, and searches like "navy" or "taza" find a good handful. Like the small shop, some are sold out and some are low. On Kafka, the first start takes a while to save them all, one at a time, but a later start finds them already there.
+
+Both seed the same attributes, so the shop has something to narrow by: Department, Color, Size, Scent, Finish and Flavor. Every product is in the department its SKU starts with, so `KIT-1001` is in Kitchen. In `catalog.json`, a base product with variants says which attributes its variants' names are values of, with `variantAttributes`. The mug's are `["color"]`, so `KIT-1101-SAG` has the Color "Sage Green", and a hoodie's are `["color", "size"]`, so "Navy, Size M" is a color then a size. Variants that aren't values of anything, such as a jigsaw's pictures, have none. An attribute's ID comes from its key, so seeding it again on a later start, or on another node, finds it there already, as a product is found by its SKU.
 
 Product IDs are random per JVM.

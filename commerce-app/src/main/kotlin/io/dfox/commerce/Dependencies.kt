@@ -9,6 +9,7 @@ import io.dfox.commerce.infrastructure.inventory.EventSourcedRestockRepository
 import io.dfox.commerce.domain.inventory.ReservationRepository
 import io.dfox.commerce.domain.inventory.RestockRepository
 import io.dfox.commerce.service.inventory.Inventory
+import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
 import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
 import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.catalog.product.DuplicateSku
@@ -19,6 +20,10 @@ import com.github.michaelbull.result.getError
 import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
 import io.dfox.commerce.domain.sales.order.OrderRepository
 import io.dfox.commerce.domain.payments.PaymentProcessor
+import io.dfox.commerce.domain.catalog.attribute.Attribute
+import io.dfox.commerce.infrastructure.messaging.StreamMoved
+import io.dfox.commerce.domain.catalog.attribute.AttributeAlreadyExists
+import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.service.now
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
@@ -79,6 +84,8 @@ open class Dependencies(
     val cartRepository: CartRepository = EventSourcedCartRepository(topics.aggregateLogOf(topics.carts), store),
     val productRepository: ProductRepository =
         EventSourcedProductRepository(topics.aggregateLogOf(topics.products), store),
+    val attributeRepository: AttributeRepository =
+        EventSourcedAttributeRepository(topics.aggregateLogOf(topics.attributes), store),
     val inventoryRepository: InventoryRepository =
         EventSourcedInventoryRepository(topics.aggregateLogOf(topics.stock), store),
     val reservationRepository: ReservationRepository =
@@ -122,6 +129,7 @@ open class Dependencies(
     val cartService = CartService(
         cartRepository,
         productRepository,
+        attributeRepository,
         productSearch,
         inventory,
         checkoutRepository,
@@ -178,6 +186,7 @@ open class Dependencies(
 
     val adminService = AdminService(
         productRepository,
+        attributeRepository,
         productSearch,
         inventory,
         orderRepository,
@@ -204,6 +213,7 @@ open class Dependencies(
         listOf(
             cartRepository,
             productRepository,
+            attributeRepository,
             inventoryRepository,
             reservationRepository,
             restockRepository,
@@ -303,34 +313,20 @@ open class Dependencies(
      * copy first, so a node only seeds once it answers the others. Nodes that started together and
      * seeded as they were made would each wait for the others to answer, and none would. The
      * subscriptions start once it's done, since the sales and the search are built before theirs run.
+     *
+     * Nodes starting together share the partitions out more than once while they join, so a
+     * stream can move away from a node in the middle of a save. Each step is tried again then, as
+     * [retryingIfMoved] explains.
      */
     suspend fun seedShop() {
+        // Each attribute is seeded by the owner of its ID. A later start finds it there already.
+        Fixtures.attributes.filter { attribute -> owns(topics.attributes, attribute.id) }.forEach { attribute ->
+            retryingIfMoved { seedAttribute(attribute) }
+        }
+
         // Each product is seeded by the owner of its SKU, where the catalog keeps it
         seed.products.filter { product -> owns(topics.products, product.sku) }.forEach { product ->
-            val sku = Sku.of(product.sku).unwrap()
-            val id = productRepository.newId(sku)
-            val created = Product.create(
-                id = id,
-                sku = product.sku,
-                texts = product.texts,
-                price = BigDecimal.valueOf(product.priceMinorUnits, 2),
-                createdAt = now()
-            ).unwrap()
-            val saved = productRepository.save(created)
-            val seeded = when (saved.getError()) {
-                // Seeded by an earlier start
-                is DuplicateSku -> productRepository.findBySku(sku)?.id
-                is ProductAlreadyExists -> id
-                else -> {
-                    saved.unwrap()
-                    id
-                }
-            }
-            if (seeded != null && inventory.findItem(seeded) == null) {
-                seed.stockBySku[product.sku]?.let { quantity ->
-                    inventory.receive(seeded, quantity, now()).unwrap()
-                }
-            }
+            retryingIfMoved { seedProduct(product) }
         }
 
         // A new store has no sales, but their subscription carries on from where it got to,
@@ -342,7 +338,63 @@ open class Dependencies(
         }
     }
 
+    private suspend fun seedAttribute(attribute: FixtureAttribute) {
+        val created = Attribute.create(attribute.id, attribute.names, now()).unwrap()
+        val saved = attributeRepository.save(created)
+        if (saved.getError() !is AttributeAlreadyExists) {
+            saved.unwrap()
+        }
+    }
+
+    private suspend fun seedProduct(product: FixtureProduct) {
+        val sku = Sku.of(product.sku).unwrap()
+        val id = productRepository.newId(sku)
+        val created = Product.create(
+            id = id,
+            sku = product.sku,
+            texts = product.texts,
+            attributes = product.attributeValues,
+            price = BigDecimal.valueOf(product.priceMinorUnits, 2),
+            createdAt = now()
+        ).unwrap()
+        val saved = productRepository.save(created)
+        val seeded = when (saved.getError()) {
+            // Seeded by an earlier start
+            is DuplicateSku -> productRepository.findBySku(sku)?.id
+            is ProductAlreadyExists -> id
+            else -> {
+                saved.unwrap()
+                id
+            }
+        }
+        if (seeded != null && inventory.findItem(seeded) == null) {
+            seed.stockBySku[product.sku]?.let { quantity ->
+                inventory.receive(seeded, quantity, now()).unwrap()
+            }
+        }
+    }
+
+    /**
+     * Runs [step], and runs it again if a stream it saved to moved to another node before the save
+     * was projected. Every step of the seed finds what an earlier try saved, as a later start
+     * would, so trying again is safe, and the second try is sent to the stream's new owner. A
+     * stream that keeps moving fails the seed, since the nodes aren't settling.
+     */
+    private suspend fun retryingIfMoved(step: suspend () -> Unit) {
+        repeat(SEED_ATTEMPTS - 1) {
+            try {
+                return step()
+            } catch (_: StreamMoved) {
+                // Tried again below, by then with the stream's new owner
+            }
+        }
+        step()
+    }
+
     private companion object {
+        // Enough to ride out the few rebalances of nodes starting together
+        const val SEED_ATTEMPTS = 5
+
         /** The stream whose owner runs the sweeps, which every node agrees on, since every log has it */
         const val SWEEPER = "p0"
     }

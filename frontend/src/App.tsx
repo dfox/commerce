@@ -3,12 +3,12 @@ import { Trans, useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 import { httpError, responseError } from "./apiError";
 import { ErrorBands, useErrorBands } from "./ErrorBands";
-import { EventLog } from "./EventLog";
 import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
 import { PageHeader } from "./PageHeader";
 import { describeChange, type ProductChange } from "./productChange";
 import { ProductList, useProducts } from "./ProductList";
+import type { Picked } from "./facets";
 
 const CART_ID_KEY = "cartId";
 
@@ -217,7 +217,8 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [productsVersion, setProductsVersion] = useState(0);
   const [query, setQuery] = useState("");
-  const products = useProducts(productsVersion, query, showError);
+  const [picked, setPicked] = useState<Picked>([]);
+  const products = useProducts(productsVersion, query, picked, showError);
 
   useEffect(() => {
     document.title = t("pageTitle");
@@ -317,6 +318,9 @@ export function App() {
             list={products}
             query={query}
             onSearch={setQuery}
+            picked={picked}
+            onPick={setPicked}
+            onError={showError}
             cartQuantities={cartQuantities}
             canAdd={canUpdate}
             onAdd={(productId) => runCartAction((id) => addCartItem(id, productId))}
@@ -369,7 +373,6 @@ export function App() {
             {notice && <p role="status">{notice}</p>}
           </section>
         </div>
-        <EventLog />
       </main>
     </>
   );

@@ -27,6 +27,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Instant
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.attribute.AttributeValue
 
 class ProductTest {
 
@@ -39,6 +41,7 @@ class ProductTest {
         id,
         sku = "SKU-1",
         texts = lamp.toInput(),
+        attributes = emptyMap(),
         price = cents(1999),
         createdAt = at
     ).unwrap()
@@ -47,7 +50,7 @@ class ProductTest {
 
     /** The event that updating [product] gives, which changes something */
     private fun Product.edit(texts: Map<String, ProductTextInput>, price: BigDecimal): ProductUpdated =
-        assertNotNull(update(texts, price, at).unwrap())
+        assertNotNull(update(texts, attributes = emptyMap(), price, updatedAt = at).unwrap())
 
     private fun problems(result: Result<*, List<ValidationError>>) = result.getError()
 
@@ -72,6 +75,7 @@ class ProductTest {
                     id,
                     sku = "",
                     texts = lamp.toInput(),
+                    attributes = emptyMap(),
                     price = cents(-1),
                     createdAt = at
                 )
@@ -88,6 +92,7 @@ class ProductTest {
                 id,
                 sku = "has space",
                 texts = lamp.toInput(),
+                attributes = emptyMap(),
                 price = cents(1),
                 createdAt = at
             )
@@ -99,6 +104,7 @@ class ProductTest {
                     id,
                     sku = tooLong,
                     texts = lamp.toInput(),
+                    attributes = emptyMap(),
                     price = cents(1),
                     createdAt = at
                 )
@@ -112,6 +118,7 @@ class ProductTest {
             id,
             sku = "SKU",
             texts = lamp.toInput(),
+            attributes = emptyMap(),
             price = cents(0),
             createdAt = at
         ).unwrap()
@@ -119,6 +126,7 @@ class ProductTest {
             id,
             sku = "SKU",
             texts = lamp.toInput(),
+            attributes = emptyMap(),
             price = BigDecimal("98765432109876543210.99"),
             createdAt = at
         ).unwrap()
@@ -129,6 +137,7 @@ class ProductTest {
                 id,
                 sku = "SKU",
                 texts = lamp.toInput(),
+                attributes = emptyMap(),
                 price = BigDecimal("-0.01"),
                 createdAt = at
             )
@@ -138,6 +147,7 @@ class ProductTest {
                 id,
                 sku = "SKU",
                 texts = lamp.toInput(),
+                attributes = emptyMap(),
                 price = BigDecimal("19.999"),
                 createdAt = at
             )
@@ -159,7 +169,7 @@ class ProductTest {
 
     @Test
     fun testUpdateRejectsAnInvalidPrice() {
-        assertEquals(listOf(FieldInvalid("price", Negative(BigDecimal("-0.01")))), problems(product().update(lamp.toInput(), cents(-1), at)))
+        assertEquals(listOf(FieldInvalid("price", Negative(BigDecimal("-0.01")))), problems(product().update(lamp.toInput(), attributes = emptyMap(), price = cents(-1), updatedAt = at)))
     }
 
     @Test
@@ -185,6 +195,7 @@ class ProductTest {
                     id,
                     sku = "",
                     texts,
+                    attributes = emptyMap(),
                     price = cents(-1),
                     createdAt = at
                 )
@@ -201,7 +212,7 @@ class ProductTest {
                 FieldInvalid("translations", ValidationErrors(listOf(MissingKey(ProductTranslations.DEFAULT_LOCALE)))),
                 FieldInvalid("price", Negative(BigDecimal("-0.01")))
             ),
-            problems(product().update(texts, cents(-1), at))
+            problems(product().update(texts, attributes = emptyMap(), price = cents(-1), updatedAt = at))
         )
     }
 
@@ -221,6 +232,7 @@ class ProductTest {
                 id,
                 sku = "SKU",
                 texts = translations.toInput(),
+                attributes = emptyMap(),
                 price = cents(1),
                 createdAt = at
             ).unwrap()
@@ -242,6 +254,7 @@ class ProductTest {
                     sequenceNumber = 2,
                     createdAt = at,
                     translations = lamp,
+                    attributes = ProductAttributes.NONE,
                     price = Money.usd(1).unwrap()
                 )
             )
@@ -257,6 +270,7 @@ class ProductTest {
                     sequenceNumber = 1,
                     createdAt = at,
                     translations = lamp,
+                    attributes = ProductAttributes.NONE,
                     price = Money.usd(1).unwrap()
                 )
             )
@@ -312,13 +326,20 @@ class ProductTest {
 
     @Test
     fun testUpdateThatChangesNothingDecidesNothing() {
-        assertNull(product().update(lamp.toInput(), cents(1999), at).unwrap())
+        assertNull(product().update(lamp.toInput(), attributes = emptyMap(), price = cents(1999), updatedAt = at).unwrap())
     }
 
     @Test
     fun testChangesSinceIgnoresAnEditThatChangedNothing() {
         // Such an edit could be recorded before an unchanged update gave no event
-        val unchanged = ProductUpdated(id, sequenceNumber = 1, createdAt = at, translations = lamp, price = Money.usd(1999).unwrap())
+        val unchanged = ProductUpdated(
+            id,
+            sequenceNumber = 1,
+            createdAt = at,
+            translations = lamp,
+            attributes = ProductAttributes.NONE,
+            price = Money.usd(1999).unwrap()
+        )
         val saved = product().applyEvent(unchanged)
 
         assertEquals(1, saved.version)
@@ -339,11 +360,73 @@ class ProductTest {
                 id = ProductId.random(),
                 sku = "SKU-2",
                 texts = lamp.toInput(),
+                attributes = emptyMap(),
                 price = cents(1999),
                 createdAt = at
             ).unwrap()
         )
 
         assertFailsWith<IllegalArgumentException> { product().changesSince(other) }
+    }
+
+    @Test
+    fun testUpdateChangesTheAttributes() {
+        val color = AttributeId.random()
+        val event = assertNotNull(
+            product().update(
+                lamp.toInput(),
+                attributes = mapOf(color to listOf("Blue", "Red")),
+                price = cents(1999),
+                updatedAt = at
+            ).unwrap()
+        )
+
+        assertEquals(
+            mapOf(color to setOf(AttributeValue.of("Blue").unwrap(), AttributeValue.of("Red").unwrap())),
+            product().applyEvent(event).attributes.byAttribute
+        )
+    }
+
+    @Test
+    fun testUpdateGivesNoEventWhenTheAttributesAreTheSameInAnotherOrder() {
+        val color = AttributeId.random()
+        val colored = product().applyEvent(
+            assertNotNull(
+                product().update(
+                    lamp.toInput(),
+                    attributes = mapOf(color to listOf("Blue", "Red")),
+                    price = cents(1999),
+                    updatedAt = at
+                ).unwrap()
+            )
+        )
+
+        assertNull(
+            colored.update(
+                lamp.toInput(),
+                attributes = mapOf(color to listOf(" Red ", "Blue")),
+                price = cents(1999),
+                updatedAt = at
+            ).unwrap()
+        )
+    }
+
+    @Test
+    fun testCreateReportsABlankAttributeValueUnderItsAttributeAndPlace() {
+        val color = AttributeId.random()
+
+        assertEquals(
+            listOf(FieldInvalid("attributes", ValidationErrors(listOf(FieldInvalid(color.toString(), FieldInvalid("1", Required)))))),
+            problems(
+                Product.create(
+                    id,
+                    sku = "SKU-1",
+                    texts = lamp.toInput(),
+                    attributes = mapOf(color to listOf("Blue", " ")),
+                    price = cents(1999),
+                    createdAt = at
+                )
+            )
+        )
     }
 }

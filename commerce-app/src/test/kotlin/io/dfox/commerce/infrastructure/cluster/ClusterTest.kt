@@ -84,6 +84,7 @@ class ClusterTest {
             checkouts = shared.checkouts,
             orders = shared.orders,
             products = shared.products,
+            attributes = shared.attributes,
             stock = shared.stock,
             reservations = shared.reservations,
             paymentWebhooks = shared.paymentWebhooks,
@@ -216,7 +217,14 @@ class ClusterTest {
     fun testTwoNodesCreatingProductsWithTheSameSkuAtOnceCreateOne() = runBlocking(Dispatchers.Default) {
         repeat(5) { round ->
             val created = listOf(first, second).map { node ->
-                async { node.adminService.createProduct("RACE-$round", mapOf("en" to ProductTextInput("Lamp", "A lamp")), BigDecimal("10.00")) }
+                async {
+                    node.adminService.createProduct(
+                        sku = "RACE-$round",
+                        texts = mapOf("en" to ProductTextInput("Lamp", "A lamp")),
+                        attributes = emptyMap(),
+                        price = BigDecimal("10.00")
+                    )
+                }
             }.awaitAll()
 
             assertEquals(1, created.count { it.isOk })

@@ -159,8 +159,130 @@ abstract class SearchIndexContract {
         }
     }
 
-    private suspend fun find(text: String, sort: String = BY_NAME): List<String> =
-        index.find(text, sort, after = null, limit = 10).ids
+    @Test
+    fun testFiltersMatchAnyValueOfAFacetAndEveryFacet() = runBlocking {
+        index.putAll(
+            listOf(
+                document("1", facets = mapOf(COLOR to setOf("Blue"), MATERIAL to setOf("Cotton"))),
+                document("2", facets = mapOf(COLOR to setOf("Red"), MATERIAL to setOf("Cotton", "Leather"))),
+                document("3", facets = mapOf(COLOR to setOf("Green"), MATERIAL to setOf("Leather"))),
+                document("4", facets = mapOf(MATERIAL to setOf("Cotton")))
+            )
+        )
+
+        assertEquals(listOf("1", "2"), find("", filters = mapOf(COLOR to setOf("Blue", "Red"))))
+        assertEquals(listOf("2"), find("", filters = mapOf(COLOR to setOf("Blue", "Red"), MATERIAL to setOf("Leather"))))
+        assertEquals(emptyList(), find("", filters = mapOf(COLOR to setOf("blue"))))
+    }
+
+    @Test
+    fun testAFacetWithNoValuesDoesNotNarrowTheSearch() = runBlocking {
+        index.putAll(listOf(document("1", facets = mapOf(COLOR to setOf("Blue"))), document("2")))
+
+        assertEquals(listOf("1", "2"), find("", filters = mapOf(COLOR to emptySet())))
+    }
+
+    @Test
+    fun testFiltersAndTextNarrowTheSearchTogether() = runBlocking {
+        index.putAll(
+            listOf(
+                document("1", text = listOf("Desk lamp"), facets = mapOf(COLOR to setOf("Blue"))),
+                document("2", text = listOf("Desk chair"), facets = mapOf(COLOR to setOf("Blue"))),
+                document("3", text = listOf("Desk lamp"), facets = mapOf(COLOR to setOf("Red")))
+            )
+        )
+
+        assertEquals(listOf("1"), find("lamp", filters = mapOf(COLOR to setOf("Blue"))))
+    }
+
+    @Test
+    fun testAFilteredSearchPagesFromItsCursor() = runBlocking {
+        index.putAll((1..5).map { id -> document("$id", facets = mapOf(COLOR to setOf(if (id % 2 == 1) "Blue" else "Red"))) })
+        val filters = mapOf(COLOR to setOf("Blue"))
+
+        val first = index.find("", BY_NAME, after = null, limit = 2, filters)
+        val second = index.find("", BY_NAME, after = first.next, limit = 2, filters)
+
+        assertEquals(listOf("1", "3"), first.ids)
+        assertEquals(listOf("5"), second.ids)
+        assertNull(second.next)
+    }
+
+    @Test
+    fun testCountsTheDocumentsWithEachValueOfEachFacet() = runBlocking {
+        index.putAll(
+            listOf(
+                document("1", facets = mapOf(COLOR to setOf("Blue"), MATERIAL to setOf("Cotton"))),
+                document("2", facets = mapOf(COLOR to setOf("Red"), MATERIAL to setOf("Cotton", "Leather"))),
+                document("3", facets = mapOf(COLOR to setOf("Blue")))
+            )
+        )
+
+        assertEquals(
+            mapOf(
+                COLOR to listOf(FacetCount("Blue", 2), FacetCount("Red", 1)),
+                MATERIAL to listOf(FacetCount("Cotton", 2), FacetCount("Leather", 1))
+            ),
+            index.countFacets("", filters = emptyMap(), limit = 10)
+        )
+    }
+
+    @Test
+    fun testCountsOnlyTheDocumentsTheTextMatches() = runBlocking {
+        index.putAll(
+            listOf(
+                document("1", text = listOf("Desk lamp"), facets = mapOf(COLOR to setOf("Blue"))),
+                document("2", text = listOf("Chair"), facets = mapOf(COLOR to setOf("Red")))
+            )
+        )
+
+        assertEquals(mapOf(COLOR to listOf(FacetCount("Blue", 1))), index.countFacets("lamp", filters = emptyMap(), limit = 10))
+    }
+
+    @Test
+    fun testEachFacetsCountsIgnoreItsOwnFilterButNotTheOthers() = runBlocking {
+        index.putAll(
+            listOf(
+                document("1", facets = mapOf(COLOR to setOf("Blue"), MATERIAL to setOf("Cotton"))),
+                document("2", facets = mapOf(COLOR to setOf("Red"), MATERIAL to setOf("Cotton"))),
+                document("3", facets = mapOf(COLOR to setOf("Red"), MATERIAL to setOf("Leather")))
+            )
+        )
+
+        // With Blue picked, Red still says what adding it would give, and Material counts only Blue
+        assertEquals(
+            mapOf(
+                COLOR to listOf(FacetCount("Red", 2), FacetCount("Blue", 1)),
+                MATERIAL to listOf(FacetCount("Cotton", 1))
+            ),
+            index.countFacets("", filters = mapOf(COLOR to setOf("Blue")), limit = 10)
+        )
+    }
+
+    @Test
+    fun testCountsUpToTheLimitWithTheMostDocumentsFirstThenByBytes() = runBlocking {
+        index.putAll(
+            listOf(
+                document("1", facets = mapOf(COLOR to setOf("Red", "blue", "Blue"))),
+                document("2", facets = mapOf(COLOR to setOf("Red")))
+            )
+        )
+
+        assertEquals(
+            mapOf(COLOR to listOf(FacetCount("Red", 2), FacetCount("Blue", 1))),
+            index.countFacets("", filters = emptyMap(), limit = 2)
+        )
+    }
+
+    @Test
+    fun testCountingWithNoRoomForAValueIsRefused() = runBlocking {
+        val _ = assertFailsWith<IllegalArgumentException> {
+            index.countFacets("", filters = emptyMap(), limit = 0)
+        }
+    }
+
+    private suspend fun find(text: String, sort: String = BY_NAME, filters: Map<String, Set<String>> = emptyMap()): List<String> =
+        index.find(text, sort, after = null, limit = 10, filters).ids
 
     // Keys that put documents in the order of their IDs, in both sorts, unless they're given
     private fun document(
@@ -168,13 +290,23 @@ abstract class SearchIndexContract {
         version: Long = 0,
         keywords: List<String> = emptyList(),
         text: List<String> = emptyList(),
-        sortKeys: Map<String, String> = keys("key $id")
-    ) = SearchDocument(id, version, keywords, text, sortKeys)
+        sortKeys: Map<String, String> = keys("key $id"),
+        facets: Map<String, Set<String>> = emptyMap()
+    ) = SearchDocument(
+        id,
+        version,
+        keywords,
+        text,
+        sortKeys,
+        facets
+    )
 
     private fun keys(key: String) = mapOf(BY_NAME to key, BY_PRICE to key)
 
     protected companion object {
         const val BY_NAME = "by-name"
         const val BY_PRICE = "by-price"
+        const val COLOR = "color"
+        const val MATERIAL = "material"
     }
 }

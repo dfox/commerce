@@ -2,6 +2,8 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 import { httpError } from "./apiError";
+import { FacetPanel } from "./FacetPanel";
+import { pickedKey, pickParams, type Picked } from "./facets";
 import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
 import { pagePath, type Page } from "./paging";
@@ -18,8 +20,13 @@ type Product = {
   available: number;
 };
 
-async function fetchProducts(after: string | null, query: string, signal?: AbortSignal): Promise<Page<Product>> {
-  const response = await apiFetch(pagePath("/products", after, query), { signal });
+async function fetchProducts(
+  after: string | null,
+  query: string,
+  picked: Picked,
+  signal?: AbortSignal,
+): Promise<Page<Product>> {
+  const response = await apiFetch(pagePath("/products", after, query, pickParams(picked)), { signal });
   if (!response.ok) {
     throw httpError(i18n.t("errors.loadProducts"), response);
   }
@@ -30,15 +37,21 @@ async function fetchProducts(after: string | null, query: string, signal?: Abort
 export function useProducts(
   version: number,
   query: string,
+  picked: Picked,
   onError: (message: string) => void,
 ): Pages<Product> {
-  return usePages((after, signal) => fetchProducts(after, query, signal), version, onError, query);
+  // Different picks make a different list, as a different query does, so either starts it again
+  const list = `${query}\n${pickedKey(picked)}`;
+  return usePages((after, signal) => fetchProducts(after, query, picked, signal), version, onError, list);
 }
 
 export function ProductList({
   list,
   query,
   onSearch,
+  picked,
+  onPick,
+  onError,
   cartQuantities,
   canAdd,
   onAdd,
@@ -47,6 +60,10 @@ export function ProductList({
   // What the list was searched for, which is blank for every product
   query: string;
   onSearch: (query: string) => void;
+  // The attribute values that narrow the list
+  picked: Picked;
+  onPick: (picked: Picked) => void;
+  onError: (message: string) => void;
   // How many of each product the cart holds. Adding to a cart doesn't reserve stock, so this is
   // shown beside what's available rather than subtracted from it.
   cartQuantities: Map<string, number>;
@@ -61,66 +78,76 @@ export function ProductList({
     <section>
       <h2>{t("products.title")}</h2>
       <SearchBox onSearch={onSearch} />
+      <FacetPanel query={query} picked={picked} onChange={onPick} onError={onError} />
       {state.status === "loading" && <p>{t("loading")}</p>}
       {state.status === "error" && <p>{state.message}</p>}
-      {state.status === "loaded" && state.items.length === 0 && <NoProducts query={query} />}
+      {state.status === "loaded" && state.items.length === 0 && <NoProducts query={query} filtered={picked.length > 0} />}
       {state.status === "loaded" && state.items.length > 0 && (
-        <div className="scrollable">
-          <table ref={tableRef}>
-            <thead>
-              <tr>
-                <th scope="col">{t("products.sku")}</th>
-                <th scope="col">{t("products.name")}</th>
-                <th scope="col">{t("products.description")}</th>
-                <th scope="col" className="number">{t("products.price")}</th>
-                <th scope="col" className="number">{t("products.available")}</th>
-                <th scope="col" className="number">{t("products.inCart")}</th>
-                <th scope="col"><span className="visually-hidden">{t("products.actions")}</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {state.items.map((product) => (
-                <tr key={product.id}>
-                  <td>{product.sku}</td>
-                  <td>{product.name}</td>
-                  <td>{product.description}</td>
-                  <td className="number">{formatMoney(product.price)}</td>
-                  <td className="number">{product.available}</td>
-                  <td className="number">{cartQuantities.get(product.id)}</td>
-                  <td className="number">
-                    {product.available === 0 ? (
-                      <ActionButton disabled aria-label={t("products.itemOutOfStock", { name: product.name })}>
-                        {t("products.outOfStock")}
-                      </ActionButton>
-                    ) : (
-                      <ActionButton
-                        // The server would reject more than is available, and it still decides
-                        disabled={!canAdd || (cartQuantities.get(product.id) ?? 0) >= product.available}
-                        aria-label={t("products.addItemToCart", { name: product.name })}
-                        onClick={() => onAdd(product.id)}
-                      >
-                        {t("products.addToCart")}
-                      </ActionButton>
-                    )}
-                  </td>
+        <>
+          <div className="scrollable">
+            <table ref={tableRef}>
+              <thead>
+                <tr>
+                  <th scope="col">{t("products.sku")}</th>
+                  <th scope="col">{t("products.name")}</th>
+                  <th scope="col">{t("products.description")}</th>
+                  <th scope="col" className="number">{t("products.price")}</th>
+                  <th scope="col" className="number">{t("products.available")}</th>
+                  <th scope="col" className="number">{t("products.inCart")}</th>
+                  <th scope="col"><span className="visually-hidden">{t("products.actions")}</span></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {state.items.map((product) => (
+                  <tr key={product.id}>
+                    <td>{product.sku}</td>
+                    <td>{product.name}</td>
+                    <td>{product.description}</td>
+                    <td className="number">{formatMoney(product.price)}</td>
+                    <td className="number">{product.available}</td>
+                    <td className="number">{cartQuantities.get(product.id)}</td>
+                    <td className="number">
+                      {product.available === 0 ? (
+                        <ActionButton disabled aria-label={t("products.itemOutOfStock", { name: product.name })}>
+                          {t("products.outOfStock")}
+                        </ActionButton>
+                      ) : (
+                        <ActionButton
+                          // The server would reject more than is available, and it still decides
+                          disabled={!canAdd || (cartQuantities.get(product.id) ?? 0) >= product.available}
+                          aria-label={t("products.addItemToCart", { name: product.name })}
+                          onClick={() => onAdd(product.id)}
+                        >
+                          {t("products.addToCart")}
+                        </ActionButton>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <Pager pages={list} label={t("paging.productPages")} top={tableRef} />
-        </div>
+        </>
       )}
     </section>
   );
 }
 
-/** Why the list is empty, which is announced, since it can follow a search typed a moment ago */
-export function NoProducts({ query }: { query: string }) {
+/**
+ * Why the list is empty, which is announced, since it can follow a search typed a moment ago. A
+ * `filtered` list can be empty because of what's picked rather than what's typed.
+ */
+export function NoProducts({ query, filtered = false }: { query: string; filtered?: boolean }) {
   const { t } = useTranslation();
 
   return (
     <p role="status">
-      {query.trim() === "" ? t("products.empty") : t("products.noMatches", { query: query.trim() })}
+      {filtered
+        ? t("products.noFilteredMatches")
+        : query.trim() === ""
+          ? t("products.empty")
+          : t("products.noMatches", { query: query.trim() })}
     </p>
   );
 }

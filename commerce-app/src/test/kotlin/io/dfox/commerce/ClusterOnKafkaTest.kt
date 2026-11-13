@@ -149,7 +149,12 @@ class ClusterOnKafkaTest {
     fun testTwoNodesSellingTheLastUnitAtOnceSellItOnce() = runBlocking(Dispatchers.Default) {
         val (first, second) = twoNodes()
         val product = first.dependencies.adminService
-            .createProduct("LAST-1", mapOf("en" to ProductTextInput("Lamp", "The last lamp")), BigDecimal("10.00"))
+            .createProduct(
+                sku = "LAST-1",
+                texts = mapOf("en" to ProductTextInput("Lamp", "The last lamp")),
+                attributes = emptyMap(),
+                price = BigDecimal("10.00")
+            )
             .unwrap().product.id
         val _ = first.dependencies.adminService.receiveStock(product, 1).unwrap()
         val carts = listOf(cartOwnedBy(first, through = first), cartOwnedBy(second, through = second))

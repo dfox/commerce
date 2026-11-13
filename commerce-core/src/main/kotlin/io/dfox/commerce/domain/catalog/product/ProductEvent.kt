@@ -21,6 +21,7 @@ data class ProductCreated private constructor(
     override val createdAt: Instant,
     val sku: Sku,
     val translations: ProductTranslations,
+    val attributes: ProductAttributes,
     val price: Money
 ): ProductEvent {
     constructor(
@@ -28,6 +29,7 @@ data class ProductCreated private constructor(
         createdAt: Instant,
         sku: Sku,
         translations: ProductTranslations,
+        attributes: ProductAttributes,
         price: Money
     ): this(
         productId,
@@ -35,6 +37,7 @@ data class ProductCreated private constructor(
         createdAt,
         sku,
         translations,
+        attributes,
         price
     )
 }
@@ -45,5 +48,6 @@ data class ProductUpdated(
     override val sequenceNumber: Int,
     override val createdAt: Instant,
     val translations: ProductTranslations,
+    val attributes: ProductAttributes,
     val price: Money
 ): ProductEvent

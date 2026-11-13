@@ -166,6 +166,7 @@ private fun topicsOn(kafka: KafkaTopics, nodes: Nodes?): Topics =
         checkouts = kafka.checkouts,
         orders = kafka.orders,
         products = kafka.products,
+        attributes = kafka.attributes,
         stock = kafka.stock,
         reservations = kafka.reservations,
         paymentWebhooks = kafka.paymentWebhooks,

@@ -17,6 +17,7 @@ object StoredProductAvro : StoredMapping<Product> {
             .setVersion(value.version)
             .setSku(value.sku.value)
             .setTranslations(value.translations.toAvro())
+            .setAttributes(value.attributes.toAvro())
             .setPrice(value.price.toAvro())
             .build()
 
@@ -28,6 +29,7 @@ object StoredProductAvro : StoredMapping<Product> {
                     version = record.version,
                     sku = record.sku.toSku().bind(),
                     translations = record.translations.toTranslations().bind(),
+                    attributes = record.attributes.toAttributes().bind(),
                     price = record.price.toMoney().bind()
                 )
             }

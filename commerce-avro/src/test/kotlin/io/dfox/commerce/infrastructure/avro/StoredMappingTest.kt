@@ -3,7 +3,11 @@ package io.dfox.commerce.infrastructure.avro
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.catalog.attribute.Attribute
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.attribute.AttributeNames
 import io.dfox.commerce.domain.catalog.product.Product
+import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductText
@@ -88,10 +92,33 @@ class StoredMappingTest {
         )
 
     @Test
-    fun testAProductIsReadBackWithEveryTranslation() {
-        val product = Product.restore(productId, version = 2, sku("KIT-1001"), translations, twenty)
+    fun testAProductIsReadBackWithEveryTranslationAndAttribute() {
+        val attributes = ProductAttributes.parse(
+            mapOf(AttributeId.random() to listOf("Blue", "Red"), AttributeId.random() to listOf("Cotton"))
+        ).unwrap()
+        val product = Product.restore(
+            productId,
+            version = 2,
+            sku("KIT-1001"),
+            translations,
+            attributes,
+            twenty
+        )
 
         assertEquals(product, StoredProductAvro.read(product))
+    }
+
+    @Test
+    fun testAnAttributeIsReadBackWithEveryName() {
+        val names = AttributeNames.parse(mapOf("en" to "Color", "es" to "Color")).unwrap()
+        val attribute = Attribute.restore(
+            AttributeId.random(),
+            version = 1,
+            createdAt = at,
+            names
+        )
+
+        assertEquals(attribute, StoredAttributeAvro.read(attribute))
     }
 
     @Test

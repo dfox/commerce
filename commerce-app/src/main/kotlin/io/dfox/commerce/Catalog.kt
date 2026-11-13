@@ -13,7 +13,12 @@ import com.fasterxml.jackson.module.kotlin.readValue
 object Catalog {
     internal data class CatalogFile(val products: List<CatalogProduct>)
 
-    /** [stock] is for a product with no variants, and null means it has none */
+    /**
+     * [stock] is for a product with no variants, and null means it has none. [variantAttributes]
+     * are the keys of the attributes that a variant's name gives values for, in order, so a name
+     * such as "White, Size S" is a color then a size. A product whose variants aren't values of
+     * any attribute, such as a jigsaw's pictures, has none.
+     */
     internal data class CatalogProduct(
         val sku: String,
         val name: String,
@@ -22,6 +27,7 @@ object Catalog {
         val spanishDescription: String,
         val priceMinorUnits: Long,
         val stock: Int? = null,
+        val variantAttributes: List<String> = emptyList(),
         val variants: List<CatalogVariant> = emptyList()
     )
 
@@ -74,8 +80,25 @@ object Catalog {
                     description = base.description,
                     spanishName = "${base.spanishName}, ${variant.spanishName}",
                     spanishDescription = base.spanishDescription,
-                    priceMinorUnits = variant.priceMinorUnits ?: base.priceMinorUnits
+                    priceMinorUnits = variant.priceMinorUnits ?: base.priceMinorUnits,
+                    attributes = attributesOf(base, variant)
                 ) to variant.stock
             }
         }
+
+    /**
+     * The values [variant]'s name gives for [base]'s variant attributes
+     *
+     * @throws IllegalStateException if the name has a different number of parts, since the catalog is part of the build
+     */
+    private fun attributesOf(base: CatalogProduct, variant: CatalogVariant): Map<String, List<String>> {
+        if (base.variantAttributes.isEmpty()) {
+            return emptyMap()
+        }
+        val parts = variant.name.split(", ")
+        if (parts.size != base.variantAttributes.size) {
+            throw IllegalStateException("${base.sku}-${variant.sku} doesn't name a value for each of ${base.variantAttributes}")
+        }
+        return base.variantAttributes.zip(parts) { key, value -> key to listOf(value) }.toMap()
+    }
 }

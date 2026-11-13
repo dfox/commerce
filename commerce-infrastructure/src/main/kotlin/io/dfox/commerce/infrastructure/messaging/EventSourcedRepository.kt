@@ -280,12 +280,19 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
     /**
      * Runs the projection until it has written [position]. A log can say it has a record a moment
      * before a reader sees it, as Kafka commits a transaction before every partition shows it, so
-     * a run can stop just short of it, and is run again until it gets there.
+     * a run can stop just short of it, and is run again until it gets there. A node projects only
+     * the streams it owns, so if [position]'s stream has moved to another node meanwhile, as it can
+     * while nodes join, this one can never get there, and says so at once.
+     *
+     * @throws StreamMoved if the stream moved before the projection got there
      */
     private suspend fun projectThrough(position: LogPosition) {
         withTimeoutOrNull(PROJECTION_WAIT) {
             project()
             while (positions?.any { it.reaches(position) } != true) {
+                if (!aggregates.ownership.owns(position.stream)) {
+                    throw StreamMoved(aggregates.log.name, position.stream)
+                }
                 delay(PROJECTION_RETRY)
                 project()
             }

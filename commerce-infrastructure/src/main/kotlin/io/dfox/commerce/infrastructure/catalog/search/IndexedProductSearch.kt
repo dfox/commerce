@@ -6,6 +6,8 @@ import com.github.michaelbull.result.map
 import com.github.michaelbull.result.onErr
 import com.github.michaelbull.result.toResultOr
 import io.dfox.commerce.domain.Page
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.attribute.AttributeValue
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.product.ProductEvent
@@ -22,7 +24,9 @@ import io.dfox.commerce.infrastructure.search.SearchDocument
 import io.dfox.commerce.infrastructure.search.SearchIndex
 import io.dfox.commerce.infrastructure.search.SearchText
 import io.dfox.commerce.service.ServiceLog
+import io.dfox.commerce.service.catalog.search.AttributeValueCount
 import io.dfox.commerce.service.catalog.search.ProductCursor
+import io.dfox.commerce.service.catalog.search.ProductFilter
 import io.dfox.commerce.service.catalog.search.ProductQuery
 import io.dfox.commerce.service.catalog.search.ProductSearch
 import io.dfox.commerce.service.catalog.search.SortLanguage
@@ -30,6 +34,7 @@ import kotlin.uuid.Uuid
 
 /**
  * Products kept in a [SearchIndex] and kept up to date from the products topic by a subscription.
+ * Each attribute a product has values for is a facet of its document, named by the attribute's ID.
  * An event only says that a product changed: the product is written as its repository has it now,
  * with its version, so the index passes over a write that's older than what it has. An event
  * delivered again, a rebuild that overlaps the subscription, and two nodes that both handle a
@@ -60,6 +65,7 @@ class IndexedProductSearch(
 
     override suspend fun search(
         query: ProductQuery,
+        filter: ProductFilter,
         language: SortLanguage,
         after: ProductCursor?,
         size: Int
@@ -68,13 +74,23 @@ class IndexedProductSearch(
             text = query.text,
             sort = sortOf(language),
             after = after?.let { SearchCursor(it.key, it.productId.toString()) },
-            limit = size
+            limit = size,
+            filters = facetsOf(filter.byAttribute)
         )
         return Page(
             items = found.ids.map(::productIdOf),
             next = found.next?.let { ProductCursor(it.sortKey, productIdOf(it.id)) }
         )
     }
+
+    override suspend fun countValues(
+        query: ProductQuery,
+        filter: ProductFilter,
+        limit: Int
+    ): Map<AttributeId, List<AttributeValueCount>> =
+        index.countFacets(query.text, facetsOf(filter.byAttribute), limit).entries.associate { (facet, counts) ->
+            attributeIdOf(facet) to counts.map { AttributeValueCount(valueOf(it.value), it.count) }
+        }
 
     override suspend fun rebuild(): Int {
         var indexed = 0
@@ -135,6 +151,7 @@ class IndexedProductSearch(
             version = product.version.toLong(),
             keywords = listOf(product.sku.value),
             text = product.translations.byLocale.values.map { it.name },
+            facets = facetsOf(product.attributes.byAttribute),
             sortKeys = SortLanguage.entries.associate { language ->
                 sortOf(language) to SearchText.normalize(language.nameIn(product.translations)) + SKU_SEPARATOR + product.sku
             }
@@ -147,6 +164,16 @@ class IndexedProductSearch(
         }
 
     private fun productIdOf(id: String) = ProductId(Uuid.parse(id))
+
+    /** Each attribute is a facet named by its ID, so renaming one changes nothing in the index */
+    private fun facetsOf(values: Map<AttributeId, Set<AttributeValue>>): Map<String, Set<String>> =
+        values.entries.associate { (id, attributeValues) -> id.toString() to attributeValues.map { it.value }.toSet() }
+
+    private fun attributeIdOf(facet: String) = AttributeId(Uuid.parse(facet))
+
+    /** Only products' values are indexed, so one that isn't a value means the index is corrupt */
+    private fun valueOf(value: String): AttributeValue =
+        AttributeValue.of(value).getOrElse { error -> throw IllegalStateException("The index has an attribute value a product can't have: $value, $error") }
 
     companion object {
         /** The orders an index must keep for products, one for each language */

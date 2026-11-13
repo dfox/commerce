@@ -11,6 +11,7 @@ import io.dfox.commerce.infrastructure.avro.PaymentWebhookAvro
 import io.dfox.commerce.infrastructure.avro.PaymentsAvro
 import io.dfox.commerce.infrastructure.avro.ProductAvro
 import io.dfox.commerce.infrastructure.avro.StockAvro
+import io.dfox.commerce.infrastructure.avro.StoredAttributeAvro
 import io.dfox.commerce.infrastructure.avro.StoredCartAvro
 import io.dfox.commerce.infrastructure.avro.StoredCheckoutAvro
 import io.dfox.commerce.infrastructure.avro.StoredDeadLetterAvro
@@ -21,6 +22,7 @@ import io.dfox.commerce.infrastructure.avro.StoredOrderAvro
 import io.dfox.commerce.infrastructure.avro.StoredProductAvro
 import io.dfox.commerce.infrastructure.avro.StoredProductSalesLineAvro
 import io.dfox.commerce.infrastructure.avro.StoredReservationAvro
+import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
 import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
 import io.dfox.commerce.infrastructure.cluster.StreamOwners
 import io.dfox.commerce.infrastructure.inventory.EventSourcedInventoryRepository
@@ -50,6 +52,7 @@ object StoreCodecs {
     val all: List<StoreCodec<*>> = listOf(
         state(EventSourcedProductRepository.PRODUCTS, StoredProductAvro),
         event(EventSourcedProductRepository.EVENTS, ProductAvro),
+        state(EventSourcedAttributeRepository.ATTRIBUTES, StoredAttributeAvro),
         state(EventSourcedCartRepository.SNAPSHOTS, StoredCartAvro),
         event(EventSourcedCartRepository.EVENTS, CartAvro),
         number(EventSourcedCartRepository.VERSIONS),

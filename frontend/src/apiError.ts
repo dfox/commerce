@@ -48,6 +48,9 @@ export type ApiError =
   | { code: "INVALID_PRODUCT"; problems: ServerFieldProblem[] }
   | { code: "DUPLICATE_SKU"; sku: string }
   | { code: "PRODUCT_CHANGED" }
+  | { code: "INVALID_ATTRIBUTE"; problems: ServerFieldProblem[] }
+  | { code: "ATTRIBUTE_CHANGED" }
+  | { code: "ATTRIBUTES_NOT_FOUND"; attributeIds: string[] }
   | { code: "ORDER_CHANGED" }
   | { code: "NOTHING_TO_RETURN" }
   | { code: "RETURN_REQUEST_REUSED" }
@@ -93,6 +96,12 @@ function fieldLabel(field: string): string {
   }
   if (first === "translations" && part === "description") {
     return i18n.t("admin.descriptionIn", { language: languageName(language) });
+  }
+  if (first === "names") {
+    return i18n.t("admin.attributeNameIn", { language: languageName(language) });
+  }
+  if (first === "attributes") {
+    return i18n.t("admin.attributeValue");
   }
   if (first === "sku") {
     return i18n.t("products.sku");
@@ -157,6 +166,10 @@ function apiErrorMessage(error: Exclude<ApiError, { code: "INVALID_PRODUCT" }>):
       return i18n.t("errors.duplicateSku", { sku: error.sku });
     case "PRODUCT_CHANGED":
       return i18n.t("errors.productChanged");
+    case "ATTRIBUTE_CHANGED":
+      return i18n.t("errors.attributeChanged");
+    case "ATTRIBUTES_NOT_FOUND":
+      return i18n.t("errors.attributesNotFound", { count: error.attributeIds.length });
     case "ORDER_CHANGED":
       return i18n.t("errors.orderChanged");
     case "NOTHING_TO_RETURN":
@@ -209,6 +222,7 @@ function apiErrorMessage(error: Exclude<ApiError, { code: "INVALID_PRODUCT" }>):
     // The reason is the server's own words, such as a handler's error, so it's shown as it is
     case "REPLAY_FAILED":
       return i18n.t("errors.replayFailed", { reason: error.reason });
+    case "INVALID_ATTRIBUTE":
     case "INVALID_DISMISSAL":
     case "INVALID_QUERY":
       return error.problems.map(problemMessage).join(i18n.t("errors.shortageSeparator"));

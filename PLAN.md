@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#45**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#47**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -269,6 +269,12 @@ A product's past versions and its history are rebuilt from its creation, so they
 **Direction.** Ports owned by sales, such as "what's available", with adapters in infrastructure, would close this, at the cost of a translation layer for every cross-context call.
 
 ### Frontend and API
+
+#### #46. A facet lists only its 20 most common values
+
+**Status:** Accepted. **Area:** search, frontend.
+
+`CartService.findFacets` asks for at most 20 values of each attribute, those most products have first. The catalog's Color has more than that, so a shopper can't pick a rarer color, such as Lilac, until a search or another pick leaves fewer. It keeps the panel short and the count's cost bounded. A fix would be a "Show more" for an attribute, asking for its values alone with a higher limit.
 
 #### #34. The UI doesn't react to other clients' changes
 

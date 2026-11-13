@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
+import { AttributeFields } from "./AttributeFields";
+import {
+  attributeInputs,
+  fetchEveryAttribute,
+  type Attribute,
+  type ProductAttribute,
+  type ProductAttributeInput,
+} from "./attributes";
+import { AttributesTable } from "./AttributesTable";
+import { fetchFacets } from "./facets";
 import { httpError, InvalidProductError, responseError, type FieldProblem } from "./apiError";
 import { ErrorBands, useErrorBands } from "./ErrorBands";
 import { EventLog } from "./EventLog";
@@ -32,6 +42,7 @@ type AdminProduct = {
   name: string;
   description: string;
   translations: Translations;
+  attributes: ProductAttribute[];
   price: Money;
   stock: { onHand: number; reserved: number; available: number };
 };
@@ -42,6 +53,7 @@ type RunAction = (action: () => Promise<void>) => Promise<void>;
 
 type ProductFields = {
   translations: Translations;
+  attributes: ProductAttributeInput[];
   // A decimal string, such as "19.99"
   price: string;
 };
@@ -200,6 +212,9 @@ export function AdminApp() {
                 <ActionButton aria-pressed={view === "products"} onClick={() => setView("products")}>
                   {t("products.title")}
                 </ActionButton>
+                <ActionButton aria-pressed={view === "attributes"} onClick={() => setView("attributes")}>
+                  {t("admin.attributes")}
+                </ActionButton>
                 <ActionButton aria-pressed={view === "orders"} onClick={() => setView("orders")}>
                   {t("admin.orders")}
                 </ActionButton>
@@ -211,6 +226,7 @@ export function AdminApp() {
                 </ActionButton>
               </div>
             </div>
+            {view === "attributes" && <AttributesTable onError={showError} />}
             {view === "orders" && <OrdersTable version={ordersVersion} onError={showError} />}
             {view === "sales" && <SalesTable version={ordersVersion} onError={showError} />}
             {view === "subscriptions" && <SubscriptionsTable onError={showError} />}
@@ -264,12 +280,14 @@ export function AdminApp() {
   );
 }
 
-type View = "products" | "orders" | "sales" | "subscriptions";
+type View = "products" | "attributes" | "orders" | "sales" | "subscriptions";
 
 function viewTitle(view: View): string {
   switch (view) {
     case "products":
       return i18n.t("products.title");
+    case "attributes":
+      return i18n.t("admin.attributes");
     case "orders":
       return i18n.t("admin.orders");
     case "sales":
@@ -361,7 +379,7 @@ function ProductPanel({
     <>
       <h2 ref={headingRef} tabIndex={-1}>{product?.name ?? t("admin.newProduct")}</h2>
       <div className="scrollable">
-        <ProductForm product={product} disabled={disabled} run={run} onCreated={onCreated} />
+        <ProductForm product={product} disabled={disabled} run={run} onError={onError} onCreated={onCreated} />
         {product && <StockControls product={product} disabled={disabled} run={run} />}
         {product && <ProductHistory productId={product.id} version={product.version} onError={onError} />}
       </div>
@@ -403,21 +421,31 @@ export function languagesWithProblems(problems: FieldProblem[]): string[] {
   );
 }
 
+/** A product's values for each attribute, as the form edits them */
+function editableAttributes(product?: AdminProduct): ProductAttributeInput[] {
+  return product?.attributes.map(({ attributeId, values }) => ({ attributeId, values })) ?? [];
+}
+
 function ProductForm({
   product,
   disabled,
   run,
+  onError,
   onCreated,
 }: {
   product?: AdminProduct;
   disabled: boolean;
   run: RunAction;
+  onError: (message: string) => void;
   onCreated?: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const [sku, setSku] = useState(product?.sku ?? "");
   const [texts, setTexts] = useState(() => editableTexts(product?.translations));
   const [price, setPrice] = useState(product ? formatMoneyInput(product.price) : "");
+  const [attributeValues, setAttributeValues] = useState(() => editableAttributes(product));
+  const [attributes, setAttributes] = useState<Attribute[]>([]);
+  const [suggestions, setSuggestions] = useState<Map<string, string[]>>(new Map());
   const [problems, setProblems] = useState<FieldProblem[]>([]);
   // One language shows at a time, starting with the one that the page is in
   const [language, setLanguage] = useState(() =>
@@ -438,8 +466,27 @@ function ProductForm({
   const nameField = `translations.${language}.name`;
   const descriptionField = `translations.${language}.description`;
 
+  // Every attribute, to name the product's and pick from, with the values products already have
+  useEffect(() => {
+    const controller = new AbortController();
+
+    Promise.all([fetchEveryAttribute(controller.signal), fetchFacets("", [], controller.signal)])
+      .then(([every, facets]) => {
+        setAttributes(every);
+        setSuggestions(new Map(facets.map((facet) => [facet.attributeId, facet.values.map(({ value }) => value)])));
+      })
+      .catch((error: Error) => {
+        if (!controller.signal.aborted) {
+          onError(error.message);
+        }
+      });
+
+    return () => controller.abort();
+  }, [i18n.language]);
+
   function load(latest: AdminProduct) {
     setTexts(editableTexts(latest.translations));
+    setAttributeValues(editableAttributes(latest));
     setPrice(formatMoneyInput(latest.price));
     setVersion(latest.version);
     setProblems([]);
@@ -450,7 +497,11 @@ function ProductForm({
     if (parsedPrice === null) {
       throw new InvalidProductError([{ field: "price", error: "NOT_AN_AMOUNT" }]);
     }
-    const fields = { translations: filledInTexts(texts), price: parsedPrice };
+    const fields = {
+      translations: filledInTexts(texts),
+      attributes: attributeInputs(attributeValues),
+      price: parsedPrice,
+    };
 
     if (product && version !== undefined) {
       load(await updateProduct(product.id, version, fields));
@@ -566,6 +617,16 @@ function ProductForm({
           }}
         />
       </label>
+      <AttributeFields
+        values={attributeValues}
+        attributes={attributes}
+        suggestions={suggestions}
+        problems={problems}
+        onChange={(changed) => {
+          setAttributeValues(changed);
+          setProblems((current) => current.filter(({ field }) => !field.startsWith("attributes")));
+        }}
+      />
       <div className="admin-actions">
         <button type="submit" aria-disabled={disabled}>
           {product ? t("admin.save") : t("admin.create")}

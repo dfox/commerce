@@ -1,0 +1,28 @@
+[ {
+  "type" : "record",
+  "name" : "Attribute",
+  "namespace" : "io.dfox.commerce.avro.stored",
+  "doc" : "With its names keyed by language tag",
+  "fields" : [ {
+    "name" : "attributeId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "version",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "names",
+    "type" : {
+      "type" : "map",
+      "values" : "string"
+    }
+  } ]
+} ]

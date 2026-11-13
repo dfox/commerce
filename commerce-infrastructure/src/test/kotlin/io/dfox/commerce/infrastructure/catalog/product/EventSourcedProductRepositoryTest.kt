@@ -34,6 +34,7 @@ class EventSourcedProductRepositoryTest {
             id,
             sku,
             texts = ProductTranslations.default(name, "A lamp").unwrap().toInput(),
+            attributes = emptyMap(),
             price = cents(1000),
             createdAt = at
         ).unwrap()
@@ -44,6 +45,7 @@ class EventSourcedProductRepositoryTest {
             sequenceNumber,
             createdAt = at,
             translations = ProductTranslations.default(name, "A lamp").unwrap(),
+            attributes = ProductAttributes.NONE,
             price = Money.usd(2000).unwrap()
         )
 

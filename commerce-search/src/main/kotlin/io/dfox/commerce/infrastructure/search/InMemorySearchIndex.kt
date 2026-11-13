@@ -28,7 +28,13 @@ class InMemorySearchIndex(override val sorts: Set<String>) : SearchIndex {
         }
     }
 
-    override suspend fun find(text: String, sort: String, after: SearchCursor?, limit: Int): SearchPage {
+    override suspend fun find(
+        text: String,
+        sort: String,
+        after: SearchCursor?,
+        limit: Int,
+        filters: Map<String, Set<String>>
+    ): SearchPage {
         val order = orders[sort] ?: throw IllegalArgumentException("Not one of the index's sorts: $sort")
         if (limit < 1) {
             throw IllegalArgumentException("A page must hold at least one document, not $limit")
@@ -38,7 +44,7 @@ class InMemorySearchIndex(override val sorts: Set<String>) : SearchIndex {
         return lock.withLock {
             val from = if (after == null) order else order.tailSet(after, false)
             val found = from.asSequence()
-                .filter { place -> matches(documents.getValue(place.id), query, words) }
+                .filter { place -> documents.getValue(place.id).let { matches(it, query, words) && matches(it.document, filters) } }
                 .take(limit + 1)
                 .toList()
             if (found.size > limit) {
@@ -46,6 +52,31 @@ class InMemorySearchIndex(override val sorts: Set<String>) : SearchIndex {
             }
             else {
                 SearchPage(found.map { it.id }, null)
+            }
+        }
+    }
+
+    // Counts every document the text matches, since each facet is narrowed by a different set of filters
+    override suspend fun countFacets(text: String, filters: Map<String, Set<String>>, limit: Int): Map<String, List<FacetCount>> {
+        if (limit < 1) {
+            throw IllegalArgumentException("A facet must have room for at least one value, not $limit")
+        }
+        val query = SearchText.normalize(text)
+        val words = SearchText.words(text)
+        return lock.withLock {
+            val counts = mutableMapOf<String, MutableMap<String, Int>>()
+            documents.values.filter { matches(it, query, words) }.forEach { indexed ->
+                indexed.document.facets.forEach { (facet, values) ->
+                    if (matches(indexed.document, filters - facet)) {
+                        val facetCounts = counts.getOrPut(facet) { mutableMapOf() }
+                        values.forEach { value -> facetCounts[value] = (facetCounts[value] ?: 0) + 1 }
+                    }
+                }
+            }
+            counts.mapValues { (_, facetCounts) ->
+                facetCounts.map { (value, count) -> FacetCount(value, count) }
+                    .sortedWith(compareByDescending<FacetCount> { it.count }.thenBy(BY_UTF8) { it.value })
+                    .take(limit)
             }
         }
     }
@@ -84,6 +115,10 @@ class InMemorySearchIndex(override val sorts: Set<String>) : SearchIndex {
         query.isEmpty() ||
             indexed.keywords.any { it.startsWith(query) } ||
             (words.isNotEmpty() && words.all { word -> indexed.words.any { it.startsWith(word) } })
+
+    /** Whether [document] has one of the values of each facet in [filters] that has any */
+    private fun matches(document: SearchDocument, filters: Map<String, Set<String>>): Boolean =
+        filters.all { (facet, values) -> values.isEmpty() || document.facets[facet].orEmpty().any { it in values } }
 
     private companion object {
         val BY_UTF8 = Comparator<String> { a, b -> java.util.Arrays.compareUnsigned(a.toByteArray(), b.toByteArray()) }

@@ -34,6 +34,13 @@ describe("pagePath", () => {
   test("leaves out a blank query, which finds every product", () => {
     assert.equal(pagePath("/products", null, "   "), "/products");
   });
+
+  test("repeats each extra parameter, in order, before the cursor", () => {
+    assert.equal(
+      pagePath("/products", "abc", "", [["attribute", "id-1:Blue"], ["attribute", "id-1:Red"]]),
+      "/products?attribute=id-1%3ABlue&attribute=id-1%3ARed&after=abc",
+    );
+  });
 });
 
 describe("loadPages", () => {

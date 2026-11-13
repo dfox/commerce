@@ -1,0 +1,17 @@
+/** An attribute's events, on the attributes topic */
+@namespace("io.dfox.commerce.avro.attributes")
+protocol Attributes {
+    /** An attribute's first event, whose sequence number is always 0. Its names are keyed by language tag. */
+    record AttributeCreated {
+        uuid attributeId;
+        @logicalType("timestamp-nanos") long createdAt;
+        map<string> names;
+    }
+
+    record AttributeRenamed {
+        uuid attributeId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        map<string> names;
+    }
+}

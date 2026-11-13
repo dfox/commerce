@@ -1,6 +1,11 @@
 package io.dfox.commerce.service.sales.cart
 
+import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
 import io.dfox.commerce.service.catalog.search.ProductQuery
+import io.dfox.commerce.service.catalog.search.ProductFilter
+import io.dfox.commerce.domain.catalog.attribute.Attribute
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.attribute.AttributeValue
 import io.dfox.commerce.service.catalog.search.SortLanguage
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
@@ -71,7 +76,8 @@ class CartServiceTest {
     private val inventory = testInventory()
     private val checkoutRepository = EventSourcedCheckoutRepository()
     private val serviceLog = RecordingServiceLog()
-    private val service = CartService(cartRepository, productRepository, productSearch, inventory, checkoutRepository, serviceLog)
+    private val attributeRepository = EventSourcedAttributeRepository()
+    private val service = CartService(cartRepository, productRepository, attributeRepository, productSearch, inventory, checkoutRepository, serviceLog)
 
     /** Rejects every save, as if another writer always got in after the service's read */
     private class ConflictingCartRepository(
@@ -450,6 +456,7 @@ class CartServiceTest {
             object : ProductRepository by productRepository {
                 override suspend fun findByIds(ids: Set<ProductId>) = productRepository.findByIds(ids - setOf(productA, productB))
             },
+            attributeRepository,
             productSearch,
             inventory,
             checkoutRepository,
@@ -605,6 +612,7 @@ class CartServiceTest {
         val conflicted = CartService(
             ConflictingCartRepository(cartRepository),
             productRepository,
+            attributeRepository,
             productSearch,
             inventory,
             checkoutRepository,
@@ -706,7 +714,7 @@ class CartServiceTest {
 
     /** The cart service at [at], as the sweep would run it */
     private fun serviceAt(at: Instant, carts: CartRepository = cartRepository) =
-        CartService(carts, productRepository, productSearch, inventory, checkoutRepository, serviceLog, clock = { at })
+        CartService(carts, productRepository, attributeRepository, productSearch, inventory, checkoutRepository, serviceLog, clock = { at })
 
     @Test
     fun testCreateCartMakesAnEmptyCartThatCanBeFoundAgain() = runBlocking {
@@ -759,4 +767,54 @@ class CartServiceTest {
         assertEquals(listOf<ServiceEvent>(CartExpiryFailed(createdAt, carts.cause)), result)
         assertEquals(listOf<CartServiceError>(CartExpiryFailed(createdAt, carts.cause)), serviceLog.errors)
     }
+
+    @Test
+    fun testFindProductsListsOnlyThoseWithAValuePickedForEachAttribute() = runBlocking {
+        val color = saveAttribute("Color")
+        val lamp = ProductId.random()
+        val chair = ProductId.random()
+        productRepository.saveNew(lamp, "Lamp", attributes = mapOf(color to listOf("Blue")))
+        productRepository.saveNew(chair, "Chair", attributes = mapOf(color to listOf("Red")))
+
+        val found = service.findProducts(SortLanguage.ENGLISH, filter = filter(color to listOf("Blue"))).items.map { it.product.id }
+
+        assertEquals(listOf(lamp), found)
+    }
+
+    @Test
+    fun testFindFacetsNamesEachAttributeAndKeepsAPickedValueNoProductHas() = runBlocking {
+        val color = saveAttribute("Color")
+        productRepository.saveNew(ProductId.random(), "Lamp", attributes = mapOf(color to listOf("Blue")))
+        productRepository.saveNew(ProductId.random(), "Chair", attributes = mapOf(color to listOf("Blue", "Red")))
+
+        val facets = service.findFacets(ProductQuery.EVERY, filter(color to listOf("Red", "Purple")))
+
+        assertEquals(listOf("Color"), facets.map { it.attribute.names.defaultName() })
+        assertEquals(
+            listOf(
+                FacetValueView(value("Blue"), count = 2, picked = false),
+                FacetValueView(value("Red"), count = 1, picked = true),
+                FacetValueView(value("Purple"), count = 0, picked = true)
+            ),
+            facets.single().values
+        )
+    }
+
+    @Test
+    fun testFindFacetsLeavesOutAnAttributeThatDoesNotExist() = runBlocking {
+        val facets = service.findFacets(ProductQuery.EVERY, filter(AttributeId.random() to listOf("Blue")))
+
+        assertEquals(emptyList(), facets)
+    }
+
+    /** Saves an attribute named [name] in English */
+    private suspend fun saveAttribute(name: String): AttributeId {
+        val created = Attribute.create(AttributeId.random(), mapOf("en" to name), Instant.parse("2026-01-01T12:00:00Z")).unwrap()
+        attributeRepository.save(created).unwrap()
+        return created.attributeId
+    }
+
+    private fun filter(vararg values: Pair<AttributeId, List<String>>) = ProductFilter.of(values.toMap()).unwrap()
+
+    private fun value(value: String) = AttributeValue.of(value).unwrap()
 }

@@ -3,6 +3,7 @@ package io.dfox.commerce.infrastructure.search.opensearch
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import io.dfox.commerce.infrastructure.search.FacetCount
 import io.dfox.commerce.infrastructure.search.SearchCursor
 import io.dfox.commerce.infrastructure.search.SearchDocument
 import io.dfox.commerce.infrastructure.search.SearchIndex
@@ -25,6 +26,9 @@ import java.net.http.HttpResponse
  * A document is written with its version as an external version, `external_gte`, so OpenSearch
  * itself refuses one older than it has, and a refusal is what was meant to happen. Writes wait for
  * the index to refresh, so a search straight after sees them.
+ *
+ * Facets are nested documents, each a field and a value, so that each facet's values can be
+ * counted on their own, and a filter on one facet only matches values of that facet.
  *
  * The index is made the first time it's used, with a mapping that refuses any field it doesn't
  * list. Its orders are added to the mapping each time, so a new one can be added, though the
@@ -75,7 +79,13 @@ class OpenSearchIndex(
         }
     }
 
-    override suspend fun find(text: String, sort: String, after: SearchCursor?, limit: Int): SearchPage {
+    override suspend fun find(
+        text: String,
+        sort: String,
+        after: SearchCursor?,
+        limit: Int,
+        filters: Map<String, Set<String>>
+    ): SearchPage {
         if (sort !in sorts) {
             throw IllegalArgumentException("Not one of the index's sorts: $sort")
         }
@@ -86,7 +96,7 @@ class OpenSearchIndex(
         val search = json.createObjectNode()
             .put("size", limit + 1)
             .put("_source", false)
-            .set<ObjectNode>("query", queryOf(text))
+            .set<ObjectNode>("query", filtered(queryOf(text), filters))
             .set<ObjectNode>("sort", json.createArrayNode().add(ascending("sorts.$sort")).add(ascending("id")))
         after?.let { search.set<ObjectNode>("search_after", json.createArrayNode().add(it.sortKey).add(it.id)) }
         val hits = send("POST", "/_search", json.writeValueAsString(search)).path("hits").path("hits")
@@ -97,6 +107,37 @@ class OpenSearchIndex(
         else {
             SearchPage(hits.map { it.id }, null)
         }
+    }
+
+    /**
+     * Counts in one search, with no hits. The facets not filtered on are counted once, narrowed by
+     * every filter, and each facet that is filtered on is counted on its own, narrowed by the
+     * others.
+     */
+    override suspend fun countFacets(text: String, filters: Map<String, Set<String>>, limit: Int): Map<String, List<FacetCount>> {
+        if (limit < 1) {
+            throw IllegalArgumentException("A facet must have room for at least one value, not $limit")
+        }
+        ensureCreated()
+        val narrowing = filters.filterValues { it.isNotEmpty() }
+        val facets = narrowing.keys.toList()
+        val aggregations = json.createObjectNode()
+            .set<ObjectNode>(UNFILTERED, filterAggregation(narrowing, every(limit)))
+        facets.forEachIndexed { index, facet ->
+            aggregations.set<ObjectNode>("$FILTERED$index", filterAggregation(narrowing - facet, valuesOf(facet, limit)))
+        }
+        val search = json.createObjectNode()
+            .put("size", 0)
+            .set<ObjectNode>("query", queryOf(text))
+            .set<ObjectNode>("aggs", aggregations)
+        val answer = send("POST", "/_search", json.writeValueAsString(search)).path("aggregations")
+        val unfiltered = answer.path(UNFILTERED).path(NESTED).path("fields").path("buckets")
+            .associate { bucket -> bucket.path("key").asText() to countsOf(bucket.path("values")) }
+            .filterKeys { it !in narrowing }
+        val filtered = facets.mapIndexed { index, facet ->
+            facet to countsOf(answer.path("$FILTERED$index").path(NESTED).path("field").path("values"))
+        }
+        return (unfiltered + filtered).filterValues { it.isNotEmpty() }
     }
 
     override suspend fun isEmpty(): Boolean {
@@ -128,6 +169,84 @@ class OpenSearchIndex(
         )
     }
 
+    /** [query] narrowed to the documents that have one of the values of each facet in [filters] */
+    private fun filtered(query: ObjectNode, filters: Map<String, Set<String>>): ObjectNode {
+        val narrowing = filters.filterValues { it.isNotEmpty() }
+        if (narrowing.isEmpty()) {
+            return query
+        }
+        return json.createObjectNode().set(
+            "bool",
+            json.createObjectNode()
+                .set<ObjectNode>("must", query)
+                .set("filter", filtersOf(narrowing))
+        )
+    }
+
+    /** One clause for each facet, which a document matches with any of the facet's values */
+    private fun filtersOf(filters: Map<String, Set<String>>) =
+        json.createArrayNode().apply {
+            filters.forEach { (facet, values) ->
+                val match = json.createObjectNode().set<JsonNode>(
+                    "bool",
+                    json.createObjectNode().set(
+                        "filter",
+                        json.createArrayNode()
+                            .add(json.createObjectNode().set<JsonNode>("term", json.createObjectNode().put("facets.field", facet)))
+                            .add(json.createObjectNode().set<JsonNode>("terms", json.createObjectNode().set("facets.value", json.valueToTree(values))))
+                    )
+                )
+                add(json.createObjectNode().set<JsonNode>("nested", json.createObjectNode().put("path", "facets").set("query", match)))
+            }
+        }
+
+    /** [inner], counted over the documents that match [filters] */
+    private fun filterAggregation(filters: Map<String, Set<String>>, inner: ObjectNode): ObjectNode =
+        json.createObjectNode()
+            .set<ObjectNode>("filter", json.createObjectNode().set("bool", json.createObjectNode().set("filter", filtersOf(filters))))
+            .set("aggs", json.createObjectNode().set(NESTED, inner))
+
+    /** Each facet, with up to [limit] of its values */
+    private fun every(limit: Int): ObjectNode =
+        nested(
+            "fields",
+            json.createObjectNode()
+                .set<ObjectNode>("terms", json.createObjectNode().put("field", "facets.field").put("size", MAX_FACETS))
+                .set("aggs", json.createObjectNode().set("values", values(limit)))
+        )
+
+    /** Up to [limit] values of [facet] */
+    private fun valuesOf(facet: String, limit: Int): ObjectNode =
+        nested(
+            "field",
+            json.createObjectNode()
+                .set<ObjectNode>("filter", json.createObjectNode().set("term", json.createObjectNode().put("facets.field", facet)))
+                .set("aggs", json.createObjectNode().set("values", values(limit)))
+        )
+
+    private fun nested(name: String, inner: ObjectNode): ObjectNode =
+        json.createObjectNode()
+            .set<ObjectNode>("nested", json.createObjectNode().put("path", "facets"))
+            .set("aggs", json.createObjectNode().set(name, inner))
+
+    // A keyword's key order is by its bytes, as in memory
+    private fun values(limit: Int): ObjectNode =
+        json.createObjectNode().set(
+            "terms",
+            json.createObjectNode()
+                .put("field", "facets.value")
+                .put("size", limit)
+                .set(
+                    "order",
+                    json.createArrayNode()
+                        .add(json.createObjectNode().put("_count", "desc"))
+                        .add(json.createObjectNode().put("_key", "asc"))
+                )
+        )
+
+    private fun countsOf(values: JsonNode): List<FacetCount> =
+        values.path("buckets").map { bucket -> FacetCount(bucket.path("key").asText(), bucket.path("doc_count").asInt()) }
+
     private fun prefix(field: String, value: String): ObjectNode =
         json.createObjectNode().set("prefix", json.createObjectNode().put(field, value))
 
@@ -139,7 +258,13 @@ class OpenSearchIndex(
             .put("id", document.id)
             .set<ObjectNode>("keywords", json.valueToTree(document.keywords.map(SearchText::normalize)))
             .set<ObjectNode>("words", json.valueToTree(document.text.flatMap(SearchText::words).toSet()))
-            .set("sorts", json.valueToTree(document.sortKeys))
+            .set<ObjectNode>("sorts", json.valueToTree(document.sortKeys))
+            .set(
+                "facets",
+                json.valueToTree(
+                    document.facets.flatMap { (facet, values) -> values.map { value -> mapOf("field" to facet, "value" to value) } }
+                )
+            )
 
     /** Makes the index if it doesn't exist yet, and adds any order its mapping doesn't have */
     private suspend fun ensureCreated() {
@@ -154,6 +279,12 @@ class OpenSearchIndex(
                 .set<ObjectNode>("keywords", keyword)
                 .set<ObjectNode>("words", keyword)
                 .set<ObjectNode>("sorts", json.createObjectNode().set("properties", sortFields))
+                .set<ObjectNode>(
+                    "facets",
+                    json.createObjectNode()
+                        .put("type", "nested")
+                        .set("properties", json.createObjectNode().set<ObjectNode>("field", keyword).set("value", keyword))
+                )
             val index = json.createObjectNode()
                 // One copy is enough, since the index can be built again from the topic
                 .set<ObjectNode>("settings", json.createObjectNode().put("number_of_shards", 1).put("number_of_replicas", 0))
@@ -202,5 +333,12 @@ class OpenSearchIndex(
         const val VERSION_CONFLICT = "version_conflict_engine_exception"
 
         const val ALREADY_EXISTS = "resource_already_exists_exception"
+
+        // A cap on how many facets are counted, far more than a shop has attributes
+        const val MAX_FACETS = 1000
+
+        const val UNFILTERED = "unfiltered"
+        const val FILTERED = "filtered-"
+        const val NESTED = "nested"
     }
 }

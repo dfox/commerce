@@ -10,7 +10,7 @@ In most applications, logging is something code does as it goes along. A service
 |---|---|---|---|
 | `sales`, `payments` | Each context's integration events, keyed by their own `key` | Repositories, with the change that causes them. A refund's outcome is saved in `payments` itself | The events |
 | `inventory` | Inventory's integration events, keyed by their own `key`. A finished restock is saved here itself | The restock repository | The events |
-| `carts`, `checkouts`, `orders`, `products` | Each aggregate's domain events, keyed by its ID. They're where the aggregates are saved | Repositories | The events |
+| `carts`, `checkouts`, `orders`, `products`, `attributes` | Each aggregate's domain events, keyed by its ID. They're where the aggregates are saved | Repositories | The events |
 | `stock` | Each product's stock events, keyed by product. They're where its stock is saved | The inventory repository | The events |
 | `reservations` | How far each reservation across products has got, keyed by reservation | The reservation repository | The events |
 | `payment-webhooks` | What the payment processor did, and each call it refused, keyed by reference. They're also the processor's own records | The processor, one for each call it answers | The events |
@@ -22,7 +22,7 @@ Saving an event and publishing it are the same thing, because the topic is where
 
 The payment processor saves each call the same way, as the one webhook it sends for that call, naming the call's idempotency key. So its records, and its answers to repeated calls, are rebuilt from its webhooks.
 
-The event log in the UI doesn't show the `reservations` topic. Each product's stock events already show what was held, pinned, sold and released, so it would only repeat them. There's more in [Processes](processes.md#topics).
+The event log in the UI doesn't show the `reservations` topic. Each product's stock events already show what was held, pinned, sold and released, so it would only repeat them. It doesn't show the `attributes` topic either, since an attribute only changes when an admin names it, and the logger has those. There's more in [Processes](processes.md#topics).
 
 Why topics and not something simpler, such as a `SharedFlow`? A `SharedFlow` drops events when a subscriber falls behind. A topic keeps them until every reader has got to them.
 
@@ -53,7 +53,7 @@ An operation's level is decided when it's reported, and an event's when it's log
 
 ## The event stream over SSE
 
-`GET /events` streams domain events to the event log in the UI. It's a view of the domain, so it carries only domain events, including what the payment processor did and refused. The operations topic is about running the application, so it isn't included.
+`GET /events` streams domain events to the event log on the admin page. It's a view of the domain, so it carries only domain events, including what the payment processor did and refused. The operations topic is about running the application, so it isn't included.
 
 The route reads `DomainEventFeed`, a port in `service` with one flow per family, so that each family's mapping stays exhaustive. `TopicDomainEventFeed` follows each topic with `EventLog.follow`, which doesn't belong to any consumer group. It starts with the newest 5 records in each partition and then gets each new one, which is what a live view needs. A record it can't read is left out and reported to the operations topic.
 

@@ -4,6 +4,12 @@ import io.ktor.server.response.respond
 import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.validation.FieldInvalid
 import io.dfox.commerce.service.catalog.search.ProductQuery
+import io.dfox.commerce.service.catalog.search.ProductFilter
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.validation.ValidationErrors
+import com.github.michaelbull.result.get
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.map
 import io.dfox.commerce.api.toApi
 import io.dfox.commerce.service.DomainEventFeed
 import io.dfox.commerce.api.ApiError
@@ -53,6 +59,28 @@ internal suspend fun RoutingCall.productQuery(): ProductQuery? =
         respond(HttpStatusCode.BadRequest, ApiError.InvalidQuery(listOf(FieldInvalid("q", error)).toApi()))
         null
     }
+
+/**
+ * The attribute values the `attribute` query parameters pick, each given as the attribute's ID, a
+ * colon and the value, such as `attribute=<id>:Blue`, or nothing picked if there are none. One that
+ * can't be read is answered with 400 and its problems, and gives null, so the route stops there.
+ */
+internal suspend fun RoutingCall.productFilter(): ProductFilter? {
+    val picked = request.queryParameters.getAll("attribute").orEmpty().map { parameter ->
+        val (id, value) = parameter.split(':', limit = 2).let { it.first() to it.getOrElse(1) { "" } }
+        AttributeId.of(id).map { attributeId -> attributeId to value }
+    }
+    val problems = picked.mapNotNull { it.getError() }.map { error -> FieldInvalid("attribute", error) }
+    if (problems.isNotEmpty()) {
+        respond(HttpStatusCode.BadRequest, ApiError.InvalidQuery(problems.toApi()))
+        return null
+    }
+    val values = picked.mapNotNull { it.get() }.groupBy({ it.first }, { it.second })
+    return ProductFilter.of(values).getOrElse { errors ->
+        respond(HttpStatusCode.BadRequest, ApiError.InvalidQuery(listOf(FieldInvalid("attribute", ValidationErrors(errors))).toApi()))
+        null
+    }
+}
 
 fun Application.configureRouting(
     cartService: CartService,

@@ -11,7 +11,8 @@ The domain is where the business rules live, and it's the part of the code you'd
 | `Reservation` | Stock held for a holder until a time, which can be pinned while it's bought, then committed or released. Inventory doesn't know who the holder is or why it's held. |
 | `Checkout` | A shopper buying a cart: the prices fixed when it started, and whether it's active, being paid for, completed or ended, and why. |
 | `Order` | A completed purchase: what was bought, how many, and at what price, as it was at the time. |
-| `Product` | Something the store sells: its SKU, its name and description in each language, and its price. |
+| `Product` | Something the store sells: its SKU, its name and description in each language, its values for each attribute, and its price. |
+| `Attribute` | Something products are described by and a shopper can narrow the list by, such as Color or Material, with its name in each language. |
 
 ## Handling a command is separate from applying its event
 
@@ -35,6 +36,7 @@ Every aggregate is saved as its events in its topic, and the topic is the record
 | `Reservation` | Its current state, rebuilt from the `reservations` topic |
 | `Order` | Its events, in the order they were saved, and its current state |
 | `Checkout` | Its current state only. Its events are in the `checkouts` topic, which is what it's rebuilt from |
+| `Attribute` | Its current state, indexed by when it was created, for the admin's list. Its events are in the `attributes` topic |
 
 Carts are fully event sourced. Reading a cart finds the latest snapshot and replays only the events saved since. A periodic job, `CartService.updateSnapshots`, brings the snapshots up to date every 5 seconds, so a cart doesn't replay its whole history every time it's read. The repository notes each cart whose events have moved past its snapshot, and the job only reads those.
 
@@ -143,6 +145,18 @@ Every version of a product can be seen. `Product.versions(events)` gives the pro
 Orders keep every translation as it was when they were placed. If a product is renamed next year, last year's orders still say what the customer actually bought.
 
 Orders change only through returns. An `Order` has a version and applies `ReturnStarted`, `ReturnRestocked`, `ReturnRefunded` and `ReturnRefundFailed` like any aggregate, and its repository locks it optimistically. It records the payment's `captureId` when it's placed, so a refund can go back through it. [Returns](returns.md) has the details.
+
+## Attributes
+
+A shopper looking for a blue cotton bag can type "bag", but there's no word in a bag's name that says it's blue. So products can be described by attributes, such as Color or Material, and the shop's list can be narrowed by them, as [Product search](search.md#narrowing-by-attributes) explains.
+
+An attribute is an aggregate of its own, `Attribute` in `domain.catalog.attribute`. It holds only its name in each language, in `AttributeNames`, which needs one in English, as a product's text does. `Attribute.create` and `rename` report a problem with a name under `names`, such as `names.es`. The values belong to each product. `Product.attributes` is a `ProductAttributes`, which maps each attribute's ID to the set of values the product has for it, so a bag can be both Cotton and Leather. `Product.create` and `update` take them with the text and price, and both events carry them.
+
+Values aren't translated. An `AttributeValue` is trimmed and otherwise kept exactly as it was typed, so "Blue" and "blue" are two values, and a shopper reading in Spanish sees "Blue" too. Defining every value up front, with a name in each language, would make them translatable, but then an admin couldn't describe a new product without first adding its values somewhere else *(inferred)*. The admin page suggests the values products already have, which keeps the near misses rare.
+
+A product names its attributes by ID, and the attributes are other aggregates, so `Product` can't check that they exist. `AdminService` does, before it saves, and refuses with `AttributesNotFound`. That's a check across aggregates without a lock, which would usually leave a gap: the attribute could go between the check and the save. But attributes, like products, can't be deleted, so one that exists when it's checked still exists when the product is saved.
+
+A product's attributes are how it's found, not what a shopper is buying. So `changesSince` doesn't compare them, and a cart doesn't report that a lamp's Color changed from "Navy" to "Blue", which is almost always a fix to how it's described *(inferred)*.
 
 ## What changed since it was added
 

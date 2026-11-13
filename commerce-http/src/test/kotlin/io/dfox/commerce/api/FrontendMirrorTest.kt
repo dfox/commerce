@@ -1,6 +1,7 @@
 package io.dfox.commerce.api
 
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.product.ProductUpdated
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -116,6 +117,9 @@ class FrontendMirrorTest {
             ApiError.InvalidProduct(listOf(FieldProblem.Required("sku"))),
             ApiError.DuplicateSku("KIT-1"),
             ApiError.ProductChanged,
+            ApiError.InvalidAttribute(listOf(FieldProblem.MissingKey("names", expected = "en"))),
+            ApiError.AttributeChanged,
+            ApiError.AttributesNotFound(listOf(Uuid.random())),
             ApiError.OrderChanged,
             ApiError.NothingToReturn,
             ApiError.ReturnRequestReused,
@@ -203,8 +207,22 @@ class FrontendMirrorTest {
 
     private fun productEvents() =
         listOf(
-            ProductCreated(productId, createdAt = at, Sku.of("KIT-1").unwrap(), translations, price = twenty),
-            ProductUpdated(productId, sequenceNumber = 1, createdAt = at, translations, price = twenty)
+            ProductCreated(
+                productId,
+                createdAt = at,
+                Sku.of("KIT-1").unwrap(),
+                translations,
+                attributes = ProductAttributes.NONE,
+                price = twenty
+            ),
+            ProductUpdated(
+                productId,
+                sequenceNumber = 1,
+                createdAt = at,
+                translations,
+                attributes = ProductAttributes.NONE,
+                price = twenty
+            )
         ).map { it.toApi() }
 
     private fun orderEvents() =

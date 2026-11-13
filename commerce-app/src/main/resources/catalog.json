@@ -7,6 +7,9 @@
       "spanishName": "Taza de gres moteado",
       "spanishDescription": "Caben 350 ml de café y más o menos la misma cantidad de optimismo. Apta para lavavajillas y microondas.",
       "priceMinorUnits": 1600,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "SAG",
@@ -53,6 +56,9 @@
       "spanishName": "Paño de cocina de lino",
       "spanishDescription": "Absorbente, se seca rápido y es tan bonito que acabarás colgándolo en vez de usarlo.",
       "priceMinorUnits": 1200,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "NAT",
@@ -98,6 +104,9 @@
       "spanishName": "Sartén de hierro fundido",
       "spanishDescription": "Sartén curada de fábrica que mejora cada vez que cocinas con ella, a diferencia de la mayoría de nosotros.",
       "priceMinorUnits": 4900,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "20",
@@ -137,6 +146,9 @@
       "spanishName": "Tarro de vidrio con tapa",
       "spanishDescription": "Tarro hermético de vidrio borosilicato con tapa de bambú, para pasta, avena o las galletas buenas que escondes de todo el mundo.",
       "priceMinorUnits": 1400,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "05L",
@@ -175,6 +187,9 @@
       "spanishName": "Tapete de silicona para hornear",
       "spanishDescription": "Tapete antiadherente que ahorra papel de horno y te libra de frotar bandejas.",
       "priceMinorUnits": 1300,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -214,6 +229,9 @@
       "spanishName": "Cafetera de émbolo",
       "spanishDescription": "Prepara un litro de café intenso en cuatro minutos, justo el tiempo que tardas en encontrar las llaves.",
       "priceMinorUnits": 3400,
+      "variantAttributes": [
+        "finish"
+      ],
       "variants": [
         {
           "sku": "BRS",
@@ -251,6 +269,9 @@
       "spanishName": "Ensaladera de madera",
       "spanishDescription": "Torneada en una sola pieza de madera, lo bastante grande para una ensalada que se hace pasar por comida completa.",
       "priceMinorUnits": 5200,
+      "variantAttributes": [
+        "finish"
+      ],
       "variants": [
         {
           "sku": "OAK",
@@ -279,6 +300,9 @@
       "spanishName": "Delantal de cocina de lona",
       "spanishDescription": "Delantal de algodón grueso con un bolsillo hondo para el móvil, la receta o el chocolate de emergencia.",
       "priceMinorUnits": 2800,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "NAT",
@@ -323,6 +347,9 @@
       "spanishName": "Báscula digital de cocina",
       "spanishDescription": "Pesa al gramo hasta 5 kg, para que la receta no pueda echarte la culpa.",
       "priceMinorUnits": 2400,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "WHT",
@@ -345,6 +372,9 @@
       "spanishName": "Té de hoja suelta",
       "spanishDescription": "Té de pequeños lotes en lata con cierre, suficiente para unas 50 pausas reflexivas.",
       "priceMinorUnits": 1100,
+      "variantAttributes": [
+        "flavor"
+      ],
       "variants": [
         {
           "sku": "EGR",
@@ -391,6 +421,9 @@
       "spanishName": "Tabla de servir de madera de olivo",
       "spanishDescription": "Una tabla para queso, pan y fingir que tenías los aperitivos planeados desde el principio.",
       "priceMinorUnits": 3900,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "30",
@@ -421,6 +454,9 @@
       "spanishName": "Molde de esmalte para tartas",
       "spanishDescription": "Molde de esmalte moteado que va del horno a la mesa y hace que cualquier tarta parezca casera.",
       "priceMinorUnits": 1700,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "SAG",
@@ -466,6 +502,9 @@
       "spanishName": "Fiambrera térmica",
       "spanishDescription": "Fiambrera de acero de dos pisos que mantiene la comida caliente hasta mediodía y lejos de las manos de tus compañeros.",
       "priceMinorUnits": 3100,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -506,6 +545,9 @@
       "spanishName": "Funda de cojín de punto grueso",
       "spanishDescription": "Funda de 45 x 45 cm en lana tejida a mano, para sofás que necesitan un abrazo.",
       "priceMinorUnits": 3400,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "NAT",
@@ -552,6 +594,9 @@
       "spanishName": "Vela en lata de viaje",
       "spanishDescription": "Vela pequeña en lata con 25 horas de duración, para habitaciones que huelen a la cena de anoche.",
       "priceMinorUnits": 1400,
+      "variantAttributes": [
+        "scent"
+      ],
       "variants": [
         {
           "sku": "LAV",
@@ -598,6 +643,9 @@
       "spanishName": "Cesta de ratán",
       "spanishDescription": "Cesta tejida a mano para mantas, juguetes o ese montón de cosas que ya ordenarás más adelante.",
       "priceMinorUnits": 2900,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "S",
@@ -628,6 +676,9 @@
       "spanishName": "Florero de cerámica para una flor",
       "spanishDescription": "Para una sola flor, que es todo lo que la mayoría somos capaces de mantener con vida.",
       "priceMinorUnits": 1500,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "SAG",
@@ -674,6 +725,9 @@
       "spanishName": "Felpudo de fibra de coco",
       "spanishDescription": "Felpudo resistente de fibra de coco que quita el barro y saluda con educación.",
       "priceMinorUnits": 2600,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "60",
@@ -697,6 +751,9 @@
       "spanishName": "Juego de ropa de cama de lino lavado",
       "spanishDescription": "Funda nórdica y dos fundas de almohada de lino lavado, que queda mejor algo arrugado, así que te ahorras la plancha.",
       "priceMinorUnits": 12900,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "135",
@@ -727,6 +784,9 @@
       "spanishName": "Marco de fotos de metal",
       "spanishDescription": "Para una foto de 13 x 18 cm de quien sea que te hable ahora mismo.",
       "priceMinorUnits": 2200,
+      "variantAttributes": [
+        "finish"
+      ],
       "variants": [
         {
           "sku": "BRS",
@@ -755,6 +815,9 @@
       "spanishName": "Reloj de pared silencioso",
       "spanishDescription": "Reloj de 30 cm sin tictac, para que pierdas la noción del tiempo en paz.",
       "priceMinorUnits": 3900,
+      "variantAttributes": [
+        "finish"
+      ],
       "variants": [
         {
           "sku": "OAK",
@@ -783,6 +846,9 @@
       "spanishName": "Lámpara de mesa de cerámica",
       "spanishDescription": "Lámpara de cerámica con pantalla de lino y una luz cálida que favorece a todos los presentes.",
       "priceMinorUnits": 6900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "SAG",
@@ -828,6 +894,9 @@
       "spanishName": "Alfombra de yute trenzado",
       "spanishDescription": "Alfombra de yute trenzada a mano que disimula las migas mejor de lo que reconoce.",
       "priceMinorUnits": 7900,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "120",
@@ -858,6 +927,9 @@
       "spanishName": "Cojín de suelo de terciopelo",
       "spanishDescription": "Lo bastante grande para sentarse y lo bastante pequeño para negar que te echas la siesta encima.",
       "priceMinorUnits": 4900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "EMR",
@@ -891,6 +963,9 @@
       "spanishName": "Difusor de varillas",
       "spanishDescription": "Perfuma una habitación durante unos tres meses, sin llama y sin esfuerzo.",
       "priceMinorUnits": 2400,
+      "variantAttributes": [
+        "scent"
+      ],
       "variants": [
         {
           "sku": "LAV",
@@ -937,6 +1012,9 @@
       "spanishName": "Estante de pared flotante",
       "spanishDescription": "Estante de madera maciza para plantas, libros o esos trofeos que insistes en que son irónicos.",
       "priceMinorUnits": 3500,
+      "variantAttributes": [
+        "finish"
+      ],
       "variants": [
         {
           "sku": "OAK",
@@ -965,6 +1043,9 @@
       "spanishName": "Cortinas opacas",
       "spanishDescription": "Par de cortinas forradas que bloquean el sol de la mañana y te regalan una hora más.",
       "priceMinorUnits": 5900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "NAT",
@@ -1019,6 +1100,9 @@
       "spanishName": "Perchero de pared de madera",
       "spanishDescription": "Cinco colgadores para abrigos, bolsos y ese paraguas que nadie reclama.",
       "priceMinorUnits": 3200,
+      "variantAttributes": [
+        "finish"
+      ],
       "variants": [
         {
           "sku": "OAK",
@@ -1103,6 +1187,9 @@
       "spanishName": "Tinta para pluma en frasco",
       "spanishDescription": "50 ml de tinta en colores que quedan serios en el papel y alegres en los dedos.",
       "priceMinorUnits": 1200,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "BLK",
@@ -1142,6 +1229,9 @@
       "spanishName": "Organizador de escritorio de madera",
       "spanishDescription": "Bandeja con huecos para bolígrafos, tarjetas y esos cables que juras que necesitas.",
       "priceMinorUnits": 3600,
+      "variantAttributes": [
+        "finish"
+      ],
       "variants": [
         {
           "sku": "OAK",
@@ -1169,6 +1259,9 @@
       "spanishName": "Alfombrilla de escritorio de fieltro",
       "spanishDescription": "Alfombrilla de fieltro de lana de 80 x 30 cm que amortigua el teclado y calienta las muñecas.",
       "priceMinorUnits": 2900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "GRY",
@@ -1203,6 +1296,9 @@
       "spanishName": "Portaminas metálico",
       "spanishDescription": "Portaminas de 0,5 mm con empuñadura moleteada, para quien borra más de lo que escribe.",
       "priceMinorUnits": 1500,
+      "variantAttributes": [
+        "finish"
+      ],
       "variants": [
         {
           "sku": "BRS",
@@ -1240,6 +1336,9 @@
       "spanishName": "Elevador de monitor de madera",
       "spanishDescription": "Elevador de madera maciza que sube la pantalla 12 cm y le da al teclado un sitio donde esconderse.",
       "priceMinorUnits": 4900,
+      "variantAttributes": [
+        "finish"
+      ],
       "variants": [
         {
           "sku": "OAK",
@@ -1268,6 +1367,9 @@
       "spanishName": "Notas adhesivas recicladas",
       "spanishDescription": "Doce blocs de notas adhesivas recicladas, para recordatorios que pegarás en algún sitio y olvidarás.",
       "priceMinorUnits": 900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "PAS",
@@ -1296,6 +1398,9 @@
       "spanishName": "Estuche de piel",
       "spanishDescription": "Estuche con cremallera para bolígrafos, lápices y una llave misteriosa.",
       "priceMinorUnits": 2500,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "TAN",
@@ -1324,6 +1429,9 @@
       "spanishName": "Sujetalibros con peso",
       "spanishDescription": "Pareja de sujetalibros que mantienen la estantería en pie y la lista de lecturas optimista.",
       "priceMinorUnits": 3300,
+      "variantAttributes": [
+        "finish"
+      ],
       "variants": [
         {
           "sku": "BRS",
@@ -1360,6 +1468,9 @@
       "spanishName": "Teclado inalámbrico compacto",
       "spanishDescription": "Teclas silenciosas de perfil bajo y una batería que dura más que la mayoría de los propósitos de Año Nuevo.",
       "priceMinorUnits": 5900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "WHT",
@@ -1397,6 +1508,9 @@
       "spanishName": "Soporte plegable para portátil",
       "spanishDescription": "Soporte de aluminio que sube el portátil a la altura de los ojos y te baja los hombros.",
       "priceMinorUnits": 3900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "SLV",
@@ -1419,6 +1533,9 @@
       "spanishName": "Taza de camping esmaltada",
       "spanishDescription": "Taza que sobrevive a hogueras, caídas y a que la uses de cucharón.",
       "priceMinorUnits": 1300,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -1459,6 +1576,9 @@
       "spanishName": "Saco de dormir de plumón",
       "spanishDescription": "Se comprime hasta el tamaño de una barra de pan y te mantiene caliente hasta -5 °C.",
       "priceMinorUnits": 18900,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "REG",
@@ -1482,6 +1602,9 @@
       "spanishName": "Linterna frontal recargable",
       "spanishDescription": "300 lúmenes para encontrar la tienda, el camino y los aperitivos.",
       "priceMinorUnits": 3400,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -1522,6 +1645,9 @@
       "spanishName": "Mochila plegable",
       "spanishDescription": "Mochila de 20 litros que se guarda en su propio bolsillo cuando ya te has cansado de la naturaleza.",
       "priceMinorUnits": 2900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -1579,6 +1705,9 @@
       "spanishName": "Manta de pícnic impermeable",
       "spanishDescription": "Manta de 150 x 200 cm para pícnics en céspedes más húmedos de lo que parecen.",
       "priceMinorUnits": 3900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "NAT",
@@ -1625,6 +1754,9 @@
       "spanishName": "Tienda de campaña para dos",
       "spanishDescription": "Tienda autoportante que se monta en diez minutos, o en veinte si alguien lee las instrucciones en voz alta.",
       "priceMinorUnits": 22900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "GRN",
@@ -1647,6 +1779,9 @@
       "spanishName": "Silla plegable de camping",
       "spanishDescription": "Silla ligera con portavasos, para sentarse junto al fuego y dar consejos a quien esté cocinando.",
       "priceMinorUnits": 4400,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -1694,6 +1829,9 @@
       "spanishName": "Termo para comida",
       "spanishDescription": "Mantiene la sopa caliente 12 horas, más de lo que se tarda en encontrar unas buenas vistas.",
       "priceMinorUnits": 2900,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "05L",
@@ -1723,6 +1861,9 @@
       "spanishName": "Camiseta térmica de merino",
       "spanishDescription": "Camiseta de manga larga que abriga cuando hace frío y no huele ni al tercer día.",
       "priceMinorUnits": 6900,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "S",
@@ -1757,6 +1898,9 @@
       "spanishName": "Hamaca de nailon de paracaídas",
       "spanishDescription": "Hamaca con cintas para árboles, para no hacer nada de forma profesional.",
       "priceMinorUnits": 3900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -1806,6 +1950,9 @@
       "spanishName": "Bolsa estanca",
       "spanishDescription": "Mantiene tus cosas secas bajo la lluvia, en ríos y ante chapuzones demasiado entusiastas.",
       "priceMinorUnits": 1600,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "5L",
@@ -1836,6 +1983,9 @@
       "spanishName": "Toalla de baño de nido de abeja",
       "spanishDescription": "Tejido de nido de abeja ligero y de secado rápido que se vuelve más suave con cada lavado.",
       "priceMinorUnits": 2900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "NAT",
@@ -1882,6 +2032,9 @@
       "spanishName": "Albornoz de algodón",
       "spanishDescription": "Para mañanas de domingo tranquilas, o para cualquier mañana que decidas que es domingo.",
       "priceMinorUnits": 5900,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "S",
@@ -1915,6 +2068,9 @@
       "spanishName": "Jabón artesanal de aceite de oliva",
       "spanishDescription": "Jabón de proceso en frío, cortado a mano y un poco distinto cada vez.",
       "priceMinorUnits": 700,
+      "variantAttributes": [
+        "scent"
+      ],
       "variants": [
         {
           "sku": "LAV",
@@ -1970,6 +2126,9 @@
       "spanishName": "Alfombra de baño de algodón",
       "spanishDescription": "Alfombra gruesa que se seca rápido y recoge las gotas antes de que lleguen al pasillo.",
       "priceMinorUnits": 2400,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "NAT",
@@ -2016,6 +2175,9 @@
       "spanishName": "Organizador de ducha de acero",
       "spanishDescription": "Se cuelga de la alcachofa y deja los botes fuera del suelo.",
       "priceMinorUnits": 2600,
+      "variantAttributes": [
+        "finish"
+      ],
       "variants": [
         {
           "sku": "BRS",
@@ -2044,6 +2206,9 @@
       "spanishName": "Sales de baño con magnesio",
       "spanishDescription": "Para un baño lo bastante largo como para terminar un capítulo.",
       "priceMinorUnits": 1400,
+      "variantAttributes": [
+        "scent"
+      ],
       "variants": [
         {
           "sku": "LAV",
@@ -2089,6 +2254,9 @@
       "spanishName": "Crema de manos de karité",
       "spanishDescription": "Un tubo de 75 ml para manos que han fregado demasiado.",
       "priceMinorUnits": 1100,
+      "variantAttributes": [
+        "scent"
+      ],
       "variants": [
         {
           "sku": "LAV",
@@ -2130,6 +2298,9 @@
       "spanishName": "Jabonera de cerámica",
       "spanishDescription": "Jabonera con ranuras que escurre bien, para que el jabón no se convierta en sopa.",
       "priceMinorUnits": 1200,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "SAG",
@@ -2176,6 +2347,9 @@
       "spanishName": "Cortina de ducha de algodón",
       "spanishDescription": "Tejido liso repelente al agua al que no le molesta el vapor.",
       "priceMinorUnits": 3400,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "NAT",
@@ -2221,6 +2395,9 @@
       "spanishName": "Aceite corporal de almendra",
       "spanishDescription": "Aceite ligero que se absorbe rápido, para que puedas vestirte antes de comer.",
       "priceMinorUnits": 2200,
+      "variantAttributes": [
+        "scent"
+      ],
       "variants": [
         {
           "sku": "LAV",
@@ -2249,6 +2426,9 @@
       "spanishName": "Toallas de mano de lino",
       "spanishDescription": "Pareja de toallas que se secan antes de que los invitados duden en usarlas.",
       "priceMinorUnits": 1900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "NAT",
@@ -2295,6 +2475,9 @@
       "spanishName": "Maceta de terracota",
       "spanishDescription": "Maceta sin esmaltar con agujero de drenaje, para plantas que odian tener los pies mojados.",
       "priceMinorUnits": 900,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "12",
@@ -2340,6 +2523,9 @@
       "spanishName": "Guantes de jardinería",
       "spanishDescription": "Guantes transpirables con palmas antideslizantes, para rosas, ortigas y otras cosas que se defienden.",
       "priceMinorUnits": 1200,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "S",
@@ -2452,6 +2638,9 @@
       "spanishName": "Almohadilla de jardín para arrodillarse",
       "spanishDescription": "Espuma gruesa que hace el desbroce más amable con las rodillas, aunque no con la espalda.",
       "priceMinorUnits": 1100,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -2510,6 +2699,9 @@
       "spanishName": "Cubo de compost para cocina",
       "spanishDescription": "Cubo con tapa y filtro de carbón, para que las mondas vayan al compost y no a la nariz.",
       "priceMinorUnits": 2400,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "SAG",
@@ -2538,6 +2730,9 @@
       "spanishName": "Pulverizador de vidrio para plantas",
       "spanishDescription": "Pulverizador con boquilla de latón para helechos a los que les gusta que les hagan caso.",
       "priceMinorUnits": 1600,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "CLR",
@@ -2575,6 +2770,9 @@
       "spanishName": "Botas de agua de caucho",
       "spanishDescription": "Botas de caucho natural que dejan el barro fuera y hacen divertidos los charcos.",
       "priceMinorUnits": 4900,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "37",
@@ -2633,6 +2831,9 @@
       "spanishName": "Correa de cuerda trenzada",
       "spanishDescription": "Correa de 1,5 m con mosquetón de latón, lo bastante fuerte para cuando aparece una ardilla.",
       "priceMinorUnits": 2400,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -2673,6 +2874,9 @@
       "spanishName": "Collar de algodón encerado",
       "spanishDescription": "Hebilla de apertura rápida y espacio para la placa con el nombre.",
       "priceMinorUnits": 1800,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "S",
@@ -2710,6 +2914,9 @@
       "spanishName": "Cama lavable para mascotas",
       "spanishDescription": "Cama de cojín con bordes elevados, para mascotas a las que les gusta apoyarse en algo.",
       "priceMinorUnits": 4900,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "S",
@@ -2740,6 +2947,9 @@
       "spanishName": "Comedero de cerámica",
       "spanishDescription": "Comedero pesado que no se desliza por la cocina a la hora de cenar.",
       "priceMinorUnits": 1500,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "SAG",
@@ -2803,6 +3013,9 @@
       "spanishName": "Chubasquero reflectante para perro",
       "spanishDescription": "Abrigo forrado para los paseos que tu perro preferiría saltarse.",
       "priceMinorUnits": 2900,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "S",
@@ -2829,6 +3042,9 @@
       "spanishName": "Bolsa magnética para premios",
       "spanishDescription": "Bolsa con clip para sesiones de adiestramiento y sobornos.",
       "priceMinorUnits": 1400,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -2875,6 +3091,9 @@
       "spanishName": "Botella de agua de viaje para perros",
       "spanishDescription": "Botella con cuenco desplegable, para perros sedientos en paseos largos.",
       "priceMinorUnits": 1600,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -2903,6 +3122,9 @@
       "spanishName": "Organizadores de equipaje",
       "spanishDescription": "Tres bolsas con cremallera que hacen que la maleta parezca ordenada, al menos a la ida.",
       "priceMinorUnits": 2900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -2943,6 +3165,9 @@
       "spanishName": "Almohada de viaje viscoelástica",
       "spanishDescription": "Almohada cervical que hace un vuelo nocturno un poco menos eterno.",
       "priceMinorUnits": 2400,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "GRY",
@@ -2971,6 +3196,9 @@
       "spanishName": "Funda de pasaporte de piel",
       "spanishDescription": "Funda fina con ranuras para tarjetas, para que tu pasaporte deje de parecer que ha pasado una guerra.",
       "priceMinorUnits": 2200,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "TAN",
@@ -2999,6 +3227,9 @@
       "spanishName": "Maleta de cabina rígida",
       "spanishDescription": "Maleta de 55 cm con cuatro ruedas giratorias que cabe en la mayoría de compartimentos superiores.",
       "priceMinorUnits": 13900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "BLK",
@@ -3032,6 +3263,9 @@
       "spanishName": "Neceser colgante",
       "spanishDescription": "Neceser con gancho y espejo, para baños de hotel sin estantes.",
       "priceMinorUnits": 2600,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "NAT",
@@ -3066,6 +3300,9 @@
       "spanishName": "Etiqueta de piel para equipaje",
       "spanishDescription": "Etiqueta con solapa de privacidad, para que tu maleta vuelva a casa aunque tú no.",
       "priceMinorUnits": 900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "TAN",
@@ -3093,6 +3330,9 @@
       "spanishName": "Adaptador de viaje universal",
       "spanishDescription": "Un adaptador para 150 países, con dos puertos USB para todo lo demás.",
       "priceMinorUnits": 2900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "WHT",
@@ -3115,6 +3355,9 @@
       "spanishName": "Bolsa tote de lona",
       "spanishDescription": "Bolsa gruesa con bolsillo interior, para el mercado, libros y lo que no cupo en la maleta.",
       "priceMinorUnits": 1900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "NAT",
@@ -3161,6 +3404,9 @@
       "spanishName": "Antifaz de seda",
       "spanishDescription": "Bloquea la luz sin aplastarte las pestañas.",
       "priceMinorUnits": 1800,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "BLK",
@@ -3193,6 +3439,9 @@
       "spanishName": "Diario de viaje de bolsillo",
       "spanishDescription": "Libreta con bolsillo para mapas y portaplumas, para recuerdos y horarios de tren.",
       "priceMinorUnits": 1600,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "TAN",
@@ -3221,6 +3470,9 @@
       "spanishName": "Calcetines de compresión para viajar",
       "spanishDescription": "Calcetines hasta la rodilla que mantienen las piernas contentas en vuelos largos.",
       "priceMinorUnits": 1700,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "S",
@@ -3248,6 +3500,9 @@
       "spanishName": "Vaso de café plegable",
       "spanishDescription": "Vaso de silicona que se pliega cuando no estás bebiendo de él, cosa que pasa poco.",
       "priceMinorUnits": 1400,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -3322,6 +3577,9 @@
       "spanishName": "Baraja con acabado de lino",
       "spanishDescription": "Cartas que se barajan bien y sobreviven a las bebidas derramadas.",
       "priceMinorUnits": 900,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -3353,6 +3611,9 @@
       "spanishName": "Cometa de rombo",
       "spanishDescription": "Cometa fácil de volar con 30 m de hilo, para días de viento y adultos con paciencia.",
       "priceMinorUnits": 2200,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -3491,6 +3752,9 @@
       "spanishName": "Disco volador",
       "spanishDescription": "Planea recto, a no ser que el perro llegue antes.",
       "priceMinorUnits": 1200,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -3531,6 +3795,9 @@
       "spanishName": "Cubo de velocidad",
       "spanishDescription": "Giro suave para aprender algoritmos o despegar las pegatinas.",
       "priceMinorUnits": 1300,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "2X2",
@@ -3568,6 +3835,9 @@
       "spanishName": "Comba con mangos de madera",
       "spanishDescription": "Comba ajustable para hacer ejercicio o revivir el patio del colegio.",
       "priceMinorUnits": 1100,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "RED",
@@ -3608,6 +3878,10 @@
       "spanishName": "Camiseta de algodón orgánico",
       "spanishDescription": "Camiseta de gramaje alto que mantiene la forma tras incontables lavados y bailes cuestionables.",
       "priceMinorUnits": 2400,
+      "variantAttributes": [
+        "color",
+        "size"
+      ],
       "variants": [
         {
           "sku": "WHT-S",
@@ -3713,6 +3987,9 @@
       "spanishName": "Gorro de merino acanalado",
       "spanishDescription": "Mantiene las orejas calientes y el pelo interesante.",
       "priceMinorUnits": 2200,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "NAT",
@@ -3759,6 +4036,9 @@
       "spanishName": "Calcetines de algodón para diario",
       "spanishDescription": "Tres pares con planta acolchada, para quien siempre pierde uno de cada par.",
       "priceMinorUnits": 1400,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "S",
@@ -3785,6 +4065,10 @@
       "spanishName": "Chaqueta polar reciclada",
       "spanishDescription": "Bolsillos con cremallera, abrigada para el otoño y ligera para la primavera.",
       "priceMinorUnits": 5900,
+      "variantAttributes": [
+        "color",
+        "size"
+      ],
       "variants": [
         {
           "sku": "NAV-S",
@@ -3866,6 +4150,10 @@
       "spanishName": "Camisa de lino holgada",
       "spanishDescription": "Parece arrugada a propósito desde el momento en que te la pones.",
       "priceMinorUnits": 4900,
+      "variantAttributes": [
+        "color",
+        "size"
+      ],
       "variants": [
         {
           "sku": "WHT-S",
@@ -3945,6 +4233,9 @@
       "spanishName": "Bufanda de lana de cordero",
       "spanishDescription": "Da dos vueltas y aún sobra para remeter.",
       "priceMinorUnits": 3400,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "NAT",
@@ -3991,6 +4282,9 @@
       "spanishName": "Zapatillas de lona",
       "spanishDescription": "Suela de caucho natural, para recados, paseos y hacer como que estás de vacaciones.",
       "priceMinorUnits": 5400,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "37",
@@ -4049,6 +4343,10 @@
       "spanishName": "Cinturón de piel plena flor",
       "spanishDescription": "Una hebilla de latón que mejora con los años, como tú.",
       "priceMinorUnits": 3900,
+      "variantAttributes": [
+        "color",
+        "size"
+      ],
       "variants": [
         {
           "sku": "TAN-S",
@@ -4093,6 +4391,9 @@
       "spanishName": "Pijama de algodón perchado",
       "spanishDescription": "Tan suave que levantarse se convierte en lo más difícil del día.",
       "priceMinorUnits": 4400,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "S",
@@ -4127,6 +4428,9 @@
       "spanishName": "Gorro de pescador plegable",
       "spanishDescription": "Ala ancha para el sol, la llovizna y los días de pelo rebelde.",
       "priceMinorUnits": 2400,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "NAT",
@@ -4161,6 +4465,9 @@
       "spanishName": "Manoplas de lana forradas",
       "spanishDescription": "Más calientes que los guantes y mejores para sujetar bebidas calientes.",
       "priceMinorUnits": 2600,
+      "variantAttributes": [
+        "color"
+      ],
       "variants": [
         {
           "sku": "NAT",
@@ -4207,6 +4514,10 @@
       "spanishName": "Sudadera de algodón con capucha",
       "spanishDescription": "Un bolsillo canguro para las manos, los aperitivos y algún que otro secreto.",
       "priceMinorUnits": 4900,
+      "variantAttributes": [
+        "color",
+        "size"
+      ],
       "variants": [
         {
           "sku": "GRY-S",
@@ -4328,6 +4639,9 @@
       "spanishName": "Tableta de chocolate negro",
       "spanishDescription": "Un 70 % de cacao de un pequeño obrador, mejor compartida aunque casi nunca lo está.",
       "priceMinorUnits": 450,
+      "variantAttributes": [
+        "flavor"
+      ],
       "variants": [
         {
           "sku": "PLN",
@@ -4368,6 +4682,9 @@
       "spanishName": "Aceite de oliva virgen extra",
       "spanishDescription": "Aceite prensado en frío de una sola finca, tan picante que te hará toser con educación.",
       "priceMinorUnits": 1600,
+      "variantAttributes": [
+        "size"
+      ],
       "variants": [
         {
           "sku": "05L",
@@ -4391,6 +4708,9 @@
       "spanishName": "Miel cruda",
       "spanishDescription": "Miel sin filtrar de colmenas en una ladera, que a las abejas les gustaría recuperar.",
       "priceMinorUnits": 1200,
+      "variantAttributes": [
+        "flavor"
+      ],
       "variants": [
         {
           "sku": "WLD",
@@ -4425,6 +4745,9 @@
       "spanishName": "Salsa picante artesanal",
       "spanishDescription": "Etiquetada con sinceridad, de suave a arrepentimiento.",
       "priceMinorUnits": 800,
+      "variantAttributes": [
+        "flavor"
+      ],
       "variants": [
         {
           "sku": "MLD",
@@ -4459,6 +4782,9 @@
       "spanishName": "Granola de avena y arce",
       "spanishDescription": "Crujiente hasta el instante en que toca la leche.",
       "priceMinorUnits": 900,
+      "variantAttributes": [
+        "flavor"
+      ],
       "variants": [
         {
           "sku": "NUT",
@@ -4535,6 +4861,9 @@
       "spanishName": "Mezcla de especias hecha a mano",
       "spanishDescription": "Una lata para cuando la receta solo dice «salpimentar al gusto».",
       "priceMinorUnits": 700,
+      "variantAttributes": [
+        "flavor"
+      ],
       "variants": [
         {
           "sku": "ZAA",

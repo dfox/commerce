@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.messaging
 
+import io.dfox.commerce.domain.catalog.attribute.AttributeEvent
 import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.inventory.ReservationEvent
@@ -28,6 +29,7 @@ class Topics(
     val checkouts: EventLog<CheckoutEvent> = InMemoryEventLog(TopicSpecs.checkouts),
     val orders: EventLog<OrderEvent> = InMemoryEventLog(TopicSpecs.orders),
     val products: EventLog<ProductEvent> = InMemoryEventLog(TopicSpecs.products),
+    val attributes: EventLog<AttributeEvent> = InMemoryEventLog(TopicSpecs.attributes),
     val stock: EventLog<InventoryEvent> = InMemoryEventLog(TopicSpecs.stock),
     val reservations: EventLog<ReservationEvent> = InMemoryEventLog(TopicSpecs.reservations),
     val paymentWebhooks: EventLog<PaymentEvent> = InMemoryEventLog(TopicSpecs.paymentWebhooks),
@@ -46,6 +48,7 @@ class Topics(
             checkouts,
             orders,
             products,
+            attributes,
             stock,
             reservations,
             paymentWebhooks,

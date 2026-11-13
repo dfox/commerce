@@ -50,6 +50,13 @@ sealed class ApiError(val code: String) {
 
     data object ProductChanged: ApiError("PRODUCT_CHANGED")
 
+    data class InvalidAttribute(val problems: List<FieldProblem>): ApiError("INVALID_ATTRIBUTE")
+
+    data object AttributeChanged: ApiError("ATTRIBUTE_CHANGED")
+
+    /** A product was given values for attributes that don't exist */
+    data class AttributesNotFound(val attributeIds: List<Uuid>): ApiError("ATTRIBUTES_NOT_FOUND")
+
     data object OrderChanged: ApiError("ORDER_CHANGED")
 
     data object NothingToReturn: ApiError("NOTHING_TO_RETURN")

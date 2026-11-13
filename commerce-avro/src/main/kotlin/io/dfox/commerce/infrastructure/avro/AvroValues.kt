@@ -4,6 +4,9 @@ import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.binding
 import com.github.michaelbull.result.mapError
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.attribute.AttributeNames
+import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.catalog.published.ProductText
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.published.Sku
@@ -67,3 +70,27 @@ internal fun Map<String, AvroProductText>.toTranslations(): Result<ProductTransl
             .mapError { errors -> EventDecodeFailed("Invalid translations: $errors") }
             .bind()
     }
+
+/** Each attribute's values, keyed by the attribute's ID */
+internal fun ProductAttributes.toAvro(): Map<String, List<String>> =
+    byAttribute.entries.associate { (id, values) -> id.toString() to values.map { it.value } }
+
+internal fun Map<String, List<String>>.toAttributes(): Result<ProductAttributes, EventDecodeFailed> =
+    binding {
+        val byAttribute = entries.associate { (id, values) ->
+            val validId = AttributeId.of(id)
+                .mapError { error -> EventDecodeFailed("Invalid attribute ID $id: $error") }
+                .bind()
+            validId to values
+        }
+        ProductAttributes.parse(byAttribute)
+            .mapError { errors -> EventDecodeFailed("Invalid attributes: $errors") }
+            .bind()
+    }
+
+/** Each language's name, keyed by its tag */
+internal fun AttributeNames.toAvro(): Map<String, String> =
+    byLocale.entries.associate { (locale, name) -> locale.toLanguageTag() to name }
+
+internal fun Map<String, String>.toAttributeNames(): Result<AttributeNames, EventDecodeFailed> =
+    AttributeNames.parse(this).mapError { errors -> EventDecodeFailed("Invalid attribute names: $errors") }

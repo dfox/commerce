@@ -4,6 +4,7 @@ import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import com.github.michaelbull.result.Result
 import io.dfox.commerce.domain.Money.Companion.USD
 import io.dfox.commerce.validation.*
@@ -19,6 +20,7 @@ data class Product private constructor(
     val version: Int,
     val sku: Sku,
     val translations: ProductTranslations,
+    val attributes: ProductAttributes,
     val price: Money
 ) {
     /** In the default language, for whatever isn't showing it to someone */
@@ -37,19 +39,22 @@ data class Product private constructor(
             id: ProductId,
             sku: String,
             texts: Map<String, ProductTextInput>,
+            attributes: Map<AttributeId, List<String>>,
             price: BigDecimal,
             createdAt: Instant
         ): Result<ProductCreated, List<ValidationError>> =
             collect(
                 field(Product::sku, Sku.of(sku)),
                 field(Product::translations, ProductTranslations.parse(texts).asOneError()),
+                field(Product::attributes, ProductAttributes.parse(attributes).asOneError()),
                 field(Product::price, Money.of(price, USD))
-            ) { validSku, translations, money ->
+            ) { validSku, translations, validAttributes, money ->
                 ProductCreated(
                     productId = id,
                     createdAt,
                     sku = validSku,
                     translations,
+                    attributes = validAttributes,
                     price = money
                 )
             }
@@ -60,6 +65,7 @@ data class Product private constructor(
                 version = 0,
                 sku = event.sku,
                 translations = event.translations,
+                attributes = event.attributes,
                 price = event.price
             )
 
@@ -72,12 +78,20 @@ data class Product private constructor(
             version: Int,
             sku: Sku,
             translations: ProductTranslations,
+            attributes: ProductAttributes,
             price: Money
         ): Product {
             if (version < 0) {
                 throw IllegalArgumentException("Invalid version: $version")
             }
-            return Product(id, version, sku, translations, price)
+            return Product(
+                id,
+                version,
+                sku,
+                translations,
+                attributes,
+                price
+            )
         }
 
         /**
@@ -106,7 +120,8 @@ data class Product private constructor(
     /**
      * What's different about this version from [earlier]. Values are compared rather than events,
      * so an edit that changed nothing isn't reported. [price] is what the product costs now, which
-     * a checkout can have fixed at something other than [Product.price].
+     * a checkout can have fixed at something other than [Product.price]. Attributes aren't
+     * compared, since they're how a product is found rather than what a shopper is buying.
      */
     fun changesSince(earlier: Product, price: Money = this.price): List<ProductChange> {
         if (earlier.id != id) {
@@ -124,19 +139,21 @@ data class Product private constructor(
     }
 
     /**
-     * Changes the product's text and price, or gives no event, as null, if they're what it has
-     * already, so saving a form unchanged records nothing
+     * Changes the product's text, attributes and price, or gives no event, as null, if they're what
+     * it has already, so saving a form unchanged records nothing
      */
     fun update(
         texts: Map<String, ProductTextInput>,
+        attributes: Map<AttributeId, List<String>>,
         price: BigDecimal,
         updatedAt: Instant
     ): Result<ProductUpdated?, List<ValidationError>> =
         collect(
             field(Product::translations, ProductTranslations.parse(texts).asOneError()),
+            field(Product::attributes, ProductAttributes.parse(attributes).asOneError()),
             field(Product::price, Money.of(price, USD))
-        ) { translations, money ->
-            if (translations == this.translations && money == this.price) {
+        ) { translations, validAttributes, money ->
+            if (translations == this.translations && validAttributes == this.attributes && money == this.price) {
                 null
             }
             else {
@@ -145,6 +162,7 @@ data class Product private constructor(
                     sequenceNumber = version + 1,
                     createdAt = updatedAt,
                     translations,
+                    attributes = validAttributes,
                     price = money
                 )
             }
@@ -170,6 +188,7 @@ data class Product private constructor(
                 is ProductUpdated -> copy(
                     version = version + 1,
                     translations = event.translations,
+                    attributes = event.attributes,
                     price = event.price
                 )
                 is ProductCreated ->

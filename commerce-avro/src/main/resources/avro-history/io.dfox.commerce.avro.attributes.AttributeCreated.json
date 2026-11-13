@@ -1,0 +1,25 @@
+[ {
+  "type" : "record",
+  "name" : "AttributeCreated",
+  "namespace" : "io.dfox.commerce.avro.attributes",
+  "doc" : "An attribute's first event, whose sequence number is always 0. Its names are keyed by language tag.",
+  "fields" : [ {
+    "name" : "attributeId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "names",
+    "type" : {
+      "type" : "map",
+      "values" : "string"
+    }
+  } ]
+} ]

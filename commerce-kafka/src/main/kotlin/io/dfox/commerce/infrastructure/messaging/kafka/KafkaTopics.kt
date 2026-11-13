@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
+import io.dfox.commerce.domain.catalog.attribute.AttributeEvent
 import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.inventory.ReservationEvent
@@ -20,6 +21,7 @@ import io.dfox.commerce.infrastructure.avro.OperationAvro
 import io.dfox.commerce.infrastructure.avro.OrderAvro
 import io.dfox.commerce.infrastructure.avro.PaymentWebhookAvro
 import io.dfox.commerce.infrastructure.avro.PaymentsAvro
+import io.dfox.commerce.infrastructure.avro.AttributeAvro
 import io.dfox.commerce.infrastructure.avro.ProductAvro
 import io.dfox.commerce.infrastructure.avro.ReservationAvro
 import io.dfox.commerce.infrastructure.avro.SalesAvro
@@ -50,6 +52,7 @@ class KafkaTopics private constructor(private val connection: KafkaConnection, c
     val checkouts: EventLog<CheckoutEvent> = log(TopicSpecs.checkouts, CheckoutAvro)
     val orders: EventLog<OrderEvent> = log(TopicSpecs.orders, OrderAvro)
     val products: EventLog<ProductEvent> = log(TopicSpecs.products, ProductAvro)
+    val attributes: EventLog<AttributeEvent> = log(TopicSpecs.attributes, AttributeAvro)
     val stock: EventLog<InventoryEvent> = log(TopicSpecs.stock, StockAvro)
     val reservations: EventLog<ReservationEvent> = log(TopicSpecs.reservations, ReservationAvro)
     val paymentWebhooks: EventLog<PaymentEvent> = log(TopicSpecs.paymentWebhooks, PaymentWebhookAvro)
@@ -129,6 +132,7 @@ class KafkaTopics private constructor(private val connection: KafkaConnection, c
             TopicSpecs.checkouts,
             TopicSpecs.orders,
             TopicSpecs.products,
+            TopicSpecs.attributes,
             TopicSpecs.stock,
             TopicSpecs.reservations,
             TopicSpecs.paymentWebhooks,
