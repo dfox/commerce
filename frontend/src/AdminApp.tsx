@@ -10,6 +10,8 @@ import { OrdersTable } from "./OrdersTable";
 import { pagePath, type Page } from "./paging";
 import { PageHeader } from "./PageHeader";
 import { ProductHistory } from "./ProductHistory";
+import { NoProducts } from "./ProductList";
+import { SearchBox } from "./SearchBox";
 import { RevenuePanel } from "./RevenuePanel";
 import { SalesTable } from "./SalesTable";
 import { ShowMore } from "./ShowMore";
@@ -44,8 +46,12 @@ type ProductFields = {
   price: string;
 };
 
-async function fetchProducts(after: string | null, signal?: AbortSignal): Promise<Page<AdminProduct>> {
-  const response = await apiFetch(pagePath("/admin/products", after), { signal });
+async function fetchProducts(
+  after: string | null,
+  query: string,
+  signal?: AbortSignal,
+): Promise<Page<AdminProduct>> {
+  const response = await apiFetch(pagePath("/admin/products", after, query), { signal });
   if (!response.ok) {
     throw httpError(i18n.t("errors.loadProducts"), response);
   }
@@ -59,6 +65,15 @@ async function fetchProduct(id: string, signal?: AbortSignal): Promise<AdminProd
     throw httpError(i18n.t("errors.loadProducts"), response);
   }
   return response.json();
+}
+
+// The search is kept up from the products topic, so writing it again from there puts right one
+// that has fallen out of step
+async function rebuildSearch(): Promise<void> {
+  const response = await apiFetch("/admin/search/rebuild", { method: "POST" });
+  if (!response.ok) {
+    throw httpError(i18n.t("errors.rebuildSearch"), response);
+  }
 }
 
 async function sendProduct(
@@ -113,7 +128,8 @@ export function AdminApp() {
     document.title = t("admin.pageTitle");
   }, [t]);
 
-  const products = usePagedList(fetchProducts, 0, showError);
+  const [query, setQuery] = useState("");
+  const products = usePagedList((after, signal) => fetchProducts(after, query, signal), 0, showError, query);
   const { state } = products;
   const selectedId = selection?.kind === "edit" ? selection.id : null;
 
@@ -171,9 +187,14 @@ export function AdminApp() {
               <h2>{viewTitle(view)}</h2>
               <div className="admin-actions">
                 {view === "products" && (
-                  <ActionButton onClick={() => setSelection({ kind: "new" })}>
-                    {t("admin.newProduct")}
-                  </ActionButton>
+                  <>
+                    <ActionButton onClick={() => setSelection({ kind: "new" })}>
+                      {t("admin.newProduct")}
+                    </ActionButton>
+                    <ActionButton disabled={updating} onClick={() => void runAction(rebuildSearch)}>
+                      {t("admin.rebuildSearch")}
+                    </ActionButton>
+                  </>
                 )}
                 <ActionButton aria-pressed={view === "products"} onClick={() => setView("products")}>
                   {t("products.title")}
@@ -194,11 +215,10 @@ export function AdminApp() {
             {view === "subscriptions" && <SubscriptionsTable onError={showError} />}
             {view === "products" && (
               <>
+                <SearchBox onSearch={setQuery} />
                 {state.status === "loading" && <p>{t("loading")}</p>}
                 {state.status === "error" && <p>{state.message}</p>}
-                {state.status === "loaded" && state.items.length === 0 && (
-                  <p>{t("products.empty")}</p>
-                )}
+                {state.status === "loaded" && state.items.length === 0 && <NoProducts query={query} />}
                 {state.status === "loaded" && state.items.length > 0 && (
                   <>
                     <ProductTable

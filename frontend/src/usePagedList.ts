@@ -19,17 +19,21 @@ export type PagedList<T> = {
 /**
  * A list read from the server a page at a time. It's read again whenever `version` or the
  * language changes, as far as it was showing, so the server stays the source of truth without
- * the user losing their place.
+ * the user losing their place. A new `query`, which `fetchPage` searches for, is another list,
+ * so it's read from the first page.
  */
 export function usePagedList<T>(
   fetchPage: (after: string | null, signal?: AbortSignal) => Promise<Page<T>>,
   version: number,
   onError: (message: string) => void,
+  query = "",
 ): PagedList<T> {
   const [state, setState] = useState<PagedState<T>>({ status: "loading" });
   const [loadingMore, setLoadingMore] = useState(false);
   // How many items are showing, which a reload reads back to
   const shown = useRef(0);
+  // The query that those items were found by
+  const shownFor = useRef(query);
   // Counts reloads, so that a page asked for before one isn't added to the list that replaced it
   const generation = useRef(0);
 
@@ -47,6 +51,10 @@ export function usePagedList<T>(
 
   useEffect(() => {
     const controller = new AbortController();
+    if (shownFor.current !== query) {
+      shownFor.current = query;
+      shown.current = 0;
+    }
 
     load(controller.signal).catch((error: Error) => {
       if (!controller.signal.aborted) {
@@ -56,7 +64,7 @@ export function usePagedList<T>(
     });
 
     return () => controller.abort();
-  }, [version, i18n.language]);
+  }, [version, i18n.language, query]);
 
   function showMore() {
     if (state.status !== "loaded" || state.next === null || loadingMore) {

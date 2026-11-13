@@ -21,7 +21,7 @@ import io.dfox.commerce.domain.payments.PaymentFailed
 import io.dfox.commerce.domain.payments.PaymentUnavailable
 import io.dfox.commerce.domain.payments.PaymentVoided
 import io.dfox.commerce.domain.catalog.published.ProductId
-import io.dfox.commerce.domain.catalog.published.Sku
+import io.dfox.commerce.service.catalog.search.ProductCursor
 import io.dfox.commerce.domain.sales.order.OrderCursor
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.catalog.published.ProductText as DomainProductText
@@ -200,18 +200,19 @@ class ApiMappingTest {
     @Test
     fun testACursorIsReadBackAsThePlaceItWasMadeFrom() {
         val order = OrderCursor(Instant.parse("2026-01-01T12:00:00.123456789Z"), OrderId.random())
-        val sku = Sku.of("LAMP-01").unwrap()
+        // A key holds spaces, and characters that sort before them
+        val product = ProductCursor("desk lamp\u0001LAMP-01", ProductId.random())
 
         assertEquals(order, orderCursor(order.toApi()))
-        assertEquals(sku, skuCursor(sku.toCursor()))
+        assertEquals(product, productCursor(product.toApi()))
     }
 
     @Test
     fun testACursorThatWasntMadeByTheServerIsntRead() {
         listOf("not base64!", "", "bm8gc3BhY2U").forEach { cursor ->
             assertNull(orderCursor(cursor), cursor)
+            // The last decodes as "no space", whose last word isn't a product's ID
+            assertNull(productCursor(cursor), cursor)
         }
-        // A SKU can't be blank, so one encoding nothing isn't a place
-        assertNull(skuCursor(""))
     }
 }

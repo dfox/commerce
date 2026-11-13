@@ -1,11 +1,12 @@
 package io.dfox.commerce.api
 
 import com.github.michaelbull.result.getOr
-import io.dfox.commerce.domain.catalog.published.Sku
+import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterCursor
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterId
 import io.dfox.commerce.domain.sales.order.OrderCursor
 import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.service.catalog.search.ProductCursor
 import java.util.Base64
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -30,10 +31,22 @@ private fun decode(cursor: String): String? =
         null
     }
 
-fun Sku.toCursor(): String = encode(value)
+fun ProductCursor.toApi(): String = encode("$key $productId")
 
-/** The SKU in [cursor], or null if it can't be read */
-fun skuCursor(cursor: String): Sku? = decode(cursor)?.let { Sku.of(it).getOr(null) }
+/**
+ * The product's place in [cursor], or null if it can't be read. Its key can hold spaces, but its ID
+ * can't, so the ID is whatever follows the last one.
+ */
+fun productCursor(cursor: String): ProductCursor? =
+    decode(cursor)?.let { text ->
+        val split = text.lastIndexOf(' ')
+        if (split < 0) {
+            null
+        }
+        else {
+            ProductId.of(text.substring(split + 1)).getOr(null)?.let { productId -> ProductCursor(text.substring(0, split), productId) }
+        }
+    }
 
 fun OrderCursor.toApi(): String = encode("$placedAt $orderId")
 

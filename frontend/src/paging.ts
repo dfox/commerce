@@ -4,9 +4,20 @@
  */
 export type Page<T> = { items: T[]; next: string | null };
 
-/** `path` asking for the page after `after`, or for the first page if it's null */
-export function pagePath(path: string, after: string | null): string {
-  return after === null ? path : `${path}?after=${encodeURIComponent(after)}`;
+/**
+ * `path` asking for the page after `after`, or for the first page if it's null, of only what
+ * `query` finds, unless it's blank
+ */
+export function pagePath(path: string, after: string | null, query = ""): string {
+  const params = new URLSearchParams();
+  if (query.trim() !== "") {
+    params.set("q", query);
+  }
+  if (after !== null) {
+    params.set("after", after);
+  }
+  const search = params.toString();
+  return search === "" ? path : `${path}?${search}`;
 }
 
 /**

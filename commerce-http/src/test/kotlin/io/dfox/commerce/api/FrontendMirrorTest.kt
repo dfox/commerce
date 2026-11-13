@@ -125,7 +125,8 @@ class FrontendMirrorTest {
             ApiError.DeadLetterChanged,
             ApiError.EarlierDeadLetterWaiting(Uuid.random()),
             ApiError.ReplayFailed("OrderRefused(error=OrderVersionConflict)"),
-            ApiError.InvalidDismissal(listOf(FieldProblem.Required("reason")))
+            ApiError.InvalidDismissal(listOf(FieldProblem.Required("reason"))),
+            ApiError.InvalidQuery(listOf(FieldProblem.MaxLengthExceeded("q", expected = 200, actual = 201)))
         )
 
     private val fieldProblems: List<FieldProblem> = listOf(

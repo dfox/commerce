@@ -1,5 +1,11 @@
 package io.dfox.commerce.service.backoffice
 
+import io.dfox.commerce.domain.Page
+import io.dfox.commerce.service.catalog.search.ProductCursor
+import io.dfox.commerce.service.catalog.search.ProductSearch
+import io.dfox.commerce.service.catalog.search.ProductQuery
+import io.dfox.commerce.service.catalog.search.SortLanguage
+import io.dfox.commerce.infrastructure.catalog.search.CaughtUpProductSearch
 import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.Messaging
@@ -75,7 +81,29 @@ class AdminServiceTest {
         }
     }
 
-    private val productRepository = InterleavingProductRepository()
+    private val productsLog = InMemoryEventLog(TopicSpecs.products)
+    /**
+     * Finds [stale] first as well, as a search can when it outlived the topics it was built from,
+     * since products are never deleted
+     */
+    private class StaleProductSearch(
+        private val delegate: ProductSearch,
+        private val stale: ProductId
+    ) : ProductSearch by delegate {
+
+        override suspend fun search(
+            query: ProductQuery,
+            language: SortLanguage,
+            after: ProductCursor?,
+            size: Int
+        ): Page<ProductId, ProductCursor> {
+            val found = delegate.search(query, language, after, size)
+            return Page(listOf(stale) + found.items, found.next)
+        }
+    }
+
+    private val productRepository = InterleavingProductRepository(EventSourcedProductRepository(storeIn(productsLog)))
+    private val productSearch = CaughtUpProductSearch(productsLog, productRepository)
     private val inventory = testInventory()
     private val salesLog = InMemoryEventLog(TopicSpecs.sales)
     private val ordersLog = InMemoryEventLog(TopicSpecs.orders)
@@ -84,6 +112,7 @@ class AdminServiceTest {
     private val serviceLog = RecordingServiceLog()
     private val service = AdminService(
         productRepository,
+        productSearch,
         inventory,
         orderRepository,
         productSales = StoredProductSalesReport(salesLog, RecordingServiceLog()),
@@ -125,7 +154,7 @@ class AdminServiceTest {
     }
 
     private suspend fun stock() =
-        service.findProducts().items.single { it.product.id == id }.stock
+        service.findProducts(SortLanguage.ENGLISH).items.single { it.product.id == id }.stock
 
     @Test
     fun testFindProductFindsOneWithItsStockAndReportsAnUnknownOne() = runBlocking {
@@ -145,7 +174,7 @@ class AdminServiceTest {
         val unstocked = ProductId.random()
         productRepository.saveNew(unstocked, name = "Unstocked", sku = "unstocked")
 
-        val products = service.findProducts().items
+        val products = service.findProducts(SortLanguage.ENGLISH).items
 
         assertEquals(listOf("Lamp", "Unstocked"), products.map { it.product.name })
         assertEquals(StockLevel(10, 3), products[0].stock)
@@ -422,6 +451,46 @@ class AdminServiceTest {
         val _ = service.rebuildSales()
 
         assertEquals(Money.usd(4000).unwrap(), service.followRevenue().first())
+    }
+
+    @Test
+    fun testFindProductsFindsWhatTheQueryMatchesInOrderOfTheirNames() = runBlocking {
+        saveProduct()
+        val desk = ProductId.random()
+        productRepository.saveNew(desk, name = "Desk lamp", sku = "DESK-1")
+        productRepository.saveNew(ProductId.random(), name = "Chair", sku = "CHAIR-1")
+
+        val found = service.findProducts(SortLanguage.ENGLISH, ProductQuery.of("lamp").unwrap()).items
+
+        assertEquals(listOf(desk, id), found.map { it.product.id })
+        assertEquals(StockLevel(10, 0), found[1].stock)
+    }
+
+    @Test
+    fun testFindProductsLeavesOutAProductTheSearchHasButTheCatalogDoesNot() = runBlocking {
+        saveProduct()
+        val stale = ProductId.random()
+        val service = AdminService(
+            productRepository,
+            StaleProductSearch(productSearch, stale),
+            inventory,
+            orderRepository,
+            productSales = StoredProductSalesReport(salesLog, RecordingServiceLog()),
+            subscriptions = Messaging(subscriptions = emptyList()),
+            serviceLog
+        )
+
+        assertEquals(listOf(id), service.findProducts(SortLanguage.ENGLISH).items.map { it.product.id })
+    }
+
+    @Test
+    fun testRebuildSearchReportsHowManyProductsItWrote() = runBlocking {
+        saveProduct()
+        productRepository.saveNew(ProductId.random(), name = "Chair", sku = "CHAIR-1")
+
+        assertEquals(2, service.rebuildSearch())
+
+        assertEquals(listOf(SearchRebuilt(time, 2)), serviceLog.events)
     }
 
     @Test

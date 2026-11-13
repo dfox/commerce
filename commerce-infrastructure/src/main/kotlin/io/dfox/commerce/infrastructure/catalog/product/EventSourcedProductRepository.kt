@@ -6,7 +6,6 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.*
-import io.dfox.commerce.domain.Page
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
@@ -20,8 +19,9 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
 
 /**
  * Products saved as their events in the products topic, with each product's current state and
- * events kept in the store, each event under its own key. The products are indexed by SKU, so a
- * page is read from its starting SKU rather than by sorting every product.
+ * events kept in the store, each event under its own key. The products are indexed by SKU, so one
+ * is found by its SKU, and a SKU that's taken is found without reading every product. Lists of
+ * products come from the product search instead, which orders them by name.
  *
  * A SKU must be unique across products, which no one product's lock can promise, so a new product
  * also takes its SKU's lock, from a set of its own, while it checks the index and is saved. With
@@ -39,13 +39,6 @@ class EventSourcedProductRepository(
 ), ProductRepository {
 
     private val skuLocks = StripedLocks()
-
-    override suspend fun findPage(after: Sku?, size: Int): Page<Product, Sku> =
-        read {
-            // Every member for a SKU sorts before the SKU followed by anything above the separator
-            val members = store.findMembers(BY_SKU, after?.let { "${it.value}$AFTER_SEPARATOR" }, size + 1)
-            Page.of(findAll(members.map { IndexMembers.idOf(it).toString() }).asSequence(), size) { it.sku }
-        }
 
     override suspend fun findById(id: ProductId): Product? = read(id) { store.find(PRODUCTS, id.toString()) }
 
@@ -143,7 +136,6 @@ class EventSourcedProductRepository(
 
         // Below any character a SKU can have, so a SKU's members come before a longer SKU's
         private const val SEPARATOR = '\u0000'
-        private const val AFTER_SEPARATOR = '\u0001'
 
         private fun skuPrefix(sku: Sku) = "${sku.value}$SEPARATOR"
 

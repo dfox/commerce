@@ -1,5 +1,6 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.api.SearchRebuild
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.ActiveReservationExists
 import io.dfox.commerce.domain.inventory.InsufficientStock
@@ -27,7 +28,8 @@ import io.dfox.commerce.domain.sales.order.ReturnRequestReused
 import io.dfox.commerce.domain.sales.order.ReturnNotFound
 import io.dfox.commerce.domain.sales.order.UnexpectedReturnStatus
 import io.dfox.commerce.domain.catalog.product.DuplicateSku
-import io.dfox.commerce.domain.catalog.published.Sku
+import io.dfox.commerce.service.catalog.search.ProductCursor
+import io.dfox.commerce.service.catalog.search.SortLanguage
 import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
 import io.dfox.commerce.domain.catalog.product.ProductError
 import io.dfox.commerce.domain.catalog.product.ProductNotFound
@@ -53,9 +55,8 @@ import io.dfox.commerce.api.toQuantities
 import io.dfox.commerce.api.Revenue
 import io.dfox.commerce.api.UpdateProduct
 import io.dfox.commerce.api.orderCursor
-import io.dfox.commerce.api.skuCursor
+import io.dfox.commerce.api.productCursor
 import io.dfox.commerce.api.toApi
-import io.dfox.commerce.api.toCursor
 import io.dfox.commerce.api.toInput
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.backoffice.AdminServiceError
@@ -145,13 +146,18 @@ fun Route.adminRoutes(
         call.respond(adminService.rebuildSales().toApi(call.languages()))
     }
 
+    post("/admin/search/rebuild") {
+        call.respond(SearchRebuild(products = adminService.rebuildSearch()))
+    }
+
     route("/admin/products") {
         get {
             val languages = call.languages()
+            val query = call.productQuery() ?: return@get
 
-            val products = adminService.findProducts(call.after(::skuCursor))
+            val products = adminService.findProducts(SortLanguage.of(languages), query, call.after(::productCursor))
 
-            call.respond(products.toApi(Sku::toCursor) { it.toApi(languages) })
+            call.respond(products.toApi(ProductCursor::toApi) { it.toApi(languages) })
         }
 
         post {

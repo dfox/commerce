@@ -1,5 +1,7 @@
 package io.dfox.commerce.service
 
+import io.dfox.commerce.infrastructure.messaging.storeIn
+import io.dfox.commerce.infrastructure.catalog.search.CaughtUpProductSearch
 import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.Messaging
@@ -44,14 +46,16 @@ class ServiceErrorsTest {
     private val productId = ProductId.random()
 
     private val cartRepository = EventSourcedCartRepository()
-    private val productRepository = EventSourcedProductRepository()
+    private val productsLog = InMemoryEventLog(TopicSpecs.products)
+    private val productRepository = EventSourcedProductRepository(storeIn(productsLog))
+    private val productSearch = CaughtUpProductSearch(productsLog, productRepository)
     private val inventory = testInventory()
     private val checkoutRepository = EventSourcedCheckoutRepository()
     private val orderRepository = EventSourcedOrderRepository()
     private val cartLog = RecordingServiceLog()
     private val checkoutLog = RecordingServiceLog()
     private val adminLog = RecordingServiceLog()
-    private val cartService = CartService(cartRepository, productRepository, inventory, checkoutRepository, cartLog)
+    private val cartService = CartService(cartRepository, productRepository, productSearch, inventory, checkoutRepository, cartLog)
     private val checkoutService = CheckoutService(
         cartRepository,
         productRepository,
@@ -63,6 +67,7 @@ class ServiceErrorsTest {
     )
     private val adminService = AdminService(
         productRepository,
+        productSearch,
         inventory,
         orderRepository,
         productSales = StoredProductSalesReport(InMemoryEventLog(TopicSpecs.sales), RecordingServiceLog()),

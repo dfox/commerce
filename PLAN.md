@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#44**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#45**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -41,17 +41,6 @@ Nothing in progress.
 
 ## Planned and proposed
 
-### #36. Product search
-
-**Planned** · Catalog
-
-The admin's products come a page at a time in SKU order, so finding one means paging through to it. A real catalog would want a search by SKU or name.
-
-**Decisions.**
-
-- *2026-11-10:* search goes in OpenSearch, as a read model built from the products topic, which can be thrown away and rebuilt like the sales. Kafka stays the record of truth, so OpenSearch never holds anything that can't be rebuilt from a topic, and there's no second write or outbox to keep in step.
-- *2026-11-10:* postponed. Redis keeps the repositories' copies, so OpenSearch is only for search.
-
 ### #44. Hide clustering from the payment processor
 
 **Proposed** · Payments
@@ -72,7 +61,7 @@ The admin's products come a page at a time in SKU order, so finding one means pa
 
 **Out of scope** · Storage
 
-Kafka is the store: every aggregate is saved as its events in its topic. Redis keeps the repositories' copy of the topics, with how far through each it has got, so a restart carries on from there. Run in memory, a restart resets everything. Search goes in OpenSearch (#36), never as a record of truth.
+Kafka is the store: every aggregate is saved as its events in its topic. Redis keeps the repositories' copy of the topics, with how far through each it has got, so a restart carries on from there. Run in memory, a restart resets everything. The product search is in OpenSearch, as a read model that's built again from the products topic, never as a record of truth.
 
 ### #3. Users and authentication
 
@@ -168,11 +157,11 @@ There's no inspection step.
 
 ### Messaging and choreography
 
-#### #15. Kafka and Redis come together
+#### #15. Kafka, Redis and OpenSearch come together
 
 **Accepted** · Infrastructure
 
-A restart reads only what came after the store's positions. Kafka and Redis are set together or not at all: topics in memory start empty, so Redis would copy nothing, and the claims that fence a node off from partitions it lost are kept in Redis, since claims in memory would start again below those already in the topics. In memory, nothing survives a restart. A copy that gets ahead of its topics, such as Redis kept while Kafka's volume is deleted, isn't noticed: reset both together.
+A restart reads only what came after the store's positions. Kafka, Redis and OpenSearch are set together or not at all. OpenSearch has to be shared, since each node's subscription only indexes the products in its own partitions. As for Redis, topics in memory start empty, so Redis would copy nothing, and the claims that fence a node off from partitions it lost are kept in Redis, since claims in memory would start again below those already in the topics. In memory, nothing survives a restart. A copy that gets ahead of its topics, such as Redis kept while Kafka's volume is deleted, isn't noticed: reset them together. An OpenSearch index kept that way still finds products from before, which the services leave out, so pages come back with gaps until `reset.sh` deletes it.
 
 #### #16. A dead letter waits for a person
 
@@ -190,7 +179,7 @@ A failing event is retried with a delay that doubles up to 30 seconds, and becom
 
 **Accepted** · Messaging, frontend
 
-A return comes back `STARTED`, and a paid checkout's stock shows as held rather than sold for a moment. The admin's orders reload while a return is unfinished, but other views don't.
+A return comes back `STARTED`, and a paid checkout's stock shows as held rather than sold for a moment. A product just created takes a moment to be listed, since both product lists come from the search, and a renamed one can be found by its old name until the search catches up. The admin's orders reload while a return is unfinished, but other views don't.
 
 #### #19. A rebuild holds up live sales
 

@@ -1,5 +1,9 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchTestServer
+import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchIndex
+import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchConfig
+import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
@@ -35,14 +39,16 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 /**
- * Nodes as main starts them, on one broker and one Redis, each in a container, reaching each
- * other over HTTP. Each test has topics, groups and keys of its own.
+ * Nodes as main starts them, on one broker, one Redis and one OpenSearch, each in a container,
+ * reaching each other over HTTP. Each test has topics, groups, keys and an index of its own.
  */
 class ClusterOnKafkaTest {
 
     private val kafka = KafkaTestServer.config()
 
     private val redis = RedisConfig(RedisTestServer.url, prefix = "test-${Uuid.random()}:")
+
+    private val openSearch = OpenSearchConfig(OpenSearchTestServer.url, index = "test-${Uuid.random()}")
 
     private val running = mutableListOf<CommerceNode>()
 
@@ -53,7 +59,13 @@ class ClusterOnKafkaTest {
     private fun start(): CommerceNode {
         val port = ServerSocket(0).use { it.localPort }
         val store = RedisStore(redis, StoreCodecs.all)
-        val node = commerceNode(KafkaTopics.open(kafka, reset = false, StoreClaims(store)), store, port, "http://localhost:$port")
+        val node = commerceNode(
+            KafkaTopics.open(kafka, reset = false, StoreClaims(store)),
+            store,
+            OpenSearchIndex(openSearch, IndexedProductSearch.SORTS),
+            port,
+            address = "http://localhost:$port"
+        )
         node.server.start(wait = false)
         running.add(node)
         return node

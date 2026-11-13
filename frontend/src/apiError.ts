@@ -72,7 +72,8 @@ export type ApiError =
   | { code: "DEAD_LETTER_CHANGED" }
   | { code: "EARLIER_DEAD_LETTER_WAITING"; earlierId: string }
   | { code: "REPLAY_FAILED"; reason: string }
-  | { code: "INVALID_DISMISSAL"; problems: ServerFieldProblem[] };
+  | { code: "INVALID_DISMISSAL"; problems: ServerFieldProblem[] }
+  | { code: "INVALID_QUERY"; problems: ServerFieldProblem[] };
 
 function shortageMessage({ name, available }: Shortage): string {
   return available === 0
@@ -101,6 +102,9 @@ function fieldLabel(field: string): string {
   }
   if (first === "reason") {
     return i18n.t("admin.dismissalReason");
+  }
+  if (first === "q") {
+    return i18n.t("products.search");
   }
   return field;
 }
@@ -206,6 +210,7 @@ function apiErrorMessage(error: Exclude<ApiError, { code: "INVALID_PRODUCT" }>):
     case "REPLAY_FAILED":
       return i18n.t("errors.replayFailed", { reason: error.reason });
     case "INVALID_DISMISSAL":
+    case "INVALID_QUERY":
       return error.problems.map(problemMessage).join(i18n.t("errors.shortageSeparator"));
   }
 }

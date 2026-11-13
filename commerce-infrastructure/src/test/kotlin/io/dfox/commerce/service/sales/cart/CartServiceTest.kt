@@ -1,5 +1,11 @@
 package io.dfox.commerce.service.sales.cart
 
+import io.dfox.commerce.service.catalog.search.ProductQuery
+import io.dfox.commerce.service.catalog.search.SortLanguage
+import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.storeIn
+import io.dfox.commerce.infrastructure.catalog.search.CaughtUpProductSearch
 import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.published.CheckoutId
@@ -59,11 +65,13 @@ class CartServiceTest {
     private val productA = ProductId.random()
     private val productB = ProductId.random()
     private val cartRepository = EventSourcedCartRepository()
-    private val productRepository = EventSourcedProductRepository()
+    private val productsLog = InMemoryEventLog(TopicSpecs.products)
+    private val productRepository = EventSourcedProductRepository(storeIn(productsLog))
+    private val productSearch = CaughtUpProductSearch(productsLog, productRepository)
     private val inventory = testInventory()
     private val checkoutRepository = EventSourcedCheckoutRepository()
     private val serviceLog = RecordingServiceLog()
-    private val service = CartService(cartRepository, productRepository, inventory, checkoutRepository, serviceLog)
+    private val service = CartService(cartRepository, productRepository, productSearch, inventory, checkoutRepository, serviceLog)
 
     /** Rejects every save, as if another writer always got in after the service's read */
     private class ConflictingCartRepository(
@@ -135,7 +143,7 @@ class CartServiceTest {
 
     /** How many of each product are available, as the shop shows them */
     private suspend fun availability() =
-        service.findProducts().items.associate { view -> view.product.id to view.available }
+        service.findProducts(SortLanguage.ENGLISH).items.associate { view -> view.product.id to view.available }
 
     /** What's changed about [productId] since the cart recorded its version */
     private suspend fun changesTo(productId: ProductId) =
@@ -149,6 +157,19 @@ class CartServiceTest {
         val _ = reserve(CartId.random(), productA, 4)
 
         assertEquals(mapOf(productA to 6, productB to 10, unstocked to 0), availability())
+    }
+
+    @Test
+    fun testFindProductsFindsWhatTheQueryMatchesInOrderOfTheReadersNames() = runBlocking {
+        saveCart()
+        val apple = ProductId.random()
+        productRepository.saveNew(apple, "Product apple", sku = "APPLE-1")
+
+        val found = service.findProducts(SortLanguage.ENGLISH, ProductQuery.of("prod").unwrap()).items.map { it.product.id }
+
+        // "Product A", then "Product apple", then "Product B"
+        assertEquals(listOf(productA, apple, productB), found)
+        assertEquals(listOf(apple), service.findProducts(SortLanguage.SPANISH, ProductQuery.of("apple").unwrap()).items.map { it.product.id })
     }
 
     @Test
@@ -429,6 +450,7 @@ class CartServiceTest {
             object : ProductRepository by productRepository {
                 override suspend fun findByIds(ids: Set<ProductId>) = productRepository.findByIds(ids - setOf(productA, productB))
             },
+            productSearch,
             inventory,
             checkoutRepository,
             serviceLog
@@ -583,6 +605,7 @@ class CartServiceTest {
         val conflicted = CartService(
             ConflictingCartRepository(cartRepository),
             productRepository,
+            productSearch,
             inventory,
             checkoutRepository,
             serviceLog
@@ -683,7 +706,7 @@ class CartServiceTest {
 
     /** The cart service at [at], as the sweep would run it */
     private fun serviceAt(at: Instant, carts: CartRepository = cartRepository) =
-        CartService(carts, productRepository, inventory, checkoutRepository, serviceLog, clock = { at })
+        CartService(carts, productRepository, productSearch, inventory, checkoutRepository, serviceLog, clock = { at })
 
     @Test
     fun testCreateCartMakesAnEmptyCartThatCanBeFoundAgain() = runBlocking {

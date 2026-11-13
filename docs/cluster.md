@@ -52,7 +52,7 @@ With one node, it owns every partition. `SoleOwner` owns everything and neither 
 
 A claim gives an epoch. When the ownership group assigns a node a partition, `KafkaOwnership` claims it in Redis, through `StoreClaims`, which returns an epoch higher than any before. It then writes a claim marker with that epoch to the partition in every topic, and only then counts the partition as owned. `Ownership.owned()` gives each owned stream's epoch, and every write the node makes for that stream uses it: records in the log, the projection's writes to the store, and `StreamOwners`.
 
-Claims are kept in Redis, which is why Kafka needs Redis. Epochs must only ever go up, and a counter in memory would start again below the claims already in the topics after a restart. So a node on Kafka refuses to start without `REDIS_URL`. If a node's claim fails, because Redis can't be reached for example, it leaves the group and joins again until it owns its partitions.
+Claims are kept in Redis, which is why Kafka needs Redis. Epochs must only ever go up, and a counter in memory would start again below the claims already in the topics after a restart. So a node on Kafka refuses to start without `REDIS_URL`. It refuses to start without `OPENSEARCH_URL` too, because the product search has to be shared. Each node's subscription indexes only the products in the partitions it owns, so a search in each node's memory would find only those. If a node's claim fails, because Redis can't be reached for example, it leaves the group and joins again until it owns its partitions.
 
 ## Fencing a node that doesn't know it lost its partitions
 

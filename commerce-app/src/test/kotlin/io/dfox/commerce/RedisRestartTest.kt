@@ -1,5 +1,8 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
+import io.dfox.commerce.infrastructure.search.InMemorySearchIndex
+import io.dfox.commerce.service.catalog.search.SortLanguage
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.payments.PaymentMethod
@@ -48,7 +51,9 @@ class RedisRestartTest {
 
     @Test
     fun testStartingAgainFindsWhatWasSavedWithoutReadingItFromTheTopics() = runBlocking {
-        val first = Dependencies(topics, store())
+        // Kept across the restart, as OpenSearch would be
+        val searchIndex = InMemorySearchIndex(IndexedProductSearch.SORTS)
+        val first = Dependencies(topics, store(), searchIndex = searchIndex)
         val lamp = first.seededProductId("KIT-1001")
         val cartId = first.cartService.createCart().unwrap().cart.id
         val _ = first.cartService.addItem(cartId, lamp, 2).unwrap()
@@ -72,10 +77,11 @@ class RedisRestartTest {
                 paymentWebhooks = topics.paymentWebhooks,
                 operations = topics.operations
             ),
-            store()
+            store(),
+            searchIndex = searchIndex
         )
 
-        assertEquals(Fixtures.products.size, again.adminService.findProducts().items.size)
+        assertEquals(Fixtures.products.size, again.adminService.findProducts(SortLanguage.ENGLISH).items.size)
         assertEquals(checkout.id.value, again.orderRepository.findPage(after = null, Page.SIZE).items.single().id.value)
         assertEquals(null, assertNotNull(again.cartRepository.findCart(cartId)).checkoutId)
         assertEquals(1, again.adminService.findSales().orders)

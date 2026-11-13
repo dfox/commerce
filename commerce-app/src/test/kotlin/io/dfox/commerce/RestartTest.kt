@@ -1,5 +1,6 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.service.catalog.search.SortLanguage
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -38,7 +39,7 @@ class RestartTest {
 
         val again = Dependencies(topics)
 
-        val products = again.adminService.findProducts().items
+        val products = again.adminService.findProducts(SortLanguage.ENGLISH).items
         assertEquals(Fixtures.products.size, products.size)
         // Seeded once, less the two sold
         assertEquals(Fixtures.stockBySku.getValue("KIT-1001") - 2, products.single { it.product.id == lamp }.stock.onHand)
@@ -73,7 +74,7 @@ class RestartTest {
 
         val again = Dependencies(topics)
 
-        val stock = again.adminService.findProducts().items.associate { it.product.sku.value to it.stock.onHand }
+        val stock = again.adminService.findProducts(SortLanguage.ENGLISH).items.associate { it.product.sku.value to it.stock.onHand }
         assertEquals(Fixtures.stockBySku, stock.filterKeys { it in Fixtures.stockBySku })
     }
 }

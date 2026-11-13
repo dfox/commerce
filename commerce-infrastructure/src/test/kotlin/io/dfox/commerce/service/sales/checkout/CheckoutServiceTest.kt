@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.sales.checkout
 
+import io.dfox.commerce.infrastructure.catalog.search.CaughtUpProductSearch
 import io.dfox.commerce.domain.payments.PaymentFailed
 import com.github.michaelbull.result.andThen
 import io.dfox.commerce.infrastructure.payments.sent
@@ -109,7 +110,9 @@ class CheckoutServiceTest {
     private val afterExpiry = startedAt + holdDuration + 1.minutes
     private var time = startedAt
 
-    private val productRepository = EventSourcedProductRepository()
+    private val productsLog = InMemoryEventLog(TopicSpecs.products)
+    private val productRepository = EventSourcedProductRepository(storeIn(productsLog))
+    private val productSearch = CaughtUpProductSearch(productsLog, productRepository)
     private val items = EventSourcedInventoryRepository()
     private val reservations = EventSourcedReservationRepository()
     private val inventory = testInventory(items, reservations) { time }
@@ -821,7 +824,7 @@ class CheckoutServiceTest {
 
     /** Changes the cart as another request would, with its own clock */
     private fun cartService(checkouts: CheckoutRepository = checkoutRepository, at: Instant) =
-        CartService(cartRepository, productRepository, inventory, checkouts, serviceLog) { at }
+        CartService(cartRepository, productRepository, productSearch, inventory, checkouts, serviceLog) { at }
 
     @Test
     fun testCompleteFailsAfterACartChangeLetGoOfTheExpiredCheckout() = runBlocking {

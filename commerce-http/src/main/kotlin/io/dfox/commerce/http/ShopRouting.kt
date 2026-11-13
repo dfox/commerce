@@ -14,7 +14,8 @@ import io.dfox.commerce.domain.sales.cart.ItemNotInCart
 import io.dfox.commerce.domain.sales.cart.ProductVersionNotNewer
 import io.dfox.commerce.domain.sales.cart.QuantityLimitExceeded
 import io.dfox.commerce.domain.catalog.published.ProductId
-import io.dfox.commerce.domain.catalog.published.Sku
+import io.dfox.commerce.service.catalog.search.ProductCursor
+import io.dfox.commerce.service.catalog.search.SortLanguage
 import io.dfox.commerce.domain.payments.AuthorizationClosed
 import io.dfox.commerce.domain.payments.AuthorizationNotFound
 import io.dfox.commerce.domain.payments.CaptureNotFound
@@ -32,9 +33,8 @@ import io.dfox.commerce.api.ApiError
 import io.dfox.commerce.api.CompleteCheckout
 import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.api.UpdateCartItemQuantity
-import io.dfox.commerce.api.skuCursor
+import io.dfox.commerce.api.productCursor
 import io.dfox.commerce.api.toApi
-import io.dfox.commerce.api.toCursor
 import io.dfox.commerce.service.sales.cart.CartService
 import io.dfox.commerce.service.sales.cart.CartServiceError
 import io.dfox.commerce.service.sales.cart.CartView
@@ -67,10 +67,11 @@ fun Route.shopRoutes(
 
     get("/products") {
         val languages = call.languages()
+        val query = call.productQuery() ?: return@get
 
-        val products = cartService.findProducts(call.after(::skuCursor))
+        val products = cartService.findProducts(SortLanguage.of(languages), query, call.after(::productCursor))
 
-        call.respond(products.toApi(Sku::toCursor) { it.toApi(languages) })
+        call.respond(products.toApi(ProductCursor::toApi) { it.toApi(languages) })
     }
 
     post("/cart/{id}/items") {

@@ -1,5 +1,9 @@
 package io.dfox.commerce.service
 
+import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.storeIn
+import io.dfox.commerce.infrastructure.catalog.search.CaughtUpProductSearch
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
@@ -56,14 +60,16 @@ class BackgroundWorkTest {
 
     private val startedAt = Instant.parse("2026-01-01T12:00:00Z")
     private val sweptAt = startedAt + 11.minutes
-    private val productRepository = EventSourcedProductRepository()
+    private val productsLog = InMemoryEventLog(TopicSpecs.products)
+    private val productRepository = EventSourcedProductRepository(storeIn(productsLog))
+    private val productSearch = CaughtUpProductSearch(productsLog, productRepository)
     private val inventory = testInventory()
     private val checkoutRepository = EventSourcedCheckoutRepository()
     private val cause = IllegalStateException("Failed")
     private val serviceLog = RecordingServiceLog()
 
     private fun cartService(repository: CartRepository) =
-        CartService(repository, productRepository, inventory, checkoutRepository, serviceLog) { startedAt }
+        CartService(repository, productRepository, productSearch, inventory, checkoutRepository, serviceLog) { startedAt }
 
     private fun checkoutService(
         repository: Inventory,

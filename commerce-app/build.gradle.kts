@@ -16,6 +16,8 @@ dependencies {
     implementation(project(":commerce-kafka"))
     implementation(project(":commerce-store"))
     implementation(project(":commerce-redis"))
+    implementation(project(":commerce-search"))
+    implementation(project(":commerce-opensearch"))
     implementation(project(":commerce-http"))
     implementation(ktorLibs.server.netty)
     implementation(ktorLibs.server.autoHeadResponse)
@@ -26,8 +28,9 @@ dependencies {
     testImplementation(testFixtures(project(":commerce-infrastructure")))
     // The repositories are tested on a real Redis too, in a container
     testImplementation(testFixtures(project(":commerce-redis")))
-    // And several nodes on a real broker, as a cluster
+    // And several nodes on a real broker, as a cluster, sharing a real search
     testImplementation(testFixtures(project(":commerce-kafka")))
+    testImplementation(testFixtures(project(":commerce-opensearch")))
     testImplementation(ktorLibs.server.testHost)
     // SourceRulesTest reads every module's code as Kotlin declarations
     testImplementation(libs.konsist)

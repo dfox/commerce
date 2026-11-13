@@ -53,7 +53,7 @@ You might worry about `findEvents` returning a list. Lists that can grow without
 
 A product that's edited very often is the one that would grow. The answer would be the same as for carts: a snapshot every so many versions, so a past version is rebuilt from the nearest snapshot before it. Paging the product history wouldn't help on its own, because building even the newest page needs every event before it. For now, products get few enough edits that replaying them is cheap *(inferred)*.
 
-Lists are read a page at a time. `ProductRepository.findPage` and `OrderRepository.findPage` return a `Page` that starts after a given place, a SKU or an `OrderCursor`, instead of every product or order. The in-memory repositories keep a sorted index for this, as a database would.
+Lists are read a page at a time. `OrderRepository.findPage` returns a `Page` that starts after a given place, an `OrderCursor`, instead of every order. The repository keeps a sorted index for this, as a database would. Products are listed by name in each language, which is a different shape from how the catalog keeps them, so their pages come from the [product search](search.md) instead.
 
 Checkouts keep nothing but their state, because nothing reads a checkout's history yet. Its events still go to the `checkouts` topic, so the log and `/events` see every change.
 

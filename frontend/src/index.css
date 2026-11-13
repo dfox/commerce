@@ -164,6 +164,20 @@ tr.selected {
   outline: 2px solid #b3261e;
 }
 
+.search-box label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-width: 24rem;
+  margin-bottom: 0.75rem;
+}
+
+.search-box input {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+}
+
 .admin-actions {
   display: flex;
   flex-wrap: wrap;

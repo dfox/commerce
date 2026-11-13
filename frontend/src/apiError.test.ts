@@ -28,6 +28,18 @@ describe("responseError", () => {
     assert.equal(error.message, "Why it shouldn't be handled is required");
   });
 
+  test("names the search box when what was typed is too long", async () => {
+    const error = await responseError(
+      jsonResponse(
+        { code: "INVALID_QUERY", problems: [{ field: "q", error: "MAX_LENGTH_EXCEEDED", expected: 200, actual: 201 }] },
+        400,
+      ),
+      "Could not load products",
+    );
+
+    assert.equal(error.message, "Search can be at most 200 characters, not 201");
+  });
+
   test("explains every shortage together", async () => {
     const error = await responseError(
       jsonResponse({

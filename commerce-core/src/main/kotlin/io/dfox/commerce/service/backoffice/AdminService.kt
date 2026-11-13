@@ -17,12 +17,17 @@ import io.dfox.commerce.service.*
 import io.dfox.commerce.service.backoffice.AdminServiceError.*
 import io.dfox.commerce.service.reporting.ProductSales
 import io.dfox.commerce.service.reporting.ProductSalesReport
+import io.dfox.commerce.service.catalog.search.ProductCursor
+import io.dfox.commerce.service.catalog.search.ProductQuery
+import io.dfox.commerce.service.catalog.search.ProductSearch
+import io.dfox.commerce.service.catalog.search.SortLanguage
 import java.math.BigDecimal
 import kotlin.time.Instant
 import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsufficientStock
 
 class AdminService(
     private val productRepository: ProductRepository,
+    private val productSearch: ProductSearch,
     private val inventory: Inventory,
     private val orderRepository: OrderRepository,
     private val productSales: ProductSalesReport,
@@ -30,9 +35,17 @@ class AdminService(
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
-    /** A page of products in SKU order, after [after] or from the first, each with its stock */
-    suspend fun findProducts(after: Sku? = null): Page<AdminProductView, Sku> {
-        val products = productRepository.findPage(after, Page.SIZE)
+    /**
+     * A page of the products that [query] matches, in order of their names in [language], after
+     * [after] or from the first, each with its stock. The search can be a moment behind the
+     * catalog, so a product just created can take a moment to be listed.
+     */
+    suspend fun findProducts(
+        language: SortLanguage,
+        query: ProductQuery = ProductQuery.EVERY,
+        after: ProductCursor? = null
+    ): Page<AdminProductView, ProductCursor> {
+        val products = productSearch.findPage(productRepository, query, language, after)
         val stock = inventory.findStock(products.items.map { it.id }.toSet(), clock())
         return products.map { product -> AdminProductView(product, stock.getValue(product.id)) }
     }
@@ -65,6 +78,17 @@ class AdminService(
         val sales = productSales.rebuild()
         serviceLog.recordEvent(SalesRebuilt(clock(), sales.orders))
         return viewOf(sales)
+    }
+
+    /**
+     * Writes every product into the search again from the products topic, and returns how many
+     * there were. It's how a search that has fallen out of step is put right, since it holds
+     * nothing that the topic doesn't.
+     */
+    suspend fun rebuildSearch(): Int {
+        val products = productSearch.rebuild()
+        serviceLog.recordEvent(SearchRebuilt(clock(), products))
+        return products
     }
 
     /** How far events have got between contexts, which shows where any are stuck */

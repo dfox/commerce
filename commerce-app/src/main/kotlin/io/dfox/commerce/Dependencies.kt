@@ -26,6 +26,9 @@ import io.dfox.commerce.infrastructure.sales.checkout.EventSourcedCheckoutReposi
 import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
 import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
+import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
+import io.dfox.commerce.infrastructure.search.InMemorySearchIndex
+import io.dfox.commerce.infrastructure.search.SearchIndex
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.sales.cart.CartService
 import io.dfox.commerce.service.sales.checkout.CheckoutService
@@ -93,6 +96,8 @@ open class Dependencies(
         FakePaymentProcessor(topics.aggregateLogOf(topics.paymentWebhooks), store),
     val deadLetterRepository: DeadLetterRepository =
         EventSourcedDeadLetterRepository(topics.aggregateLogOf(topics.deadLetters), store),
+    // Where the product search keeps products, which it can build again from their topic
+    searchIndex: SearchIndex = InMemorySearchIndex(IndexedProductSearch.SORTS),
     jobInterval: Duration = 5.seconds,
     // A cart only expires after 30 days, so an hour late makes no difference
     cartExpiryInterval: Duration = 1.hours
@@ -100,9 +105,23 @@ open class Dependencies(
     /** Inventory's steps across products, which the services share */
     val inventory = Inventory(inventoryRepository, reservationRepository, restockRepository)
 
+    // The dead letter service replays through the subscriptions, which record what they give up
+    // on through the service, so they're given this, which only finds the service once one does
+    private val deadLetterRecorder = DeadLetterRecorder { deadLettered -> recordDeadLetter(deadLettered) }
+
+    val productSearch = IndexedProductSearch(
+        products = topics.products,
+        productRepository,
+        index = searchIndex,
+        serviceLog = serviceLog("product-search"),
+        deadLetters = deadLetterRecorder,
+        ownership = topics.ownership
+    )
+
     val cartService = CartService(
         cartRepository,
         productRepository,
+        productSearch,
         inventory,
         checkoutRepository,
         serviceLog = serviceLog("cart")
@@ -123,10 +142,6 @@ open class Dependencies(
     val inventoryService = InventoryService(inventory, serviceLog("inventory"))
 
     val refundService = RefundService(paymentProcessor, refundRepository, serviceLog("refund"))
-
-    // The dead letter service replays through the subscriptions, which record what they give up
-    // on through the service, so they're given this, which only finds the service once one does
-    private val deadLetterRecorder = DeadLetterRecorder { deadLettered -> recordDeadLetter(deadLettered) }
 
     val productSales = StoredProductSalesReport(
         salesLog = topics.sales,
@@ -152,7 +167,8 @@ open class Dependencies(
             subscription("sales-from-payments", topics.payments, returnService::handle),
             // The processor's webhooks, which finish a sale whose request stopped after paying
             subscription("sales-from-payment-webhooks", topics.paymentWebhooks, checkoutService::handle),
-            productSales.subscription
+            productSales.subscription,
+            productSearch.subscription
         ),
         deadLetters = deadLetterRepository
     )
@@ -161,6 +177,7 @@ open class Dependencies(
 
     val adminService = AdminService(
         productRepository,
+        productSearch,
         inventory,
         orderRepository,
         productSales,
@@ -272,8 +289,9 @@ open class Dependencies(
     private fun owns(log: EventLog<*>, key: Any): Boolean = topics.ownership.owns(log.streamOfKey(key.toString()))
 
     /**
-     * Seeds the shop the first time it starts, and builds the sales again. Everything else is
-     * saved in its topic and rebuilt from it, so a later start finds the seed data already there:
+     * Seeds the shop the first time it starts, and builds the sales and the search if they're new.
+     * Everything else is saved in its topic and rebuilt from it, so a later start finds the seed
+     * data already there:
      * a product whose SKU or ID is taken was seeded before, and is passed over. Its stock is
      * received only if it has never had any, which also finishes a seed that stopped between
      * saving a product and receiving its stock. Each node seeds only what it owns, so that
@@ -311,8 +329,12 @@ open class Dependencies(
             }
 
             // A new store has no sales, but their subscription carries on from where it got to,
-            // so they're built from every sale before it starts, by one node
-            onSweeper { productSales.buildIfNew() }
+            // so they're built from every sale before it starts, by one node. The same goes for a
+            // new search index, which also holds what was seeded before its subscription ran.
+            onSweeper {
+                productSales.buildIfNew()
+                productSearch.buildIfNew()
+            }
         }
     }
 

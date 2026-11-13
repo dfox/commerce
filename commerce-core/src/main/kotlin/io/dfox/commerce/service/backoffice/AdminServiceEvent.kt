@@ -10,3 +10,9 @@ data class SalesRebuilt(
     override val createdAt: Instant,
     val orders: Int
 ): AdminServiceEvent
+
+/** The product search was written again from the products topic, holding [products] products */
+data class SearchRebuilt(
+    override val createdAt: Instant,
+    val products: Int
+): AdminServiceEvent

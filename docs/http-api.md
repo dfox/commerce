@@ -8,7 +8,7 @@ The API serves two audiences: the shop, used by shoppers, and the admin page. He
 
 | Method and path | Purpose |
 |---|---|
-| `GET /products` | A page of products in SKU order, with availability. See [Long lists come in pages](#long-lists-come-in-pages). |
+| `GET /products` | A page of products in order of their names in the request's language, with availability. `?q=…` finds only those it matches. See [Long lists come in pages](#long-lists-come-in-pages) and [Finding products](#finding-products). |
 | `POST /carts` | Make an empty cart for a new shopper, and return it with 201. See [Guest carts](domain.md#guest-carts-and-how-they-expire). |
 | `GET /cart/{id}` | The cart with product details, or 404 for an unknown or expired cart |
 | `POST /cart/{id}/items` | Add a product, summing with any existing quantity |
@@ -25,12 +25,13 @@ The API serves two audiences: the shop, used by shoppers, and the admin page. He
 | `POST /admin/orders/{id}/returns` | Start returning items from an order, as `{"requestId":…,"lines":[{"productId":…,"quantity":1}]}`, where `requestId` is a UUID the client makes once and sends again with any retry. Returns 201 with the order, with the return `STARTED`, and how many of each line can still come back. The same request sent again returns the order without starting a second return, and sent again with other items is 409 `RETURN_REQUEST_REUSED`. Inventory, payments and sales finish it on their own a moment later. See [Returns](returns.md). |
 | `GET /admin/sales` | Units sold and revenue for each product that has sold, best seller first, and how many orders they're counted from. It can be a moment behind the latest order. |
 | `POST /admin/sales/rebuild` | Throw the sales away and build them again from everything in sales' log, and return them |
+| `POST /admin/search/rebuild` | Write every product into the product search again from the products topic, and return how many there were, as `{"products":14}` |
 | `GET /admin/subscriptions` | How far events have got between contexts: for each subscription, its progress in each partition, its backlog, how many of its dead letters are waiting, and its latest error |
 | `POST /admin/subscriptions/{name}/replay` | Replay every dead letter waiting from the subscription, oldest first, and say how many were replayed, failed again, or were left behind an older one with the same key that failed |
 | `GET /admin/dead-letters` | A page of the dead letters that are waiting, oldest first, each with where its record is and why it failed. See [Dead letters](processes.md#dead-letters). |
 | `POST /admin/dead-letters/{id}/replay` | Hand the record to its subscription again, and return the dead letter, replayed. 409 `REPLAY_FAILED` with the reason if it fails again, which leaves it waiting, and 409 `EARLIER_DEAD_LETTER_WAITING` if an older one with the same key has to be dealt with first. |
 | `POST /admin/dead-letters/{id}/dismiss` | Set it aside for good, as `{"reason":…}`, without handling it. 400 `INVALID_DISMISSAL` without a reason. |
-| `GET /admin/products` | A page of products in SKU order, with their versions and stock levels |
+| `GET /admin/products` | A page of products in order of their names in the request's language, with their versions and stock levels. `?q=…` finds only those it matches |
 | `GET /admin/products/{id}` | One product with its version and stock levels, or 404 |
 | `POST /admin/products` | Create a product, with no stock. Returns 201. |
 | `PUT /admin/products/{id}` | Change a product's translations and price, sending the version that was read |
@@ -47,13 +48,19 @@ The `api` package has its own wire types, separate from the domain ones. That wa
 
 A store with 12 products can send them all at once. A store with 12,000 can't, and its order history grows every day. So the product and order lists each return a page of at most 50, as `{"items":[…],"next":"…"}`. To get the next page, the client sends `next` back as `?after=…`. On the last page, `next` is null.
 
-A page starts after a place in the list, not after a count of items. `next` is the last item's place in the list's order: its SKU for products, and when it was placed plus its ID for orders. Think about what an offset would do here. If the admin is looking at orders 51 to 100 and a new order comes in, every order shifts down by one, and the next page shows order 100 again. Starting after a place avoids that, so nothing is shown twice or skipped. It also means a database could read a page straight from an index.
+A page starts after a place in the list, not after a count of items. `next` is the last item's place in the list's order: its name and SKU for products, and when it was placed plus its ID for orders. Think about what an offset would do here. If the admin is looking at orders 51 to 100 and a new order comes in, every order shifts down by one, and the next page shows order 100 again. Starting after a place avoids that, so nothing is shown twice or skipped. It also means a database could read a page straight from an index.
 
-The order of each list is fixed. Products are in SKU order, not by name, because the order of names depends on the language, and each language would need its own index. Orders are newest first, and the ID breaks a tie between two placed at the same moment.
+The order of each list is fixed. Products are in order of their names, ignoring case and accents, with the SKU breaking a tie. A product's name depends on the language, so the order does too, and the product search keeps one for each language the shop is written in, English and Spanish. A request in any other language gets the nearest of those, or English. The search is a read model kept up from the products topic, so a product you've just created can take a moment to be listed. Orders are newest first, and the ID breaks a tie between two placed at the same moment.
 
 `next` is opaque on purpose. It's base64, so a client simply passes it back and never tries to build one, which leaves the server free to change what's inside it. One that can't be read gets a 400 with an empty body, the same as a malformed ID.
 
 The server picks the page size, `Page.SIZE`, so there's no limit parameter to check. A client that wants more makes more requests.
+
+## Finding products
+
+A shopper looking for a lamp shouldn't have to page through the whole catalog. So both product lists take `q`, which is whatever was typed in a search box. A product matches if `q` is the start of its SKU, or if every word of `q` is the start of a word in one of its names, in any language. Case and accents don't matter, so `lampara de` finds "Lámpara de escritorio", and a Spanish name finds a product for a reader in English, who then sees its English name. A blank `q`, or none at all, lists every product.
+
+The results come in the same pages, in the same order, as the whole list. To get the next page, send `q` again with `next` as `after`. A `next` only says where the last product was in the order, so it works whatever `q` is sent with it, but it only makes sense with the query it came from. A `q` longer than 200 characters gets a 400 with `INVALID_QUERY`, with the problem on the field `q`.
 
 ## Product changes in the cart
 
@@ -67,7 +74,7 @@ Each status code means one kind of failure, so a client can decide what to do fr
 
 | Status | Meaning | Body |
 |---|---|---|
-| 400 | Invalid input: a quantity or stock over the limit, an invalid product, a product version that doesn't exist, a return of nothing or of more than can come back, an unknown payment method, a malformed ID or body | `ApiError`, except for a malformed ID or body |
+| 400 | Invalid input: a quantity or stock over the limit, an invalid product, a search that's too long, a product version that doesn't exist, a return of nothing or of more than can come back, an unknown payment method, a malformed ID or body | `ApiError`, except for a malformed ID or body |
 | 402 | The card was declined | `ApiError` with the reason |
 | 404 | Unknown cart, checkout, product or cart item | Empty |
 | 409 | A valid request that conflicts with current state: the cart or product changed, insufficient stock, a checkout in progress or closed, products in the cart gone, changes already acknowledged, an order changed by another request, an empty cart, a duplicate SKU | `ApiError` |
@@ -79,7 +86,7 @@ A product's field problems are each a `FieldProblem` with a dotted path, a code 
 
 ## Language
 
-Product text in a response follows the request's `Accept-Language`, read with its weights. `es-MX` falls back to `es`, and then to the default language, `en`. A header that can't be read gets the default language. It isn't worth failing a request over. The routes resolve the language and pass it to the mapping, so services and the domain never see a current language.
+Product text in a response follows the request's `Accept-Language`, read with its weights. `es-MX` falls back to `es`, and then to the default language, `en`. A header that can't be read gets the default language. It isn't worth failing a request over. The routes resolve the language and pass it to the mapping, so services and the domain never see a current language. The one exception is the product lists' order, which depends on the language, so the route passes a `SortLanguage` to the service. The service only hands it to the search, and never reads text in it. [Product search](search.md#matching-and-order) explains why.
 
 ## Seed data
 

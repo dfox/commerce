@@ -40,8 +40,10 @@
     "orderPlaced": "Thank you! Your order has been placed."
   },
   "products": {
+    "search": "Search",
     "title": "Products",
     "empty": "No products available.",
+    "noMatches": "No products match “{{query}}”.",
     "sku": "Sku",
     "name": "Name",
     "description": "Description",
@@ -97,6 +99,7 @@
     "noSales": "Nothing has sold yet.",
     "unitsSold": "Units sold",
     "rebuildSales": "Rebuild from events",
+    "rebuildSearch": "Rebuild search",
     "countedFrom_one": "Counted from {{count}} order",
     "countedFrom_other": "Counted from {{count}} orders",
     "history": "History",
@@ -269,6 +272,7 @@
     "loadHistory": "Could not load the product history",
     "loadSales": "Could not load the sales",
     "rebuildSales": "Could not rebuild the sales",
+    "rebuildSearch": "Could not rebuild the search",
     "startReturn": "Could not return the items",
     "orderChanged": "This order has changed, so try again",
     "nothingToReturn": "Choose at least one item to return",

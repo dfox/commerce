@@ -1,5 +1,10 @@
 package io.dfox.commerce.http
 
+import io.ktor.server.response.respond
+import com.github.michaelbull.result.getOrElse
+import io.dfox.commerce.validation.FieldInvalid
+import io.dfox.commerce.service.catalog.search.ProductQuery
+import io.dfox.commerce.api.toApi
 import io.dfox.commerce.service.DomainEventFeed
 import io.dfox.commerce.api.ApiError
 import io.dfox.commerce.service.backoffice.AdminService
@@ -38,6 +43,16 @@ internal fun RoutingCall.languages(): List<Locale.LanguageRange> {
  */
 internal fun <C> RoutingCall.after(cursor: (String) -> C?): C? =
     request.queryParameters["after"]?.let { after -> cursor(after) ?: throw BadRequestException("Unreadable cursor: $after") }
+
+/**
+ * What the `q` query parameter asks to find, or every product if there's none. One that can't be
+ * a query is answered with 400 and its problems, and gives null, so the route stops there.
+ */
+internal suspend fun RoutingCall.productQuery(): ProductQuery? =
+    ProductQuery.of(request.queryParameters["q"].orEmpty()).getOrElse { error ->
+        respond(HttpStatusCode.BadRequest, ApiError.InvalidQuery(listOf(FieldInvalid("q", error)).toApi()))
+        null
+    }
 
 fun Application.configureRouting(
     cartService: CartService,

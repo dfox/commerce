@@ -40,8 +40,10 @@
     "orderPlaced": "¡Gracias! Se ha realizado tu pedido."
   },
   "products": {
+    "search": "Buscar",
     "title": "Productos",
     "empty": "No hay productos disponibles.",
+    "noMatches": "Ningún producto coincide con «{{query}}».",
     "sku": "SKU",
     "name": "Nombre",
     "description": "Descripción",
@@ -97,6 +99,7 @@
     "noSales": "Todavía no se ha vendido nada.",
     "unitsSold": "Unidades vendidas",
     "rebuildSales": "Reconstruir a partir de los eventos",
+    "rebuildSearch": "Reconstruir la búsqueda",
     "countedFrom_one": "Calculado a partir de {{count}} pedido",
     "countedFrom_many": "Calculado a partir de {{count}} pedidos",
     "countedFrom_other": "Calculado a partir de {{count}} pedidos",
@@ -275,6 +278,7 @@
     "loadHistory": "No se pudo cargar el historial del producto",
     "loadSales": "No se pudieron cargar las ventas",
     "rebuildSales": "No se pudieron reconstruir las ventas",
+    "rebuildSearch": "No se pudo reconstruir la búsqueda",
     "startReturn": "No se pudieron devolver los artículos",
     "orderChanged": "Este pedido ha cambiado, así que inténtalo de nuevo",
     "nothingToReturn": "Elige al menos un artículo para devolver",

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Clears what the application keeps on Kafka and Redis, for a fresh start: every topic and
-# consumer group named "commerce.", and every Redis key named "commerce:". A server never does this
-# itself, since a node that did as it started would delete the topics from under the others.
-# Other topics, groups and keys are left alone. The containers and their volumes are kept, so the
+# Clears what the application keeps on Kafka, Redis and OpenSearch, for a fresh start: every topic
+# and consumer group named "commerce.", every Redis key named "commerce:", and the product search's
+# index. A server never does this itself, since a node that did as it started would delete the
+# topics from under the others. Other topics, groups, keys and indexes are left alone. The search
+# goes too, since a rebuild only writes products, so one kept would still find those from before. The containers and their volumes are kept, so the
 # next ./start.sh makes the topics again and seeds the fixtures. Run `docker compose down -v`
 # instead to delete both servers' data.
 set -euo pipefail
@@ -23,18 +24,20 @@ wait_for() {
   local name=$1
   shift
   echo "Waiting for $name…"
-  for _ in $(seq 1 60); do
+  # OpenSearch can take a minute or more to start
+  for _ in $(seq 1 120); do
     if docker compose exec -T "$@" > /dev/null 2>&1; then
       return 0
     fi
     sleep 1
   done
-  echo "$name didn't answer within a minute. See: docker compose logs" >&2
+  echo "$name didn't answer within two minutes. See: docker compose logs" >&2
   exit 1
 }
 
 wait_for "Kafka on localhost:9092" kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
 wait_for "Redis on localhost:6379" redis redis-cli ping
+wait_for "OpenSearch on localhost:9200" opensearch curl -sf localhost:9200/_cluster/health
 
 kafka() {
   local tool=$1
@@ -56,5 +59,8 @@ done
 
 echo "Deleting Redis keys under commerce:"
 docker compose exec -T redis sh -c "redis-cli --scan --pattern 'commerce:*' --count 1000 | xargs -r redis-cli unlink > /dev/null"
+
+echo "Deleting the OpenSearch index commerce-products"
+docker compose exec -T opensearch curl -s -o /dev/null -X DELETE localhost:9200/commerce-products
 
 echo "Reset done"

@@ -216,7 +216,8 @@ export function App() {
   const { errors, showError, dismissError } = useErrorBands();
   const [notice, setNotice] = useState<string | null>(null);
   const [productsVersion, setProductsVersion] = useState(0);
-  const products = useProducts(productsVersion, showError);
+  const [query, setQuery] = useState("");
+  const products = useProducts(productsVersion, query, showError);
 
   useEffect(() => {
     document.title = t("pageTitle");
@@ -314,6 +315,8 @@ export function App() {
         <div className="columns">
           <ProductList
             list={products}
+            query={query}
+            onSearch={setQuery}
             cartQuantities={cartQuantities}
             canAdd={canUpdate}
             onAdd={(productId) => runCartAction((id) => addCartItem(id, productId))}

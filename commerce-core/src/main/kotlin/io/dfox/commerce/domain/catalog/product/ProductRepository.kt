@@ -2,7 +2,6 @@ package io.dfox.commerce.domain.catalog.product
 
 import io.dfox.commerce.domain.catalog.published.ProductId
 import com.github.michaelbull.result.Result
-import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.catalog.published.Sku
 
 interface ProductRepository {
@@ -12,11 +11,6 @@ interface ProductRepository {
      */
     fun newId(sku: Sku): ProductId
 
-    /**
-     * Up to [size] products in SKU order, starting after [after], or with the first if it's null.
-     * A product created since with a SKU after [after] is on a later page.
-     */
-    suspend fun findPage(after: Sku?, size: Int): Page<Product, Sku>
     suspend fun findById(id: ProductId): Product?
 
     /** The product with [sku], or null if no product has it */

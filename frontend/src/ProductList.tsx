@@ -4,6 +4,7 @@ import { httpError } from "./apiError";
 import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
 import { pagePath, type Page } from "./paging";
+import { SearchBox } from "./SearchBox";
 import { ShowMore } from "./ShowMore";
 import { usePagedList, type PagedList } from "./usePagedList";
 
@@ -16,8 +17,8 @@ type Product = {
   available: number;
 };
 
-async function fetchProducts(after: string | null, signal?: AbortSignal): Promise<Page<Product>> {
-  const response = await apiFetch(pagePath("/products", after), { signal });
+async function fetchProducts(after: string | null, query: string, signal?: AbortSignal): Promise<Page<Product>> {
+  const response = await apiFetch(pagePath("/products", after, query), { signal });
   if (!response.ok) {
     throw httpError(i18n.t("errors.loadProducts"), response);
   }
@@ -25,17 +26,26 @@ async function fetchProducts(after: string | null, signal?: AbortSignal): Promis
 }
 
 // Changing the version reloads the products, because their availability may have changed
-export function useProducts(version: number, onError: (message: string) => void): PagedList<Product> {
-  return usePagedList(fetchProducts, version, onError);
+export function useProducts(
+  version: number,
+  query: string,
+  onError: (message: string) => void,
+): PagedList<Product> {
+  return usePagedList((after, signal) => fetchProducts(after, query, signal), version, onError, query);
 }
 
 export function ProductList({
   list,
+  query,
+  onSearch,
   cartQuantities,
   canAdd,
   onAdd,
 }: {
   list: PagedList<Product>;
+  // What the list was searched for, which is blank for every product
+  query: string;
+  onSearch: (query: string) => void;
   // How many of each product the cart holds. Adding to a cart doesn't reserve stock, so this is
   // shown beside what's available rather than subtracted from it.
   cartQuantities: Map<string, number>;
@@ -48,11 +58,10 @@ export function ProductList({
   return (
     <section>
       <h2>{t("products.title")}</h2>
+      <SearchBox onSearch={onSearch} />
       {state.status === "loading" && <p>{t("loading")}</p>}
       {state.status === "error" && <p>{state.message}</p>}
-      {state.status === "loaded" && state.items.length === 0 && (
-        <p>{t("products.empty")}</p>
-      )}
+      {state.status === "loaded" && state.items.length === 0 && <NoProducts query={query} />}
       {state.status === "loaded" && state.items.length > 0 && (
         <div className="scrollable">
           <table>
@@ -100,5 +109,16 @@ export function ProductList({
         </div>
       )}
     </section>
+  );
+}
+
+/** Why the list is empty, which is announced, since it can follow a search typed a moment ago */
+export function NoProducts({ query }: { query: string }) {
+  const { t } = useTranslation();
+
+  return (
+    <p role="status">
+      {query.trim() === "" ? t("products.empty") : t("products.noMatches", { query: query.trim() })}
+    </p>
   );
 }

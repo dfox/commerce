@@ -43,6 +43,8 @@ include(
     "commerce-kafka",
     "commerce-store",
     "commerce-redis",
+    "commerce-search",
+    "commerce-opensearch",
     "commerce-infrastructure",
     "commerce-http",
     "commerce-app"

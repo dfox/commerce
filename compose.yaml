@@ -1,17 +1,19 @@
-# A broker and a store for running the application on Kafka and Redis:
+# A broker, a store and a search for running the application on Kafka, Redis and OpenSearch:
 #
 #   ./start.sh
 #
-# which runs these, waiting for the broker and Redis in between:
+# which runs these, waiting for each server in between:
 #
 #   docker compose up -d
-#   KAFKA_BOOTSTRAP_SERVERS=localhost:9092 REDIS_URL=redis://localhost:6379 ./gradlew run
+#   KAFKA_BOOTSTRAP_SERVERS=localhost:9092 REDIS_URL=redis://localhost:6379 \
+#     OPENSEARCH_URL=http://localhost:9200 ./gradlew run
 #
 # ./start-cluster.sh runs three servers instead, behind the balancer below, which only starts with
 # the `cluster` profile.
 #
 # The topics are the record of truth, and Redis keeps the repositories' copy of them, so both are
 # kept in volumes, which outlive `docker compose down`. `docker compose down -v` deletes them.
+# OpenSearch has no volume: the search is built again from the products topic whenever it's empty.
 services:
   kafka:
     image: apache/kafka:4.4.0
@@ -47,6 +49,17 @@ services:
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     volumes:
       - redis-data:/data
+
+  opensearch:
+    image: opensearchproject/opensearch:3.9.0
+    ports:
+      - "9200:9200"
+    environment:
+      discovery.type: single-node
+      # Plain HTTP with no password, since only the application on this machine reaches it
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
 
   # Spreads requests across the three servers that start-cluster.sh runs on this machine, on ports
   # 8081 to 8083, so the shop is on localhost:8080 just as with one server

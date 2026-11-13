@@ -1,5 +1,12 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.service.catalog.search.ProductQuery
+import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
+import io.dfox.commerce.infrastructure.search.InMemorySearchIndex
+import io.dfox.commerce.infrastructure.search.SearchCursor
+import io.dfox.commerce.infrastructure.search.SearchIndex
+import io.dfox.commerce.infrastructure.search.SearchPage
+import kotlin.time.Duration.Companion.milliseconds
 import io.dfox.commerce.infrastructure.messaging.types
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.checkout.CheckoutEnded
@@ -141,12 +148,15 @@ class ServerTest {
         block: suspend ApplicationTestBuilder.(Dependencies) -> Unit
     ) = testApplication {
         val topics = Topics()
+        val searchIndex = CaughtUpSearchIndex()
         val dependencies = Dependencies(
             topics = topics,
             cartRepository = repository ?: EventSourcedCartRepository(AggregateLog(topics.carts)),
             productRepository = productRepository ?: EventSourcedProductRepository(AggregateLog(topics.products)),
-            paymentProcessor = paymentProcessor ?: FakePaymentProcessor(AggregateLog(topics.paymentWebhooks))
+            paymentProcessor = paymentProcessor ?: FakePaymentProcessor(AggregateLog(topics.paymentWebhooks)),
+            searchIndex = searchIndex
         )
+        searchIndex.search = dependencies.productSearch
 
         application {
             configureSerialization()
@@ -188,7 +198,9 @@ class ServerTest {
 
     /** The app as it starts for real, with only the seeded data */
     private fun seededServerTest(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
-        val dependencies = Dependencies()
+        val searchIndex = CaughtUpSearchIndex()
+        val dependencies = Dependencies(searchIndex = searchIndex)
+        searchIndex.search = dependencies.productSearch
 
         application {
             configureSerialization()
@@ -204,6 +216,26 @@ class ServerTest {
         }
 
         block()
+    }
+
+    /**
+     * An index in memory whose searches first wait until [search]'s subscription has handled every
+     * product saved so far. It runs in the background, and tests list products straight after
+     * saving them, which the shop's own lag would otherwise make a race.
+     */
+    private class CaughtUpSearchIndex(
+        private val delegate: SearchIndex = InMemorySearchIndex(IndexedProductSearch.SORTS)
+    ) : SearchIndex by delegate {
+        lateinit var search: IndexedProductSearch
+
+        override suspend fun find(text: String, sort: String, after: SearchCursor?, limit: Int): SearchPage {
+            withTimeout(10.seconds) {
+                while (search.subscription.progress().backlog > 0) {
+                    delay(10.milliseconds)
+                }
+            }
+            return delegate.find(text, sort, after, limit)
+        }
     }
 
     private suspend fun Dependencies.saveProduct(id: ProductId, name: String = "Product $id", stock: Int = 100) {
@@ -692,8 +724,8 @@ class ServerTest {
         assertEquals(HttpStatusCode.OK, response.status)
 
         val products = response.toProducts()
-        val skus = products.map { it.sku }
-        assertEquals(skus.sorted(), skus)
+        val names = products.map { it.name }
+        assertEquals(names.sortedBy { it.lowercase() }, names)
         assertEquals(
             ApiProduct(
                 id = product.value,
@@ -1263,7 +1295,7 @@ class ServerTest {
     }
 
     @Test
-    fun `products are in SKU order whatever the language`() = serverTest { dependencies ->
+    fun `products are in order of their names in the reader's language`() = serverTest { dependencies ->
         listOf("Zapato" to "C", "Árbol" to "A", "Barco" to "B").forEachIndexed { index, (spanish, english) ->
             val _ = dependencies.adminService.createProduct(
                 "SORT-$index",
@@ -1280,10 +1312,10 @@ class ServerTest {
         fun names(products: List<ApiProduct>) = products.filter { it.sku.startsWith("SORT-") }.map { it.name }
 
         assertEquals(
-            listOf("Zapato", "Árbol", "Barco"),
+            listOf("Árbol", "Barco", "Zapato"),
             names(client.get("/products") { header(HttpHeaders.AcceptLanguage, "es") }.toProducts())
         )
-        assertEquals(listOf("C", "A", "B"), names(client.get("/products").toProducts()))
+        assertEquals(listOf("A", "B", "C"), names(client.get("/products").toProducts()))
     }
 
     @Test
@@ -1299,9 +1331,85 @@ class ServerTest {
         assertEquals(Page.SIZE, first.items.size)
         assertNull(second.next)
         val skus = (first.items + second.items).map { it.sku }
-        assertEquals(skus.sorted(), skus)
+        val names = (first.items + second.items).map { it.name }
+        assertEquals(names.sortedBy { it.lowercase() }, names)
         assertEquals(skus.distinct(), skus)
         assertTrue(skus.containsAll(List(Page.SIZE + 5) { "PAGE-${it.toString().padStart(3, '0')}" }))
+    }
+
+    @Test
+    fun `products are found by the start of their SKU or of a word of their name`() = serverTest { dependencies ->
+        // Words that none of the seeded products have
+        dependencies.productRepository.saveNew(ProductId.random(), name = "Quokka lamp", sku = "QUOKKA-1")
+        dependencies.productRepository.saveNew(ProductId.random(), name = "Wombat chair", sku = "WOMBAT-1")
+
+        suspend fun found(path: String, query: String) =
+            client.get(path) { parameter("q", query) }.toPage<ApiProduct>().items.map { it.sku }
+
+        assertEquals(listOf("QUOKKA-1"), found("/products", "quok"))
+        assertEquals(listOf("WOMBAT-1"), found("/products", "wombat-"))
+        assertEquals(listOf("QUOKKA-1"), client.get("/admin/products") { parameter("q", "QUOKKA LA") }.toPage<ApiAdminProduct>().items.map { it.sku })
+        assertEquals(emptyList(), found("/products", "sofa"))
+    }
+
+    @Test
+    fun `a product is found by its name in any language and shown in the reader's`() = serverTest { dependencies ->
+        val _ = dependencies.adminService.createProduct(
+            "QUOKKA-1",
+            ProductTranslations.of(
+                mapOf(
+                    ProductTranslations.DEFAULT_LOCALE to ProductText.of("Quokka lamp", "A lamp").unwrap(),
+                    Locale.forLanguageTag("es") to ProductText.of("Lámpara de quokka", "Una lámpara").unwrap()
+                )
+            ).unwrap().toInput(),
+            cents(100)
+        ).unwrap()
+
+        val found = client.get("/products") { parameter("q", "lampara de quo") }.toProducts()
+
+        assertEquals(listOf("Quokka lamp"), found.map { it.name })
+    }
+
+    @Test
+    fun `following next keeps to what the query matches`() = serverTest { dependencies ->
+        repeat(Page.SIZE + 5) { index ->
+            dependencies.productRepository.saveNew(ProductId.random(), name = "Quokka $index", sku = "QUOKKA-$index")
+        }
+
+        val first = client.get("/products") { parameter("q", "quokka") }.toPage<ApiProduct>()
+        val second = client.get("/products") {
+            parameter("q", "quokka")
+            parameter("after", assertNotNull(first.next))
+        }.toPage<ApiProduct>()
+
+        assertNull(second.next)
+        val skus = (first.items + second.items).map { it.sku }
+        assertEquals(List(Page.SIZE + 5) { "QUOKKA-$it" }.toSet(), skus.toSet())
+        assertEquals(skus.distinct(), skus)
+    }
+
+    @Test
+    fun `a query longer than the limit is a bad request naming it`() = serverTest {
+        listOf("/products", "/admin/products").forEach { path ->
+            val response = client.get(path) { parameter("q", "a".repeat(ProductQuery.MAX_LENGTH + 1)) }
+
+            assertEquals(HttpStatusCode.BadRequest, response.status, path)
+            assertErrorBody(
+                """{"code":"INVALID_QUERY","problems":[{"field":"q","error":"MAX_LENGTH_EXCEEDED","expected":200,"actual":201}]}""",
+                response
+            )
+        }
+    }
+
+    @Test
+    fun `rebuilding the search writes every product again and says how many`() = serverTest {
+        val listed = client.get("/admin/products").toPage<ApiAdminProduct>().items
+
+        val response = client.post("/admin/search/rebuild")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(commerceObjectMapper.readTree("""{"products":${listed.size}}"""), commerceObjectMapper.readTree(response.bodyAsText()))
+        assertEquals(listed, client.get("/admin/products").toPage<ApiAdminProduct>().items)
     }
 
     @Test

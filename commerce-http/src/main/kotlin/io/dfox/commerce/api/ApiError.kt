@@ -76,6 +76,9 @@ sealed class ApiError(val code: String) {
 
     data class InvalidDismissal(val problems: List<FieldProblem>): ApiError("INVALID_DISMISSAL")
 
+    /** What was typed to find products can't be a query, such as one that's too long */
+    data class InvalidQuery(val problems: List<FieldProblem>): ApiError("INVALID_QUERY")
+
     data class Shortage(
         val productId: Uuid,
         val name: String,

@@ -24,20 +24,34 @@ import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.ServiceEvent
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.findEvery
+import io.dfox.commerce.service.findPage
+import io.dfox.commerce.service.catalog.search.ProductCursor
+import io.dfox.commerce.service.catalog.search.ProductQuery
+import io.dfox.commerce.service.catalog.search.ProductSearch
+import io.dfox.commerce.service.catalog.search.SortLanguage
 import io.dfox.commerce.service.now
 import io.dfox.commerce.service.sales.checkout.releaseEndedCheckout
 
 class CartService(
     private val cartRepository: CartRepository,
     private val productRepository: ProductRepository,
+    private val productSearch: ProductSearch,
     private val inventory: Inventory,
     private val checkoutRepository: CheckoutRepository,
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
-    /** A page of products in SKU order, after [after] or from the first, with how many of each are available */
-    suspend fun findProducts(after: Sku? = null): Page<ProductView, Sku> {
-        val products = productRepository.findPage(after, Page.SIZE)
+    /**
+     * A page of the products that [query] matches, in order of their names in [language], after
+     * [after] or from the first, with how many of each are available. The search can be a moment
+     * behind the catalog, but each product is as the catalog has it now.
+     */
+    suspend fun findProducts(
+        language: SortLanguage,
+        query: ProductQuery = ProductQuery.EVERY,
+        after: ProductCursor? = null
+    ): Page<ProductView, ProductCursor> {
+        val products = productSearch.findPage(productRepository, query, language, after)
         val availability = findAvailability(products.items.map { it.id }.toSet())
         return products.map { product -> ProductView(product, availability.getValue(product.id)) }
     }

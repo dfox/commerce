@@ -65,43 +65,6 @@ class EventSourcedProductRepositoryTest {
     }
 
     @Test
-    fun testAPageIsInSkuOrderWhateverTheNames() = runBlocking {
-        repository.save(created(ProductId.random(), "B", "Anvil")).unwrap()
-        repository.save(created(ProductId.random(), "A", "Bottle")).unwrap()
-
-        val page = repository.findPage(after = null, size = 10)
-
-        assertEquals(listOf("Bottle", "Anvil"), page.items.map { it.name })
-        assertNull(page.next)
-    }
-
-    @Test
-    fun testEachPageStartsAfterTheLastSkuOfTheOneBefore() = runBlocking {
-        listOf("C", "A", "E", "B", "D").forEach { sku -> repository.save(created(ProductId.random(), sku)).unwrap() }
-
-        val first = repository.findPage(after = null, size = 2)
-        val second = repository.findPage(first.next, size = 2)
-        val last = repository.findPage(second.next, size = 2)
-
-        assertEquals(listOf("A", "B"), first.items.map { it.sku.value })
-        assertEquals(sku("B"), first.next)
-        assertEquals(listOf("C", "D"), second.items.map { it.sku.value })
-        assertEquals(listOf("E"), last.items.map { it.sku.value })
-        assertNull(last.next)
-    }
-
-    @Test
-    fun testAProductCreatedBeforeAPageStartsIsntOnIt() = runBlocking {
-        listOf("B", "D").forEach { sku -> repository.save(created(ProductId.random(), sku)).unwrap() }
-        val first = repository.findPage(after = null, size = 1)
-
-        repository.save(created(ProductId.random(), "A")).unwrap()
-        repository.save(created(ProductId.random(), "C")).unwrap()
-
-        assertEquals(listOf("C", "D"), repository.findPage(first.next, size = 10).items.map { it.sku.value })
-    }
-
-    @Test
     fun testFindEventsReturnsHistoryFromTheSequenceNumber() = runBlocking {
         val created = created()
         val first = updated(1)
@@ -125,7 +88,7 @@ class EventSourcedProductRepositoryTest {
     @Test
     fun testUpdatingAnUnknownProductFails() = runBlocking {
         assertEquals(ProductNotFound(id), repository.save(updated(1)).getError())
-        assertEquals(emptyList(), repository.findPage(after = null, size = 10).items)
+        assertNull(repository.findById(id))
     }
 
     @Test
@@ -158,7 +121,7 @@ class EventSourcedProductRepositoryTest {
         }.awaitAll()
 
         assertEquals(1, results.count { it.isOk })
-        assertEquals(1, repository.findPage(after = null, size = 10).items.size)
+        val _ = assertNotNull(repository.findBySku(sku("SKU-1")))
     }
 
     @Test
@@ -214,7 +177,7 @@ class EventSourcedProductRepositoryTest {
 
         assertEquals(repository.findById(id), rebuilt.findById(id))
         assertEquals("Lamp", rebuilt.findVersion(id, 0)?.name)
-        assertEquals(listOf(id), rebuilt.findPage(after = null, size = 10).items.map { it.id })
+        assertEquals(id, rebuilt.findBySku(sku("SKU-1"))?.id)
         assertEquals(DuplicateSku(sku("SKU-1")), rebuilt.save(created(ProductId.random())).getError())
     }
 

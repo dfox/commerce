@@ -10,6 +10,8 @@ dependencies {
     // Repositories take the topics they save to and the store they keep their copy in
     api(project(":commerce-messaging"))
     api(project(":commerce-store"))
+    // The product search takes the index it keeps products in
+    api(project(":commerce-search"))
     // Nodes send each other events and stock changes as the same Avro the topics use
     implementation(project(":commerce-avro"))
     // Other nodes reach this one's requests through a Ktor route

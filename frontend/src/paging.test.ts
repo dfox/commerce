@@ -22,6 +22,18 @@ describe("pagePath", () => {
   test("passes the cursor on as it is, escaped for the URL", () => {
     assert.equal(pagePath("/admin/orders", "a+b/c="), "/admin/orders?after=a%2Bb%2Fc%3D");
   });
+
+  test("asks for only what the query finds, with the cursor after it", () => {
+    assert.equal(pagePath("/products", "abc", "desk lamp"), "/products?q=desk+lamp&after=abc");
+  });
+
+  test("escapes the query, since it's whatever was typed", () => {
+    assert.equal(pagePath("/products", null, "lamp & shade?"), "/products?q=lamp+%26+shade%3F");
+  });
+
+  test("leaves out a blank query, which finds every product", () => {
+    assert.equal(pagePath("/products", null, "   "), "/products");
+  });
 });
 
 describe("loadPages", () => {

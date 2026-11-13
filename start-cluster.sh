@@ -1,34 +1,36 @@
 #!/usr/bin/env bash
-# Runs the application as a cluster of three servers on Kafka and Redis: starts both from
-# compose.yaml, builds the application, starts a server on each of ports 8081 to 8083, and puts a
+# Runs the application as a cluster of three servers on Kafka, Redis and OpenSearch: starts them
+# from compose.yaml, builds the application, starts a server on each of ports 8081 to 8083, and puts a
 # balancer in front of them on port 8080. Each server owns a share of the topics' partitions and
 # sends what it doesn't own to the server that does (see docs/cluster.md). Their logs are in
-# build/cluster. Ctrl-C stops the servers and the balancer, and leaves Kafka and Redis running.
+# build/cluster. Ctrl-C stops the servers and the balancer, and leaves the rest running.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
 NODES=(8081 8082 8083)
 
-docker compose up -d kafka redis
+docker compose up -d kafka redis opensearch
 
 # A container is up before the server inside it can take connections
 wait_for() {
   local name=$1
   shift
   echo "Waiting for $name…"
-  for _ in $(seq 1 60); do
+  # OpenSearch can take a minute or more to start
+  for _ in $(seq 1 120); do
     if docker compose exec -T "$@" > /dev/null 2>&1; then
       return 0
     fi
     sleep 1
   done
-  echo "$name didn't answer within a minute. See: docker compose logs" >&2
+  echo "$name didn't answer within two minutes. See: docker compose logs" >&2
   exit 1
 }
 
 wait_for "Kafka on localhost:9092" kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
 wait_for "Redis on localhost:6379" redis redis-cli ping
+wait_for "OpenSearch on localhost:9200" opensearch curl -sf localhost:9200/_cluster/health
 
 # One build that every server runs, rather than three Gradle runs at once
 ./gradlew :commerce-app:installDist
@@ -44,7 +46,8 @@ stop() {
 trap stop EXIT
 
 for port in "${NODES[@]}"; do
-  KAFKA_BOOTSTRAP_SERVERS=localhost:9092 REDIS_URL=redis://localhost:6379 COMMERCE_PORT=$port \
+  KAFKA_BOOTSTRAP_SERVERS=localhost:9092 REDIS_URL=redis://localhost:6379 OPENSEARCH_URL=http://localhost:9200 \
+    COMMERCE_PORT=$port \
     commerce-app/build/install/commerce-app/bin/commerce-app > "build/cluster/node-$port.log" 2>&1 &
   pids+=($!)
   echo "Server on localhost:$port, logging to build/cluster/node-$port.log"
