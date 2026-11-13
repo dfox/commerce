@@ -64,7 +64,7 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
 
     private val projecting = Mutex()
 
-    // What other nodes may ask this one to do at a key's owner, by path, from [atOwner]
+    // The saves other nodes may send this one, by path, from [saves]
     private val ownerRequests = mutableMapOf<String, suspend (ByteArray) -> NodeAnswer>()
 
     // How many runs of the projection have begun and ended. Each run begins and ends under
@@ -157,55 +157,97 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
             NodeAnswer.NotOwner
         }
 
-    /**
-     * A request about one key that only the node owning the key's stream may carry out, such as a
-     * change to a product's stock. Calling what this returns runs [block] holding the key's lock,
-     * here if this node owns the key, and otherwise on the node that does, which [encode] and
-     * [decode] carry the request to. What the owner refused is read back as one of [family], so a
-     * caller sees the same error wherever it runs.
-     *
-     * The path that other nodes send it to is registered here, with the same [block], so a
-     * repository can't carry it out on one node and forget to answer the others.
-     */
-    protected fun <R : Any, F : DomainError> atOwner(
+    /** [saves] for a save whose only answer is that it was made, or what the owner refused */
+    protected fun <R : Any, F : DomainError> saves(
         name: String,
         keyOf: (R) -> K,
         encode: (R) -> ByteArray,
         decode: (ByteArray) -> Result<R, EventDecodeFailed>,
         family: KClass<F>,
-        block: suspend (R) -> Result<Unit, F>
-    ): suspend (R) -> Result<Unit, F> {
-        val path = "$name/${aggregates.log.name}"
-        val streamOf = { request: R -> aggregates.log.streamOfKey(keyOf(request).toString()) }
-        ownerRequests[path] = { body ->
+        save: suspend (R) -> Result<Unit, F>
+    ): Saves<K, R, Unit, F> =
+        saves(
+            name,
+            keyOf,
+            encode,
+            decode,
+            encodeAnswer = { ByteArray(0) },
+            decodeAnswer = { Ok(Unit) },
+            family,
+            save
+        )
+
+    /**
+     * A kind of save that only the node owning its key's stream may make, such as a change to a
+     * product's stock, which [saving] sends to that node. [encode] and [decode] carry its request
+     * there, and [encodeAnswer] and [decodeAnswer] carry the answer back. What the owner refused is
+     * read back as one of [family], so a caller sees the same error wherever it's saved.
+     *
+     * The owner makes a save that another node sent with [save], the repository's own method that
+     * calls [saving], just as a save made there would. Its path is registered here, so a
+     * repository can't save on one node and forget to answer the others.
+     */
+    protected fun <R : Any, T, F : DomainError> saves(
+        name: String,
+        keyOf: (R) -> K,
+        encode: (R) -> ByteArray,
+        decode: (ByteArray) -> Result<R, EventDecodeFailed>,
+        encodeAnswer: (T) -> ByteArray,
+        decodeAnswer: (ByteArray) -> Result<T, EventDecodeFailed>,
+        family: KClass<F>,
+        save: suspend (R) -> Result<T, F>
+    ): Saves<K, R, T, F> {
+        val saves = Saves(path = "$name/${aggregates.log.name}", keyOf, encode, decodeAnswer, family)
+        ownerRequests[saves.path] = { body ->
             val request = decode(body).getOrElse { error ->
-                throw IllegalStateException("A request sent to $path can't be read: ${error.reason}")
+                throw IllegalStateException("A save sent to ${saves.path} can't be read: ${error.reason}")
             }
             // Checked here first, so that a stream that has moved since is answered as not owned, rather than sent on
-            if (!aggregates.ownership.owns(streamOf(request))) {
+            if (!aggregates.ownership.owns(streamOf(saves, request))) {
                 NodeAnswer.NotOwner
             }
             else {
-                withLock(keyOf(request)) { block(request) }.mapBoth(
-                    success = { NodeAnswer.Done() },
+                save(request).mapBoth(
+                    success = { answer -> NodeAnswer.Done(encodeAnswer(answer)) },
                     failure = { error -> NodeAnswer.Refused(RemoteAvro.encodeRefusal(error)) }
                 )
             }
         }
-        return { request ->
-            val nodes = aggregates.nodes
-            val stream = streamOf(request)
-            if (nodes == null || aggregates.ownership.owns(stream)) {
-                withLock(keyOf(request)) { block(request) }
-            }
-            else {
-                when (val reply = nodes.send(stream, path, encode(request))) {
-                    is NodeReply.Done -> Ok(Unit)
-                    is NodeReply.Refused -> Err(refusalOf(reply.body, family))
-                }
-            }
+        return saves
+    }
+
+    /**
+     * Runs [block], which checks and records [request], as the only save of its key anywhere, so
+     * nothing can change what it checked before it records.
+     *
+     * If this node owns the key's stream, [block] runs here holding the key's lock. Otherwise
+     * [request] is sent to the node that does, whose own save runs the block there, and its answer,
+     * or what it refused, is read back as [saves] says.
+     */
+    protected suspend fun <R : Any, T, F : DomainError> saving(
+        saves: Saves<K, R, T, F>,
+        request: R,
+        block: suspend () -> Result<T, F>
+    ): Result<T, F> {
+        val nodes = aggregates.nodes
+        val stream = streamOf(saves, request)
+        if (nodes == null || aggregates.ownership.owns(stream)) {
+            return withLock(saves.keyOf(request), block)
+        }
+        return when (val reply = nodes.send(stream, saves.path, saves.encode(request))) {
+            is NodeReply.Done -> Ok(answerOf(reply.body, saves))
+            is NodeReply.Refused -> Err(refusalOf(reply.body, saves.family))
         }
     }
+
+    private fun <R : Any> streamOf(saves: Saves<K, R, *, *>, request: R): String =
+        aggregates.log.streamOfKey(saves.keyOf(request).toString())
+
+    /** The answer the owner sent back, which it wrote, so one that can't be read is a bug */
+    private fun <T> answerOf(body: ByteArray, saves: Saves<K, *, T, *>): T =
+        saves.decodeAnswer(body).getOrElse { error ->
+            throw IllegalStateException("The answer from ${saves.path} can't be read: ${error.reason}")
+        }
 
     /**
      * Runs [block] with [key]'s lock held, as a save must, once the store's copy of it can be
@@ -325,6 +367,15 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
         record.event.getOrElse { error ->
             throw IllegalStateException("${record.log} ${record.position} can't be read: ${error.reason}")
         }
+
+    /** How a kind of save, declared with [saves], is sent to its owner and answered */
+    class Saves<K : Any, R : Any, T, F : DomainError> internal constructor(
+        internal val path: String,
+        internal val keyOf: (R) -> K,
+        internal val encode: (R) -> ByteArray,
+        internal val decodeAnswer: (ByteArray) -> Result<T, EventDecodeFailed>,
+        internal val family: KClass<F>
+    )
 
     companion object {
         const val FLUSH_EVERY = 100

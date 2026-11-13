@@ -41,13 +41,7 @@ Nothing in progress.
 
 ## Planned and proposed
 
-### #44. Hide clustering from the payment processor
-
-**Proposed** · Payments
-
-`FakePaymentProcessor` still sends its calls to the account's owner itself, with `aggregates.nodes`, `NodeReply` and `NodeAnswer`, and registers its own path in `requests`. Stock now declares `change` with `atOwner`, but that only returns `Result<Unit, F>`, and a call answers with a value, such as an `Authorization`.
-
-**Direction.** Let `atOwner` return `Result<T, F>`, taking how to write `T` for the wire as well, and declare the processor's calls with it, answering each as a `ProcessorAnswer`. Its `answerHere` and `callSent` would go.
+Nothing planned or proposed.
 
 ## Out of scope
 
@@ -110,14 +104,6 @@ A request that stops after the money is taken is finished from the capture's web
 **To confirm** · Sales
 
 The loser of a race to reserve finds the winner's checkout once it's recorded, but in the moment between the winner reserving and recording it there's nothing to return, so the loser asks the client to try again rather than waiting.
-
-#### #10. A start that stops between reserving and recording its checkout holds stock until the cart starts again
-
-**Open** · Sales, inventory
-
-The cart's next start finds the reservation with no checkout, and if it was asked for more than a minute ago, releases it and reserves again. Until then, or until it expires, other shoppers can't have that stock. A start that stops one step later, after recording its checkout but before holding the cart, is repaired by the next start or attempt to pay, which holds the cart or ends the checkout. See [Checkout](docs/checkout.md).
-
-**Direction.** A sweep of reservations that no checkout claims would free the stock sooner, at the cost of an index from each reservation to its checkout.
 
 #### #43. An expired cart stays in its topic
 
@@ -192,14 +178,6 @@ A return comes back `STARTED`, and a paid checkout's stock shows as held rather 
 **Accepted** · Messaging, cluster
 
 Each node handles the partitions it owns, and a consumer's attempts at a record and its latest error are kept in that node's memory, so the Subscriptions view on one node shows only its own errors, though it shows every partition's progress. When a partition moves, its new owner carries on from what the group committed, so a record handled but not yet committed is handled again, which every handler allows for.
-
-#### #21. The Kafka log commits after every record
-
-**Open** · Messaging
-
-Acknowledging a record waits for the broker to record the group's new place. That keeps redelivery after a crash to one record, at the cost of a round trip each, where committing a batch would be faster.
-
-**Direction.** Batching acknowledgements would let a crash repeat a run of records. Translators rely on a repeated integration event coming straight after the first copy, so `product-sales` would need to remember more than the last sale or refund it counted in each partition. See [Translating a change for other contexts](docs/processes.md#translating-a-change-for-other-contexts).
 
 #### #22. Replaying `product-sales` does nothing
 

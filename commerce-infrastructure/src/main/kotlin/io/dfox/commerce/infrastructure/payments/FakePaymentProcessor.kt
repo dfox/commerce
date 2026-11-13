@@ -5,9 +5,6 @@ import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.infrastructure.avro.ProcessorAnswer
 import io.dfox.commerce.infrastructure.avro.ProcessorCall
 import io.dfox.commerce.infrastructure.avro.RemoteAvro
-import io.dfox.commerce.infrastructure.cluster.NodeAnswer
-import io.dfox.commerce.infrastructure.messaging.NodeReply
-import io.dfox.commerce.infrastructure.messaging.owns
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -51,7 +48,8 @@ import kotlin.uuid.Uuid
  * It keeps its records as the webhooks it sends: each call it answers sends exactly one, to
  * [webhooks], and its authorizations, captures, refunds and answers are built from them and kept
  * in the store, so they survive a restart as a vendor's would. Sending a webhook is what saves the
- * call. One lock covers the whole account, as a single key of its records, so its calls take turns.
+ * call. One lock covers the whole account, as a single key of its records, so its calls take turns,
+ * on whichever node owns the account.
  */
 class FakePaymentProcessor(
     webhooks: AggregateLog<PaymentEvent> =
@@ -104,51 +102,36 @@ class FakePaymentProcessor(
             else -> throw IllegalStateException("Refunding was answered with $answer")
         }
 
-    /**
-     * Makes [call] on this node if it owns the account, or on the node that does, as a shop's
-     * servers would each call a vendor's one API
-     */
-    private suspend fun answer(call: ProcessorCall): ProcessorAnswer {
-        val nodes = aggregates.nodes
-        val stream = aggregates.log.streamOfKey(ACCOUNT)
-        if (nodes == null || aggregates.ownership.owns(stream)) {
-            return answerHere(call)
-        }
-        // A refusal is an answer too, so the call is always done
-        val body = when (val reply = nodes.send(stream, CALL_PATH, RemoteAvro.encodeCall(call))) {
-            is NodeReply.Done -> reply.body
-            is NodeReply.Refused -> throw IllegalStateException("The account's owner refused $call rather than answering it")
-        }
-        return RemoteAvro.decodeAnswer(body).getOrElse { error ->
-            throw IllegalStateException("The account's owner's answer to $call can't be read: ${error.reason}")
-        }
-    }
+    private suspend fun answer(call: ProcessorCall): ProcessorAnswer =
+        // A refusal is an answer too, so the owner never refuses a call
+        save(call).getOrElse { never -> never }
 
-    private suspend fun answerHere(call: ProcessorCall): ProcessorAnswer =
-        when (call) {
-            is ProcessorCall.Authorize -> authorizeHere(call.amount, call.method, call.reference, call.idempotencyKey)
-                .mapBoth(ProcessorAnswer::Authorized, ProcessorAnswer::Refused)
-            is ProcessorCall.Capture -> captureHere(call.authorizationId, call.idempotencyKey)
-                .mapBoth(ProcessorAnswer::Captured, ProcessorAnswer::Refused)
-            is ProcessorCall.Void -> voidHere(call.authorizationId, call.idempotencyKey)
-                .mapBoth({ ProcessorAnswer.Done }, ProcessorAnswer::Refused)
-            is ProcessorCall.Refund -> refundHere(call.captureId, call.amount, call.reference, call.idempotencyKey)
-                .mapBoth(ProcessorAnswer::Refunded, ProcessorAnswer::Refused)
-        }
+    /** A call is saved on the node that owns the account, as a shop's servers would each call a vendor's one API */
+    private val calls = saves(
+        name = "call",
+        keyOf = { _: ProcessorCall -> ACCOUNT },
+        encode = RemoteAvro::encodeCall,
+        decode = RemoteAvro::decodeCall,
+        encodeAnswer = RemoteAvro::encodeAnswer,
+        decodeAnswer = RemoteAvro::decodeAnswer,
+        family = Nothing::class
+    ) { call -> save(call) }
 
-    override val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
-        get() = super.requests + mapOf(CALL_PATH to { body -> callSent(body) })
-
-    /** Answers a call another node sent, if this node owns the account */
-    private suspend fun callSent(body: ByteArray): NodeAnswer {
-        val call = RemoteAvro.decodeCall(body).getOrElse { error ->
-            throw IllegalStateException("A call sent by another node can't be read: ${error.reason}")
+    /** Saves [call] as the one webhook it sends, and answers it */
+    private suspend fun save(call: ProcessorCall): Result<ProcessorAnswer, Nothing> =
+        saving(calls, call) {
+            val answer = when (call) {
+                is ProcessorCall.Authorize -> authorizeHere(call.amount, call.method, call.reference, call.idempotencyKey)
+                    .mapBoth(ProcessorAnswer::Authorized, ProcessorAnswer::Refused)
+                is ProcessorCall.Capture -> captureHere(call.authorizationId, call.idempotencyKey)
+                    .mapBoth(ProcessorAnswer::Captured, ProcessorAnswer::Refused)
+                is ProcessorCall.Void -> voidHere(call.authorizationId, call.idempotencyKey)
+                    .mapBoth({ ProcessorAnswer.Done }, ProcessorAnswer::Refused)
+                is ProcessorCall.Refund -> refundHere(call.captureId, call.amount, call.reference, call.idempotencyKey)
+                    .mapBoth(ProcessorAnswer::Refunded, ProcessorAnswer::Refused)
+            }
+            Ok(answer)
         }
-        if (!aggregates.ownership.owns(aggregates.log.streamOfKey(ACCOUNT))) {
-            return NodeAnswer.NotOwner
-        }
-        return NodeAnswer.Done(RemoteAvro.encodeAnswer(answerHere(call)))
-    }
 
     private suspend fun authorizeHere(
         amount: Money,
@@ -292,17 +275,16 @@ class FakePaymentProcessor(
     /**
      * Answers the first call with [idempotencyKey] with the webhook that [decide] makes, which is
      * given the account's next sequence number, and sending it, and every later call with the same
-     * answer, which the webhook recorded
+     * answer, which the webhook recorded. The account's lock must be held, as [calling] holds it.
      */
     @Suppress("UNCHECKED_CAST")
-    private suspend fun <T> once(idempotencyKey: String, decide: suspend (Int) -> PaymentEvent): Result<T, PaymentError> =
-        withLock(ACCOUNT) {
-            val answered = store.find(ANSWERS, idempotencyKey) ?: run {
-                val next = (store.find(LATEST, ACCOUNT)?.sequenceNumber ?: 0) + 1
-                decide(next).also { record(it) }
-            }
-            answerOf(answered)
-        } as Result<T, PaymentError>
+    private suspend fun <T> once(idempotencyKey: String, decide: suspend (Int) -> PaymentEvent): Result<T, PaymentError> {
+        val answered = store.find(ANSWERS, idempotencyKey) ?: run {
+            val next = (store.find(LATEST, ACCOUNT)?.sequenceNumber ?: 0) + 1
+            decide(next).also { record(it) }
+        }
+        return answerOf(answered) as Result<T, PaymentError>
+    }
 
     /** The answer that [event] recorded, as the call that sent it returned it */
     private fun answerOf(event: PaymentEvent): Result<Any, PaymentError> =
@@ -357,9 +339,6 @@ class FakePaymentProcessor(
 
         // The whole account is one key, so one lock covers every call
         private const val ACCOUNT = TopicSpecs.PAYMENT_ACCOUNT
-
-        /** Where another node sends a call to the account this node owns */
-        private const val CALL_PATH = "call/payment-webhooks"
 
         /** Each call's webhook by its idempotency key, so that repeating a call answers it again */
         val ANSWERS = ValueSpec<PaymentEvent>("payment-answers")

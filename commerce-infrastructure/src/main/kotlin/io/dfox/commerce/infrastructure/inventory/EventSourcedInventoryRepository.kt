@@ -54,24 +54,24 @@ class EventSourcedInventoryRepository(
             }
         }
 
-    override suspend fun change(productId: ProductId, change: StockChange): Result<Unit, InventoryError> =
-        changing(productId to change)
-
-    /** Handles a change on the node that owns the product, under its lock, since many checkouts change one product at once */
-    private val changing = atOwner(
+    /** A change is saved on the node that owns the product, under its lock, since many checkouts change one product at once */
+    private val changes = saves(
         name = "change",
         keyOf = { (productId, _): Pair<ProductId, StockChange> -> productId },
         encode = { (productId, change) -> RemoteAvro.encodeStockChange(productId, change) },
         decode = RemoteAvro::decodeStockChange,
         family = InventoryError::class
-    ) { (productId, change) ->
-        change.decide(store.find(ITEMS, productId.toString()) ?: InventoryItem.create(productId))
-            .andThen { event -> refuseRepeatedReturn(event) }
-            .andThen { event ->
-                event?.let { record(it) }
-                Ok(Unit)
-            }
-    }
+    ) { (productId, change) -> change(productId, change) }
+
+    override suspend fun change(productId: ProductId, change: StockChange): Result<Unit, InventoryError> =
+        saving(changes, productId to change) {
+            change.decide(store.find(ITEMS, productId.toString()) ?: InventoryItem.create(productId))
+                .andThen { event -> refuseRepeatedReturn(event) }
+                .andThen { event ->
+                    event?.let { record(it) }
+                    Ok(Unit)
+                }
+        }
 
     /** [event], unless it takes back a restock that the product already has */
     private suspend fun refuseRepeatedReturn(event: InventoryEvent?): Result<InventoryEvent?, InventoryError> =
