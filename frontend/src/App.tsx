@@ -9,8 +9,10 @@ import { PageHeader } from "./PageHeader";
 import { describeChange, type ProductChange } from "./productChange";
 import { ProductList, useProducts } from "./ProductList";
 import type { Picked } from "./facets";
+import { useCollapsed } from "./useCollapsed";
 
 const CART_ID_KEY = "cartId";
+const CART_COLLAPSED_KEY = "cartCollapsed";
 
 // The shopper's cart, kept in memory as well, since storage can be unavailable, for example in a
 // private window. Then the cart lasts only as long as the page.
@@ -219,6 +221,7 @@ export function App() {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<Picked>([]);
   const products = useProducts(productsVersion, query, picked, showError);
+  const [cartCollapsed, setCartCollapsed] = useCollapsed(CART_COLLAPSED_KEY);
 
   useEffect(() => {
     document.title = t("pageTitle");
@@ -296,6 +299,8 @@ export function App() {
   }
 
   const canUpdate = state.status === "loaded" && !updating && checkout === null;
+  // The checkout's timer and payment are in the cart, so it's open while there is one
+  const cartOpen = !cartCollapsed || checkout !== null;
   const cartQuantities = new Map(
     state.status === "loaded"
       ? state.cart.items.map((item): [string, number] => [item.productId, item.quantity])
@@ -313,7 +318,8 @@ export function App() {
       <ErrorBands errors={errors} onDismiss={dismissError} />
       <main>
         <PageHeader title={t("appName")} link={{ href: "/admin", label: t("admin.title") }} />
-        <div className="columns">
+        {notice && <p role="status">{notice}</p>}
+        <div className={cartOpen ? "columns" : "columns cart-collapsed"}>
           <ProductList
             list={products}
             query={query}
@@ -325,52 +331,65 @@ export function App() {
             canAdd={canUpdate}
             onAdd={(productId) => runCartAction((id) => addCartItem(id, productId))}
           />
-          <section>
-            <h2>{t("cart.title")}</h2>
-            {state.status === "loading" && <p>{t("loading")}</p>}
-            {state.status === "error" && <p>{state.message}</p>}
-            {state.status === "loaded" && (
-              <div className="scrollable">
-                <CartItems
-                  items={withCheckoutPrices(state.cart.items, checkout)}
-                  availability={availability}
-                  canUpdate={canUpdate}
-                  onIncrease={(item) => runCartAction((id) => addCartItem(id, item.productId))}
-                  onDecrease={(item) =>
-                    runCartAction((id) => setCartItemQuantity(id, item.productId, item.quantity - 1))
-                  }
-                  onRemove={(item) => runCartAction((id) => removeCartItem(id, item.productId))}
-                  onAcknowledge={(item) => runCartAction((id) => acknowledgeCartItemChanges(id, item))}
-                />
-              </div>
-            )}
-            {state.status === "loaded" && checkout === null && state.cart.items.length > 0 && (
-              <div className="checkout">
-                <CheckoutTotal total={state.cart.total} />
-                <ActionButton
-                  disabled={!canUpdate}
-                  onClick={() => runCartAction(startCheckout)}
-                >
-                  {t("checkout.start")}
+          <section className="cart">
+            <div className="section-header">
+              <h2>{t("cart.title")}</h2>
+              {checkout === null && (
+                <ActionButton aria-expanded={cartOpen} onClick={() => setCartCollapsed(cartOpen)}>
+                  {cartOpen ? t("cart.hide") : t("cart.show")}
                 </ActionButton>
-              </div>
-            )}
-            {checkout !== null && (
-              <CheckoutPanel
-                key={checkout.id}
-                checkout={checkout}
-                disabled={updating}
-                onExpired={onExpired}
-                onPlaceOrder={(paymentMethod) =>
-                  runAction(async () => {
-                    await completeCheckout(checkout.id, paymentMethod);
-                    setNotice(t("checkout.orderPlaced"));
-                  })
-                }
-                onCancel={() => runAction(() => cancelCheckout(checkout.id))}
+              )}
+            </div>
+            {!cartOpen && state.status === "loaded" && (
+              <CartSummary
+                cart={state.cart}
+                canCheckout={canUpdate}
+                onCheckout={() => runCartAction(startCheckout)}
               />
             )}
-            {notice && <p role="status">{notice}</p>}
+            {cartOpen && (
+              <>
+                {state.status === "loading" && <p>{t("loading")}</p>}
+                {state.status === "error" && <p>{state.message}</p>}
+                {state.status === "loaded" && (
+                  <div className="scrollable">
+                    <CartItems
+                      items={withCheckoutPrices(state.cart.items, checkout)}
+                      availability={availability}
+                      canUpdate={canUpdate}
+                      onIncrease={(item) => runCartAction((id) => addCartItem(id, item.productId))}
+                      onDecrease={(item) =>
+                        runCartAction((id) => setCartItemQuantity(id, item.productId, item.quantity - 1))
+                      }
+                      onRemove={(item) => runCartAction((id) => removeCartItem(id, item.productId))}
+                      onAcknowledge={(item) => runCartAction((id) => acknowledgeCartItemChanges(id, item))}
+                    />
+                  </div>
+                )}
+                {state.status === "loaded" && checkout === null && state.cart.items.length > 0 && (
+                  <CheckoutStart
+                    total={state.cart.total}
+                    disabled={!canUpdate}
+                    onStart={() => runCartAction(startCheckout)}
+                  />
+                )}
+                {checkout !== null && (
+                  <CheckoutPanel
+                    key={checkout.id}
+                    checkout={checkout}
+                    disabled={updating}
+                    onExpired={onExpired}
+                    onPlaceOrder={(paymentMethod) =>
+                      runAction(async () => {
+                        await completeCheckout(checkout.id, paymentMethod);
+                        setNotice(t("checkout.orderPlaced"));
+                      })
+                    }
+                    onCancel={() => runAction(() => cancelCheckout(checkout.id))}
+                  />
+                )}
+              </>
+            )}
           </section>
         </div>
       </main>
@@ -383,9 +402,79 @@ function formatRemaining(milliseconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function CheckoutTotal({ total }: { total: Money }) {
+/**
+ * What a closed cart shows: each item's name, quantity and line total, then the cart's total and
+ * the button that starts a checkout, as the open cart has. The total sits under the items, and
+ * stays in view at the bottom once there are more than fit.
+ */
+function CartSummary({
+  cart,
+  canCheckout,
+  onCheckout,
+}: {
+  cart: Cart;
+  canCheckout: boolean;
+  onCheckout: () => void;
+}) {
+  const { t } = useTranslation();
+
+  if (cart.items.length === 0) {
+    return (
+      <div className="cart-summary">
+        <p>{t("cart.empty")}</p>
+      </div>
+    );
+  }
+
   return (
-    <p className="checkout-total">
+    <div className="cart-summary">
+      <div className="scrollable">
+        <ul className="cart-summary-items">
+          {cart.items.map((item) => (
+            <li key={item.productId}>
+              <span className="cart-summary-name">{item.name}</span>
+              <span>{t("cart.summaryQuantity", { quantity: item.quantity })}</span>
+              <span className="number">{formatMoney(item.lineTotal)}</span>
+            </li>
+          ))}
+        </ul>
+        {cart.items.some((item) => item.changes.length > 0) && <p>{t("cart.summaryChanges")}</p>}
+      </div>
+      <CheckoutStart total={cart.total} disabled={!canCheckout} onStart={onCheckout} live />
+    </div>
+  );
+}
+
+/**
+ * The cart's total and the button that starts a checkout. A `live` total is announced when it
+ * changes, for a closed cart, where adding an item shows nowhere else.
+ */
+function CheckoutStart({
+  total,
+  disabled,
+  onStart,
+  live = false,
+}: {
+  total: Money;
+  disabled: boolean;
+  onStart: () => void;
+  live?: boolean;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="checkout">
+      <CheckoutTotal total={total} live={live} />
+      <ActionButton disabled={disabled} onClick={onStart}>
+        {t("checkout.start")}
+      </ActionButton>
+    </div>
+  );
+}
+
+function CheckoutTotal({ total, live = false }: { total: Money; live?: boolean }) {
+  return (
+    <p className="checkout-total" role={live ? "status" : undefined}>
       <Trans
         i18nKey="checkout.total"
         values={{ total: formatMoney(total) }}

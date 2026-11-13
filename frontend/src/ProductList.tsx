@@ -10,8 +10,11 @@ import { pagePath, type Page } from "./paging";
 import { Pager } from "./Pager";
 import { PickedValues } from "./PickedValues";
 import { SearchBox } from "./SearchBox";
+import { useCollapsed } from "./useCollapsed";
 import { useFacets } from "./useFacets";
 import { usePages, type Pages } from "./usePages";
+
+const FACETS_COLLAPSED_KEY = "facetsCollapsed";
 
 type Product = {
   id: string;
@@ -76,15 +79,23 @@ export function ProductList({
   const { state } = list;
   const tableRef = useRef<HTMLTableElement>(null);
   const facets = useFacets(query, picked, onError);
+  const [facetsCollapsed, setFacetsCollapsed] = useCollapsed(FACETS_COLLAPSED_KEY);
 
   return (
     <section className="products">
       <h2>{t("products.title")}</h2>
       <SearchBox onSearch={onSearch} />
+      <div className="results-bar">
+        {facets.status === "loaded" && facets.facets.length > 0 && (
+          <ActionButton aria-expanded={!facetsCollapsed} onClick={() => setFacetsCollapsed(!facetsCollapsed)}>
+            {facetsCollapsed ? t("facets.show") : t("facets.hide")}
+          </ActionButton>
+        )}
+        <PickedValues facets={facets.status === "loaded" ? facets.facets : []} picked={picked} onChange={onPick} />
+      </div>
       <div className="product-browser">
-        <FacetPanel state={facets} picked={picked} onChange={onPick} />
+        <FacetPanel state={facets} hidden={facetsCollapsed} picked={picked} onChange={onPick} />
         <div className="product-results">
-          <PickedValues facets={facets.status === "loaded" ? facets.facets : []} picked={picked} onChange={onPick} />
           {state.status === "loading" && <p>{t("loading")}</p>}
           {state.status === "error" && <p>{state.message}</p>}
           {state.status === "loaded" && state.items.length === 0 && <NoProducts query={query} filtered={picked.length > 0} />}

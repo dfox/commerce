@@ -12,6 +12,10 @@
     "increaseQuantity": "Aumentar la cantidad de {{name}}",
     "remove": "Eliminar",
     "removeItem": "Eliminar {{name}} del carrito",
+    "hide": "Ocultar carrito",
+    "show": "Mostrar carrito",
+    "summaryQuantity": "× {{quantity}}",
+    "summaryChanges": "Algunos artículos han cambiado",
     "changes": {
       "title": "Este producto ha cambiado desde que lo añadiste:",
       "price": "Precio: {{from}} → {{to}}",
@@ -66,7 +70,9 @@
     "picked": "Filtrado por",
     "pick": "{{name}}: {{value}}",
     "unpick": "Quitar {{label}}",
-    "clear": "Quitar selección"
+    "clear": "Quitar selección",
+    "hide": "Ocultar filtros",
+    "show": "Mostrar filtros"
   },
   "paging": {
     "showMore": "Mostrar más",

@@ -256,15 +256,23 @@ tr.selected {
   }
 }
 
+/* The filters' toggle and the picks, above both the facets and the list */
+.results-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.results-bar:has(> :not(:empty)) {
+  margin-bottom: 0.75rem;
+}
+
 .picked-values {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-}
-
-.picked-values:not(:empty) {
-  margin-bottom: 0.75rem;
 }
 
 /* Only code can focus it, once the last pick goes, so the ring would mark nothing to act on */
@@ -514,6 +522,28 @@ tr.has-returns > td {
     grid-template-rows: minmax(0, 1fr);
   }
 
+  /* A closed cart is a narrow column, which leaves the products the rest */
+  .columns.cart-collapsed {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .cart-collapsed > .cart {
+    width: 16rem;
+  }
+
+  /* Its items take only the height they need, so the total sits under them, and scroll once
+     they'd push it out of the column */
+  .cart-summary {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .cart-summary .scrollable {
+    flex: 0 1 auto;
+  }
+
   .columns > section {
     display: flex;
     flex-direction: column;
@@ -569,6 +599,43 @@ th {
 button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.cart-summary {
+  font-size: 0.875rem;
+}
+
+.cart-summary p:not(.checkout-total) {
+  margin: 0.25rem 0 0;
+}
+
+/* Under the items, and kept at the bottom of the window once they reach it */
+.cart-summary .checkout {
+  position: sticky;
+  bottom: 0;
+  padding: 0.75rem 0;
+  background: Canvas;
+}
+
+.cart-summary-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+
+/* The name on a line of its own, since the strip is narrow, and the quantity and total under it */
+.cart-summary-items li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 0.5rem;
+  padding: 0.375rem 0;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.cart-summary-name {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
 }
 
 .cart-items {

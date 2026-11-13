@@ -8,14 +8,17 @@ import type { FacetsState } from "./useFacets";
  * The attributes the products found can be narrowed by, each a section that opens and closes, with
  * how many products have each value. The server counts each attribute as if nothing were picked
  * for it, so a count says what picking that value too would give. A section shows its most common
- * values until the shopper asks for them all, since some attributes have many.
+ * values until the shopper asks for them all, since some attributes have many. A `hidden` panel
+ * stays mounted, so its sections are as the shopper left them when it shows again.
  */
 export function FacetPanel({
   state,
+  hidden,
   picked,
   onChange,
 }: {
   state: FacetsState;
+  hidden: boolean;
   picked: Picked;
   onChange: (picked: Picked) => void;
 }) {
@@ -25,7 +28,7 @@ export function FacetPanel({
   // The sections showing every value, rather than the most common
   const [showingAll, setShowingAll] = useState<ReadonlySet<string>>(new Set());
 
-  if (state.status !== "loaded" || state.facets.length === 0) {
+  if (hidden || state.status !== "loaded" || state.facets.length === 0) {
     return null;
   }
 
