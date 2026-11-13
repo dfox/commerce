@@ -1,83 +1,95 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
-import { fetchFacets, pickedKey, togglePick, type Facet, type Picked } from "./facets";
-import i18n from "./i18n";
-
-type FacetsState =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "loaded"; facets: Facet[] };
+import { shownValues, togglePick, type Picked } from "./facets";
+import type { FacetsState } from "./useFacets";
 
 /**
- * The attributes the products that `query` finds can be narrowed by, each value with how many
- * products have it. The server counts each attribute as if nothing were picked for it, so a count
- * says what picking that value too would give. What was picked shows until the new counts arrive,
- * so the boxes don't jump while they load.
+ * The attributes the products found can be narrowed by, each a section that opens and closes, with
+ * how many products have each value. The server counts each attribute as if nothing were picked
+ * for it, so a count says what picking that value too would give. A section shows its most common
+ * values until the shopper asks for them all, since some attributes have many.
  */
 export function FacetPanel({
-  query,
+  state,
   picked,
   onChange,
-  onError,
 }: {
-  query: string;
+  state: FacetsState;
   picked: Picked;
   onChange: (picked: Picked) => void;
-  onError: (message: string) => void;
 }) {
   const { t } = useTranslation();
-  const [state, setState] = useState<FacetsState>({ status: "loading" });
-  const panelRef = useRef<HTMLDivElement>(null);
-  const key = pickedKey(picked);
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    fetchFacets(query, picked, controller.signal)
-      .then((facets) => setState({ status: "loaded", facets }))
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) {
-          setState({ status: "error", message: error.message });
-          onError(error.message);
-        }
-      });
-
-    return () => controller.abort();
-  }, [query, key, i18n.language]);
+  // The sections the shopper opened or closed. Any other is open only if something in it is picked.
+  const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map());
+  // The sections showing every value, rather than the most common
+  const [showingAll, setShowingAll] = useState<ReadonlySet<string>>(new Set());
 
   if (state.status !== "loaded" || state.facets.length === 0) {
     return null;
   }
 
   return (
-    <div className="facets" ref={panelRef} tabIndex={-1} role="group" aria-label={t("facets.title")}>
-      {state.facets.map((facet) => (
-        <fieldset key={facet.attributeId}>
-          <legend>{facet.name}</legend>
-          {facet.values.map(({ value, count, picked: isPicked }) => (
-            <label key={value}>
-              <input
-                type="checkbox"
-                checked={isPicked}
-                onChange={() => onChange(togglePick(picked, facet.attributeId, value))}
-              />
-              {t("facets.value", { value, count })}
-            </label>
-          ))}
-        </fieldset>
-      ))}
-      {picked.length > 0 && (
-        <ActionButton
-          onClick={() => {
-            onChange([]);
-            // The button goes once nothing is picked, so focus stays in the panel
-            panelRef.current?.focus();
-          }}
-        >
-          {t("facets.clear")}
-        </ActionButton>
-      )}
-    </div>
+    <aside className="facets" aria-label={t("facets.title")}>
+      {state.facets.map((facet) => {
+        const { attributeId } = facet;
+        const isOpen = opened.get(attributeId) ?? facet.values.some((value) => value.picked);
+        const fewer = shownValues(facet.values);
+        const showAll = showingAll.has(attributeId);
+
+        return (
+          <details
+            key={attributeId}
+            open={isOpen}
+            onToggle={(event) => {
+              const open = event.currentTarget.open;
+              if (open !== isOpen) {
+                setOpened(new Map(opened).set(attributeId, open));
+              }
+            }}
+          >
+            <summary>{facet.name}</summary>
+            <div className="facet-values" role="group" aria-label={facet.name}>
+              {(showAll ? facet.values : fewer).map(({ value, count, picked: isPicked }) => (
+                <label key={value}>
+                  <input
+                    type="checkbox"
+                    checked={isPicked}
+                    onChange={() => {
+                      // Keeps the section open once nothing in it is picked, since the shopper is in it
+                      setOpened(new Map(opened).set(attributeId, true));
+                      onChange(togglePick(picked, attributeId, value));
+                    }}
+                  />
+                  <span className="facet-value">{value}</span>
+                  <span className="facet-count" aria-hidden="true">
+                    {count}
+                  </span>
+                  <span className="visually-hidden">{t("facets.count", { count })}</span>
+                </label>
+              ))}
+              {fewer.length < facet.values.length && (
+                <ActionButton
+                  className="facet-more"
+                  aria-expanded={showAll}
+                  onClick={() => {
+                    const next = new Set(showingAll);
+                    if (showAll) {
+                      next.delete(attributeId);
+                    }
+                    else {
+                      next.add(attributeId);
+                    }
+                    setShowingAll(next);
+                  }}
+                >
+                  {showAll ? t("facets.showFewer") : t("facets.showAll", { total: facet.values.length })}
+                </ActionButton>
+              )}
+            </div>
+          </details>
+        );
+      })}
+    </aside>
   );
 }

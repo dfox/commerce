@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { pickedKey, pickParams, togglePick } from "./facets";
+import { pickedKey, pickParams, shownValues, togglePick } from "./facets";
 
 describe("togglePick", () => {
   test("picks a value that isn't picked", () => {
@@ -43,5 +43,23 @@ describe("pickedKey", () => {
 
     assert.equal(pickedKey([blue, cotton]), pickedKey([cotton, blue]));
     assert.notEqual(pickedKey([blue]), pickedKey([blue, cotton]));
+  });
+});
+
+describe("shownValues", () => {
+  const values = ["Black", "Olive", "Teal", "Red"].map((value) => ({ value, picked: value === "Red" }));
+
+  test("shows the first values, which the server sends most common first", () => {
+    assert.deepEqual(
+      shownValues(values.slice(0, 3), 2).map(({ value }) => value),
+      ["Black", "Olive"],
+    );
+  });
+
+  test("shows a picked value further down too, so a picked box is never hidden", () => {
+    assert.deepEqual(
+      shownValues(values, 2).map(({ value }) => value),
+      ["Black", "Olive", "Red"],
+    );
   });
 });

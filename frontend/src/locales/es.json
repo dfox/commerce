@@ -59,7 +59,13 @@
   },
   "facets": {
     "title": "Filtrar por",
-    "value": "{{value}} ({{count}})",
+    "count_one": "{{count}} producto",
+    "count_other": "{{count}} productos",
+    "showAll": "Mostrar los {{total}}",
+    "showFewer": "Mostrar menos",
+    "picked": "Filtrado por",
+    "pick": "{{name}}: {{value}}",
+    "unpick": "Quitar {{label}}",
     "clear": "Quitar selección"
   },
   "paging": {

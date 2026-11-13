@@ -12,6 +12,17 @@ export type Facet = {
 /** The attribute values a shopper has picked, which the server matches exactly */
 export type Picked = { attributeId: string; value: string }[];
 
+/** How many of a facet's values show before the shopper asks for them all */
+export const SHOWN_VALUES = 5;
+
+/**
+ * The values a facet shows before the shopper asks for them all: the most common, which the server
+ * sends first, and any picked further down, so a picked box is never hidden
+ */
+export function shownValues<V extends { picked: boolean }>(values: V[], limit = SHOWN_VALUES): V[] {
+  return values.filter((value, index) => index < limit || value.picked);
+}
+
 /** Picks the value, or unpicks it if it's picked already */
 export function togglePick(picked: Picked, attributeId: string, value: string): Picked {
   const isPicked = picked.some((pick) => pick.attributeId === attributeId && pick.value === value);
