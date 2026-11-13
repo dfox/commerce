@@ -970,10 +970,12 @@ class ServerTest {
         }
 
         // Failures and successes are separate flows, so they can arrive in either order
-        assertEquals<Map<String?, String?>>(
-            mapOf("payment:1" to "PaymentFailed", "payment:2" to "PaymentAuthorized", "payment:3" to "PaymentCaptured"),
-            received.associate { it.id to it.eventType }
+        assertEquals(
+            setOf("PaymentFailed", "PaymentAuthorized", "PaymentCaptured"),
+            received.map { it.eventType }.toSet()
         )
+        // Each is named by the call it answered, so none is dropped as a duplicate
+        assertEquals(3, received.mapNotNull { it.id?.removePrefix("payment:") }.toSet().size)
         val failed = commerceObjectMapper.readValue(
             received.single { it.eventType == "PaymentFailed" }.data,
             ApiEvent.PaymentFailed::class.java

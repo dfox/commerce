@@ -49,7 +49,8 @@ private fun ProductEvent.toServerSentEvent() = serverSentEvent(toApi(), "product
 
 private fun OrderEvent.toServerSentEvent() = serverSentEvent(toApi(), "order:$orderId:$sequenceNumber")
 
-private fun PaymentEvent.toServerSentEvent() = serverSentEvent(toApi(), "payment:$sequenceNumber")
+// A webhook's sequence number only counts those about the same thing, but each answers its own call
+private fun PaymentEvent.toServerSentEvent() = serverSentEvent(toApi(), "payment:$idempotencyKey")
 
 private fun serverSentEvent(event: ApiEvent, id: String): ServerSentEvent =
     ServerSentEvent(data = commerceObjectMapper.writeValueAsString(event), id = id)

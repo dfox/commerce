@@ -23,6 +23,15 @@ import io.dfox.commerce.domain.payments.PaymentVoided
 import kotlin.test.assertIs
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import io.dfox.commerce.infrastructure.messaging.events
+import io.dfox.commerce.infrastructure.messaging.LogPosition
+import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.domain.payments.PaymentEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -161,7 +170,7 @@ class FakePaymentProcessorTest {
                     method = succeedingCard
                 ),
                 PaymentCaptured(
-                    sequenceNumber = 2,
+                    sequenceNumber = 1,
                     createdAt = at,
                     reference = REFERENCE,
                     idempotencyKey = "capture",
@@ -182,7 +191,7 @@ class FakePaymentProcessorTest {
         processor.void(authorization.id, "void").unwrap()
         processor.void(authorization.id, "void").unwrap()
 
-        assertEquals(listOf(1, 2), webhooks.sent().map { it.sequenceNumber })
+        assertEquals(2, webhooks.sent().size)
         assertIs<PaymentVoided>(webhooks.sent().last())
         Unit
     }
@@ -203,16 +212,18 @@ class FakePaymentProcessorTest {
 
         assertEquals(
             listOf(
+                // The payment's second webhook
                 PaymentFailed(
-                    sequenceNumber = 3,
+                    sequenceNumber = 2,
                     createdAt = at,
                     reference = REFERENCE,
                     idempotencyKey = "declined",
                     authorizationId = null,
                     error = PaymentDeclined(DeclineReason.CARD_DECLINED)
                 ),
+                // The authorization's second
                 PaymentFailed(
-                    sequenceNumber = 4,
+                    sequenceNumber = 2,
                     createdAt = at,
                     reference = REFERENCE,
                     idempotencyKey = "capture after void",
@@ -220,7 +231,7 @@ class FakePaymentProcessorTest {
                     error = AuthorizationClosed(authorization.id)
                 ),
                 PaymentFailed(
-                    sequenceNumber = 5,
+                    sequenceNumber = 1,
                     createdAt = at,
                     reference = null,
                     idempotencyKey = "unknown",
@@ -242,7 +253,7 @@ class FakePaymentProcessorTest {
         assertEquals(part, refund.amount)
         assertEquals(
             PaymentRefunded(
-                sequenceNumber = 3,
+                sequenceNumber = 1,
                 createdAt = at,
                 reference = "return-1",
                 idempotencyKey = "refund",
@@ -314,19 +325,51 @@ class FakePaymentProcessorTest {
     }
 
     @Test
-    fun testARefundReadBeforeItsCaptureStillCounts() = runBlocking {
-        val capture = processor.paid(amount)
+    fun testKeepsEveryWebhookOfAPaymentInOnePartition() = runBlocking {
+        val partitioned = InMemoryEventLog(TopicSpecs.paymentWebhooks, partitionCount = 8)
+        val processor = FakePaymentProcessor(storeIn(partitioned)) { at }
+        val authorization = processor.authorize(amount, succeedingCard, REFERENCE, idempotencyKey = "authorize").unwrap()
+        val capture = processor.capture(authorization.id, "capture").unwrap()
+        val _ = processor.void(authorization.id, "void").getError()
         val _ = processor.refund(capture.id, Money.usd(500).unwrap(), reference = "return-1", idempotencyKey = "refund").unwrap()
-        // A refund has a reference of its own, so on a topic it can be read before its capture
-        val refundFirst = webhooks.sent().sortedBy { it !is PaymentRefunded }
-        val reordered = InMemoryEventLog(TopicSpecs.paymentWebhooks, partitionCount = 1)
-        refundFirst.forEach { reordered.publish(it) }
+        val _ = processor.refund(capture.id, amount, reference = "return-2", idempotencyKey = "too much").getError()
 
-        val rebuilt = FakePaymentProcessor(storeIn(reordered)) { at }
+        assertEquals(5, partitioned.events().size)
+        assertEquals(setOf(partitioned.streamOfKey(REFERENCE)), partitioned.events().map(partitioned::streamOf).toSet())
+    }
 
-        assertEquals(
-            RefundExceedsCapture(capture.id, refundable = Money.usd(1499).unwrap(), requested = amount),
-            rebuilt.refund(capture.id, amount, "return-2", "refund 2").getError()
-        )
+    @Test
+    fun testACallDoesNotWaitForOneAboutAnotherPayment() = runBlocking {
+        val slow = SlowLog(webhooks(), reference = REFERENCE)
+        val processor = FakePaymentProcessor(storeIn(slow)) { at }
+
+        val waiting = async(Dispatchers.Default) {
+            processor.authorize(amount, succeedingCard, REFERENCE, idempotencyKey = "slow")
+        }
+        slow.reached.await()
+        val other = withTimeout(5.seconds) {
+            processor.authorize(amount, succeedingCard, reference = "checkout-2", idempotencyKey = "other").unwrap()
+        }
+        slow.release.complete(Unit)
+
+        assertEquals("checkout-2", other.reference)
+        assertEquals(REFERENCE, waiting.await().unwrap().reference)
+    }
+
+    /** Simulates a slow write for one payment: its webhook waits to be written until [release] completes */
+    private class SlowLog(
+        private val delegate: EventLog<PaymentEvent>,
+        private val reference: String
+    ) : EventLog<PaymentEvent> by delegate {
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+
+        override suspend fun publish(event: PaymentEvent, epoch: Long): LogPosition {
+            if (event.reference == reference) {
+                reached.complete(Unit)
+                release.await()
+            }
+            return delegate.publish(event, epoch)
+        }
     }
 }

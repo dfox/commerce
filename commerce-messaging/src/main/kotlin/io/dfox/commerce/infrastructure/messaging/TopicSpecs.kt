@@ -6,7 +6,20 @@ import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.inventory.ReservationEvent
 import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterEvent
+import io.dfox.commerce.domain.payments.AuthorizationClosed
+import io.dfox.commerce.domain.payments.AuthorizationNotFound
+import io.dfox.commerce.domain.payments.CaptureNotFound
+import io.dfox.commerce.domain.payments.InvalidPaymentMethod
+import io.dfox.commerce.domain.payments.PaymentAuthorized
+import io.dfox.commerce.domain.payments.PaymentCaptured
+import io.dfox.commerce.domain.payments.PaymentDeclined
 import io.dfox.commerce.domain.payments.PaymentEvent
+import io.dfox.commerce.domain.payments.PaymentFailed
+import io.dfox.commerce.domain.payments.PaymentRefunded
+import io.dfox.commerce.domain.payments.PaymentUnavailable
+import io.dfox.commerce.domain.payments.PaymentVoided
+import io.dfox.commerce.domain.payments.RefundExceedsCapture
+import io.dfox.commerce.domain.payments.RefundRefused
 import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
 import io.dfox.commerce.domain.sales.cart.CartEvent
 import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
@@ -39,15 +52,35 @@ object TopicSpecs {
     val reservations = TopicSpec<ReservationEvent>("reservations") { it.reservationId.toString() }
 
     /**
-     * Every webhook is the one payment account's, so they're kept in order together, in one
-     * partition, and the account is one entity, saved by the node that owns that partition
+     * A webhook is kept in order by what its call was about, which is also what the processor's
+     * call took turns on: an authorization by the payment's reference, a capture or void by the
+     * authorization, and a refund by the capture. The processor makes each ID in the same partition
+     * as what it came from, so a payment's webhooks are kept in order together.
      */
-    val paymentWebhooks = TopicSpec<PaymentEvent>("payment-webhooks") { PAYMENT_ACCOUNT }
+    val paymentWebhooks = TopicSpec<PaymentEvent>("payment-webhooks", ::paymentKeyOf)
 
     val deadLetters = TopicSpec<DeadLetterEvent>("dead-letters") { it.deadLetterId.toString() }
 
     val operations = TopicSpec<OperationRecord>("operations") { it.source }
 
-    /** The key of the payment processor's one account */
-    const val PAYMENT_ACCOUNT = "account"
+    private fun paymentKeyOf(event: PaymentEvent): String =
+        when (event) {
+            is PaymentAuthorized -> event.reference
+            is PaymentCaptured -> event.authorizationId
+            is PaymentVoided -> event.authorizationId
+            is PaymentRefunded -> event.captureId
+            is PaymentFailed -> failedKeyOf(event)
+        }
+
+    /** A refused call's key, which its error names, except for an authorization, which names none */
+    private fun failedKeyOf(event: PaymentFailed): String =
+        when (val error = event.error) {
+            is AuthorizationNotFound -> error.authorizationId
+            is AuthorizationClosed -> error.authorizationId
+            is CaptureNotFound -> error.captureId
+            is RefundExceedsCapture -> error.captureId
+            is RefundRefused -> error.captureId
+            is PaymentDeclined, is InvalidPaymentMethod, PaymentUnavailable ->
+                event.reference ?: throw IllegalStateException("${event.idempotencyKey} failed to authorize without a reference")
+        }
 }

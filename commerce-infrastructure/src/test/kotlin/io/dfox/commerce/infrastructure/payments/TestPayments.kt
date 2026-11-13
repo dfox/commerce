@@ -26,11 +26,11 @@ suspend fun FakePaymentProcessor.paid(amount: Money, method: PaymentMethod = suc
         .unwrap()
 }
 
-/** Where a test's processor sends its webhooks, which are also its records */
-fun webhooks() = InMemoryEventLog(TopicSpecs.paymentWebhooks)
-
 /**
- * Every webhook sent here, in the order the processor sent them. The topic only keeps a payment's
- * own in order, so they're put back in the processor's order.
+ * Where a test's processor sends its webhooks, which are also its records. It has one partition,
+ * so they're read back in the order the processor sent them.
  */
-suspend fun EventLog<PaymentEvent>.sent(): List<PaymentEvent> = events().sortedBy { it.sequenceNumber }
+fun webhooks() = InMemoryEventLog(TopicSpecs.paymentWebhooks, partitionCount = 1)
+
+/** Every webhook sent here, in the order the processor sent them, if it has one partition, as [webhooks] does */
+suspend fun EventLog<PaymentEvent>.sent(): List<PaymentEvent> = events()

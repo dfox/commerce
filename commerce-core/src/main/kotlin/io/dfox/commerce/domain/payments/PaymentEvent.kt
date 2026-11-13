@@ -6,7 +6,9 @@ import kotlin.time.Instant
 
 /**
  * What the processor did, as a vendor's event feed or webhooks report it. [sequenceNumber] counts
- * the processor's events in order, and [reference] is the caller's name for the payment. Each call
+ * in order the events about the same thing, which is the payment for an authorization, the
+ * authorization for a capture or void, and the capture for a refund. [reference] is the caller's
+ * name for the payment. Each call
  * the processor answers sends exactly one, naming the call's [idempotencyKey], as Stripe's events
  * name the request that caused them, so the events are a complete record of what it answered.
  */

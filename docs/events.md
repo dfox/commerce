@@ -13,7 +13,7 @@ In most applications, logging is something code does as it goes along. A service
 | `carts`, `checkouts`, `orders`, `products`, `attributes` | Each aggregate's domain events, keyed by its ID. They're where the aggregates are saved | Repositories | The events |
 | `stock` | Each product's stock events, keyed by product. They're where its stock is saved | The inventory repository | The events |
 | `reservations` | How far each reservation across products has got, keyed by reservation | The reservation repository | The events |
-| `payment-webhooks` | What the payment processor did, and each call it refused, keyed by reference. They're also the processor's own records | The processor, one for each call it answers | The events |
+| `payment-webhooks` | What the payment processor did, and each call it refused, keyed by the payment, authorization or capture the call was about. They're also the processor's own records | The processor, one for each call it answers | The events |
 | `operations` | Services' events and every error they return, keyed by the service's name | Services, through the `ServiceLog` port | `OperationRecord`, with its payload as JSON |
 
 Each topic's name and key are a `TopicSpec`, and `TopicSpecs` has one for each.
@@ -64,7 +64,7 @@ SSE fits here because the data only flows from server to client, and it works ov
 - The cart, checkout, order, product, stock and payment topics are merged into one endpoint. Neither the merge nor a topic's partitions keep events in order across aggregates, so the client sorts them itself.
 - Every event is a default SSE message with its type in the data, so a client gets every event without having to list their names.
 - `api.Event` is a sealed class with one case per domain event, holding only that event's fields, as flat JSON. A new domain event fails the exhaustive `when` in its family's `toApi`, so it can't be left out by accident.
-- IDs are stable: `{cartId}:{seq}`, `checkout:{checkoutId}:{seq}`, `inventory:{productId}:{seq}`, `product:{productId}:{seq}`, `order:{orderId}:{seq}` and `payment:{seq}`. The prefixes stop the streams colliding, and the client uses the IDs to drop duplicates.
+- IDs are stable: `{cartId}:{seq}`, `checkout:{checkoutId}:{seq}`, `inventory:{productId}:{seq}`, `product:{productId}:{seq}`, `order:{orderId}:{seq}` and `payment:{idempotencyKey}`, since each webhook answers one call. The prefixes stop the streams colliding, and the client uses the IDs to drop duplicates.
 - A comment every 15 seconds keeps idle connections alive *(inferred)*.
 - There's no resuming with `Last-Event-ID`. A reconnecting client gets each topic's newest records again and removes the duplicates, and events from before that window are missed. That's fine for a diagnostic log *(inferred)*. Positions would make resuming possible, but an ID would have to hold a position for every partition of six topics.
 - Product text in events is in the default language, `en`. The stream is diagnostic, and browsers can't set headers on an `EventSource` anyway.

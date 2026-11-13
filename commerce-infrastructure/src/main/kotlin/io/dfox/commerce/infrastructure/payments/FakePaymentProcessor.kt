@@ -48,15 +48,19 @@ import kotlin.uuid.Uuid
  * It keeps its records as the webhooks it sends: each call it answers sends exactly one, to
  * [webhooks], and its authorizations, captures, refunds and answers are built from them and kept
  * in the store, so they survive a restart as a vendor's would. Sending a webhook is what saves the
- * call. One lock covers the whole account, as a single key of its records, so its calls take turns,
- * on whichever node owns the account.
+ * call. Like a vendor, it only makes calls about the same thing take turns: authorizing takes the
+ * payment's reference's lock, capturing or voiding the authorization's, and refunding the
+ * capture's. Each call is answered on whichever node owns that key, so payments for different
+ * checkouts are made at once, spread over the nodes. An authorization's ID is made in its
+ * reference's partition, and a capture's in its authorization's, so a payment's webhooks are all
+ * in one partition, kept in order and answered by one node.
  */
 class FakePaymentProcessor(
     webhooks: AggregateLog<PaymentEvent> =
         AggregateLog(InMemoryEventLog(TopicSpecs.paymentWebhooks)),
     store: Store = InMemoryStore(),
     private val clock: () -> Instant = ::now
-) : EventSourcedRepository<String, PaymentEvent>(webhooks, store, { ACCOUNT }), PaymentProcessor {
+) : EventSourcedRepository<String, PaymentEvent>(webhooks, store, TopicSpecs.paymentWebhooks.key), PaymentProcessor {
 
     enum class Status {
         AUTHORIZED,
@@ -106,16 +110,27 @@ class FakePaymentProcessor(
         // A refusal is an answer too, so the owner never refuses a call
         save(call).getOrElse { never -> never }
 
-    /** A call is saved on the node that owns the account, as a shop's servers would each call a vendor's one API */
+    /**
+     * A call is saved on the node that owns what it's about, as a shop's servers would each call a
+     * vendor's one API. Its key is the one its webhook will have.
+     */
     private val calls = saves(
         name = "call",
-        keyOf = { _: ProcessorCall -> ACCOUNT },
+        keyOf = ::keyOfCall,
         encode = RemoteAvro::encodeCall,
         decode = RemoteAvro::decodeCall,
         encodeAnswer = RemoteAvro::encodeAnswer,
         decodeAnswer = RemoteAvro::decodeAnswer,
         family = Nothing::class
     ) { call -> save(call) }
+
+    private fun keyOfCall(call: ProcessorCall): String =
+        when (call) {
+            is ProcessorCall.Authorize -> call.reference
+            is ProcessorCall.Capture -> call.authorizationId
+            is ProcessorCall.Void -> call.authorizationId
+            is ProcessorCall.Refund -> call.captureId
+        }
 
     /** Saves [call] as the one webhook it sends, and answers it */
     private suspend fun save(call: ProcessorCall): Result<ProcessorAnswer, Nothing> =
@@ -139,7 +154,7 @@ class FakePaymentProcessor(
         reference: String,
         idempotencyKey: String
     ): Result<Authorization, PaymentError> =
-        once(idempotencyKey) { sequenceNumber ->
+        once(reference, idempotencyKey) { sequenceNumber ->
             val decline = DECLINES[method.token]
             when {
                 method.token == SUCCEEDS || method.token == REFUND_FAILS ->
@@ -148,7 +163,7 @@ class FakePaymentProcessor(
                         createdAt = clock(),
                         reference,
                         idempotencyKey,
-                        authorizationId = "auth_${Uuid.random()}",
+                        authorizationId = idWith(reference) { "auth_${Uuid.random()}" },
                         amount,
                         method
                     )
@@ -158,7 +173,7 @@ class FakePaymentProcessor(
         }
 
     private suspend fun captureHere(authorizationId: String, idempotencyKey: String): Result<Capture, PaymentError> =
-        once(idempotencyKey) { sequenceNumber ->
+        once(authorizationId, idempotencyKey) { sequenceNumber ->
             closing(sequenceNumber, authorizationId, idempotencyKey) { authorized ->
                 PaymentCaptured(
                     sequenceNumber,
@@ -166,14 +181,14 @@ class FakePaymentProcessor(
                     reference = authorized.reference,
                     idempotencyKey,
                     authorizationId,
-                    captureId = "cap_${Uuid.random()}",
+                    captureId = idWith(authorizationId) { "cap_${Uuid.random()}" },
                     amount = authorized.amount
                 )
             }
         }
 
     private suspend fun voidHere(authorizationId: String, idempotencyKey: String): Result<Unit, PaymentError> =
-        once(idempotencyKey) { sequenceNumber ->
+        once(authorizationId, idempotencyKey) { sequenceNumber ->
             closing(sequenceNumber, authorizationId, idempotencyKey) { authorized ->
                 PaymentVoided(
                     sequenceNumber,
@@ -195,7 +210,7 @@ class FakePaymentProcessor(
         reference: String,
         idempotencyKey: String
     ): Result<Refund, PaymentError> =
-        once(idempotencyKey) { sequenceNumber ->
+        once(captureId, idempotencyKey) { sequenceNumber ->
             val captured = store.find(CAPTURES, captureId)
             val method = captured?.let { store.find(AUTHORIZATIONS, it.authorizationId)?.method }
             val refundable = captured?.let { it.amount - (store.find(REFUNDED, captureId) ?: Money.zero(it.amount.currency)) }
@@ -219,10 +234,10 @@ class FakePaymentProcessor(
         }
 
     override suspend fun findCapture(reference: String): Result<Capture?, PaymentError> =
-        read(ACCOUNT) { Ok(store.find(CAPTURES_BY_REFERENCE, reference)?.let(::captureOf)) }
+        read(reference) { Ok(store.find(CAPTURES_BY_REFERENCE, reference)?.let(::captureOf)) }
 
     override suspend fun findAuthorizations(reference: String): Result<List<Authorization>, PaymentError> =
-        read(ACCOUNT) {
+        read(reference) {
             // Only a few are ever held for one payment, so one read finds them all
             val ids = store.findMembers(heldFor(reference), after = null, limit = Int.MAX_VALUE)
             val held = store.findAll(AUTHORIZATIONS, ids)
@@ -231,7 +246,7 @@ class FakePaymentProcessor(
 
     /** What has happened to the authorization, as a vendor's dashboard would show it */
     suspend fun findStatus(authorizationId: String): Status? =
-        read(ACCOUNT) {
+        read(authorizationId) {
             when (store.find(CLOSINGS, authorizationId)) {
                 is PaymentCaptured -> Status.CAPTURED
                 is PaymentVoided -> Status.VOIDED
@@ -274,13 +289,17 @@ class FakePaymentProcessor(
 
     /**
      * Answers the first call with [idempotencyKey] with the webhook that [decide] makes, which is
-     * given the account's next sequence number, and sending it, and every later call with the same
-     * answer, which the webhook recorded. The account's lock must be held, as [calling] holds it.
+     * given [key]'s next sequence number, and sending it, and every later call with the same
+     * answer, which the webhook recorded. [key]'s lock must be held, as [save] holds it.
      */
     @Suppress("UNCHECKED_CAST")
-    private suspend fun <T> once(idempotencyKey: String, decide: suspend (Int) -> PaymentEvent): Result<T, PaymentError> {
+    private suspend fun <T> once(
+        key: String,
+        idempotencyKey: String,
+        decide: suspend (Int) -> PaymentEvent
+    ): Result<T, PaymentError> {
         val answered = store.find(ANSWERS, idempotencyKey) ?: run {
-            val next = (store.find(LATEST, ACCOUNT)?.sequenceNumber ?: 0) + 1
+            val next = (store.find(LATEST, key)?.sequenceNumber ?: 0) + 1
             decide(next).also { record(it) }
         }
         return answerOf(answered) as Result<T, PaymentError>
@@ -299,8 +318,9 @@ class FakePaymentProcessor(
     private fun captureOf(event: PaymentCaptured) = Capture(event.captureId, event.authorizationId, event.amount)
 
     override suspend fun apply(event: PaymentEvent, batch: StoreBatch) {
-        if ((batch.find(LATEST, ACCOUNT)?.sequenceNumber ?: 0) < event.sequenceNumber) {
-            batch.put(LATEST, ACCOUNT, event)
+        val key = keyOf(event)
+        if ((batch.find(LATEST, key)?.sequenceNumber ?: 0) < event.sequenceNumber) {
+            batch.put(LATEST, key, event)
         }
         batch.put(ANSWERS, event.idempotencyKey, event)
         when (event) {
@@ -314,7 +334,6 @@ class FakePaymentProcessor(
                 batch.put(CAPTURES_BY_REFERENCE, event.reference, event)
             }
             is PaymentVoided -> close(event.authorizationId, event, batch)
-            // A refund has a reference of its own, so its webhook can be read before its capture's
             is PaymentRefunded -> {
                 val refunded = batch.find(REFUNDED, event.captureId)
                 batch.put(REFUNDED, event.captureId, refunded?.let { it + event.amount } ?: event.amount)
@@ -323,7 +342,7 @@ class FakePaymentProcessor(
         }
     }
 
-    /** Records [closing] as what happened to the authorization. Its webhooks share its reference, so they're read in order. */
+    /** Records [closing] as what happened to the authorization. Its webhooks share its partition, so they're read in order. */
     private suspend fun close(authorizationId: String, closing: PaymentEvent, batch: StoreBatch) {
         val authorized = batch.find(AUTHORIZATIONS, authorizationId)
             ?: throw IllegalStateException("$authorizationId was closed before it was held")
@@ -336,9 +355,6 @@ class FakePaymentProcessor(
 
         /** Pays like [SUCCEEDS], but every refund of the payment is refused */
         const val REFUND_FAILS = "pm_card_refundFail"
-
-        // The whole account is one key, so one lock covers every call
-        private const val ACCOUNT = TopicSpecs.PAYMENT_ACCOUNT
 
         /** Each call's webhook by its idempotency key, so that repeating a call answers it again */
         val ANSWERS = ValueSpec<PaymentEvent>("payment-answers")
@@ -355,7 +371,7 @@ class FakePaymentProcessor(
         /** The authorizations still held for the payment named [reference] */
         private fun heldFor(reference: String) = "payment-held:$reference"
 
-        /** The account's latest webhook, whose sequence number the next one follows */
+        /** Each key's latest webhook, whose sequence number the next one with that key follows */
         val LATEST = ValueSpec<PaymentEvent>("payment-latest")
 
         private val DECLINES = mapOf(

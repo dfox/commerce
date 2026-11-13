@@ -16,6 +16,13 @@ import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.domain.payments.PaymentDeclined
 import io.dfox.commerce.domain.payments.DeclineReason
 import io.dfox.commerce.domain.payments.PaymentFailed
+import io.dfox.commerce.domain.payments.AuthorizationNotFound
+import io.dfox.commerce.domain.payments.PaymentAuthorized
+import io.dfox.commerce.domain.payments.PaymentCaptured
+import io.dfox.commerce.domain.payments.PaymentMethod
+import io.dfox.commerce.domain.payments.PaymentRefunded
+import io.dfox.commerce.domain.payments.PaymentVoided
+import io.dfox.commerce.domain.payments.RefundRefused
 import io.dfox.commerce.domain.payments.published.RefundRejected
 import io.dfox.commerce.domain.payments.published.RefundSucceeded
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
@@ -108,18 +115,63 @@ class TopicSpecsTest {
     }
 
     @Test
-    fun testKeysEveryWebhookByTheOneAccountWithOrWithoutAReference() {
-        val failed = PaymentFailed(
+    fun testKeysEachWebhookByWhatItsCallWasAbout() {
+        val usd = Money.usd(1999).unwrap()
+        val authorized = PaymentAuthorized(
             sequenceNumber = 1,
             createdAt = at,
-            reference = null,
+            reference = "checkout-1",
             idempotencyKey = "authorize-1",
+            authorizationId = "auth_1",
+            amount = usd,
+            method = PaymentMethod("pm_card_visa")
+        )
+        val declined = PaymentFailed(
+            sequenceNumber = 2,
+            createdAt = at,
+            reference = "checkout-1",
+            idempotencyKey = "authorize-2",
             authorizationId = null,
             error = PaymentDeclined(DeclineReason.INSUFFICIENT_FUNDS)
         )
+        val captured = PaymentCaptured(
+            sequenceNumber = 1,
+            createdAt = at,
+            reference = "checkout-1",
+            idempotencyKey = "capture-1",
+            authorizationId = "auth_1",
+            captureId = "cap_1",
+            amount = usd
+        )
+        val voided = PaymentVoided(
+            sequenceNumber = 1,
+            createdAt = at,
+            reference = "checkout-1",
+            idempotencyKey = "void-1",
+            authorizationId = "auth_1"
+        )
+        val refunded = PaymentRefunded(
+            sequenceNumber = 1,
+            createdAt = at,
+            reference = "return-1",
+            idempotencyKey = "refund-1",
+            captureId = "cap_1",
+            refundId = "re_1",
+            amount = usd
+        )
 
-        assertKey(TopicSpecs.paymentWebhooks, failed, key = TopicSpecs.PAYMENT_ACCOUNT)
-        assertKey(TopicSpecs.paymentWebhooks, failed.copy(reference = "ref_1"), key = TopicSpecs.PAYMENT_ACCOUNT)
+        assertKey(TopicSpecs.paymentWebhooks, authorized, key = "checkout-1")
+        assertKey(TopicSpecs.paymentWebhooks, declined, key = "checkout-1")
+        assertKey(TopicSpecs.paymentWebhooks, captured, key = "auth_1")
+        assertKey(TopicSpecs.paymentWebhooks, voided, key = "auth_1")
+        assertKey(TopicSpecs.paymentWebhooks, refunded, key = "cap_1")
+        // A refused capture or refund is kept with what it named, even one that doesn't exist
+        assertKey(
+            TopicSpecs.paymentWebhooks,
+            declined.copy(reference = null, authorizationId = "auth_2", error = AuthorizationNotFound("auth_2")),
+            key = "auth_2"
+        )
+        assertKey(TopicSpecs.paymentWebhooks, declined.copy(reference = "return-2", error = RefundRefused("cap_1")), key = "cap_1")
     }
 
     @Test
