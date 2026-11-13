@@ -2,7 +2,7 @@
 
 [← README](../README.md)
 
-A shopper who wants a lamp shouldn't have to page through every product to find one, and neither should an admin who wants to change its price. So both product lists can be searched, by the start of a SKU or by the start of the words in a name, in any language. The lists are also in order of the products' names, in the reader's language, whether anything has been typed or not.
+A shopper who wants a lamp shouldn't have to page through every product to find one, and neither should an admin who wants to change its price. So both product lists can be searched, by the start of a SKU, by the start of the words in a name, or by the words in a description, in any language. The lists are in order of the products' names, in the reader's language, whether anything has been typed or not, except that products found by a description come after the rest.
 
 A shopper can also narrow the list by the products' [attributes](domain.md#attributes), such as only the blue ones, with a count beside each value.
 
@@ -22,11 +22,15 @@ The services use the search through the `ProductSearch` port in `service.catalog
 
 How text is matched is decided in one place, `SearchText` in `commerce-search`. It lowercases the text, removes accents and splits it into words wherever there's something other than a letter or a digit. A product matches a query if the whole query is the start of its SKU, or if every word of the query is the start of a word in one of its names. So `lampara de` finds "Lámpara de escritorio", `LAMP-0` finds `LAMP-001`, and a blank query finds every product.
 
+Descriptions are matched too, but more carefully, because they're long. Say a shopper types `de` on the way to `desk`. Matched the way names are, it would find every product with a Spanish description, since nearly all of them have a "de" somewhere. So `SearchText` leaves stop words out of a description, the words in English and Spanish that say nothing about what it describes, such as "the", "for", "de" and "con". And a word of the query only matches the start of a description's word if it's at least three letters long. A shorter one has to be the whole word, so `tv` finds "fits a tv" but `tw` doesn't find "two". A product matches by its description if the query has words other than stop words, and each of those either starts a word of a name or matches a word of a description. So `linen lamp` finds a "Desk lamp" whose description mentions linen, though neither its name nor its description has both words.
+
+A shopper who types `lamp` wants lamps first, not a shade whose description says it fits any lamp. So a product's rank says how it matched. A match by SKU or name ranks 2, a match that needed a description ranks 1, and a blank query ranks every product 2. The list has every product of rank 2 first, then those of rank 1, each in order of their names. We didn't use a score of how relevant each product is, as a search engine would. Two ranks can be stated exactly, so both indexes give the same order, and a page can still start at a place, which a score that shifts as products change wouldn't allow.
+
 The order is by name, but a name depends on the language. "Apple" comes before "Banana" in English, but in Spanish the same two products are "Manzana" and "Plátano", and a product with no Spanish name sorts by its English one. So the index keeps an order for each language the shop is written in. `SortLanguage` lists those, English and Spanish, and its `nameIn` picks the name a reader in that language sees, falling back to English as product text does. Each product gets a sort key for each language: its name in that language, run through `SearchText`, then a `\u0001`, then its SKU. The SKU keeps products with the same name in a fixed order, and `\u0001` comes before any character a name can have, so "Lamp" sorts before "Lamp shade".
 
 The route turns `Accept-Language` into a `SortLanguage` and passes it to the service, which hands it to the search. That's the one place a service sees the request's language. It only picks an order, and the service never reads text in it, so product text is still picked by the mapping in `api`, as everywhere else.
 
-A page starts after the last product's place in the order, its sort key and ID, which `ProductCursor` holds. [Long lists come in pages](http-api.md#long-lists-come-in-pages) explains why a place is better than a count.
+A page starts after the last product's place in the order, its rank, sort key and ID, which `ProductCursor` holds. A page that ends among the products of rank 2 carries on with the rest of them, and then starts again at the top of the order for those of rank 1. [Long lists come in pages](http-api.md#long-lists-come-in-pages) explains why a place is better than a count.
 
 ## Narrowing by attributes
 
@@ -40,11 +44,11 @@ In memory, a count walks every document the text matches, and counts each facet'
 
 ## Two indexes, one contract
 
-The search keeps products in a `SearchIndex`, a port in `commerce-search` that knows nothing about products. A `SearchDocument` has an ID, a version, keywords that are matched whole, such as a SKU, text that's matched word by word, such as names, and a sort key for each order. There are two indexes, and `SearchIndexContract` holds both to the same rules.
+The search keeps products in a `SearchIndex`, a port in `commerce-search` that knows nothing about products. A `SearchDocument` has an ID, a version, keywords that are matched whole, such as a SKU, text that's matched word by word, such as names, a body that ranks below them, such as descriptions, and a sort key for each order. There are two indexes, and `SearchIndexContract` holds both to the same rules.
 
-`InMemorySearchIndex` is for tests and for running without servers. It keeps each order in a sorted set, and a search walks the order from its place, checking each document until it has a page.
+`InMemorySearchIndex` is for tests and for running without servers. It keeps each order in a sorted set, and a search walks the order from its place, checking each document until it has a page. It walks the order once for rank 2, keeping only those, and then again for rank 1.
 
-`OpenSearchIndex`, in `commerce-opensearch`, keeps them in OpenSearch, which `main` picks when `OPENSEARCH_URL` is set. It talks to OpenSearch's REST API with the JDK's `HttpClient`, so every request is plain to see in the code. OpenSearch would normally analyse text itself, with its own idea of words, and probably stemming too. We don't let it. Each document is written with the words `SearchText` made, as keyword fields that OpenSearch compares exactly, and a search is a prefix query on them. That gives up stemming and ranking by relevance, which a list in name order doesn't use anyway, and in return both indexes find exactly the same products. Each document is written with its version as `external_gte`, so OpenSearch itself refuses an older one, and writes wait for the index to refresh, so a search straight after a write sees it.
+`OpenSearchIndex`, in `commerce-opensearch`, keeps them in OpenSearch, which `main` picks when `OPENSEARCH_URL` is set. It talks to OpenSearch's REST API with the JDK's `HttpClient`, so every request is plain to see in the code. OpenSearch would normally analyse text itself, with its own idea of words, and probably stemming too. We don't let it. Each document is written with the words `SearchText` made, as keyword fields that OpenSearch compares exactly, and a search is a prefix query on them. That gives up stemming and scoring by relevance, and in return both indexes find exactly the same products. Ranks still use OpenSearch's scores, but only as constants. Each way of matching is a `constant_score` query that scores its rank, they're put together in a `dis_max`, which takes the best rather than adding them up, and the list is sorted by score, then by the order's key. Each document is written with its version as `external_gte`, so OpenSearch itself refuses an older one, and writes wait for the index to refresh, so a search straight after a write sees it.
 
 With Kafka and Redis there can be several nodes, and each node's subscription only handles the products in the partitions it owns. A search in each node's memory would only find those, so nodes have to share one index. That's why `OPENSEARCH_URL` is set together with `KAFKA_BOOTSTRAP_SERVERS` and `REDIS_URL`, or not at all, and `main` refuses to start otherwise.
 
@@ -60,7 +64,9 @@ There's one thing a rebuild can't put right. Since it only writes, an index that
 
 The search lags the catalog. An admin who creates a product can reload the list and not see it for a moment, and a shopper sees a new product a moment after it's saved. The tests that list products straight after saving them have to wait for the subscription, as `CaughtUpProductSearch` and `ServerTest`'s index do.
 
-An index made before attributes existed gets the facets field the next time it's used, since the mapping is added to each time. Its documents have no facets until they're written again, by a change or by a rebuild.
+An index made before attributes or descriptions were searched gets the new field the next time it's used, since the mapping is added to each time. Its documents have no facets, or can't be found by their descriptions, until they're written again, by a change or by a rebuild.
+
+Without stemming, a description only matches the words it has. `lamp` finds "lamps", since it's the start of it, but `lamps` doesn't find "lamp", and Spanish plurals such as "lámparas" have the same trouble. The stop words are a fixed list for English and Spanish, so a third language would need its own.
 
 A product with a name only in a regional language, such as `es-MX`, has no plain Spanish name, so it sorts by its English name in the Spanish list. A reader asking for `es-MX` still sees its `es-MX` name, so in that list it can look out of place. It's rare enough that we leave it.
 

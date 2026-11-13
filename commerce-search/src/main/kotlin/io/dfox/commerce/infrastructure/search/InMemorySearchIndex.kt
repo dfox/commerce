@@ -7,19 +7,28 @@ import java.util.TreeSet
 /**
  * An index in memory, for tests and for running without a server. Each order is kept sorted, so a
  * search reads from its place onwards, and checks each document against the query until it has a
- * page. Changes and reads take one lock, so a search never sees part of a write.
+ * page. It reads the order once for each rank, the higher first, keeping the documents of that
+ * rank. Changes and reads take one lock, so a search never sees part of a write.
  */
 class InMemorySearchIndex(override val sorts: Set<String>) : SearchIndex {
 
     /** A document with its keywords and words already normalized, as they're compared */
-    private class Indexed(val document: SearchDocument, val keywords: List<String>, val words: Set<String>)
+    private class Indexed(
+        val document: SearchDocument,
+        val keywords: List<String>,
+        val words: Set<String>,
+        val bodyWords: Set<String>
+    )
+
+    /** A document's place in one of the orders, whatever it's ranked */
+    private data class Place(val sortKey: String, val id: String)
 
     private val lock = Mutex()
 
     private val documents = mutableMapOf<String, Indexed>()
 
     // Ordered by UTF-8 bytes, as a server compares keyword values
-    private val orders: Map<String, TreeSet<SearchCursor>> = sorts.associateWith { TreeSet(BY_PLACE) }
+    private val orders: Map<String, TreeSet<Place>> = sorts.associateWith { TreeSet(BY_PLACE) }
 
     override suspend fun putAll(documents: Collection<SearchDocument>) {
         documents.forEach { document -> checkSortKeys(document) }
@@ -39,12 +48,16 @@ class InMemorySearchIndex(override val sorts: Set<String>) : SearchIndex {
         if (limit < 1) {
             throw IllegalArgumentException("A page must hold at least one document, not $limit")
         }
-        val query = SearchText.normalize(text)
-        val words = SearchText.words(text)
+        val query = Query(text)
         return lock.withLock {
-            val from = if (after == null) order else order.tailSet(after, false)
-            val found = from.asSequence()
-                .filter { place -> documents.getValue(place.id).let { matches(it, query, words) && matches(it.document, filters) } }
+            val found = RANKS.asSequence()
+                .filter { rank -> after == null || rank <= after.rank }
+                .flatMap { rank ->
+                    val from = if (after != null && rank == after.rank) order.tailSet(Place(after.sortKey, after.id), false) else order
+                    from.asSequence()
+                        .filter { place -> documents.getValue(place.id).let { rankOf(it, query) == rank && matches(it.document, filters) } }
+                        .map { place -> SearchCursor(rank, place.sortKey, place.id) }
+                }
                 .take(limit + 1)
                 .toList()
             if (found.size > limit) {
@@ -61,11 +74,10 @@ class InMemorySearchIndex(override val sorts: Set<String>) : SearchIndex {
         if (limit < 1) {
             throw IllegalArgumentException("A facet must have room for at least one value, not $limit")
         }
-        val query = SearchText.normalize(text)
-        val words = SearchText.words(text)
+        val query = Query(text)
         return lock.withLock {
             val counts = mutableMapOf<String, MutableMap<String, Int>>()
-            documents.values.filter { matches(it, query, words) }.forEach { indexed ->
+            documents.values.filter { rankOf(it, query) != null }.forEach { indexed ->
                 indexed.document.facets.forEach { (facet, values) ->
                     if (matches(indexed.document, filters - facet)) {
                         val facetCounts = counts.getOrPut(facet) { mutableMapOf() }
@@ -91,16 +103,17 @@ class InMemorySearchIndex(override val sorts: Set<String>) : SearchIndex {
                 return
             }
             kept.document.sortKeys.forEach { (sort, key) ->
-                val _ = orders.getValue(sort).remove(SearchCursor(key, document.id))
+                val _ = orders.getValue(sort).remove(Place(key, document.id))
             }
         }
         documents[document.id] = Indexed(
             document,
             keywords = document.keywords.map(SearchText::normalize),
-            words = document.text.flatMap(SearchText::words).toSet()
+            words = document.text.flatMap(SearchText::words).toSet(),
+            bodyWords = document.body.flatMap(SearchText::bodyWords).toSet()
         )
         document.sortKeys.forEach { (sort, key) ->
-            val _ = orders.getValue(sort).add(SearchCursor(key, document.id))
+            val _ = orders.getValue(sort).add(Place(key, document.id))
         }
     }
 
@@ -110,11 +123,31 @@ class InMemorySearchIndex(override val sorts: Set<String>) : SearchIndex {
         }
     }
 
-    /** Whether [indexed] has a keyword that [query] starts, or a word that each of [words] starts */
-    private fun matches(indexed: Indexed, query: String, words: Set<String>): Boolean =
-        query.isEmpty() ||
-            indexed.keywords.any { it.startsWith(query) } ||
-            (words.isNotEmpty() && words.all { word -> indexed.words.any { it.startsWith(word) } })
+    /** What was typed, read the ways it's matched */
+    private class Query(text: String) {
+        val whole = SearchText.normalize(text)
+        val words = SearchText.words(text)
+        val bodyWords = SearchText.bodyWords(text)
+    }
+
+    /** How well [query] matches [indexed], as [SearchIndex.find] says, or null if it doesn't */
+    private fun rankOf(indexed: Indexed, query: Query): Int? =
+        if (query.whole.isEmpty() ||
+            indexed.keywords.any { it.startsWith(query.whole) } ||
+            (query.words.isNotEmpty() && query.words.all { word -> startsAWord(indexed, word) })
+        ) {
+            SearchIndex.TEXT_RANK
+        }
+        else if (query.bodyWords.isNotEmpty() &&
+            query.bodyWords.all { word -> startsAWord(indexed, word) || indexed.bodyWords.any { SearchText.matchesBodyWord(word, it) } }
+        ) {
+            SearchIndex.BODY_RANK
+        }
+        else {
+            null
+        }
+
+    private fun startsAWord(indexed: Indexed, word: String) = indexed.words.any { it.startsWith(word) }
 
     /** Whether [document] has one of the values of each facet in [filters] that has any */
     private fun matches(document: SearchDocument, filters: Map<String, Set<String>>): Boolean =
@@ -122,6 +155,9 @@ class InMemorySearchIndex(override val sorts: Set<String>) : SearchIndex {
 
     private companion object {
         val BY_UTF8 = Comparator<String> { a, b -> java.util.Arrays.compareUnsigned(a.toByteArray(), b.toByteArray()) }
-        val BY_PLACE: Comparator<SearchCursor> = compareBy(BY_UTF8, SearchCursor::sortKey).thenBy(BY_UTF8, SearchCursor::id)
+        val BY_PLACE: Comparator<Place> = compareBy(BY_UTF8, Place::sortKey).thenBy(BY_UTF8, Place::id)
+
+        // The higher first
+        val RANKS = listOf(SearchIndex.TEXT_RANK, SearchIndex.BODY_RANK)
     }
 }

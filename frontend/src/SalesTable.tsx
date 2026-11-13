@@ -4,20 +4,31 @@ import { ActionButton } from "./ActionButton";
 import { httpError } from "./apiError";
 import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
+import { pagePath, type Page } from "./paging";
+import { ShowMore } from "./ShowMore";
+import { usePagedList } from "./usePagedList";
 
-// Matches Sales.kt and ProductSales.kt on the server
-type Sales = {
-  orders: number;
-  products: { productId: string; sku: string; name: string; unitsSold: number; revenue: Money }[];
-};
+// Matches ProductSales.kt on the server
+type ProductSales = { productId: string; sku: string; name: string; unitsSold: number; revenue: Money };
 
-type SalesState =
+// Matches SalesSummary.kt on the server
+type SalesSummary = { orders: number; revenue: Money };
+
+type SummaryState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "loaded"; sales: Sales };
+  | { status: "loaded"; summary: SalesSummary };
 
-async function fetchSales(signal?: AbortSignal): Promise<Sales> {
-  const response = await apiFetch("/admin/sales", { signal });
+async function fetchSales(after: string | null, signal?: AbortSignal): Promise<Page<ProductSales>> {
+  const response = await apiFetch(pagePath("/admin/sales", after), { signal });
+  if (!response.ok) {
+    throw httpError(i18n.t("errors.loadSales"), response);
+  }
+  return response.json();
+}
+
+async function fetchSummary(signal?: AbortSignal): Promise<SalesSummary> {
+  const response = await apiFetch("/admin/sales/summary", { signal });
   if (!response.ok) {
     throw httpError(i18n.t("errors.loadSales"), response);
   }
@@ -41,17 +52,19 @@ export function SalesTable({
   onError: (message: string) => void;
 }) {
   const { t } = useTranslation();
-  const [state, setState] = useState<SalesState>({ status: "loading" });
+  const list = usePagedList(fetchSales, version, onError);
+  const { state } = list;
+  const [summary, setSummary] = useState<SummaryState>({ status: "loading" });
   const [rebuilding, setRebuilding] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
 
-    fetchSales(controller.signal)
-      .then((sales) => setState({ status: "loaded", sales }))
+    fetchSummary(controller.signal)
+      .then((summary) => setSummary({ status: "loaded", summary }))
       .catch((error: Error) => {
         if (!controller.signal.aborted) {
-          setState({ status: "error", message: error.message });
+          setSummary({ status: "error", message: error.message });
           onError(error.message);
         }
       });
@@ -68,7 +81,12 @@ export function SalesTable({
       onError((error as Error).message);
     }
     try {
-      setState({ status: "loaded", sales: await fetchSales() });
+      setSummary({ status: "loaded", summary: await fetchSummary() });
+    } catch (error) {
+      onError((error as Error).message);
+    }
+    try {
+      await list.reload();
     } catch (error) {
       onError((error as Error).message);
     } finally {
@@ -82,14 +100,14 @@ export function SalesTable({
         <ActionButton disabled={rebuilding || state.status === "loading"} onClick={() => void rebuild()}>
           {t("admin.rebuildSales")}
         </ActionButton>
-        {state.status === "loaded" && (
-          <p role="status">{t("admin.countedFrom", { count: state.sales.orders })}</p>
+        {summary.status === "loaded" && (
+          <p role="status">{t("admin.countedFrom", { count: summary.summary.orders })}</p>
         )}
       </div>
       {state.status === "loading" && <p>{t("loading")}</p>}
       {state.status === "error" && <p>{state.message}</p>}
-      {state.status === "loaded" && state.sales.products.length === 0 && <p>{t("admin.noSales")}</p>}
-      {state.status === "loaded" && state.sales.products.length > 0 && (
+      {state.status === "loaded" && state.items.length === 0 && <p>{t("admin.noSales")}</p>}
+      {state.status === "loaded" && state.items.length > 0 && (
         <div className="scrollable">
           <table>
             <thead>
@@ -101,7 +119,7 @@ export function SalesTable({
               </tr>
             </thead>
             <tbody>
-              {state.sales.products.map((product) => (
+              {state.items.map((product) => (
                 <tr key={product.productId}>
                   <td>{product.sku}</td>
                   <td>{product.name}</td>
@@ -113,6 +131,7 @@ export function SalesTable({
           </table>
         </div>
       )}
+      <ShowMore list={list} label={t("paging.showMoreSales")} />
     </>
   );
 }

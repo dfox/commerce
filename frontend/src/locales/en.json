@@ -83,7 +83,8 @@
     "productPages": "Product pages",
     "showMoreOrders": "Show more orders",
     "showMoreDeadLetters": "Show more dead letters",
-    "showMoreAttributes": "Show more attributes"
+    "showMoreAttributes": "Show more attributes",
+    "showMoreSales": "Show more sales"
   },
   "admin": {
     "title": "Admin",

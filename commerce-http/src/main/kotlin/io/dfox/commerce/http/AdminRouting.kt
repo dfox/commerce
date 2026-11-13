@@ -66,6 +66,7 @@ import io.dfox.commerce.api.Revenue
 import io.dfox.commerce.api.UpdateProduct
 import io.dfox.commerce.api.orderCursor
 import io.dfox.commerce.api.productCursor
+import io.dfox.commerce.api.productSalesCursor
 import io.dfox.commerce.api.toApi
 import io.dfox.commerce.api.toInput
 import io.dfox.commerce.service.backoffice.AdminService
@@ -73,6 +74,7 @@ import io.dfox.commerce.service.backoffice.AdminServiceError
 import io.dfox.commerce.service.backoffice.AdminProductView
 import io.dfox.commerce.service.backoffice.DeadLetterService
 import io.dfox.commerce.service.backoffice.DeadLetterServiceError
+import io.dfox.commerce.service.reporting.ProductSalesCursor
 import io.dfox.commerce.service.sales.order.ReturnService
 import io.dfox.commerce.service.sales.order.ReturnServiceError
 import io.ktor.http.*
@@ -149,11 +151,18 @@ fun Route.adminRoutes(
     }
 
     get("/admin/sales") {
-        call.respond(adminService.findSales().toApi(call.languages()))
+        val languages = call.languages()
+        val sales = adminService.findSales(call.after(::productSalesCursor))
+
+        call.respond(sales.toApi(ProductSalesCursor::toApi) { it.toApi(languages) })
+    }
+
+    get("/admin/sales/summary") {
+        call.respond(adminService.findSalesSummary().toApi())
     }
 
     post("/admin/sales/rebuild") {
-        call.respond(adminService.rebuildSales().toApi(call.languages()))
+        call.respond(adminService.rebuildSales().toApi())
     }
 
     post("/admin/search/rebuild") {

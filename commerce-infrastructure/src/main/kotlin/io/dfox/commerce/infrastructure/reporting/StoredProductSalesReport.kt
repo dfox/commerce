@@ -3,6 +3,7 @@ package io.dfox.commerce.infrastructure.reporting
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.sales.published.CheckoutPaid
 import io.dfox.commerce.domain.sales.published.RefundIssued
@@ -12,52 +13,61 @@ import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.cluster.ClusterNodes
 import io.dfox.commerce.infrastructure.cluster.NodeAnswer
-import io.dfox.commerce.infrastructure.messaging.EventLog
-import io.dfox.commerce.infrastructure.messaging.LogPosition
-import io.dfox.commerce.infrastructure.messaging.LogRecord
 import io.dfox.commerce.infrastructure.messaging.DeadLetterRecorder
+import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.infrastructure.messaging.IndexMembers
+import io.dfox.commerce.infrastructure.messaging.LogRecord
 import io.dfox.commerce.infrastructure.messaging.Nodes
 import io.dfox.commerce.infrastructure.messaging.Ownership
-import io.dfox.commerce.infrastructure.messaging.owns
+import io.dfox.commerce.infrastructure.messaging.PartitionOffset
 import io.dfox.commerce.infrastructure.messaging.SoleOwner
+import io.dfox.commerce.infrastructure.messaging.StoreBatch
+import io.dfox.commerce.infrastructure.messaging.StoreClaims
 import io.dfox.commerce.infrastructure.messaging.Subscription
+import io.dfox.commerce.infrastructure.messaging.owns
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.StoreChanges
 import io.dfox.commerce.infrastructure.store.ValueSpec
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.reporting.ProductSales
+import io.dfox.commerce.service.reporting.ProductSalesCursor
 import io.dfox.commerce.service.reporting.ProductSalesLine
 import io.dfox.commerce.service.reporting.ProductSalesReport
+import io.dfox.commerce.service.reporting.SalesSummary
+import io.dfox.commerce.service.reporting.SoldProduct
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.uuid.Uuid
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Sales kept in a store and kept up to date from sales' log by a subscription: each product's
- * line, the number of orders, and how far through the log they've got. An event at or before that
- * place has been counted already, so one that's delivered again, or that a rebuild has read, is
- * passed over, without remembering every order. An event can also be in the log twice, since a
- * translator publishes at least once, but the second copy comes straight after the first among
- * the order's events, so each stream remembers the last sale or refund it counted, and passes
- * over the same one again. A rebuild reads the log again and can overlap the
- * subscription, so the lock keeps each change whole.
+ * line, an index of the products by units sold, the number of orders, the revenue, and how far
+ * through each stream of the log they've got. An event at or before that place has been counted
+ * already, so one that's delivered again is passed over, without remembering every order. An
+ * event can also be in the log twice, since a translator publishes at least once, but the second
+ * copy comes straight after the first among the order's events, so each stream remembers the last
+ * sale or refund it counted, and passes over the same one again.
  *
- * Each stream of the log is counted on its own, under keys of its own, and the streams are added
- * up when the sales are read. A sale and its refunds have the same key, so they're in the same
- * stream. Nodes that share the store each count the streams they handle, and never write the
- * same value. A rebuild works the same way: each node rebuilds the streams it owns, and is asked
- * through [nodes] to do so by whichever node the rebuild was asked of.
+ * One node counts every stream: whichever owns [counter], which is the one that sweeps. It's the
+ * only writer, so it can keep each product's total and move the product along the index as it
+ * sells, which no node could if each counted only its own streams. It fences each write with its
+ * claim on [counter], so a node that lost it without knowing can't write over the new counter's
+ * sales. Any node can read them.
+ *
+ * Everything is kept under a generation, so that a rebuild can build the next one beside the
+ * current one while it's read and counted as before. Once the rebuild has caught up with the log,
+ * it takes the lock that counting holds, counts the last few records, and makes its generation
+ * the current one. The old generation is then deleted a batch at a time. Nothing is ever held
+ * in memory beyond a batch of [batchSize] records.
  */
 class StoredProductSalesReport(
     private val salesLog: EventLog<SalesIntegrationEvent>,
@@ -65,49 +75,70 @@ class StoredProductSalesReport(
     private val store: Store = InMemoryStore(),
     deadLetters: DeadLetterRecorder = DeadLetterRecorder.NONE,
     private val ownership: Ownership = SoleOwner,
-    private val nodes: Nodes? = null
+    private val nodes: Nodes? = null,
+    private val counter: String = PartitionOffset.streamOf(0),
+    private val batchSize: Int = BATCH_SIZE
 ) : ProductSalesReport {
+    // Held while counting, and while a rebuild switches generations, so neither sees part of the other
     private val lock = Mutex()
+
+    // Only one rebuild runs at a time, since each would build the same generation
+    private val rebuilding = Mutex()
 
     // The total, once read from the store, which is kept so the admin page can follow it
     private val revenue = MutableStateFlow<Money?>(null)
 
-    // Where the sales have got to in each stream of the log, once read from the store. Only
-    // touched under the lock, and null when a failed write leaves it unknown.
-    private var reached: Map<String, LogPosition>? = null
+    /** Every stream of sales' log while this node owns [counter], and none otherwise, so that one node counts them all */
+    private val counting = object : Ownership {
+        override fun owned(): Map<String, Long>? {
+            val owned = ownership.owned() ?: return null
+            val epoch = owned[counter] ?: return emptyMap()
+            return salesLog.streams().associateWith { epoch }
+        }
 
-    val subscription = Subscription.withRecords("product-sales", salesLog, serviceLog, deadLetters, ownership) { record, event ->
+        override suspend fun holds(stream: String, epoch: Long): Boolean = ownership.holds(counter, epoch)
+    }
+
+    val subscription = Subscription.withRecords("product-sales", salesLog, serviceLog, deadLetters, counting) { record, event ->
         lock.withLock { count(record, event) }
         Ok(Unit)
     }
 
-    override suspend fun findSales(): ProductSales = lock.withLock { load() }
-
-    // Each stream is rebuilt by its owner, under the same lock as its counting, so a sale counted
-    // meanwhile is either read by the rebuild or passed over by it, never written over
-    override suspend fun rebuild(): ProductSales {
-        val streams = salesLog.streams()
-        val others = streams.filterNot { ownership.owns(it) }
-        rebuild(streams - others.toSet())
-        if (others.isNotEmpty()) {
-            checkNotNull(nodes) { "Another node owns sales' streams $others, but this node can't reach it" }
-                .sendToOwners(others, REBUILD_PATH)
+    // The index and the lines are read apart, so a product that sold meanwhile can show its new figures in its old place
+    override suspend fun findPage(after: ProductSalesCursor?, size: Int): Page<SoldProduct, ProductSalesCursor> {
+        val generation = currentGeneration()
+        val members = store.findMembers(bestSellers(generation), after?.let { memberOf(it.productId, it.unitsSold) }, size + 1)
+        val products = members.map { ProductId(IndexMembers.idOf(it)) }
+        val lines = store.findAll(LINES, products.map { lineKey(generation, it) })
+        val sold = products.asSequence().mapNotNull { productId ->
+            lines[lineKey(generation, productId)]?.let { line -> SoldProduct(productId, line.unitsSold, line.revenue) }
         }
-        return lock.withLock {
-            load().also { sales -> revenue.value = sales.revenue }
-        }
+        return Page.of(sold, size, ProductSalesCursor::of)
     }
 
+    override suspend fun findSummary(): SalesSummary = summaryOf(currentGeneration())
+
     /**
-     * What this report answers other nodes: rebuilding the streams it owns. One it has lost is
-     * answered as such, so the request goes to the stream's new owner.
+     * Builds the sales again on the node that counts them, which may be another, and returns them.
+     * Reads and counting carry on with the current sales until the new ones are ready.
      */
+    override suspend fun rebuild(): SalesSummary {
+        if (ownership.owns(counter)) {
+            rebuildHere()
+        }
+        else {
+            checkNotNull(nodes) { "Another node counts sales, but this node can't reach it" }
+                .sendToOwners(listOf(counter), REBUILD_PATH)
+        }
+        return findSummary().also { summary -> revenue.value = summary.revenue }
+    }
+
+    /** What this report answers other nodes: rebuilding the sales, if this node still counts them */
     val requests: Map<String, suspend (ByteArray) -> NodeAnswer>
         get() = mapOf(
             REBUILD_PATH to { body ->
-                val streams = ClusterNodes.decodeStreams(body)
-                if (streams.all { ownership.owns(it) }) {
-                    rebuild(streams)
+                if (ClusterNodes.decodeStreams(body).all { ownership.owns(it) }) {
+                    rebuildHere()
                     NodeAnswer.Done()
                 }
                 else {
@@ -116,153 +147,184 @@ class StoredProductSalesReport(
             }
         )
 
-    /**
-     * Builds [streams]' sales again from sales' log and writes them over what the store has. A
-     * product is left among those sold even if it no longer is, since other streams may have sold
-     * it, and a read passes over a product with no lines.
-     */
-    private suspend fun rebuild(streams: Collection<String>) {
-        if (streams.isEmpty()) {
-            return
-        }
-        lock.withLock {
-            val positions = mutableMapOf<String, LogPosition>()
-            val byStream = streams.associateWithTo(mutableMapOf()) { ProductSales.EMPTY }
-            val lastCounted = mutableMapOf<String, String>()
-            salesLog.readAll(streams = { it in byStream }).collect { record ->
-                val stream = record.position.stream
-                val event = eventOf(record)
-                val countedAs = countedAs(event)
-                positions[stream] = record.position
-                if (countedAs == null || countedAs != lastCounted[stream]) {
-                    byStream[stream] = byStream.getValue(stream).apply(event)
-                    countedAs?.let { lastCounted[stream] = it }
-                }
-            }
-            val changes = StoreChanges()
-            streams.forEach { stream ->
-                val counted = lastCounted[stream]
-                if (counted == null) {
-                    changes.delete(LAST_COUNTED, stream)
-                }
-                else {
-                    changes.put(LAST_COUNTED, stream, counted)
-                }
-            }
-            // Products are never deleted, so this is never more than the catalog
-            store.findMembers(SOLD, after = null, limit = Int.MAX_VALUE)
-                .map { key -> ProductId(Uuid.parse(key)) }
-                .forEach { productId ->
-                    byStream.forEach { (stream, counted) ->
-                        if (productId !in counted.byProduct) {
-                            changes.delete(LINES, lineKey(productId, stream))
-                        }
-                    }
-                }
-            val known = reached ?: store.findPositions(PROGRESS).mapValues { (_, encoded) -> salesLog.positionOf(encoded) }
-            write(changes, byStream, positions, known = known - streams.toSet())
-        }
-    }
-
     /** Builds the sales from sales' log if the store has none yet, as when it's new */
     suspend fun buildIfNew() {
-        if (store.findPositions(PROGRESS).isEmpty()) {
+        if (store.find(GENERATIONS, CURRENT) == null) {
             val _ = rebuild()
         }
     }
 
     // Most events change no product's revenue, such as a return being accepted. With other nodes
-    // counting other streams, the total is read from the store now and then too, to see theirs.
+    // counting, the total is read from the store now and then too, to see what they counted.
     override fun followRevenue(): Flow<Money> =
         flow {
-            lock.withLock {
-                if (revenue.value == null) {
-                    revenue.value = load().revenue
-                }
+            if (revenue.value == null) {
+                revenue.value = findSummary().revenue
             }
             if (ownership.owned() == null) {
                 emitAll(revenue.filterNotNull())
             }
             else {
-                emitAll(merge(revenue.filterNotNull(), othersRevenue()))
+                emitAll(merge(revenue.filterNotNull(), storedRevenue()))
             }
         }.distinctUntilChanged()
 
-    /** The total as the store has it, with what other nodes have counted, every [REVENUE_REFRESH] */
-    private fun othersRevenue(): Flow<Money> =
+    /** The total as the store has it, every [REVENUE_REFRESH] */
+    private fun storedRevenue(): Flow<Money> =
         flow {
             while (true) {
                 delay(REVENUE_REFRESH)
-                emit(lock.withLock { load().revenue })
+                emit(findSummary().revenue)
             }
         }
 
-    /** Counts [event], unless the sales have got past [record] already */
+    /** Counts [event] into the current sales, unless they've got past [record] already */
     private suspend fun count(record: LogRecord<SalesIntegrationEvent>, event: SalesIntegrationEvent) {
-        val positions = reached ?: store.findPositions(PROGRESS).mapValues { (_, encoded) -> salesLog.positionOf(encoded) }
-        if (positions[record.position.stream]?.reaches(record.position) == true) {
-            return
+        val generation = currentGeneration()
+        val batch = StoreBatch(store)
+        if (countInto(batch, generation, record, event)) {
+            write(batch.changes())
+            revenue.value = batch.find(REVENUE, generation.toString()) ?: Money.zero(Money.USD)
         }
-        val stream = record.position.stream
-        val countedAs = countedAs(event)
-        if (countedAs != null && countedAs == store.find(LAST_COUNTED, stream)) {
-            // The same sale or refund again, so only the place in the log moves on
-            write(StoreChanges(), emptyMap(), mapOf(stream to record.position), known = positions)
-            return
-        }
-        val total = revenue.value ?: load().revenue
-        val products = ProductSales.productsChangedBy(event)
-        val found = store.findAll(LINES, products.map { lineKey(it, stream) })
-        val before = ProductSales.of(
-            products.mapNotNull { productId -> found[lineKey(productId, stream)]?.let { productId to it } }.toMap(),
-            store.find(ORDERS, stream) ?: 0
-        )
-        val after = before.apply(event)
-        val changes = StoreChanges()
-        countedAs?.let { changes.put(LAST_COUNTED, stream, it) }
-        // Only this stream's place is written, since another node may be counting the others
-        write(changes, mapOf(stream to after), mapOf(stream to record.position), known = positions)
-        revenue.value = total + after.revenue - before.revenue
     }
 
     /**
-     * Writes each stream's sales in [byStream] and [positions] with [changes], all at once, and
-     * remembers them with the places already [known]
+     * Builds the next generation beside the current one, switches to it, and deletes the current
+     * one. A generation left by a rebuild that stopped part way, which was never switched to, is
+     * deleted first.
      */
-    private suspend fun write(
-        changes: StoreChanges,
-        byStream: Map<String, ProductSales>,
-        positions: Map<String, LogPosition>,
-        known: Map<String, LogPosition>
-    ) {
-        byStream.forEach { (stream, sales) ->
-            sales.byProduct.forEach { (productId, line) ->
-                changes.put(LINES, lineKey(productId, stream), line).index(SOLD, productId.toString())
+    private suspend fun rebuildHere() {
+        rebuilding.withLock {
+            val current = currentGeneration()
+            val latest = store.find(GENERATIONS, LATEST) ?: current
+            if (latest > current) {
+                clear(latest)
             }
-            changes.put(ORDERS, stream, sales.orders)
+            val next = latest + 1
+            write(StoreChanges().put(GENERATIONS, LATEST, next))
+            catchUp(next)
+            // Only what was published while it caught up is left, so counting waits a moment
+            lock.withLock {
+                catchUp(next)
+                write(StoreChanges().put(GENERATIONS, CURRENT, next))
+                revenue.value = summaryOf(next).revenue
+            }
+            clear(current)
         }
-        positions.values.forEach { position -> changes.position(PROGRESS, position.stream, position.encoded()) }
-        try {
-            store.write(changes)
-        } catch (e: Exception) {
-            // It may or may not have reached the store, so where the sales got to is read again
-            reached = null
-            throw e
-        }
-        reached = known + positions
     }
 
-    /** Every product's sales, as the store has them, with every stream's added up */
-    private suspend fun load(): ProductSales {
-        val products = store.findMembers(SOLD, after = null, limit = Int.MAX_VALUE).map { ProductId(Uuid.parse(it)) }
-        val streams = salesLog.streams()
-        val lines = store.findAll(LINES, streams.flatMap { stream -> products.map { lineKey(it, stream) } })
-        val orders = store.findAll(ORDERS, streams)
-        return streams.fold(ProductSales.EMPTY) { total, stream ->
-            val counted = products.mapNotNull { productId -> lines[lineKey(productId, stream)]?.let { productId to it } }.toMap()
-            total + ProductSales.of(counted, orders[stream] ?: 0)
+    /**
+     * Counts what sales' log holds after where [generation] has got to, up to the end the log had
+     * when it began, writing a batch at a time
+     */
+    private suspend fun catchUp(generation: Int) {
+        val after = store.findAll(POSITIONS, salesLog.streams().map { streamKey(generation, it) }).values.map(salesLog::positionOf)
+        var batch = StoreBatch(store)
+        var size = 0
+        salesLog.readAll(after).collect { record ->
+            if (countInto(batch, generation, record, eventOf(record))) {
+                size += 1
+            }
+            if (size >= batchSize) {
+                write(batch.changes())
+                batch = StoreBatch(store)
+                size = 0
+            }
+        }
+        if (size > 0) {
+            write(batch.changes())
         }
     }
+
+    /**
+     * Adds [event] to [generation]'s sales in [batch], unless they've got past [record] already,
+     * and says whether they hadn't. Only the lines of the products it changes are read.
+     */
+    private suspend fun countInto(
+        batch: StoreBatch,
+        generation: Int,
+        record: LogRecord<SalesIntegrationEvent>,
+        event: SalesIntegrationEvent
+    ): Boolean {
+        val key = streamKey(generation, record.position.stream)
+        if (batch.find(POSITIONS, key)?.let(salesLog::positionOf)?.reaches(record.position) == true) {
+            return false
+        }
+        val countedAs = countedAs(event)
+        // The same sale or refund again, straight after itself, only moves the place in the log on
+        if (countedAs == null || countedAs != batch.find(LAST_COUNTED, key)) {
+            add(batch, generation, event)
+            countedAs?.let { batch.put(LAST_COUNTED, key, it) }
+        }
+        batch.put(POSITIONS, key, record.position.encoded())
+        return true
+    }
+
+    /** Adds [event] to [generation]'s sales in [batch], moving each product it changes along the index */
+    private suspend fun add(batch: StoreBatch, generation: Int, event: SalesIntegrationEvent) {
+        val products = ProductSales.productsChangedBy(event)
+        if (products.isEmpty()) {
+            return
+        }
+        val before = products.mapNotNull { productId -> batch.find(LINES, lineKey(generation, productId))?.let { productId to it } }.toMap()
+        val after = ProductSales.of(
+            before,
+            orders = batch.find(ORDERS, generation.toString()) ?: 0,
+            revenue = batch.find(REVENUE, generation.toString()) ?: Money.zero(Money.USD)
+        ).apply(event)
+        after.byProduct.forEach { (productId, line) ->
+            before[productId]?.let { earlier -> batch.unindex(bestSellers(generation), memberOf(productId, earlier.unitsSold)) }
+            batch.index(bestSellers(generation), memberOf(productId, line.unitsSold))
+            batch.put(LINES, lineKey(generation, productId), line)
+        }
+        batch.put(ORDERS, generation.toString(), after.orders)
+        batch.put(REVENUE, generation.toString(), after.revenue)
+    }
+
+    /** Deletes everything kept for [generation], a batch of products at a time */
+    private suspend fun clear(generation: Int) {
+        do {
+            val members = store.findMembers(bestSellers(generation), after = null, limit = batchSize)
+            if (members.isNotEmpty()) {
+                val changes = StoreChanges()
+                members.forEach { member ->
+                    changes.unindex(bestSellers(generation), member)
+                        .delete(LINES, lineKey(generation, ProductId(IndexMembers.idOf(member))))
+                }
+                write(changes)
+            }
+        } while (members.size == batchSize)
+        val changes = StoreChanges()
+            .delete(ORDERS, generation.toString())
+            .delete(REVENUE, generation.toString())
+        salesLog.streams().forEach { stream ->
+            changes.delete(LAST_COUNTED, streamKey(generation, stream)).delete(POSITIONS, streamKey(generation, stream))
+        }
+        write(changes)
+    }
+
+    /**
+     * Makes [changes], fenced with this node's claim on [counter] if it shares the store
+     *
+     * @throws IllegalStateException if this node doesn't own [counter], or another has claimed it
+     * since, since only the node that counts may write the sales
+     */
+    private suspend fun write(changes: StoreChanges) {
+        ownership.owned()?.let { owned ->
+            val epoch = owned[counter] ?: throw IllegalStateException("This node doesn't own $counter, so it doesn't count sales")
+            changes.fence(StoreClaims.LOG, counter, epoch)
+        }
+        store.write(changes)
+    }
+
+    /** The sales being read and counted, which are generation 0 until the first rebuild */
+    private suspend fun currentGeneration(): Int = store.find(GENERATIONS, CURRENT) ?: 0
+
+    private suspend fun summaryOf(generation: Int): SalesSummary =
+        SalesSummary(
+            orders = store.find(ORDERS, generation.toString()) ?: 0,
+            revenue = store.find(REVENUE, generation.toString()) ?: Money.zero(Money.USD)
+        )
 
     /**
      * The sale or refund that [event] counts, which is never counted twice in a row, or null if it
@@ -275,9 +337,6 @@ class StoredProductSalesReport(
             is CheckoutPaid, is ReturnAccepted, is RefundRequested -> null
         }
 
-    /** The key of [productId]'s line in [stream] */
-    private fun lineKey(productId: ProductId, stream: String) = "$productId@$stream"
-
     /** Every reader knows sales' events, so a record that can't be read means the log is corrupt */
     private fun eventOf(record: LogRecord<SalesIntegrationEvent>): SalesIntegrationEvent =
         record.event.getOrElse { error ->
@@ -285,21 +344,41 @@ class StoredProductSalesReport(
         }
 
     companion object {
-        /** Each product's line in each stream */
+        /** Each product's line in each generation */
         val LINES = ValueSpec<ProductSalesLine>("product-sales")
 
-        /** How many orders each stream has had */
+        /** How many orders each generation has counted */
         val ORDERS = ValueSpec<Int>("sales-orders")
 
-        /** The last sale or refund each stream counted, as [countedAs] names it */
-        val LAST_COUNTED = ValueSpec<String>("sales-last-counted")
-        const val SOLD = "products-sold"
+        /** The revenue each generation has counted, less refunds */
+        val REVENUE = ValueSpec<Money>("sales-revenue")
 
-        // The sales aren't a log's copy, so their place in sales' log is kept under a name of their own
-        const val PROGRESS = "product-sales"
+        /** The last sale or refund each generation counted in each stream, as [countedAs] names it */
+        val LAST_COUNTED = ValueSpec<String>("sales-last-counted")
+
+        /** Where each generation has got to in each stream of sales' log */
+        val POSITIONS = ValueSpec<String>("sales-positions")
+
+        /** The generation being read and counted, under [CURRENT], and the latest a rebuild began, under [LATEST] */
+        val GENERATIONS = ValueSpec<Int>("sales-generations")
+
+        const val CURRENT = "current"
+        const val LATEST = "latest"
+
+        /** How many records a rebuild counts before writing them, and how many products it deletes at once */
+        const val BATCH_SIZE = 100
 
         private val REVENUE_REFRESH = 2.seconds
 
         private const val REBUILD_PATH = "rebuild/product-sales"
+
+        /** The index of [generation]'s products, by units sold, the most first */
+        fun bestSellers(generation: Int) = "products-by-units-sold:$generation"
+
+        private fun lineKey(generation: Int, productId: ProductId) = "$generation/$productId"
+
+        private fun streamKey(generation: Int, stream: String) = "$generation/$stream"
+
+        private fun memberOf(productId: ProductId, unitsSold: Int) = IndexMembers.largestFirst(unitsSold.toLong(), productId.value)
     }
 }

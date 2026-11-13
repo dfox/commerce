@@ -15,12 +15,16 @@ object IndexMembers {
     /** Latest [at] first, and the greatest ID first among the same [at] */
     fun newestFirst(at: Instant, id: Uuid): String = invert(sortable(at) + id.toHexString()) + id
 
+    /** Largest [value] first, and the greatest ID first among the same [value] */
+    fun largestFirst(value: Long, id: Uuid): String = invert(sortable(value) + id.toHexString()) + id
+
     /** The ID a member is for */
     fun idOf(member: String): Uuid = Uuid.parse(member.takeLast(ID_LENGTH))
 
-    // Flipping the sign bit makes the seconds sort as unsigned hex, negative ones included
-    private fun sortable(at: Instant): String =
-        "%016x%08x".format(at.epochSeconds xor Long.MIN_VALUE, at.nanosecondsOfSecond)
+    private fun sortable(at: Instant): String = sortable(at.epochSeconds) + "%08x".format(at.nanosecondsOfSecond)
+
+    // Flipping the sign bit makes a number sort as unsigned hex, negative ones included
+    private fun sortable(value: Long): String = "%016x".format(value xor Long.MIN_VALUE)
 
     /** Each hex digit swapped for its opposite, which reverses the order */
     private fun invert(hex: String): String = hex.map { digit -> "fedcba9876543210"[digit.digitToInt(16)] }.joinToString("")

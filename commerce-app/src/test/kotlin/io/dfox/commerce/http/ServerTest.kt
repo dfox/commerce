@@ -81,7 +81,8 @@ import kotlin.uuid.Uuid
 import io.dfox.commerce.api.AdminProduct as ApiAdminProduct
 import io.dfox.commerce.api.Attribute as ApiAttribute
 import io.dfox.commerce.api.AdminProductVersion as ApiAdminProductVersion
-import io.dfox.commerce.api.Sales as ApiSales
+import io.dfox.commerce.api.ProductSales as ApiProductSales
+import io.dfox.commerce.api.SalesSummary as ApiSalesSummary
 import io.dfox.commerce.service.sales.cart.CartServiceError.CartRefused
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutRefused
 import io.dfox.commerce.service.backoffice.AdminServiceError
@@ -1985,12 +1986,19 @@ class ServerTest {
         val response = client.post("/admin/sales/rebuild")
 
         assertEquals(HttpStatusCode.OK, response.status)
-        val sales = commerceObjectMapper.readValue(response.bodyAsText(), ApiSales::class.java)
-        assertEquals(1, sales.orders)
-        assertEquals(listOf(productB.value, productA.value), sales.products.map { it.productId })
-        assertEquals(listOf(2, 1), sales.products.map { it.unitsSold })
-        assertEquals(ApiMoney("20.00", "USD"), sales.products[0].revenue)
-        assertEquals(sales, commerceObjectMapper.readValue(client.get("/admin/sales").bodyAsText(), ApiSales::class.java))
+        val summary = commerceObjectMapper.readValue(response.bodyAsText(), ApiSalesSummary::class.java)
+        assertEquals(ApiSalesSummary(orders = 1, revenue = ApiMoney("30.00", "USD")), summary)
+        assertEquals(summary, commerceObjectMapper.readValue(client.get("/admin/sales/summary").bodyAsText(), ApiSalesSummary::class.java))
+        val sales = client.get("/admin/sales").toPage<ApiProductSales>()
+        assertEquals(listOf(productB.value, productA.value), sales.items.map { it.productId })
+        assertEquals(listOf(2, 1), sales.items.map { it.unitsSold })
+        assertEquals(ApiMoney("20.00", "USD"), sales.items[0].revenue)
+        assertEquals(null, sales.next)
+    }
+
+    @Test
+    fun `admin sales refuse a cursor they can't read`() = serverTest {
+        assertEquals(HttpStatusCode.BadRequest, client.get("/admin/sales?after=nonsense").status)
     }
 
     @Test

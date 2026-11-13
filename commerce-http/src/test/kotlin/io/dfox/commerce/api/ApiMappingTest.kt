@@ -201,7 +201,7 @@ class ApiMappingTest {
     fun testACursorIsReadBackAsThePlaceItWasMadeFrom() {
         val order = OrderCursor(Instant.parse("2026-01-01T12:00:00.123456789Z"), OrderId.random())
         // A key holds spaces, and characters that sort before them
-        val product = ProductCursor("desk lamp\u0001LAMP-01", ProductId.random())
+        val product = ProductCursor(rank = 2, key = "desk lamp\u0001LAMP-01", productId = ProductId.random())
 
         assertEquals(order, orderCursor(order.toApi()))
         assertEquals(product, productCursor(product.toApi()))
@@ -211,7 +211,7 @@ class ApiMappingTest {
     fun testACursorThatWasntMadeByTheServerIsntRead() {
         listOf("not base64!", "", "bm8gc3BhY2U").forEach { cursor ->
             assertNull(orderCursor(cursor), cursor)
-            // The last decodes as "no space", whose last word isn't a product's ID
+            // The last decodes as "no space", whose first word isn't a rank
             assertNull(productCursor(cursor), cursor)
         }
     }

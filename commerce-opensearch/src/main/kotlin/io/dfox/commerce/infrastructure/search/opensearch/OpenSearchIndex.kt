@@ -21,7 +21,9 @@ import java.net.http.HttpResponse
  * An index on OpenSearch. Each document keeps its keywords and words as [SearchText] made them,
  * as keyword fields, which OpenSearch compares as they are, without analysing them, so a query
  * finds what it would find in memory. Matching is by prefix, and each order is a keyword field
- * under `sorts`, which OpenSearch sorts by its bytes.
+ * under `sorts`, which OpenSearch sorts by its bytes. A document's rank is its score: each way of
+ * matching is a constant score of its rank, and a document takes the best of them, so a list is
+ * sorted by score, then by the order's field.
  *
  * A document is written with its version as an external version, `external_gte`, so OpenSearch
  * itself refuses one older than it has, and a refusal is what was meant to happen. Writes wait for
@@ -97,10 +99,16 @@ class OpenSearchIndex(
             .put("size", limit + 1)
             .put("_source", false)
             .set<ObjectNode>("query", filtered(queryOf(text), filters))
-            .set<ObjectNode>("sort", json.createArrayNode().add(ascending("sorts.$sort")).add(ascending("id")))
-        after?.let { search.set<ObjectNode>("search_after", json.createArrayNode().add(it.sortKey).add(it.id)) }
+            .set<ObjectNode>(
+                "sort",
+                json.createArrayNode().add(json.createObjectNode().put("_score", "desc")).add(ascending("sorts.$sort")).add(ascending("id"))
+            )
+        after?.let { search.set<ObjectNode>("search_after", json.createArrayNode().add(it.rank).add(it.sortKey).add(it.id)) }
         val hits = send("POST", "/_search", json.writeValueAsString(search)).path("hits").path("hits")
-            .map { hit -> SearchCursor(sortKey = hit.path("sort")[0].asText(), id = hit.path("sort")[1].asText()) }
+            .map { hit ->
+                val (score, key, id) = hit.path("sort").toList()
+                SearchCursor(rank = score.asDouble().toInt(), sortKey = key.asText(), id = id.asText())
+            }
         return if (hits.size > limit) {
             SearchPage(hits.take(limit).map { it.id }, hits[limit - 1])
         }
@@ -148,26 +156,59 @@ class OpenSearchIndex(
     override fun close() = client.close()
 
     /**
-     * Matches every document for blank [text]. Otherwise a document matches if [text] starts one
-     * of its keywords, or each of its words starts one of the document's words. A query with no
-     * words matches by keyword alone, since a bool query with no clauses would match everything.
+     * Matches every document for blank [text], at [SearchIndex.TEXT_RANK]. Otherwise each way of
+     * matching that [SearchIndex.find] describes scores its rank, and a document takes the best.
      */
     private fun queryOf(text: String): ObjectNode {
         val query = SearchText.normalize(text)
         if (query.isEmpty()) {
-            return json.createObjectNode().set("match_all", json.createObjectNode())
+            return scored(json.createObjectNode().set("match_all", json.createObjectNode()), SearchIndex.TEXT_RANK)
         }
+        val ranked = json.createArrayNode().add(scored(byText(query, SearchText.words(text)), SearchIndex.TEXT_RANK))
+        val bodyWords = SearchText.bodyWords(text)
+        if (bodyWords.isNotEmpty()) {
+            ranked.add(scored(byBody(bodyWords), SearchIndex.BODY_RANK))
+        }
+        // A dis_max takes the best score, where a bool would add them up
+        return json.createObjectNode().set("dis_max", json.createObjectNode().set("queries", ranked))
+    }
+
+    /**
+     * Whether [query] starts a keyword, or each of [words] starts a word. A query with no words
+     * matches by keyword alone, since a bool query with no clauses would match everything.
+     */
+    private fun byText(query: String, words: Set<String>): ObjectNode {
         val should = json.createArrayNode().add(prefix("keywords", query))
-        val words = SearchText.words(text)
         if (words.isNotEmpty()) {
             val must = json.createArrayNode().apply { words.forEach { word -> add(prefix("words", word)) } }
             should.add(json.createObjectNode().set<JsonNode>("bool", json.createObjectNode().set("must", must)))
         }
-        return json.createObjectNode().set(
+        return anyOf(should)
+    }
+
+    /** Whether each of [words] starts a word or matches a body word, as [SearchText.matchesBodyWord] says */
+    private fun byBody(words: Set<String>): ObjectNode {
+        val must = json.createArrayNode().apply {
+            words.forEach { word ->
+                val body = if (word.length >= SearchText.MIN_BODY_PREFIX) prefix("body", word) else term("body", word)
+                add(anyOf(json.createArrayNode().add(prefix("words", word)).add(body)))
+            }
+        }
+        return json.createObjectNode().set("bool", json.createObjectNode().set("must", must))
+    }
+
+    private fun anyOf(should: JsonNode): ObjectNode =
+        json.createObjectNode().set(
             "bool",
             json.createObjectNode().put("minimum_should_match", 1).set("should", should)
         )
-    }
+
+    /** [query] scoring [rank] for every document it matches */
+    private fun scored(query: ObjectNode, rank: Int): ObjectNode =
+        json.createObjectNode().set(
+            "constant_score",
+            json.createObjectNode().put("boost", rank).set("filter", query)
+        )
 
     /** [query] narrowed to the documents that have one of the values of each facet in [filters] */
     private fun filtered(query: ObjectNode, filters: Map<String, Set<String>>): ObjectNode {
@@ -250,6 +291,9 @@ class OpenSearchIndex(
     private fun prefix(field: String, value: String): ObjectNode =
         json.createObjectNode().set("prefix", json.createObjectNode().put(field, value))
 
+    private fun term(field: String, value: String): ObjectNode =
+        json.createObjectNode().set("term", json.createObjectNode().put(field, value))
+
     private fun ascending(field: String): ObjectNode = json.createObjectNode().put(field, "asc")
 
     /** What OpenSearch keeps of [document]: only what's searched and sorted by */
@@ -258,6 +302,7 @@ class OpenSearchIndex(
             .put("id", document.id)
             .set<ObjectNode>("keywords", json.valueToTree(document.keywords.map(SearchText::normalize)))
             .set<ObjectNode>("words", json.valueToTree(document.text.flatMap(SearchText::words).toSet()))
+            .set<ObjectNode>("body", json.valueToTree(document.body.flatMap(SearchText::bodyWords).toSet()))
             .set<ObjectNode>("sorts", json.valueToTree(document.sortKeys))
             .set(
                 "facets",
@@ -278,6 +323,7 @@ class OpenSearchIndex(
                 .set<ObjectNode>("id", keyword)
                 .set<ObjectNode>("keywords", keyword)
                 .set<ObjectNode>("words", keyword)
+                .set<ObjectNode>("body", keyword)
                 .set<ObjectNode>("sorts", json.createObjectNode().set("properties", sortFields))
                 .set<ObjectNode>(
                     "facets",

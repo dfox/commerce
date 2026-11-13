@@ -16,8 +16,9 @@ import io.dfox.commerce.domain.sales.order.OrderCursor
 import io.dfox.commerce.domain.sales.order.OrderRepository
 import io.dfox.commerce.service.*
 import io.dfox.commerce.service.backoffice.AdminServiceError.*
-import io.dfox.commerce.service.reporting.ProductSales
+import io.dfox.commerce.service.reporting.ProductSalesCursor
 import io.dfox.commerce.service.reporting.ProductSalesReport
+import io.dfox.commerce.service.reporting.SalesSummary
 import io.dfox.commerce.service.catalog.search.ProductCursor
 import io.dfox.commerce.service.catalog.search.ProductFilter
 import io.dfox.commerce.service.catalog.search.ProductQuery
@@ -74,8 +75,23 @@ class AdminService(
             .map { events -> versionsOf(events) }
             .publishError()
 
-    /** What each product has sold, as the read model has it, which can lag the latest orders */
-    suspend fun findSales(): SalesView = viewOf(productSales.findSales())
+    /**
+     * A page of what each product has sold, best seller first, after [after] or from the best, as
+     * the read model has it, which can lag the latest orders
+     */
+    suspend fun findSales(after: ProductSalesCursor? = null): Page<ProductSalesView, ProductSalesCursor> {
+        val sales = productSales.findPage(after, Page.SIZE)
+        val products = productRepository.findByIds(sales.items.map { it.productId }.toSet())
+        // Products are never deleted, so every product that has sold can be found
+        return sales.map { sold ->
+            val product = products[sold.productId]
+                ?: throw IllegalStateException("Product ${sold.productId} has sold, although products are never deleted")
+            ProductSalesView(product, sold.unitsSold, sold.revenue)
+        }
+    }
+
+    /** How many orders the sales have counted, and the money made from them, which can lag as the sales do */
+    suspend fun findSalesSummary(): SalesSummary = productSales.findSummary()
 
     /** The money made so far, less refunds, and then each new total. It lags the orders as the sales do. */
     fun followRevenue(): Flow<Money> = productSales.followRevenue()
@@ -84,10 +100,10 @@ class AdminService(
      * Builds the sales again from every order event, which gives the same result as keeping them
      * up to date did, because a read model holds nothing that the events don't
      */
-    suspend fun rebuildSales(): SalesView {
-        val sales = productSales.rebuild()
-        serviceLog.recordEvent(SalesRebuilt(clock(), sales.orders))
-        return viewOf(sales)
+    suspend fun rebuildSales(): SalesSummary {
+        val summary = productSales.rebuild()
+        serviceLog.recordEvent(SalesRebuilt(clock(), summary.orders))
+        return summary
     }
 
     /**
@@ -251,20 +267,6 @@ class AdminService(
                 changes = versions.getOrNull(index - 1)?.let { product.changesSince(it) }.orEmpty()
             )
         }
-    }
-
-    /** Products are never deleted, so every product that has sold can be found */
-    private suspend fun viewOf(sales: ProductSales): SalesView {
-        val products = productRepository.findByIds(sales.byProduct.keys)
-        val lines = sales.byProduct.map { (productId, line) ->
-            val product = products[productId]
-                ?: throw IllegalStateException("Product $productId has sold, although products are never deleted")
-            ProductSalesView(product, line.unitsSold, line.revenue)
-        }
-        return SalesView(
-            sales.orders,
-            lines.sortedWith(compareByDescending<ProductSalesView> { it.unitsSold }.thenByDescending { it.revenue.amount })
-        )
     }
 
     private suspend fun loadProduct(id: ProductId): Result<Product, AdminServiceError> =

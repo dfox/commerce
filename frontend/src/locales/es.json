@@ -83,7 +83,8 @@
     "productPages": "Páginas de productos",
     "showMoreOrders": "Mostrar más pedidos",
     "showMoreDeadLetters": "Mostrar más cartas muertas",
-    "showMoreAttributes": "Mostrar más atributos"
+    "showMoreAttributes": "Mostrar más atributos",
+    "showMoreSales": "Mostrar más ventas"
   },
   "admin": {
     "title": "Administración",

@@ -8,13 +8,9 @@ import io.dfox.commerce.domain.sales.published.RefundIssued
 import io.dfox.commerce.domain.sales.published.ReturnId
 import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesLine
-import kotlinx.coroutines.flow.asFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.runBlocking
+import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertSame
 
 class ProductSalesTest {
 
@@ -31,13 +27,13 @@ class ProductSalesTest {
             total = lines.map { it.lineTotal }.reduce(Money::plus)
         )
 
+    private fun replay(vararg events: SalesIntegrationEvent): ProductSales = events.fold(ProductSales.EMPTY, ProductSales::apply)
+
     @Test
-    fun testAddsUpUnitsAndRevenueForEachProductAcrossSales() = runBlocking {
-        val sales = ProductSales.replay(
-            listOf(
-                sale(line(lamp, 2, 1000), line(desk, 1, 25000)),
-                sale(line(lamp, 1, 1200))
-            ).asFlow()
+    fun testAddsUpUnitsAndRevenueForEachProductAcrossSales() {
+        val sales = replay(
+            sale(line(lamp, 2, 1000), line(desk, 1, 25000)),
+            sale(line(lamp, 1, 1200))
         )
 
         assertEquals(ProductSalesLine(3, Money.usd(3200).unwrap()), sales.byProduct[lamp])
@@ -49,47 +45,34 @@ class ProductSalesTest {
     @Test
     fun testOnlyHoldsWhatTheProductsAnEventChangesNeed() {
         val sale = sale(line(lamp, 2, 1000))
-        val earlier = ProductSales.of(mapOf(lamp to ProductSalesLine(1, Money.usd(1000).unwrap())), orders = 5)
+        // The desk sold too, so the revenue is more than the lamp's
+        val earlier = ProductSales.of(
+            mapOf(lamp to ProductSalesLine(1, Money.usd(1000).unwrap())),
+            orders = 5,
+            revenue = Money.usd(9000).unwrap()
+        )
 
         val sales = earlier.apply(sale)
 
         assertEquals(setOf(lamp), ProductSales.productsChangedBy(sale))
-        assertEquals(ProductSalesLine(3, Money.usd(3000).unwrap()), sales.byProduct[lamp])
+        assertEquals(mapOf(lamp to ProductSalesLine(3, Money.usd(3000).unwrap())), sales.byProduct)
         assertEquals(6, sales.orders)
+        assertEquals(Money.usd(11000).unwrap(), sales.revenue)
     }
 
     @Test
-    fun testReplayingGivesTheSameSalesAsApplyingEachEventAsItHappens() = runBlocking {
-        val events = listOf(sale(line(lamp, 2, 1000)), sale(line(desk, 1, 500), line(lamp, 1, 1000)))
-
-        assertEquals(events.fold(ProductSales.EMPTY) { sales, event -> sales.apply(event) }, ProductSales.replay(events.asFlow()))
-    }
-
-    @Test
-    fun testSalesCountedApartAddUpToTheSameAsCountedTogether() {
-        val events = listOf(sale(line(lamp, 2, 1000)), sale(line(desk, 1, 500), line(lamp, 1, 1000)), sale(line(desk, 3, 500)))
-        val together = events.fold(ProductSales.EMPTY, ProductSales::apply)
-
-        val apart = events.take(1).fold(ProductSales.EMPTY, ProductSales::apply) +
-            events.drop(1).fold(ProductSales.EMPTY, ProductSales::apply)
-
-        assertEquals(together, apart)
-    }
-
-    @Test
-    fun testHasNothingWithNoEvents() = runBlocking {
-        assertEquals(ProductSales.EMPTY, ProductSales.replay(emptyFlow()))
+    fun testHasNothingWithNoEvents() {
         assertEquals(emptyMap(), ProductSales.EMPTY.byProduct)
         assertEquals(Money.zero(Money.USD), ProductSales.EMPTY.revenue)
     }
 
     @Test
-    fun testTakesOffWhatWasRefunded() = runBlocking {
+    fun testTakesOffWhatWasRefunded() {
         val sale = sale(line(lamp, 3, 1000))
         val refunded = line(lamp, 1, 1000)
         val refund = RefundIssued(sale.orderId, ReturnId.random(), lines = listOf(refunded), amount = refunded.lineTotal)
 
-        val sales = ProductSales.replay(flowOf(sale, refund))
+        val sales = replay(sale, refund)
 
         assertEquals(ProductSalesLine(2, Money.usd(2000).unwrap()), sales.byProduct[lamp])
         assertEquals(Money.usd(2000).unwrap(), sales.revenue)

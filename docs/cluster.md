@@ -115,7 +115,7 @@ An order has its checkout's ID, so an order, its checkout, its reservation and i
 
 A return's ID belongs to one order, so `ORDER_IDS_BY_RETURN` has one writer.
 
-Product sales are counted per stream of sales' log, under keys of their own, and added up when they're read. A sale and its refunds have the same key, so they're counted in the same stream. Counting only writes its own stream's place in the log, so nodes counting different streams never write the same value.
+Product sales have one writer for everything: the node that counts them, which the next section describes.
 
 Indexes don't need anything special. Each member of a sorted set belongs to one aggregate, so writes from different partitions add and remove different members.
 
@@ -135,9 +135,9 @@ The Subscriptions view shows every partition's progress. A partition this node h
 
 Only one node sweeps: whichever owns `p0`, and another takes over if it goes. A sweep reads indexes that span every partition and sends each save to its owner. Splitting it by partition would need an index for each, and two nodes sweeping at once would only do the same work twice. Building the sales on a new store also happens there.
 
-Rebuilding the sales isn't a sweep, though. Whichever node is asked rebuilds the partitions it owns, and asks the owners of the others to rebuild theirs, through `/internal/rebuild/product-sales`. Each owner rebuilds under the same lock it counts with, so a sale counted during a rebuild is either read by it or skipped by it, and never written over by another node.
+The sales are counted there too, every partition of sales' log, rather than each node counting its own. The admin page lists the best seller first, a page at a time, from an index that each sale moves its products along. To move a product, the counter needs the product's total, and no node would know it if each counted only some of the sales. One node can keep up, since sales' log gets a handful of records for each order. Its `product-sales` consumer is given every partition while its node owns `p0`, and none otherwise, so the group carries on from where it got to when `p0` moves. Each write is fenced with the node's claim on `p0`, so a node that lost it without knowing can't write over the new counter's sales. A rebuild asked of another node is sent to the counter, through `/internal/rebuild/product-sales`.
 
-The revenue total keeps up with other nodes' sales by reading the total from the store every 2 seconds, as well as whenever this node counts a sale.
+The revenue total keeps up on the other nodes by reading it from the store every 2 seconds, which is one value.
 
 No server clears the topics. One that did when it started would delete them from under the others, so only `reset.sh` resets.
 
@@ -157,7 +157,7 @@ The cluster has a lot of moving parts, so it has a lot of tests:
 - `StoreContract` checks claims, fences and the latest epoch a stream was claimed with, on both stores.
 - `KafkaOwnershipTest`, on a real broker, checks that one node owns every partition, that two share them and one leaving hands its on, that a node claims each partition it takes over, that a node whose stream another claims can't save in it and what it writes is left out, and that a node whose claim fails leaves the group and joins again.
 - `EventSourcedRepositoryProjectionTest` checks that a node projects only its own streams, that one that lost its stream can't write over the new owner's copy or count its event as saved, and that a node that takes a stream over checks a save against the previous owner's last save.
-- `ClusterTest` runs two nodes in one process on shared topics and a shared store, reaching each other without HTTP. A cart the other node owns is saved there and read on both, a version conflict on the owner comes back as the same error, a purchase through one node of products on both completes and sells its stock, and a save sent to a node that has just lost the partition is asked of its new owner. It checks that each kind of new ID lands in its key's partition, that two nodes creating products with the same SKU at once create one, that two nodes starting a checkout of one cart at once hold its stock once, that a rebuild through one node is asked of the other for its partition, and that nodes starting again together seed without waiting on each other.
+- `ClusterTest` runs two nodes in one process on shared topics and a shared store, reaching each other without HTTP. A cart the other node owns is saved there and read on both, a version conflict on the owner comes back as the same error, a purchase through one node of products on both completes and sells its stock, and a save sent to a node that has just lost the partition is asked of its new owner. It checks that each kind of new ID lands in its key's partition, that two nodes creating products with the same SKU at once create one, that two nodes starting a checkout of one cart at once hold its stock once, that the node owning `p0` counts every sale and makes a rebuild asked of the other, and that nodes starting again together seed without waiting on each other.
 - `HttpNodeTransportTest` checks each answer over HTTP, a node that can't be reached, and a request whose answer doesn't come in time. `RemoteAvroTest` sends one of every error case.
-- `ProductSalesTest` checks that sales counted apart add up to the same as counted together.
+- `StoredProductSalesReportTest` checks that a node owning only another stream counts nothing, and that one whose claim on `p0` is out of date can't write the sales.
 - `ClusterOnKafkaTest` runs nodes as `main` starts them, each a whole server from `commerceNode` on a port of its own, sharing one broker and one Redis in containers and reaching each other over HTTP. A purchase through one node of a cart the other owns is paid for and its stock sold by each product's owner, a node that stops hands its partitions to the other, which carries on with its carts, and two nodes selling the last unit at once sell it once. The broker's container comes from `KafkaTestServer` in `commerce-kafka`'s test fixtures.

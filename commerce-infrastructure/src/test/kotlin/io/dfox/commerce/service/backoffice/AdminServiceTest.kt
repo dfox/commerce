@@ -445,9 +445,9 @@ class AdminServiceTest {
         recordSale(placed(1, listOf(id)))
 
         // Nothing has kept the read model up to date, so it hasn't heard of the order
-        assertEquals(0, service.findSales().orders)
+        assertEquals(0, service.findSalesSummary().orders)
         assertEquals(1, service.rebuildSales().orders)
-        assertEquals(1, service.findSales().orders)
+        assertEquals(1, service.findSalesSummary().orders)
     }
 
     @Test
@@ -458,12 +458,13 @@ class AdminServiceTest {
         recordSale(placed(1, listOf(id, other)))
         recordSale(placed(2, listOf(other)))
 
-        val sales = service.rebuildSales()
+        assertEquals(2, service.rebuildSales().orders)
 
-        assertEquals(2, sales.orders)
-        assertEquals(listOf(other, id), sales.products.map { it.product.id })
-        assertEquals(listOf(3, 1), sales.products.map { it.unitsSold })
-        assertEquals(Money.usd(3000).unwrap(), sales.products[0].revenue)
+        val sales = service.findSales()
+        assertEquals(listOf(other, id), sales.items.map { it.product.id })
+        assertEquals(listOf(3, 1), sales.items.map { it.unitsSold })
+        assertEquals(Money.usd(3000).unwrap(), sales.items[0].revenue)
+        assertEquals(null, sales.next)
     }
 
     @Test

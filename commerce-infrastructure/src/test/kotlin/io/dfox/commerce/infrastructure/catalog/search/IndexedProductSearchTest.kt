@@ -65,6 +65,19 @@ class IndexedProductSearchTest {
     }
 
     @Test
+    fun testFindsAProductByItsDescriptionAfterThoseFoundByName() = runBlocking {
+        val shade = create("SHADE-1", "Abat-jour", description = "A linen shade for any lamp")
+        val lamp = create("LAMP-1", "Desk lamp")
+        val chair = create("CHAIR-1", "Office chair")
+        val _ = search.subscription.runOnce()
+
+        assertEquals(listOf(lamp, shade), find("lamp"))
+        assertEquals(listOf(shade), find("linen"))
+        assertEquals(emptyList(), find("for"))
+        assertEquals(listOf(chair), find("chair"))
+    }
+
+    @Test
     fun testListsProductsByTheirNamesInTheLanguageAskedFor() = runBlocking {
         val apple = create("A-1", "Apple", spanish = "Manzana")
         val banana = create("B-1", "Banana", spanish = "Plátano")
@@ -220,7 +233,7 @@ class IndexedProductSearchTest {
         val cursor = assertNotNull(page.next)
 
         assertEquals(lamp, cursor.productId)
-        assertEquals(listOf(chair), search.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, ProductCursor(cursor.key, cursor.productId), size = 1).items)
+        assertEquals(listOf(chair), search.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, ProductCursor(cursor.rank, cursor.key, cursor.productId), size = 1).items)
     }
 
     @Test
@@ -267,14 +280,15 @@ class IndexedProductSearchTest {
     ): List<ProductId> =
         search.search(ProductQuery.of(text).unwrap(), filter, language, after = null, size = 50).items
 
-    /** Saves a product with [english] as its name, and [spanish] too if it's given */
+    /** Saves a product with [english] as its name and [description], and [spanish] too if it's given */
     private suspend fun create(
         sku: String,
         english: String,
         spanish: String? = null,
-        attributes: Map<AttributeId, List<String>> = emptyMap()
+        attributes: Map<AttributeId, List<String>> = emptyMap(),
+        description: String = "A product"
     ): ProductId {
-        val texts = mapOf("en" to ProductTextInput(english, "A product")) +
+        val texts = mapOf("en" to ProductTextInput(english, description)) +
             listOfNotNull(spanish?.let { "es" to ProductTextInput(it, "Un producto") })
         val id = productRepository.newId(sku(sku))
         val created = Product.create(

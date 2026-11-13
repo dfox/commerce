@@ -6,8 +6,9 @@ package io.dfox.commerce.infrastructure.search
  * it can be thrown away and built again.
  *
  * Text is matched by [SearchText] here rather than by the server's own analysis, so that every
- * index finds the same documents for the same query. That gives up stemming and relevance, which
- * a list ordered by name doesn't use.
+ * index finds the same documents for the same query, in the same order. That gives up stemming and
+ * scoring by relevance. Instead, a document ranks higher if the query matches its keywords or
+ * text than if it needs its body, and documents that rank the same are in the order asked for.
  *
  * Documents are never removed, since nothing kept in one is ever deleted.
  */
@@ -28,12 +29,15 @@ interface SearchIndex {
     suspend fun put(document: SearchDocument) = putAll(listOf(document))
 
     /**
-     * Up to [limit] documents that [text] and [filters] match, in the order of [sort], after
-     * [after], or from the first if it's null. A blank [text] matches every document. Otherwise a
-     * document matches if the whole of [text] starts one of its [SearchDocument.keywords], or if
-     * each of the words of [text] starts a word of its [SearchDocument.text]. Both ignore case and
-     * accents. A document matches [filters] if, for each facet, it has one of the facet's values,
-     * and a facet given no values doesn't narrow anything.
+     * Up to [limit] documents that [text] and [filters] match, those of [TEXT_RANK] first, then
+     * those of [BODY_RANK], each in the order of [sort], after [after], or from the first if it's
+     * null. A blank [text] matches every document, at [TEXT_RANK]. Otherwise a document matches at
+     * [TEXT_RANK] if the whole of [text] starts one of its [SearchDocument.keywords], or if each of
+     * the words of [text] starts a word of its [SearchDocument.text]. If not, it matches at
+     * [BODY_RANK] if [text] has words other than stop words, and each of those starts a word of its
+     * text or matches a word of its [SearchDocument.body], as [SearchText.matchesBodyWord] says.
+     * All of it ignores case and accents. A document matches [filters] if, for each facet, it has
+     * one of the facet's values, and a facet given no values doesn't narrow anything.
      *
      * @throws IllegalArgumentException if [sort] isn't one of [sorts], or [limit] is less than 1
      */
@@ -46,7 +50,7 @@ interface SearchIndex {
     ): SearchPage
 
     /**
-     * How many of the documents that [text] matches have each value of each facet, as [find]
+     * How many of the documents that [text] matches, at either rank, have each value of each facet, as [find]
      * matches them. Each facet's counts are narrowed by every one of [filters] but its own, so a
      * value of a facet that's filtered on says how many documents adding it would give. Each facet
      * has up to [limit] values, those with the most documents first, then by their UTF-8 bytes,
@@ -58,4 +62,12 @@ interface SearchIndex {
 
     /** Whether the index has no documents, as when it's new, so whoever keeps it knows to build it */
     suspend fun isEmpty(): Boolean
+
+    companion object {
+        /** The rank of a document that a query matches by its keywords or text */
+        const val TEXT_RANK = 2
+
+        /** The rank of a document that a query only matches with the help of its body */
+        const val BODY_RANK = 1
+    }
 }

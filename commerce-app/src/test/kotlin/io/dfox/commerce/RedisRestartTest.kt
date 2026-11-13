@@ -84,7 +84,7 @@ class RedisRestartTest {
         assertEquals(Fixtures.products.size, again.adminService.findProducts(SortLanguage.ENGLISH).items.size)
         assertEquals(checkout.id.value, again.orderRepository.findPage(after = null, Page.SIZE).items.single().id.value)
         assertEquals(null, assertNotNull(again.cartRepository.findCart(cartId)).checkoutId)
-        assertEquals(1, again.adminService.findSales().orders)
+        assertEquals(1, again.adminService.findSalesSummary().orders)
         // Redis had them all, so nothing was read again to build them
         assertEquals(0, products.read.get())
         assertEquals(0, sales.read.get())

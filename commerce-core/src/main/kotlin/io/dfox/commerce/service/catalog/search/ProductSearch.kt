@@ -5,7 +5,8 @@ import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.published.ProductId
 
 /**
- * Where products are found by SKU or name, narrowed by their attributes, and listed by name. It's
+ * Where products are found by SKU, name or description, narrowed by their attributes, and listed
+ * by name. It's
  * a read model kept up to date from the products topic, so it can be thrown away and built again
  * at any time. It only finds
  * IDs: whoever shows the products loads them, so what's shown is never out of date, even though
@@ -13,10 +14,11 @@ import io.dfox.commerce.domain.catalog.published.ProductId
  */
 interface ProductSearch {
     /**
-     * Up to [size] of the products that [query] and [filter] match, in order of their names in
-     * [language], then their SKUs, after [after], or from the first if it's null. A new product, or
-     * a change to a name or an attribute, can take a moment to show, so a product that no longer
-     * matches can still be found until then.
+     * Up to [size] of the products that [query] and [filter] match, after [after], or from the
+     * first if it's null. Those that [query] matches by SKU or name come first, then those it only
+     * matches with the help of their descriptions, each in order of their names in [language], then
+     * their SKUs. A new product, or a change to its text or an attribute, can take a moment to
+     * show, so a product that no longer matches can still be found until then.
      */
     suspend fun search(
         query: ProductQuery,

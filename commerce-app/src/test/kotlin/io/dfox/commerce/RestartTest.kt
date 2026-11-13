@@ -46,7 +46,7 @@ class RestartTest {
         assertEquals(checkout.id.value, again.orderRepository.findPage(after = null, Page.SIZE).items.single().id.value)
         assertEquals(null, assertNotNull(again.cartRepository.findCart(cartId)).checkoutId)
         // The sales are only held in memory, so they're built again
-        assertEquals(1, again.adminService.findSales().orders)
+        assertEquals(1, again.adminService.findSalesSummary().orders)
         // And it carries on where the first left off
         val _ = again.cartService.addItem(cartId, lamp, 1).unwrap()
         assertEquals(1, again.cartRepository.findCart(cartId)?.findItemByProductId(lamp)?.quantity)

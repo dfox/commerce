@@ -7,6 +7,7 @@ import io.dfox.commerce.domain.operations.deadletter.DeadLetterId
 import io.dfox.commerce.domain.sales.order.OrderCursor
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.service.catalog.search.ProductCursor
+import io.dfox.commerce.service.reporting.ProductSalesCursor
 import java.util.Base64
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -31,20 +32,26 @@ internal fun decode(cursor: String): String? =
         null
     }
 
-fun ProductCursor.toApi(): String = encode("$key $productId")
+fun ProductCursor.toApi(): String = encode("$rank $key $productId")
 
 /**
- * The product's place in [cursor], or null if it can't be read. Its key can hold spaces, but its ID
- * can't, so the ID is whatever follows the last one.
+ * The product's place in [cursor], or null if it can't be read. Its key can hold spaces, but its
+ * rank and ID can't, so the rank is whatever comes before the first one, and the ID whatever
+ * follows the last.
  */
 fun productCursor(cursor: String): ProductCursor? =
     decode(cursor)?.let { text ->
-        val split = text.lastIndexOf(' ')
-        if (split < 0) {
+        val first = text.indexOf(' ')
+        val last = text.lastIndexOf(' ')
+        if (first < 0 || first == last) {
             null
         }
         else {
-            ProductId.of(text.substring(split + 1)).getOr(null)?.let { productId -> ProductCursor(text.substring(0, split), productId) }
+            text.substring(0, first).toIntOrNull()?.let { rank ->
+                ProductId.of(text.substring(last + 1)).getOr(null)?.let { productId ->
+                    ProductCursor(rank, text.substring(first + 1, last), productId)
+                }
+            }
         }
     }
 
@@ -69,5 +76,15 @@ fun deadLetterCursor(cursor: String): DeadLetterCursor? =
             DeadLetterCursor(Instant.parse(deadLetteredAt), DeadLetterId(Uuid.parse(deadLetterId)))
         } catch (_: IllegalArgumentException) {
             null
+        }
+    }
+
+fun ProductSalesCursor.toApi(): String = encode("$unitsSold $productId")
+
+/** The product's place among the sales in [cursor], or null if it can't be read */
+fun productSalesCursor(cursor: String): ProductSalesCursor? =
+    decode(cursor)?.split(" ")?.takeIf { it.size == 2 }?.let { (unitsSold, productId) ->
+        unitsSold.toIntOrNull()?.let { units ->
+            ProductId.of(productId).getOr(null)?.let { id -> ProductSalesCursor(units, id) }
         }
     }

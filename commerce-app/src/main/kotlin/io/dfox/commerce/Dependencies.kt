@@ -158,7 +158,8 @@ open class Dependencies(
         store,
         deadLetters = deadLetterRecorder,
         ownership = topics.ownership,
-        nodes = topics.nodes
+        nodes = topics.nodes,
+        counter = SWEEPER
     )
 
     /** What sales tells the other contexts, published from the checkouts and orders topics once they're saved */

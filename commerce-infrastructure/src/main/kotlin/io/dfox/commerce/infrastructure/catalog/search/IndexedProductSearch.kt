@@ -73,13 +73,13 @@ class IndexedProductSearch(
         val found = index.find(
             text = query.text,
             sort = sortOf(language),
-            after = after?.let { SearchCursor(it.key, it.productId.toString()) },
+            after = after?.let { SearchCursor(it.rank, it.key, it.productId.toString()) },
             limit = size,
             filters = facetsOf(filter.byAttribute)
         )
         return Page(
             items = found.ids.map(::productIdOf),
-            next = found.next?.let { ProductCursor(it.sortKey, productIdOf(it.id)) }
+            next = found.next?.let { ProductCursor(it.rank, it.sortKey, productIdOf(it.id)) }
         )
     }
 
@@ -141,9 +141,9 @@ class IndexedProductSearch(
     }
 
     /**
-     * Each product is found by its SKU and its names in every language, and placed in each order by
-     * its name in that language, with its SKU after it so that products with the same name keep a
-     * fixed order
+     * Each product is found by its SKU, and its names and descriptions in every language, and
+     * placed in each order by its name in that language, with its SKU after it so that products
+     * with the same name keep a fixed order
      */
     private fun documentOf(product: Product) =
         SearchDocument(
@@ -151,6 +151,7 @@ class IndexedProductSearch(
             version = product.version.toLong(),
             keywords = listOf(product.sku.value),
             text = product.translations.byLocale.values.map { it.name },
+            body = product.translations.byLocale.values.map { it.description },
             facets = facetsOf(product.attributes.byAttribute),
             sortKeys = SortLanguage.entries.associate { language ->
                 sortOf(language) to SearchText.normalize(language.nameIn(product.translations)) + SKU_SEPARATOR + product.sku

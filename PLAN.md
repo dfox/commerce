@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#47**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#49**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -37,7 +37,36 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
-Nothing in progress.
+#### #19. A rebuild holds up live sales
+
+**In progress** · Reporting
+
+`readAll` streams the topic a batch at a time, so the events needn't fit in memory, but the rebuild holds the report's lock until it has read them all, so the subscription waits, and it holds every product's sales at once, which is no more than the catalog. See [Events](docs/events.md#sales-a-read-model-that-can-be-rebuilt).
+
+#### #47. The sales report reads every product it has sold
+
+**In progress** · Reporting
+
+The report keeps each product's line under its own key in each partition, and reads them all whenever it's asked for the sales: the whole `products-sold` index, then one value per product per partition in a single `MGET`. With 12 partitions and 10,000 products sold, that's 120,000 values in one call. `GET /admin/sales` reads it, and returns every product without paging, after looking each one up with `findByIds` and sorting them in memory. On a node that shares the work, each admin page following the revenue reads it all again every 2 seconds, so two open tabs read it twice. A rebuild also deletes every line it didn't count as one change, in one Redis transaction. Products are never deleted, so all of this grows with the catalog. See [Events](docs/events.md#sales-a-read-model-that-can-be-rebuilt).
+
+**Direction.** Keep each partition's revenue as a total of its own, so following it reads one key per partition, and have the pages following it on a node share one reader. Page the sales view from an index ordered by units sold, which counting a sale would move the product along.
+
+**Decisions.**
+
+- *2026-11-13: #19 and #47 are done together, since both change how the report is kept.*
+- *2026-11-13: one node counts all of sales' log, whichever owns `p0` and sweeps, fenced by its claim on `p0`, rather than each node counting its own partitions. It keeps each product's total, an index of best sellers, and the orders and revenue, so a page reads about 20 keys and the revenue one.*
+- *2026-11-13: a rebuild builds a new generation of the sales beside the current one, a batch at a time, while reads and counting carry on with the current one. It takes the lock only to read the last few records and switch, and then deletes the old generation in batches.*
+
+**Checklist.**
+
+- [ ] `ProductSales` holds only the products an event changes, with the orders and revenue of every product, and loses `plus`
+- [ ] The report counts every partition on the node that owns `p0`, fencing its writes with that claim
+- [ ] Generations: a rebuild builds beside the current one, switches under the lock, and clears the old one in batches; an abandoned one is cleared by the next rebuild
+- [ ] An index of best sellers, read a page at a time, and a summary of the orders and revenue
+- [ ] `AdminService`, views, routes and API: `GET /admin/sales` paged, `GET /admin/sales/summary`, rebuild answering with the summary
+- [ ] Frontend: `SalesTable` reads the products with `usePagedList` and `ShowMore`
+- [ ] Tests: the report, `ProductSales`, `AdminService`, the cluster, restarts and `StoreCodecsTest`
+- [ ] Docs: `events.md`, `cluster.md`, `processes.md`, `http-api.md` and the README
 
 ## Planned and proposed
 
@@ -167,12 +196,6 @@ A failing event is retried with a delay that doubles up to 30 seconds, and becom
 
 A return comes back `STARTED`, and a paid checkout's stock shows as held rather than sold for a moment. A product just created takes a moment to be listed, since both product lists come from the search, and a renamed one can be found by its old name until the search catches up. The admin's orders reload while a return is unfinished, but other views don't.
 
-#### #19. A rebuild holds up live sales
-
-**Open** · Reporting
-
-`readAll` streams the topic a batch at a time, so the events needn't fit in memory, but the rebuild holds the report's lock until it has read them all, so the subscription waits, and it holds every product's sales at once, which is no more than the catalog. See [Events](docs/events.md#sales-a-read-model-that-can-be-rebuilt).
-
 #### #20. A subscription's latest error is only on the node that hit it
 
 **Accepted** · Messaging, cluster
@@ -190,6 +213,14 @@ The sales read model passes over any record at or before where it has got to, so
 **Accepted** · Messaging
 
 The log has already moved past the record when the subscription records it, so if the dead-letters topic can't take it, the subscription reports `DeadLetterRecordFailed` beside `EventDeadLettered`, and the record has to be found from those.
+
+#### #48. A consumer of a log in memory copies its backlog on every poll
+
+**Open** · Messaging
+
+A consumer of `InMemoryEventLog` finds what to deliver by copying every record from the group's place to the end of the partition, and then keeps the first 100 it can deliver. A group that's behind copies its whole backlog on every poll, so catching up costs memory and time that grow with the square of the backlog. It shows when a subscription is stuck behind a failing record, or when `EventLogger` starts on a long topic. Kafka's consumer fetches a batch at a time, so only running in memory is affected, but that's the default.
+
+**Direction.** Read the partition a batch at a time from the group's place, until `max` records can be delivered or the partition ends, so that claim markers, and what they fence off, are still passed over.
 
 ### Schemas and events
 
@@ -254,9 +285,9 @@ A save waits until the projection has read its event back from the topic, and a 
 
 **Open** · Catalog, sales
 
-A product's past versions and its history are rebuilt from its creation, so they grow with its edits, where a cart replays only what's after its snapshot. `findOpen` looks through every checkout for the cart's, where a database would use an index. See [How aggregates are stored](docs/domain.md#how-aggregates-are-stored).
+A product's past versions and its history are rebuilt from its creation, so they grow with its edits, where a cart replays only what's after its snapshot. That's on the shopper's path as well as the admin's. Reading a cart finds each item's product as it was when it was added, with `findVersion`, for every item whose product has changed since, so a cart of 20 products that are edited often replays 20 histories each time it's read. The admin's history of a product loads every event at once, and isn't paged. See [How aggregates are stored](docs/domain.md#how-aggregates-are-stored).
 
-**Direction.** Products would need snapshots of their own, every so many versions, if one were edited very often.
+**Direction.** Products would need snapshots of their own, every so many versions, if one were edited very often. Keeping each version under its own key would make `findVersion` one read, at the cost of a copy of the product for each edit.
 
 ### Bounded contexts
 

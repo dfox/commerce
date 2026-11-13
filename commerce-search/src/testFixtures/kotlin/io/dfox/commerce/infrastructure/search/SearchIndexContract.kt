@@ -68,6 +68,66 @@ abstract class SearchIndexContract {
     }
 
     @Test
+    fun testADocumentTheQueryOnlyMatchesByItsBodyComesAfterThoseItMatchesByText() = runBlocking {
+        index.putAll(
+            listOf(
+                document("1", text = listOf("Reading light"), body = listOf("A lamp for your bedside")),
+                document("2", text = listOf("Desk lamp")),
+                document("3", text = listOf("Chair"), body = listOf("Sits under a lamp"))
+            )
+        )
+
+        assertEquals(listOf("2", "1", "3"), find("lamp"))
+    }
+
+    @Test
+    fun testABodyMatchesTheStartOfAWordIgnoringCaseAndAccents() = runBlocking {
+        index.put(document("1", body = listOf("Cuatro LÁMPARAS")))
+
+        assertEquals(listOf("1"), find("lampara"))
+        assertEquals(emptyList(), find("ampara"))
+    }
+
+    @Test
+    fun testAShortWordOnlyMatchesAWholeWordOfABody() = runBlocking {
+        index.putAll(listOf(document("1", body = listOf("Fits a tv")), document("2", body = listOf("Two lamps"))))
+
+        assertEquals(listOf("1"), find("tv"))
+        assertEquals(emptyList(), find("tw"))
+        assertEquals(listOf("2"), find("lam"))
+    }
+
+    @Test
+    fun testStopWordsNeverMatchABody() = runBlocking {
+        index.put(document("1", body = listOf("The lamp you'll keep, de verdad")))
+
+        assertEquals(emptyList(), find("the"))
+        assertEquals(emptyList(), find("de ll"))
+        assertEquals(listOf("1"), find("the lamp"))
+    }
+
+    @Test
+    fun testABodyMatchCanTakeSomeWordsFromTheText() = runBlocking {
+        index.put(document("1", text = listOf("Desk lamp"), body = listOf("Brass and glass")))
+
+        assertEquals(listOf("1"), find("brass lamp"))
+        assertEquals(emptyList(), find("brass chair"))
+    }
+
+    @Test
+    fun testPagesRunFromTheTextMatchesOnToTheBodyMatches() = runBlocking {
+        index.putAll((1..4).map { id -> if (id % 2 == 0) document("$id", text = listOf("lamp")) else document("$id", body = listOf("lamp")) })
+
+        val first = index.find("lamp", BY_NAME, after = null, limit = 2)
+        val second = index.find("lamp", BY_NAME, first.next, limit = 2)
+
+        assertEquals(listOf("2", "4"), first.ids)
+        assertEquals(SearchCursor(SearchIndex.TEXT_RANK, "key 4", "4"), first.next)
+        assertEquals(listOf("1", "3"), second.ids)
+        assertNull(second.next)
+    }
+
+    @Test
     fun testListsInTheOrderOfTheSortItsAskedForComparingBytesAndThenIds() = runBlocking {
         index.putAll(
             listOf(
@@ -91,7 +151,7 @@ abstract class SearchIndexContract {
         val last = index.find("lamp", BY_NAME, second.next, limit = 2)
 
         assertEquals(listOf("1", "2"), first.ids)
-        assertEquals(SearchCursor("key 2", "2"), first.next)
+        assertEquals(SearchCursor(SearchIndex.TEXT_RANK, "key 2", "2"), first.next)
         assertEquals(listOf("3", "4"), second.ids)
         assertEquals(listOf("5"), last.ids)
         assertNull(last.next)
@@ -240,6 +300,18 @@ abstract class SearchIndexContract {
     }
 
     @Test
+    fun testCountsTheDocumentsTheTextMatchesByTheirBody() = runBlocking {
+        index.putAll(
+            listOf(
+                document("1", body = listOf("A lamp"), facets = mapOf(COLOR to setOf("Blue"))),
+                document("2", body = listOf("A chair"), facets = mapOf(COLOR to setOf("Red")))
+            )
+        )
+
+        assertEquals(mapOf(COLOR to listOf(FacetCount("Blue", 1))), index.countFacets("lamp", filters = emptyMap(), limit = 10))
+    }
+
+    @Test
     fun testEachFacetsCountsIgnoreItsOwnFilterButNotTheOthers() = runBlocking {
         index.putAll(
             listOf(
@@ -291,14 +363,16 @@ abstract class SearchIndexContract {
         keywords: List<String> = emptyList(),
         text: List<String> = emptyList(),
         sortKeys: Map<String, String> = keys("key $id"),
-        facets: Map<String, Set<String>> = emptyMap()
+        facets: Map<String, Set<String>> = emptyMap(),
+        body: List<String> = emptyList()
     ) = SearchDocument(
         id,
         version,
         keywords,
         text,
         sortKeys,
-        facets
+        facets,
+        body
     )
 
     private fun keys(key: String) = mapOf(BY_NAME to key, BY_PRICE to key)

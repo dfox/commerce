@@ -72,7 +72,7 @@ class StoreCodecsTest {
 
         val returned = dependencies.orderRepository.findById(order.id)?.returns?.single()
         assertIs<ReturnStatus.Refunded>(returned?.status)
-        assertEquals(1, dependencies.adminService.findSales().products.single().unitsSold)
+        assertEquals(1, dependencies.adminService.findSales().items.single().unitsSold)
     }
 
     @Test

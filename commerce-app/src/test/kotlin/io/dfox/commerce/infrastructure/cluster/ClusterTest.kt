@@ -259,20 +259,25 @@ class ClusterTest {
     }
 
     @Test
-    fun testARebuildThroughOneNodeHasEachOwnerRebuildItsOwnStreams() = runBlocking {
+    fun testTheNodeThatOwnsP0CountsEverySaleAndMakesARebuildAskedOfAnother() = runBlocking {
         val lamp = ProductId.random()
         val _ = shared.sales.publish(saleIn("p0", lamp))
         val _ = shared.sales.publish(saleIn("p1", lamp))
         settle()
+
+        // The first node counted the sale in p1 too, and either node reads what it counted
+        assertEquals(2, unitsSold(second, lamp))
         transport.sent.clear()
 
-        val sales = first.productSales.rebuild()
+        val summary = second.productSales.rebuild()
 
-        // The second node counts p1 as it rebuilds it, so the first never writes over its count
-        assertEquals(listOf(Triple("second", "rebuild/product-sales", "p1")), transport.sent.toList())
-        assertEquals(2, sales.byProduct[lamp]?.unitsSold)
-        assertEquals(2, second.productSales.findSales().byProduct[lamp]?.unitsSold)
+        assertEquals(listOf(Triple("first", "rebuild/product-sales", "p0")), transport.sent.toList())
+        assertEquals(2, summary.orders)
+        assertEquals(2, unitsSold(first, lamp))
     }
+
+    private suspend fun unitsSold(node: Dependencies, productId: ProductId): Int? =
+        node.productSales.findPage(after = null, size = Page.SIZE).items.singleOrNull { it.productId == productId }?.unitsSold
 
     @Test
     fun testNodesStartingAgainTogetherFindTheShopTheySeededWithoutWaitingForEachOther() = runBlocking {
