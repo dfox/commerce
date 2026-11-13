@@ -251,7 +251,7 @@
   "errors": {
     "dismiss": "Dismiss",
     "withStatus": "{{message}} (HTTP {{status}})",
-    "network": "The series of tubes is clogged. Try again in a moment.",
+    "network": "The valve is shut off on the series of tubes. Try again in a moment.",
     "createCart": "All our carts are out in the car park. Try again?",
     "loadCart": "Your cart wandered off. We're sending someone after it.",
     "loadCheckout": "The checkout lane is closed while someone looks for a price check.",

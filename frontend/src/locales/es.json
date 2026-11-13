@@ -253,7 +253,7 @@
   "errors": {
     "dismiss": "Cerrar",
     "withStatus": "{{message}} (HTTP {{status}})",
-    "network": "Los tubos de internet están atascados. Vuelve a intentarlo en un momento.",
+    "network": "La válvula está cerrada en la serie de tubos. Inténtalo de nuevo en un momento.",
     "createCart": "Todos nuestros carritos están en el aparcamiento. ¿Lo intentas otra vez?",
     "loadCart": "Tu carrito se ha ido de paseo. Ya hemos mandado a alguien a buscarlo.",
     "loadCheckout": "La caja está cerrada mientras alguien busca un precio.",
