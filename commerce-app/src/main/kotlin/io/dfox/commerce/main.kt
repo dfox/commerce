@@ -31,6 +31,10 @@ import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration.Companion.seconds
 
 fun main(args: Array<String>) {
+    // First, so that it sees every coroutine
+    if (System.getenv("COMMERCE_DEBUG_PROBES") != null) {
+        CoroutineDump.install()
+    }
     val kafkaConfig = kafkaConfig()
     val redisConfig = redisConfig()
     val openSearchConfig = openSearchConfig()

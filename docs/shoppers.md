@@ -85,8 +85,33 @@ The shop took about 250 requests a second, then 500, and every request still got
 
 The reasons we'd expect a heavy run to find are these *(inferred)*. The fake payment processor keeps the whole account under one key, so every payment call takes its turn, which is why completing is the slowest route. Every save waits until its event has been read back from its topic, as #31 in [the plan](../PLAN.md) says. A popular product's stock changes take turns under the product's lock, as [Concurrency](concurrency.md) explains. One node counts every sale, so the `product-sales` backlog grows on a cluster before the others do. And a subscription that falls behind a log in memory copies its whole backlog on every poll, which is #48, so a backlog in memory grows faster than one on Kafka.
 
+## Seeing what requests wait on
+
+The report says which route is slow, but not why. A thread dump doesn't help much either. Nearly everything the server does is a coroutine, and a coroutine waiting for a lock, a store or its event to come back from a topic gives up its thread, so under load the threads look idle while hundreds of requests queue.
+
+So the server can show where its coroutines wait. Start it with `COMMERCE_DEBUG_PROBES` set, and send it `kill -5` while the shoppers run:
+
+```
+COMMERCE_DEBUG_PROBES=1 COMMERCE_PORT=8090 ./gradlew run
+kill -5 $(lsof -t -i :8090 -s TCP:LISTEN)
+```
+
+It writes a summary to standard output, which is the console for `./gradlew run` and `build/cluster` for the cluster. Coroutines waiting in the same place are counted together, most first, with the application's own frames below the place, so you can see which request is waiting and for what:
+
+```
+Coroutines: 0 created, 86 running, 157 suspended
+     5 waiting in io.dfox.commerce.infrastructure.messaging.EventSourcedRepository.project(EventSourcedRepository.kt:413)
+         from io.dfox.commerce.infrastructure.messaging.EventSourcedRepository.read(EventSourcedRepository.kt:116)
+         from io.dfox.commerce.service.sales.cart.CartService.findCart-MsmnpiU(CartService.kt:105)
+         from io.dfox.commerce.http.ShopRoutingKt$shopRoutes$2.invokeSuspend(ShopRouting.kt:65)
+```
+
+The biggest group is usually Ktor's connections waiting for their next request, with no frames of ours, and the subscriptions and periodic jobs waiting for work. Those are idle. What matters is a group under a route that grows as the rate goes up. A coroutine counted as running is ready to go but may be queued for a thread, so a lot of them means the server is short of CPU.
+
+Keeping track of every coroutine slows each one down a little, so the probes are off unless the variable is set, and a run with them on isn't one to compare times with. `CoroutineDump` in `commerce-app` installs them as the server starts, and the JVM warns that an agent was loaded while it ran, which is expected.
+
 ## Tests
 
-`SettingsTest` and `StatsTest` in `commerce-shoppers` check the options and the percentiles. `ShoppersTest` in `commerce-app` runs the shoppers against the whole application in Ktor's test host, at 30 a second for 2 seconds, and checks that no visit failed, that some cards were declined, that the admin edited products, that a ramp reports each step, and that the shop adds up. It's in `commerce-app` because that's where `Dependencies` is.
+`SettingsTest` and `StatsTest` in `commerce-shoppers` check the options and the percentiles. `CoroutineDumpTest` in `commerce-app` checks that coroutines waiting in the same place are counted together. `ShoppersTest` in `commerce-app` runs the shoppers against the whole application in Ktor's test host, at 30 a second for 2 seconds, and checks that no visit failed, that some cards were declined, that the admin edited products, that a ramp reports each step, and that the shop adds up. It's in `commerce-app` because that's where `Dependencies` is.
 
 [Build and test](build-and-test.md) has more on how the tests are laid out.

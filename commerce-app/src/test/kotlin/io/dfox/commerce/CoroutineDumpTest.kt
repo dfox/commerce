@@ -1,0 +1,39 @@
+package io.dfox.commerce
+
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.debug.DebugProbes
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.test.Test
+import kotlin.test.assertContains
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CoroutineDumpTest {
+
+    @Test
+    fun testCoroutinesWaitingInTheSamePlaceAreCountedTogether() {
+        DebugProbes.install()
+        try {
+            runBlocking {
+                val mutex = Mutex(locked = true)
+                // Each runs until it waits for the lock, so all three are waiting when the summary is taken
+                val waiting = List(3) { launch(start = CoroutineStart.UNDISPATCHED) { waitFor(mutex) } }
+                val summary = CoroutineDump.summary()
+                mutex.unlock()
+                waiting.joinAll()
+
+                assertContains(summary, "3 suspended")
+                assertContains(summary, "3 waiting in io.dfox.commerce.CoroutineDumpTest.waitFor")
+            }
+        }
+        finally {
+            DebugProbes.uninstall()
+        }
+    }
+
+    private suspend fun waitFor(mutex: Mutex) = mutex.withLock { }
+}

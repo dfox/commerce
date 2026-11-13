@@ -24,6 +24,8 @@ dependencies {
     implementation(libs.logback.classic)
     // The catalog to seed is a JSON resource
     implementation(libs.jackson.module.kotlin)
+    // COMMERCE_DEBUG_PROBES lets `kill -5` show where every coroutine is waiting, for load tests
+    implementation(libs.kotlinx.coroutines.debug)
 
     testImplementation(testFixtures(project(":commerce-core")))
     testImplementation(testFixtures(project(":commerce-messaging")))
@@ -49,6 +51,11 @@ tasks.named<JavaExec>("run") {
 tasks.test {
     // SourceRulesTest checks every module's code
     systemProperty("commerce.rootDir", rootDir.path)
+    // CoroutineDumpTest swaps the stdlib's coroutine probes for the coroutines library's, which the
+    // JVM refuses when JaCoCo has instrumented only one of the two, and neither is ours to cover
+    configure<JacocoTaskExtension> {
+        excludes = listOf("kotlin.*", "kotlinx.*")
+    }
 }
 
 // One report across every module, since the services are tested with the infrastructure, and the
