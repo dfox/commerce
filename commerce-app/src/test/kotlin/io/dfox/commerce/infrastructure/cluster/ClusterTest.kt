@@ -24,7 +24,9 @@ import io.dfox.commerce.domain.sales.published.SalesLine
 import io.dfox.commerce.infrastructure.messaging.Ownership
 import io.dfox.commerce.infrastructure.messaging.Topics
 import io.dfox.commerce.infrastructure.messaging.types
+import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
+import io.dfox.commerce.infrastructure.search.InMemorySearchIndex
 import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.service.backoffice.AdminServiceError
 import io.dfox.commerce.service.catalog.search.SortLanguage
@@ -69,6 +71,9 @@ class ClusterTest {
 
     private val shared = Topics()
     private val store = InMemoryStore()
+
+    // One index for both, as nodes share OpenSearch, since each only indexes the streams it owns
+    private val searchIndex = InMemorySearchIndex(IndexedProductSearch.SORTS)
     private val transport = InProcessTransport()
 
     private val firstOwns = Owning(mapOf("p0" to 1))
@@ -98,18 +103,21 @@ class ClusterTest {
     private fun node(address: String, ownership: Ownership): Dependencies {
         val owners = StreamOwners(ownership, store, address)
         runBlocking { owners.register() }
-        return Dependencies(topics = topicsFor(ownership, owners), store = store)
+        return Dependencies(topics = topicsFor(ownership, owners), store = store, searchIndex = searchIndex)
             .also { node -> transport.nodes[address] = node.nodeRequests }
     }
 
     /**
      * Both nodes, seeded side by side as nodes starting together are. Each may need the other to
-     * answer while it seeds, which it does, since it was made first.
+     * answer while it seeds, which it does, since it was made first. Then their subscriptions run,
+     * as they do once a node has started, which index what one node seeded after the other built
+     * the search.
      */
     private fun start(): List<Dependencies> {
         val nodes = listOf(node("first", firstOwns), node("second", secondOwns))
         runBlocking(Dispatchers.Default) {
             nodes.map { node -> async { node.seedShop() } }.awaitAll()
+            settle(nodes)
         }
         return nodes
     }
@@ -123,10 +131,9 @@ class ClusterTest {
      * Runs both nodes' subscriptions until neither has anything left. Each handles its own streams,
      * and an event one handles can lead to one the other handles, so they take turns a few times.
      */
-    private suspend fun settle() {
+    private suspend fun settle(nodes: List<Dependencies> = this.nodes) {
         repeat(SETTLING_ROUNDS) {
-            first.messaging.runUntilSettled()
-            second.messaging.runUntilSettled()
+            nodes.forEach { node -> node.messaging.runUntilSettled() }
         }
     }
 
