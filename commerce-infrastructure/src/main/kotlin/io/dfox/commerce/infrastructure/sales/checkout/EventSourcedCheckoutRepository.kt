@@ -88,6 +88,13 @@ class EventSourcedCheckoutRepository(
             }
         }
 
+    override suspend fun readAhead(events: List<CheckoutEvent>, batch: StoreBatch) {
+        val changed = events.filterNot { it is CheckoutStarted }.map { it.checkoutId.toString() }
+        batch.readAhead(CHECKOUTS, changed)
+        // A checkout that ends checks whether it's still its cart's open one, to take itself off
+        batch.readAhead(OPEN_BY_CART, changed.mapNotNull { key -> batch.find(CHECKOUTS, key)?.cartId?.toString() })
+    }
+
     override suspend fun apply(event: CheckoutEvent, batch: StoreBatch) {
         val key = event.checkoutId.toString()
         val applied = if (event is CheckoutStarted) {

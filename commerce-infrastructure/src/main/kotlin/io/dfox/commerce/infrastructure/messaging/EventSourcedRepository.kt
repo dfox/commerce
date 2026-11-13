@@ -26,12 +26,13 @@ import kotlin.time.Duration.Companion.seconds
  * restart. Reads go to the store, once it has caught up with the topic.
  *
  * Only the topic's projection writes what the topic holds to the store. It reads the topic in
- * order from where the store says it got to, applies a batch of events at a time with [apply], and
- * writes each batch with the positions it reached in one go, so the store never holds part of a
- * batch, and its positions only move forward. A batch is written when nothing more is ready, or
- * once it has [flushEvery] events. A crash between batches costs nothing: the next start reads the
- * topic from the last batch written. A repository may also keep what it works out from the store,
- * such as a cart's snapshot, holding the aggregate's lock.
+ * order from where the store says it got to, applies a batch of events at a time with [apply],
+ * having read what they need with [readAhead], and writes each batch with the positions it reached
+ * in one go, so the store never holds part of a batch, and its positions only move forward. A
+ * batch is written when nothing more is ready, or once it has [flushEvery] events. A crash between
+ * batches costs nothing: the next start reads the topic from the last batch written. A repository
+ * may also keep what it works out from the store, such as a cart's snapshot, holding the
+ * aggregate's lock.
  *
  * A save holds its aggregate's lock while it checks the change against the store, records its
  * event, and waits for the projection to write it, so the next read sees it and saves to the same
@@ -86,6 +87,12 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
 
     /** Adds what [event] changes to [batch], reading the state it changes through [batch] */
     protected abstract suspend fun apply(event: E, batch: StoreBatch)
+
+    /**
+     * Reads into [batch] in one request what applying [events] will find, so that a batch doesn't
+     * wait on the store once for each event. Anything left out is still found, one value at a time.
+     */
+    protected open suspend fun readAhead(events: List<E>, batch: StoreBatch) = Unit
 
     /**
      * Runs [block] once the store has caught up with the topic, for a read that needs no lock. The
@@ -339,22 +346,34 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
         val owns = { stream: String -> owned == null || stream in owned }
         val from = positions ?: store.findPositions(log.name).values.map(log::positionOf).filter { owns(it.stream) }
         val reached = from.associateByTo(mutableMapOf()) { it.stream }
-        var batch = StoreBatch(store)
-        var size = 0
+        val records = mutableListOf<LogRecord<E>>()
         log.readAll(from, owns).collect { record ->
-            apply(eventOf(record), batch)
-            reached[record.position.stream] = record.position
-            size += 1
-            if (size >= flushEvery) {
-                write(batch, reached.values, owned)
-                batch = StoreBatch(store)
-                size = 0
+            records.add(record)
+            if (records.size >= flushEvery) {
+                applyAndWrite(records, reached, owned)
+                records.clear()
             }
         }
-        if (size > 0) {
-            write(batch, reached.values, owned)
+        if (records.isNotEmpty()) {
+            applyAndWrite(records, reached, owned)
         }
         positions = reached.values.toList()
+    }
+
+    /** Applies [records] as one batch, reading ahead what they need, and writes it with the positions [reached] */
+    private suspend fun applyAndWrite(
+        records: List<LogRecord<E>>,
+        reached: MutableMap<String, LogPosition>,
+        owned: Map<String, Long>?
+    ) {
+        val batch = StoreBatch(store)
+        val events = records.map(::eventOf)
+        readAhead(events, batch)
+        records.zip(events).forEach { (record, event) ->
+            apply(event, batch)
+            reached[record.position.stream] = record.position
+        }
+        write(batch, reached.values, owned)
     }
 
     /** Writes [batch] with the positions it [reached], fenced for each stream if this node shares the store */

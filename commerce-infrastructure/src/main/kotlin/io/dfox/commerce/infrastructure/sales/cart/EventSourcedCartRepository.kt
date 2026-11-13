@@ -88,6 +88,10 @@ class EventSourcedCartRepository(
             }
         }
 
+    // Each event but a creation moves the cart from where its previous event put it
+    override suspend fun readAhead(events: List<CartEvent>, batch: StoreBatch) =
+        batch.readAhead(EVENTS, events.filterNot { it is CartCreated }.map { eventKey(it.id, it.sequenceNumber - 1) })
+
     override suspend fun apply(event: CartEvent, batch: StoreBatch) {
         val key = event.id.toString()
         // The cart's place in the index is when its previous event happened, which this one moves

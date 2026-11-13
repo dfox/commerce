@@ -60,6 +60,9 @@ class EventSourcedAttributeRepository(
             }
         }
 
+    override suspend fun readAhead(events: List<AttributeEvent>, batch: StoreBatch) =
+        batch.readAhead(ATTRIBUTES, events.filterNot { it is AttributeCreated }.map { it.attributeId.toString() })
+
     override suspend fun apply(event: AttributeEvent, batch: StoreBatch) {
         val key = event.attributeId.toString()
         val attribute = if (event is AttributeCreated) {

@@ -47,6 +47,9 @@ class EventSourcedRefundRepository(
         }
 
     // The first outcome for a reference is the one that stands
+    override suspend fun readAhead(events: List<PaymentsIntegrationEvent>, batch: StoreBatch) =
+        batch.readAhead(OUTCOMES, events.map { it.reference })
+
     override suspend fun apply(event: PaymentsIntegrationEvent, batch: StoreBatch) {
         if (batch.find(OUTCOMES, event.reference) == null) {
             batch.put(OUTCOMES, event.reference, event)

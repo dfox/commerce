@@ -317,6 +317,18 @@ class FakePaymentProcessor(
 
     private fun captureOf(event: PaymentCaptured) = Capture(event.captureId, event.authorizationId, event.amount)
 
+    override suspend fun readAhead(events: List<PaymentEvent>, batch: StoreBatch) {
+        batch.readAhead(LATEST, events.map(keyOf))
+        batch.readAhead(AUTHORIZATIONS, events.mapNotNull { event ->
+            when (event) {
+                is PaymentCaptured -> event.authorizationId
+                is PaymentVoided -> event.authorizationId
+                else -> null
+            }
+        })
+        batch.readAhead(REFUNDED, events.filterIsInstance<PaymentRefunded>().map { it.captureId })
+    }
+
     override suspend fun apply(event: PaymentEvent, batch: StoreBatch) {
         val key = keyOf(event)
         if ((batch.find(LATEST, key)?.sequenceNumber ?: 0) < event.sequenceNumber) {

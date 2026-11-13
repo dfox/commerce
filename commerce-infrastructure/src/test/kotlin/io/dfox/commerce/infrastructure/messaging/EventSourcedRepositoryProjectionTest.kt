@@ -50,6 +50,9 @@ class EventSourcedRepositoryProjectionTest {
 
         suspend fun findCount(key: String): Int? = read(key) { store.find(COUNTS, key) }
 
+        override suspend fun readAhead(events: List<TestMessage>, batch: StoreBatch) =
+            batch.readAhead(COUNTS, events.map { it.key })
+
         override suspend fun apply(event: TestMessage, batch: StoreBatch) {
             batch.put(COUNTS, event.key, (batch.find(COUNTS, event.key) ?: 0) + 1)
         }
@@ -59,9 +62,21 @@ class EventSourcedRepositoryProjectionTest {
         }
     }
 
-    /** Records every write it makes, to show how a projection batches them */
+    /** Records every write it makes, and the keys of every read, to show how a projection batches them */
     private class WriteRecordingStore(private val delegate: Store) : Store by delegate {
         val writes = CopyOnWriteArrayList<StoreChanges>()
+
+        val reads = CopyOnWriteArrayList<List<String>>()
+
+        override suspend fun <V : Any> find(spec: ValueSpec<V>, key: String): V? {
+            reads.add(listOf(key))
+            return delegate.find(spec, key)
+        }
+
+        override suspend fun <V : Any> findAll(spec: ValueSpec<V>, keys: Collection<String>): Map<String, V> {
+            reads.add(keys.toList())
+            return delegate.findAll(spec, keys)
+        }
 
         override suspend fun write(changes: StoreChanges) {
             delegate.write(changes)
@@ -267,6 +282,22 @@ class EventSourcedRepositoryProjectionTest {
         // Two full batches, and the one left over
         assertEquals(listOf(1, 1, 1), store.writes.map { puts(it).size })
         assertEquals(listOf(2, 4, 5), store.writes.map { puts(it).single().value })
+    }
+
+    @Test
+    fun testABatchReadsWhatItsEventsNeedInOneRequest() = runBlocking {
+        val counts = MessageCounts(log, store)
+        listOf("a", "b", "c").forEach { counts.save(message(it)) }
+        store.reads.clear()
+        listOf("a", "b", "c", "a").forEach { log.publish(message(it)) }
+
+        assertEquals(3, counts.findCount("a"))
+        // The batch's one request, which reads a once, in the order of its streams, and then the
+        // count the test asked for
+        assertEquals(2, store.reads.size)
+        assertEquals(setOf("a", "b", "c"), store.reads[0].toSet())
+        assertEquals(3, store.reads[0].size)
+        assertEquals(listOf("a"), store.reads[1])
     }
 
     @Test

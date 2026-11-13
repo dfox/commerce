@@ -89,6 +89,9 @@ class EventSourcedReservationRepository(
             }
         }
 
+    override suspend fun readAhead(events: List<ReservationEvent>, batch: StoreBatch) =
+        batch.readAhead(RESERVATIONS, events.filterNot { it is ReservationRequested }.map { it.reservationId.toString() })
+
     override suspend fun apply(event: ReservationEvent, batch: StoreBatch) {
         val key = event.reservationId.toString()
         val applied = if (event is ReservationRequested) {

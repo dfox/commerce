@@ -82,6 +82,9 @@ class EventSourcedInventoryRepository(
             Ok(event)
         }
 
+    override suspend fun readAhead(events: List<InventoryEvent>, batch: StoreBatch) =
+        batch.readAhead(ITEMS, events.map { it.productId.toString() })
+
     override suspend fun apply(event: InventoryEvent, batch: StoreBatch) {
         val key = event.productId.toString()
         val item = batch.find(ITEMS, key) ?: InventoryItem.create(event.productId)

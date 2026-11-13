@@ -77,6 +77,9 @@ class EventSourcedOrderRepository(
             }
         }
 
+    override suspend fun readAhead(events: List<OrderEvent>, batch: StoreBatch) =
+        batch.readAhead(ORDERS, events.filterNot { it is OrderPlaced }.map { it.orderId.toString() })
+
     override suspend fun apply(event: OrderEvent, batch: StoreBatch) {
         val key = event.orderId.toString()
         val applied = if (event is OrderPlaced) {

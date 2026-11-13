@@ -102,6 +102,9 @@ class EventSourcedProductRepository(
             }
         }
 
+    override suspend fun readAhead(events: List<ProductEvent>, batch: StoreBatch) =
+        batch.readAhead(PRODUCTS, events.filterNot { it is ProductCreated }.map { it.productId.toString() })
+
     override suspend fun apply(event: ProductEvent, batch: StoreBatch) {
         val key = event.productId.toString()
         val product = if (event is ProductCreated) {

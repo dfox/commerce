@@ -90,6 +90,9 @@ class EventSourcedDeadLetterRepository(
             }
         }
 
+    override suspend fun readAhead(events: List<DeadLetterEvent>, batch: StoreBatch) =
+        batch.readAhead(DEAD_LETTERS, events.filterNot { it is DeadLettered }.map { it.deadLetterId.toString() })
+
     override suspend fun apply(event: DeadLetterEvent, batch: StoreBatch) {
         val key = event.deadLetterId.toString()
         val (before, after) = if (event is DeadLettered) {
