@@ -59,7 +59,10 @@
   "paging": {
     "showMore": "Show more",
     "allShown": "Everything is showing.",
-    "showMoreProducts": "Show more products",
+    "previous": "Previous",
+    "next": "Next",
+    "page": "Page {{number}}",
+    "productPages": "Product pages",
     "showMoreOrders": "Show more orders",
     "showMoreDeadLetters": "Show more dead letters"
   },

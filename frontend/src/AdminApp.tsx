@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 import { httpError, InvalidProductError, responseError, type FieldProblem } from "./apiError";
@@ -9,14 +9,14 @@ import { formatMoney, formatMoneyInput, parseMoneyInput, type Money } from "./mo
 import { OrdersTable } from "./OrdersTable";
 import { pagePath, type Page } from "./paging";
 import { PageHeader } from "./PageHeader";
+import { Pager } from "./Pager";
 import { ProductHistory } from "./ProductHistory";
 import { NoProducts } from "./ProductList";
 import { SearchBox } from "./SearchBox";
 import { RevenuePanel } from "./RevenuePanel";
 import { SalesTable } from "./SalesTable";
-import { ShowMore } from "./ShowMore";
 import { SubscriptionsTable } from "./SubscriptionsTable";
-import { usePagedList } from "./usePagedList";
+import { usePages } from "./usePages";
 
 // What prices are typed in, because the server sets the currency of a new price
 const STORE_CURRENCY = "USD";
@@ -129,8 +129,9 @@ export function AdminApp() {
   }, [t]);
 
   const [query, setQuery] = useState("");
-  const products = usePagedList((after, signal) => fetchProducts(after, query, signal), 0, showError, query);
+  const products = usePages((after, signal) => fetchProducts(after, query, signal), 0, showError, query);
   const { state } = products;
+  const productTableRef = useRef<HTMLTableElement>(null);
   const selectedId = selection?.kind === "edit" ? selection.id : null;
 
   useEffect(() => {
@@ -222,11 +223,12 @@ export function AdminApp() {
                 {state.status === "loaded" && state.items.length > 0 && (
                   <>
                     <ProductTable
+                      ref={productTableRef}
                       products={state.items}
                       selectedId={selectedId ?? undefined}
                       onEdit={(id) => setSelection({ kind: "edit", id })}
                     />
-                    <ShowMore list={products} label={t("paging.showMoreProducts")} />
+                    <Pager pages={products} label={t("paging.productPages")} top={productTableRef} />
                   </>
                 )}
               </>
@@ -278,10 +280,12 @@ function viewTitle(view: View): string {
 }
 
 function ProductTable({
+  ref,
   products,
   selectedId,
   onEdit,
 }: {
+  ref: Ref<HTMLTableElement>;
   products: AdminProduct[];
   selectedId?: string;
   onEdit: (id: string) => void;
@@ -290,7 +294,7 @@ function ProductTable({
 
   return (
     <div className="scrollable">
-      <table>
+      <table ref={ref}>
         <thead>
           <tr>
             <th scope="col">{t("products.sku")}</th>

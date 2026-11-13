@@ -1,12 +1,13 @@
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 import { httpError } from "./apiError";
 import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
 import { pagePath, type Page } from "./paging";
+import { Pager } from "./Pager";
 import { SearchBox } from "./SearchBox";
-import { ShowMore } from "./ShowMore";
-import { usePagedList, type PagedList } from "./usePagedList";
+import { usePages, type Pages } from "./usePages";
 
 type Product = {
   id: string;
@@ -30,8 +31,8 @@ export function useProducts(
   version: number,
   query: string,
   onError: (message: string) => void,
-): PagedList<Product> {
-  return usePagedList((after, signal) => fetchProducts(after, query, signal), version, onError, query);
+): Pages<Product> {
+  return usePages((after, signal) => fetchProducts(after, query, signal), version, onError, query);
 }
 
 export function ProductList({
@@ -42,7 +43,7 @@ export function ProductList({
   canAdd,
   onAdd,
 }: {
-  list: PagedList<Product>;
+  list: Pages<Product>;
   // What the list was searched for, which is blank for every product
   query: string;
   onSearch: (query: string) => void;
@@ -54,6 +55,7 @@ export function ProductList({
 }) {
   const { t } = useTranslation();
   const { state } = list;
+  const tableRef = useRef<HTMLTableElement>(null);
 
   return (
     <section>
@@ -64,7 +66,7 @@ export function ProductList({
       {state.status === "loaded" && state.items.length === 0 && <NoProducts query={query} />}
       {state.status === "loaded" && state.items.length > 0 && (
         <div className="scrollable">
-          <table>
+          <table ref={tableRef}>
             <thead>
               <tr>
                 <th scope="col">{t("products.sku")}</th>
@@ -105,7 +107,7 @@ export function ProductList({
               ))}
             </tbody>
           </table>
-          <ShowMore list={list} label={t("paging.showMoreProducts")} />
+          <Pager pages={list} label={t("paging.productPages")} top={tableRef} />
         </div>
       )}
     </section>

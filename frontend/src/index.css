@@ -313,6 +313,15 @@ tr.has-returns > td {
   overflow: auto;
 }
 
+/* Below a list shown a page at a time */
+.pager {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1rem;
+  margin: 0.5rem 0 0;
+}
+
 /* Below a list, which the next page is added to */
 .show-more {
   display: flex;

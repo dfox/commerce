@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { loadPages, pagePath, type Page } from "./paging";
+import { loadPageAt, loadPages, pagePath, type Page } from "./paging";
 
 // Pages of two of [items], with each cursor being the last item of the page before
 function pagesOf(items: number[]): { fetchPage: (after: string | null) => Promise<Page<number>>; asked: (string | null)[] } {
@@ -55,5 +55,32 @@ describe("loadPages", () => {
     const { fetchPage } = pagesOf([1, 2, 3]);
 
     assert.deepEqual(await loadPages(fetchPage, 10), { items: [1, 2, 3], next: null });
+  });
+});
+
+describe("loadPageAt", () => {
+  test("reads the page that starts after the last cursor", async () => {
+    const { fetchPage, asked } = pagesOf([1, 2, 3, 4, 5]);
+
+    assert.deepEqual(await loadPageAt(fetchPage, [null, "2"]), {
+      page: { items: [3, 4], next: "4" },
+      starts: [null, "2"],
+    });
+    assert.deepEqual(asked, ["2"]);
+  });
+
+  test("goes back a page when a later one has emptied", async () => {
+    const { fetchPage } = pagesOf([1, 2, 3, 4]);
+
+    assert.deepEqual(await loadPageAt(fetchPage, [null, "2", "4"]), {
+      page: { items: [3, 4], next: null },
+      starts: [null, "2"],
+    });
+  });
+
+  test("keeps an empty first page, since the list itself is empty", async () => {
+    const { fetchPage } = pagesOf([]);
+
+    assert.deepEqual(await loadPageAt(fetchPage, [null]), { page: { items: [], next: null }, starts: [null] });
   });
 });

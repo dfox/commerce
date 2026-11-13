@@ -37,3 +37,20 @@ export async function loadPages<T>(
   }
   return { items, next: page.next };
 }
+
+/**
+ * Reads the page that starts after the last of `starts`, which are where each page up to it
+ * starts, from null for the first. A later page can read empty if the list changed since it was
+ * turned to, such as products renamed out of it, so then the page before is read instead.
+ * Returns the page with where each page up to it starts.
+ */
+export async function loadPageAt<T>(
+  fetchPage: (after: string | null) => Promise<Page<T>>,
+  starts: (string | null)[],
+): Promise<{ page: Page<T>; starts: (string | null)[] }> {
+  const page = await fetchPage(starts[starts.length - 1] ?? null);
+  if (page.items.length === 0 && starts.length > 1) {
+    return loadPageAt(fetchPage, starts.slice(0, -1));
+  }
+  return { page, starts };
+}
