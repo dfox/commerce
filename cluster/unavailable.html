@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- What the balancer shows when no server answers, such as while the cluster is starting. It
+     reloads every few seconds, so the shop appears by itself once a server is up. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="5">
+  <title>We'll be right back</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font-family: system-ui, sans-serif;
+      line-height: 1.5;
+    }
+
+    body {
+      margin: 0;
+    }
+
+    main {
+      display: grid;
+      place-content: center;
+      min-height: 100dvh;
+      padding: 0 1rem;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Give us a minute, we'll be right back</h1>
+    <p role="status">The shop is starting. This page will reload when it's ready.</p>
+  </main>
+</body>
+</html>
