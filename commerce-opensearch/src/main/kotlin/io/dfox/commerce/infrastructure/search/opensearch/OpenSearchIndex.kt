@@ -26,8 +26,9 @@ import java.net.http.HttpResponse
  * sorted by score, then by the order's field.
  *
  * A document is written with its version as an external version, `external_gte`, so OpenSearch
- * itself refuses one older than it has, and a refusal is what was meant to happen. Writes wait for
- * the index to refresh, so a search straight after sees them.
+ * itself refuses one older than it has, and a refusal is what was meant to happen. Writes don't
+ * wait for the index to refresh, which it does every second, so a search sees them within a second
+ * unless [refresh] is called.
  *
  * Facets are nested documents, each a field and a value, so that each facet's values can be
  * counted on their own, and a filter on one facet only matches values of that facet.
@@ -73,7 +74,7 @@ class OpenSearchIndex(
             )
             json.writeValueAsString(action) + "\n" + json.writeValueAsString(sourceOf(document))
         }
-        val response = send("POST", "/_bulk?refresh=wait_for", body, contentType = "application/x-ndjson")
+        val response = send("POST", "/_bulk", body, contentType = "application/x-ndjson")
         val failed = response.path("items").mapNotNull { item -> item.path("index").path("error").takeUnless { it.isMissingNode } }
             .filterNot { error -> error.path("type").asText() == VERSION_CONFLICT }
         if (failed.isNotEmpty()) {
@@ -151,6 +152,11 @@ class OpenSearchIndex(
     override suspend fun isEmpty(): Boolean {
         ensureCreated()
         return send("GET", "/_count", body = null).path("count").asLong() == 0L
+    }
+
+    override suspend fun refresh() {
+        ensureCreated()
+        val _ = send("POST", "/_refresh", body = null)
     }
 
     override fun close() = client.close()

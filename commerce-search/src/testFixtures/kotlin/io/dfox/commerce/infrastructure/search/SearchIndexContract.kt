@@ -21,7 +21,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testFindsADocumentByTheStartOfAWordIgnoringCaseAndAccents() = runBlocking {
-        index.put(document("1", text = listOf("Lámpara de mesa")))
+        put(document("1", text = listOf("Lámpara de mesa")))
 
         assertEquals(listOf("1"), find("LAMP"))
         assertEquals(listOf("1"), find("mesa"))
@@ -30,7 +30,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testEachWordOfTheQueryMustStartAWordOfTheText() = runBlocking {
-        index.put(document("1", text = listOf("Desk lamp")))
+        put(document("1", text = listOf("Desk lamp")))
 
         assertEquals(listOf("1"), find("la de"))
         assertEquals(emptyList(), find("desk chair"))
@@ -38,14 +38,14 @@ abstract class SearchIndexContract {
 
     @Test
     fun testTheWordsCanComeFromAnyOfADocumentsTexts() = runBlocking {
-        index.put(document("1", text = listOf("Desk lamp", "Lámpara de escritorio")))
+        put(document("1", text = listOf("Desk lamp", "Lámpara de escritorio")))
 
         assertEquals(listOf("1"), find("desk lámpara"))
     }
 
     @Test
     fun testAKeywordMatchesWhenTheWholeQueryStartsIt() = runBlocking {
-        index.put(document("1", keywords = listOf("LAMP-001"), text = listOf("Desk lamp")))
+        put(document("1", keywords = listOf("LAMP-001"), text = listOf("Desk lamp")))
 
         assertEquals(listOf("1"), find("lamp-00"))
         assertEquals(emptyList(), find("001"))
@@ -54,7 +54,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testABlankQueryFindsEveryDocument() = runBlocking {
-        index.putAll(listOf(document("1"), document("2")))
+        putAll(listOf(document("1"), document("2")))
 
         assertEquals(listOf("1", "2"), find(""))
         assertEquals(listOf("1", "2"), find("  "))
@@ -62,14 +62,14 @@ abstract class SearchIndexContract {
 
     @Test
     fun testAQueryWithNoWordsOnlyMatchesKeywords() = runBlocking {
-        index.putAll(listOf(document("1", keywords = listOf("-X")), document("2", text = listOf("anything"))))
+        putAll(listOf(document("1", keywords = listOf("-X")), document("2", text = listOf("anything"))))
 
         assertEquals(listOf("1"), find("-"))
     }
 
     @Test
     fun testADocumentTheQueryOnlyMatchesByItsBodyComesAfterThoseItMatchesByText() = runBlocking {
-        index.putAll(
+        putAll(
             listOf(
                 document("1", text = listOf("Reading light"), body = listOf("A lamp for your bedside")),
                 document("2", text = listOf("Desk lamp")),
@@ -82,7 +82,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testABodyMatchesTheStartOfAWordIgnoringCaseAndAccents() = runBlocking {
-        index.put(document("1", body = listOf("Cuatro LÁMPARAS")))
+        put(document("1", body = listOf("Cuatro LÁMPARAS")))
 
         assertEquals(listOf("1"), find("lampara"))
         assertEquals(emptyList(), find("ampara"))
@@ -90,7 +90,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testAShortWordOnlyMatchesAWholeWordOfABody() = runBlocking {
-        index.putAll(listOf(document("1", body = listOf("Fits a tv")), document("2", body = listOf("Two lamps"))))
+        putAll(listOf(document("1", body = listOf("Fits a tv")), document("2", body = listOf("Two lamps"))))
 
         assertEquals(listOf("1"), find("tv"))
         assertEquals(emptyList(), find("tw"))
@@ -99,7 +99,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testStopWordsNeverMatchABody() = runBlocking {
-        index.put(document("1", body = listOf("The lamp you'll keep, de verdad")))
+        put(document("1", body = listOf("The lamp you'll keep, de verdad")))
 
         assertEquals(emptyList(), find("the"))
         assertEquals(emptyList(), find("de ll"))
@@ -108,7 +108,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testABodyMatchCanTakeSomeWordsFromTheText() = runBlocking {
-        index.put(document("1", text = listOf("Desk lamp"), body = listOf("Brass and glass")))
+        put(document("1", text = listOf("Desk lamp"), body = listOf("Brass and glass")))
 
         assertEquals(listOf("1"), find("brass lamp"))
         assertEquals(emptyList(), find("brass chair"))
@@ -116,7 +116,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testPagesRunFromTheTextMatchesOnToTheBodyMatches() = runBlocking {
-        index.putAll((1..4).map { id -> if (id % 2 == 0) document("$id", text = listOf("lamp")) else document("$id", body = listOf("lamp")) })
+        putAll((1..4).map { id -> if (id % 2 == 0) document("$id", text = listOf("lamp")) else document("$id", body = listOf("lamp")) })
 
         val first = index.find("lamp", BY_NAME, after = null, limit = 2)
         val second = index.find("lamp", BY_NAME, first.next, limit = 2)
@@ -129,7 +129,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testListsInTheOrderOfTheSortItsAskedForComparingBytesAndThenIds() = runBlocking {
-        index.putAll(
+        putAll(
             listOf(
                 document("1", sortKeys = mapOf(BY_NAME to "b", BY_PRICE to "1")),
                 document("2", sortKeys = mapOf(BY_NAME to "é", BY_PRICE to "3")),
@@ -144,7 +144,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testReadsAPageAtATimeFromAfterTheLastOnesPlace() = runBlocking {
-        index.putAll((1..5).map { document("$it", text = listOf("lamp")) } + document("6", text = listOf("chair")))
+        putAll((1..5).map { document("$it", text = listOf("lamp")) } + document("6", text = listOf("chair")))
 
         val first = index.find("lamp", BY_NAME, after = null, limit = 2)
         val second = index.find("lamp", BY_NAME, first.next, limit = 2)
@@ -159,16 +159,16 @@ abstract class SearchIndexContract {
 
     @Test
     fun testAPageThatHoldsTheLastMatchExactlyHasNoNext() = runBlocking {
-        index.putAll(listOf(document("1"), document("2")))
+        putAll(listOf(document("1"), document("2")))
 
         assertNull(index.find("", BY_NAME, after = null, limit = 2).next)
     }
 
     @Test
     fun testALaterVersionReplacesADocumentAndMovesItInTheOrder() = runBlocking {
-        index.putAll(listOf(document("1", text = listOf("Desk lamp")), document("2")))
+        putAll(listOf(document("1", text = listOf("Desk lamp")), document("2")))
 
-        index.put(document("1", version = 1, text = listOf("Floor lamp"), sortKeys = keys("key 3")))
+        put(document("1", version = 1, text = listOf("Floor lamp"), sortKeys = keys("key 3")))
 
         assertEquals(emptyList(), find("desk"))
         assertEquals(listOf("1"), find("floor"))
@@ -177,9 +177,9 @@ abstract class SearchIndexContract {
 
     @Test
     fun testAnEarlierVersionIsPassedOver() = runBlocking {
-        index.put(document("1", version = 2, text = listOf("Floor lamp")))
+        put(document("1", version = 2, text = listOf("Floor lamp")))
 
-        index.put(document("1", version = 1, text = listOf("Desk lamp")))
+        put(document("1", version = 1, text = listOf("Desk lamp")))
 
         assertEquals(listOf("1"), find("floor"))
         assertEquals(emptyList(), find("desk"))
@@ -187,9 +187,9 @@ abstract class SearchIndexContract {
 
     @Test
     fun testTheSameVersionIsWrittenAgainSoARebuildCanRewriteIt() = runBlocking {
-        index.put(document("1", version = 1, text = listOf("Desk lamp")))
+        put(document("1", version = 1, text = listOf("Desk lamp")))
 
-        index.put(document("1", version = 1, text = listOf("Floor lamp")))
+        put(document("1", version = 1, text = listOf("Floor lamp")))
 
         assertEquals(listOf("1"), find("floor"))
         assertEquals(emptyList(), find("desk"))
@@ -199,7 +199,7 @@ abstract class SearchIndexContract {
     fun testIsEmptyUntilADocumentIsPut() = runBlocking {
         assertTrue(index.isEmpty())
 
-        index.put(document("1"))
+        put(document("1"))
 
         assertFalse(index.isEmpty())
     }
@@ -207,7 +207,7 @@ abstract class SearchIndexContract {
     @Test
     fun testADocumentWithoutAKeyForEachSortIsRefused() = runBlocking {
         val _ = assertFailsWith<IllegalArgumentException> {
-            index.put(document("1", sortKeys = mapOf(BY_NAME to "a")))
+            put(document("1", sortKeys = mapOf(BY_NAME to "a")))
         }
         assertTrue(index.isEmpty())
     }
@@ -221,7 +221,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testFiltersMatchAnyValueOfAFacetAndEveryFacet() = runBlocking {
-        index.putAll(
+        putAll(
             listOf(
                 document("1", facets = mapOf(COLOR to setOf("Blue"), MATERIAL to setOf("Cotton"))),
                 document("2", facets = mapOf(COLOR to setOf("Red"), MATERIAL to setOf("Cotton", "Leather"))),
@@ -237,14 +237,14 @@ abstract class SearchIndexContract {
 
     @Test
     fun testAFacetWithNoValuesDoesNotNarrowTheSearch() = runBlocking {
-        index.putAll(listOf(document("1", facets = mapOf(COLOR to setOf("Blue"))), document("2")))
+        putAll(listOf(document("1", facets = mapOf(COLOR to setOf("Blue"))), document("2")))
 
         assertEquals(listOf("1", "2"), find("", filters = mapOf(COLOR to emptySet())))
     }
 
     @Test
     fun testFiltersAndTextNarrowTheSearchTogether() = runBlocking {
-        index.putAll(
+        putAll(
             listOf(
                 document("1", text = listOf("Desk lamp"), facets = mapOf(COLOR to setOf("Blue"))),
                 document("2", text = listOf("Desk chair"), facets = mapOf(COLOR to setOf("Blue"))),
@@ -257,7 +257,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testAFilteredSearchPagesFromItsCursor() = runBlocking {
-        index.putAll((1..5).map { id -> document("$id", facets = mapOf(COLOR to setOf(if (id % 2 == 1) "Blue" else "Red"))) })
+        putAll((1..5).map { id -> document("$id", facets = mapOf(COLOR to setOf(if (id % 2 == 1) "Blue" else "Red"))) })
         val filters = mapOf(COLOR to setOf("Blue"))
 
         val first = index.find("", BY_NAME, after = null, limit = 2, filters)
@@ -270,7 +270,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testCountsTheDocumentsWithEachValueOfEachFacet() = runBlocking {
-        index.putAll(
+        putAll(
             listOf(
                 document("1", facets = mapOf(COLOR to setOf("Blue"), MATERIAL to setOf("Cotton"))),
                 document("2", facets = mapOf(COLOR to setOf("Red"), MATERIAL to setOf("Cotton", "Leather"))),
@@ -289,7 +289,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testCountsOnlyTheDocumentsTheTextMatches() = runBlocking {
-        index.putAll(
+        putAll(
             listOf(
                 document("1", text = listOf("Desk lamp"), facets = mapOf(COLOR to setOf("Blue"))),
                 document("2", text = listOf("Chair"), facets = mapOf(COLOR to setOf("Red")))
@@ -301,7 +301,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testCountsTheDocumentsTheTextMatchesByTheirBody() = runBlocking {
-        index.putAll(
+        putAll(
             listOf(
                 document("1", body = listOf("A lamp"), facets = mapOf(COLOR to setOf("Blue"))),
                 document("2", body = listOf("A chair"), facets = mapOf(COLOR to setOf("Red")))
@@ -313,7 +313,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testEachFacetsCountsIgnoreItsOwnFilterButNotTheOthers() = runBlocking {
-        index.putAll(
+        putAll(
             listOf(
                 document("1", facets = mapOf(COLOR to setOf("Blue"), MATERIAL to setOf("Cotton"))),
                 document("2", facets = mapOf(COLOR to setOf("Red"), MATERIAL to setOf("Cotton"))),
@@ -333,7 +333,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun testCountsUpToTheLimitWithTheMostDocumentsFirstThenByBytes() = runBlocking {
-        index.putAll(
+        putAll(
             listOf(
                 document("1", facets = mapOf(COLOR to setOf("Red", "blue", "Blue"))),
                 document("2", facets = mapOf(COLOR to setOf("Red")))
@@ -355,6 +355,14 @@ abstract class SearchIndexContract {
 
     private suspend fun find(text: String, sort: String = BY_NAME, filters: Map<String, Set<String>> = emptyMap()): List<String> =
         index.find(text, sort, after = null, limit = 10, filters).ids
+
+    /** Writes [documents] and refreshes, since a find needn't see a write until then */
+    private suspend fun putAll(documents: Collection<SearchDocument>) {
+        index.putAll(documents)
+        index.refresh()
+    }
+
+    private suspend fun put(document: SearchDocument) = putAll(listOf(document))
 
     // Keys that put documents in the order of their IDs, in both sorts, unless they're given
     private fun document(

@@ -95,6 +95,9 @@ class InMemorySearchIndex(override val sorts: Set<String>) : SearchIndex {
 
     override suspend fun isEmpty(): Boolean = lock.withLock { documents.isEmpty() }
 
+    /** A write is seen as soon as it returns, so there's nothing to wait for */
+    override suspend fun refresh() = Unit
+
     /** Replaces the document with [document], unless the one kept is a later version */
     private fun putLocked(document: SearchDocument) {
         val kept = documents[document.id]

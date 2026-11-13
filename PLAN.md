@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#51**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#56**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -193,6 +193,14 @@ A consumer of `InMemoryEventLog` finds what to deliver by copying every record f
 
 **Direction.** Read the partition a batch at a time from the group's place, until `max` records can be delivered or the partition ends, so that claim markers, and what they fence off, are still passed over.
 
+#### #53. `inventory-from-sales` handles about 40 events a second
+
+**Open** · Messaging, inventory
+
+In the load test that #51 describes, `inventory-from-sales` fell behind from 80 shoppers a second, and once they stopped it took a couple of minutes to clear about 5,000 events. It handles one event at a time, and each one makes several stock and reservation saves in turn, every one of them waiting for the projection. Requests don't wait for it. However, a paid checkout's stock shows as held rather than sold until it gets there, which is #18 made longer.
+
+**Direction.** Handle events in different partitions at the same time, while each partition keeps its order, so a checkout's events still go one after another. Making the projection faster (#51) would help on its own.
+
 ### Schemas and events
 
 #### #24. Schemas have no registry
@@ -259,6 +267,32 @@ A save waits until the projection has read its event back from the topic, and a 
 A product's past versions and its history are rebuilt from its creation, so they grow with its edits, where a cart replays only what's after its snapshot. That's on the shopper's path as well as the admin's. Reading a cart finds each item's product as it was when it was added, with `findVersion`, for every item whose product has changed since, so a cart of 20 products that are edited often replays 20 histories each time it's read. The admin's history of a product loads every event at once, and isn't paged. See [How aggregates are stored](docs/domain.md#how-aggregates-are-stored).
 
 **Direction.** Products would need snapshots of their own, every so many versions, if one were edited very often. Keeping each version under its own key would make `findVersion` one read, at the cost of a copy of the product for each edit.
+
+#### #51. A repository brings its copy up to date one run at a time
+
+**Open** · Infrastructure
+
+On 2026-11-13 we ran `./shoppers.sh --ramp 10,20,40,80,120 --step 30s --pause 0` against one server on Kafka, Redis and OpenSearch. It kept up at 40 shoppers a second, about 300 requests a second, and fell behind somewhere between 40 and 80. Nothing failed, and the server used under a third of the machine's CPU, so requests were waiting rather than working. Coroutine dumps showed them waiting in `EventSourcedRepository.project()` more than anywhere else, and that group grew with the rate, from 12 coroutines to over 400 in the last step.
+
+Before every read or save of an aggregate, its repository runs the projection, which asks Kafka for the end offsets, fetches what's new and writes it to Redis. A repository has one `projecting` mutex, so a run covers every partition the node owns, and runs take turns. A request that arrives during a run waits for it to end, and then for the next one. That's why `GET /cart/{id}`, which only reads, took 400 milliseconds at the median over the whole test. #31 is about what one run costs, and this item is about runs taking turns. Kafka stayed near a full core of CPU the whole time, which fits every run asking it for offsets and records *(inferred)*.
+
+**Direction.** Run the projection per partition, so a request waits only for its own partition, or let a run that starts while another is going pick up from where that one ends. Either one needs the positions kept for each partition rather than as one list. Timing a run first (#55) would show which part of it costs most.
+
+#### #52. A save holds its aggregate's lock while it waits for the projection
+
+**Open** · Infrastructure
+
+A save takes a lock from a set of 256, picked by the aggregate's key, and holds it while its event is written and read back. Under load the read-back waits for the projection (#51), so each lock is held for that long too. In the same test, 278 requests creating a cart were waiting for a lock at once, although every new cart has its own random ID. With a few hundred saves in flight, unrelated aggregates share a lock and wait for each other.
+
+**Direction.** A faster projection shortens the wait without any change here, and more locks would make sharing rarer. Letting go of the lock before the read-back isn't simple, since the next save of the same aggregate has to see the event before it checks its version.
+
+#### #55. A load test can't see how long each step of a save takes
+
+**Open** · Infrastructure
+
+The shoppers' report says which route is slow, and a coroutine dump says where requests wait (see [Shoppers](docs/shoppers.md)). Neither says how long each step takes. A dump counts coroutines at one moment, so it showed that most slow requests were waiting for the projection (#51), but not whether a run spends its time on Kafka's offsets, the fetch or the write to Redis.
+
+**Direction.** Time the lock, the write to the topic, each part of the projection and a request forwarded to another node, and report them as percentiles. Putting an event on the operations topic for every save would add to the load it measures, so it's probably counters that the admin page or the shoppers' report reads.
 
 ### Bounded contexts
 

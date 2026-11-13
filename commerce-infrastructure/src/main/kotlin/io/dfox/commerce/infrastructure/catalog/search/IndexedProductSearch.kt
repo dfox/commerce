@@ -105,7 +105,10 @@ class IndexedProductSearch(
                 }
             }
         }
-        return indexed + indexAll(created)
+        indexed += indexAll(created)
+        // So the admin who asked for it sees every product as soon as it's done
+        index.refresh()
+        return indexed
     }
 
     /** Builds the search from the products topic if the index has nothing yet, as when it's new */

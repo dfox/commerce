@@ -20,13 +20,18 @@ interface SearchIndex {
      * Keeps each of [documents], unless the index has a later version of it, so that an event
      * delivered again, or read again by a rebuild, can't undo a later one. The same version is
      * written again, so a rebuild can rewrite a document whose version hasn't changed. A [find]
-     * that starts once this returns sees what it wrote.
+     * or [isEmpty] may not see what it wrote until the index next refreshes, which on a server is
+     * a moment later, or until [refresh] returns. Waiting for that on every write would let only
+     * one write a second through a subscription that writes each event in turn.
      *
      * @throws IllegalArgumentException if a document doesn't have a key for exactly each of [sorts]
      */
     suspend fun putAll(documents: Collection<SearchDocument>)
 
     suspend fun put(document: SearchDocument) = putAll(listOf(document))
+
+    /** Returns once a [find] sees everything written before it was called, for a rebuild and tests */
+    suspend fun refresh()
 
     /**
      * Up to [limit] documents that [text] and [filters] match, those of [TEXT_RANK] first, then
