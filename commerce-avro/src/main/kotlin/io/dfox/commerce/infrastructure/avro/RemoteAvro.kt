@@ -5,6 +5,11 @@ import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.map
 import io.dfox.commerce.domain.DomainError
+import io.dfox.commerce.domain.catalog.attribute.AttributeAlreadyExists
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.attribute.AttributeNotFound
+import io.dfox.commerce.domain.catalog.attribute.AttributeRepositoryError
+import io.dfox.commerce.domain.catalog.attribute.AttributeVersionConflict
 import io.dfox.commerce.domain.catalog.product.DuplicateSku
 import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
 import io.dfox.commerce.domain.catalog.product.ProductNotFound
@@ -57,6 +62,9 @@ import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.remote.ActiveReservationExists as AvroActiveReservationExists
+import io.dfox.commerce.avro.remote.AttributeAlreadyExists as AvroAttributeAlreadyExists
+import io.dfox.commerce.avro.remote.AttributeNotFound as AvroAttributeNotFound
+import io.dfox.commerce.avro.remote.AttributeVersionConflict as AvroAttributeVersionConflict
 import io.dfox.commerce.avro.remote.Authorize as AvroAuthorize
 import io.dfox.commerce.avro.remote.AuthorizationAnswer as AvroAuthorizationAnswer
 import io.dfox.commerce.avro.remote.Capture as AvroCapture
@@ -162,6 +170,7 @@ object RemoteAvro {
             is OrderRepositoryError -> error.toAvro()
             is CheckoutRepositoryError -> error.toAvro()
             is ProductRepositoryError -> error.toAvro()
+            is AttributeRepositoryError -> error.toAvro()
             is DeadLetterRepositoryError -> error.toAvro()
             is RefundRepositoryError -> error.toAvro()
             is InventoryError -> error.toAvro()
@@ -195,6 +204,13 @@ object RemoteAvro {
             is ProductNotFound -> AvroProductNotFound(productId.value.toAvro())
             is DuplicateSku -> AvroDuplicateSku(sku.value)
             is ProductVersionConflict -> AvroProductVersionConflict(productId.value.toAvro(), currentVersion, sequenceNumber)
+        }
+
+    private fun AttributeRepositoryError.toAvro(): SpecificRecord =
+        when (this) {
+            is AttributeAlreadyExists -> AvroAttributeAlreadyExists(attributeId.value.toAvro())
+            is AttributeNotFound -> AvroAttributeNotFound(attributeId.value.toAvro())
+            is AttributeVersionConflict -> AvroAttributeVersionConflict(attributeId.value.toAvro(), currentVersion, sequenceNumber)
         }
 
     private fun DeadLetterRepositoryError.toAvro(): SpecificRecord =
@@ -247,6 +263,10 @@ object RemoteAvro {
             is AvroDuplicateSku -> record.sku.toSku().map(::DuplicateSku)
             is AvroProductVersionConflict ->
                 Ok(ProductVersionConflict(ProductId(record.productId.toUuid()), record.currentVersion, record.sequenceNumber))
+            is AvroAttributeAlreadyExists -> Ok(AttributeAlreadyExists(AttributeId(record.attributeId.toUuid())))
+            is AvroAttributeNotFound -> Ok(AttributeNotFound(AttributeId(record.attributeId.toUuid())))
+            is AvroAttributeVersionConflict ->
+                Ok(AttributeVersionConflict(AttributeId(record.attributeId.toUuid()), record.currentVersion, record.sequenceNumber))
             is AvroDeadLetterAlreadyExists -> Ok(DeadLetterAlreadyExists(DeadLetterId(record.deadLetterId.toUuid())))
             is AvroDeadLetterNotFound -> Ok(DeadLetterNotFound(DeadLetterId(record.deadLetterId.toUuid())))
             is AvroDeadLetterVersionConflict ->

@@ -189,7 +189,8 @@ class Inventory(
     /**
      * Brings every product into line with how far the reservation has got, which finishes a step
      * that stopped part way: a pinned reservation's holds are pinned, an active one's unpinned, and
-     * a released one's released. A product whose part is already done is left as it is.
+     * a released one's released. A product whose part is already done is left as it is, and so is
+     * a pinned reservation's product that has sold its hold, since a commit may be under way.
      */
     suspend fun finishStep(id: ReservationId, at: Instant): Result<Reservation, InventoryError> {
         val reservation = reservations.findReservation(id) ?: return Err(ReservationNotFound(id))
@@ -201,10 +202,23 @@ class Inventory(
                 // Holding finishes when it runs out, and committing records the reservation last
                 ReservationStatus.Holding, ReservationStatus.Committed -> null
             }
-            change?.let { changeItem(productId, it) }?.getOrElse { error -> return Err(error) }
+            change?.let { changeItem(productId, it) }?.getOrElse { error ->
+                if (reservation.status != ReservationStatus.Pinned || !hasSold(productId, id)) {
+                    return Err(error)
+                }
+            }
         }
         return Ok(reservation)
     }
+
+    /**
+     * Whether [productId] no longer holds anything for the pinned reservation [id]. A pinned
+     * reservation can't be released, and a hold that runs out stays until it is, so a hold that's
+     * gone was sold by a commit, which sells every product before it records the reservation. A
+     * product refuses to pin a hold it doesn't have as if it had run out, so this is checked after.
+     */
+    private suspend fun hasSold(productId: ProductId, id: ReservationId): Boolean =
+        items.findItem(productId)?.holds?.containsKey(id) == false
 
     /**
      * Releases the reservations that have run out at [at], including any that stopped part way

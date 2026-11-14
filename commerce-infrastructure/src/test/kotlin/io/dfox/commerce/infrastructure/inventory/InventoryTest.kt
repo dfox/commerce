@@ -460,6 +460,22 @@ class InventoryTest {
     }
 
     @Test
+    fun testFinishingAPinWhileACommitIsUnderWayLeavesTheSoldProductAlone() = runBlocking {
+        repository.receive(productA, 10, at).assertOk()
+        repository.receive(productB, 10, at).assertOk()
+        val reservation = pinned(reservationOf(productA to 2, productB to 3))
+        // A commit that has sold productA, but not yet productB or the reservation
+        items.change(productA, StockChange.Commit(reservation.id, at)).assertOk()
+
+        assertEquals(reservation, repository.finishStep(reservation.id, at).unwrap())
+
+        assertStock(productA, 8, 0)
+        assertStock(productB, 10, 3)
+        assertEquals(ReservationStatus.Committed, repository.commit(reservation.id, at).unwrap().status)
+        assertStock(productB, 7, 0)
+    }
+
+    @Test
     fun testCommitRejectsReservationThatCannotBeCommitted() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val unknownId = ReservationId.random()

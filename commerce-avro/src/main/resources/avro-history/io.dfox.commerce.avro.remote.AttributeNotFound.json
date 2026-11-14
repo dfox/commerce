@@ -1,0 +1,12 @@
+[ {
+  "type" : "record",
+  "name" : "AttributeNotFound",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "attributeId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  } ]
+} ]

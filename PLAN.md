@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#59**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#63**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -270,6 +270,16 @@ Each node owns some of the partitions, and only the owner saves the entities in 
 - **The partition count is fixed at 12**, which is also the most nodes that can share the work, since keys would move if it changed.
 - **A node that crashes holds requests up for about 10 seconds.** Its partitions move once its session with the broker runs out, and requests for them wait until then. A node that stops cleanly hands them over at once.
 
+#### #61. A node that joins late can leave a product unseeded
+
+**Open** · Cluster
+
+Each node seeds the products whose SKUs it owns, going through them again until its partitions stay the same for a whole pass, and every node tries every attribute (see [Running as a cluster](docs/cluster.md)). That covers nodes that start together. But once a node has finished its seed, it doesn't look again, so if a node joins later and the partitions are shared out again, a SKU can move to a finished node from one that hadn't reached it yet, and nobody seeds that product. It only matters on a first start, since a later one seeds again, and only when nodes start minutes apart *(inferred: not seen)*.
+
+Saving a product doesn't check that its attributes exist, so a product seeded without its attribute, as happened before every node tried every attribute, makes `GET /admin/products` answer 500.
+
+**Direction.** A node could seed a stream's products when it takes the stream over, rather than once as it starts. Saving a product could refuse an attribute that doesn't exist.
+
 #### #31. Every save and every read reads its topic
 
 **Accepted** · Infrastructure
@@ -355,4 +365,12 @@ The cart and availability only refresh after the user's own actions or on page l
 **To confirm** · Build
 
 It may be because `commerce-app` applies the Ktor plugin and `commerce-http` the Node plugin, so each subproject gets its own plugin classpath *(inferred)*. Nothing has broken from it so far.
+
+#### #62. `commerce-app`'s tests run out of memory
+
+**Open** · Build
+
+On 2026-11-14, on a laptop with 16 GB and 8 cores, `./gradlew check` failed in `commerce-app` with `OutOfMemoryError` in the test JVM, followed by timeouts and `UncompletedCoroutinesError` in `ShoppersTest`, `ServerTest`, `CatalogTest` and others. Run on its own, `:commerce-app:test` failed the same way, and so did the commit before that day's changes. Every test there now runs on Kafka, Redis and OpenSearch since #58, so each opens its own logs, store and index, and with test classes in parallel that's probably more than the test JVM's default heap holds *(inferred)*. `commerce-opensearch`'s tests also timed out waiting for their container during the full `check`, though they passed on their own.
+
+**Direction.** Give the test JVM a larger heap in `build-logic`, or fewer test classes at once in `commerce-app`, and see which tests hold on to their servers' clients after they finish.
 

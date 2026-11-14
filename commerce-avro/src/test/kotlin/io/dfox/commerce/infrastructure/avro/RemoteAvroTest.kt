@@ -3,6 +3,11 @@ package io.dfox.commerce.infrastructure.avro
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.catalog.attribute.AttributeAlreadyExists
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.attribute.AttributeNotFound
+import io.dfox.commerce.domain.catalog.attribute.AttributeRepositoryError
+import io.dfox.commerce.domain.catalog.attribute.AttributeVersionConflict
 import io.dfox.commerce.domain.catalog.product.DuplicateSku
 import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
 import io.dfox.commerce.domain.catalog.product.ProductNotFound
@@ -105,6 +110,10 @@ class RemoteAvroTest {
         assertSendsEvery(
             ProductRepositoryError::class,
             listOf(ProductAlreadyExists(productId), ProductNotFound(productId), DuplicateSku(sku("KIT-1")), ProductVersionConflict(productId, 2, 4))
+        )
+        assertSendsEvery(
+            AttributeRepositoryError::class,
+            AttributeId.random().let { id -> listOf(AttributeAlreadyExists(id), AttributeNotFound(id), AttributeVersionConflict(id, 1, 3)) }
         )
         assertSendsEvery(
             DeadLetterRepositoryError::class,

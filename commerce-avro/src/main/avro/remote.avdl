@@ -31,6 +31,10 @@ protocol Remote {
     record DuplicateSku { string sku; }
     record ProductVersionConflict { uuid productId; int currentVersion; int sequenceNumber; }
 
+    record AttributeAlreadyExists { uuid attributeId; }
+    record AttributeNotFound { uuid attributeId; }
+    record AttributeVersionConflict { uuid attributeId; int currentVersion; int sequenceNumber; }
+
     record DeadLetterAlreadyExists { uuid deadLetterId; }
     record DeadLetterNotFound { uuid deadLetterId; }
     record DeadLetterVersionConflict { uuid deadLetterId; int currentVersion; int sequenceNumber; }
@@ -64,7 +68,8 @@ protocol Remote {
             RefundAlreadyRecorded,
             InvalidStockQuantity, StockLimitExceeded, InsufficientStock, StockAlreadyReturned,
             ReservationNotFound, ReservationClosed, ReservationBeingBought, ActiveReservationExists,
-            ReservationAlreadyExists, ReservationVersionConflict
+            ReservationAlreadyExists, ReservationVersionConflict,
+            AttributeAlreadyExists, AttributeNotFound, AttributeVersionConflict
         } error;
     }
 

@@ -315,19 +315,33 @@ open class Dependencies(
      *
      * Nodes starting together share the partitions out more than once while they join, so a
      * stream can move away from a node in the middle of a save. Each step is tried again then, as
-     * [retryingIfMoved] explains.
+     * [retryingIfMoved] explains. A stream can also move while a node goes through the products,
+     * from one that hasn't reached its products yet to one that has passed them, so a node goes
+     * through them again until its streams stay the same for a whole pass.
      */
     suspend fun seedShop() {
-        // Each attribute is seeded by the owner of its ID. A later start finds it there already.
-        Fixtures.attributes.filter { attribute -> owns(topics.attributes, attribute.id) }.forEach { attribute ->
+        // Every node tries every attribute, since there are only a few, and a product needs its
+        // attributes wherever it's seeded. A later try, or a later start, finds it there already.
+        Fixtures.attributes.forEach { attribute ->
             retryingIfMoved { seedAttribute(attribute) }
         }
 
         // Each product is seeded by the owner of its SKU, where the catalog keeps it
-        seed.products.filter { product -> owns(topics.products, product.sku) }.forEach { product ->
-            retryingIfMoved { seedProduct(product) }
+        repeat(SEED_PASSES) {
+            val before = topics.ownership.owned()
+            seed.products.forEach { product ->
+                if (owns(topics.products, product.sku)) {
+                    retryingIfMoved { seedProduct(product) }
+                }
+            }
+            if (topics.ownership.owned() == before) {
+                return seedSearchAndSales()
+            }
         }
+        throw IllegalStateException("The streams kept moving while the products were seeded, so the nodes aren't settling")
+    }
 
+    private suspend fun seedSearchAndSales() {
         // A new store has no sales, but their subscription carries on from where it got to,
         // so they're built from every sale before it starts, by one node. The same goes for a
         // new search index, which also holds what was seeded before its subscription ran.
@@ -393,6 +407,7 @@ open class Dependencies(
     private companion object {
         // Enough to ride out the few rebalances of nodes starting together
         const val SEED_ATTEMPTS = 5
+        const val SEED_PASSES = 5
 
         /** The stream whose owner runs the sweeps, which every node agrees on, since every log has it */
         const val SWEEPER = "p0"
