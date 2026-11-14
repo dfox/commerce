@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.apache.kafka.clients.consumer.ConsumerRecord
@@ -51,6 +52,7 @@ import kotlin.time.Instant
 import kotlin.time.TimeSource
 import kotlin.time.toJavaDuration
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
  * The header naming a record's type, such as "io.dfox.commerce.avro.sales.SaleRecorded", which
@@ -105,6 +107,9 @@ internal class KafkaEventLog<E : Any>(
 
     // One follower for each number of recent records asked for, which every client asking for it shares
     private val followers = ConcurrentHashMap<Int, Flow<LogRecord<E>>>()
+
+    // Every group's consumer made from this log, which it closes as it closes
+    private val consumers = ConcurrentLinkedQueue<Consumer>()
 
     @IgnorableReturnValue
     override suspend fun publish(event: E, epoch: Long): LogPosition {
@@ -175,7 +180,8 @@ internal class KafkaEventLog<E : Any>(
             }
         }
 
-    override fun consumer(group: String, ownership: Ownership): EventConsumer<E> = Consumer(group, ownership)
+    override fun consumer(group: String, ownership: Ownership): EventConsumer<E> =
+        Consumer(group, ownership).also { consumers.add(it) }
 
     /**
      * Each poll is one batch, and the next isn't fetched until the collector has taken it. A poll
@@ -236,9 +242,14 @@ internal class KafkaEventLog<E : Any>(
         }
     }
 
-    /** Stops the followers, and closes the consumer kept for reading, if one was made, once nothing is reading */
+    /**
+     * Stops the followers, and closes every group's consumer and the consumer kept for reading, if
+     * one was made, once nothing is reading. A consumer left open keeps its connection and its
+     * metrics, so a process that makes many logs, as the tests do, would run out of memory.
+     */
     fun close() {
         following.cancel()
+        consumers.forEach { it.close() }
         if (keptReader.isInitialized()) {
             keptReader.value.close()
         }
@@ -384,6 +395,11 @@ internal class KafkaEventLog<E : Any>(
 
         init {
             reassign()
+        }
+
+        /** Closes the consumer once any call it's in has finished, since only one thread may use it */
+        fun close() {
+            runBlocking(dispatcher) { consumer.close() }
         }
 
         /**

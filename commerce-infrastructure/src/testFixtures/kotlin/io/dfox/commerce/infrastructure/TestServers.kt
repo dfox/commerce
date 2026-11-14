@@ -35,6 +35,14 @@ class TestServers(
 
     private val opened = CopyOnWriteArrayList<AutoCloseable>()
 
+    // The containers start the first time they're asked for, which can take a minute while every
+    // test class starts at once. A test class makes its servers before its tests run, so asking
+    // here keeps that minute out of a test's own time limit, as `runTest`'s is.
+    init {
+        val _ = RedisTestServer.url
+        val _ = OpenSearchTestServer.url
+    }
+
     /** The store the test's repositories share, as the application's do */
     val store: Store by lazy { newStore() }
 

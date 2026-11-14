@@ -28,8 +28,14 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+val testRuns = gradle.sharedServices.registerIfAbsent("testRuns", TestRuns::class) {
+    maxParallelUsages = 1
+}
+
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    // One module's tests at a time, since each starts its own containers, as TestRuns explains
+    usesService(testRuns)
     // Test classes run at the same time, sharing each server's container, since a test makes its
     // own topics, keys and index there and spends most of its time waiting on them. A class's own
     // tests still run one after another.
