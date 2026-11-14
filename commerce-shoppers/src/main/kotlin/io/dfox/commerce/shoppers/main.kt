@@ -5,6 +5,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.defaultRequest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.seconds
@@ -20,7 +21,8 @@ fun main(args: Array<String>) {
         exitProcess(2)
     }
     val summary = client(settings.target).use { client ->
-        runBlocking { Simulation(settings, client).run() }
+        // On every core, since on runBlocking's one thread a busy run let shoppers in late
+        runBlocking(Dispatchers.Default) { Simulation(settings, client).run() }
     }.getOrElse { refusal ->
         System.err.println("${settings.target} didn't answer as a shop does: ${refusal.status} ${refusal.code ?: ""}")
         exitProcess(1)
