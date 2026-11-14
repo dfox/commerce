@@ -1,5 +1,14 @@
 package io.dfox.commerce.service.sales.checkout
 
+import io.dfox.commerce.infrastructure.messaging.runUntilSettled
+import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
+import io.dfox.commerce.infrastructure.deadLetterRepository
+import io.dfox.commerce.infrastructure.reservationRepository
+import io.dfox.commerce.infrastructure.inventoryRepository
+import io.dfox.commerce.infrastructure.cartRepository
+import io.dfox.commerce.infrastructure.attributeRepository
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
 import io.dfox.commerce.infrastructure.catalog.search.CaughtUpProductSearch
 import io.dfox.commerce.domain.payments.PaymentFailed
@@ -7,7 +16,6 @@ import com.github.michaelbull.result.andThen
 import io.dfox.commerce.infrastructure.payments.sent
 import io.dfox.commerce.infrastructure.payments.webhooks
 import io.dfox.commerce.service.RecordingServiceLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
@@ -103,6 +111,11 @@ import io.dfox.commerce.domain.payments.PaymentUnavailable
 
 class CheckoutServiceTest {
 
+    private val servers = TestServers(partitions = 1)
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
     private val cartId = CartId.random()
     private val productA = ProductId.random()
     private val productB = ProductId.random()
@@ -111,15 +124,15 @@ class CheckoutServiceTest {
     private val afterExpiry = startedAt + holdDuration + 1.minutes
     private var time = startedAt
 
-    private val productsLog = InMemoryEventLog(TopicSpecs.products)
-    private val productRepository = EventSourcedProductRepository(storeIn(productsLog))
-    private val productSearch = CaughtUpProductSearch(productsLog, productRepository)
-    private val items = EventSourcedInventoryRepository()
-    private val reservations = EventSourcedReservationRepository()
-    private val inventory = testInventory(items, reservations) { time }
-    private val salesLog = InMemoryEventLog(TopicSpecs.sales)
-    private val checkoutEvents = InMemoryEventLog(TopicSpecs.checkouts)
-    private val checkoutRepository = EventSourcedCheckoutRepository(storeIn(checkoutEvents))
+    private val productsLog = servers.log(TopicSpecs.products)
+    private val productRepository = EventSourcedProductRepository(storeIn(productsLog), servers.store)
+    private val productSearch = CaughtUpProductSearch(productsLog, productRepository, servers.searchIndex(IndexedProductSearch.SORTS))
+    private val items = servers.inventoryRepository()
+    private val reservations = servers.reservationRepository()
+    private val inventory = servers.testInventory(items, reservations) { time }
+    private val salesLog = servers.log(TopicSpecs.sales)
+    private val checkoutEvents = servers.log(TopicSpecs.checkouts)
+    private val checkoutRepository = EventSourcedCheckoutRepository(storeIn(checkoutEvents), servers.store)
     private val serviceLog = RecordingServiceLog()
     private val salesFromCheckouts =
         salesTranslator("sales-from-checkouts", checkoutEvents, salesLog, CheckoutEvent.Companion::integrationEventFor)
@@ -131,13 +144,14 @@ class CheckoutServiceTest {
             Subscription("inventory-from-sales", salesLog, serviceLog) { event ->
                 InventoryService(inventory, serviceLog) { time }.handle(event)
             }
-        )
+        ),
+        deadLetters = servers.deadLetterRepository()
     )
-    private val orderEvents = InMemoryEventLog(TopicSpecs.orders)
-    private val orderRepository = EventSourcedOrderRepository(storeIn(orderEvents))
-    private val webhooks = webhooks()
-    private val paymentProcessor = FakePaymentProcessor(storeIn(webhooks))
-    private val cartRepository = InterleavingCartRepository()
+    private val orderEvents = servers.log(TopicSpecs.orders)
+    private val orderRepository = EventSourcedOrderRepository(storeIn(orderEvents), servers.store)
+    private val webhooks = servers.webhooks()
+    private val paymentProcessor = FakePaymentProcessor(storeIn(webhooks), servers.store)
+    private val cartRepository = InterleavingCartRepository(servers.cartRepository())
     private val service = CheckoutService(
         cartRepository,
         productRepository,
@@ -151,7 +165,7 @@ class CheckoutServiceTest {
 
     /** Runs an action just before the next save, as if something happened during completion */
     private class InterleavingCartRepository(
-        private val delegate: CartRepository = EventSourcedCartRepository()
+        private val delegate: CartRepository
     ) : CartRepository by delegate {
 
         var beforeNextSave: (suspend () -> Unit)? = null
@@ -447,7 +461,7 @@ class CheckoutServiceTest {
         return CheckoutService(
             cartRepository,
             productRepository,
-            inventory = testInventory(items, racing) { time },
+            inventory = servers.testInventory(items, racing) { time },
             checkoutRepository,
             orderRepository,
             paymentProcessor,
@@ -831,7 +845,7 @@ class CheckoutServiceTest {
 
     /** Changes the cart as another request would, with its own clock */
     private fun cartService(checkouts: CheckoutRepository = checkoutRepository, at: Instant) =
-        CartService(cartRepository, productRepository, EventSourcedAttributeRepository(), productSearch, inventory, checkouts, serviceLog) { at }
+        CartService(cartRepository, productRepository, servers.attributeRepository(), productSearch, inventory, checkouts, serviceLog) { at }
 
     @Test
     fun testCompleteFailsAfterACartChangeLetGoOfTheExpiredCheckout() = runBlocking {
@@ -1351,7 +1365,7 @@ class CheckoutServiceTest {
     private suspend fun orders() = orderRepository.findPage(after = null, Page.SIZE).items
 
     private suspend fun paidCheckouts(): List<CheckoutPaid> {
-        val _ = salesFromCheckouts.runOnce()
+        salesFromCheckouts.runUntilSettled()
         return salesLog.events().filterIsInstance<CheckoutPaid>()
     }
 

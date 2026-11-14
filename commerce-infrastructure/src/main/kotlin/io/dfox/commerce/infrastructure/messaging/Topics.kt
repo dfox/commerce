@@ -22,20 +22,19 @@ import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
  * [nodes] are the other nodes, which a change to an entity this node doesn't own is sent to.
  */
 class Topics(
-    val sales: EventLog<SalesIntegrationEvent> = InMemoryEventLog(TopicSpecs.sales),
-    val inventory: EventLog<InventoryIntegrationEvent> = InMemoryEventLog(TopicSpecs.inventory),
-    val payments: EventLog<PaymentsIntegrationEvent> = InMemoryEventLog(TopicSpecs.payments),
-    val carts: EventLog<CartEvent> = InMemoryEventLog(TopicSpecs.carts),
-    val checkouts: EventLog<CheckoutEvent> = InMemoryEventLog(TopicSpecs.checkouts),
-    val orders: EventLog<OrderEvent> = InMemoryEventLog(TopicSpecs.orders),
-    val products: EventLog<ProductEvent> = InMemoryEventLog(TopicSpecs.products),
-    val attributes: EventLog<AttributeEvent> = InMemoryEventLog(TopicSpecs.attributes),
-    val stock: EventLog<InventoryEvent> = InMemoryEventLog(TopicSpecs.stock),
-    val reservations: EventLog<ReservationEvent> = InMemoryEventLog(TopicSpecs.reservations),
-    val paymentWebhooks: EventLog<PaymentEvent> = InMemoryEventLog(TopicSpecs.paymentWebhooks),
-    val deadLetters: EventLog<DeadLetterEvent> = InMemoryEventLog(TopicSpecs.deadLetters),
-    // Every refused request adds to it, so it keeps only the newest
-    val operations: EventLog<OperationRecord> = InMemoryEventLog(TopicSpecs.operations, retention = OPERATIONS_RETENTION),
+    val sales: EventLog<SalesIntegrationEvent>,
+    val inventory: EventLog<InventoryIntegrationEvent>,
+    val payments: EventLog<PaymentsIntegrationEvent>,
+    val carts: EventLog<CartEvent>,
+    val checkouts: EventLog<CheckoutEvent>,
+    val orders: EventLog<OrderEvent>,
+    val products: EventLog<ProductEvent>,
+    val attributes: EventLog<AttributeEvent>,
+    val stock: EventLog<InventoryEvent>,
+    val reservations: EventLog<ReservationEvent>,
+    val paymentWebhooks: EventLog<PaymentEvent>,
+    val deadLetters: EventLog<DeadLetterEvent>,
+    val operations: EventLog<OperationRecord>,
     val ownership: Ownership = SoleOwner,
     val nodes: Nodes? = null
 ) {
@@ -58,8 +57,4 @@ class Topics(
 
     /** Where an aggregate saved in [log] records its changes, as this node */
     fun <E : Any> aggregateLogOf(log: EventLog<E>): AggregateLog<E> = AggregateLog(log, ownership, nodes)
-
-    private companion object {
-        const val OPERATIONS_RETENTION = 10_000
-    }
 }

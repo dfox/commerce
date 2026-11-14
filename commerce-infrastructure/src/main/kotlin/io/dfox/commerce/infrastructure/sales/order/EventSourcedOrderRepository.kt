@@ -10,11 +10,9 @@ import io.dfox.commerce.domain.sales.order.*
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedAggregateRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.ValueSpec
 
@@ -28,8 +26,8 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  * an order by a return reads one key.
  */
 class EventSourcedOrderRepository(
-    orders: AggregateLog<OrderEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.orders)),
-    store: Store = InMemoryStore()
+    orders: AggregateLog<OrderEvent>,
+    store: Store
 ) : EventSourcedAggregateRepository<OrderId, OrderEvent, OrderRepositoryError>(
     aggregates = orders,
     store,

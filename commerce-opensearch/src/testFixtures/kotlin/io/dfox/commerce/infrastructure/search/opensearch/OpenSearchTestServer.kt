@@ -4,6 +4,7 @@ import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.wait.strategy.Wait
 import org.testcontainers.utility.DockerImageName
 import java.time.Duration
+import kotlin.uuid.Uuid
 
 /** One OpenSearch, in a container, shared by every test in the run. Testcontainers removes it when the run ends. */
 object OpenSearchTestServer {
@@ -21,4 +22,7 @@ object OpenSearchTestServer {
 
     val url: String
         get() = "http://${openSearch.host}:${openSearch.getMappedPort(PORT)}"
+
+    /** An index of its own, sorting by [sorts], so that one test never finds another's documents. Whoever asks for it closes it. */
+    fun index(sorts: Set<String>): OpenSearchIndex = OpenSearchIndex(OpenSearchConfig(url, index = "test-${Uuid.random()}"), sorts)
 }

@@ -11,7 +11,7 @@ dependencies {
 
     // The contract every log must meet, so a broker's log can be tested against the same rules
     // The suite is JUnit tests, as the test task runs them, so it needs the annotations as well as the asserts
-    testFixturesImplementation(kotlin("test-junit"))
+    testFixturesImplementation(kotlin("test-junit5"))
 
     testImplementation(testFixtures(project(":commerce-core")))
 }

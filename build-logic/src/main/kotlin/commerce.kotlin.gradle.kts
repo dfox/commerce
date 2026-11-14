@@ -24,4 +24,18 @@ jacoco {
 
 dependencies {
     testImplementation(kotlin("test"))
+    // Gradle runs JUnit 5 through its launcher, which it no longer brings itself
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
+    // Test classes run at the same time, sharing each server's container, since a test makes its
+    // own topics, keys and index there and spends most of its time waiting on them. A class's own
+    // tests still run one after another.
+    systemProperty("junit.jupiter.execution.parallel.enabled", "true")
+    systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread")
+    systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent")
+    // A test waiting on a server that never answers fails, saying where it waited, rather than holding up the build
+    systemProperty("junit.jupiter.execution.timeout.default", "2m")
 }

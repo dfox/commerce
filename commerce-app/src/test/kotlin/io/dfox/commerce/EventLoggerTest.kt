@@ -1,5 +1,11 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.payments.PaymentEvent
+import io.dfox.commerce.domain.inventory.InventoryEvent
+import io.dfox.commerce.domain.catalog.product.ProductEvent
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.messaging.topics
+import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.infrastructure.messaging.EventConsumer
@@ -7,7 +13,6 @@ import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.LogRecord
 import io.dfox.commerce.infrastructure.messaging.Ownership
 import io.dfox.commerce.infrastructure.messaging.EventDeadLettered
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.JsonMessages
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
@@ -57,6 +62,7 @@ import kotlinx.coroutines.flow.toList
 import org.slf4j.LoggerFactory
 import java.util.Locale
 import java.math.BigDecimal
+import org.junit.jupiter.api.parallel.Isolated
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -67,27 +73,54 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
+// Run alone, since while another class's first logger is still being set up, SLF4J hands out stand-ins, which this can't add an appender to
+@Isolated
 class EventLoggerTest {
+
+    // One partition, so a topic's records are logged in the order they were published, the first at p0@0
+    private val servers = TestServers(partitions = 1)
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
+    private val topics = servers.topics()
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
-    /** Logs [messages] as the application puts them on a topic: a service's as an operation, and an event as it is */
-    private fun logged(vararg messages: Any): List<ILoggingEvent> =
-        loggedFrom(InMemoryEventLog(TopicSpec<Any>("test") { "test" }, partitionCount = 1)) { log ->
-            messages.forEach { message ->
-                val reported = message is ServiceEvent || message is ServiceError
-                log.publish(if (reported) JsonMessages.operation(message, source = "test") else message)
-            }
+    /** Logs [messages] as the application puts them on its topics: a service's as an operation, and an event on its family's */
+    private fun logged(vararg messages: Any): List<ILoggingEvent> {
+        val logs = mutableSetOf<EventLog<*>>()
+        return loggedFrom(logs, count = messages.size) {
+            messages.forEach { message -> logs.add(publish(message)) }
+        }
+    }
+
+    /** Puts [message] on the topic the application would, and returns it */
+    private suspend fun publish(message: Any): EventLog<*> =
+        when (message) {
+            is ServiceEvent, is ServiceError -> topics.operations.also { it.publish(JsonMessages.operation(message, source = "test")) }
+            is ProductEvent -> topics.products.also { it.publish(message) }
+            is InventoryEvent -> topics.stock.also { it.publish(message) }
+            is PaymentEvent -> topics.paymentWebhooks.also { it.publish(message) }
+            else -> throw IllegalArgumentException("No topic for $message")
         }
 
-    /** What the logger logs from [log], once [publish] has put records in it */
-    private fun <E : Any> loggedFrom(log: EventLog<E>, publish: suspend (EventLog<E>) -> Unit): List<ILoggingEvent> = runBlocking {
+    /** What the logger logs from [logs], once [publish] has put [count] records in them */
+    private fun loggedFrom(logs: Collection<EventLog<*>>, count: Int, publish: suspend () -> Unit): List<ILoggingEvent> = runBlocking {
         val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger") as Logger
         val appender = ListAppender<ILoggingEvent>().apply { start() }
         logger.addAppender(appender)
         try {
-            publish(log)
-            val _ = EventLogger(listOf(log)).runOnce()
+            publish()
+            val eventLogger = EventLogger(logs.toList())
+            // A poll can come back empty while records are still on their way
+            withTimeout(10.seconds) {
+                var logged = 0
+                while (logged < count) {
+                    logged += eventLogger.runOnce()
+                    delay(5)
+                }
+            }
             appender.list.toList()
         } finally {
             logger.detachAppender(appender)
@@ -309,8 +342,8 @@ class EventLoggerTest {
 
     @Test
     fun testARecordThatCantBeReadIsLoggedAsAWarningAndLoggingContinues() {
-        val operations = InMemoryEventLog(TopicSpecs.operations, partitionCount = 1)
-        val logged = loggedFrom(UnreadableRecordLog(operations, key = "broken", reason = "Unknown event")) { log ->
+        val log = UnreadableRecordLog(topics.operations, key = "broken", reason = "Unknown event")
+        val logged = loggedFrom(listOf(log), count = 2) {
             log.publish(JsonMessages.operation(CartSnapshotsUpdated(at, 1), source = "broken"))
             log.publish(JsonMessages.operation(CartSnapshotsUpdated(at, 2), source = "test"))
         }
@@ -323,9 +356,8 @@ class EventLoggerTest {
     @Test
     fun testLogsWhereADeadLetterIsAndWhatItHeld() = runBlocking {
         val event = StockRestocked(RestockId.random())
-        val log = InMemoryEventLog(TopicSpecs.inventory, partitionCount = 1)
-        log.publish(event)
-        val record = log.readAll().toList().single()
+        topics.inventory.publish(event)
+        val record = topics.inventory.readAll().toList().single()
 
         val json = logged(EventDeadLettered(at, group = "test", record, attempts = 10, lastError = "Down")).single().json()
 
@@ -352,8 +384,8 @@ class EventLoggerTest {
         val restockId = RestockId.random()
         val event = StockRestocked(restockId)
 
-        val logged = loggedFrom(InMemoryEventLog(TopicSpecs.inventory, partitionCount = 1)) { log ->
-            log.publish(event)
+        val logged = loggedFrom(listOf(topics.inventory), count = 1) {
+            topics.inventory.publish(event)
         }.single()
 
         assertEquals(Level.INFO, logged.level)
@@ -378,8 +410,8 @@ class EventLoggerTest {
         val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger") as Logger
         val appender = ListAppender<ILoggingEvent>().apply { start() }
         logger.addAppender(appender)
-        val unreachable = UnreachableLog(InMemoryEventLog(TopicSpec<Any>("unreachable") { "test" }, partitionCount = 1))
-        val working = InMemoryEventLog(TopicSpec<Any>("working") { "test" }, partitionCount = 1)
+        val unreachable = UnreachableLog(topics.operations)
+        val working = topics.inventory
         val job = EventLogger(listOf(unreachable, working), pollInterval = 10.milliseconds).launchIn(this)
         try {
             working.publish(StockRestocked(RestockId.random()))
@@ -391,7 +423,7 @@ class EventLoggerTest {
                     delay(5)
                 }
             }
-            assertEquals("Logging unreachable failed, and will be tried again", logged().first { it.level == Level.ERROR }.formattedMessage)
+            assertEquals("Logging operations failed, and will be tried again", logged().first { it.level == Level.ERROR }.formattedMessage)
         } finally {
             job.cancel()
             logger.detachAppender(appender)

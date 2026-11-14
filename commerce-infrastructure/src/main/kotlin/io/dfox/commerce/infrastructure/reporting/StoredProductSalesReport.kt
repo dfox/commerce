@@ -25,7 +25,6 @@ import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.StoreClaims
 import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.messaging.owns
-import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.StoreChanges
 import io.dfox.commerce.infrastructure.store.ValueSpec
@@ -72,7 +71,7 @@ import kotlin.time.Duration.Companion.seconds
 class StoredProductSalesReport(
     private val salesLog: EventLog<SalesIntegrationEvent>,
     serviceLog: ServiceLog,
-    private val store: Store = InMemoryStore(),
+    private val store: Store,
     deadLetters: DeadLetterRecorder = DeadLetterRecorder.NONE,
     private val ownership: Ownership = SoleOwner,
     private val nodes: Nodes? = null,

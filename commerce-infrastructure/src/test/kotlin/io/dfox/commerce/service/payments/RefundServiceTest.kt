@@ -1,5 +1,7 @@
 package io.dfox.commerce.service.payments
 
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
@@ -28,19 +30,23 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
 import io.dfox.commerce.infrastructure.messaging.storeIn
 
 class RefundServiceTest {
 
-    private val webhooks = webhooks()
-    private val processor = FakePaymentProcessor(storeIn(webhooks))
-    private val paymentsLog = InMemoryEventLog(TopicSpecs.payments)
+    private val servers = TestServers(partitions = 1)
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
+    private val webhooks = servers.webhooks()
+    private val processor = FakePaymentProcessor(storeIn(webhooks), servers.store)
+    private val paymentsLog = servers.log(TopicSpecs.payments)
     private val amount = Money.usd(1000).unwrap()
 
-    private fun service(payments: PaymentProcessor = processor) = RefundService(payments, EventSourcedRefundRepository(storeIn(paymentsLog)), RecordingServiceLog())
+    private fun service(payments: PaymentProcessor = processor) = RefundService(payments, EventSourcedRefundRepository(storeIn(paymentsLog), servers.store), RecordingServiceLog())
 
     private suspend fun requestFor(captureId: String) =
         RefundRequested(OrderId.random(), ReturnId.random(), captureId, amount)

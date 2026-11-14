@@ -1,5 +1,9 @@
 package io.dfox.commerce.infrastructure.catalog.search
 
+import kotlin.time.Duration.Companion.milliseconds
+import io.dfox.commerce.infrastructure.messaging.Subscription
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.product.ProductRepository
@@ -9,10 +13,8 @@ import io.dfox.commerce.domain.catalog.product.toInput
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.storeIn
-import io.dfox.commerce.infrastructure.search.InMemorySearchIndex
 import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.service.catalog.search.ProductCursor
 import io.dfox.commerce.service.catalog.search.ProductFilter
@@ -33,10 +35,16 @@ import kotlin.time.Instant
 
 class IndexedProductSearchTest {
 
+    // An event that failed can be tried again straight away
+    private val servers = TestServers(retryDelay = Duration.ZERO)
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
     private val at = Instant.parse("2026-01-01T12:00:00Z")
-    private val log = InMemoryEventLog(TopicSpecs.products, retryDelay = Duration.ZERO)
-    private val productRepository = EventSourcedProductRepository(storeIn(log))
-    private val index = InMemorySearchIndex(IndexedProductSearch.SORTS)
+    private val log = servers.log(TopicSpecs.products)
+    private val productRepository = EventSourcedProductRepository(storeIn(log), servers.store)
+    private val index = servers.searchIndex(IndexedProductSearch.SORTS)
     private val serviceLog = RecordingServiceLog()
     private val search = IndexedProductSearch(log, productRepository, index, serviceLog)
     private val color = AttributeId.random()
@@ -47,7 +55,7 @@ class IndexedProductSearchTest {
         val lamp = create("LAMP-1", "Desk lamp")
         assertEquals(emptyList(), find("lamp"))
 
-        val _ = search.subscription.runOnce()
+        val _ = indexed(search)
 
         assertEquals(listOf(lamp), find("lamp"))
     }
@@ -56,7 +64,7 @@ class IndexedProductSearchTest {
     fun testFindsAProductByTheStartOfItsSkuOrOfAWordOfItsNameInAnyLanguage() = runBlocking {
         val lamp = create("LAMP-1", "Desk lamp", spanish = "Lámpara de escritorio")
         val chair = create("CHAIR-1", "Office chair")
-        val _ = search.subscription.runOnce()
+        val _ = indexed(search)
 
         assertEquals(listOf(lamp), find("lamp-"))
         assertEquals(listOf(lamp), find("escri"))
@@ -69,7 +77,7 @@ class IndexedProductSearchTest {
         val shade = create("SHADE-1", "Abat-jour", description = "A linen shade for any lamp")
         val lamp = create("LAMP-1", "Desk lamp")
         val chair = create("CHAIR-1", "Office chair")
-        val _ = search.subscription.runOnce()
+        val _ = indexed(search)
 
         assertEquals(listOf(lamp, shade), find("lamp"))
         assertEquals(listOf(shade), find("linen"))
@@ -83,7 +91,7 @@ class IndexedProductSearchTest {
         val banana = create("B-1", "Banana", spanish = "Plátano")
         // No Spanish name, so it sorts by its English one there too
         val cherry = create("C-1", "Cherry")
-        val _ = search.subscription.runOnce()
+        val _ = indexed(search)
 
         assertEquals(listOf(apple, banana, cherry), find("", SortLanguage.ENGLISH))
         assertEquals(listOf(cherry, apple, banana), find("", SortLanguage.SPANISH))
@@ -94,7 +102,7 @@ class IndexedProductSearchTest {
         val shade = create("S-1", "lamp shade")
         val accented = create("L-2", "Lámpara")
         val lamp = create("L-1", "Lamp")
-        val _ = search.subscription.runOnce()
+        val _ = indexed(search)
 
         assertEquals(listOf(lamp, shade, accented), find(""))
     }
@@ -103,7 +111,7 @@ class IndexedProductSearchTest {
     fun testProductsWithTheSameNameAreInSkuOrder() = runBlocking {
         val second = create("LAMP-2", "Lamp")
         val first = create("LAMP-1", "Lamp")
-        val _ = search.subscription.runOnce()
+        val _ = indexed(search)
 
         assertEquals(listOf(first, second), find("lamp"))
     }
@@ -111,7 +119,7 @@ class IndexedProductSearchTest {
     @Test
     fun testReadsAPageAtATimeFromTheCursor() = runBlocking {
         val products = (1..5).map { create("SKU-$it", "Lamp $it") }
-        val _ = search.subscription.runOnce()
+        val _ = indexed(search)
 
         val first = search.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, after = null, size = 2)
         val second = search.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, first.next, size = 2)
@@ -128,10 +136,10 @@ class IndexedProductSearchTest {
     fun testAChangedNameMovesTheProductAndChangesWhatFindsIt() = runBlocking {
         val lamp = create("LAMP-1", "Desk lamp")
         val chair = create("CHAIR-1", "Office chair")
-        val _ = search.subscription.runOnce()
+        val _ = indexed(search)
 
         rename(lamp, "Floor lamp")
-        val _ = search.subscription.runOnce()
+        val _ = indexed(search)
 
         assertEquals(emptyList(), find("desk"))
         assertEquals(listOf(lamp), find("floor"))
@@ -144,7 +152,7 @@ class IndexedProductSearchTest {
         rename(lamp, "Floor lamp")
 
         // Both events are handled once the copy has the rename, so each writes the latest version
-        val run = search.subscription.runOnce()
+        val run = indexed(search)
 
         assertEquals(2, run.handled)
         assertEquals(listOf(lamp), find("floor"))
@@ -157,14 +165,14 @@ class IndexedProductSearchTest {
         val search = IndexedProductSearch(log, behind, index, serviceLog)
         val lamp = create("LAMP-1", "Desk lamp")
 
-        val first = search.subscription.runOnce()
+        val first = indexed(search)
 
         assertTrue(first.failed)
         assertEquals(listOf(ProductCopyBehind(lamp, 0)), serviceLog.errors)
         assertEquals(emptyList(), find("lamp"))
 
         behind.caughtUp = true
-        val _ = search.subscription.runOnce()
+        val _ = indexed(search)
 
         assertEquals(listOf(lamp), find("lamp"))
     }
@@ -186,7 +194,7 @@ class IndexedProductSearchTest {
         val lamp = create("LAMP-1", "Desk lamp", spanish = "Lámpara")
         val _ = create("CHAIR-1", "Office chair", spanish = "Silla")
         rename(lamp, "Floor lamp")
-        val _ = search.subscription.runOnce()
+        val _ = indexed(search)
         val kept = SortLanguage.entries.associateWith { find("", it) }
 
         val _ = search.rebuild()
@@ -219,7 +227,7 @@ class IndexedProductSearchTest {
     @Test
     fun testAnIndexWithoutAnOrderForEachLanguageIsRefused() {
         val _ = assertFailsWith<IllegalArgumentException> {
-            IndexedProductSearch(log, productRepository, InMemorySearchIndex(setOf("en")), serviceLog)
+            IndexedProductSearch(log, productRepository, servers.searchIndex(setOf("en")), serviceLog)
         }
     }
 
@@ -227,7 +235,7 @@ class IndexedProductSearchTest {
     fun testACursorIsTheProductsPlaceInTheOrder() = runBlocking {
         val lamp = create("LAMP-1", "Desk lamp")
         val chair = create("CHAIR-1", "Office chair")
-        val _ = search.subscription.runOnce()
+        val _ = indexed(search)
 
         val page = search.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, after = null, size = 1)
         val cursor = assertNotNull(page.next)
@@ -241,14 +249,14 @@ class IndexedProductSearchTest {
         val lamp = create("LAMP-1", "Desk lamp", attributes = mapOf(color to listOf("Blue"), material to listOf("Metal")))
         val chair = create("CHAIR-1", "Office chair", attributes = mapOf(color to listOf("Blue", "Red")))
         val sofa = create("SOFA-1", "Sofa", attributes = mapOf(color to listOf("Green")))
-        val _ = search.subscription.runOnce()
+        val _ = indexed(search)
 
         assertEquals(listOf(lamp, chair), find("", filter = filter(color to listOf("Blue"))))
         assertEquals(listOf(chair, sofa), find("", filter = filter(color to listOf("Red", "Green"))))
         assertEquals(listOf(lamp), find("", filter = filter(color to listOf("Blue"), material to listOf("Metal"))))
 
         changeAttributes(sofa, mapOf(color to listOf("Blue")))
-        val _ = search.subscription.runOnce()
+        val _ = indexed(search)
 
         assertEquals(listOf(lamp, chair, sofa), find("", filter = filter(color to listOf("Blue"))))
     }
@@ -258,7 +266,7 @@ class IndexedProductSearchTest {
         val _ = create("LAMP-1", "Desk lamp", attributes = mapOf(color to listOf("Blue"), material to listOf("Metal")))
         val _ = create("CHAIR-1", "Office chair", attributes = mapOf(color to listOf("Red"), material to listOf("Metal")))
         val _ = create("SOFA-1", "Sofa", attributes = mapOf(color to listOf("Red"), material to listOf("Fabric")))
-        val _ = search.subscription.runOnce()
+        val _ = indexed(search)
 
         assertEquals(
             mapOf(
@@ -272,6 +280,24 @@ class IndexedProductSearchTest {
     private fun filter(vararg values: Pair<AttributeId, List<String>>) = ProductFilter.of(values.toMap()).unwrap()
 
     private fun count(value: String, count: Int) = AttributeValueCount(AttributeValue.of(value).unwrap(), count)
+
+    /**
+     * Runs [search]'s subscription until it has handled everything in the topic, or failed, and
+     * waits until the index shows what it wrote. A poll can come back empty while records are
+     * still on their way, so one run isn't enough. Says what the runs did between them.
+     */
+    private suspend fun indexed(search: IndexedProductSearch): Subscription.Run {
+        var handled = 0
+        do {
+            val run = search.subscription.runOnce(wait = 100.milliseconds)
+            handled += run.handled
+            if (run.failed) {
+                return Subscription.Run(handled, failed = true)
+            }
+        } while (search.subscription.progress().backlog > 0)
+        index.refresh()
+        return Subscription.Run(handled, failed = false)
+    }
 
     private suspend fun find(
         text: String,

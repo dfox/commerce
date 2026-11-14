@@ -1,7 +1,7 @@
 package io.dfox.commerce.infrastructure
 
 import com.github.michaelbull.result.unwrap
-import io.dfox.commerce.Dependencies
+import io.dfox.commerce.dependencies
 import io.dfox.commerce.seeded
 import io.dfox.commerce.seededProductId
 import io.dfox.commerce.domain.Page
@@ -10,53 +10,28 @@ import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.order.ReturnStatus
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
-import io.dfox.commerce.infrastructure.store.InMemoryStore
-import io.dfox.commerce.infrastructure.store.Store
-import io.dfox.commerce.infrastructure.store.StoreChanges
-import io.dfox.commerce.infrastructure.store.StoreCodec
 import io.dfox.commerce.service.now
 import kotlinx.coroutines.runBlocking
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.uuid.Uuid
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
+/**
+ * Every value a purchase, a return and a refund keep, written to Redis with its codec and read back
+ * through it, so a value without a codec, or one its codec can't read back, fails
+ */
 class StoreCodecsTest {
 
-    /**
-     * Simulates a store that keeps bytes, as Redis does: every value is written with its codec and
-     * read back before it's kept, so a value without a codec, or one its codec can't read back,
-     * fails the write
-     */
-    private class EncodingStore(private val delegate: Store = InMemoryStore()) : Store by delegate {
-        private val codecs = StoreCodecs.all.associateBy { it.spec.name }
+    private val servers = TestServers()
 
-        override suspend fun write(changes: StoreChanges) {
-            val encoded = StoreChanges()
-            changes.changes.forEach { change ->
-                when (change) {
-                    is StoreChanges.Change.Put<*> -> roundTrip(change, encoded)
-                    is StoreChanges.Change.Delete -> encoded.delete(change.spec, change.key)
-                    is StoreChanges.Change.Index -> encoded.index(change.index, change.member)
-                    is StoreChanges.Change.Unindex -> encoded.unindex(change.index, change.member)
-                    is StoreChanges.Change.Position -> encoded.position(change.log, change.stream, change.position)
-                    is StoreChanges.Change.Fence -> encoded.fence(change.log, change.stream, change.epoch)
-                }
-            }
-            delegate.write(encoded)
-        }
-
-        @Suppress("UNCHECKED_CAST")
-        private fun <V : Any> roundTrip(change: StoreChanges.Change.Put<V>, encoded: StoreChanges) {
-            val codec = codecs[change.spec.name] as StoreCodec<V>?
-                ?: throw IllegalStateException("No codec for ${change.spec.name}")
-            encoded.put(change.spec, change.key, codec.decode(codec.encode(change.value)))
-        }
-    }
+    @AfterTest
+    fun closeServers() = servers.close()
 
     @Test
     fun testEveryValueAPurchaseAReturnAndARefundStoreIsReadBackThroughItsCodec() = runBlocking {
-        val dependencies = Dependencies(store = EncodingStore()).seeded()
+        val dependencies = servers.dependencies().seeded()
         val cartId = CartId.random()
         val lamp = dependencies.seededProductId("KIT-1001")
         dependencies.cartRepository.save(Cart.create(cartId, now())).unwrap()
@@ -77,7 +52,7 @@ class StoreCodecsTest {
 
     @Test
     fun testADeadLetterAndItsSubscriptionsCountAreReadBackThroughTheirCodecs() = runBlocking {
-        val dependencies = Dependencies(store = EncodingStore()).seeded()
+        val dependencies = servers.dependencies().seeded()
         val deadLetter = dependencies.deadLetterService.record(
             subscription = "inventory-from-sales",
             source = "sales",

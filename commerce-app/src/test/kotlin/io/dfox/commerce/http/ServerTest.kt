@@ -1,8 +1,13 @@
 package io.dfox.commerce.http
 
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.paymentProcessor
+import io.dfox.commerce.infrastructure.productRepository
+import io.dfox.commerce.infrastructure.cartRepository
+import io.dfox.commerce.infrastructure.messaging.topics
+import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.service.catalog.search.ProductQuery
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
-import io.dfox.commerce.infrastructure.search.InMemorySearchIndex
 import io.dfox.commerce.infrastructure.search.FacetCount
 import io.dfox.commerce.infrastructure.search.SearchCursor
 import io.dfox.commerce.infrastructure.search.SearchIndex
@@ -108,6 +113,17 @@ import io.dfox.commerce.infrastructure.messaging.events
 
 class ServerTest {
 
+    private val servers = TestServers()
+
+    // For a repository or processor a test passes in, which has topics of its own, so its events don't reach the event stream
+    private val apart = TestServers()
+
+    @AfterTest
+    fun closeServers() {
+        servers.close()
+        apart.close()
+    }
+
     private val cartId = CartId.random()
     private val productA = ProductId.random()
     private val productB = ProductId.random()
@@ -116,7 +132,7 @@ class ServerTest {
 
     /** Runs an action just before the next save, as if another writer got in after the caller's read */
     private class InterleavingCartRepository(
-        private val delegate: CartRepository = EventSourcedCartRepository()
+        private val delegate: CartRepository
     ) : CartRepository by delegate {
 
         var beforeNextSave: (suspend () -> Unit)? = null
@@ -131,7 +147,7 @@ class ServerTest {
 
     /** Hides products from [findByIds], as if they had gone since the checkout started */
     private class HidingProductRepository(
-        private val delegate: ProductRepository = EventSourcedProductRepository()
+        private val delegate: ProductRepository
     ) : ProductRepository by delegate {
 
         var hidden: Set<ProductId> = emptySet()
@@ -151,14 +167,15 @@ class ServerTest {
         paymentProcessor: PaymentProcessor? = null,
         block: suspend ApplicationTestBuilder.(Dependencies) -> Unit
     ) = testApplication {
-        val topics = Topics()
-        val searchIndex = CaughtUpSearchIndex()
+        val topics = servers.topics()
+        val searchIndex = CaughtUpSearchIndex(servers.searchIndex(IndexedProductSearch.SORTS))
         val dependencies = Dependencies(
             topics = topics,
-            cartRepository = repository ?: EventSourcedCartRepository(AggregateLog(topics.carts)),
-            productRepository = productRepository ?: EventSourcedProductRepository(AggregateLog(topics.products)),
-            paymentProcessor = paymentProcessor ?: FakePaymentProcessor(AggregateLog(topics.paymentWebhooks)),
-            searchIndex = searchIndex
+            store = servers.store,
+            searchIndex = searchIndex,
+            cartRepository = repository ?: servers.cartRepository(),
+            productRepository = productRepository ?: servers.productRepository(),
+            paymentProcessor = paymentProcessor ?: servers.paymentProcessor()
         ).seeded()
         searchIndex.search = dependencies.productSearch
 
@@ -202,8 +219,8 @@ class ServerTest {
 
     /** The app as it starts for real, with only the seeded data */
     private fun seededServerTest(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
-        val searchIndex = CaughtUpSearchIndex()
-        val dependencies = Dependencies(searchIndex = searchIndex).seeded()
+        val searchIndex = CaughtUpSearchIndex(servers.searchIndex(IndexedProductSearch.SORTS))
+        val dependencies = Dependencies(servers.topics(), servers.store, searchIndex).seeded()
         searchIndex.search = dependencies.productSearch
 
         application {
@@ -223,12 +240,12 @@ class ServerTest {
     }
 
     /**
-     * An index in memory whose searches first wait until [search]'s subscription has handled every
-     * product saved so far. It runs in the background, and tests list products straight after
+     * An index whose searches first wait until [search]'s subscription has handled every product
+     * saved so far, and the index shows what it wrote. It runs in the background, and tests list products straight after
      * saving them, which the shop's own lag would otherwise make a race.
      */
     private class CaughtUpSearchIndex(
-        private val delegate: SearchIndex = InMemorySearchIndex(IndexedProductSearch.SORTS)
+        private val delegate: SearchIndex
     ) : SearchIndex by delegate {
         lateinit var search: IndexedProductSearch
 
@@ -260,6 +277,7 @@ class ServerTest {
                     delay(10.milliseconds)
                 }
             }
+            delegate.refresh()
         }
     }
 
@@ -533,7 +551,7 @@ class ServerTest {
 
     @Test
     fun `post returns conflict when the cart changes before the save`() {
-        val repository = InterleavingCartRepository()
+        val repository = InterleavingCartRepository(apart.cartRepository())
 
         serverTest(repository) {
             repository.beforeNextSave = {
@@ -674,7 +692,7 @@ class ServerTest {
 
     @Test
     fun `patch returns conflict when the cart changes before the save`() {
-        val repository = InterleavingCartRepository()
+        val repository = InterleavingCartRepository(apart.cartRepository())
 
         serverTest(repository) {
             repository.beforeNextSave = {
@@ -2435,7 +2453,7 @@ class ServerTest {
 
     @Test
     fun `an unavailable payment processor is 503 and the checkout stays active`() {
-        val processor = FakePaymentProcessor()
+        val processor = apart.paymentProcessor()
         val unavailable = object : PaymentProcessor by processor {
             override suspend fun authorize(amount: Money, method: PaymentMethod, reference: String, idempotencyKey: String) =
                 Err(PaymentUnavailable)
@@ -2454,7 +2472,7 @@ class ServerTest {
 
     @Test
     fun `completing a checkout released because the cart changed is a conflict saying so`() {
-        val repository = InterleavingCartRepository()
+        val repository = InterleavingCartRepository(apart.cartRepository())
 
         serverTest(repository) { dependencies ->
             repository.beforeNextSave = {
@@ -2482,7 +2500,7 @@ class ServerTest {
 
     @Test
     fun `the cart and starting a checkout are a conflict naming every product that is gone`() {
-        val products = HidingProductRepository()
+        val products = HidingProductRepository(apart.productRepository())
 
         serverTest(productRepository = products) { dependencies ->
             products.hidden = setOf(productA, productB)
@@ -2500,7 +2518,7 @@ class ServerTest {
 
     @Test
     fun `completing a checkout whose products are gone is a conflict naming them, and takes no money`() {
-        val products = HidingProductRepository()
+        val products = HidingProductRepository(apart.productRepository())
 
         serverTest(productRepository = products) { dependencies ->
             val checkout = startCheckout()
@@ -2556,7 +2574,7 @@ class ServerTest {
 
     @Test
     fun `starting a checkout returns conflict when the cart changes before it is held`() {
-        val repository = InterleavingCartRepository()
+        val repository = InterleavingCartRepository(apart.cartRepository())
 
         serverTest(repository) { dependencies ->
             repository.beforeNextSave = {
@@ -2585,11 +2603,11 @@ class ServerTest {
 
     @Test
     fun `complete and cancel return conflict while completing`() {
-        val repository = InterleavingCartRepository()
+        val repository = InterleavingCartRepository(apart.cartRepository())
 
         // A processor of its own, whose capture webhook doesn't reach the subscription that would
         // otherwise finish the sale while the request is held, so only the request finishes it
-        serverTest(repository, paymentProcessor = FakePaymentProcessor()) {
+        serverTest(repository, paymentProcessor = apart.paymentProcessor()) {
             val checkout = startCheckout()
             repository.beforeNextSave = {
                 listOf("complete", "cancel").forEach { action ->

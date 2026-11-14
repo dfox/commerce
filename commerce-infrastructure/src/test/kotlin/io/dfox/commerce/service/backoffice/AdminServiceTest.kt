@@ -1,5 +1,12 @@
 package io.dfox.commerce.service.backoffice
 
+import io.dfox.commerce.infrastructure.messaging.runUntilSettled
+import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
+import io.dfox.commerce.infrastructure.deadLetterRepository
+import io.dfox.commerce.infrastructure.productRepository
+import io.dfox.commerce.infrastructure.attributeRepository
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
 import io.dfox.commerce.domain.catalog.attribute.Attribute
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
@@ -15,7 +22,6 @@ import io.dfox.commerce.service.catalog.search.ProductQuery
 import io.dfox.commerce.service.catalog.search.SortLanguage
 import io.dfox.commerce.infrastructure.catalog.search.CaughtUpProductSearch
 import io.dfox.commerce.service.RecordingServiceLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.domain.inventory.StockLimitExceeded
@@ -71,13 +77,18 @@ import io.dfox.commerce.service.ProductShortage
 
 class AdminServiceTest {
 
+    private val servers = TestServers()
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
     private val id = ProductId.random()
     private val startedAt = Instant.parse("2026-01-01T12:00:00Z")
     private var time = startedAt
 
     /** Runs an action just before the next save, as if another writer got in after the caller's read */
     private class InterleavingProductRepository(
-        private val delegate: ProductRepository = EventSourcedProductRepository()
+        private val delegate: ProductRepository
     ) : ProductRepository by delegate {
 
         var beforeNextSave: (suspend () -> Unit)? = null
@@ -90,7 +101,7 @@ class AdminServiceTest {
         }
     }
 
-    private val productsLog = InMemoryEventLog(TopicSpecs.products)
+    private val productsLog = servers.log(TopicSpecs.products)
     /**
      * Finds [stale] first as well, as a search can when it outlived the topics it was built from,
      * since products are never deleted
@@ -118,23 +129,23 @@ class AdminServiceTest {
         }
     }
 
-    private val productRepository = InterleavingProductRepository(EventSourcedProductRepository(storeIn(productsLog)))
-    private val productSearch = CaughtUpProductSearch(productsLog, productRepository)
-    private val inventory = testInventory()
-    private val salesLog = InMemoryEventLog(TopicSpecs.sales)
-    private val ordersLog = InMemoryEventLog(TopicSpecs.orders)
-    private val orderRepository = EventSourcedOrderRepository(storeIn(ordersLog))
+    private val productRepository = InterleavingProductRepository(EventSourcedProductRepository(storeIn(productsLog), servers.store))
+    private val productSearch = CaughtUpProductSearch(productsLog, productRepository, servers.searchIndex(IndexedProductSearch.SORTS))
+    private val inventory = servers.testInventory()
+    private val salesLog = servers.log(TopicSpecs.sales)
+    private val ordersLog = servers.log(TopicSpecs.orders)
+    private val orderRepository = EventSourcedOrderRepository(storeIn(ordersLog), servers.store)
     private val salesFromOrders = salesTranslator("sales-from-orders", ordersLog, salesLog, OrderEvent.Companion::integrationEventFor)
     private val serviceLog = RecordingServiceLog()
-    private val attributeRepository = EventSourcedAttributeRepository()
+    private val attributeRepository = servers.attributeRepository()
     private val service = AdminService(
         productRepository,
         attributeRepository,
         productSearch,
         inventory,
         orderRepository,
-        productSales = StoredProductSalesReport(salesLog, RecordingServiceLog()),
-        subscriptions = Messaging(subscriptions = emptyList()),
+        productSales = StoredProductSalesReport(salesLog, RecordingServiceLog(), servers.store),
+        subscriptions = Messaging(subscriptions = emptyList(), deadLetters = servers.deadLetterRepository()),
         serviceLog
     ) { time }
 
@@ -436,7 +447,7 @@ class AdminServiceTest {
     /** Saves [order], and publishes its sale to sales' log, where a rebuild reads it */
     private suspend fun recordSale(order: OrderPlaced) {
         orderRepository.save(order).unwrap()
-        val _ = salesFromOrders.runOnce()
+        salesFromOrders.runUntilSettled()
     }
 
     @Test
@@ -503,8 +514,8 @@ class AdminServiceTest {
             StaleProductSearch(productSearch, stale),
             inventory,
             orderRepository,
-            productSales = StoredProductSalesReport(salesLog, RecordingServiceLog()),
-            subscriptions = Messaging(subscriptions = emptyList()),
+            productSales = StoredProductSalesReport(salesLog, RecordingServiceLog(), servers.store),
+            subscriptions = Messaging(subscriptions = emptyList(), deadLetters = servers.deadLetterRepository()),
             serviceLog
         )
 

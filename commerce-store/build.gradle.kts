@@ -10,6 +10,6 @@ dependencies {
     api(libs.kotlinx.coroutines.core)
 
     // The contract every store must meet, so a server's store can be tested against the same rules
-    testFixturesImplementation(kotlin("test-junit"))
+    testFixturesImplementation(kotlin("test-junit5"))
     testFixturesImplementation(libs.kotlinx.coroutines.core)
 }

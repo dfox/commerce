@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.messaging
 
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.domain.sales.checkout.CheckoutCompleted
 import io.dfox.commerce.domain.sales.checkout.CheckoutCompletionBegan
@@ -16,11 +18,16 @@ import kotlin.time.Instant
 
 class IntegrationEventTranslatorTest {
 
+    // An event whose translation failed can be tried again straight away
+    private val servers = TestServers(retryDelay = Duration.ZERO)
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
-    // An event whose translation failed can be tried again straight away
-    private val checkouts = InMemoryEventLog(TopicSpecs.checkouts, retryDelay = Duration.ZERO)
-    private val sales = InMemoryEventLog(TopicSpecs.sales)
+    private val checkouts = servers.log(TopicSpecs.checkouts)
+    private val sales = servers.log(TopicSpecs.sales)
 
     private fun translator(target: EventLog<SalesIntegrationEvent> = sales) =
         IntegrationEventTranslator(
@@ -43,7 +50,7 @@ class IntegrationEventTranslatorTest {
         val reservationId = ReservationId.random()
         paidFor(id, reservationId)
 
-        val _ = translator().runOnce()
+        val _ = translator().runWhenReady()
 
         assertEquals(listOf<SalesIntegrationEvent>(CheckoutPaid(id, reservationId)), sales.events())
     }
@@ -51,10 +58,10 @@ class IntegrationEventTranslatorTest {
     @Test
     fun testAGroupThatAcknowledgedAnEventDoesntPublishItAgain() = runBlocking {
         paidFor(CheckoutId.random(), ReservationId.random())
-        val _ = translator().runOnce()
+        val _ = translator().runWhenReady()
 
         // As after a restart, since the group remembers where it got to
-        val _ = translator().runOnce()
+        val _ = translator().runWhenReady()
 
         assertEquals(1, sales.events().size)
     }
@@ -66,7 +73,7 @@ class IntegrationEventTranslatorTest {
         paidFor(id, reservationId)
         val translator = translator(FailingLog(sales, lands = true))
 
-        while (translator.runOnce().failed) {
+        while (translator.runWhenReady().failed) {
             continue
         }
 

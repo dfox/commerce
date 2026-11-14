@@ -7,7 +7,7 @@ import io.dfox.commerce.domain.payments.Capture
 import io.dfox.commerce.domain.payments.PaymentEvent
 import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.infrastructure.messaging.EventLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
 import kotlin.uuid.Uuid
@@ -27,10 +27,10 @@ suspend fun FakePaymentProcessor.paid(amount: Money, method: PaymentMethod = suc
 }
 
 /**
- * Where a test's processor sends its webhooks, which are also its records. It has one partition,
- * so they're read back in the order the processor sent them.
+ * Where a test's processor sends its webhooks, which are also its records. With one partition, as
+ * a test that reads them back makes its servers, they're read back in the order the processor sent them.
  */
-fun webhooks() = InMemoryEventLog(TopicSpecs.paymentWebhooks, partitionCount = 1)
+fun TestServers.webhooks() = log(TopicSpecs.paymentWebhooks)
 
 /** Every webhook sent here, in the order the processor sent them, if it has one partition, as [webhooks] does */
 suspend fun EventLog<PaymentEvent>.sent(): List<PaymentEvent> = events()

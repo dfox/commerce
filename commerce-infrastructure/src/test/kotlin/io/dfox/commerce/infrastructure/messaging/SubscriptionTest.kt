@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.messaging
 
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -42,14 +44,16 @@ class SubscriptionTest {
     // Keys that tests give events, so that two can share one, or go to partitions a test knows
     private val keys = mutableMapOf<InventoryIntegrationEvent, String>()
 
-    // A failed record can be tried again straight away
+    private val servers = mutableListOf<TestServers>()
+
+    @AfterTest
+    fun closeServers() = servers.forEach { it.close() }
+
+    // Each on servers of its own, where a failed record can be tried again straight away
     private fun log(maxAttempts: Int = 3) =
-        InMemoryEventLog(
-            TopicSpec<InventoryIntegrationEvent>("inventory") { event -> keys[event] ?: event.key },
-            retryDelay = Duration.ZERO,
-            maxAttempts = maxAttempts,
-            clock = { at }
-        )
+        TestServers(retryDelay = Duration.ZERO, maxAttempts = maxAttempts, clock = { at })
+            .also { servers.add(it) }
+            .log(TopicSpec<InventoryIntegrationEvent>(TopicSpecs.inventory.name) { event -> keys[event] ?: event.key })
 
     private val log = log()
 
@@ -88,10 +92,10 @@ class SubscriptionTest {
         publish(first)
         val subscription = subscription()
 
-        assertEquals(Subscription.Run(1, failed = false), subscription.runOnce())
+        assertEquals(Subscription.Run(1, failed = false), subscription.runWhenReady())
         publish(second)
-        assertEquals(Subscription.Run(1, failed = false), subscription.runOnce())
-        assertEquals(Subscription.Run(0, failed = false), subscription.runOnce())
+        assertEquals(Subscription.Run(1, failed = false), subscription.runWhenReady())
+        assertEquals(Subscription.Run(0, failed = false), subscription.runWhenReady())
 
         assertEquals(listOf<InventoryIntegrationEvent>(first, second), handled)
         assertEquals(0, subscription.progress().backlog)
@@ -107,12 +111,12 @@ class SubscriptionTest {
         failing.add(stuck)
         val subscription = subscription()
 
-        assertEquals(Subscription.Run(0, failed = true), subscription.runOnce())
+        assertEquals(Subscription.Run(0, failed = true), subscription.runWhenReady())
         assertEquals(2, subscription.progress().backlog)
         assertEquals("Refused", subscription.progress().lastError)
 
         failing.clear()
-        val _ = subscription.runOnce()
+        val _ = subscription.runWhenReady()
 
         assertEquals(listOf<InventoryIntegrationEvent>(stuck, after), handled)
         assertEquals(null, subscription.progress().lastError)
@@ -122,13 +126,24 @@ class SubscriptionTest {
     fun testAFailureHoldsUpOnlyEventsWithTheSameKey() = runBlocking {
         val stuck = restocked()
         val other = restocked()
-        // "a" and "b" hash to different partitions of two
-        publish(stuck, key = "a")
-        publish(other, key = "b")
+        // Two keys in different partitions, which a poll may bring one at a time
+        val (stuckKey, otherKey) = ('a'..'z').map { it.toString() }.let { keys ->
+            keys.first() to keys.first { log.streamOfKey(it) != log.streamOfKey(keys.first()) }
+        }
+        publish(stuck, key = stuckKey)
+        publish(other, key = otherKey)
         failing.add(stuck)
+        val subscription = subscription()
 
-        assertEquals(Subscription.Run(1, failed = true), subscription().runOnce())
+        withTimeout(10.seconds) {
+            while (other !in handled) {
+                val _ = subscription.runWhenReady()
+            }
+        }
+
         assertEquals(listOf<InventoryIntegrationEvent>(other), handled)
+        // Still waiting to be tried again
+        assertEquals(1, subscription.progress().backlog)
     }
 
     @Test
@@ -141,9 +156,9 @@ class SubscriptionTest {
         failing.add(poison)
         val subscription = subscription(log)
 
-        val _ = subscription.runOnce()
-        val _ = subscription.runOnce()
-        val _ = subscription.runOnce()
+        val _ = subscription.runWhenReady()
+        val _ = subscription.runWhenReady()
+        val _ = subscription.runWhenReady()
 
         assertEquals(listOf<InventoryIntegrationEvent>(after), handled)
         val deadLetter = deadLettered.single()
@@ -164,8 +179,8 @@ class SubscriptionTest {
             handle(it)
         }
 
-        val _ = subscription.runOnce()
-        val _ = subscription.runOnce()
+        val _ = subscription.runWhenReady()
+        val _ = subscription.runWhenReady()
 
         assertEquals(listOf<InventoryIntegrationEvent>(after), handled)
         assertEquals(listOf(EventDeadLettered::class, DeadLetterRecordFailed::class), serviceLog.events.map { it::class })
@@ -176,7 +191,7 @@ class SubscriptionTest {
         val event = restocked()
         val position = log.publish(event)
         val subscription = subscription()
-        val _ = subscription.runOnce()
+        val _ = subscription.runWhenReady()
 
         assertEquals(Ok(Unit), subscription.replay(position.encoded()))
 
@@ -202,7 +217,7 @@ class SubscriptionTest {
         publish(restocked(), key = "unreadable")
         val subscription = subscription(UnreadableRecordLog(log, key = "unreadable", reason = "Unknown event StockVanished"))
 
-        assertEquals(Subscription.Run(0, failed = true), subscription.runOnce())
+        assertEquals(Subscription.Run(0, failed = true), subscription.runWhenReady())
         assertEquals(EventDecodeFailed("Unknown event StockVanished").toString(), subscription.progress().lastError)
         assertEquals(emptyList(), handled)
     }
@@ -216,8 +231,8 @@ class SubscriptionTest {
             if (calls == 1) throw IllegalStateException("Bug") else Ok(Unit)
         }
 
-        assertEquals(Subscription.Run(0, failed = true), subscription.runOnce())
-        assertEquals(Subscription.Run(1, failed = false), subscription.runOnce())
+        assertEquals(Subscription.Run(0, failed = true), subscription.runWhenReady())
+        assertEquals(Subscription.Run(1, failed = false), subscription.runWhenReady())
         val _ = assertIs<SubscriptionHandlerFailed>(serviceLog.events.single())
     }
 

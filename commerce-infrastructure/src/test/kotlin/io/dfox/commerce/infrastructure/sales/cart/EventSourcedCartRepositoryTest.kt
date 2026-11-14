@@ -1,5 +1,10 @@
 package io.dfox.commerce.infrastructure.sales.cart
 
+import io.dfox.commerce.infrastructure.store.ValueSpec
+import java.util.concurrent.atomic.AtomicInteger
+import io.dfox.commerce.infrastructure.cartRepository
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.sales.cart.*
 import io.dfox.commerce.service.now
@@ -16,20 +21,21 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNotSame
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
 import io.dfox.commerce.infrastructure.messaging.storeIn
-import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.StoreChanges
 
 class EventSourcedCartRepositoryTest {
+
+    private val servers = TestServers()
+
+    @AfterTest
+    fun closeServers() = servers.close()
 
     private companion object {
         // Enough saves for the readers to overlap many of them, while keeping the tests quick
@@ -38,14 +44,14 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testFindCartReturnsNullForUnknownCart() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
 
         assertNull(repository.findCart(CartId.random()))
     }
 
     @Test
     fun testFindCartReflectsAllSavedEvents() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val cartId = CartId.random()
         val productA = ProductId.random()
         val productB = ProductId.random()
@@ -99,7 +105,7 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testRejectedEventIsNotStored() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val cartId = CartId.random()
         val productId = ProductId.random()
         val invalidEvent = CartItemAdded(
@@ -140,7 +146,7 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testSaveRejectsCartCreatedForExistingCart() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val cartId = CartId.random()
 
         repository.save(Cart.create(cartId, now())).unwrap()
@@ -164,7 +170,7 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testSaveRejectsEventForUnknownCart() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val cartId = CartId.random()
 
         val result = repository.save(
@@ -184,7 +190,7 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testSaveRejectsEventWithUnexpectedSequenceNumber() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val cartId = CartId.random()
 
         repository.save(Cart.create(cartId, now())).unwrap()
@@ -221,7 +227,7 @@ class EventSourcedCartRepositoryTest {
     @Test
     fun testConcurrentSavesWithSameSequenceNumberStoreOnlyOne() = runBlocking {
         repeat(200) {
-            val repository = EventSourcedCartRepository()
+            val repository = servers.cartRepository()
             val cartId = CartId.random()
             repository.save(Cart.create(cartId, now())).unwrap()
 
@@ -249,7 +255,7 @@ class EventSourcedCartRepositoryTest {
     @Test
     fun testFindCartDuringCreateReturnsNullOrNewCart() = runBlocking {
         repeat(200) {
-            val repository = EventSourcedCartRepository()
+            val repository = servers.cartRepository()
             val cartId = CartId.random()
 
             val reader = async(Dispatchers.Default) {
@@ -268,7 +274,7 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testFindCartDuringConcurrentSavesReturnsConsistentCart() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val cartId = CartId.random()
         val writing = AtomicBoolean(true)
         val created = Cart.create(cartId, now())
@@ -306,7 +312,7 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testFindCartDuringSavesAndSnapshotUpdatesReturnsConsistentCart() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val cartId = CartId.random()
         val writing = AtomicBoolean(true)
         val created = Cart.create(cartId, now())
@@ -350,7 +356,7 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testUpdateSnapshotsOnlyUpdatesCartsThatAreBehind() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val cartA = CartId.random()
         val cartB = CartId.random()
 
@@ -378,7 +384,7 @@ class EventSourcedCartRepositoryTest {
     /** Projects [event] just before the next snapshot is written, as the node that owns its cart could */
     private class ProjectingBeforeSnapshotStore(
         private val event: CartEvent,
-        private val delegate: Store = InMemoryStore()
+        private val delegate: Store
     ) : Store by delegate {
         private var projected = false
 
@@ -409,7 +415,7 @@ class EventSourcedCartRepositoryTest {
             productVersion = 0,
             quantity = 1
         )
-        val repository = EventSourcedCartRepository(store = ProjectingBeforeSnapshotStore(added))
+        val repository = EventSourcedCartRepository(servers.aggregateLog(TopicSpecs.carts), ProjectingBeforeSnapshotStore(added, servers.store))
         repository.save(Cart.create(cartId, now())).unwrap()
 
         assertEquals(1, repository.updateSnapshots().updated)
@@ -421,7 +427,7 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testUpdateSnapshotsReportsFailedCartAndUpdatesTheOthers() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val goodCart = CartId.random()
         val badCart = CartId.random()
 
@@ -449,7 +455,7 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testFindCartReflectsEventsSavedAfterSnapshotUpdate() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val cartId = CartId.random()
         val productA = ProductId.random()
         val productB = ProductId.random()
@@ -502,7 +508,7 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testSaveDetectsConflictWhenSnapshotIsBehind() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val cartId = CartId.random()
 
         repository.save(Cart.create(cartId, now())).unwrap()
@@ -534,7 +540,8 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testFindCartReturnsSnapshotWhenUpToDate() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val store = EventCountingStore(servers.store)
+        val repository = EventSourcedCartRepository(servers.aggregateLog(TopicSpecs.carts), store)
         val cartId = CartId.random()
 
         repository.save(Cart.create(cartId, now())).unwrap()
@@ -549,11 +556,11 @@ class EventSourcedCartRepositoryTest {
             )
         ).unwrap()
         val _ = repository.updateSnapshots()
+        store.eventsRead.set(0)
 
-        val snapshot = assertNotNull(repository.findCart(cartId))
-
-        assertEquals(1, snapshot.version)
-        assertSame(snapshot, repository.findCart(cartId))
+        // Read from the snapshot alone
+        assertEquals(1, assertNotNull(repository.findCart(cartId)).version)
+        assertEquals(0, store.eventsRead.get())
 
         repository.save(
             CartItemAdded(
@@ -565,16 +572,35 @@ class EventSourcedCartRepositoryTest {
                 quantity = 1
             )
         ).unwrap()
+        store.eventsRead.set(0)
 
-        val behind = assertNotNull(repository.findCart(cartId))
+        // The snapshot, and the one event after it
+        assertEquals(2, assertNotNull(repository.findCart(cartId)).version)
+        assertEquals(1, store.eventsRead.get())
+    }
 
-        assertEquals(2, behind.version)
-        assertNotSame(snapshot, behind)
+    /** Counts the cart events read from [delegate], to show when a cart is read from its snapshot alone */
+    private class EventCountingStore(private val delegate: Store) : Store by delegate {
+        val eventsRead = AtomicInteger()
+
+        override suspend fun <V : Any> find(spec: ValueSpec<V>, key: String): V? {
+            if (spec == EventSourcedCartRepository.EVENTS) {
+                val _ = eventsRead.incrementAndGet()
+            }
+            return delegate.find(spec, key)
+        }
+
+        override suspend fun <V : Any> findAll(spec: ValueSpec<V>, keys: Collection<String>): Map<String, V> {
+            if (spec == EventSourcedCartRepository.EVENTS) {
+                val _ = eventsRead.addAndGet(keys.size)
+            }
+            return delegate.findAll(spec, keys)
+        }
     }
 
     @Test
     fun testFindEventsReturnsEventsFromSequenceNumber() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val cartId = CartId.random()
         val created = Cart.create(cartId, now())
         val added = CartItemAdded(
@@ -605,7 +631,7 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testFindEventsOnlyReturnsEventsForThatCart() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val cartId = CartId.random()
         val created = Cart.create(cartId, now())
 
@@ -617,15 +643,15 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testFindEventsReturnsEmptyForUnknownCart() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
 
         assertEquals(emptyList(), repository.findEvents(CartId.random(), 0))
     }
 
     @Test
     fun testRecordsOnlySavedEventsInItsTopicInOrder() = runBlocking {
-        val carts = InMemoryEventLog(TopicSpecs.carts)
-        val repository = EventSourcedCartRepository(storeIn(carts))
+        val carts = servers.log(TopicSpecs.carts)
+        val repository = EventSourcedCartRepository(storeIn(carts), servers.store)
         val cartId = CartId.random()
         val created = Cart.create(cartId, now())
         val added = CartItemAdded(
@@ -671,7 +697,7 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testFindDueReturnsCartsLeftLongEnoughLongestUnchangedFirst() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val older = CartId.random()
         val newer = CartId.random()
         val recent = CartId.random()
@@ -688,7 +714,7 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testFindDuePagesThroughTheDueCarts() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val ids = (1..3).map { hour -> CartId.random().also { repository.saveCart(it, addedAt = createdAt + hour.hours) } }
         val at = createdAt + 3.hours + Cart.EXPIRES_AFTER
 
@@ -702,7 +728,7 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testAnExpiredCartIsGoneAndItsIdCannotBeUsedAgain() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         val cartId = CartId.random()
         repository.saveCart(cartId, addedAt = createdAt)
         val at = createdAt + Cart.EXPIRES_AFTER
@@ -721,8 +747,8 @@ class EventSourcedCartRepositoryTest {
 
     @Test
     fun testAnExpiredCartLeavesOnlyTheVersionItExpiredAtInTheStore() = runBlocking {
-        val store = InMemoryStore()
-        val repository = EventSourcedCartRepository(store = store)
+        val store = servers.store
+        val repository = EventSourcedCartRepository(servers.aggregateLog(TopicSpecs.carts), store)
         val cartId = CartId.random()
         val key = cartId.toString()
         repository.saveCart(cartId, addedAt = createdAt)
@@ -741,7 +767,7 @@ class EventSourcedCartRepositoryTest {
     /** Projects the cart's expiry just before the next snapshot is written, as the node that owns it could */
     private class ExpiringBeforeSnapshotStore(
         private val cartId: CartId,
-        private val delegate: Store = InMemoryStore()
+        private val delegate: Store
     ) : Store by delegate {
         private var expired = false
 
@@ -765,8 +791,8 @@ class EventSourcedCartRepositoryTest {
     @Test
     fun testAnExpiryProjectedWhileASnapshotIsWrittenLeavesNoSnapshot() = runBlocking {
         val cartId = CartId.random()
-        val store = ExpiringBeforeSnapshotStore(cartId)
-        val repository = EventSourcedCartRepository(store = store)
+        val store = ExpiringBeforeSnapshotStore(cartId, servers.store)
+        val repository = EventSourcedCartRepository(servers.aggregateLog(TopicSpecs.carts), store)
         repository.save(Cart.create(cartId, createdAt)).unwrap()
 
         val _ = repository.updateSnapshots()

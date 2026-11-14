@@ -16,4 +16,8 @@ dependencies {
     testImplementation(testFixtures(project(":commerce-core")))
     // The log is tested against a real broker, in a container, which other modules' tests can use too
     testFixturesImplementation(libs.testcontainers.kafka)
+    // Other modules' tests open logs of the application's topics, and of test messages, through TestLogs
+    testFixturesApi(testFixtures(project(":commerce-messaging")))
+    testFixturesImplementation(project(":commerce-avro"))
+    testFixturesImplementation(testFixtures(project(":commerce-avro")))
 }

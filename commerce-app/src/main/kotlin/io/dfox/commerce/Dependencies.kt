@@ -32,7 +32,6 @@ import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
 import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
-import io.dfox.commerce.infrastructure.search.InMemorySearchIndex
 import io.dfox.commerce.infrastructure.search.SearchIndex
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.sales.cart.CartService
@@ -64,7 +63,6 @@ import io.dfox.commerce.infrastructure.operations.deadletter.EventSourcedDeadLet
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterRepository
 import io.dfox.commerce.service.backoffice.DeadLetterService
 import com.github.michaelbull.result.get
-import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import java.math.BigDecimal
 import kotlin.time.Duration
@@ -78,9 +76,11 @@ import kotlin.time.Duration.Companion.seconds
  * event log in the UI read the topics. See [Topics].
  */
 open class Dependencies(
-    val topics: Topics = Topics(),
+    val topics: Topics,
     // Where the repositories keep their copy of the topics. Each kind of value has a name of its own.
-    val store: Store = InMemoryStore(),
+    val store: Store,
+    // Where the product search keeps products, which it can build again from their topic
+    searchIndex: SearchIndex,
     val cartRepository: CartRepository = EventSourcedCartRepository(topics.aggregateLogOf(topics.carts), store),
     val productRepository: ProductRepository =
         EventSourcedProductRepository(topics.aggregateLogOf(topics.products), store),
@@ -102,8 +102,6 @@ open class Dependencies(
         FakePaymentProcessor(topics.aggregateLogOf(topics.paymentWebhooks), store),
     val deadLetterRepository: DeadLetterRepository =
         EventSourcedDeadLetterRepository(topics.aggregateLogOf(topics.deadLetters), store),
-    // Where the product search keeps products, which it can build again from their topic
-    searchIndex: SearchIndex = InMemorySearchIndex(IndexedProductSearch.SORTS),
     jobInterval: Duration = 5.seconds,
     // A cart only expires after 30 days, so an hour late makes no difference
     cartExpiryInterval: Duration = 1.hours,

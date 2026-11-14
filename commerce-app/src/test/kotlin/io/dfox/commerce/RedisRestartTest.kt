@@ -1,7 +1,8 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.infrastructure.messaging.topics
+import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
-import io.dfox.commerce.infrastructure.search.InMemorySearchIndex
 import io.dfox.commerce.service.catalog.search.SortLanguage
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Page
@@ -32,7 +33,9 @@ import kotlin.uuid.Uuid
  */
 class RedisRestartTest {
 
-    private val topics = Topics()
+    private val servers = TestServers()
+
+    private val topics = servers.topics()
     private val config = RedisConfig(RedisTestServer.url, prefix = "test-${Uuid.random()}:")
     private val stores = mutableListOf<RedisStore>()
 
@@ -47,12 +50,15 @@ class RedisRestartTest {
     private fun store() = RedisStore(config, StoreCodecs.all).also { stores.add(it) }
 
     @AfterTest
-    fun closeStores() = stores.forEach { it.close() }
+    fun close() {
+        stores.forEach { it.close() }
+        servers.close()
+    }
 
     @Test
     fun testStartingAgainFindsWhatWasSavedWithoutReadingItFromTheTopics() = runBlocking {
         // Kept across the restart, as OpenSearch would be
-        val searchIndex = InMemorySearchIndex(IndexedProductSearch.SORTS)
+        val searchIndex = servers.searchIndex(IndexedProductSearch.SORTS)
         val first = Dependencies(topics, store(), searchIndex = searchIndex).seeded()
         val lamp = first.seededProductId("KIT-1001")
         val cartId = first.cartService.createCart().unwrap().cart.id
@@ -72,9 +78,11 @@ class RedisRestartTest {
                 checkouts = topics.checkouts,
                 orders = topics.orders,
                 products = products,
+                attributes = topics.attributes,
                 stock = topics.stock,
                 reservations = topics.reservations,
                 paymentWebhooks = topics.paymentWebhooks,
+                deadLetters = topics.deadLetters,
                 operations = topics.operations
             ),
             store(),

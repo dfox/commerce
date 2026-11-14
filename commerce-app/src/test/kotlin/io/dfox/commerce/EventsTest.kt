@@ -1,5 +1,11 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.infrastructure.messaging.topics
+import io.dfox.commerce.infrastructure.cartRepository
+import io.dfox.commerce.infrastructure.reservationRepository
+import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutNotFound
 import io.dfox.commerce.domain.catalog.product.ProductNotFound as DomainProductNotFound
@@ -46,6 +52,11 @@ import io.dfox.commerce.infrastructure.inventory.failingSweeps
 /** What reaches the topics once [Dependencies] has wired everything together */
 class EventsTest {
 
+    private val servers = TestServers()
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
     /** Waits until [log] has a record of [type], as one written in the background will */
     private suspend fun EventLog<*>.await(type: String) =
         withTimeout(10.seconds) {
@@ -56,7 +67,7 @@ class EventsTest {
 
     @Test
     fun testEveryRepositorysEventsReachItsTopic() = runBlocking {
-        val dependencies = Dependencies().seeded()
+        val dependencies = servers.dependencies().seeded()
         val _ = dependencies.cartService.createCart().unwrap()
 
         dependencies.messaging.runUntilSettled()
@@ -68,7 +79,7 @@ class EventsTest {
 
     @Test
     fun testOrderEventsReachTheirTopicAndSalesTopic() = runBlocking {
-        val dependencies = Dependencies().seeded()
+        val dependencies = servers.dependencies().seeded()
         val placed = Order.place(
             id = OrderId.random(),
             cartId = CartId.random(),
@@ -94,7 +105,7 @@ class EventsTest {
 
     @Test
     fun testEveryServicesErrorsReachTheOperationsTopicUnderItsName() = runBlocking {
-        val dependencies = Dependencies().seeded()
+        val dependencies = servers.dependencies().seeded()
         val unknownCart = CartId.random()
         val unknownCheckout = CheckoutId.random()
         val unknownProduct = ProductId.random()
@@ -113,7 +124,12 @@ class EventsTest {
 
     @Test
     fun testEventsFromBackgroundJobsReachTheOperationsTopic() = runBlocking {
-        val dependencies = Dependencies(jobInterval = 1.milliseconds).seeded()
+        val dependencies = Dependencies(
+            topics = servers.topics(),
+            store = servers.store,
+            searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
+            jobInterval = 1.milliseconds
+        ).seeded()
         val _ = dependencies.cartService.createCart().unwrap()
 
         val job = dependencies.cartSnapshotUpdates.launchIn(this)
@@ -123,15 +139,18 @@ class EventsTest {
 
     @Test
     fun testErrorsFromBackgroundJobsReachTheOperationsTopic() = runBlocking {
-        val cartRepository = object : CartRepository by EventSourcedCartRepository() {
+        val cartRepository = object : CartRepository by servers.cartRepository() {
             override suspend fun updateSnapshots(): SnapshotUpdates = throw IllegalStateException("Update failed")
 
             override suspend fun findDue(at: Instant, after: CartCursor?, size: Int): Page<Cart, CartCursor> =
                 throw IllegalStateException("Sweep failed")
         }
         val dependencies = Dependencies(
+            topics = servers.topics(),
+            store = servers.store,
+            searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
             cartRepository = cartRepository,
-            reservationRepository = failingSweeps(IllegalStateException("Sweep failed")),
+            reservationRepository = failingSweeps(IllegalStateException("Sweep failed"), servers.reservationRepository()),
             jobInterval = 1.milliseconds,
             cartExpiryInterval = 1.milliseconds
         ).seeded()
@@ -149,10 +168,15 @@ class EventsTest {
 
     @Test
     fun testABackgroundFailureIsReportedOnce() = runBlocking {
-        val cartRepository = object : CartRepository by EventSourcedCartRepository() {
+        val cartRepository = object : CartRepository by servers.cartRepository() {
             override suspend fun updateSnapshots(): SnapshotUpdates = throw IllegalStateException("Update failed")
         }
-        val dependencies = Dependencies(cartRepository = cartRepository).seeded()
+        val dependencies = Dependencies(
+            topics = servers.topics(),
+            store = servers.store,
+            searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
+            cartRepository = cartRepository
+        ).seeded()
 
         val _ = dependencies.cartService.updateSnapshots()
 
@@ -161,7 +185,7 @@ class EventsTest {
 
     @Test
     fun testABurstOfEventsIsNotLost() = runBlocking {
-        val dependencies = Dependencies().seeded()
+        val dependencies = servers.dependencies().seeded()
         val productId = ProductId.random()
         val burst = 1000
 
@@ -175,7 +199,7 @@ class EventsTest {
 
     @Test
     fun testTheFeedStartsWithRecentEventsFromItsTopic() = runBlocking {
-        val dependencies = Dependencies().seeded()
+        val dependencies = servers.dependencies().seeded()
         val _ = dependencies.cartService.createCart().unwrap()
 
         dependencies.messaging.runUntilSettled()

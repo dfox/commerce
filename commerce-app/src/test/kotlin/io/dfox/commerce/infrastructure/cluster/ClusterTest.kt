@@ -1,5 +1,8 @@
 package io.dfox.commerce.infrastructure.cluster
 
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.messaging.topics
+import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.get
 import com.github.michaelbull.result.unwrap
@@ -26,8 +29,6 @@ import io.dfox.commerce.infrastructure.messaging.Topics
 import io.dfox.commerce.infrastructure.messaging.types
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
-import io.dfox.commerce.infrastructure.search.InMemorySearchIndex
-import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.service.backoffice.AdminServiceError
 import io.dfox.commerce.service.catalog.search.SortLanguage
 import io.dfox.commerce.service.now
@@ -69,11 +70,17 @@ class ClusterTest {
         override suspend fun holds(stream: String, epoch: Long): Boolean = streams[stream] == epoch
     }
 
-    private val shared = Topics()
-    private val store = InMemoryStore()
+    // Two partitions, one for each node
+    private val servers = TestServers(partitions = 2)
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
+    private val shared = servers.topics()
+    private val store = servers.store
 
     // One index for both, as nodes share OpenSearch, since each only indexes the streams it owns
-    private val searchIndex = InMemorySearchIndex(IndexedProductSearch.SORTS)
+    private val searchIndex = servers.searchIndex(IndexedProductSearch.SORTS)
     private val transport = InProcessTransport()
 
     private val firstOwns = Owning(mapOf("p0" to 1))

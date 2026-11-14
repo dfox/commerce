@@ -1,5 +1,9 @@
 package io.dfox.commerce
 
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.messaging.topics
+import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
+import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.getError
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -16,6 +20,11 @@ import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.service.catalog.search.ProductFilter
 
 class CatalogTest {
+
+    private val servers = TestServers()
+
+    @AfterTest
+    fun closeServers() = servers.close()
 
     private val catalog = Catalog.load()
 
@@ -74,7 +83,12 @@ class CatalogTest {
 
     @Test
     fun testAShopSeededWithTheCatalogCountsItsDepartments() = runBlocking {
-        val dependencies = Dependencies(seed = Fixtures.seed + catalog).seeded()
+        val dependencies = Dependencies(
+            topics = servers.topics(),
+            store = servers.store,
+            searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
+            seed = Fixtures.seed + catalog
+        ).seeded()
         val department = Fixtures.attribute(Fixtures.DEPARTMENT)
 
         val facets = dependencies.cartService.findFacets(ProductQuery.EVERY, ProductFilter.NONE)
@@ -96,7 +110,12 @@ class CatalogTest {
 
     @Test
     fun testAShopSeededWithTheCatalogListsEveryProductAndFindsThemBySearch() = runBlocking {
-        val dependencies = Dependencies(seed = Fixtures.seed + catalog).seeded()
+        val dependencies = Dependencies(
+            topics = servers.topics(),
+            store = servers.store,
+            searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
+            seed = Fixtures.seed + catalog
+        ).seeded()
 
         val listed = generateSequence(dependencies.adminService.findProducts(SortLanguage.ENGLISH)) { page ->
             page.next?.let { next -> runBlocking { dependencies.adminService.findProducts(SortLanguage.ENGLISH, after = next) } }

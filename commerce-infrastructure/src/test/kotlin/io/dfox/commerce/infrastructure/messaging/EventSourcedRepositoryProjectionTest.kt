@@ -1,6 +1,8 @@
 package io.dfox.commerce.infrastructure.messaging
 
-import io.dfox.commerce.infrastructure.store.InMemoryStore
+import io.dfox.commerce.infrastructure.store.StoreCodec
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.StoreChanges
 import io.dfox.commerce.infrastructure.store.ValueSpec
@@ -18,8 +20,13 @@ import kotlin.test.assertFailsWith
 /** How a repository keeps its copy of its topic in a store, tried on a count of each key's messages */
 class EventSourcedRepositoryProjectionTest {
 
-    private val log = InMemoryEventLog(TestMessage.spec("messages"))
-    private val store = WriteRecordingStore(InMemoryStore())
+    private val servers = TestServers(codecs = listOf(MessageCounts.CODEC))
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
+    private val log = servers.messages("messages")
+    private val store = WriteRecordingStore(servers.store)
 
     /** How many messages each key has had, which the projection counts */
     private class MessageCounts(
@@ -59,6 +66,8 @@ class EventSourcedRepositoryProjectionTest {
 
         companion object {
             val COUNTS = ValueSpec<Int>("counts")
+
+            val CODEC = StoreCodec(COUNTS, encode = { it.toString().toByteArray() }) { String(it).toInt() }
         }
     }
 

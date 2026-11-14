@@ -1,7 +1,8 @@
 package io.dfox.commerce.infrastructure.inventory
 
 
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
 import io.dfox.commerce.infrastructure.messaging.storeIn
@@ -28,18 +29,23 @@ import kotlin.time.Instant
 
 class InventoryTest {
 
+    private val servers = TestServers()
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
     private val productA = ProductId.random()
     private val productB = ProductId.random()
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val expiresAt = at + 10.minutes
     private val afterExpiry = expiresAt + 1.minutes
 
-    private val stock = InMemoryEventLog(TopicSpecs.stock)
-    private val inventoryLog = InMemoryEventLog(TopicSpecs.inventory)
-    private val items = EventSourcedInventoryRepository(storeIn(stock))
-    private val repository = testInventory(
+    private val stock = servers.log(TopicSpecs.stock)
+    private val inventoryLog = servers.log(TopicSpecs.inventory)
+    private val items = EventSourcedInventoryRepository(storeIn(stock), servers.store)
+    private val repository = servers.testInventory(
         items = items,
-        restocks = EventSourcedRestockRepository(storeIn(inventoryLog)),
+        restocks = EventSourcedRestockRepository(storeIn(inventoryLog), servers.store),
         clock = { at }
     )
 

@@ -30,12 +30,10 @@ import io.dfox.commerce.domain.payments.RefundExceedsCapture
 import io.dfox.commerce.domain.payments.RefundRefused
 import io.dfox.commerce.domain.payments.PaymentVoided
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.service.now
-import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.ValueSpec
 import kotlin.time.Instant
@@ -56,9 +54,8 @@ import kotlin.uuid.Uuid
  * in one partition, kept in order and answered by one node.
  */
 class FakePaymentProcessor(
-    webhooks: AggregateLog<PaymentEvent> =
-        AggregateLog(InMemoryEventLog(TopicSpecs.paymentWebhooks)),
-    store: Store = InMemoryStore(),
+    webhooks: AggregateLog<PaymentEvent>,
+    store: Store,
     private val clock: () -> Instant = ::now
 ) : EventSourcedRepository<String, PaymentEvent>(webhooks, store, TopicSpecs.paymentWebhooks.key), PaymentProcessor {
 

@@ -8,12 +8,10 @@ import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.*
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedAggregateRepository
 import io.dfox.commerce.infrastructure.messaging.StripedLocks
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.ValueSpec
 
@@ -28,8 +26,8 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  * one writer, that's enough.
  */
 class EventSourcedProductRepository(
-    products: AggregateLog<ProductEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.products)),
-    store: Store = InMemoryStore()
+    products: AggregateLog<ProductEvent>,
+    store: Store
 ) : EventSourcedAggregateRepository<ProductId, ProductEvent, ProductRepositoryError>(
     aggregates = products,
     store,

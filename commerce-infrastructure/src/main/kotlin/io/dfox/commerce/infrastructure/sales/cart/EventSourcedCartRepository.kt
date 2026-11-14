@@ -8,11 +8,9 @@ import com.github.michaelbull.result.Result
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedAggregateRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.StoreChanges
 import io.dfox.commerce.infrastructure.store.ValueSpec
@@ -37,8 +35,8 @@ import kotlin.uuid.Uuid
  * it expired at, so that its ID can't be used again. The topic keeps its history.
  */
 class EventSourcedCartRepository(
-    carts: AggregateLog<CartEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.carts)),
-    store: Store = InMemoryStore()
+    carts: AggregateLog<CartEvent>,
+    store: Store
 ) : EventSourcedAggregateRepository<CartId, CartEvent, CartRepositoryError>(
     aggregates = carts,
     store,

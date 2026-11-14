@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.sales.checkout
 
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -12,7 +14,6 @@ import io.dfox.commerce.domain.sales.published.CheckoutId
 import kotlinx.coroutines.runBlocking
 import io.dfox.commerce.infrastructure.messaging.storeIn
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -22,9 +23,14 @@ import kotlin.time.Instant
 
 class EventSourcedCheckoutRepositoryTest {
 
+    private val servers = TestServers()
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
     private val at = Instant.parse("2026-01-01T12:00:00Z")
-    private val checkouts = InMemoryEventLog(TopicSpecs.checkouts)
-    private val repository = EventSourcedCheckoutRepository(storeIn(checkouts))
+    private val checkouts = servers.log(TopicSpecs.checkouts)
+    private val repository = EventSourcedCheckoutRepository(storeIn(checkouts), servers.store)
 
     /** A new checkout, started at [at], that expires at [expiresAt] */
     private suspend fun start(expiresAt: Instant): CheckoutId {
@@ -97,7 +103,7 @@ class EventSourcedCheckoutRepositoryTest {
         val ended = start(at + 2.minutes)
         repository.save(assertNotNull(repository.findById(ended)).cancel(at).unwrap()).unwrap()
 
-        val rebuilt = EventSourcedCheckoutRepository(storeIn(checkouts))
+        val rebuilt = EventSourcedCheckoutRepository(storeIn(checkouts), servers.store)
 
         assertEquals(listOf(due), rebuilt.findDue(at + 5.minutes, after = null, size = 10).items.map { it.id })
     }

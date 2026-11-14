@@ -1,5 +1,9 @@
 package io.dfox.commerce.infrastructure.reporting
 
+import io.dfox.commerce.infrastructure.messaging.runWhenReady
+import io.dfox.commerce.infrastructure.messaging.runUntilSettled
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -10,14 +14,12 @@ import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.domain.sales.published.SalesLine
 import io.dfox.commerce.infrastructure.messaging.EventLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.LogPosition
 import io.dfox.commerce.infrastructure.messaging.LogRecord
 import io.dfox.commerce.infrastructure.messaging.Ownership
 import io.dfox.commerce.infrastructure.messaging.StoreClaims
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.StoreChanges
 import io.dfox.commerce.service.reporting.ProductSalesCursor
 import io.dfox.commerce.service.reporting.ProductSalesLine
@@ -35,9 +37,14 @@ import kotlin.time.Duration.Companion.seconds
 
 class StoredProductSalesReportTest {
 
+    private val servers = TestServers()
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
     private val productId = ProductId.random()
-    private val log = PausingLog(InMemoryEventLog(TopicSpecs.sales))
-    private val store = InMemoryStore()
+    private val log = PausingLog(servers.log(TopicSpecs.sales))
+    private val store = servers.store
     private val report = StoredProductSalesReport(log, RecordingServiceLog(), store)
 
     private fun sale(quantity: Int, productId: ProductId = this.productId): SaleRecorded {
@@ -82,12 +89,12 @@ class StoredProductSalesReportTest {
     @Test
     fun testKeepsUpAsItsSubscriptionRuns() = runBlocking {
         publish(sale(2))
-        val _ = report.subscription.runOnce()
+        report.subscription.runUntilSettled()
         assertEquals(2, unitsSold())
 
         publish(sale(3))
         assertEquals(2, unitsSold())
-        val _ = report.subscription.runOnce()
+        report.subscription.runUntilSettled()
         assertEquals(5, unitsSold())
     }
 
@@ -96,7 +103,7 @@ class StoredProductSalesReportTest {
         val desk = ProductId.random()
         val chair = ProductId.random()
         listOf(sale(1, productId), sale(3, desk), sale(2, chair), sale(1, chair)).forEach { publish(it) }
-        val _ = report.subscription.runOnce()
+        report.subscription.runUntilSettled()
 
         val first = report.findPage(after = null, size = 2)
         val second = report.findPage(first.next, size = 2)
@@ -113,7 +120,7 @@ class StoredProductSalesReportTest {
         val desk = ProductId.random()
         val sale = sale(3)
         listOf(sale, sale(2, desk), refundOf(sale)).forEach { publish(it) }
-        val _ = report.subscription.runOnce()
+        report.subscription.runUntilSettled()
 
         val page = report.findPage(after = null, size = 50)
 
@@ -127,7 +134,7 @@ class StoredProductSalesReportTest {
     fun testAPageStartsAfterTheCursorItWasGiven() = runBlocking {
         val desk = ProductId.random()
         listOf(sale(1), sale(3, desk)).forEach { publish(it) }
-        val _ = report.subscription.runOnce()
+        report.subscription.runUntilSettled()
 
         val page = report.findPage(ProductSalesCursor(3, desk), size = 50)
 
@@ -138,7 +145,7 @@ class StoredProductSalesReportTest {
     fun testARebuildGivesTheSameSalesAsKeepingUp() = runBlocking {
         publish(sale(1))
         publish(sale(4, ProductId.random()))
-        val _ = report.subscription.runOnce()
+        report.subscription.runUntilSettled()
         val page = report.findPage(after = null, size = 50)
         val summary = report.findSummary()
 
@@ -154,7 +161,7 @@ class StoredProductSalesReportTest {
         assertEquals(2, unitsSold())
 
         // The subscription then reaches the same event, which is already counted
-        val _ = report.subscription.runOnce()
+        report.subscription.runUntilSettled()
         assertEquals(2, unitsSold())
         assertEquals(1, orders())
     }
@@ -162,11 +169,11 @@ class StoredProductSalesReportTest {
     @Test
     fun testCountingCarriesOnWhileARebuildReadsTheLog() = runBlocking {
         publish(sale(2))
-        val _ = report.subscription.runOnce()
+        report.subscription.runUntilSettled()
         log.whileReading = {
             publish(sale(3))
             // The rebuild doesn't hold the lock while it reads, so this would hang if it did
-            val _ = withTimeout(5.seconds) { report.subscription.runOnce() }
+            val _ = withTimeout(5.seconds) { report.subscription.runWhenReady() }
             assertEquals(5, unitsSold())
         }
 
@@ -181,15 +188,15 @@ class StoredProductSalesReportTest {
     fun testAnEventDeliveredAgainIsCountedOnce() = runBlocking {
         val first = sale(2)
         publish(first)
-        val _ = report.subscription.runOnce()
+        report.subscription.runUntilSettled()
 
         // The same records in a log whose group starts from the beginning, as when a group's
         // place is behind what was counted after a restart
-        val replayed = InMemoryEventLog(TopicSpecs.sales)
+        val replayed = servers.log(TopicSpecs.sales)
         val _ = replayed.publish(first)
         val again = StoredProductSalesReport(replayed, RecordingServiceLog(), store)
         val _ = replayed.publish(sale(1))
-        val _ = again.subscription.runOnce()
+        again.subscription.runUntilSettled()
 
         assertEquals(3, again.findPage(after = null, size = 50).items.single().unitsSold)
         assertEquals(2, again.findSummary().orders)
@@ -202,7 +209,7 @@ class StoredProductSalesReportTest {
         // As a translator publishes each again when it stops before acknowledging its event
         listOf(sale, sale, refund, refund).forEach { publish(it) }
 
-        val _ = report.subscription.runOnce()
+        report.subscription.runUntilSettled()
 
         assertEquals(0, unitsSold())
         assertEquals(1, orders())
@@ -250,7 +257,7 @@ class StoredProductSalesReportTest {
     fun testARebuildDeletesTheSalesItReplacedABatchAtATime() = runBlocking {
         val report = StoredProductSalesReport(log, RecordingServiceLog(), store, batchSize = 2)
         repeat(5) { publish(sale(1, ProductId.random())) }
-        val _ = report.subscription.runOnce()
+        report.subscription.runUntilSettled()
 
         val _ = report.rebuild()
 
@@ -291,7 +298,7 @@ class StoredProductSalesReportTest {
         publish(sale(3))
         publish(refundOf(sale))
 
-        val _ = report.subscription.runOnce()
+        report.subscription.runUntilSettled()
 
         assertEquals(Money.usd(3000).unwrap(), revenue())
         assertEquals(Money.usd(3000).unwrap(), report.findSummary().revenue)
@@ -300,7 +307,7 @@ class StoredProductSalesReportTest {
     @Test
     fun testARebuildBringsTheRevenueUpToDateToo() = runBlocking {
         publish(sale(2))
-        val _ = report.subscription.runOnce()
+        report.subscription.runUntilSettled()
         assertEquals(Money.usd(2000).unwrap(), revenue())
 
         publish(sale(1))

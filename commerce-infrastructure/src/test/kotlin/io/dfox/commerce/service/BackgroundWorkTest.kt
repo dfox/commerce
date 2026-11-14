@@ -1,7 +1,15 @@
 package io.dfox.commerce.service
 
+import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
+import io.dfox.commerce.infrastructure.reservationRepository
+import io.dfox.commerce.infrastructure.paymentProcessor
+import io.dfox.commerce.infrastructure.orderRepository
+import io.dfox.commerce.infrastructure.checkoutRepository
+import io.dfox.commerce.infrastructure.cartRepository
+import io.dfox.commerce.infrastructure.attributeRepository
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.storeIn
 import io.dfox.commerce.infrastructure.catalog.search.CaughtUpProductSearch
@@ -59,34 +67,39 @@ import io.dfox.commerce.service.inventory.Inventory
 
 class BackgroundWorkTest {
 
+    private val servers = TestServers()
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
     private val startedAt = Instant.parse("2026-01-01T12:00:00Z")
     private val sweptAt = startedAt + 11.minutes
-    private val productsLog = InMemoryEventLog(TopicSpecs.products)
-    private val productRepository = EventSourcedProductRepository(storeIn(productsLog))
-    private val productSearch = CaughtUpProductSearch(productsLog, productRepository)
-    private val inventory = testInventory()
-    private val checkoutRepository = EventSourcedCheckoutRepository()
+    private val productsLog = servers.log(TopicSpecs.products)
+    private val productRepository = EventSourcedProductRepository(storeIn(productsLog), servers.store)
+    private val productSearch = CaughtUpProductSearch(productsLog, productRepository, servers.searchIndex(IndexedProductSearch.SORTS))
+    private val inventory = servers.testInventory()
+    private val checkoutRepository = servers.checkoutRepository()
     private val cause = IllegalStateException("Failed")
     private val serviceLog = RecordingServiceLog()
 
     private fun cartService(repository: CartRepository) =
-        CartService(repository, productRepository, EventSourcedAttributeRepository(), productSearch, inventory, checkoutRepository, serviceLog) { startedAt }
+        CartService(repository, productRepository, servers.attributeRepository(), productSearch, inventory, checkoutRepository, serviceLog) { startedAt }
 
     private fun checkoutService(
         repository: Inventory,
         checkouts: CheckoutRepository = checkoutRepository
     ) =
         CheckoutService(
-            cartRepository = EventSourcedCartRepository(),
+            cartRepository = servers.cartRepository(),
             productRepository,
             inventory = repository,
             checkoutRepository = checkouts,
-            orderRepository = EventSourcedOrderRepository(),
-            paymentProcessor = FakePaymentProcessor(),
+            orderRepository = servers.orderRepository(),
+            paymentProcessor = servers.paymentProcessor(),
             serviceLog = serviceLog
         ) { sweptAt }
 
-    private fun failingCarts(failure: Exception) = object : CartRepository by EventSourcedCartRepository() {
+    private fun failingCarts(failure: Exception) = object : CartRepository by servers.cartRepository() {
         override suspend fun updateSnapshots(): SnapshotUpdates = throw failure
     }
 
@@ -116,11 +129,11 @@ class BackgroundWorkTest {
         return id
     }
 
-    private fun failingInventory(failure: Exception) = testInventory(reservations = failingSweeps(failure))
+    private fun failingInventory(failure: Exception) = servers.testInventory(reservations = failingSweeps(failure, servers.reservationRepository()))
 
     @Test
     fun testUpdateSnapshotsReportsHowMany() = runBlocking {
-        val repository = EventSourcedCartRepository()
+        val repository = servers.cartRepository()
         repository.save(Cart.create(CartId.random(), startedAt)).unwrap()
         repository.save(Cart.create(CartId.random(), startedAt)).unwrap()
         val service = cartService(repository)
@@ -132,7 +145,7 @@ class BackgroundWorkTest {
     @Test
     fun testUpdateSnapshotsReportsEachCartThatFailed() = runBlocking {
         val cartId = CartId.random()
-        val repository = object : CartRepository by EventSourcedCartRepository() {
+        val repository = object : CartRepository by servers.cartRepository() {
             override suspend fun updateSnapshots() = SnapshotUpdates(1, mapOf(cartId to cause))
         }
 
@@ -153,7 +166,7 @@ class BackgroundWorkTest {
     @Test
     fun testUpdateSnapshotsReportsEachAsAnEventOrAnErrorOnly() = runBlocking {
         val cartId = CartId.random()
-        val repository = object : CartRepository by EventSourcedCartRepository() {
+        val repository = object : CartRepository by servers.cartRepository() {
             override suspend fun updateSnapshots() = SnapshotUpdates(1, mapOf(cartId to cause))
         }
         val service = cartService(repository)
@@ -176,7 +189,7 @@ class BackgroundWorkTest {
 
     @Test
     fun testARunWithNothingToDoReportsNothing() = runBlocking {
-        val cartService = cartService(EventSourcedCartRepository())
+        val cartService = cartService(servers.cartRepository())
         val checkoutService = checkoutService(inventory)
 
         val _ = cartService.updateSnapshots()

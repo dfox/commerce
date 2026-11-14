@@ -1,5 +1,11 @@
 package io.dfox.commerce.service.sales.cart
 
+import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
+import io.dfox.commerce.infrastructure.checkoutRepository
+import io.dfox.commerce.infrastructure.cartRepository
+import io.dfox.commerce.infrastructure.attributeRepository
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
 import io.dfox.commerce.service.catalog.search.ProductQuery
 import io.dfox.commerce.service.catalog.search.ProductFilter
@@ -7,7 +13,6 @@ import io.dfox.commerce.domain.catalog.attribute.Attribute
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.attribute.AttributeValue
 import io.dfox.commerce.service.catalog.search.SortLanguage
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.storeIn
 import io.dfox.commerce.infrastructure.catalog.search.CaughtUpProductSearch
@@ -66,17 +71,22 @@ import io.dfox.commerce.service.ProductShortage
 
 class CartServiceTest {
 
+    private val servers = TestServers()
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
     private val cartId = CartId.random()
     private val productA = ProductId.random()
     private val productB = ProductId.random()
-    private val cartRepository = EventSourcedCartRepository()
-    private val productsLog = InMemoryEventLog(TopicSpecs.products)
-    private val productRepository = EventSourcedProductRepository(storeIn(productsLog))
-    private val productSearch = CaughtUpProductSearch(productsLog, productRepository)
-    private val inventory = testInventory()
-    private val checkoutRepository = EventSourcedCheckoutRepository()
+    private val cartRepository = servers.cartRepository()
+    private val productsLog = servers.log(TopicSpecs.products)
+    private val productRepository = EventSourcedProductRepository(storeIn(productsLog), servers.store)
+    private val productSearch = CaughtUpProductSearch(productsLog, productRepository, servers.searchIndex(IndexedProductSearch.SORTS))
+    private val inventory = servers.testInventory()
+    private val checkoutRepository = servers.checkoutRepository()
     private val serviceLog = RecordingServiceLog()
-    private val attributeRepository = EventSourcedAttributeRepository()
+    private val attributeRepository = servers.attributeRepository()
     private val service = CartService(cartRepository, productRepository, attributeRepository, productSearch, inventory, checkoutRepository, serviceLog)
 
     /** Rejects every save, as if another writer always got in after the service's read */

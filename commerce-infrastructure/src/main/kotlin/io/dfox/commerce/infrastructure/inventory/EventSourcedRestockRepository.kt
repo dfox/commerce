@@ -11,11 +11,9 @@ import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedAggregateRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.ValueSpec
 
@@ -24,9 +22,8 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  * the inventory topic is where it's saved, and saving it is publishing it.
  */
 class EventSourcedRestockRepository(
-    inventory: AggregateLog<InventoryIntegrationEvent> =
-        AggregateLog(InMemoryEventLog(TopicSpecs.inventory)),
-    store: Store = InMemoryStore()
+    inventory: AggregateLog<InventoryIntegrationEvent>,
+    store: Store
 ) : EventSourcedAggregateRepository<RestockId, InventoryIntegrationEvent, RestockRepositoryError>(
     aggregates = inventory,
     store,

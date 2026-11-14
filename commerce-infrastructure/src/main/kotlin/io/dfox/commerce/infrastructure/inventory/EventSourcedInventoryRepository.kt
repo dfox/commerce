@@ -14,11 +14,9 @@ import io.dfox.commerce.domain.inventory.InventoryError
 import io.dfox.commerce.domain.inventory.StockAlreadyReturned
 import io.dfox.commerce.domain.inventory.StockReturned
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.ValueSpec
 
@@ -30,8 +28,8 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  * restock can't come back twice without the item growing with every return.
  */
 class EventSourcedInventoryRepository(
-    stock: AggregateLog<InventoryEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.stock)),
-    store: Store = InMemoryStore()
+    stock: AggregateLog<InventoryEvent>,
+    store: Store
 ) : EventSourcedRepository<ProductId, InventoryEvent>(stock, store, InventoryEvent::productId), InventoryRepository {
 
     override suspend fun findItem(productId: ProductId): InventoryItem? =

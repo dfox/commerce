@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#57**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#59**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -37,28 +37,23 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
-#### #51. A repository brings its copy up to date one run at a time
+#### #58. Drop the in-memory log, store and search index
 
-**In progress** · Infrastructure
+**In progress** · Infrastructure, tests
 
-On 2026-11-13 we ran `./shoppers.sh --ramp 10,20,40,80,120 --step 30s --pause 0` against one server on Kafka, Redis and OpenSearch. It kept up at 40 shoppers a second, about 300 requests a second, and fell behind somewhere between 40 and 80. Nothing failed, and the server used under a third of the machine's CPU, so requests were waiting rather than working. Coroutine dumps showed them waiting in `EventSourcedRepository.project()` more than anywhere else, and that group grew with the rate, from 12 coroutines to over 400 in the last step.
+The application runs on Kafka, Redis and OpenSearch, or entirely in memory when `KAFKA_BOOTSTRAP_SERVERS` isn't set. Keeping both means two implementations of every port, defaults that quietly pick the in-memory one, such as each topic in `Topics` and each repository's store, and tests that run on a log that doesn't behave like Kafka, where every record is ready at once.
 
-Before every read or save of an aggregate, its repository runs the projection, which asks Kafka for the end offsets, fetches what's new and writes it to Redis. A repository has one `projecting` mutex, so a run covers every partition the node owns, and runs take turns. A request that arrives during a run waits for it to end, and then for the next one. That's why `GET /cart/{id}`, which only reads, took 400 milliseconds at the median over the whole test. #31 is about what one run costs, and this item is about runs taking turns. Kafka stayed near a full core of CPU the whole time, which fits every run asking it for offsets and records *(inferred)*.
+**Decisions.** *2026-11-13: run only on Kafka, Redis and OpenSearch, and drop `InMemoryEventLog`, `InMemoryStore` and `InMemorySearchIndex`, so there's one way of running.* *2026-11-13: every test runs on the real servers, in Testcontainers, rather than keeping the in-memory versions as test fixtures.* *2026-11-13: keep the ports, `EventLog`, `Store` and `SearchIndex`, so infrastructure still sees only them, and a test fake can wrap a real one.* So `commerce-infrastructure`'s tests need test dependencies on the Kafka, Redis and OpenSearch modules' test fixtures, while its main code still doesn't.
 
-**Direction.** Let a run that starts while another is going pick up from where that one ends. Timing a run first (#55) would show which part of it costs most.
+Before starting, `./gradlew check` took about 2.5 to 3 minutes. On the shared containers, a test that opens every topic, with one or two partitions, takes 0.7 to 0.9 seconds before it does anything, 3 seconds with twelve, and building the application on them 0.3 more. Seeding the small shop takes about 0.85 seconds, and a first cart change 0.1, where in memory both are a few milliseconds. `commerce-infrastructure` has 394 tests, so run one after another they'd take 8 to 10 minutes *(inferred)*, unless tests open only the topics they use and test classes run in parallel.
 
-**Decisions.** *2026-11-13: try a run per partition.* We built it, with a kept Kafka reader for each partition, and it was slower: at 20 shoppers a second the p95 went from about 0.3 seconds to about 4. Runs of different partitions can't share their requests to Kafka, so each repository asked for end offsets and fetched up to twelve times where it had once, and Kafka reached a full core at 20 shoppers a second rather than 120. Reads that run only the partitions of the keys they ask for got about half of that back. *2026-11-13: go back to one run at a time, so the requests stay shared, and overlap runs instead: the next run starts from where the current one has read to while the current one is still writing, and each stream's waiters go as soon as its events are written.*
-
-- [x] Time the parts of a run under load, to see what overlapping would save. Reading Kafka took 5 to 16 ms, writing to Redis 10 to 40 ms even for one or two events, and applying about 3 ms an event, mostly reading Redis. The writes were waiting for one another, on the one connection Redis had for writing. *2026-11-13: fix that first.* With eight connections for writing, a write no longer waits for another, and at 80 shoppers a second the p95 fell from 4.0 seconds to 1.8, and the slowest request from 16 seconds to 4. A write still took 5 to 10 ms under load, against 1 ms on a quiet server, which is the server being busy rather than Redis *(inferred)*.
-- [x] Time the parts of a run again, now that writes don't wait for each other. With the ramp at 20, 40, 80 and 120 shoppers a second, it kept up to 80 (p95 1.9 seconds) and fell behind at 120 (p95 9.6 seconds). The machine's eight cores were busy the whole time, from the first step, with the server using about half and Kafka, OpenSearch, Redis and the shoppers the rest, so a load test on one machine is measuring the machine as much as the server. Carts were the slowest repository by far: applying took 2.5 to 3.6 ms an event, mostly the read of each cart's previous event to move it in `BY_LAST_CHANGE`, and at 120 a carts run held 174 events and took 800 ms, with waiters waiting 1.5 seconds. Stock was next, at about 3.5 ms an event. Every other repository's run stayed under 100 ms. A waiter waited about twice a run, for the one going and then its own. In a CPU profile of the server, decoding stored state took 12%, nearly all inventory items and products read for carts, logging every topic in `EventLogger` 4%, and `KafkaOwnership.owned()` 3%.
-- [x] Decide what to do next. *2026-11-13: read what a batch's events need in one request first, since it shortens runs, and so the wait for them too, without adding work to a machine that's out of CPU.*
-- [x] Read ahead in `StoreBatch`, with each repository naming what its events read. Applying a carts batch fell from 2.4 to 3.6 ms an event to 0.3 to 0.5, so 65 events took 22 ms where 174 had taken 630, and the other repositories fell from about 3 ms an event to 1 to 3, as they have fewer events to share the one request. A batch is now mostly its write, 30 to 70 ms under load.
-- [x] Compare it with the build before, alternating runs with the same seed. Read ahead had the lower p95 at 120 shoppers a second in both pairs (4.9 and 3.3 seconds, against 5.6 and 10.7), but two runs of the same build differed by twice, so the load test on this machine can't say by how much. The machine was using a gigabyte of swap, and its eight cores were busy from the first step.
-- [ ] Decide whether overlapping runs is still worth it, now that a run is mostly its write
-- [ ] Overlap runs in `EventSourcedRepository`
-- [ ] Update `docs/processes.md` and #31, #52 and #53 where they describe one run
-- [ ] `./gradlew check`
-- [ ] Run the load test again and compare with 40 to 80 shoppers a second
+- [x] Test support. Tests run on JUnit 5, with test classes in parallel and a 2 minute timeout for each test. `TestLogs` in `commerce-kafka`'s fixtures opens a test's own logs, each topic made when first asked for, with two partitions. `RedisTestServer.store` and `OpenSearchTestServer.index` give a store and an index of their own. `TestServers` in `commerce-infrastructure`'s fixtures puts them together for a test, which closes it in an `@AfterTest`, with helpers such as `servers.cartRepository()`. `runUntilSettled` goes by the backlog, and `runWhenReady` runs a subscription once there's something to do.
+- [x] Move `commerce-infrastructure`'s tests onto the real servers, and stop the repositories defaulting to the in-memory log and store. Its 394 tests take about 4 minutes, against seconds in memory. Tests that ran a subscription once straight after publishing now wait with `runWhenReady` or `runUntilSettled`, a test that checked a snapshot was the same object now counts the events read instead, and a test of keys in different partitions finds keys that are, since Kafka hashes keys differently.
+- [ ] Move `commerce-app`'s tests, such as `ServerTest`, `StoreCodecsTest` and the restart and cluster tests
+- [ ] Hold each port's contract only against the real one, and delete `InMemoryEventLogTest`, `InMemoryStoreTest` and the in-memory search index's test
+- [ ] Remove the in-memory implementations, the defaults that pick them in `Topics`, the repositories and `Dependencies`, and the fallback in `main.kt`, so `./gradlew run` needs the servers, as `./start.sh` starts them
+- [ ] Update `README.md`, `docs/` and the stack and test instructions in `CLAUDE.md`
+- [ ] `./gradlew check`, and compare how long it takes
 
 ## Planned and proposed
 
@@ -289,6 +284,22 @@ A product's past versions and its history are rebuilt from its creation, so they
 
 **Direction.** Products would need snapshots of their own, every so many versions, if one were edited very often. Keeping each version under its own key would make `findVersion` one read, at the cost of a copy of the product for each edit.
 
+#### #51. A repository brings its copy up to date one run at a time
+
+**Accepted** · Infrastructure
+
+Before every read or save of an aggregate, its repository runs the projection, which asks Kafka for the end offsets, fetches what's new and writes it to Redis. A repository has one `projecting` mutex, so a run covers every partition the node owns, and runs take turns. A request that arrives during a run waits for it to end, and then for the next one. See [Processes](docs/processes.md).
+
+In a load test on 2026-11-13, with the shoppers, Kafka, OpenSearch and Redis on one laptop, the shop kept up at 80 shoppers a second and fell behind at 120. Most requests that were slow were waiting for the projection. That's now about 100 to 300 ms at 120 shoppers a second, where a run takes about 90 ms. So a request waits longer than two runs would take, and the rest is probably the server queueing for a CPU on a machine whose eight cores are all busy *(inferred)*.
+
+**Decisions.**
+
+- *2026-11-13: try a run per partition.* It was slower: at 20 shoppers a second the p95 went from about 0.3 seconds to about 4. Runs of different partitions can't share their requests to Kafka, so each repository asked for end offsets and fetched up to twelve times where it had once, and Kafka reached a full core at 20 shoppers a second rather than 120.
+- *2026-11-13: time a run first, and fix what it shows.* Writes waited for one another on Redis's one connection for writing, and applying an event read Redis one value at a time. Several connections for writing, and reading what a batch needs in one request, fixed both, and they're described in [Processes](docs/processes.md).
+- *2026-11-13: keep runs taking turns, rather than overlapping them.* We built a run that writes its last batch while the next one reads, applying its own on top of it. Over two pairs of runs, it shortened the wait at 120 shoppers a second by about a fifth at best, and lengthened it at 80. That gain didn't justify what it added to `EventSourcedRepository`. Worth trying again on a machine that isn't short of CPU, once a load test can be repeated (#57).
+
+**Direction.** The CPU is where the time goes now. In a profile of the server under load, decoding stored state took 12% of it, nearly all inventory items and products read for carts, logging every topic in `EventLogger` 4%, and `KafkaOwnership.owned()` 3%, mostly building maps on every call.
+
 #### #52. A save holds its aggregate's lock while it waits for the projection
 
 **Open** · Infrastructure
@@ -304,6 +315,14 @@ A save takes a lock from a set of 256, picked by the aggregate's key, and holds 
 The shoppers' report says which route is slow, and a coroutine dump says where requests wait (see [Shoppers](docs/shoppers.md)). Neither says how long each step takes. A dump counts coroutines at one moment, so it showed that most slow requests were waiting for the projection (#51), but not whether a run spends its time on Kafka's offsets, the fetch or the write to Redis.
 
 **Direction.** Time the lock, the write to the topic, each part of the projection and a request forwarded to another node, and report them as percentiles. Putting an event on the operations topic for every save would add to the load it measures, so it's probably counters that the admin page or the shoppers' report reads.
+
+#### #57. A load test sends different requests each time it runs
+
+**Open** · Load testing
+
+The shoppers make their choices from a seed, but what they do next depends on the server's answers: a shopper whose checkout is refused, or whose card is declined, does something else. How many are refused changes from run to run, from 1,315 to 1,956 conflicts in four runs with one seed, so the runs send different requests. On 2026-11-13 four runs with one seed sent between 447 and 624 requests a second at 120 shoppers a second, and two runs of the same build differed by twice in their p95. That made a change of a fifth impossible to see. Running the shoppers on the same machine as the server makes it worse, since they compete for its CPU. See [Shoppers](docs/shoppers.md).
+
+**Direction.** Let the shoppers send a fixed script of requests that doesn't depend on the answers, made once from a seed, so every run sends the same ones at the same times. Running the shoppers on another machine would help as well.
 
 ### Bounded contexts
 

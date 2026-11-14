@@ -45,19 +45,19 @@ class KafkaTopics private constructor(private val connection: KafkaConnection, c
 
     private val logs = mutableListOf<KafkaEventLog<*>>()
 
-    val sales: EventLog<SalesIntegrationEvent> = log(TopicSpecs.sales, SalesAvro)
-    val inventory: EventLog<InventoryIntegrationEvent> = log(TopicSpecs.inventory, InventoryAvro)
-    val payments: EventLog<PaymentsIntegrationEvent> = log(TopicSpecs.payments, PaymentsAvro)
-    val carts: EventLog<CartEvent> = log(TopicSpecs.carts, CartAvro)
-    val checkouts: EventLog<CheckoutEvent> = log(TopicSpecs.checkouts, CheckoutAvro)
-    val orders: EventLog<OrderEvent> = log(TopicSpecs.orders, OrderAvro)
-    val products: EventLog<ProductEvent> = log(TopicSpecs.products, ProductAvro)
-    val attributes: EventLog<AttributeEvent> = log(TopicSpecs.attributes, AttributeAvro)
-    val stock: EventLog<InventoryEvent> = log(TopicSpecs.stock, StockAvro)
-    val reservations: EventLog<ReservationEvent> = log(TopicSpecs.reservations, ReservationAvro)
-    val paymentWebhooks: EventLog<PaymentEvent> = log(TopicSpecs.paymentWebhooks, PaymentWebhookAvro)
-    val deadLetters: EventLog<DeadLetterEvent> = log(TopicSpecs.deadLetters, DeadLetterAvro)
-    val operations: EventLog<OperationRecord> = log(TopicSpecs.operations, OperationAvro)
+    val sales: EventLog<SalesIntegrationEvent> = log(TopicSpecs.sales)
+    val inventory: EventLog<InventoryIntegrationEvent> = log(TopicSpecs.inventory)
+    val payments: EventLog<PaymentsIntegrationEvent> = log(TopicSpecs.payments)
+    val carts: EventLog<CartEvent> = log(TopicSpecs.carts)
+    val checkouts: EventLog<CheckoutEvent> = log(TopicSpecs.checkouts)
+    val orders: EventLog<OrderEvent> = log(TopicSpecs.orders)
+    val products: EventLog<ProductEvent> = log(TopicSpecs.products)
+    val attributes: EventLog<AttributeEvent> = log(TopicSpecs.attributes)
+    val stock: EventLog<InventoryEvent> = log(TopicSpecs.stock)
+    val reservations: EventLog<ReservationEvent> = log(TopicSpecs.reservations)
+    val paymentWebhooks: EventLog<PaymentEvent> = log(TopicSpecs.paymentWebhooks)
+    val deadLetters: EventLog<DeadLetterEvent> = log(TopicSpecs.deadLetters)
+    val operations: EventLog<OperationRecord> = log(TopicSpecs.operations)
 
     // Joins the group once every log is made, since a partition it's assigned is claimed in each
     private val kafkaOwnership = KafkaOwnership(connection, connection.topicName(KafkaConnection.OWNERSHIP), claims) { stream, epoch ->
@@ -66,8 +66,8 @@ class KafkaTopics private constructor(private val connection: KafkaConnection, c
 
     val ownership: Ownership = kafkaOwnership
 
-    private fun <E : Any> log(spec: TopicSpec<E>, mapping: AvroMapping<E>): EventLog<E> =
-        KafkaEventLog(spec, mapping, connection).also { logs.add(it) }
+    private fun <E : Any> log(spec: TopicSpec<E>): EventLog<E> =
+        KafkaEventLog(spec, mappingOf(spec), connection).also { logs.add(it) }
 
     // Leaving the group first hands this node's partitions on before its connection closes
     override fun close() {
@@ -77,6 +77,28 @@ class KafkaTopics private constructor(private val connection: KafkaConnection, c
     }
 
     companion object {
+        // How each topic's events are written, by its name
+        private val MAPPINGS: Map<String, AvroMapping<*>> = mapOf(
+            TopicSpecs.sales.name to SalesAvro,
+            TopicSpecs.inventory.name to InventoryAvro,
+            TopicSpecs.payments.name to PaymentsAvro,
+            TopicSpecs.carts.name to CartAvro,
+            TopicSpecs.checkouts.name to CheckoutAvro,
+            TopicSpecs.orders.name to OrderAvro,
+            TopicSpecs.products.name to ProductAvro,
+            TopicSpecs.attributes.name to AttributeAvro,
+            TopicSpecs.stock.name to StockAvro,
+            TopicSpecs.reservations.name to ReservationAvro,
+            TopicSpecs.paymentWebhooks.name to PaymentWebhookAvro,
+            TopicSpecs.deadLetters.name to DeadLetterAvro,
+            TopicSpecs.operations.name to OperationAvro
+        )
+
+        /** How [spec]'s events are written, for one of the application's topics */
+        @Suppress("UNCHECKED_CAST")
+        internal fun <E : Any> mappingOf(spec: TopicSpec<E>): AvroMapping<E> =
+            MAPPINGS[spec.name] as AvroMapping<E>? ?: throw IllegalArgumentException("${spec.name} isn't one of the application's topics")
+
         // Every refused request adds to it, so it keeps only the last week
         private val OPERATIONS_RETENTION = 7.days
 

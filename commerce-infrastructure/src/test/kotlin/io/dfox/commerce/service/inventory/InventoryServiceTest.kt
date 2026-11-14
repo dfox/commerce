@@ -1,5 +1,7 @@
 package io.dfox.commerce.service.inventory
 
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -23,7 +25,6 @@ import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.minutes
 import io.dfox.commerce.service.RecordingServiceLog
 import kotlin.time.Instant
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.storeIn
 import io.dfox.commerce.infrastructure.messaging.events
@@ -31,10 +32,15 @@ import io.dfox.commerce.infrastructure.inventory.EventSourcedRestockRepository
 
 class InventoryServiceTest {
 
+    private val servers = TestServers()
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val lamp = ProductId.random()
-    private val inventoryLog = InMemoryEventLog(TopicSpecs.inventory)
-    private val repository = testInventory(restocks = EventSourcedRestockRepository(storeIn(inventoryLog)))
+    private val inventoryLog = servers.log(TopicSpecs.inventory)
+    private val repository = servers.testInventory(restocks = EventSourcedRestockRepository(storeIn(inventoryLog), servers.store))
     private val service = InventoryService(repository, RecordingServiceLog()) { at }
 
     private fun accepted(quantity: Int): ReturnAccepted {

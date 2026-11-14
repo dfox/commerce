@@ -1,5 +1,9 @@
 package io.dfox.commerce.shoppers
 
+import io.dfox.commerce.dependencies
+import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.Dependencies
 import io.dfox.commerce.http.configureRouting
 import io.dfox.commerce.http.configureSerialization
@@ -15,9 +19,14 @@ import kotlin.time.Duration.Companion.seconds
 
 class ShoppersTest {
 
+    private val servers = TestServers()
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
     /** Runs [settings]' shoppers against the seeded shop, in this process, and returns what they did */
     private fun shop(settings: Settings, check: (RunSummary, List<String>) -> Unit) = testApplication {
-        val dependencies = Dependencies().seeded()
+        val dependencies = servers.dependencies().seeded()
         application {
             configureSerialization()
             val _ = dependencies.messaging.launchIn(this)

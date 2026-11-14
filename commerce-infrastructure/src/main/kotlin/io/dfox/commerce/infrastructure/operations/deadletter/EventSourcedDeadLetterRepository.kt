@@ -8,11 +8,9 @@ import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.operations.deadletter.*
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.EventSourcedAggregateRepository
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.ValueSpec
 
@@ -24,9 +22,8 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  * Subscriptions view needn't read them all.
  */
 class EventSourcedDeadLetterRepository(
-    deadLetters: AggregateLog<DeadLetterEvent> =
-        AggregateLog(InMemoryEventLog(TopicSpecs.deadLetters)),
-    store: Store = InMemoryStore()
+    deadLetters: AggregateLog<DeadLetterEvent>,
+    store: Store
 ) : EventSourcedAggregateRepository<DeadLetterId, DeadLetterEvent, DeadLetterRepositoryError>(
     aggregates = deadLetters,
     store,

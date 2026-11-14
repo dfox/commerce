@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.payments
 
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.payments.RefundAlreadyRecorded
@@ -8,15 +10,19 @@ import io.dfox.commerce.domain.payments.published.RefundRejected
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
 import io.dfox.commerce.infrastructure.messaging.storeIn
 
 class EventSourcedRefundRepositoryTest {
 
-    private val payments = InMemoryEventLog(TopicSpecs.payments)
-    private val repository = EventSourcedRefundRepository(storeIn(payments))
+    private val servers = TestServers()
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
+    private val payments = servers.log(TopicSpecs.payments)
+    private val repository = EventSourcedRefundRepository(storeIn(payments), servers.store)
 
     @Test
     fun testRecordsAndPublishesAnOutcomeOnlyOnce() = runBlocking {

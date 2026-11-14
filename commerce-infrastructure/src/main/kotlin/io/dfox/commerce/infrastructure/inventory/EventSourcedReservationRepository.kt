@@ -9,12 +9,10 @@ import io.dfox.commerce.domain.inventory.*
 import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedAggregateRepository
 import io.dfox.commerce.infrastructure.messaging.StripedLocks
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.ValueSpec
 import kotlin.time.Instant
@@ -29,9 +27,8 @@ import kotlin.time.Instant
  * holder's latest reservation and is saved. With one writer, that's enough.
  */
 class EventSourcedReservationRepository(
-    reservations: AggregateLog<ReservationEvent> =
-        AggregateLog(InMemoryEventLog(TopicSpecs.reservations)),
-    store: Store = InMemoryStore()
+    reservations: AggregateLog<ReservationEvent>,
+    store: Store
 ) : EventSourcedAggregateRepository<ReservationId, ReservationEvent, ReservationRepositoryError>(
     aggregates = reservations,
     store,

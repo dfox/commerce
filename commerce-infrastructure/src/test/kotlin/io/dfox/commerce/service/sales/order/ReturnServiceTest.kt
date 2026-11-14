@@ -1,5 +1,8 @@
 package io.dfox.commerce.service.sales.order
 
+import io.dfox.commerce.infrastructure.deadLetterRepository
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -32,7 +35,6 @@ import io.dfox.commerce.domain.sales.order.ReturnStatus
 import io.dfox.commerce.domain.sales.order.UnexpectedReturnStatus
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.inventory.testInventory
@@ -66,27 +68,32 @@ import io.dfox.commerce.infrastructure.inventory.EventSourcedRestockRepository
  */
 class ReturnServiceTest {
 
+    private val servers = TestServers(partitions = 1, retryDelay = Duration.ZERO)
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val lamp = ProductId.random()
-    private val webhooks = webhooks()
-    private val processor = FakePaymentProcessor(storeIn(webhooks)) { at }
+    private val webhooks = servers.webhooks()
+    private val processor = FakePaymentProcessor(storeIn(webhooks), servers.store) { at }
     private val serviceLog = RecordingServiceLog()
     private val unreachable = UnreachablePaymentProcessor(processor, down = false)
 
     // A failed event can be tried again straight away, so runUntilSettled doesn't have to wait
-    private val salesLog = InMemoryEventLog(TopicSpecs.sales, retryDelay = Duration.ZERO)
-    private val inventoryLog = InMemoryEventLog(TopicSpecs.inventory, retryDelay = Duration.ZERO)
-    private val paymentsLog = InMemoryEventLog(TopicSpecs.payments, retryDelay = Duration.ZERO)
-    private val ordersLog = InMemoryEventLog(TopicSpecs.orders, retryDelay = Duration.ZERO)
-    private val orderRepository = EventSourcedOrderRepository(storeIn(ordersLog))
+    private val salesLog = servers.log(TopicSpecs.sales)
+    private val inventoryLog = servers.log(TopicSpecs.inventory)
+    private val paymentsLog = servers.log(TopicSpecs.payments)
+    private val ordersLog = servers.log(TopicSpecs.orders)
+    private val orderRepository = EventSourcedOrderRepository(storeIn(ordersLog), servers.store)
 
     // Translated once, whichever generation reads sales, so sales holds each event once
     private val salesFromOrders = salesTranslator("sales-from-orders", ordersLog, salesLog, OrderEvent.Companion::integrationEventFor)
-    private val inventory = testInventory(restocks = EventSourcedRestockRepository(storeIn(inventoryLog)))
+    private val inventory = servers.testInventory(restocks = EventSourcedRestockRepository(storeIn(inventoryLog), servers.store))
 
     private val service = ReturnService(orderRepository, serviceLog) { at }
     private val inventoryService = InventoryService(inventory, serviceLog) { at }
-    private val refundService = RefundService(unreachable, EventSourcedRefundRepository(storeIn(paymentsLog)), serviceLog)
+    private val refundService = RefundService(unreachable, EventSourcedRefundRepository(storeIn(paymentsLog), servers.store), serviceLog)
 
     /**
      * Every subscription that takes part in a return. A new [generation] makes new consumer groups,
@@ -100,7 +107,8 @@ class ReturnServiceTest {
                 Subscription("payments-from-sales$generation", salesLog, serviceLog) { refundService.handle(it) },
                 Subscription("sales-from-inventory$generation", inventoryLog, serviceLog) { service.handle(it) },
                 Subscription("sales-from-payments$generation", paymentsLog, serviceLog) { service.handle(it) }
-            )
+            ),
+            deadLetters = servers.deadLetterRepository()
         )
 
     private val running = messaging()

@@ -8,11 +8,9 @@ import io.dfox.commerce.domain.catalog.attribute.*
 import io.dfox.commerce.infrastructure.avro.AttributeAvro
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.EventSourcedAggregateRepository
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.IndexMembers
 import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.store.InMemoryStore
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.ValueSpec
 
@@ -22,8 +20,8 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
  * Nothing about an attribute has to be unique, so its own lock is all a save needs.
  */
 class EventSourcedAttributeRepository(
-    attributes: AggregateLog<AttributeEvent> = AggregateLog(InMemoryEventLog(TopicSpecs.attributes)),
-    store: Store = InMemoryStore()
+    attributes: AggregateLog<AttributeEvent>,
+    store: Store
 ) : EventSourcedAggregateRepository<AttributeId, AttributeEvent, AttributeRepositoryError>(
     aggregates = attributes,
     store,

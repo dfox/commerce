@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.catalog.product
 
+import kotlin.test.AfterTest
+import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.*
 import io.dfox.commerce.domain.catalog.product.*
@@ -16,7 +18,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Instant
-import io.dfox.commerce.infrastructure.messaging.InMemoryEventLog
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
 import io.dfox.commerce.infrastructure.messaging.FailingLog
@@ -24,10 +25,15 @@ import io.dfox.commerce.infrastructure.messaging.storeIn
 
 class EventSourcedProductRepositoryTest {
 
+    private val servers = TestServers()
+
+    @AfterTest
+    fun closeServers() = servers.close()
+
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val id = ProductId.random()
-    private val products = InMemoryEventLog(TopicSpecs.products)
-    private val repository = EventSourcedProductRepository(storeIn(products))
+    private val products = servers.log(TopicSpecs.products)
+    private val repository = EventSourcedProductRepository(storeIn(products), servers.store)
 
     private fun created(id: ProductId = this.id, sku: String = "SKU-1", name: String = "Lamp") =
         Product.create(
@@ -175,7 +181,7 @@ class EventSourcedProductRepositoryTest {
         repository.save(created()).unwrap()
         repository.save(updated(1, "Desk Lamp")).unwrap()
 
-        val rebuilt = EventSourcedProductRepository(storeIn(products))
+        val rebuilt = EventSourcedProductRepository(storeIn(products), servers.store)
 
         assertEquals(repository.findById(id), rebuilt.findById(id))
         assertEquals("Lamp", rebuilt.findVersion(id, 0)?.name)
@@ -185,7 +191,7 @@ class EventSourcedProductRepositoryTest {
 
     @Test
     fun testAProductThatWasntRecordedGivesItsSkuBack() = runBlocking {
-        val refusing = EventSourcedProductRepository(storeIn(FailingLog(products, lands = false)))
+        val refusing = EventSourcedProductRepository(storeIn(FailingLog(products, lands = false)), servers.store)
 
         val _ = assertFailsWith<IllegalStateException> { refusing.save(created()) }
 
