@@ -288,8 +288,8 @@ class ClusterTest {
 
     @Test
     fun testNodesStartingAgainTogetherFindTheShopTheySeededWithoutWaitingForEachOther() = runBlocking {
-        // The nodes that seeded it have stopped. Seeding again finds each product by its SKU,
-        // which catches up both nodes' copies, so each new node needs the other to answer.
+        // The nodes that seeded it have stopped. Seeding again tries every attribute, some of
+        // which the other node owns and saves, so each new node needs the other to answer.
         transport.nodes.clear()
         val again = start()
 

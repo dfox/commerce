@@ -94,9 +94,9 @@ What goes over the wire is Avro, in `remote.avdl`. A save sends its event as the
 
 Each node has an address. `COMMERCE_PORT` sets the port, 8080 unless it's set, and `COMMERCE_ADDRESS` sets where other nodes reach it, `http://localhost` and the port unless it's set. Nodes can only find each other with both Kafka and Redis, since they share the store.
 
-## Reads ask the owner to catch up
+## A handler's reads ask the owner to catch up
 
-When a node reads something in another node's partition, it first asks the owner to bring its copy up to date, and then reads the shared store. That way it sees every event the topic had when it asked. A list asks every other node. Comparing the copy's position with the end of the topic wouldn't work, since claim markers and fenced records take up offsets that the copy's position never reaches *(inferred)*.
+When a handler reads something in another node's partition, it first asks the owner to bring its copy up to date, and then reads the shared store. That way it sees every event the topic had when it asked, as [Processes](processes.md) explains. A list asks every other node. Comparing the copy's position with the end of the topic wouldn't work, since claim markers and fenced records take up offsets that the copy's position never reaches *(inferred)*. Other reads, such as a shopper's, just read the shared store, which every save has written to by the time it returns, whichever node made it.
 
 ## Keys kept in one partition
 
@@ -124,7 +124,7 @@ Fixtures have no IDs of their own. Each product is seeded by the owner of its SK
 
 Nodes starting together share the partitions out a few times while they join, and that can move a product's SKU from a node that hasn't reached it yet to one that's already gone past it. So a node goes through the products it owns again until its partitions stay the same for a whole pass. Attributes are different: there are only six, and a product needs its attributes whichever node seeds it, so every node tries every one, and a second try is refused as already there. A save that another node owns can come back refused, so every repository's refusals, attributes' included, can be sent between nodes.
 
-Seeding still needs the other nodes now and then. On a restart, every product's save is refused as a duplicate, and finding the product by its SKU catches up every node's copy first. Say all three nodes start together. If each one seeded before its server started, each would ask the others to catch up, and none of them would answer, since none of their servers were up yet. They'd all give up after about 20 seconds. So `CommerceNode.start` starts the server first, then calls `Dependencies.seedShop`, and only then starts the subscriptions, the logger and the sweeps, since the sales and the search are built before their subscriptions run. Shoppers can reach a node while it seeds, so on a first start the products show up as they're saved.
+Seeding still needs the other nodes. Every node tries every attribute, and an attribute that another node owns is saved there. Say all three nodes start together. If each one seeded before its server started, each would send the others its saves, and none of them would answer, since none of their servers were up yet. They'd all give up after about 20 seconds. So `CommerceNode.start` starts the server first, then calls `Dependencies.seedShop`, and only then starts the subscriptions, the logger and the sweeps, since the sales and the search are built before their subscriptions run. Shoppers can reach a node while it seeds, so on a first start the products show up as they're saved.
 
 ## Background work
 

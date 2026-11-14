@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#63**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#65**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -280,11 +280,11 @@ Saving a product doesn't check that its attributes exist, so a product seeded wi
 
 **Direction.** A node could seed a stream's products when it takes the stream over, rather than once as it starts. Saving a product could refuse an attribute that doesn't exist.
 
-#### #31. Every save and every read reads its topic
+#### #31. Every save and every handler's read reads its topic
 
 **Accepted** · Infrastructure
 
-A save waits until the projection has read its event back from the topic, and a read first brings the copy up to the topic's end, so that a context hearing of a change sees it in the copy it reads. On Kafka that's a seek, a request for the end offsets and a fetch on the reader kept for its partition, so a checkout's dozen saves take a few hundred milliseconds more than writing alone, and each read a few milliseconds. Every save also reads its partition's latest claim from Redis, so that a node that has lost its partition can't count its write as saved. With more than one node, a read of another node's partition asks that node to catch up first, which is a request to it, and a list asks every other node. Saves and reads of one stream waiting together share a run. A record the broker has confirmed can still show a moment later to a reader *(inferred)*, so a handler can now and then read a copy just short of what it heard of, and its event is tried again a moment later. See [Processes](docs/processes.md).
+A save waits until the projection has read its event back from the topic, and a handler's read first brings the copy up to the topic's end, so that a context hearing of a change sees it in the copy it reads. Other reads take the copy as it is. On Kafka that's a seek, a request for the end offsets and a fetch on the reader kept for its partition, so a checkout's dozen saves take a few hundred milliseconds more than writing alone, and each handler's read a few milliseconds. Every save also reads its partition's latest claim from Redis, so that a node that has lost its partition can't count its write as saved. With more than one node, a handler's read of another node's partition asks that node to catch up first, which is a request to it, and a list asks every other node. Saves and reads of one stream waiting together share a run. A record the broker has confirmed can still show a moment later to a reader *(inferred)*, so a handler can now and then read a copy just short of what it heard of, and its event is tried again a moment later. See [Processes](docs/processes.md).
 
 #### #32. Some reads still return everything
 
@@ -298,7 +298,7 @@ A product's past versions and its history are rebuilt from its creation, so they
 
 **Accepted** · Infrastructure
 
-Before every read or save of an aggregate, its repository runs the projection, which asks Kafka for the end offsets, fetches what's new and writes it to Redis. A repository has one `projecting` mutex, so a run covers every partition the node owns, and runs take turns. A request that arrives during a run waits for it to end, and then for the next one. See [Processes](docs/processes.md).
+Before every save of an aggregate, and every read a handler makes, its repository runs the projection, which asks Kafka for the end offsets, fetches what's new and writes it to Redis. A repository has one `projecting` mutex, so a run covers every partition the node owns, and runs take turns. A request that arrives during a run waits for it to end, and then for the next one. See [Processes](docs/processes.md).
 
 In a load test on 2026-11-13, with the shoppers, Kafka, OpenSearch and Redis on one laptop, the shop kept up at 80 shoppers a second and fell behind at 120. Most requests that were slow were waiting for the projection. That's now about 100 to 300 ms at 120 shoppers a second, where a run takes about 90 ms. So a request waits longer than two runs would take, and the rest is probably the server queueing for a CPU on a machine whose eight cores are all busy *(inferred)*.
 
@@ -307,8 +307,9 @@ In a load test on 2026-11-13, with the shoppers, Kafka, OpenSearch and Redis on 
 - *2026-11-13: try a run per partition.* It was slower: at 20 shoppers a second the p95 went from about 0.3 seconds to about 4. Runs of different partitions can't share their requests to Kafka, so each repository asked for end offsets and fetched up to twelve times where it had once, and Kafka reached a full core at 20 shoppers a second rather than 120.
 - *2026-11-13: time a run first, and fix what it shows.* Writes waited for one another on Redis's one connection for writing, and applying an event read Redis one value at a time. Several connections for writing, and reading what a batch needs in one request, fixed both, and they're described in [Processes](docs/processes.md).
 - *2026-11-13: keep runs taking turns, rather than overlapping them.* We built a run that writes its last batch while the next one reads, applying its own on top of it. Over two pairs of runs, it shortened the wait at 120 shoppers a second by about a fifth at best, and lengthened it at 80. That gain didn't justify what it added to `EventSourcedRepository`. Worth trying again on a machine that isn't short of CPU, once a load test can be repeated (#57).
+- *2026-11-14: only a handler's reads catch up first.* Reads from requests had been waiting for runs too, and on a cluster asking other nodes to catch up, so they queued behind each other and held up the saves. With three nodes and about 40 shoppers arriving a second, the median request went from 23 seconds, with no shopper paying, to 2 seconds, with over 900 paying. [Processes](docs/processes.md) describes it. Saves are now what's slow: at that load adding an item took 7 seconds at the median, waiting for runs while holding their locks (#52).
 
-**Direction.** The CPU is where the time goes now. In a profile of the server under load, decoding stored state took 12% of it, nearly all inventory items and products read for carts, logging every topic in `EventLogger` 4%, and `KafkaOwnership.owned()` 3%, mostly building maps on every call.
+**Direction.** Time each step of a save (#55), since saves are what wait for runs now. In a profile of the server under load, decoding stored state took 12% of it, nearly all inventory items and products read for carts, logging every topic in `EventLogger` 4%, and `KafkaOwnership.owned()` 3%, mostly building maps on every call.
 
 #### #52. A save holds its aggregate's lock while it waits for the projection
 
@@ -332,7 +333,25 @@ The shoppers' report says which route is slow, and a coroutine dump says where r
 
 The shoppers make their choices from a seed, but what they do next depends on the server's answers: a shopper whose checkout is refused, or whose card is declined, does something else. How many are refused changes from run to run, from 1,315 to 1,956 conflicts in four runs with one seed, so the runs send different requests. On 2026-11-13 four runs with one seed sent between 447 and 624 requests a second at 120 shoppers a second, and two runs of the same build differed by twice in their p95. That made a change of a fifth impossible to see. Running the shoppers on the same machine as the server makes it worse, since they compete for its CPU. See [Shoppers](docs/shoppers.md).
 
+Until 2026-11-14 the shoppers all ran on one thread, so a busy run let them in late, and fewer arrived than it said: runs asked for 30 and 60 a second had 9 to 16. The rates in older results, such as #51's, are what was asked for, not what arrived.
+
 **Direction.** Let the shoppers send a fixed script of requests that doesn't depend on the answers, made once from a seed, so every run sends the same ones at the same times. Running the shoppers on another machine would help as well.
+
+#### #63. A cut-off run says the shop doesn't add up
+
+**Open** · Load testing
+
+When the shop falls behind, the shoppers still in it when the run's minute of grace ends are cut off, and a request that takes longer than 30 seconds counts as one with no answer. A shopper whose payment went through without them hearing back isn't counted as paid, though the sales count the order, so the report says the shop doesn't add up. On 2026-11-14 a run at 60 shoppers a second counted 902 orders paid and 1,018 in the sales, with 224 shoppers cut off and 112 requests timed out. Most likely nothing was lost, but the report can't tell that from a real mismatch *(inferred: the orders weren't matched one by one)*.
+
+**Direction.** The report could count a shopper whose completing request got no answer as unknown, and check that the sales lie between the paid and the paid plus the unknown.
+
+#### #64. A cluster that has just started is slow for a while
+
+**Open** · Cluster
+
+Right after `./start-cluster.sh`, requests take seconds, because the seed is still saving products while shoppers arrive, and every node's projections and caches are cold. In a run at 50 shoppers a second on 2026-11-14 started straight away, `GET /products` took 7 seconds at the median. Load tests wait 45 seconds after the cluster answers before starting, which hides it *(inferred: not timed separately)*.
+
+**Direction.** Hold the balancer off a node until it has seeded, or let `GET /products` answer from the search before the seed is done. Measure first, with #55.
 
 ### Bounded contexts
 

@@ -308,8 +308,8 @@ open class Dependencies(
      * nodes starting together don't wait for each other. A product is seeded by the owner of its
      * SKU, since the catalog keeps it there, and its stock has the same key as the product.
      *
-     * It still reads from other nodes, as finding a product by its SKU catches up every node's
-     * copy first, so a node only seeds once it answers the others. Nodes that started together and
+     * It still sends saves to other nodes, as every node tries every attribute, and one that
+     * another node owns is saved there, so a node only seeds once it answers the others. Nodes that started together and
      * seeded as they were made would each wait for the others to answer, and none would. The
      * subscriptions start once it's done, since the sales and the search are built before theirs run.
      *

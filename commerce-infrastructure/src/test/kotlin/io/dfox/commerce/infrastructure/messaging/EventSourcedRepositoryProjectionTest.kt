@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -170,6 +171,9 @@ class EventSourcedRepositoryProjectionTest {
         return first to second
     }
 
+    /** Runs [block] as a subscription's handler does, reading the store once it has caught up */
+    private suspend fun <T> caughtUp(block: suspend () -> T): T = withContext(CaughtUpReads.element) { block() }
+
     private fun puts(changes: StoreChanges) = changes.changes.filterIsInstance<StoreChanges.Change.Put<*>>()
 
     @Test
@@ -211,7 +215,7 @@ class EventSourcedRepositoryProjectionTest {
     }
 
     @Test
-    fun testAReadSeesAnEventThatReachedTheTopicBeforeTheRepositoryProjectedIt() = runBlocking {
+    fun testAHandlersReadSeesAnEventThatReachedTheTopicBeforeTheRepositoryProjectedIt() = runBlocking {
         val counts = MessageCounts(log, store)
         counts.save(message("a"))
 
@@ -219,7 +223,20 @@ class EventSourcedRepositoryProjectionTest {
         // hear of it, and the projection writing it to the store
         log.publish(message("a"))
 
-        assertEquals(2, counts.findCount("a"))
+        assertEquals(2, caughtUp { counts.findCount("a") })
+    }
+
+    @Test
+    fun testAReadOutsideAHandlerTakesTheStoreAsItIs() = runBlocking {
+        val counts = MessageCounts(log, store)
+        counts.save(message("a"))
+
+        log.publish(message("a"))
+
+        assertEquals(1, counts.findCount("a"))
+        counts.save(message("a"))
+        // A save brings the store up to the topic's end
+        assertEquals(3, counts.findCount("a"))
     }
 
     @Test
@@ -300,7 +317,7 @@ class EventSourcedRepositoryProjectionTest {
         store.reads.clear()
         listOf("a", "b", "c", "a").forEach { log.publish(message(it)) }
 
-        assertEquals(3, counts.findCount("a"))
+        assertEquals(3, caughtUp { counts.findCount("a") })
         // The batch's one request, which reads a once, in the order of its streams, and then the
         // count the test asked for
         assertEquals(2, store.reads.size)

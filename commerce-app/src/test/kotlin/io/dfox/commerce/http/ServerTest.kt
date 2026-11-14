@@ -21,6 +21,7 @@ import io.dfox.commerce.domain.sales.checkout.CheckoutLine
 import io.dfox.commerce.domain.sales.checkout.CheckoutNotFound
 import io.dfox.commerce.domain.sales.checkout.EndReason
 import io.dfox.commerce.domain.catalog.product.ProductNotFound as DomainProductNotFound
+import io.dfox.commerce.domain.inventory.InventoryItem
 import io.dfox.commerce.domain.inventory.ReservationNotFound
 import io.dfox.commerce.domain.sales.cart.CartNotFound as DomainCartNotFound
 import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
@@ -2394,7 +2395,7 @@ class ServerTest {
         assertEquals("COMMITTED", response.toCheckout().status)
         assertEquals(emptyList(), client.get("/cart/$cartId").toCart().items)
 
-        val item = assertNotNull(dependencies.inventory.findItem(productA))
+        val item = dependencies.soldItem(productA)
         assertEquals(Cart.MAX_QUANTITY - 1, item.onHand)
         assertEquals(0, item.reserved)
     }
@@ -2408,7 +2409,19 @@ class ServerTest {
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals(first, response.toCheckout())
-        assertEquals(Cart.MAX_QUANTITY - 1, dependencies.inventory.findItem(productA)?.onHand)
+        assertEquals(Cart.MAX_QUANTITY - 1, dependencies.soldItem(productA).onHand)
+    }
+
+    /** [productId]'s stock once inventory has sold what was held, which it does after hearing a checkout was paid */
+    private suspend fun Dependencies.soldItem(productId: ProductId): InventoryItem {
+        var item = inventory.findItem(productId)
+        withTimeout(10.seconds) {
+            while (item?.reserved != 0) {
+                delay(20)
+                item = inventory.findItem(productId)
+            }
+        }
+        return assertNotNull(item)
     }
 
     @Test

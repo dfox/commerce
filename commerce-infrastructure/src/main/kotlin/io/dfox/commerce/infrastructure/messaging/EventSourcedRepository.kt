@@ -10,6 +10,7 @@ import io.dfox.commerce.infrastructure.avro.RemoteAvro
 import io.dfox.commerce.infrastructure.cluster.ClusterNodes
 import io.dfox.commerce.infrastructure.cluster.NodeAnswer
 import io.dfox.commerce.infrastructure.store.Store
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -44,10 +45,12 @@ import kotlin.time.Duration.Companion.seconds
  * without knowing, such as one that was paused, has its write refused, and its positions are read
  * again from the store when its streams change. See docs/cluster.md.
  *
- * A read runs the projection first too, so it sees every event the topic had when it was asked,
- * not only those saved by this repository. Another context can hear of a change before this
- * copy has its event, since a translator reads the topic too, and its handler would otherwise read
- * a copy that doesn't show it yet. Reads waiting together share a run, as saves do.
+ * A read takes the store as it is, since every save has written its event there before it returns,
+ * once the node has projected its streams the first time it's used. A handler's read, under
+ * [CaughtUpReads], runs the projection first, so it sees every event the topic had when it was
+ * asked. Another context can hear of a change before this copy has its event, since a translator
+ * reads the topic too, and its handler would otherwise read a copy that doesn't show it yet. Reads
+ * waiting together share a run, as saves do.
  *
  * If recording or projecting fails, or the caller stops waiting, the topic may have the event
  * while the store doesn't, so that aggregate can't be trusted until the projection has run again,
@@ -95,33 +98,46 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
     protected open suspend fun readAhead(events: List<E>, batch: StoreBatch) = Unit
 
     /**
-     * Runs [block] once the store has caught up with the topic, for a read that needs no lock. The
-     * nodes that own the streams this one doesn't catch up their copies of them first.
+     * Runs [block], for a read that needs no lock. Under [CaughtUpReads], the store catches up with
+     * the topic first, and the nodes that own the streams this one doesn't catch up their copies.
      */
     protected suspend fun <T> read(block: suspend () -> T): T {
-        project()
-        catchUpOthers(aggregates.log.streams())
+        if (catchingUp()) {
+            project()
+            catchUpOthers(aggregates.log.streams())
+        }
+        else {
+            load()
+        }
         return block()
     }
 
     /**
-     * Runs [block] once the store has caught up with the topic, for a read of one aggregate, which
-     * waits for the store to catch up again first if it can't be trusted. If another node owns the
-     * aggregate, that node catches up its copy first.
+     * Runs [block], for a read of one aggregate, once the store's copy of it can be trusted. Under
+     * [CaughtUpReads], the store catches up with the topic first, or if another node owns the
+     * aggregate, that node catches up its copy.
      */
     protected suspend fun <T> read(key: K, block: suspend () -> T): T {
         val stream = aggregates.log.streamOfKey(key.toString())
         if (aggregates.ownership.owns(stream)) {
-            project()
+            if (catchingUp()) {
+                project()
+            }
+            else {
+                load()
+            }
             if (key in unsure) {
                 withLock(key) {}
             }
         }
-        else {
+        else if (catchingUp()) {
             catchUpOthers(listOf(stream))
         }
         return block()
     }
+
+    private suspend fun catchingUp(): Boolean =
+        currentCoroutineContext()[CaughtUpReads] != null
 
     /**
      * An ID from [random] whose aggregate goes to the same stream as [key], so that it's kept with

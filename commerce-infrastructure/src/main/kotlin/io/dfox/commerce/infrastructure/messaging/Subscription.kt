@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -154,7 +155,9 @@ class Subscription<E : Any> private constructor(
     /** Why handling [record] failed, or null if it succeeded. A record that can't be read fails too. */
     private suspend fun attempt(record: LogRecord<E>): String? =
         try {
-            record.event.andThen { event -> handle(record, event) }.getError()?.toString()
+            withContext(CaughtUpReads.element) {
+                record.event.andThen { event -> handle(record, event) }.getError()?.toString()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
