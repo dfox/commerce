@@ -41,8 +41,8 @@ Integration events aren't the only thing on the broker. Everything the applicati
 | Kind | Topics | Key | Carries | Read by |
 |---|---|---|---|---|
 | Integration | `sales`, `inventory`, `payments` | The order, restock or reference | The classes in each context's `published` package | Other contexts, the read models, the logger |
-| Domain events | `carts`, `checkouts`, `orders`, `products`, `attributes`, `stock` | The aggregate's ID | Each aggregate's events | `/events`, the logger, except `attributes`, which only the logger reads |
-| Webhooks | `payment-webhooks` | The payment's reference | `PaymentEvent` | Sales, which finishes a sale from its capture, `/events`, the logger |
+| Domain events | `carts`, `checkouts`, `orders`, `products`, `attributes`, `stock`, `reservations` | The aggregate's ID | Each aggregate's events | `/events`, the logger, except `attributes` and `reservations`, which only the logger reads |
+| Webhooks | `payment-webhooks` | The payment, authorization or capture the call was about | `PaymentEvent` | Sales, which finishes a sale from its capture, `/events`, the logger |
 | Dead letters | `dead-letters` | The dead letter's ID | `DeadLetterEvent`: each record a subscription gave up on, and what a person did about it | The admin page, the logger |
 | Operations | `operations` | The service's name | `OperationRecord`, written only | The logger |
 
@@ -165,9 +165,9 @@ The table compares what the port asks for with how Kafka gives it, and with what
 
 | The port | On Kafka, as built | On Pulsar, if it were built |
 |---|---|---|
-| `AggregateLog.record` with nothing else to publish | `publish` returns once the broker has the record, from an idempotent producer waiting for every replica | A producer, sending and waiting |
+| `AggregateLog.record` with nothing else to publish | `publish` returns once the broker has the record, from an idempotent producer that sends at once and waits for every replica | A producer, sending and waiting |
 | `EventLog`, split into streams by `streamOf` | A topic with 12 partitions, keyed by `TopicSpec.key`, and named with a prefix, such as `commerce.sales`. The log picks each record's partition with the same hash as Kafka's default partitioner, so `streamOf` and where a record lands can't disagree. | A partitioned topic, or Key_Shared subscriptions |
-| `retention` on the operations topic | `retention.ms` of 7 days. Every other topic keeps its records for good, since the topics are the application's store, and the setting is applied again to a topic that's kept from an earlier run | A retention policy |
+| What the operations topic keeps | `retention.ms` of 7 days. Every other topic keeps its records for good, since the topics are the application's store, and the setting is applied again to a topic that's kept from an earlier run | A retention policy |
 | `AggregateLog.record`, written with the node's claim on the stream | The shared idempotent producer, with the epoch in a header, and the claim checked in Redis afterwards | A producer, with the epoch as a message property |
 | `EventLog.claim` and `StreamEpoch` | A claim marker is a record with no value and a header of its own. A group commits the epoch in force at its place as the offset's metadata. | The same, in a message property and a cursor's properties |
 | `follow` for a live view | A consumer with no group, assigned every partition and seeking near the end | A non-durable reader |
@@ -188,12 +188,12 @@ What's never delivered counts as handled. A claim marker, and a record a claim f
 
 A save writes one aggregate's change, and nothing else. An aggregate is the only boundary the application keeps consistent all at once. `AggregateLog.record(event)` writes one aggregate's event to its topic, and what other contexts hear of it is published afterwards by a translator. There are no log transactions. A node that has lost a partition is fenced by its claim, as [Running as a cluster](cluster.md#fencing-a-node-that-doesnt-know-it-lost-its-partitions) explains, and `SourceRulesTest` keeps `AggregateLog` to repositories and the translator. A change that spans aggregates, such as buying a cart, stays a process of separate saves.
 
-A few choices made the move to a broker easier:
+A few choices keep the messaging broker-neutral:
 
 - Positions are opaque. A `LogPosition` is only ever passed back to the log that made it, because a Kafka offset is a number in a partition, while a Pulsar `MessageId` isn't a number at all.
 - The consumer reports outcomes and doesn't move a checkpoint itself. Kafka and Pulsar retry in different ways, so `Subscription` only says whether a record was handled, and the log carries that out.
 - Logs carry events, not bytes. Encoding belongs to the log, so a broker's log can use its own format, such as Avro, and nothing outside it sees the bytes. A record the log can't read still arrives, as an `EventDecodeFailed`, so it's retried and set aside as a dead letter instead of being lost. See [Integration events on the wire](events.md#integration-events-on-the-wire).
-- There's one contract for every log. `EventLogContract`, in `commerce-messaging`'s test fixtures, says what a log must do, partition by partition, so a broker's log is held to the same rules as the one the other tests use.
+- There's one contract for every log. `EventLogContract`, in `commerce-messaging`'s test fixtures, says what a log must do, partition by partition, so another broker's log would be held to the same rules as Kafka's.
 - Status is a backlog. Both brokers report how far behind a consumer is, but neither has one global position to compare against, so the panel shows a backlog and each partition's progress.
 
 What would still need work *(inferred)* is a schema registry with a compatibility rule, once the contexts are deployed separately and can no longer change together.

@@ -236,7 +236,7 @@ Each aggregate's events are in order, but topics and partitions interleave, such
 
 **Accepted** · Events
 
-Losing it mustn't fail a request, so `TopicServiceLog` catches the failure. This is where a broker's outage would show. The operations topic also keeps only the newest 10,000 records in each partition, so a logger that falls further behind skips the rest.
+Losing it mustn't fail a request, so `TopicServiceLog` catches the failure. This is where a broker's outage would show. The operations topic also keeps its records for only 7 days, so a logger that falls further behind than that skips the rest.
 
 #### #28. Failures outside the services aren't on any topic
 

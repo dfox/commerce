@@ -47,7 +47,10 @@ Some design rules are beyond what the compiler can check. `SourceRulesTest` uses
 - a string-wrapping value class or an aggregate has a public constructor
 - anything but `Cart` makes a `CartItem`
 - an event or error family doesn't extend its marker
-- anything but a repository saves through an `AggregateLog`
+- anything but a repository or `IntegrationEventTranslator` saves through an `AggregateLog`
+- a repository's `save` doesn't go through `saving`, which sends it to the node that owns the aggregate
+- anything outside infrastructure calls an aggregate's `restore`
+- a context's domain imports another context's packages other than its `published` one
 - a package doesn't match its directory
 
 Each failure names the line and says what to do instead.

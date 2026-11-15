@@ -148,7 +148,9 @@ No server clears the topics. One that did when it started would delete them from
 
 A crash costs a pause, not errors. The ownership group's session is 10 seconds, with a heartbeat every 3, and `ClusterNodes` tries for 20 seconds. So a request for a crashed node's partitions waits for the new owner. In a test with three servers, killing one with `kill -9`, every request still succeeded, the slowest after 12 seconds. With Kafka's default session of 45 seconds, the session would outlast the retries, and those requests would fail. A node that stops cleanly hands its partitions over at once.
 
-Readers ask the broker to hold a fetch for only 10ms. Reading a topic up to its end means asking the broker where the end is, and the broker answers a connection's requests in turn. With Kafka's default, that question waits behind a fetch the broker holds for up to half a second while it waits for records. With 10ms, a save takes about 50ms on one server and a read about 25ms.
+Readers ask the broker to hold a fetch for only 10ms. Reading a topic up to its end means asking the broker where the end is, and the broker answers a connection's requests in turn. With Kafka's default, that question waits behind a fetch the broker holds for up to half a second while it waits for records.
+
+Writers don't wait either. By default, Kafka's producer holds a record for up to 5ms in case others come along to share its request. A save waits for its record, though, and a checkout makes a dozen saves one after another, so it waited about 60ms for nothing. The producer's `linger.ms` is 0, so it sends at once. On one server with 8 shoppers arriving a second, on 2026-11-15, that took a save's write from about 6ms to 1ms at the median, and completing a checkout from about 95ms to 53ms. Saves that arrive together still share requests, since the producer gathers whatever is waiting while one is on its way *(inferred: not yet measured under heavy load)*.
 
 ## Tests
 

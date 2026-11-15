@@ -16,7 +16,7 @@ The domain is where the business rules live, and it's the part of the code you'd
 
 ## Handling a command is separate from applying its event
 
-Entities are immutable. When one changes, it doesn't hand back a new version of itself. It returns an event describing what happened, and that event is applied to work out the new state. `Cart`, `InventoryItem`, `Product` and `Order` split every change into two steps.
+Entities are immutable. When one changes, it doesn't hand back a new version of itself. It returns an event describing what happened, and that event is applied to work out the new state. Every aggregate, such as `Cart`, `InventoryItem` and `Product`, splits every change into two steps.
 
 The first step handles a command. Methods such as `Cart.addItem`, `InventoryItem.receive` and `Product.update` are the commands. Each one checks the request and returns `Result<Event, Error>`: an event saying what happened, or an error saying why it can't. They don't change anything.
 
@@ -34,7 +34,7 @@ Every aggregate is saved as its events in its topic, and the topic is the record
 | `Product` | Its events and its current state, so any past version can be rebuilt with `findVersion` |
 | `InventoryItem` | One product's stock: its events, which are the product's ledger, and its current stock and holds |
 | `Reservation` | Its current state, rebuilt from the `reservations` topic |
-| `Order` | Its events, in the order they were saved, and its current state |
+| `Order` | Its current state, and which order each return belongs to. Its events are in the `orders` topic |
 | `Checkout` | Its current state only. Its events are in the `checkouts` topic, which is what it's rebuilt from |
 | `Attribute` | Its current state, indexed by when it was created, for the admin's list. Its events are in the `attributes` topic |
 
@@ -42,7 +42,7 @@ Carts are fully event sourced. Reading a cart finds the latest snapshot and repl
 
 In a cluster that job runs on one node, while a cart is saved on whichever node owns it. So a save could land while the job is writing a snapshot. To catch that, the job reads the cart's version again after writing, and notes the cart again if it moved. Reads are correct even with an old snapshot, so a snapshot that fails to update is simply reported and tried again on the next run.
 
-The other aggregates keep their current state as well, so reading them doesn't replay anything. Their events are kept for the things that need history: a product's past versions, the stock ledger, and rebuilding the sales from every order event.
+The other aggregates keep their current state as well, so reading them doesn't replay anything. Products and stock keep their events too, for the things that need history: a product's past versions, and the stock ledger. The sales are rebuilt from sales' own log, as [Events](events.md) explains.
 
 You might worry about `findEvents` returning a list. Lists that can grow without limit, such as all carts or all orders, come in pages. But `findEvents` reads one aggregate's events, and those only grow with that one aggregate's life, not with the business. Here's how each kind keeps its list short:
 
@@ -51,7 +51,6 @@ You might worry about `findEvents` returning a list. Lists that can grow without
 | `Cart` | Every read | A snapshot, so only the events since are replayed |
 | `Product` | `findVersion`, once per cart item on each cart read, and the admin's product history | Nothing yet. A product has as many events as it's had edits, and both replay from its creation |
 | `InventoryItem` | Nothing outside the repository's tests | Its current state is kept, so its ledger, which grows with every sale, is never replayed |
-| `Order` | Nothing outside the repository's tests | An order changes only through returns |
 
 A product that's edited very often is the one that would grow. The answer would be the same as for carts: a snapshot every so many versions, so a past version is rebuilt from the nearest snapshot before it. Paging the product history wouldn't help on its own, because building even the newest page needs every event before it. For now, products get few enough edits that replaying them is cheap *(inferred)*.
 
@@ -85,12 +84,13 @@ Where a path is safe, it's a type. A value that can't fail has a factory that re
 
 ```kotlin
 @JvmInline
-value class Sku private constructor(val value: String) {
+value class Sku private constructor(val value: String) : Comparable<Sku> {
     override fun toString() = value
+
+    override fun compareTo(other: Sku): Int = value.compareTo(other.value)
 
     companion object {
         const val MAX_LENGTH = 64
-
         private val FORMAT = Regex("\\S+")
 
         fun of(value: String): Result<Sku, ValidationError> =
@@ -110,15 +110,24 @@ fun create(
     id: ProductId,
     sku: String,
     texts: Map<String, ProductTextInput>,
+    attributes: Map<AttributeId, List<String>>,
     price: BigDecimal,
     createdAt: Instant
 ): Result<ProductCreated, List<ValidationError>> =
     collect(
         field(Product::sku, Sku.of(sku)),
         field(Product::translations, ProductTranslations.parse(texts).asOneError()),
+        field(Product::attributes, ProductAttributes.parse(attributes).asOneError()),
         field(Product::price, Money.of(price, USD))
-    ) { validSku, translations, money ->
-        ProductCreated(id, createdAt, validSku, translations, money)
+    ) { validSku, translations, validAttributes, money ->
+        ProductCreated(
+            productId = id,
+            createdAt,
+            sku = validSku,
+            translations,
+            attributes = validAttributes,
+            price = money
+        )
     }
 ```
 
@@ -136,7 +145,7 @@ A cart always shows current prices. Starting a checkout fixes them for as long a
 
 Names and descriptions are translated. Every product must have the default language, `en`, and each translation needs both a name and a description. A translation's language tag is read strictly. A malformed tag is reported as one of the product's problems, not quietly trimmed, and tags that mean the same locale, such as `es-MX` and `es-mx`, are reported as duplicates.
 
-A SKU can't change, and products can't be deleted. SKUs sort by their characters' codes, which is the order the product lists are in, and it's the same in every language.
+A SKU can't change, and products can't be deleted. SKUs compare by their characters' codes, the same in every language, which is how the product lists break a tie between two products with the same name.
 
 Edits are versioned. The admin sends the version it read, and a stale save is refused with `ProductVersionConflict`, so it can't overwrite someone else's change.
 

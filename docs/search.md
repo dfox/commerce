@@ -6,7 +6,7 @@ A shopper who wants a lamp shouldn't have to page through every product to find 
 
 A shopper can also narrow the list by the products' [attributes](domain.md#attributes), such as only the blue ones, with a count beside each value.
 
-None of that is something the catalog's repository is good at. It keeps each product by its ID and indexes it by SKU, which is what saving and finding one product needs. A list ordered by name, in each language, is a different shape of data, and so is a count of every blue product. So the search is a read model of its own, kept up to date from the products topic, the same way the sales are kept up from sales' log. This document goes through how it's kept up, how it matches and orders products, how it narrows and counts them, the two places it can live and how it's built again.
+None of that is something the catalog's repository is good at. It keeps each product by its ID and indexes it by SKU, which is what saving and finding one product needs. A list ordered by name, in each language, is a different shape of data, and so is a count of every blue product. So the search is a read model of its own, kept up to date from the products topic, the same way the sales are kept up from sales' log. This document goes through how it's kept up, how it matches and orders products, how it narrows and counts them, where it's kept and how it's built again.
 
 ## A read model kept up from the products topic
 
@@ -14,7 +14,7 @@ None of that is something the catalog's repository is good at. It keeps each pro
 
 The version is what makes this safe. The index refuses to write a version older than the one it has, so it doesn't matter if an event is delivered twice, or a rebuild runs while the subscription is catching up, or two nodes both handle a partition for a moment while it moves between them. The worst any of those can do is write the same version again.
 
-Now and then a reader is a moment behind what the broker has confirmed, as [Every save and every read reads its topic](../PLAN.md#31-every-save-and-every-read-reads-its-topic) describes. If the repository's copy doesn't have the event yet when the subscription handles it, the handler returns `ProductCopyBehind`, reports it, and the event is tried again a moment later.
+Now and then a reader is a moment behind what the broker has confirmed, as [#31 in the plan](../PLAN.md#31-every-save-and-every-handlers-read-reads-its-topic) describes. If the repository's copy doesn't have the event yet when the subscription handles it, the handler returns `ProductCopyBehind`, reports it, and the event is tried again a moment later.
 
 The services use the search through the `ProductSearch` port in `service.catalog.search`. It only finds IDs. `CartService` and `AdminService` then load the products themselves with `findByIds`, so what's shown is always the product as the catalog has it now, even when the search hasn't caught up. Say an admin renames a lamp to "Floor lamp". For a moment, a search for "desk" can still find it, but the list shows its new name.
 

@@ -32,7 +32,7 @@ A topic carries events, and how they're written down is up to its log. `EventLog
 
 Operations are different, because only people read them. There are many kinds of service event and error, and giving each its own type on the wire would be a lot of schema for something nobody's code reads. So `TopicServiceLog` turns each one into an `OperationRecord` as it's reported. That holds its `type`, its `level`, the reporting service as its `source`, the message as a JSON `payload` written by Jackson from its class, and a failure's `stackTrace`. Nothing reads the operations topic but the logger.
 
-The operations topic keeps only the newest 10,000 records in each partition, because every refused request adds one. The other topics keep everything, since they're where the repositories keep their data.
+The operations topic keeps its records for 7 days, because every refused request adds one. The other topics keep everything, since they're where the repositories keep their data.
 
 ## Logging
 

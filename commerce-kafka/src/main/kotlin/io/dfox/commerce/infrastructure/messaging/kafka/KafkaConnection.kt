@@ -47,7 +47,10 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
         mapOf(
             ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
             ProducerConfig.ACKS_CONFIG to "all",
-            ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG to true
+            ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG to true,
+            // Sent at once rather than after Kafka's default 5 ms wait for a fuller batch, since a
+            // save waits for its record, and a checkout makes a dozen saves one after another
+            ProducerConfig.LINGER_MS_CONFIG to 0
         ),
         StringSerializer(),
         ByteArraySerializer()

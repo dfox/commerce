@@ -90,7 +90,7 @@ There are some rules the compiler can't check, such as no `var` in the domain an
 
 ### Packages follow the business
 
-If you want to find the code for carts, you shouldn't have to look through a `models` package, a `services` package and a `repositories` package. Within `domain`, `service` and `infrastructure`, packages are grouped by [bounded context](docs/contexts.md) first, and then by part of the business. So everything about carts is in `domain.sales.cart`, `service.sales.cart` and `infrastructure.sales.cart`. What a context lets the others use is in its `published` package, such as `domain.catalog.published`. What every context shares stays at the layer's root, such as `Money` in `domain` and `eventFlow()` in `service`.
+If you want to find the code for carts, you shouldn't have to look through one package of models, another of services and a third of repositories. Within `domain`, `service` and `infrastructure`, packages are grouped by [bounded context](docs/contexts.md) first, and then by part of the business. So everything about carts is in `domain.sales.cart`, `service.sales.cart` and `infrastructure.sales.cart`. What a context lets the others use is in its `published` package, such as `domain.catalog.published`. What every context shares stays at the layer's root, such as `Money` in `domain` and `ServiceLog` in `service`.
 
 | Context | Package | `domain` | `service` | `infrastructure` |
 |---|---|---|---|---|
