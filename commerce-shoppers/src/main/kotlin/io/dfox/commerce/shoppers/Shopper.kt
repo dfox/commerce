@@ -49,7 +49,10 @@ enum class Outcome {
     CUT_OFF
 }
 
-/** How a visit ended, with the [paid] total if it was paid for, or the [failure] if it failed */
+/**
+ * How a visit ended, with the [paid] total if it was paid for, and the [failure] if it failed. A
+ * visit can have both, when a request after the payment failed, and the payment still counts.
+ */
 data class Visit(val outcome: Outcome, val paid: BigDecimal? = null, val failure: Refusal? = null)
 
 /**
@@ -164,9 +167,10 @@ class Shopper(private val shop: Shop, private val plan: Plan, private val random
             }
             if (pay.resend) {
                 // The checkout is paid for already, so sending it again changes nothing
-                val again = completing(checkout, payment.card).getOrElse { return failed(it) }
+                val total = completed.total.amount.toBigDecimal()
+                val again = completing(checkout, payment.card).getOrElse { return failed(it, paid = total) }
                 if (again.status != COMMITTED) {
-                    return failed(Refusal(status = OK, code = again.status))
+                    return failed(Refusal(status = OK, code = again.status), paid = total)
                 }
             }
             return Visit(if (attempt > 0) Outcome.PAID_AFTER_DECLINE else Outcome.PAID, completed.total.amount.toBigDecimal())
@@ -205,7 +209,7 @@ class Shopper(private val shop: Shop, private val plan: Plan, private val random
         }
     }
 
-    private fun failed(refusal: Refusal): Visit = Visit(Outcome.FAILED, failure = refusal)
+    private fun failed(refusal: Refusal, paid: BigDecimal? = null): Visit = Visit(Outcome.FAILED, paid, refusal)
 
     companion object {
         const val GOOD = "pm_card_visa"

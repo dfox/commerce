@@ -58,6 +58,8 @@ Shoppers arrive at random moments, so many a second on average, rather than a fi
 
 A ramp steps the rate up, holding each one for a while. That's the way to find where the shop stops keeping up. Each step is timed apart from the others, so the summary shows the requests each step made a second, and how long they took, side by side.
 
+The shoppers share one HTTP client, Ktor's on the JDK's own, which opens a connection for each request in flight and keeps it open for the next. That matters more than it sounds. A connection that closes holds its port on the shoppers' side for about half a minute, and a Mac has about 16,000 ports for them. A client that opened a connection for each request, as Ktor's CIO engine does unless it pipelines, ran out at a few hundred requests a second, and every request after that failed with a `BindException` before it left the script. Pipelining would keep connections too, but a fast request would then wait behind a slow one on the same connection, which would change the very times the report measures.
+
 ## Reading the report
 
 Every 5 seconds it prints a line about the requests since the last one:
@@ -70,7 +72,7 @@ That's how many shoppers are in the shop, how many have paid so far, the request
 
 At the end, it prints how each shopper's visit ended, what the admin edited, and a table of every route, with how many requests it had, how many were errors, how long they took at the 50th, 95th and 99th percentiles and at most, and how many the shop refused with each status. A refusal, such as a 402 for a declined card or a 409 for a checkout that's paying already, is the shop working as it should. Only a 5xx, or no answer within 30 seconds, counts as an error.
 
-Last, it checks that the shop adds up. It waits for the subscriptions to catch up, for up to a minute, and then compares the sales summary with what it was before the run. The sales should have counted exactly as many new orders as the shoppers paid for, and exactly their totals. If they have, it says "The shop adds up" and exits with 0. If not, it exits with 1. Anything else using the shop during the run, such as a person buying something, would also make the numbers differ.
+Last, it checks that the shop adds up. It waits for the subscriptions to catch up, for up to a minute, and then compares the sales summary with what it was before the run. The sales should have counted exactly as many new orders as the shoppers paid for, and exactly their totals. A shopper whose payment went through counts as paid even if a later request failed, such as sending the payment again, since the money was still taken. If they have, it says "The shop adds up" and exits with 0. If not, it exits with 1. Anything else using the shop during the run, such as a person buying something, would also make the numbers differ.
 
 ## What a stress test shows
 

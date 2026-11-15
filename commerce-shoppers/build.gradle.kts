@@ -12,7 +12,9 @@ dependencies {
     // The server's own wire types, so that what the shoppers send and read can't drift from it
     implementation(project(":commerce-http"))
     implementation(ktorLibs.client.core)
-    implementation(ktorLibs.client.cio)
+    // The JDK's client keeps connections open between requests, where CIO opens one for each
+    // unless it pipelines, and a Mac runs out of ports for them at a few hundred requests a second
+    implementation(ktorLibs.client.java)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlin.result)
     implementation(libs.jackson.module.kotlin)

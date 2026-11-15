@@ -2,7 +2,7 @@ package io.dfox.commerce.shoppers
 
 import com.github.michaelbull.result.getOrElse
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
+import io.ktor.client.engine.java.Java
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.defaultRequest
 import kotlinx.coroutines.Dispatchers
@@ -31,16 +31,18 @@ fun main(args: Array<String>) {
 }
 
 /**
- * A client for [target] that can hold as many connections as a heavy run has requests at once,
- * so that the client is never what limits the load. A request that takes longer than
- * [REQUEST_TIMEOUT] counts as one with no answer.
+ * A client for [target] on the JDK's own, which opens as many connections as there are requests
+ * at once, so that the client is never what limits the load, and keeps them open for the next.
+ * Each connection that closes holds its port for a while, and a Mac has about 16,000 of them, so a
+ * client that opened one for each request couldn't send more than a few hundred a second. A
+ * request that takes longer than [REQUEST_TIMEOUT] counts as one with no answer.
  */
 private fun client(target: String): HttpClient =
-    HttpClient(CIO) {
+    HttpClient(Java) {
         expectSuccess = false
         engine {
-            maxConnectionsCount = MAX_CONNECTIONS
-            endpoint.maxConnectionsPerRoute = MAX_CONNECTIONS
+            // Plain HTTP/1.1, rather than asking each new connection to upgrade to HTTP/2
+            protocolVersion = java.net.http.HttpClient.Version.HTTP_1_1
         }
         install(HttpTimeout) {
             requestTimeoutMillis = REQUEST_TIMEOUT.inWholeMilliseconds
@@ -49,7 +51,5 @@ private fun client(target: String): HttpClient =
             url("$target/")
         }
     }
-
-private const val MAX_CONNECTIONS = 4096
 
 private val REQUEST_TIMEOUT = 30.seconds
