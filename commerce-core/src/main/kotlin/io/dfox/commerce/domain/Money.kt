@@ -1,12 +1,9 @@
 package io.dfox.commerce.domain
 
-import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.andThen
+import com.github.michaelbull.result.map
 import io.dfox.commerce.validation.ValidationError
-import io.dfox.commerce.validation.maxDecimalPlaces
-import io.dfox.commerce.validation.maxWholeDigits
-import io.dfox.commerce.validation.notNegative
+import io.dfox.commerce.validation.money
 import java.math.BigDecimal
 import java.util.*
 
@@ -29,20 +26,8 @@ data class Money private constructor(val amount: BigDecimal, val currency: Curre
     companion object {
         val USD: Currency = Currency.getInstance("USD")
 
-        /**
-         * At most this many digits before the decimal point. This isn't a limit on prices: it
-         * stops a tiny input such as `1e1000000000` from taking a huge amount of memory to make
-         * exact.
-         */
-        private const val MAX_WHOLE_DIGITS = 30
-
         fun of(amount: BigDecimal, currency: Currency): Result<Money, ValidationError> =
-            notNegative(amount)
-                .andThen { maxWholeDigits(amount, MAX_WHOLE_DIGITS) }
-                .andThen { maxDecimalPlaces(amount, currency.defaultFractionDigits) }
-                .andThen { validAmount ->
-                    Ok(Money(validAmount.setScale(currency.defaultFractionDigits), currency))
-                }
+            money(amount, currency).map { validAmount -> Money(validAmount, currency) }
 
         /** Zero is always a valid amount, in any currency */
         fun zero(currency: Currency): Money =

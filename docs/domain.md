@@ -101,6 +101,10 @@ value class Sku private constructor(val value: String) : Comparable<Sku> {
 }
 ```
 
+## Typed IDs
+
+Nearly everything in the shop is found by a UUID, and one UUID looks just like another. If every ID were a plain `Uuid`, nothing would stop us from calling `addItem(productId, cartId, quantity)` with the two swapped, and the mistake would only show up later as a cart that can't be found. So each aggregate has an ID type of its own, such as `CartId`, `ProductId` or `CheckoutId`, and the compiler refuses a `ProductId` where a `CartId` is expected. They're inline value classes, so at runtime they're still just a `Uuid` and cost nothing. Each one's companion extends `IdFactory`, which gives it `random()` for a new ID and `of(string)` for one read from a request. `of` returns a `Result`, so a malformed ID in a URL is refused at the edge like any other bad input.
+
 ## Validation
 
 Each rule is a function in the `validation` package, such as `maxLength` or `required`, that returns a `Result` with a `ValidationError`. For objects with several fields, `collect` runs every check and reports every error, so a form can mark every wrong field at once:

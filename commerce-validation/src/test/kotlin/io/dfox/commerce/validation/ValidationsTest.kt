@@ -3,6 +3,7 @@ package io.dfox.commerce.validation
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import java.math.BigDecimal
+import java.util.Currency
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -56,6 +57,17 @@ class ValidationsTest {
         assertEquals(BigDecimal("999.99"), maxWholeDigits(BigDecimal("999.99"), 3).unwrap())
         assertEquals(MaxWholeDigitsExceeded(3, 4), maxWholeDigits(BigDecimal("1E+3"), 3).getError())
         assertEquals(MaxWholeDigitsExceeded(30, 1_000_000_001), maxWholeDigits(BigDecimal("1E+1000000000"), 30).getError())
+    }
+
+    @Test
+    fun testMoneyIsHeldToTheCurrencysDecimalPlaces() {
+        val usd = Currency.getInstance("USD")
+
+        assertEquals(BigDecimal("19.90"), money(BigDecimal("19.9"), usd).unwrap())
+        assertEquals(BigDecimal("1000.00"), money(BigDecimal("1E+3"), usd).unwrap())
+        assertEquals(Negative(BigDecimal("-0.01")), money(BigDecimal("-0.01"), usd).getError())
+        assertEquals(MaxDecimalPlacesExceeded(2, 3), money(BigDecimal("19.999"), usd).getError())
+        assertEquals(MaxWholeDigitsExceeded(30, 31), money(BigDecimal("1E+30"), usd).getError())
     }
 
     @Test

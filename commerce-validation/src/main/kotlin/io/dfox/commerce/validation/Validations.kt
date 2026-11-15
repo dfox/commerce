@@ -3,8 +3,11 @@ package io.dfox.commerce.validation
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.andThen
+import com.github.michaelbull.result.map
 import com.github.michaelbull.result.mapError
 import java.math.BigDecimal
+import java.util.Currency
 import java.util.IllformedLocaleException
 import java.util.Locale
 import kotlin.reflect.KProperty
@@ -97,6 +100,24 @@ fun maxWholeDigits(number: BigDecimal, digits: Int): Result<BigDecimal, MaxWhole
         Ok(number)
     }
 }
+
+/**
+ * At most this many digits before the decimal point in an amount of money. This isn't a limit on
+ * prices: it stops a tiny input such as `1e1000000000` from taking a huge amount of memory to make
+ * exact.
+ */
+private const val MAX_MONEY_WHOLE_DIGITS = 30
+
+/**
+ * An amount of [currency] that isn't negative and has no more decimal places than the currency
+ * has, such as two for dollars. It's returned held to exactly the currency's places, so `19.9`
+ * becomes `19.90`.
+ */
+fun money(amount: BigDecimal, currency: Currency): Result<BigDecimal, ValidationError> =
+    notNegative(amount)
+        .andThen { maxWholeDigits(amount, MAX_MONEY_WHOLE_DIGITS) }
+        .andThen { maxDecimalPlaces(amount, currency.defaultFractionDigits) }
+        .map { validAmount -> validAmount.setScale(currency.defaultFractionDigits) }
 
 data class MissingKey<K>(
     val expected: K
