@@ -165,7 +165,7 @@ The table compares what the port asks for with how Kafka gives it, and with what
 
 | The port | On Kafka, as built | On Pulsar, if it were built |
 |---|---|---|
-| `AggregateLog.record` with nothing else to publish | `publish` returns once the broker has the record, from an idempotent producer that sends at once and waits for every replica | A producer, sending and waiting |
+| `AggregateLog.record` with nothing else to publish | `publish` returns once the broker has the record, from an idempotent producer that waits at most 1ms to batch, and then for every replica | A producer, sending and waiting |
 | `EventLog`, split into streams by `streamOf` | A topic with 12 partitions, keyed by `TopicSpec.key`, and named with a prefix, such as `commerce.sales`. The log picks each record's partition with the same hash as Kafka's default partitioner, so `streamOf` and where a record lands can't disagree. | A partitioned topic, or Key_Shared subscriptions |
 | What the operations topic keeps | `retention.ms` of 7 days. Every other topic keeps its records for good, since the topics are the application's store, and the setting is applied again to a topic that's kept from an earlier run | A retention policy |
 | `AggregateLog.record`, written with the node's claim on the stream | The shared idempotent producer, with the epoch in a header, and the claim checked in Redis afterwards | A producer, with the epoch as a message property |

@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#66**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#67**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -159,6 +159,19 @@ The sweep only reads reservations that are holding or held, so one recorded as r
 There's no inspection step.
 
 ### Messaging and choreography
+
+#### #66. The log, the store and the search index each have one implementation behind a port
+
+**Accepted** · Infrastructure
+
+`EventLog`, `Store` and `SearchIndex` are ports with one implementation each, on Kafka, Redis and OpenSearch, in modules of their own. Another broker or store is unlikely, so the ports look like a layer of indirection that buys little. They're kept for what else they give:
+
+- Test doubles wrap a real log or store by delegation to simulate what a real server won't do on demand: `FailingLog` and `LostAnswerStore` lose an answer, `LaggingLog` reads a moment behind, `UnreadableRecordLog` can't decode a record, and others fail a poll or count what's read. They test unsure aggregates, fencing, retries and dead letters.
+- The repositories are written in the ports' terms, streams, opaque positions, claims, `acknowledge` and `retryLater`, and fenced `StoreBatch`es, while offsets, seeks, headers, commit metadata and Redis transactions stay in `commerce-kafka` and `commerce-redis`. That keeps them readable, which matters most in a teaching example.
+- `commerce-infrastructure` sees only the ports, so the compiler keeps the broker out of the business code.
+- They're small: `EventLog` has 10 functions, `Store` 7 and `SearchIndex` 6.
+
+**Decisions.** *2026-11-13: keep the ports when the in-memory implementations were dropped (#58), so infrastructure still sees only them, and a test fake can wrap a real one.* *2026-11-15: keep them, rather than having the repositories use Kafka and Redis directly.* Moving the repositories down into the implementation modules instead would need a module depending on Kafka, Redis and OpenSearch at once, since a save writes to the log and then the store. That's today's `commerce-infrastructure` merged with them, with carts beside `KafkaConsumer.seek`. Merging each port's module with its implementation's, such as `commerce-store` with `commerce-redis`, would mean fewer modules, but `commerce-infrastructure` would then depend on Kafka and Redis at compile time.
 
 #### #15. A store ahead of its topics isn't noticed
 

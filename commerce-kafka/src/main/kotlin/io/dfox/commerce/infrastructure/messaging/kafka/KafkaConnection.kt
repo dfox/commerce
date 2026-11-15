@@ -48,9 +48,10 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
             ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
             ProducerConfig.ACKS_CONFIG to "all",
             ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG to true,
-            // Sent at once rather than after Kafka's default 5 ms wait for a fuller batch, since a
-            // save waits for its record, and a checkout makes a dozen saves one after another
-            ProducerConfig.LINGER_MS_CONFIG to 0
+            // A save waits for its record, and a checkout makes a dozen saves one after another, so
+            // Kafka's default 5 ms wait for a fuller batch adds up. Not waiting at all sent so many
+            // small requests under load that the subscriptions fell further behind, and 1 ms didn't.
+            ProducerConfig.LINGER_MS_CONFIG to 1
         ),
         StringSerializer(),
         ByteArraySerializer()

@@ -109,4 +109,4 @@ A running server seeds `Catalog` as well, which `main` reads from `catalog.json`
 
 Both seed the same attributes, so the shop has something to narrow by: Department, Color, Size, Scent, Finish and Flavor. Every product is in the department its SKU starts with, so `KIT-1001` is in Kitchen. In `catalog.json`, a base product with variants says which attributes its variants' names are values of, with `variantAttributes`. The mug's are `["color"]`, so `KIT-1101-SAG` has the Color "Sage Green", and a hoodie's are `["color", "size"]`, so "Navy, Size M" is a color then a size. Variants that aren't values of anything, such as a jigsaw's pictures, have none. An attribute's ID comes from its key, so seeding it again on a later start, or on another node, finds it there already, as a product is found by its SKU.
 
-Product IDs are random per JVM.
+A product's ID is drawn at random the first time it's seeded, in its SKU's partition, as [Running as a cluster](cluster.md#keys-kept-in-one-partition) explains, and kept from then on. So tests find a seeded product by its SKU, not its ID.

@@ -150,7 +150,16 @@ A crash costs a pause, not errors. The ownership group's session is 10 seconds, 
 
 Readers ask the broker to hold a fetch for only 10ms. Reading a topic up to its end means asking the broker where the end is, and the broker answers a connection's requests in turn. With Kafka's default, that question waits behind a fetch the broker holds for up to half a second while it waits for records.
 
-Writers don't wait either. By default, Kafka's producer holds a record for up to 5ms in case others come along to share its request. A save waits for its record, though, and a checkout makes a dozen saves one after another, so it waited about 60ms for nothing. The producer's `linger.ms` is 0, so it sends at once. On one server with 8 shoppers arriving a second, on 2026-11-15, that took a save's write from about 6ms to 1ms at the median, and completing a checkout from about 95ms to 53ms. Saves that arrive together still share requests, since the producer gathers whatever is waiting while one is on its way *(inferred: not yet measured under heavy load)*.
+Writers hardly wait either. By default, Kafka's producer holds a record for up to 5ms in case others come along to share its request. A save waits for its record, though, and a checkout makes a dozen saves one after another, so it waited about 60ms for little gain. The producer's `linger.ms` is 1. We measured three settings on 2026-11-15, each run twice, alternating, so that a laptop's drift (#57) would show up as disagreement between the rounds:
+
+| | 5ms, the default | 0 | 1ms |
+|---|---|---|---|
+| One server, 8 shoppers a second: a save's write at the median | 6 to 7ms | 1ms | 2ms |
+| Completing a checkout at the median | 92 to 96ms | 53ms | 62ms |
+| Three nodes, `--profile heavy`: completing a checkout at the p95 | 392 to 427ms | 425 to 455ms | 386 to 406ms |
+| The subscriptions' largest backlog | 700 to 760 | 900 to 950 | 720 to 770 |
+
+Under heavy load, saves arrive together and share requests whatever the setting, and the three gave the same request times within the noise. Not waiting at all made the subscriptions fall a quarter further behind in both rounds, probably because the broker had more, smaller requests to handle on a machine that's short of CPU *(inferred)*. Waiting 1ms kept most of the gain at light load and none of that cost.
 
 ## Tests
 
