@@ -20,9 +20,9 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /**
- * What every [EventLog] must do, whether it's in memory or on a broker, so that a test that uses
- * the log in memory holds for the real one. Which partition a key goes to is the log's own
- * choice, so these tests only rely on records with the same key staying together and in order.
+ * What every [EventLog] must do, which each log's own test checks against its real broker. Which
+ * partition a key goes to is the log's own choice, so these tests only rely on records with the
+ * same key staying together and in order.
  */
 abstract class EventLogContract {
 

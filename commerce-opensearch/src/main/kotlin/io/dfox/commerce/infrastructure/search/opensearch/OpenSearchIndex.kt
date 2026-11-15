@@ -20,7 +20,7 @@ import java.net.http.HttpResponse
 /**
  * An index on OpenSearch. Each document keeps its keywords and words as [SearchText] made them,
  * as keyword fields, which OpenSearch compares as they are, without analysing them, so a query
- * finds what it would find in memory. Matching is by prefix, and each order is a keyword field
+ * finds exactly what [SearchText]'s words match. Matching is by prefix, and each order is a keyword field
  * under `sorts`, which OpenSearch sorts by its bytes. A document's rank is its score: each way of
  * matching is a constant score of its rank, and a document takes the best of them, so a list is
  * sorted by score, then by the order's field.
@@ -276,7 +276,7 @@ class OpenSearchIndex(
             .set<ObjectNode>("nested", json.createObjectNode().put("path", "facets"))
             .set("aggs", json.createObjectNode().set(name, inner))
 
-    // A keyword's key order is by its bytes, as in memory
+    // A keyword's key order is by its bytes
     private fun values(limit: Int): ObjectNode =
         json.createObjectNode().set(
             "terms",

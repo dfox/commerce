@@ -31,7 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlin.uuid.Uuid
 
-/** The log on a real broker, held to the same contract as the log in memory */
+/** The log on a real broker, held to the contract every log must keep */
 class KafkaEventLogTest : EventLogContract() {
 
     private val connection = KafkaTestBroker.connection

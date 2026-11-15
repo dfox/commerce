@@ -1,5 +1,5 @@
 // The messaging port that infrastructure publishes and consumes through, which a broker
-// implements, and a log in memory for tests and for running without a broker
+// implements
 plugins {
     id("commerce.kotlin")
     `java-test-fixtures`

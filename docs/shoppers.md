@@ -8,7 +8,7 @@ It has two uses. In a demo, a light run goes beside the admin page, and the reve
 
 ## Running it
 
-Start a shop first, such as with `./gradlew run` or `./start.sh`, and then point the shoppers at it:
+Start a shop first, with `./start.sh` or `./start-cluster.sh`, and then point the shoppers at it:
 
 ```
 ./shoppers.sh --target http://localhost:8080
@@ -74,22 +74,22 @@ Last, it checks that the shop adds up. It waits for the subscriptions to catch u
 
 ## What a stress test shows
 
-Here's a heavy run of 30 seconds against a server running in memory, which a moment before had only had a light run:
+Here's a heavy run of 2 minutes against the three servers of `./start-cluster.sh` on one laptop, which a moment before had had a light run of 30 seconds to warm up:
 
 ```
-1089 shoppers in 34s
-  paid                    546   50.1%
-  paid after decline      126   11.6%
+6002 shoppers in 136s
+  paid                   3188   53.1%
+  paid after decline      718   12.0%
   ...
 route                                           count errors      p50      p95      p99      max
-GET /products                                    1694      0    135ms    406ms    570ms    677ms
-POST /cart/{id}/items                            2095      0    830ms   2004ms   2330ms   2678ms
-POST /checkout/{id}/complete                     1520      0   1151ms   6488ms   6963ms   7869ms
+GET /products                                    9339      0     13ms     28ms     39ms     69ms
+POST /cart/{id}/items                           11993      0     46ms    106ms    145ms    261ms
+POST /checkout/{id}/complete                     5901      0    227ms    504ms    682ms    935ms
 ```
 
-The shop took about 250 requests a second, then 500, and every request still got an answer, but completing a checkout took more than 6 seconds at the 95th percentile, and nearly 470 shoppers were in the shop at once. The subscriptions' backlog reached a few hundred events. Every one of the 672 orders was still counted, so the shop added up. A ramp up to 40 a second on the same server, once it had warmed up, kept every request under 60 milliseconds, so how warm the server is makes a big difference to a short run *(inferred)*.
+The shop took between 550 and 780 requests a second, and every request got an answer. Completing a checkout was the slowest route, at half a second at the 95th percentile, and about 110 shoppers were in the shop at once. The subscriptions' backlog grew to about 1,200 events half a minute in, and was down to about 200 by the end. Every one of the 3,906 orders was counted by the sales, so the shop added up. A run straight after the cluster starts is much slower, as #64 in [the plan](../PLAN.md) says, which is why this one followed a warm-up.
 
-The reasons we'd expect a heavy run to find are these *(inferred)*. Completing is the slowest route, since it makes the most saves, and two of them are payment calls. Every save waits until its event has been read back from its topic, as #31 in [the plan](../PLAN.md) says. A popular product's stock changes take turns under the product's lock, as [Concurrency](concurrency.md) explains. One node counts every sale, so the `product-sales` backlog grows on a cluster before the others do. And a subscription that falls behind a log in memory copies its whole backlog on every poll, which is #48, so a backlog in memory grows faster than one on Kafka.
+The reasons we'd expect a heavy run to find are these *(inferred)*. Completing is the slowest route, since it makes the most saves, and two of them are payment calls. Every save waits until its event has been read back from its topic, as #31 in [the plan](../PLAN.md) says. A popular product's stock changes take turns under the product's lock, as [Concurrency](concurrency.md) explains. One node counts every sale, so the `product-sales` backlog grows on a cluster before the others do.
 
 ## Seeing what requests wait on
 
@@ -98,11 +98,10 @@ The report says which route is slow, but not why. A thread dump doesn't help muc
 So the server can say how long each step of a save took, and where its coroutines wait. Send it `kill -5` while the shoppers run, and it writes how long each step took since the last time you sent one, so a `kill -5` just before a run starts it counting from there:
 
 ```
-COMMERCE_PORT=8090 ./gradlew run
-kill -5 $(lsof -t -i :8090 -s TCP:LISTEN)
+kill -5 $(lsof -t -i :8080 -s TCP:LISTEN)
 ```
 
-It writes to standard output, which is the console for `./gradlew run` and `build/cluster` for the cluster. On a cluster each node counts its own saves, so a save sent to another node is timed on both: on the one that sent it, as one step, and on the owner, step by step.
+It writes to standard output, which is the console for `./start.sh` and `build/cluster` for the cluster, where each node listens on a port from 8081 to 8083. On a cluster each node counts its own saves, so a save sent to another node is timed on both: on the one that sent it, as one step, and on the owner, step by step.
 
 ```
 Save timings since the last, in ms          count      p50      p95      p99      max

@@ -1041,7 +1041,7 @@ class CheckoutServiceTest {
         cartRepository.beforeNextSave = {
             caller.cancel()
 
-            // The in-memory repositories don't suspend, so a real database call is simulated here
+            // Suspends, as a slow save would, so the cancellation lands while the save is under way
             yield()
         }
 

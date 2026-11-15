@@ -9,7 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 
-/** The index on a real OpenSearch, held to the same contract as the index in memory */
+/** The index on a real OpenSearch, held to the contract every index must keep */
 class OpenSearchIndexTest : SearchIndexContract() {
 
     private val indexes = mutableListOf<OpenSearchIndex>()

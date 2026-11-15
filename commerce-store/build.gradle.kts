@@ -1,5 +1,5 @@
 // The store port that repositories keep their copy of the topics in, which a server such as Redis
-// implements, and a store in memory for tests and for running without one
+// implements
 plugins {
     id("commerce.kotlin")
     `java-test-fixtures`

@@ -7,7 +7,7 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Runs once there's something to do, for a test that checks what one run does: the first run that
  * handles something or fails, or one that handles nothing if the subscription has no backlog. A
- * poll can come back empty while a record is still on its way, which a log in memory never did.
+ * poll can come back empty while a record is still on its way.
  */
 suspend fun Subscription<*>.runWhenReady(): Subscription.Run =
     withTimeout(10.seconds) {

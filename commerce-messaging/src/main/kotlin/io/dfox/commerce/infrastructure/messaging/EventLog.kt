@@ -6,8 +6,7 @@ import kotlinx.coroutines.flow.Flow
  * A topic of events, as a broker holds them, such as on Kafka or Pulsar. Records with the
  * same key keep their order. Each consumer group reads at its own pace, and the log remembers how
  * far each has got, as a broker does, so a consumer that's made again carries on where it left off.
- * How the events are written down is the log's own business, so a log in memory needn't write
- * them at all.
+ * How the events are written down is the log's own business, so what uses a log never sees how.
  *
  * The log fences off a node that lost a stream without knowing, such as one that was paused,
  * rather than the broker doing it. Each record carries the epoch its writer claimed the stream

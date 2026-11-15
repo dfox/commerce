@@ -20,7 +20,7 @@ Choreography only works if every event arrives, even at a reader that's fallen b
 |---|---|---|
 | Integration events | Each context publishes a small, stable set of public events, separate from its internal domain events | `SalesIntegrationEvent`, `InventoryIntegrationEvent` and `PaymentsIntegrationEvent`, in each context's `published` package |
 | The log as the store | An event is saved by writing it to its topic, so there's no separate store for it to be copied from, and nothing to lose in between. An integration event is published afterwards from the topic of the change that causes it | `EventSourcedRepository` and `AggregateLog`, which write one aggregate's event to its own topic, and `IntegrationEventTranslator`, which publishes what it tells other contexts |
-| A partitioned log | Holds a context's events for anyone to read. Events with the same key keep their order. | `EventLog`, with `InMemoryEventLog` working as a Kafka topic with two partitions |
+| A partitioned log | Holds a context's events for anyone to read. Events with the same key keep their order. | `EventLog`, which `KafkaEventLog` makes a Kafka topic with 12 partitions |
 | Consumer groups | Each subscriber reads at its own pace, and the log remembers how far each has got | `EventConsumer`, one group per `Subscription` |
 | Idempotent handlers | An event is marked handled only after it's handled, so it can arrive twice, and handling it twice must be harmless | Each handler checks whether its work has already happened |
 
@@ -131,7 +131,7 @@ The dependencies point the other way. Inventory reacts to sales' events, so it d
 
 Views can be a moment behind. A return comes back from the request with only its first step done, and stock stays held, not sold, for a moment after a checkout completes.
 
-On Kafka, everything survives a restart. With Redis, every repository's copy and the sales figures carry on from where they got to in their topics. Without it, the store is in memory, so each copy is built from its whole topic at start. Either way, each subscription carries on from its group's committed position and handles a few events twice, which the idempotent handlers make harmless. In memory, nothing survives.
+Everything survives a restart. Every repository's copy in Redis, and the sales figures, carry on from where they got to in their topics. Each subscription carries on from its group's committed position and handles a few events twice, which the idempotent handlers make harmless.
 
 A position can be kept and read from. `publish` says where a record went. A `LogPosition` can be written as text and read back by its own log with `positionOf`, and `readAll(after)` reads only what came after a set of positions, one for each stream, such as a partition. That's what lets a store remember how far through a topic its copy has got, and catch up from there.
 
@@ -159,14 +159,14 @@ On Redis, writes don't wait for each other. A write is a transaction, which hold
 
 ## On Kafka
 
-The messaging is shaped so that a broker can replace the in-memory log without changing the domain, the services or the handlers. `commerce-kafka` does exactly that for Kafka. `KafkaTopics` opens a `KafkaEventLog` for each topic, and `main` hands them to `Dependencies` in place of the in-memory ones when `KAFKA_BOOTSTRAP_SERVERS` is set. `REDIS_URL` must be set along with it, and `main` hands over a `RedisStore` too, with a codec for each kind of value from `StoreCodecs`. So must `OPENSEARCH_URL`, for an `OpenSearchIndex` that the product search keeps products in, since nodes share it. Redis also keeps the claims on partitions, and a reset clears it along with the topics. Nothing else is different, and every other test uses the log in memory.
+The messaging is shaped so that a broker plugs in without changing the domain, the services or the handlers. `commerce-kafka` does that for Kafka. `KafkaTopics` opens a `KafkaEventLog` for each topic, and `main` hands them to `Dependencies`, along with a `RedisStore`, with a codec for each kind of value from `StoreCodecs`, and an `OpenSearchIndex` that the product search keeps products in, since nodes share it. `main` finds the three from `KAFKA_BOOTSTRAP_SERVERS`, `REDIS_URL` and `OPENSEARCH_URL`, and refuses to start without them. Redis also keeps the claims on partitions, and a reset clears it along with the topics.
 
-The table compares the in-memory log with Kafka, and with what Pulsar would use if someone built it:
+The table compares what the port asks for with how Kafka gives it, and with what Pulsar would use if someone built it:
 
-| In memory | On Kafka, as built | On Pulsar, if it were built |
+| The port | On Kafka, as built | On Pulsar, if it were built |
 |---|---|---|
 | `AggregateLog.record` with nothing else to publish | `publish` returns once the broker has the record, from an idempotent producer waiting for every replica | A producer, sending and waiting |
-| `InMemoryEventLog` with two partitions | A topic with 12 partitions, keyed by `TopicSpec.key`, and named with a prefix, such as `commerce.sales`. The log picks each record's partition with the same hash as Kafka's default partitioner, so `streamOf` and where a record lands can't disagree. | A partitioned topic, or Key_Shared subscriptions |
+| `EventLog`, split into streams by `streamOf` | A topic with 12 partitions, keyed by `TopicSpec.key`, and named with a prefix, such as `commerce.sales`. The log picks each record's partition with the same hash as Kafka's default partitioner, so `streamOf` and where a record lands can't disagree. | A partitioned topic, or Key_Shared subscriptions |
 | `retention` on the operations topic | `retention.ms` of 7 days. Every other topic keeps its records for good, since the topics are the application's store, and the setting is applied again to a topic that's kept from an earlier run | A retention policy |
 | `AggregateLog.record`, written with the node's claim on the stream | The shared idempotent producer, with the epoch in a header, and the claim checked in Redis afterwards | A producer, with the epoch as a message property |
 | `EventLog.claim` and `StreamEpoch` | A claim marker is a record with no value and a header of its own. A group commits the epoch in force at its place as the offset's metadata. | The same, in a message property and a cursor's properties |
@@ -192,7 +192,7 @@ A few choices made the move to a broker easier:
 
 - Positions are opaque. A `LogPosition` is only ever passed back to the log that made it, because a Kafka offset is a number in a partition, while a Pulsar `MessageId` isn't a number at all.
 - The consumer reports outcomes and doesn't move a checkpoint itself. Kafka and Pulsar retry in different ways, so `Subscription` only says whether a record was handled, and the log carries that out.
-- Logs carry events, not bytes. Encoding belongs to the log, so a broker's log can use its own format, such as Avro, and the in-memory log doesn't have to encode at all. A record the log can't read still arrives, as an `EventDecodeFailed`, so it's retried and set aside as a dead letter instead of being lost. See [Integration events on the wire](events.md#integration-events-on-the-wire).
+- Logs carry events, not bytes. Encoding belongs to the log, so a broker's log can use its own format, such as Avro, and nothing outside it sees the bytes. A record the log can't read still arrives, as an `EventDecodeFailed`, so it's retried and set aside as a dead letter instead of being lost. See [Integration events on the wire](events.md#integration-events-on-the-wire).
 - There's one contract for every log. `EventLogContract`, in `commerce-messaging`'s test fixtures, says what a log must do, partition by partition, so a broker's log is held to the same rules as the one the other tests use.
 - Status is a backlog. Both brokers report how far behind a consumer is, but neither has one global position to compare against, so the panel shows a backlog and each partition's progress.
 

@@ -45,8 +45,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 /**
- * Two nodes in one process, sharing the topics and the store, each owning one of the two
- * partitions that topics in memory have, and reaching each other without HTTP
+ * Two nodes in one process, sharing the topics and the store, each owning one of the topics' two
+ * partitions, and reaching each other without HTTP
  */
 class ClusterTest {
 

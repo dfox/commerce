@@ -24,7 +24,7 @@ compose up -d
 wait_for() {
   local name=$1
   shift
-  echo "Waiting for $name…"
+  echo "Waiting for ${name}…"
   # OpenSearch can take a minute or more to start
   for _ in $(seq 1 120); do
     if compose exec -T "$@" > /dev/null 2>&1; then

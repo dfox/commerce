@@ -70,7 +70,7 @@ internal const val CLAIM_HEADER = "commerce.claim"
  * [spec]'s topic on Kafka, with each event written as Avro by [mapping] and [AvroCodec]. The topic
  * must already exist.
  *
- * Kafka has no retries of its own, so each consumer keeps them, as the log in memory does: a
+ * Kafka has no retries of its own, so each consumer keeps them: a
  * record that fails is tried again after [retryDelay], doubling up to [maxRetryDelay], and after
  * [maxAttempts] the group moves past it, leaving it in the topic, which keeps every record, for a
  * replay to read. Attempts are only counted in memory, so a restart starts them again.

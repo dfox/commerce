@@ -28,7 +28,7 @@ Why topics and not something simpler, such as a `SharedFlow`? A `SharedFlow` dro
 
 Services report through a port. `ServiceLog` is an interface in `service`, with `recordEvent` and `recordError`, and every service takes one. `TopicServiceLog` in infrastructure writes to the operations topic. An error doesn't come with a change to save, so it goes straight to the topic. If the topic can't take it, it goes to the application's logger instead, because a lost report shouldn't fail the shopper's request.
 
-A topic carries events, and how they're written down is up to its log. `EventLog<E>` publishes and delivers events as objects, so `InMemoryEventLog` simply keeps them as they are and never encodes them. A broker's log encodes them in its own format, and that format never reaches the services, the handlers or their tests. If a log can't read a record, it arrives as an `EventDecodeFailed`, so it's retried and then becomes a dead letter like any other failure.
+A topic carries events, and how they're written down is up to its log. `EventLog<E>` publishes and delivers events as objects. The broker's log encodes them in its own format, and that format never reaches the services, the handlers or their tests. If a log can't read a record, it arrives as an `EventDecodeFailed`, so it's retried and then becomes a dead letter like any other failure.
 
 Operations are different, because only people read them. There are many kinds of service event and error, and giving each its own type on the wire would be a lot of schema for something nobody's code reads. So `TopicServiceLog` turns each one into an `OperationRecord` as it's reported. That holds its `type`, its `level`, the reporting service as its `source`, the message as a JSON `payload` written by Jackson from its class, and a failure's `stackTrace`. Nothing reads the operations topic but the logger.
 
@@ -89,7 +89,7 @@ The list on the admin page is the best seller first, and it's read a page at a t
 
 ## Integration events on the wire
 
-In memory, a topic holds each event as the object it is, so nothing is written down. A broker needs bytes. So on Kafka, `KafkaEventLog` writes every event as Avro with `AvroCodec`. It uses Avro's single-object encoding, which puts a fingerprint of the writer's schema in front of the bytes, and names the record's type in a `commerce.type` header, so a reader knows which generated class to read it as. A reader knows the schemas it was built with, plus every earlier version of them, and a record written with any other schema fails to decode.
+A broker needs bytes. So on Kafka, `KafkaEventLog` writes every event as Avro with `AvroCodec`. It uses Avro's single-object encoding, which puts a fingerprint of the writer's schema in front of the bytes, and names the record's type in a `commerce.type` header, so a reader knows which generated class to read it as. A reader knows the schemas it was built with, plus every earlier version of them, and a record written with any other schema fails to decode.
 
 There's no schema registry. Every context runs in one process, built from the same IDL, so a registry would add a server without adding a check. If the contexts were deployed separately, that would change. They'd want a registry to share schemas and to refuse an incompatible change.
 

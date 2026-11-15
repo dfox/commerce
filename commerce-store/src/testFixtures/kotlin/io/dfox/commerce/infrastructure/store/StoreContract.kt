@@ -11,8 +11,7 @@ import kotlin.test.assertTrue
 data class TestValue(val text: String)
 
 /**
- * What every [Store] must do, whether it's in memory or on a server, so that a test that uses the
- * store in memory holds for the real one
+ * What every [Store] must do, which each store's own test checks against its real server
  */
 abstract class StoreContract {
 

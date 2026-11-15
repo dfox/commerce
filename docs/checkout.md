@@ -164,7 +164,7 @@ The obvious way to expire a checkout is to set a timer for 10 minutes. The troub
 | `cancel` | Records `EXPIRED` rather than `CANCELLED` for a due checkout |
 | Background sweep | `CheckoutService.expireReservations` releases due reservations, a batch at a time, and records due checkouts as expired within 5 seconds |
 
-The sweep reads due checkouts a batch of `Page.SIZE` at a time, soonest to expire first, so it never has to hold a whole backlog at once. Each batch starts after the last checkout of the one before, by when it expires and its ID. So a checkout that another request changed first, such as one being paid for, is skipped instead of read again, and the sweep always finishes. The in-memory repository keeps active checkouts indexed by when they expire, so it only reads the ones that are due.
+The sweep reads due checkouts a batch of `Page.SIZE` at a time, soonest to expire first, so it never has to hold a whole backlog at once. Each batch starts after the last checkout of the one before, by when it expires and its ID. So a checkout that another request changed first, such as one being paid for, is skipped instead of read again, and the sweep always finishes. The repository keeps active checkouts indexed by when they expire, so it only reads the ones that are due.
 
 Correctness never depends on the sweep. Its job is to make the records catch up. Queries stay pure reads, so a query never writes. A completing checkout never counts as expired, because `isExpiredAt` is only true for `Active`, and its reservation is pinned for the same reason.
 

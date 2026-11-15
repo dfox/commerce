@@ -20,8 +20,6 @@ The number can't change once the topics are made. A key's hash stays the same, b
 
 The code mostly says stream rather than partition. `EventLog` is meant to work on any broker, and a stream is the part of a log that keeps its records in order, which on Kafka is a partition. A stream is named after its partition's number, such as `p7`, and a position such as `p7@12` is offset 12 in partition 7.
 
-In memory, each topic has two partitions, and keys are hashed with Kotlin's `hashCode`. A single server owns both, so it doesn't matter that a key lands somewhere other than it would on Kafka.
-
 Every topic has the same number of partitions and hashes keys the same way, so a partition's number means the same set of keys in every topic. That's what a node owns, as the next section explains.
 
 ## Each entity has one owner
@@ -48,7 +46,7 @@ There's one catch when a partition changes hands. The previous owner may have sa
 
 The old owner has a catch of its own. A save waits until its node has projected the event, but a node only projects the partitions it owns. If the partition moves away in between, the wait could never end, and the node can't tell whether the new owner will count its event. So the save throws `StreamMoved` at once. The new owner projects the event if it counts. That's most likely while nodes are starting together, since the partitions are shared out again as each one joins, and it's then that they seed the shop. So the seed tries a step again when it hits `StreamMoved`, and the second try goes to the partition's new owner, which finds the product or attribute if the first try counted, as a later start would.
 
-With one node, it owns every partition. `SoleOwner` owns everything and neither claims nor fences, which is how a single server and the tests in memory run.
+With one node, it owns every partition. `SoleOwner` owns everything and neither claims nor fences, which is how most tests run, each on topics of its own.
 
 ## Claiming a partition
 

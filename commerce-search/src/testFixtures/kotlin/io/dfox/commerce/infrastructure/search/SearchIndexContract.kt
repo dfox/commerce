@@ -9,8 +9,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * What every [SearchIndex] must do, whether it's in memory or on a server, so that a test that
- * uses the index in memory holds for the real one
+ * What every [SearchIndex] must do, which each index's own test checks against its real server
  */
 abstract class SearchIndexContract {
 

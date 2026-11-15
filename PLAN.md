@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#65**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#66**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -37,27 +37,28 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
-#### #58. Drop the in-memory log, store and search index
-
-**In progress** · Infrastructure, tests
-
-The application runs on Kafka, Redis and OpenSearch, or entirely in memory when `KAFKA_BOOTSTRAP_SERVERS` isn't set. Keeping both means two implementations of every port, defaults that quietly pick the in-memory one, such as each topic in `Topics` and each repository's store, and tests that run on a log that doesn't behave like Kafka, where every record is ready at once.
-
-**Decisions.** *2026-11-13: run only on Kafka, Redis and OpenSearch, and drop `InMemoryEventLog`, `InMemoryStore` and `InMemorySearchIndex`, so there's one way of running.* *2026-11-13: every test runs on the real servers, in Testcontainers, rather than keeping the in-memory versions as test fixtures.* *2026-11-13: keep the ports, `EventLog`, `Store` and `SearchIndex`, so infrastructure still sees only them, and a test fake can wrap a real one.* So `commerce-infrastructure`'s tests need test dependencies on the Kafka, Redis and OpenSearch modules' test fixtures, while its main code still doesn't.
-
-Before starting, `./gradlew check` took about 2.5 to 3 minutes. On the shared containers, a test that opens every topic, with one or two partitions, takes 0.7 to 0.9 seconds before it does anything, 3 seconds with twelve, and building the application on them 0.3 more. Seeding the small shop takes about 0.85 seconds, and a first cart change 0.1, where in memory both are a few milliseconds. `commerce-infrastructure` has 394 tests, so run one after another they'd take 8 to 10 minutes *(inferred)*, unless tests open only the topics they use and test classes run in parallel.
-
-- [x] Test support. Tests run on JUnit 5, with test classes in parallel and a 2 minute timeout for each test. `TestLogs` in `commerce-kafka`'s fixtures opens a test's own logs, each topic made when first asked for, with two partitions. `RedisTestServer.store` and `OpenSearchTestServer.index` give a store and an index of their own. `TestServers` in `commerce-infrastructure`'s fixtures puts them together for a test, which closes it in an `@AfterTest`, with helpers such as `servers.cartRepository()`. `runUntilSettled` goes by the backlog, and `runWhenReady` runs a subscription once there's something to do. Only one module's tests run at a time, held by the `TestRuns` build service, since two modules each starting their containers on a laptop starved the broker until it fenced itself. `TestServers` starts Redis and OpenSearch as it's made, so a test's own time limit doesn't include starting them, and `KafkaEventLog.close` closes every group's consumer it made, which tests had left open, about 2,000 of them, until the test JVM ran out of memory.
-- [x] Move `commerce-infrastructure`'s tests onto the real servers, and stop the repositories defaulting to the in-memory log and store. Its 394 tests take about 4 minutes, against seconds in memory. Tests that ran a subscription once straight after publishing now wait with `runWhenReady` or `runUntilSettled`, a test that checked a snapshot was the same object now counts the events read instead, and a test of keys in different partitions finds keys that are, since Kafka hashes keys differently.
-- [ ] Move `commerce-app`'s tests, such as `ServerTest`, `StoreCodecsTest` and the restart and cluster tests
-- [ ] Hold each port's contract only against the real one, and delete `InMemoryEventLogTest`, `InMemoryStoreTest` and the in-memory search index's test
-- [ ] Remove the in-memory implementations, the defaults that pick them in `Topics`, the repositories and `Dependencies`, and the fallback in `main.kt`, so `./gradlew run` needs the servers, as `./start.sh` starts them
-- [ ] Update `README.md`, `docs/` and the stack and test instructions in `CLAUDE.md`
-- [ ] `./gradlew check`, and compare how long it takes
+Nothing in progress.
 
 ## Planned and proposed
 
-Nothing planned or proposed.
+### #65. A request that changes one key could go to the key's owner
+
+**Proposed** · Cluster
+
+The balancer sends each request to any node, and that node sends each save to the owner of the save's partition (see [Running as a cluster](docs/cluster.md#saves-go-to-their-owner)). Most of a checkout's saves are in its cart's partition, so starting or completing a checkout on a node that doesn't own the cart sends several saves, one after another, to the same other node.
+
+**Direction.** A node that gets a write about one key, and doesn't own the key's partition, could pass the whole request to the owner, which handles it as an ordinary request, so its saves to that partition are made there. It's an optimisation on top of what exists: ownership, fencing, `saving` and the owner's 421 all stay, and when the forward can't be made the node handles the request itself, as now.
+
+- An `OwnerForwarding` Ktor plugin in `infrastructure.cluster`, installed in `main.kt` before routing, so the routes in `commerce-http` don't change. It's given a table, kept in `commerce-app`, of each route's method, path and which segment is its key, and a test there checks every entry against the server's routes.
+- Only writes are forwarded. A shopper's reads go to the shared store with no hop, so forwarding one would add a hop. Every keyed write's path holds an ID that lands in the right partition, since every topic's key is the ID as text and every topic hashes alike: `/cart/{id}/…`, `/checkout/{id}/…` (a checkout is made in its cart's partition), `/admin/orders/{id}/returns` (an order has its checkout's ID), and `/admin/products/{id}` and its stock routes. `POST /carts` and lists stay where they land.
+- The partition comes from `streamOfKey`, ownership from `Ownership.owned()`, and the owner from `StreamOwners.ownerOf`. A new `HttpRequestForwarder` copies the method, path, query, `Accept-Language`, `Content-Type` and body to the owner's public path, with a `Commerce-Forwarded` header, and passes back its status, content type and body. A request with that header is always handled where it lands, so there's at most one forward, and a save whose partition moved in between still reaches its owner through `saving`.
+- No owner recorded, or a connection refused, means the owner never got the request, so the node handles it. A request that may have reached the owner, but whose answer was lost, can't be handled again, since adding an item twice adds it twice, so it fails, as `HttpNodeTransport` does.
+- Tests: in `ClusterOnKafkaTest`, a checkout completed through the node that doesn't own its cart sends that node no saves for the cart's partition. A forwarded request isn't forwarded again, an owner that can't be reached leaves the request to the node that got it, and a lost answer gives 503 and isn't handled twice.
+- Docs: a section in `docs/cluster.md` after "Saves go to their owner", a line in the README, and #31's text on hops.
+
+**Measurements.** On 2026-11-15, three nodes on one laptop, after a warm-up, ran `./shoppers.sh --profile heavy --seed 2`: 51,870 requests in 2 minutes. Of 105,921 saves, 67% were sent to another node, which is what three nodes sharing requests evenly would give. A sent save took 28ms at the median, where the owner's own part, writing to the topic and waiting for the projection, took about 24ms, so a hop costs about 4ms *(inferred: from medians, which don't subtract exactly)*. Stock's 23,000 sends stay, since each product's stock is in the product's partition. A write with one save, such as adding an item, trades its save's hop for the request's, so it gains nothing. Checkouts gain: about 39,000 sends to the cart's partition over about 10,600 checkout requests is 3.7 hops each, so forwarding would save about 12ms on medians of 160ms to start a checkout and 227ms to complete one, 5 to 7% at most, since some of those saves come from subscriptions. Internal requests would fall from about 71,000 to about 48,000, which saves CPU that wasn't measured. That's well under the twice that #57 says a run on one laptop can show. The projection's wait, 16ms of each save at the median, is a bigger share (#51, #52).
+
+**Decisions.** *2026-11-15: forward every keyed write, rather than only a checkout's.* *2026-11-15: a forwarded request whose answer was lost answers 503, so the client can try again, rather than the 500 that a save whose answer was lost gives.* *2026-11-15: measure before building*, which the measurements above did.
 
 ## Out of scope
 
@@ -71,7 +72,7 @@ Nothing planned or proposed.
 
 **Out of scope** · Storage
 
-Kafka is the store: every aggregate is saved as its events in its topic. Redis keeps the repositories' copy of the topics, with how far through each it has got, so a restart carries on from there. Run in memory, a restart resets everything. The product search is in OpenSearch, as a read model that's built again from the products topic, never as a record of truth.
+Kafka is the store: every aggregate is saved as its events in its topic. Redis keeps the repositories' copy of the topics, with how far through each it has got, so a restart carries on from there. The product search is in OpenSearch, as a read model that's built again from the products topic, never as a record of truth.
 
 ### #3. Users and authentication
 
@@ -159,11 +160,11 @@ There's no inspection step.
 
 ### Messaging and choreography
 
-#### #15. Kafka, Redis and OpenSearch come together
+#### #15. A store ahead of its topics isn't noticed
 
 **Accepted** · Infrastructure
 
-A restart reads only what came after the store's positions. Kafka, Redis and OpenSearch are set together or not at all. OpenSearch has to be shared, since each node's subscription only indexes the products in its own partitions. As for Redis, topics in memory start empty, so Redis would copy nothing, and the claims that fence a node off from partitions it lost are kept in Redis, since claims in memory would start again below those already in the topics. In memory, nothing survives a restart. A copy that gets ahead of its topics, such as Redis kept while Kafka's volume is deleted, isn't noticed: reset them together. An OpenSearch index kept that way still finds products from before, which the services leave out, so pages come back with gaps until `reset.sh` deletes it.
+A restart reads only what came after the store's positions. A copy that gets ahead of its topics, such as Redis kept while Kafka's volume is deleted, isn't noticed: reset them together. An OpenSearch index kept that way still finds products from before, which the services leave out, so pages come back with gaps until `reset.sh` deletes it.
 
 #### #16. A dead letter waits for a person
 
@@ -201,14 +202,6 @@ The sales read model passes over any record at or before where it has got to, so
 
 The log has already moved past the record when the subscription records it, so if the dead-letters topic can't take it, the subscription reports `DeadLetterRecordFailed` beside `EventDeadLettered`, and the record has to be found from those.
 
-#### #48. A consumer of a log in memory copies its backlog on every poll
-
-**Open** · Messaging
-
-A consumer of `InMemoryEventLog` finds what to deliver by copying every record from the group's place to the end of the partition, and then keeps the first 100 it can deliver. A group that's behind copies its whole backlog on every poll, so catching up costs memory and time that grow with the square of the backlog. It shows when a subscription is stuck behind a failing record, or when `EventLogger` starts on a long topic. Kafka's consumer fetches a batch at a time, so only running in memory is affected, but that's the default.
-
-**Direction.** Read the partition a batch at a time from the group's place, until `max` records can be delivered or the partition ends, so that claim markers, and what they fence off, are still passed over.
-
 #### #53. `inventory-from-sales` handles about 40 events a second
 
 **Open** · Messaging, inventory
@@ -223,7 +216,7 @@ In the load test that #51 describes, `inventory-from-sales` fell behind from 80 
 
 **Accepted** · Avro
 
-On Kafka, each record carries a fingerprint of the schema it was written with. A reader knows every version of each schema that `recordSchemas` has recorded, and `SchemaHistoryTest` refuses a change that the current schema couldn't read old records with. That only holds while every context is built from the same IDL. A record that can't be read is retried and then becomes a dead letter, and the event log in the UI leaves it out and reports `EventDecodeFailed`. In memory, nothing is written down, so nothing checks a change at all.
+On Kafka, each record carries a fingerprint of the schema it was written with. A reader knows every version of each schema that `recordSchemas` has recorded, and `SchemaHistoryTest` refuses a change that the current schema couldn't read old records with. That only holds while every context is built from the same IDL. A record that can't be read is retried and then becomes a dead letter, and the event log in the UI leaves it out and reports `EventDecodeFailed`.
 
 **Direction.** Separately deployed services would want a schema registry, such as Apicurio, to share schemas between them.
 
@@ -243,7 +236,7 @@ Each aggregate's events are in order, but topics and partitions interleave, such
 
 **Accepted** · Events
 
-Losing it mustn't fail a request, so `TopicServiceLog` catches the failure. In memory a publish can't fail, but with a broker this is where an outage would show. The operations topic also keeps only the newest 10,000 records in each partition, so a logger that falls further behind skips the rest.
+Losing it mustn't fail a request, so `TopicServiceLog` catches the failure. This is where a broker's outage would show. The operations topic also keeps only the newest 10,000 records in each partition, so a logger that falls further behind skips the rest.
 
 #### #28. Failures outside the services aren't on any topic
 

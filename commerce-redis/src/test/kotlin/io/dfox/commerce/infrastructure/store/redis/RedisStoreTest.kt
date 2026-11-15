@@ -19,7 +19,7 @@ import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.uuid.Uuid
 
-/** The store on a real Redis, held to the same contract as the store in memory */
+/** The store on a real Redis, held to the contract every store must keep */
 class RedisStoreTest : StoreContract() {
 
     private val stores = mutableListOf<RedisStore>()
