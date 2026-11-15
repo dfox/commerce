@@ -46,8 +46,10 @@ stop() {
 trap stop EXIT
 
 for port in "${NODES[@]}"; do
+  # The JVM gives each server a GC thread for every core, so three on one machine would have three
+  # times as many as it has cores, all wanting one at once when they collect
   KAFKA_BOOTSTRAP_SERVERS=localhost:9092 REDIS_URL=redis://localhost:6379 OPENSEARCH_URL=http://localhost:9200 \
-    COMMERCE_PORT=$port \
+    COMMERCE_PORT=$port COMMERCE_APP_OPTS="-XX:ParallelGCThreads=2 -XX:ConcGCThreads=1" \
     commerce-app/build/install/commerce-app/bin/commerce-app > "build/cluster/node-$port.log" 2>&1 &
   pids+=($!)
   echo "Server on localhost:$port, logging to build/cluster/node-$port.log"
