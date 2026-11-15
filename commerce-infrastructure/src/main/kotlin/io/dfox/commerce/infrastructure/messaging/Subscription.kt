@@ -15,6 +15,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration
@@ -84,27 +87,31 @@ class Subscription<E : Any> private constructor(
 
     /**
      * Handles what's ready, up to [batchSize] from each partition, waiting up to [wait] if nothing
-     * is. A failure stops the rest of its partition, so that records with the same key are never
-     * handled out of order.
+     * is. Partitions are handled at the same time, since a handler's saves mostly wait, and one
+     * partition at a time fell behind under load. Each partition's records are still handled in
+     * order, and a failure stops the rest of its partition, so that records with the same key are
+     * never handled out of order.
      */
     suspend fun runOnce(batchSize: Int = 100, wait: Duration = Duration.ZERO): Run {
-        var handled = 0
-        var failed = false
-        for (records in consumer.poll(batchSize, wait)) {
-            for (record in records) {
-                val error = attempt(record)
-                if (error == null) {
-                    consumer.acknowledge(record)
-                    handled += 1
-                }
-                else {
-                    consumer.retryLater(record, error)?.let { deadLettered -> setAside(deadLettered) }
-                    failed = true
-                    break
-                }
-            }
+        val runs = coroutineScope {
+            consumer.poll(batchSize, wait).map { records -> async { runInOrder(records) } }.awaitAll()
         }
-        return Run(handled, failed)
+        return Run(handled = runs.sumOf { it.handled }, failed = runs.any { it.failed })
+    }
+
+    /** Handles one partition's [records] in turn, stopping at the first that fails */
+    private suspend fun runInOrder(records: List<LogRecord<E>>): Run {
+        var handled = 0
+        for (record in records) {
+            val error = attempt(record)
+            if (error != null) {
+                consumer.retryLater(record, error)?.let { deadLettered -> setAside(deadLettered) }
+                return Run(handled, failed = true)
+            }
+            consumer.acknowledge(record)
+            handled += 1
+        }
+        return Run(handled, failed = false)
     }
 
     /**

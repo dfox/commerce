@@ -179,6 +179,18 @@ There's no inspection step.
 
 A restart reads only what came after the store's positions. A copy that gets ahead of its topics, such as Redis kept while Kafka's volume is deleted, isn't noticed: reset them together. An OpenSearch index kept that way still finds products from before, which the services leave out, so pages come back with gaps until `reset.sh` deletes it.
 
+#### #53. `product-sales` falls behind under heavy load
+
+**Accepted** · Reporting
+
+`product-sales` counts one record at a time, under the lock that a rebuild takes to switch generations, and each record makes a read and a write to the store and a commit to Kafka. That's fine at a few shoppers a second, but each of those steps slows as the CPU fills. On 2026-11-15, at 80, 120 and 160 shoppers a second on three nodes, it counted about 50 records a second, falling to 20, and was about 9,000 behind when the shoppers stopped. It caught up at about 500 a second once they had. Only the admin's sales figures and revenue lag. Nothing else reads them.
+
+The other subscriptions handle their partitions at the same time (see [Processes](docs/processes.md#choreographys-building-blocks)), which took `inventory-from-sales` from about 50 events a second to over 120 under the same load, and let it keep up at 80 shoppers a second. `product-sales` can't, since it keeps each product's total, which every partition's sales change.
+
+**Direction.** Count a batch at a time: read what a batch of sales touches in one request, apply them all, and write and commit once. The check that skips a repeat straight after its first copy, and a rebuild's switch of generations, both work on one record at a time today, so they'd need to work on a batch.
+
+**Decisions.** *2026-11-15: handle each partition's records at the same time in every subscription.* *2026-11-15: let `product-sales` lag under heavy load rather than count a batch at a time.*
+
 #### #16. A dead letter waits for a person
 
 **Accepted** · Messaging
@@ -214,14 +226,6 @@ The sales read model passes over any record at or before where it has got to, so
 **Accepted** · Messaging
 
 The log has already moved past the record when the subscription records it, so if the dead-letters topic can't take it, the subscription reports `DeadLetterRecordFailed` beside `EventDeadLettered`, and the record has to be found from those.
-
-#### #53. `inventory-from-sales` handles about 40 events a second
-
-**Open** · Messaging, inventory
-
-In the load test that #51 describes, `inventory-from-sales` fell behind from 80 shoppers a second, and once they stopped it took a couple of minutes to clear about 5,000 events. It handles one event at a time, and each one makes several stock and reservation saves in turn, every one of them waiting for the projection. Requests don't wait for it. However, a paid checkout's stock shows as held rather than sold until it gets there, which is #18 made longer.
-
-**Direction.** Handle events in different partitions at the same time, while each partition keeps its order, so a checkout's events still go one after another. Making the projection faster (#51) would help on its own.
 
 ### Schemas and events
 
@@ -325,6 +329,8 @@ A profile of one node, 25 seconds with JFR in a ramp's step of 30 shoppers a sec
 
 So `start-cluster.sh` now gives each node two parallel GC threads and one concurrent one. We also tried putting the containers on the host's network, so there were no proxies, and took it out again. Neither has shown a gain that holds. In the same ramp, profiled the same way, fewer GC threads first took the p95 at 30 shoppers a second from 4.8 seconds to 2.0, and a collection's median pause from 192 ms to 95. The host's network then gave 9.2 seconds, and straight afterwards the ports again, with the same GC threads as the 2.0 run, gave 8.0, with pauses of 152 ms. So the same settings differed fourfold in under half an hour, and the machine was full from 10 shoppers a second in both late runs, with Kafka using up to 1.4 cores where it had used 0.6. The CPU had been held back for heat for about 250 seconds in all since the laptop started, which may be some of it *(inferred: the counters weren't read during each run)*. Removing the proxies did free the 0.6 cores they took, but at that load nothing could show it, and since it only works on Linux it isn't worth keeping until a repeatable test shows it helps.
 
+On 2026-11-15, after the changes in the decisions below, a ramp of 80, 120 and 160 shoppers a second on three nodes had no errors and added up, with a p95 of 0.4, 0.6 and 1.1 seconds. The laptop's ten cores were about 90% busy from the first step. The three nodes took about 3.2 cores, Kafka 1.15, OpenSearch 0.55, nginx 0.25 and Redis 0.2, all inside Docker's VM, which itself cost little beyond them. Docker Desktop's networking between the Mac and the containers, `com.docker.backend`, took about 1.45 cores, the shoppers 0.8 and the rest of the Mac 0.8. Every step of a save slowed together, five to ten times, as the CPU filled. A JFR profile of one node at 80 shoppers a second had no hot spot either. Kafka's client took about 37% of the node: the producer's sending thread 15%, the projection's reads 10%, consumers polling 9% and committing 3%, with Kafka's own metrics about 5.6% inside those. Serving HTTP took about 25%, requests between nodes 12%, Redis's IO 10%, `EventLogger` 4%, and encoding and decoding 3 to 4%. The application's own logic was a few percent. Garbage collection paused for 3 to 9ms at a time, about 0.2% of the run. The subscriptions that make several saves for each event fell behind first (#53).
+
 **Decisions.**
 
 - *2026-11-13: try a run per partition.* It was slower: at 20 shoppers a second the p95 went from about 0.3 seconds to about 4. Runs of different partitions can't share their requests to Kafka, so each repository asked for end offsets and fetched up to twelve times where it had once, and Kafka reached a full core at 20 shoppers a second rather than 120.
@@ -333,6 +339,7 @@ So `start-cluster.sh` now gives each node two parallel GC threads and one concur
 - *2026-11-14: only a handler's reads catch up first.* Reads from requests had been waiting for runs too, and on a cluster asking other nodes to catch up, so they queued behind each other and held up the saves. With three nodes and about 40 shoppers arriving a second, the median request went from 23 seconds, with no shopper paying, to 2 seconds, with over 900 paying. [Processes](docs/processes.md) describes it. Saves are now what's slow: at that load adding an item took 7 seconds at the median, waiting for runs while holding their locks (#52).
 - *2026-11-15: let the producer wait 1ms to batch, and readers' fetches return at once.* Kafka's producer waited up to 5ms before sending each save's record, and a run's reader waited behind a fetch the broker held for 10ms. On one server at 8 shoppers a second, the two together took completing a checkout from about 95ms to about 49ms at the median. Under heavy load on three nodes, a run took a fifth less time, but requests were the same within the noise. Waiting 0ms to batch was tried too, and made the subscriptions fall a quarter further behind under load. [Running as a cluster](docs/cluster.md#running-three-servers) has the figures.
 - *2026-11-15: send a Redis write's commands together.* A fenced write waited for Redis four times, and under load each wait was a wait for a thread too. Waiting twice halved a batch's write and took a fifth to a third off requests under heavy load on three nodes, and the subscriptions stayed further ahead. [Processes](docs/processes.md#how-a-repository-keeps-its-copy) has the figures. It's the first change to a run that has helped under heavy load, so the CPU the nodes wait for is worth looking at again before a different machine (#57).
+- *2026-11-15: take about 80 shoppers a second as this laptop's limit with the current design.* Its CPU is full of plumbing rather than any one cost, so each cut left, such as caching `KafkaOwnership.owned()`, forwarding keyed writes to their owner (#65) or logging less, would save a few percent. #53 comes first, since the subscriptions falling behind is what a shopper and an admin would notice.
 
 **Direction.** Make a load test repeatable before trying more changes (#57): run each setting several times, alternating, record the CPU's throttling with each run, and ideally run the shoppers, or the shop, on another machine. Then measure the GC threads and the host network again, the host network with an override that only Linux uses, since a Mac has no host network to join. There's no one thing to fix in the node. Inside the node, decoding fewer products for carts, logging less in `EventLogger` and sending fewer saves between nodes would each save a few percent. `kill -5` says how long each step of a save takes, as [Shoppers](docs/shoppers.md#seeing-what-requests-wait-on) explains. Running the shoppers on another machine (#57) would give the shop back some of its CPU. In a profile of the server under load, decoding stored state took 12% of it, nearly all inventory items and products read for carts, logging every topic in `EventLogger` 4%, and `KafkaOwnership.owned()` 3%, mostly building maps on every call.
 

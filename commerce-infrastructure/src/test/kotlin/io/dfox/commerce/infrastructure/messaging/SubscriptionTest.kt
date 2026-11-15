@@ -29,16 +29,27 @@ class SubscriptionTest {
     private val handled = mutableListOf<InventoryIntegrationEvent>()
     private val failing = mutableSetOf<InventoryIntegrationEvent>()
 
+    // What the handler does first for each event, such as waiting for another to be handled
+    private var before: suspend (InventoryIntegrationEvent) -> Unit = {}
+
     private data object Refused : ServiceError
 
     /** Handles every event, unless it's one of [failing] */
-    private suspend fun handle(event: InventoryIntegrationEvent): Result<Unit, ServiceError> =
-        if (event in failing) {
+    private suspend fun handle(event: InventoryIntegrationEvent): Result<Unit, ServiceError> {
+        before(event)
+        return if (event in failing) {
             Err(Refused)
         }
         else {
             handled.add(event)
             Ok(Unit)
+        }
+    }
+
+    /** Two keys whose events go to different partitions of [log] */
+    private fun keysInTwoPartitions(): Pair<String, String> =
+        ('a'..'z').map { it.toString() }.let { keys ->
+            keys.first() to keys.first { log.streamOfKey(it) != log.streamOfKey(keys.first()) }
         }
 
     // Keys that tests give events, so that two can share one, or go to partitions a test knows
@@ -127,9 +138,7 @@ class SubscriptionTest {
         val stuck = restocked()
         val other = restocked()
         // Two keys in different partitions, which a poll may bring one at a time
-        val (stuckKey, otherKey) = ('a'..'z').map { it.toString() }.let { keys ->
-            keys.first() to keys.first { log.streamOfKey(it) != log.streamOfKey(keys.first()) }
-        }
+        val (stuckKey, otherKey) = keysInTwoPartitions()
         publish(stuck, key = stuckKey)
         publish(other, key = otherKey)
         failing.add(stuck)
@@ -144,6 +153,67 @@ class SubscriptionTest {
         assertEquals(listOf<InventoryIntegrationEvent>(other), handled)
         // Still waiting to be tried again
         assertEquals(1, subscription.progress().backlog)
+    }
+
+    @Test
+    fun testASlowEventHoldsUpOnlyItsOwnPartition() = runBlocking {
+        val slow = restocked()
+        val other = restocked()
+        val (slowKey, otherKey) = keysInTwoPartitions()
+        publish(slow, key = slowKey)
+        publish(other, key = otherKey)
+        // Each waits for the other: the other event until the slow one has begun, and the slow one
+        // until the other has been handled. Handled one partition after another, neither could.
+        var slowBegan = false
+        before = { event ->
+            withTimeout(5.seconds) {
+                if (event == slow) {
+                    slowBegan = true
+                    while (other !in handled) {
+                        delay(10)
+                    }
+                }
+                else {
+                    while (!slowBegan) {
+                        delay(10)
+                    }
+                }
+            }
+        }
+        val subscription = subscription()
+        withTimeout(10.seconds) {
+            while (subscription.progress().backlog < 2) {
+                delay(10)
+            }
+        }
+
+        val run = subscription.runOnce(wait = 1.seconds)
+
+        assertEquals(Subscription.Run(2, failed = false), run)
+        assertEquals(listOf<InventoryIntegrationEvent>(other, slow), handled)
+    }
+
+    @Test
+    fun testEachPartitionsEventsAreHandledInOrderWhilePartitionsRunTogether() = runBlocking {
+        val (firstKey, secondKey) = keysInTwoPartitions()
+        val first = List(5) { restocked() }
+        val second = List(5) { restocked() }
+        first.zip(second).forEach { (a, b) ->
+            publish(a, key = firstKey)
+            publish(b, key = secondKey)
+        }
+        // Each waits a moment, so the partitions' events interleave as they're handled
+        before = { delay(5) }
+        val subscription = subscription()
+
+        withTimeout(10.seconds) {
+            while (handled.size < 10) {
+                val _ = subscription.runWhenReady()
+            }
+        }
+
+        assertEquals(first, handled.filter { it in first })
+        assertEquals(second, handled.filter { it in second })
     }
 
     @Test
