@@ -83,10 +83,11 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
         )
 
     /**
-     * A consumer in no group, for reading up to an end it has already looked up. Asking for the
-     * end again waits behind any fetch the broker is holding for this consumer, as the broker
-     * answers one connection's requests in turn, so it asks the broker to hold fetches only a
-     * moment, rather than the half second it would until records come.
+     * A consumer in no group, for reading up to an end it has already looked up. As a poll returns
+     * records, the consumer sends its next fetch, so the poll that reaches the end leaves a fetch
+     * for records that aren't there yet. The broker answers one connection's requests in turn, so
+     * the next read's request for the end would wait behind it for as long as the broker holds it,
+     * which is why the broker is asked not to hold fetches at all.
      */
     fun reader(): KafkaConsumer<String, ByteArray> =
         KafkaConsumer(
@@ -94,7 +95,7 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
                 ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
                 ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG to false,
                 ConsumerConfig.ISOLATION_LEVEL_CONFIG to "read_committed",
-                ConsumerConfig.FETCH_MAX_WAIT_MS_CONFIG to READER_FETCH_WAIT.inWholeMilliseconds.toInt()
+                ConsumerConfig.FETCH_MAX_WAIT_MS_CONFIG to 0
             ),
             StringDeserializer(),
             ByteArrayDeserializer()
@@ -212,8 +213,6 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
         const val OWNERSHIP = "ownership"
 
         private val CREATE_RETRY = 200.milliseconds
-
-        private val READER_FETCH_WAIT = 10.milliseconds
 
         /** The broker refuses a session shorter than 6 seconds, and a heartbeat should come at least 3 times in one */
         private val OWNERSHIP_SESSION = 10.seconds

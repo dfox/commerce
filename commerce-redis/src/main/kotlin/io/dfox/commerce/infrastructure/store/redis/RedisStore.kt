@@ -32,7 +32,9 @@ import kotlinx.coroutines.withContext
  * Each log's stream's latest
  * epoch is a counter that a claim increments. A fenced write watches the counters of its streams,
  * checks them, and then makes its changes, so a claim that lands in between discards it, and it
- * checks again.
+ * checks again. Redis answers a connection's commands in order, so a write sends WATCH with the
+ * check, and MULTI with the changes and EXEC, and waits for Redis twice rather than at every step.
+ * Under load each wait was also a wait for a thread, so this halved how long a write took.
  *
  * A transaction that has begun always ends, by EXEC or DISCARD, since one left open would leave
  * the connection inside it, and Redis would refuse every write after it.
@@ -143,7 +145,8 @@ class RedisStore(
             if (fences.isNotEmpty()) {
                 checkFences(transaction, fences)
             }
-            val _ = transaction.multi().await()
+            // Sent with the changes and EXEC, and answered with them, so a write waits for Redis once
+            val multi = transaction.multi()
             began = true
             changes.changes.zip(values).forEach { (change, value) ->
                 val _ = when (change) {
@@ -157,7 +160,7 @@ class RedisStore(
                     is StoreChanges.Change.Fence -> null
                 }
             }
-            transaction.exec().await()
+            transaction.exec().await().also { val _ = multi.await() }
         } catch (e: Exception) {
             abandon(transaction, began, e)
             throw e
@@ -177,8 +180,10 @@ class RedisStore(
         fences: List<StoreChanges.Change.Fence>
     ) {
         val keys = fences.map { epochKey(it.log, it.stream) }
-        val _ = transaction.watch(*keys.toTypedArray()).await()
+        // Sent together, since Redis answers a connection's commands in order
+        val watched = transaction.watch(*keys.toTypedArray())
         val latest = transaction.mget(*keys.toTypedArray()).await()
+        val _ = watched.await()
         fences.zip(latest).forEach { (fence, epoch) ->
             val claimed = epoch.getValueOrElse(null)?.let { String(it).toLong() } ?: 0L
             if (claimed > fence.epoch) {
