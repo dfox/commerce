@@ -336,15 +336,13 @@ A save takes a lock from a set of 256, picked by the aggregate's key, and holds 
 
 **Direction.** A faster projection shortens the wait without any change here, and more locks would make sharing rarer. Letting go of the lock before the read-back isn't simple, since the next save of the same aggregate has to see the event before it checks its version.
 
-#### #57. A load test sends different requests each time it runs
+#### #57. A load test's times differ from run to run
 
 **Open** · Load testing
 
-The shoppers make their choices from a seed, but what they do next depends on the server's answers: a shopper whose checkout is refused, or whose card is declined, does something else. How many are refused changes from run to run, from 1,315 to 1,956 conflicts in four runs with one seed, so the runs send different requests. On 2026-11-13 four runs with one seed sent between 447 and 624 requests a second at 120 shoppers a second, and two runs of the same build differed by twice in their p95. That made a change of a fifth impossible to see. Running the shoppers on the same machine as the server makes it worse, since they compete for its CPU. See [Shoppers](docs/shoppers.md).
+A run with one seed now sends the same requests each time, as [Shoppers](docs/shoppers.md#runs-that-can-be-repeated) explains, but how long they take still differs. On 2026-11-14 two runs with one seed, back to back on the same cluster, sent 7,563 and 7,538 requests, with every visit ending the same way, and their p95 at 20 shoppers a second was 5.0 seconds in the first and 2.6 in the second. Earlier that day the same settings gave a p95 of 2.0 and 8.0 seconds at 30 a second within half an hour. The shoppers, the three nodes, Kafka, Redis and OpenSearch share one laptop's eight cores, which are full from about 20 shoppers a second, its CPU had been held back for heat for about 250 seconds since it started, and a second run follows servers that the first has warmed up *(inferred: not measured apart)*. So a change smaller than about twice is still hard to see.
 
-Until 2026-11-14 the shoppers all ran on one thread, so a busy run let them in late, and fewer arrived than it said: runs asked for 30 and 60 a second had 9 to 16. The rates in older results, such as #51's, are what was asked for, not what arrived.
-
-**Direction.** Let the shoppers send a fixed script of requests that doesn't depend on the answers, made once from a seed, so every run sends the same ones at the same times. Running the shoppers on another machine would help as well.
+**Direction.** Warm the servers up with a run that isn't counted, then run each setting several times, alternating, and read the CPU's throttling counters with each run. Running the shoppers, or the shop, on another machine would take away the biggest share of the noise.
 
 #### #63. A cut-off run says the shop doesn't add up
 

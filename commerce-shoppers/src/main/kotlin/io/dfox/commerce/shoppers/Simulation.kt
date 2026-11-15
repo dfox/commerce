@@ -4,6 +4,7 @@ import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getOrElse
+import io.dfox.commerce.api.AdminProduct
 import io.dfox.commerce.api.SalesSummary
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +35,11 @@ import kotlin.time.TimeSource
  * them taking turns. If the shop slows down, they keep arriving, and the number shopping at once
  * grows, as it would in a real shop, which is what shows where it struggles.
  *
+ * Every arrival, and what each shopper will do, is drawn from the seed before the run starts,
+ * against the catalog as the run first reads it. Then the run receives stock for everything the
+ * shoppers will buy, so nothing sells out, and a run with the same seed on the same shop sends the
+ * same requests at the same moments, whatever the shop answers.
+ *
  * The admin does a round of work every [adminEvery]. It prints a line to [out] every
  * [reportEvery], and a summary at the end. Its own requests for
  * the report, such as the subscriptions' backlog, are timed apart from the shoppers', so they
@@ -52,8 +58,6 @@ class Simulation(
     // The report's own requests, which aren't part of the load
     private val observer = Shop(client, Stats())
 
-    private val random = Random(settings.seed)
-
     private val visits = ConcurrentLinkedQueue<Visit>()
 
     private val arrived = AtomicInteger()
@@ -64,19 +68,26 @@ class Simulation(
 
     private val started = TimeSource.Monotonic.markNow()
 
-    /** Runs the shoppers, prints what happened, and returns it, or the refusal if the shop can't be reached at all */
+    /**
+     * Runs the shoppers, prints what happened, and returns it, or the refusal if the shop can't
+     * be reached at all, or refuses to be stocked up
+     */
     suspend fun run(): Result<RunSummary, Refusal> {
         val before = observer.findSalesSummary().getOrElse { return Err(it) }
+        val catalog = readCatalog().getOrElse { return Err(it) }
+        val arrivals = arrivals(catalog)
+        val stockedUp = stockUp(arrivals).getOrElse { return Err(it) }
+        out("Stocked up $stockedUp products for ${arrivals.sumOf { it.size }} shoppers")
         out("Sending shoppers to ${settings.target} for ${settings.duration}, at ${settings.rates.joinToString(", ") { "${it}/s" }}, with seed ${settings.seed}")
         coroutineScope {
             val shoppers = SupervisorJob(coroutineContext.job)
             val adminAtWork = if (settings.admin) launch { adminAtWork() } else null
             val reporter = launch { report() }
-            settings.rates.forEachIndexed { index, rate ->
+            arrivals.forEachIndexed { index, step ->
                 if (index > 0) {
                     stats.nextStep()
                 }
-                arrive(rate, CoroutineScope(coroutineContext + shoppers))
+                arrive(step, CoroutineScope(coroutineContext + shoppers))
             }
             out("Shoppers have stopped arriving. Waiting up to $GRACE for ${shopping.get()} still shopping")
             val _ = withTimeoutOrNull(GRACE) { shoppers.children.toList().joinAll() }
@@ -84,28 +95,88 @@ class Simulation(
             adminAtWork?.cancelAndJoin()
             reporter.cancelAndJoin()
         }
-        val summary = summarize(before)
+        val summary = summarize(before, stockedUp)
         print(summary)
         return Ok(summary)
     }
 
-    /** Lets shoppers in at [rate] a second on average, for one step, each in [scope] */
-    private suspend fun arrive(rate: Double, scope: CoroutineScope) {
-        val step = TimeSource.Monotonic.markNow()
-        while (true) {
-            // The time between arrivals that come at random, at a rate, is exponential
-            val wait = (-ln(1 - random.nextDouble()) / rate).seconds
-            if (step.elapsedNow() + wait >= settings.step) {
-                delay(settings.step - step.elapsedNow())
-                return
+    /**
+     * Every product, and the facets in each language, as the shop has them before the run. They're
+     * put in an order of their own, since the shop lists products by name, which the admin's edits
+     * change, and the same seed should choose the same products on the next run.
+     */
+    private suspend fun readCatalog(): Result<Catalog, Refusal> {
+        val products = mutableListOf<AdminProduct>()
+        var after: String? = null
+        do {
+            val page = observer.findAdminProducts(after).getOrElse { return Err(it) }
+            products += page.items
+            after = page.next
+        } while (after != null)
+        val facets = LANGUAGES.associateWith { language ->
+            Shop(client, Stats(), language).findFacets().getOrElse { return Err(it) }
+                .sortedBy { it.attributeId.toString() }
+                .map { facet -> facet.copy(values = facet.values.sortedBy { it.value }) }
+        }
+        return Ok(Catalog(products.sortedBy { it.sku }, facets))
+    }
+
+    /**
+     * Each step's arrivals, in order, each with when it comes from the start of its step. The
+     * time between arrivals that come at random, at a rate, is exponential. Each shopper's plan,
+     * and how long they read each page, come from a seed of their own, so a shopper's visit
+     * doesn't depend on how many came before.
+     */
+    private fun arrivals(catalog: Catalog): List<List<Arrival>> {
+        val random = Random(settings.seed)
+        var index = 0
+        return settings.rates.map { rate ->
+            buildList {
+                var at = Duration.ZERO
+                while (true) {
+                    at += (-ln(1 - random.nextDouble()) / rate).seconds
+                    if (at >= settings.step) {
+                        break
+                    }
+                    index += 1
+                    val language = if (random.nextDouble() < SPANISH) "es" else "en"
+                    val own = Random(settings.seed + index)
+                    add(Arrival(at, language, Plan.draw(own, catalog, language), own))
+                }
             }
-            delay(wait)
-            val index = arrived.incrementAndGet()
-            val language = if (random.nextDouble() < SPANISH) "es" else "en"
-            val shopper = Shopper(Shop(client, stats, language), Random(settings.seed + index), settings.pause)
-            val _ = scope.launch { visit(shopper) }
         }
     }
+
+    /**
+     * Receives as much of each product as every plan together could have in carts at once, so that
+     * nothing sells out during the run, and returns how many products it stocked. A product's
+     * stock ends the run at least where it started, which leaves one sold out on purpose sold out.
+     */
+    private suspend fun stockUp(arrivals: List<List<Arrival>>): Result<Int, Refusal> {
+        val demand = arrivals.flatten()
+            .flatMap { it.plan.demand.entries }
+            .groupingBy { it.key }
+            .fold(0) { total, entry -> total + entry.value }
+        demand.forEach { (productId, quantity) ->
+            val _ = observer.receiveStock(productId, quantity).getOrElse { return Err(it) }
+        }
+        return Ok(demand.size)
+    }
+
+    /** Lets in each of [step]'s shoppers when they're due, in [scope], and returns when the step ends */
+    private suspend fun arrive(step: List<Arrival>, scope: CoroutineScope) {
+        val started = TimeSource.Monotonic.markNow()
+        step.forEach { arrival ->
+            delay(arrival.at - started.elapsedNow())
+            arrived.incrementAndGet()
+            val shopper = Shopper(Shop(client, stats, arrival.language), arrival.plan, arrival.random, settings.pause)
+            val _ = scope.launch { visit(shopper) }
+        }
+        delay(settings.step - started.elapsedNow())
+    }
+
+    /** A shopper due [at] from the start of their step, asking in [language], whose page reading comes from [random] */
+    private class Arrival(val at: Duration, val language: String, val plan: Plan, val random: Random)
 
     private suspend fun visit(shopper: Shopper) {
         shopping.incrementAndGet()
@@ -157,7 +228,7 @@ class Simulation(
      * every order the shoppers paid for. The sales should have grown by exactly those orders and
      * their totals, unless something else used the shop meanwhile.
      */
-    private suspend fun summarize(before: SalesSummary): RunSummary {
+    private suspend fun summarize(before: SalesSummary, stockedUp: Int): RunSummary {
         val settled = settle()
         val after = observer.findSalesSummary().getOrElse { null }
         val paid = visits.filter { it.paid != null }
@@ -168,7 +239,7 @@ class Simulation(
             failures = visits.mapNotNull { it.failure }.groupingBy { it }.eachCount(),
             routes = stats.run(),
             steps = settings.rates.zip(stats.steps()),
-            restocked = admin.restocked.get(),
+            stockedUp = stockedUp,
             edited = admin.edited.get(),
             editConflicts = admin.conflicts.get(),
             adminFailures = admin.failures.get(),
@@ -200,7 +271,7 @@ class Simulation(
         }
         summary.failures.forEach { (refusal, count) -> out("  failed with ${refusal.status} ${refusal.code ?: ""}: $count") }
         if (settings.admin) {
-            out("Admin: ${summary.restocked} restocked, ${summary.edited} edited, ${summary.editConflicts} edits made again after a conflict, ${summary.adminFailures} failed")
+            out("Admin: ${summary.edited} edited, ${summary.editConflicts} edits made again after a conflict, ${summary.adminFailures} failed")
         }
         out("")
         out("%-45s %7s %6s %8s %8s %8s %8s  %s".format("route", "count", "errors", "p50", "p95", "p99", "max", "refused"))
@@ -253,12 +324,14 @@ class Simulation(
         val SETTLE_POLL = 500.milliseconds
 
         const val SPANISH = 0.3
+
+        val LANGUAGES = listOf("en", "es")
     }
 }
 
 /**
  * What a run did: how each shopper's visit ended, how each route answered, over the run and in
- * each step of a ramp, what the admin did, and whether the sales grew by what the shoppers paid
+ * each step of a ramp, how many products it stocked up before the shoppers came, what the admin did, and whether the sales grew by what the shoppers paid
  */
 data class RunSummary(
     val shoppers: Int,
@@ -266,7 +339,7 @@ data class RunSummary(
     val failures: Map<Refusal, Int>,
     val routes: List<RouteTimes>,
     val steps: List<Pair<Double, List<RouteTimes>>>,
-    val restocked: Int,
+    val stockedUp: Int,
     val edited: Int,
     val editConflicts: Int,
     val adminFailures: Int,

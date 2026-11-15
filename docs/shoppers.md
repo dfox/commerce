@@ -25,26 +25,32 @@ Start a shop first, such as with `./gradlew run` or `./start.sh`, and then point
 | `--duration` | How long they keep arriving, such as `30s` or `5m` |
 | `--ramp`, `--step` | Rates to step through in turn, each for `--step`, 30 seconds unless it's set |
 | `--pause` | How long shoppers spend on each page. 1 is about a person's, and 0 is none at all, for a stress test |
-| `--seed` | Picks every choice the shoppers make. Each run prints its seed, so you can run it again with the same choices |
+| `--seed` | Picks when every shopper arrives and everything they do. Each run prints its seed, so you can run it again and send the same requests |
 | `--no-admin` | Leaves the admin out |
 
 The script is a module of its own, `commerce-shoppers`, which `shoppers.sh` builds and runs. It speaks to the shop over HTTP only, so it works the same against one server, against the cluster's balancer on 8080, or against a single node of the cluster. It uses the server's own wire types from `commerce-http`'s `api` package, so what it sends and reads can't drift from what the server does.
 
 ## What a shopper does
 
-Each shopper is a coroutine that takes a journey picked at random, and pauses between steps for about as long as a person would spend on the page. They browse the first page of products, and some search for a word from a name they saw, narrow the list by an attribute's value, or read the next page. Then they make a cart and add one to three of the products they saw that are still available.
+Each shopper is a coroutine that follows a plan, drawn at random before the run, and pauses between steps for about as long as a person would spend on the page. They browse the first page of products, and some search for a word from a product's name, narrow the list by an attribute's value, or read the next page. Then they make a cart and add one to three products that were available when the run started.
 
 From there it goes the way real shops find it does. A quarter leave with things in their cart, which expires later. Some change a quantity or take something out first. A product they added may have been edited by the admin meanwhile, and they acknowledge the change when the cart shows it, as a person reading the notice would. The rest start a checkout. A few cancel it, and a few walk away from it, so it expires 10 minutes later with its stock.
 
 Everyone else pays. Most use `pm_card_visa`. The others pick a failing card at random: one of the four declines, such as `pm_card_chargeDeclinedInsufficientFunds`, which is a 402, or a token the processor doesn't know, which is a 400. The checkout stays active after a decline, so most try another card and some give up. A few click "Pay" twice at once, and a few send it again after it worked, as if the first answer was lost. The shop promises that both of those are one payment, and the script checks that it keeps that promise.
 
-A shopper who meets something the shop's pages would show them, such as a product that sold out since they saw it, chooses again or leaves. Anything a page would never show, such as a 500 or no answer at all, ends their visit as failed, and the report counts it.
+A shopper whose add is refused, which only happens if a product sells out anyway, carries on with the rest of their plan, and one whose checkout is refused leaves. Anything a page would never show, such as a 500 or no answer at all, ends their visit as failed, and the report counts it.
+
+## Runs that can be repeated
+
+Here's the problem with comparing two load tests. If shoppers decide what to do from what the shop tells them, then a shop that answers a little faster or slower sends them down different paths. Say two shoppers want the last mug. Whoever gets there first buys it, and the other's checkout is refused, so they leave, and the requests they'd have made never happen. Over a few thousand shoppers, the conflicts alone differed by half from one run to the next with the same seed, so two runs of the same build weren't doing the same work.
+
+So a run decides everything first. It reads the whole catalog once, and the facets in English and Spanish, and draws every arrival, each a moment in its step, with a plan of everything that shopper will do. Then it adds up how much of each product the plans could have in carts at once, and receives that much stock before the first shopper arrives. Nothing sells out, so no refusal depends on timing. Products sold out on purpose stay sold out, since plans only choose products that were available, and every product ends the run with at least what it started with. The report's first line says how many products it stocked up.
+
+A few requests still depend on the answers. When the admin edits a product that's in a shopper's cart, the shopper acknowledges the change, and only shoppers who read their cart after the edit see it. A double click, or a payment that hasn't finished, gets `CHECKOUT_IN_PROGRESS`, and how many times the shopper asks again depends on how long the payment takes. A request that fails or isn't answered ends that visit early. And the times are fixed only for arrivals: within a visit, each request waits for the one before it. So a slow shop gets the same requests later, and the number shopping at once grows, which is what we want it to show. Two runs with one seed, back to back on a cluster, sent 7,563 and 7,538 requests, with every one of 869 visits ending the same way, and the difference was those retries and one acknowledgement. Their times still differed by twice, which is #57 in [the plan](../PLAN.md).
 
 ## The admin
 
-The shop is seeded with a fixed amount of stock, so a heavy run would sell most of it within minutes, and from then on shoppers would mostly meet sold-out products. So an admin works alongside the shoppers. Every 5 seconds they go through the catalog and restock any product that has sold down to fewer than 5. Some products are seeded low or sold out on purpose, to show how the shop looks for them, so the admin only restocks a product that has sold since they first saw it.
-
-Now and then the admin edits a product, changing its price by up to a tenth or adding "(new)" to its English name. Shoppers who have it in their cart see the change the next time they read it. An edit sends the version the admin read, so one that loses to another change gets a 409, and the admin reads the product again and makes the edit on top of it. All of this puts admin writes on the same products that checkouts are buying, which is a useful load in itself.
+An admin works alongside the shoppers. Every 5 seconds they may edit a product, changing its price by up to a tenth or adding "(new)" to its English name. Shoppers who have it in their cart see the change the next time they read it. An edit sends the version the admin read, so one that loses to another change gets a 409, and the admin reads the product again and makes the edit on top of it. All of this puts admin writes on the same products that checkouts are buying, which is a useful load in itself.
 
 ## Traffic
 
@@ -62,7 +68,7 @@ Every 5 seconds it prints a line about the requests since the last one:
 
 That's how many shoppers are in the shop, how many have paid so far, the requests a second, how long 95 in 100 of them took at most, the route that was slowest by that measure, the errors, and the backlog of every subscription added up. The backlog is how many events the contexts haven't handled yet, so it shows how far the work after a request, such as counting a sale or selling a paid checkout's stock, falls behind the requests themselves. The script's own requests for the report aren't counted in it.
 
-At the end, it prints how each shopper's visit ended, what the admin did, and a table of every route, with how many requests it had, how many were errors, how long they took at the 50th, 95th and 99th percentiles and at most, and how many the shop refused with each status. A refusal, such as a 402 for a declined card or a 409 for a checkout that's paying already, is the shop working as it should. Only a 5xx, or no answer within 30 seconds, counts as an error.
+At the end, it prints how each shopper's visit ended, what the admin edited, and a table of every route, with how many requests it had, how many were errors, how long they took at the 50th, 95th and 99th percentiles and at most, and how many the shop refused with each status. A refusal, such as a 402 for a declined card or a 409 for a checkout that's paying already, is the shop working as it should. Only a 5xx, or no answer within 30 seconds, counts as an error.
 
 Last, it checks that the shop adds up. It waits for the subscriptions to catch up, for up to a minute, and then compares the sales summary with what it was before the run. The sales should have counted exactly as many new orders as the shoppers paid for, and exactly their totals. If they have, it says "The shop adds up" and exits with 0. If not, it exits with 1. Anything else using the shop during the run, such as a person buying something, would also make the numbers differ.
 
@@ -131,6 +137,6 @@ Keeping track of every coroutine slows each one down a little, so the probes are
 
 ## Tests
 
-`SettingsTest` and `StatsTest` in `commerce-shoppers` check the options and the percentiles, and `SaveTimingsTest` in `commerce-messaging` the save timings' buckets. `CoroutineDumpTest` in `commerce-app` checks that coroutines waiting in the same place are counted together. `ShoppersTest` in `commerce-app` runs the shoppers against the whole application in Ktor's test host, at 30 a second for 2 seconds, and checks that no visit failed, that some cards were declined, that the admin edited products, that a ramp reports each step, and that the shop adds up. It's in `commerce-app` because that's where `Dependencies` is.
+`SettingsTest`, `StatsTest` and `PlanTest` in `commerce-shoppers` check the options, the percentiles and that a seed draws the same plans, and `SaveTimingsTest` in `commerce-messaging` the save timings' buckets. `CoroutineDumpTest` in `commerce-app` checks that coroutines waiting in the same place are counted together. `ShoppersTest` in `commerce-app` runs the shoppers against the whole application in Ktor's test host, at 30 a second for 2 seconds, and checks that no visit failed, that some cards were declined, that stocking up left no shopper refused for stock, that the admin edited products, that a ramp reports each step, and that the shop adds up. It's in `commerce-app` because that's where `Dependencies` is.
 
 [Build and test](build-and-test.md) has more on how the tests are laid out.

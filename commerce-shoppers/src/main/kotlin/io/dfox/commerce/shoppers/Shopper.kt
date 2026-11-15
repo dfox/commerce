@@ -7,7 +7,6 @@ import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.api.Cart
 import io.dfox.commerce.api.Checkout
-import io.dfox.commerce.api.Product
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -54,96 +53,92 @@ enum class Outcome {
 data class Visit(val outcome: Outcome, val paid: BigDecimal? = null, val failure: Refusal? = null)
 
 /**
- * One person visiting the shop through [shop]. Every choice they make comes from [random], and
- * they read each page for about its time scaled by [pause], so a seeded run makes the same choices.
- * They do what the shop's own pages let a person do, and treat what a page would show them, such
- * as a declined card or a product that's sold out, as a reason to choose again or to leave.
+ * One person visiting the shop through [shop], doing what their [plan] says, which was drawn
+ * before the run. Their requests don't change with the shop's answers, except where a page would
+ * show them something new, such as a product the admin edited, or a payment that's still going
+ * through. They read each page for about its time scaled by [pause], drawn from [random], so a
+ * seeded run reads for the same times too. A refusal a page would show them, such as a product
+ * that sold out, doesn't change the plan, and anything a page would never show, such as a 500,
+ * ends the visit as failed.
  */
-class Shopper(private val shop: Shop, private val random: Random, private val pause: Double) {
+class Shopper(private val shop: Shop, private val plan: Plan, private val random: Random, private val pause: Double) {
 
     suspend fun visit(): Visit {
-        val products = browse().getOrElse { return failed(it) }
-        val chosen = products.filter { it.available > 0 }.shuffled(random).take(random.nextInt(1, 4))
-        if (chosen.isEmpty()) {
+        browse()?.let { return failed(it) }
+        if (plan.items.isEmpty()) {
             return Visit(Outcome.FOUND_NOTHING)
         }
-        val cart = fill(chosen).getOrElse { return it }
+        val cart = fill().getOrElse { return it }
         if (cart.items.isEmpty()) {
             return Visit(Outcome.FOUND_NOTHING)
         }
-        if (random.chance(LEAVE_CART)) {
+        if (plan.leaveCart) {
             return Visit(Outcome.LEFT_CART)
         }
         read(CHECKOUT_READ)
         val checkout = shop.startCheckout(cart.id).getOrElse { refusal ->
             return if (refusal.status == CONFLICT) Visit(Outcome.CHECKOUT_REFUSED) else failed(refusal)
         }
-        return when {
-            random.chance(CANCEL) -> shop.cancel(checkout.id).getError()?.let(::failed) ?: Visit(Outcome.CANCELLED)
-            random.chance(LEAVE_CHECKOUT) -> Visit(Outcome.LEFT_AT_CHECKOUT)
-            else -> pay(checkout)
+        return when (val ending = plan.ending) {
+            Plan.Ending.Cancel -> shop.cancel(checkout.id).getError()?.let(::failed) ?: Visit(Outcome.CANCELLED)
+            Plan.Ending.LeaveCheckout -> Visit(Outcome.LEFT_AT_CHECKOUT)
+            is Plan.Ending.Pay -> pay(checkout, ending)
         }
     }
 
     /**
-     * The products they look through before choosing: the first page, perhaps searched for by a
-     * word from one of its names, or narrowed to a value of one of its attributes, and perhaps
-     * the page after
+     * Reads the first page of products, and then searches or narrows the list as the plan says,
+     * and perhaps reads the page after. Returns what the shop refused, or null.
      */
-    private suspend fun browse(): Result<List<Product>, Refusal> {
-        var page = shop.findProducts().getOrElse { return Err(it) }
+    private suspend fun browse(): Refusal? {
+        var page = shop.findProducts().getOrElse { return it }
         read(PAGE_READ)
-        if (random.chance(SEARCH)) {
-            page.items.randomOrNull(random)?.name?.split(" ")?.firstOrNull()?.let { word ->
-                page = shop.findProducts(query = word).getOrElse { return Err(it) }
+        when (val browse = plan.browse) {
+            Plan.Browse.FirstPage -> Unit
+            is Plan.Browse.Search -> {
+                page = shop.findProducts(query = browse.word).getOrElse { return it }
+                read(PAGE_READ)
+            }
+            is Plan.Browse.Narrow -> {
+                val _ = shop.findFacets().getOrElse { return it }
+                page = shop.findProducts(attributes = listOf(browse.attribute)).getOrElse { return it }
                 read(PAGE_READ)
             }
         }
-        else if (random.chance(NARROW)) {
-            val facets = shop.findFacets().getOrElse { return Err(it) }
-            facets.randomOrNull(random)?.let { facet ->
-                facet.values.randomOrNull(random)?.let { value ->
-                    page = shop.findProducts(attributes = listOf("${facet.attributeId}:${value.value}")).getOrElse { return Err(it) }
-                    read(PAGE_READ)
-                }
-            }
-        }
         val next = page.next
-        if (next != null && random.chance(NEXT_PAGE)) {
-            val more = shop.findProducts(after = next).getOrElse { return Err(it) }
+        if (next != null && plan.nextPage) {
+            val _ = shop.findProducts(after = next).getOrElse { return it }
             read(PAGE_READ)
-            return Ok(page.items + more.items)
         }
-        return Ok(page.items)
+        return null
     }
 
     /**
-     * A new cart with each of [chosen] in it, if it can still be had, read again after each change
-     * as the shop's page does. Some shoppers change a quantity or take something out again, and
-     * a product that changed since it was added is acknowledged, as a shopper reading the notice
-     * would. What it returns as an error is how the visit ended.
+     * A new cart with each of the plan's items, read again after each change as the shop's page
+     * does, then the change of quantity and the removal the plan has, if any. A product that
+     * changed since it was added is acknowledged, as a shopper reading the notice would. What it
+     * returns as an error is how the visit ended.
      */
-    private suspend fun fill(chosen: List<Product>): Result<Cart, Visit> {
+    private suspend fun fill(): Result<Cart, Visit> {
         var cart = shop.createCart().getOrElse { return Err(failed(it)) }
-        for (product in chosen) {
-            val quantity = random.nextInt(1, 3).coerceAtMost(product.available)
-            // Someone else may have bought the last of it since the page was read
-            cart = shop.addItem(cart.id, product.id, quantity).getOrElse { refusal ->
+        for (item in plan.items) {
+            // Refused only if stocking up fell short, which the report shows as a 409
+            cart = shop.addItem(cart.id, item.productId, item.quantity).getOrElse { refusal ->
                 if (refusal.status != CONFLICT) return Err(failed(refusal))
                 cart
             }
             cart = shop.findCart(cart.id).getOrElse { return Err(failed(it)) }
             read(ITEM_READ)
         }
-        cart.items.randomOrNull(random)?.takeIf { random.chance(CHANGE_QUANTITY) }?.let { item ->
+        plan.changeQuantity?.let { index -> cart.items.firstOrNull { it.productId == plan.items[index].productId } }?.let { item ->
             cart = shop.changeQuantity(cart.id, item.productId, item.quantity + 1).getOrElse { refusal ->
                 if (refusal.status != CONFLICT) return Err(failed(refusal))
                 cart
             }
             read(ITEM_READ)
         }
-        if (cart.items.size > 1 && random.chance(REMOVE)) {
-            cart = shop.removeItem(cart.id, cart.items.random(random).productId).getOrElse { return Err(failed(it)) }
+        plan.remove?.let { index -> cart.items.firstOrNull { it.productId == plan.items[index].productId } }?.let { item ->
+            cart = shop.removeItem(cart.id, item.productId).getOrElse { return Err(failed(it)) }
             read(ITEM_READ)
         }
         cart.items.filter { it.changes.isNotEmpty() }.forEach { item ->
@@ -153,34 +148,28 @@ class Shopper(private val shop: Shop, private val random: Random, private val pa
     }
 
     /**
-     * Pays for [checkout] with a card picked at random, and tries another after a decline, or
-     * gives up. Some click "Pay" twice at once, and some send it again as if the first answer was
-     * lost, both of which the shop promises to treat as one payment.
+     * Pays for [checkout] with each card [pay] has in turn, until one goes through, or gives up.
+     * Some click "Pay" twice at once, and some send it again as if the first answer was lost,
+     * both of which the shop promises to treat as one payment.
      */
-    private suspend fun pay(checkout: Checkout): Visit {
-        var declined = false
-        for (attempt in 1..MAX_CARDS) {
+    private suspend fun pay(checkout: Checkout, pay: Plan.Ending.Pay): Visit {
+        pay.payments.forEachIndexed { attempt, payment ->
             read(PAY_READ)
-            val card = if (declined || random.chance(GOOD_CARD)) GOOD else FAILING.random(random)
-            val paid = if (random.chance(DOUBLE_CLICK)) payTwiceAtOnce(checkout, card) else completing(checkout, card)
+            val paid = if (payment.doubleClick) payTwiceAtOnce(checkout, payment.card) else completing(checkout, payment.card)
             val completed = paid.getOrElse { refusal ->
                 if (refusal.status != PAYMENT_REQUIRED && refusal.status != BAD_REQUEST) {
                     return failed(refusal)
                 }
-                declined = true
-                if (!random.chance(TRY_AGAIN)) {
-                    return Visit(Outcome.GAVE_UP)
-                }
-                continue
+                return@forEachIndexed
             }
-            if (random.chance(RESEND)) {
+            if (pay.resend) {
                 // The checkout is paid for already, so sending it again changes nothing
-                val again = completing(checkout, card).getOrElse { return failed(it) }
+                val again = completing(checkout, payment.card).getOrElse { return failed(it) }
                 if (again.status != COMMITTED) {
                     return failed(Refusal(status = OK, code = again.status))
                 }
             }
-            return Visit(if (declined) Outcome.PAID_AFTER_DECLINE else Outcome.PAID, completed.total.amount.toBigDecimal())
+            return Visit(if (attempt > 0) Outcome.PAID_AFTER_DECLINE else Outcome.PAID, completed.total.amount.toBigDecimal())
         }
         return Visit(Outcome.GAVE_UP)
     }
@@ -218,8 +207,6 @@ class Shopper(private val shop: Shop, private val random: Random, private val pa
 
     private fun failed(refusal: Refusal): Visit = Visit(Outcome.FAILED, failure = refusal)
 
-    private fun Random.chance(probability: Double): Boolean = nextDouble() < probability
-
     companion object {
         const val GOOD = "pm_card_visa"
 
@@ -232,21 +219,6 @@ class Shopper(private val shop: Shop, private val random: Random, private val pa
             "pm_card_unknown"
         )
 
-        // How likely each choice is. A quarter leave a full cart, much as real shops find.
-        private const val SEARCH = 0.3
-        private const val NARROW = 0.2
-        private const val NEXT_PAGE = 0.2
-        private const val CHANGE_QUANTITY = 0.1
-        private const val REMOVE = 0.1
-        private const val LEAVE_CART = 0.25
-        private const val CANCEL = 0.05
-        private const val LEAVE_CHECKOUT = 0.03
-        private const val GOOD_CARD = 0.75
-        private const val TRY_AGAIN = 0.7
-        private const val DOUBLE_CLICK = 0.05
-        private const val RESEND = 0.05
-
-        private const val MAX_CARDS = 3
         private val FIRST_RETRY = 100.milliseconds
         private val MAX_RETRY = 2.seconds
         private val PAYING_WAIT = 30.seconds

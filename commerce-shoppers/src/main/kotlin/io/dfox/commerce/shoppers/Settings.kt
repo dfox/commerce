@@ -54,7 +54,7 @@ data class Settings(
   --step <time>         How long each rate of a ramp lasts (default 30s)
   --pause <n>           How long shoppers read each page, where 1 is a person's and 0 none
   --seed <n>            Picks every choice the shoppers make, to repeat a run
-  --no-admin            Leave out the admin who restocks and edits products"""
+  --no-admin            Leave out the admin who edits products"""
 
         private val DEFAULT_STEP = 30.seconds
 

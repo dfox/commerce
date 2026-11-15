@@ -67,7 +67,14 @@ class ShoppersTest {
     }
 
     @Test
-    fun testTheAdminRestocksAndEditsAsShoppersBuy() = shop(settings()) { summary, lines ->
+    fun testTheRunStocksUpSoNoShopperFindsSomethingSoldOut() = shop(settings()) { summary, lines ->
+        assertTrue(summary.stockedUp > 0, lines.joinToString("\n"))
+        assertEquals(0, summary.outcomes[Outcome.CHECKOUT_REFUSED] ?: 0, lines.joinToString("\n"))
+        assertTrue(summary.routes.none { it.route == "POST /cart/{id}/items" && 409 in it.statuses }, lines.joinToString("\n"))
+    }
+
+    @Test
+    fun testTheAdminEditsAsShoppersBuy() = shop(settings()) { summary, lines ->
         assertTrue(summary.edited > 0, lines.joinToString("\n"))
         assertEquals(0, summary.adminFailures)
         assertTrue(lines.any { it.startsWith("Admin: ") })
