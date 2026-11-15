@@ -26,11 +26,13 @@ import io.ktor.server.plugins.autohead.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import sun.misc.Signal
 import kotlin.time.Duration.Companion.seconds
 
 fun main(args: Array<String>) {
     // First, so that it sees every coroutine
-    if (System.getenv("COMMERCE_DEBUG_PROBES") != null) {
+    val probes = System.getenv("COMMERCE_DEBUG_PROBES") != null
+    if (probes) {
         CoroutineDump.install()
     }
     val redis = RedisStore(RedisConfig(setting("REDIS_URL")), StoreCodecs.all)
@@ -43,6 +45,14 @@ fun main(args: Array<String>) {
     // Where other nodes reach this one, which they find in the store
     val address = System.getenv("COMMERCE_ADDRESS") ?: "http://localhost:$port"
     val node = commerceNode(kafka, redis, openSearch, port, address, seed = Fixtures.seed + Catalog.load())
+    // What a load test needs to see where requests wait, written on each `kill -5`
+    val _ = Signal.handle(Signal("TRAP")) {
+        print(node.dependencies.topics.timings.take())
+        if (probes) {
+            print(CoroutineDump.summary())
+        }
+        System.out.flush()
+    }
     runBlocking {
         node.start()
         // Until the server stops, as it does when the process is told to

@@ -4,11 +4,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.debug.CoroutineInfo
 import kotlinx.coroutines.debug.DebugProbes
 import kotlinx.coroutines.debug.State
-import sun.misc.Signal
 
 /**
- * Shows where every coroutine is waiting when the process gets SIGTRAP (`kill -5`), so that a load
- * test can see what slow requests wait on. A thread dump can't show that: a coroutine waiting for a
+ * Shows where every coroutine is waiting, which `main` writes when the process gets SIGTRAP
+ * (`kill -5`), so that a load test can see what slow requests wait on. A thread dump can't show that: a coroutine waiting for a
  * lock or a reply gives up its thread, so the threads look idle while hundreds of requests queue.
  * Coroutines waiting in the same place are counted together, most first, since a dump taken under
  * load would otherwise be thousands of lines. Keeping track of every coroutine slows each one down
@@ -17,15 +16,11 @@ import sun.misc.Signal
 @OptIn(ExperimentalCoroutinesApi::class)
 object CoroutineDump {
 
-    /** Starts keeping track of coroutines, and writes a [summary] to standard output on each SIGTRAP */
+    /** Starts keeping track of coroutines, so that [summary] can say where they wait */
     fun install() {
         // Where each coroutine was started would cost a stack trace for every one, and where it waits is enough
         DebugProbes.enableCreationStackTraces = false
         DebugProbes.install()
-        val _ = Signal.handle(Signal("TRAP")) {
-            print(summary())
-            System.out.flush()
-        }
     }
 
     /**

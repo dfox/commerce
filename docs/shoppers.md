@@ -89,14 +89,33 @@ The reasons we'd expect a heavy run to find are these *(inferred)*. Completing i
 
 The report says which route is slow, but not why. A thread dump doesn't help much either. Nearly everything the server does is a coroutine, and a coroutine waiting for a lock, a store or its event to come back from a topic gives up its thread, so under load the threads look idle while hundreds of requests queue.
 
-So the server can show where its coroutines wait. Start it with `COMMERCE_DEBUG_PROBES` set, and send it `kill -5` while the shoppers run:
+So the server can say how long each step of a save took, and where its coroutines wait. Send it `kill -5` while the shoppers run, and it writes how long each step took since the last time you sent one, so a `kill -5` just before a run starts it counting from there:
 
 ```
-COMMERCE_DEBUG_PROBES=1 COMMERCE_PORT=8090 ./gradlew run
+COMMERCE_PORT=8090 ./gradlew run
 kill -5 $(lsof -t -i :8090 -s TCP:LISTEN)
 ```
 
-It writes a summary to standard output, which is the console for `./gradlew run` and `build/cluster` for the cluster. Coroutines waiting in the same place are counted together, most first, with the application's own frames below the place, so you can see which request is waiting and for what:
+It writes to standard output, which is the console for `./gradlew run` and `build/cluster` for the cluster. On a cluster each node counts its own saves, so a save sent to another node is timed on both: on the one that sent it, as one step, and on the owner, step by step.
+
+```
+Save timings since the last, in ms          count      p50      p95      p99      max
+carts          lock                          8812      0.1      410     2900     9800
+carts          write to topic                8812      4.1       12       31      140
+carts          wait for projection           8812       95     1800     6100    10000
+carts          run: wait for its turn       14020       40      180      260      410
+carts          run: whole                    2210       35      110      180      330
+carts          run: read topic               2210       22       61       90      210
+carts          batch: read and apply         2210      5.8       19       44       70
+carts          batch: write store            2210      3.9       11       25       60
+carts          sent to another node          5874      120     2400     9900    20000
+```
+
+The first three are a save's: waiting for its aggregate's lock, writing its event to the topic, and waiting until the store has it. That last wait is made of the rest, which are the projection's. Every save, and every read a handler makes, waits for its turn, since runs take turns, and once one has its turn, the run reads the topic and then applies and writes a batch at a time. A whole run is timed too, so if its parts add up to much less, the time went somewhere they don't cover, such as waiting for a thread. A run goes on in the coroutine of whichever save or read began it, so if that one fails or stops waiting, the run stops with it, and "run: given up" counts how often that happened and how far each got. Reading the topic includes asking Kafka for the end offsets and fetching, which the timings can't tell apart, since only the log knows about Kafka. A percentile is the top of a bucket, so it can be up to a fifth more than the real time, and the max is exact.
+
+Recording a step is a few atomic adds, so the timings are always on. `SaveTimings` in `commerce-messaging` keeps them, and every repository on a node shares one through its `AggregateLog`.
+
+To see where requests wait, rather than how long, start the server with `COMMERCE_DEBUG_PROBES` set too, and each `kill -5` also writes a summary of its coroutines. Coroutines waiting in the same place are counted together, most first, with the application's own frames below the place, so you can see which request is waiting and for what:
 
 ```
 Coroutines: 0 created, 86 running, 157 suspended
@@ -112,6 +131,6 @@ Keeping track of every coroutine slows each one down a little, so the probes are
 
 ## Tests
 
-`SettingsTest` and `StatsTest` in `commerce-shoppers` check the options and the percentiles. `CoroutineDumpTest` in `commerce-app` checks that coroutines waiting in the same place are counted together. `ShoppersTest` in `commerce-app` runs the shoppers against the whole application in Ktor's test host, at 30 a second for 2 seconds, and checks that no visit failed, that some cards were declined, that the admin edited products, that a ramp reports each step, and that the shop adds up. It's in `commerce-app` because that's where `Dependencies` is.
+`SettingsTest` and `StatsTest` in `commerce-shoppers` check the options and the percentiles, and `SaveTimingsTest` in `commerce-messaging` the save timings' buckets. `CoroutineDumpTest` in `commerce-app` checks that coroutines waiting in the same place are counted together. `ShoppersTest` in `commerce-app` runs the shoppers against the whole application in Ktor's test host, at 30 a second for 2 seconds, and checks that no visit failed, that some cards were declined, that the admin edited products, that a ramp reports each step, and that the shop adds up. It's in `commerce-app` because that's where `Dependencies` is.
 
 [Build and test](build-and-test.md) has more on how the tests are laid out.

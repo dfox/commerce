@@ -55,6 +55,9 @@ class Topics(
             operations
         )
 
+    /** How long each step of saving takes on this node, for every repository */
+    val timings = SaveTimings()
+
     /** Where an aggregate saved in [log] records its changes, as this node */
-    fun <E : Any> aggregateLogOf(log: EventLog<E>): AggregateLog<E> = AggregateLog(log, ownership, nodes)
+    fun <E : Any> aggregateLogOf(log: EventLog<E>): AggregateLog<E> = AggregateLog(log, ownership, nodes, timings)
 }

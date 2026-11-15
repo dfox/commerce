@@ -9,6 +9,7 @@ import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.infrastructure.avro.RemoteAvro
 import io.dfox.commerce.infrastructure.cluster.ClusterNodes
 import io.dfox.commerce.infrastructure.cluster.NodeAnswer
+import io.dfox.commerce.infrastructure.messaging.SaveTimings.Step
 import io.dfox.commerce.infrastructure.store.Store
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -18,8 +19,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KClass
 import kotlin.reflect.safeCast
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * A repository whose aggregates are saved as events in a topic, which is the record of truth, and
@@ -55,6 +58,9 @@ import kotlin.time.Duration.Companion.seconds
  * If recording or projecting fails, or the caller stops waiting, the topic may have the event
  * while the store doesn't, so that aggregate can't be trusted until the projection has run again,
  * which happens before it's next used.
+ *
+ * How long each step of a save takes is recorded in [AggregateLog.timings], so a load test can see
+ * which one a slow save waits on.
  */
 abstract class EventSourcedRepository<K : Any, E : Any>(
     protected val aggregates: AggregateLog<E>,
@@ -67,6 +73,9 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
     private val unsure: MutableSet<K> = ConcurrentHashMap.newKeySet()
 
     private val projecting = Mutex()
+
+    private val timings: SaveTimings
+        get() = aggregates.timings
 
     // The saves other nodes may send this one, by path, from [saves]
     private val ownerRequests = mutableMapOf<String, suspend (ByteArray) -> NodeAnswer>()
@@ -257,7 +266,8 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
         if (nodes == null || aggregates.ownership.owns(stream)) {
             return withLock(saves.keyOf(request), block)
         }
-        return when (val reply = nodes.send(stream, saves.path, saves.encode(request))) {
+        val reply = timings.time(aggregates.log.name, Step.SENT) { nodes.send(stream, saves.path, saves.encode(request)) }
+        return when (reply) {
             is NodeReply.Done -> Ok(answerOf(reply.body, saves))
             is NodeReply.Refused -> Err(refusalOf(reply.body, saves.family))
         }
@@ -280,7 +290,9 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
      */
     protected suspend fun <T> withLock(key: K, block: suspend () -> T): T {
         load()
+        val asked = TimeSource.Monotonic.markNow()
         return locks.withLock(key) {
+            timings.record(aggregates.log.name, Step.LOCK, asked.elapsedNow())
             if (key in unsure || aggregates.ownership.owned() != positionsOwned) {
                 project()
                 unsure.remove(key)
@@ -292,7 +304,8 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
     /** Records [event], and returns once the store has it. Its aggregate's lock must be held. */
     protected suspend fun record(event: E) {
         try {
-            projectThrough(aggregates.record(event))
+            val position = timings.time(aggregates.log.name, Step.WRITE) { aggregates.record(event) }
+            timings.time(aggregates.log.name, Step.PROJECTION) { projectThrough(position) }
         } catch (e: Exception) {
             // Cancellation included, since the event can be in the topic without the store having it
             unsure.add(keyOf(event))
@@ -335,18 +348,24 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
      */
     private suspend fun project() {
         val asked = begun
+        val waiting = TimeSource.Monotonic.markNow()
         projecting.withLock {
+            timings.record(aggregates.log.name, Step.TURN, waiting.elapsedNow())
             if (ended > asked) {
                 return
             }
             begun += 1
+            val started = TimeSource.Monotonic.markNow()
             try {
                 projectAll()
             } catch (e: Exception) {
+                // Cancellation included. A run goes on in whichever caller began it, so it ends when that caller stops waiting.
+                timings.record(aggregates.log.name, Step.ABANDONED, started.elapsedNow())
                 // A failed write may or may not have reached the store, so read where it got to again
                 positions = null
                 throw e
             }
+            timings.record(aggregates.log.name, Step.RUN, started.elapsedNow())
             ended = begun
         }
     }
@@ -363,25 +382,33 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
         val from = positions ?: store.findPositions(log.name).values.map(log::positionOf).filter { owns(it.stream) }
         val reached = from.associateByTo(mutableMapOf()) { it.stream }
         val records = mutableListOf<LogRecord<E>>()
+        val started = TimeSource.Monotonic.markNow()
+        // How long the run spent on its batches, so the rest is what reading the topic took
+        var batches = Duration.ZERO
         log.readAll(from, owns).collect { record ->
             records.add(record)
             if (records.size >= flushEvery) {
-                applyAndWrite(records, reached, owned)
+                batches += applyAndWrite(records, reached, owned)
                 records.clear()
             }
         }
         if (records.isNotEmpty()) {
-            applyAndWrite(records, reached, owned)
+            batches += applyAndWrite(records, reached, owned)
         }
+        timings.record(log.name, Step.READ_TOPIC, started.elapsedNow() - batches)
         positions = reached.values.toList()
     }
 
-    /** Applies [records] as one batch, reading ahead what they need, and writes it with the positions [reached] */
+    /**
+     * Applies [records] as one batch, reading ahead what they need, and writes it with the positions
+     * [reached]. Returns how long that took.
+     */
     private suspend fun applyAndWrite(
         records: List<LogRecord<E>>,
         reached: MutableMap<String, LogPosition>,
         owned: Map<String, Long>?
-    ) {
+    ): Duration {
+        val started = TimeSource.Monotonic.markNow()
         val batch = StoreBatch(store)
         val events = records.map(::eventOf)
         readAhead(events, batch)
@@ -389,7 +416,12 @@ abstract class EventSourcedRepository<K : Any, E : Any>(
             apply(event, batch)
             reached[record.position.stream] = record.position
         }
+        val applied = started.elapsedNow()
+        timings.record(aggregates.log.name, Step.APPLY, applied)
         write(batch, reached.values, owned)
+        val took = started.elapsedNow()
+        timings.record(aggregates.log.name, Step.WRITE_STORE, took - applied)
+        return took
     }
 
     /** Writes [batch] with the positions it [reached], fenced for each stream if this node shares the store */

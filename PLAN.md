@@ -302,6 +302,17 @@ Before every save of an aggregate, and every read a handler makes, its repositor
 
 In a load test on 2026-11-13, with the shoppers, Kafka, OpenSearch and Redis on one laptop, the shop kept up at 80 shoppers a second and fell behind at 120. Most requests that were slow were waiting for the projection. That's now about 100 to 300 ms at 120 shoppers a second, where a run takes about 90 ms. So a request waits longer than two runs would take, and the rest is probably the server queueing for a CPU on a machine whose eight cores are all busy *(inferred)*.
 
+On 2026-11-14 we timed each step of a save on a cluster of three nodes, all on the same laptop as before, with a ramp of 10, 20, 30, 40 and 50 shoppers a second for 30 seconds each, run twice. The p95 of every request was about 1.3 seconds at 10, 3.3 at 20, 8 at 30, 11 to 13 at 40 and 18 at 50, and both runs agreed to within a sixth. Here's what a node's carts did, at the median:
+
+| Shoppers a second | 10 | 20 | 30 | 40 |
+|---|---|---|---|---|
+| Waiting for the projection | 78 ms | 371 ms | 1.8 s | 2.1 s |
+| A whole run | 46 ms | 131 ms | 524 ms | 623 ms |
+| Runs in 30 seconds | 210 | 201 | 49 | 39 |
+| Writing a batch to Redis | 28 ms | 66 ms | 371 ms | 262 ms |
+
+From 30 a second the projection runs back to back, so a save waits for the runs ahead of it, which is all its wait. A run's parts add up to the whole, and no run was given up. Every part slows down together, Kafka and Redis included: a batch that takes 4 ms to write with the cluster idle takes ten times as long or more. From 20 a second the CPU was never idle, with 60 to 170 threads waiting to run on its eight cores, and 1.2 GB of memory had gone to swap. So the projection isn't stuck on any one step. Everything on the machine is waiting for a CPU, and the projection, which takes turns, shows it most.
+
 **Decisions.**
 
 - *2026-11-13: try a run per partition.* It was slower: at 20 shoppers a second the p95 went from about 0.3 seconds to about 4. Runs of different partitions can't share their requests to Kafka, so each repository asked for end offsets and fetched up to twelve times where it had once, and Kafka reached a full core at 20 shoppers a second rather than 120.
@@ -309,23 +320,15 @@ In a load test on 2026-11-13, with the shoppers, Kafka, OpenSearch and Redis on 
 - *2026-11-13: keep runs taking turns, rather than overlapping them.* We built a run that writes its last batch while the next one reads, applying its own on top of it. Over two pairs of runs, it shortened the wait at 120 shoppers a second by about a fifth at best, and lengthened it at 80. That gain didn't justify what it added to `EventSourcedRepository`. Worth trying again on a machine that isn't short of CPU, once a load test can be repeated (#57).
 - *2026-11-14: only a handler's reads catch up first.* Reads from requests had been waiting for runs too, and on a cluster asking other nodes to catch up, so they queued behind each other and held up the saves. With three nodes and about 40 shoppers arriving a second, the median request went from 23 seconds, with no shopper paying, to 2 seconds, with over 900 paying. [Processes](docs/processes.md) describes it. Saves are now what's slow: at that load adding an item took 7 seconds at the median, waiting for runs while holding their locks (#52).
 
-**Direction.** Time each step of a save (#55), since saves are what wait for runs now. In a profile of the server under load, decoding stored state took 12% of it, nearly all inventory items and products read for carts, logging every topic in `EventLogger` 4%, and `KafkaOwnership.owned()` 3%, mostly building maps on every call.
+**Direction.** Find out what's using the CPU, with each process's share during a ramp and a profile of one node, before changing the projection. `kill -5` says how long each step of a save takes, as [Shoppers](docs/shoppers.md#seeing-what-requests-wait-on) explains. Running the shoppers on another machine (#57) would give the shop back some of its CPU. In a profile of the server under load, decoding stored state took 12% of it, nearly all inventory items and products read for carts, logging every topic in `EventLogger` 4%, and `KafkaOwnership.owned()` 3%, mostly building maps on every call.
 
 #### #52. A save holds its aggregate's lock while it waits for the projection
 
 **Open** · Infrastructure
 
-A save takes a lock from a set of 256, picked by the aggregate's key, and holds it while its event is written and read back. Under load the read-back waits for the projection (#51), so each lock is held for that long too. In the same test, 278 requests creating a cart were waiting for a lock at once, although every new cart has its own random ID. With a few hundred saves in flight, unrelated aggregates share a lock and wait for each other.
+A save takes a lock from a set of 256, picked by the aggregate's key, and holds it while its event is written and read back. Under load the read-back waits for the projection (#51), so each lock is held for that long too. In the same test, 278 requests creating a cart were waiting for a lock at once, although every new cart has its own random ID. With a few hundred saves in flight, unrelated aggregates share a lock and wait for each other. In the ramps on 2026-11-14 (#51), at 40 shoppers a second, a cart's save waited 2 seconds for its lock at the median and 14 at the 95th percentile, longer than it then waited for the projection.
 
 **Direction.** A faster projection shortens the wait without any change here, and more locks would make sharing rarer. Letting go of the lock before the read-back isn't simple, since the next save of the same aggregate has to see the event before it checks its version.
-
-#### #55. A load test can't see how long each step of a save takes
-
-**Open** · Infrastructure
-
-The shoppers' report says which route is slow, and a coroutine dump says where requests wait (see [Shoppers](docs/shoppers.md)). Neither says how long each step takes. A dump counts coroutines at one moment, so it showed that most slow requests were waiting for the projection (#51), but not whether a run spends its time on Kafka's offsets, the fetch or the write to Redis.
-
-**Direction.** Time the lock, the write to the topic, each part of the projection and a request forwarded to another node, and report them as percentiles. Putting an event on the operations topic for every save would add to the load it measures, so it's probably counters that the admin page or the shoppers' report reads.
 
 #### #57. A load test sends different requests each time it runs
 
@@ -351,7 +354,7 @@ When the shop falls behind, the shoppers still in it when the run's minute of gr
 
 Right after `./start-cluster.sh`, requests take seconds, because the seed is still saving products while shoppers arrive, and every node's projections and caches are cold. In a run at 50 shoppers a second on 2026-11-14 started straight away, `GET /products` took 7 seconds at the median. Load tests wait 45 seconds after the cluster answers before starting, which hides it *(inferred: not timed separately)*.
 
-**Direction.** Hold the balancer off a node until it has seeded, or let `GET /products` answer from the search before the seed is done. Measure first, with #55.
+**Direction.** Hold the balancer off a node until it has seeded, or let `GET /products` answer from the search before the seed is done. Measure first, with the save timings that `kill -5` writes.
 
 ### Bounded contexts
 

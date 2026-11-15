@@ -11,11 +11,15 @@ package io.dfox.commerce.infrastructure.messaging
  * Each record carries the epoch the node claimed its stream with, so if another node has claimed
  * it since, readers leave the record out. A node that was paused can't know that, so it asks after
  * writing whether its claim is still the latest, and refuses to say the change was saved if not.
+ *
+ * Its repository records how long each step of a save takes in [timings], which every repository
+ * on the node shares.
  */
 class AggregateLog<E : Any>(
     val log: EventLog<E>,
     val ownership: Ownership = SoleOwner,
-    val nodes: Nodes? = null
+    val nodes: Nodes? = null,
+    val timings: SaveTimings = SaveTimings()
 ) {
 
     /**

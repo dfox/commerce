@@ -9,11 +9,13 @@ import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.cart.CartItemAdded
 import io.dfox.commerce.domain.sales.cart.CartVersionConflict
+import io.dfox.commerce.infrastructure.messaging.SaveTimings.Step
 import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 /** What every repository saved to a topic shares, tried on carts */
@@ -45,6 +47,20 @@ class EventSourcedRepositoryTest {
         EventSourcedCartRepository(storeIn(carts), servers.newStore()).save(added(1)).unwrap()
 
         assertEquals(1, EventSourcedCartRepository(storeIn(carts), servers.newStore()).findCart(cartId)?.version)
+    }
+
+    @Test
+    fun testASaveRecordsHowLongEachOfItsStepsTook() = runBlocking {
+        val timings = SaveTimings()
+        val repository = EventSourcedCartRepository(AggregateLog(carts, timings = timings), servers.store)
+        repository.save(Cart.create(cartId, at)).unwrap()
+
+        val table = timings.take()
+
+        val steps = listOf(Step.LOCK, Step.WRITE, Step.PROJECTION, Step.TURN, Step.RUN, Step.READ_TOPIC, Step.APPLY, Step.WRITE_STORE)
+        steps.forEach { step ->
+            assertTrue(table.lines().any { line -> line.startsWith("${carts.name} ") && step.label in line }, "${step.label} in\n$table")
+        }
     }
 
     @Test
