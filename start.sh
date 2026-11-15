@@ -7,8 +7,9 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
+source scripts/compose.sh
 
-docker compose up -d
+compose up -d
 
 # A container is up before the server inside it can take connections
 wait_for() {
@@ -17,12 +18,12 @@ wait_for() {
   echo "Waiting for $name…"
   # OpenSearch can take a minute or more to start
   for _ in $(seq 1 120); do
-    if docker compose exec -T "$@" > /dev/null 2>&1; then
+    if compose exec -T "$@" > /dev/null 2>&1; then
       return 0
     fi
     sleep 1
   done
-  echo "$name didn't answer within two minutes. See: docker compose logs" >&2
+  echo "$name didn't answer within two minutes. See: $COMPOSE logs" >&2
   exit 1
 }
 

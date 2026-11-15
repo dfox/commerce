@@ -7,10 +7,11 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
+source scripts/compose.sh
 
 NODES=(8081 8082 8083)
 
-docker compose up -d kafka redis opensearch
+compose up -d kafka redis opensearch
 
 # A container is up before the server inside it can take connections
 wait_for() {
@@ -19,12 +20,12 @@ wait_for() {
   echo "Waiting for $name…"
   # OpenSearch can take a minute or more to start
   for _ in $(seq 1 120); do
-    if docker compose exec -T "$@" > /dev/null 2>&1; then
+    if compose exec -T "$@" > /dev/null 2>&1; then
       return 0
     fi
     sleep 1
   done
-  echo "$name didn't answer within two minutes. See: docker compose logs" >&2
+  echo "$name didn't answer within two minutes. See: $COMPOSE logs" >&2
   exit 1
 }
 
@@ -41,7 +42,7 @@ stop() {
   echo "Stopping the cluster…"
   kill "${pids[@]}" 2> /dev/null || true
   wait "${pids[@]}" 2> /dev/null || true
-  docker compose --profile cluster stop balancer
+  compose --profile cluster stop balancer
 }
 trap stop EXIT
 
@@ -55,9 +56,22 @@ for port in "${NODES[@]}"; do
   echo "Server on localhost:$port, logging to build/cluster/node-$port.log"
 done
 
-docker compose --profile cluster up -d balancer
+compose --profile cluster up -d balancer
 echo "The shop is on http://localhost:8080 and the admin page on http://localhost:8080/admin. Ctrl-C stops them."
 
+# Whether every server is still running. A server that has stopped stays a zombie until it's waited
+# for, so kill -0 would still find it, and `wait -n` needs a newer bash than a Mac has.
+running() {
+  local pid
+  for pid in "${pids[@]}"; do
+    case "$(ps -o stat= -p "$pid" | tr -d ' ')" in
+      "" | Z*) return 1 ;;
+    esac
+  done
+}
+
 # Stops the rest when any server stops, so a server that fails to start isn't missed
-wait -n "${pids[@]}"
+while running; do
+  sleep 1
+done
 echo "A server stopped. See build/cluster for its log." >&2

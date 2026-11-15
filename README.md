@@ -14,7 +14,7 @@ What you need to install depends on how far you want to go. Running the shop in 
 |---|---|
 | Build and run the server in memory | A JDK, version 17 or later, which Gradle needs to run. Gradle downloads JDK 21 for the build if it can't find one, and Node for the frontend, so you needn't install either |
 | Run `./gradlew check` | Docker, running, since the Kafka and Redis tests start them in containers. On Linux, your user must be able to use Docker without `sudo`, such as by being in the `docker` group |
-| Run on Kafka, Redis and OpenSearch, or as a cluster | Docker with Compose (`docker compose`), and bash for the scripts. Compose starts Kafka, Redis, OpenSearch and the cluster's balancer, so they needn't be installed |
+| Run on Kafka, Redis and OpenSearch, or as a cluster | Docker with Compose, either as Docker's plugin (`docker compose`) or as a command of its own (`docker-compose`), as Homebrew installs it on a Mac, and bash for the scripts, where the bash 3.2 that comes with macOS will do. Compose starts Kafka, Redis, OpenSearch and the cluster's balancer, so they needn't be installed |
 
 The first build downloads Gradle, the dependencies, Node and perhaps a JDK, so it needs an internet connection and takes a few minutes.
 

@@ -9,6 +9,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
+source scripts/compose.sh
 
 # Clearing isn't one step, and a running server would write to the topics and Redis meanwhile,
 # leaving a copy that disagrees with its topics
@@ -17,7 +18,7 @@ if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://localhost:808
   exit 1
 fi
 
-docker compose up -d
+compose up -d
 
 # A container is up before the server inside it can take connections
 wait_for() {
@@ -26,12 +27,12 @@ wait_for() {
   echo "Waiting for $name…"
   # OpenSearch can take a minute or more to start
   for _ in $(seq 1 120); do
-    if docker compose exec -T "$@" > /dev/null 2>&1; then
+    if compose exec -T "$@" > /dev/null 2>&1; then
       return 0
     fi
     sleep 1
   done
-  echo "$name didn't answer within two minutes. See: docker compose logs" >&2
+  echo "$name didn't answer within two minutes. See: $COMPOSE logs" >&2
   exit 1
 }
 
@@ -42,25 +43,26 @@ wait_for "OpenSearch on localhost:9200" opensearch curl -sf localhost:9200/_clus
 kafka() {
   local tool=$1
   shift
-  docker compose exec -T kafka "/opt/kafka/bin/$tool" --bootstrap-server localhost:9092 "$@"
+  compose exec -T kafka "/opt/kafka/bin/$tool" --bootstrap-server localhost:9092 "$@"
 }
 
-mapfile -t topics < <(kafka kafka-topics.sh --list | grep '^commerce\.' || true)
-for topic in "${topics[@]}"; do
+# Names never have spaces, so a word list does, where mapfile would need a newer bash than a Mac has
+topics=$(kafka kafka-topics.sh --list | grep '^commerce\.' || true)
+for topic in $topics; do
   echo "Deleting topic $topic"
   kafka kafka-topics.sh --delete --topic "$topic"
 done
 
-mapfile -t groups < <(kafka kafka-consumer-groups.sh --list | grep '^commerce\.' || true)
-for group in "${groups[@]}"; do
+groups=$(kafka kafka-consumer-groups.sh --list | grep '^commerce\.' || true)
+for group in $groups; do
   echo "Deleting consumer group $group"
   kafka kafka-consumer-groups.sh --delete --group "$group"
 done
 
 echo "Deleting Redis keys under commerce:"
-docker compose exec -T redis sh -c "redis-cli --scan --pattern 'commerce:*' --count 1000 | xargs -r redis-cli unlink > /dev/null"
+compose exec -T redis sh -c "redis-cli --scan --pattern 'commerce:*' --count 1000 | xargs -r redis-cli unlink > /dev/null"
 
 echo "Deleting the OpenSearch index commerce-products"
-docker compose exec -T opensearch curl -s -o /dev/null -X DELETE localhost:9200/commerce-products
+compose exec -T opensearch curl -s -o /dev/null -X DELETE localhost:9200/commerce-products
 
 echo "Reset done"
