@@ -6,6 +6,7 @@ import io.dfox.commerce.domain.operations.deadletter.DeadLetterCursor
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterId
 import io.dfox.commerce.domain.sales.order.OrderCursor
 import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.service.backoffice.ProductHistoryCursor
 import io.dfox.commerce.service.catalog.search.ProductCursor
 import io.dfox.commerce.service.reporting.ProductSalesCursor
 import java.util.Base64
@@ -88,3 +89,9 @@ fun productSalesCursor(cursor: String): ProductSalesCursor? =
             ProductId.of(productId).getOr(null)?.let { id -> ProductSalesCursor(units, id) }
         }
     }
+
+fun ProductHistoryCursor.toApi(): String = encode("$version")
+
+/** The place in a product's history in [cursor], or null if it can't be read */
+fun productHistoryCursor(cursor: String): ProductHistoryCursor? =
+    decode(cursor)?.toIntOrNull()?.let(::ProductHistoryCursor)

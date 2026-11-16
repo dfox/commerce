@@ -66,12 +66,14 @@ import io.dfox.commerce.api.Revenue
 import io.dfox.commerce.api.UpdateProduct
 import io.dfox.commerce.api.orderCursor
 import io.dfox.commerce.api.productCursor
+import io.dfox.commerce.api.productHistoryCursor
 import io.dfox.commerce.api.productSalesCursor
 import io.dfox.commerce.api.toApi
 import io.dfox.commerce.api.toInput
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.backoffice.AdminServiceError
 import io.dfox.commerce.service.backoffice.AdminProductView
+import io.dfox.commerce.service.backoffice.ProductHistoryCursor
 import io.dfox.commerce.service.backoffice.DeadLetterService
 import io.dfox.commerce.service.backoffice.DeadLetterServiceError
 import io.dfox.commerce.service.reporting.ProductSalesCursor
@@ -225,8 +227,8 @@ fun Route.adminRoutes(
             val id = call.pathId("id", ::ProductId)
             val languages = call.languages()
 
-            adminService.findProductHistory(id).mapBoth(
-                success = { versions -> call.respond(versions.map { it.toApi(languages) }) },
+            adminService.findProductHistory(id, call.after(::productHistoryCursor)).mapBoth(
+                success = { versions -> call.respond(versions.toApi(ProductHistoryCursor::toApi) { it.toApi(languages) }) },
                 failure = { error -> call.respondAdminServiceError(error) }
             )
         }

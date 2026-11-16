@@ -67,12 +67,18 @@ class AdminService(
             .map { product -> withStock(product) }
             .publishError()
 
-    /** Every version the product has had, oldest first, each with what changed from the one before */
-    suspend fun findProductHistory(id: ProductId): Result<List<ProductVersionView>, AdminServiceError> =
-        productRepository.findEvents(id, 0)
-            .takeIf { it.isNotEmpty() }
-            .toResultOr { ProductRefused(ProductNotFound(id)) }
-            .map { events -> versionsOf(events) }
+    /**
+     * A page of the versions the product has had, newest first, each with what changed from the
+     * one before, starting before [before] or from the latest. A page reads only its own events,
+     * and the kept version before its oldest, so an old page costs no more than a new one.
+     */
+    suspend fun findProductHistory(
+        id: ProductId,
+        before: ProductHistoryCursor? = null,
+        size: Int = Page.SIZE
+    ): Result<Page<ProductVersionView, ProductHistoryCursor>, AdminServiceError> =
+        loadProduct(id)
+            .map { product -> historyOf(product, before, size) }
             .publishError()
 
     /**
@@ -258,16 +264,40 @@ class AdminService(
         }
 
     /** Each version with what's different from the one before it */
-    private fun versionsOf(events: List<ProductEvent>): List<ProductVersionView> {
-        val versions = Product.versions(events)
-        return versions.mapIndexed { index, product ->
+    /** Up to [size] of [product]'s versions before [before], or from its latest, newest first */
+    private suspend fun historyOf(
+        product: Product,
+        before: ProductHistoryCursor?,
+        size: Int
+    ): Page<ProductVersionView, ProductHistoryCursor> {
+        val newest = minOf(before?.version?.minus(1) ?: product.version, product.version)
+        if (newest < 0) {
+            return Page(emptyList(), null)
+        }
+        val oldest = (newest - size + 1).coerceAtLeast(0)
+        val events = productRepository.findEvents(product.id, oldest, newest)
+        val earlier = earlier(product.id, oldest)
+        // The page's first event is the product's creation, or an edit of the version kept before it
+        val versions = if (earlier == null) Product.versions(events) else events.runningFold(earlier, Product::applyEvent).drop(1)
+        val views = versions.mapIndexed { index, version ->
             ProductVersionView(
-                product,
+                version,
                 changedAt = events[index].createdAt,
-                changes = versions.getOrNull(index - 1)?.let { product.changesSince(it) }.orEmpty()
+                changes = (versions.getOrNull(index - 1) ?: earlier)?.let { version.changesSince(it) }.orEmpty()
             )
         }
+        return Page(views.reversed(), if (oldest > 0) ProductHistoryCursor(oldest) else null)
     }
+
+    /** The version before [version], or null if [version] is the product's first */
+    private suspend fun earlier(id: ProductId, version: Int): Product? =
+        if (version == 0) {
+            null
+        }
+        else {
+            productRepository.findVersion(id, version - 1)
+                ?: throw IllegalStateException("Product $id has no version ${version - 1}, though it has later ones")
+        }
 
     private suspend fun loadProduct(id: ProductId): Result<Product, AdminServiceError> =
         productRepository.findById(id).toResultOr { ProductRefused(ProductNotFound(id)) }

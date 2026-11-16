@@ -279,14 +279,6 @@ Saving a product doesn't check that its attributes exist, so a product seeded wi
 
 A save waits until the projection has read its event back from the topic, and a handler's read first brings the copy up to the topic's end, so that a context hearing of a change sees it in the copy it reads. Other reads take the copy as it is. On Kafka that's a seek, a request for the end offsets and a fetch on the reader kept for its partition, On one server at 8 shoppers a second on 2026-11-15, after the changes in #51, a save waited about 2.5ms for the projection at the median and 4ms at the p95, so a checkout's dozen saves take a few tens of milliseconds more than writing alone, and each handler's read a millisecond or two. Every save also reads its partition's latest claim from Redis, so that a node that has lost its partition can't count its write as saved. With more than one node, a handler's read of another node's partition asks that node to catch up first, which is a request to it, and a list asks every other node. Saves and reads of one stream waiting together share a run. A record the broker has confirmed can still show a moment later to a reader *(inferred)*, so a handler can now and then read a copy just short of what it heard of, and its event is tried again a moment later. See [Processes](docs/processes.md).
 
-#### #32. A product's history loads every event
-
-**Open** · Catalog
-
-The admin's history of a product loads every event it has had at once, and isn't paged, so it grows with the product's edits. Only the admin reads it. A past version, which every cart read needs, is now kept under its own key and read in one go. See [How aggregates are stored](docs/domain.md#how-aggregates-are-stored).
-
-**Direction.** Page the history from the newest edit back, reading each page's events and the version before the page's oldest, which is kept.
-
 #### #51. A repository brings its copy up to date one run at a time
 
 **Accepted** · Infrastructure

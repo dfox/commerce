@@ -52,7 +52,7 @@ A product's attributes are edited in the same form. `AttributeFields` shows each
 
 The attributes view lists every attribute, oldest first, with its name in each language, and a form above it that creates one, or renames the one being edited. The form takes focus when it changes, since it can be a long way above the button that opened it. Attributes can't be deleted, because products name them.
 
-The product panel shows the product's history, newest first, using `describeChange` as the cart does. It reloads when the product's version changes, so a save appears straight away. If a version shows no changes, it changed only the text in another language.
+The product panel shows the product's history, newest first, a page at a time with `usePagedList` and `ShowMore`, using `describeChange` as the cart does. It reloads when the product's version changes, so a save appears straight away. If a version shows no changes, it changed only the text in another language.
 
 Items are returned from the orders view. "Return items" opens a quantity for each line that can still come back, up to the server's `returnable`. An order's returns appear in a small table under it, with when each started, its items, its amount and a status badge. Each badge has a symbol as well as its text, so colour isn't the only way to tell the status, and a refused refund is marked "Needs attention" in the error colour. The form takes focus when it opens and gives it back to the button when it closes. A return comes back just started, so the orders reload every second until every return has finished.
 

@@ -434,9 +434,30 @@ class AdminServiceTest {
 
         val history = service.findProductHistory(id).unwrap()
 
-        assertEquals(listOf(0, 1), history.map { it.product.version })
-        assertEquals(emptyList(), history[0].changes)
-        assertEquals(listOf(PriceChanged(Money.usd(1000).unwrap(), Money.usd(1200).unwrap())), history[1].changes)
+        assertEquals(listOf(1, 0), history.items.map { it.product.version })
+        assertEquals(listOf(PriceChanged(Money.usd(1000).unwrap(), Money.usd(1200).unwrap())), history.items[0].changes)
+        assertEquals(emptyList(), history.items[1].changes)
+        assertEquals(null, history.next)
+    }
+
+    @Test
+    fun testFindProductHistoryGivesAPageAtATimeLatestFirstWithTheChangeAtEachPagesEdge() = runBlocking {
+        // Versions 0 to 4, each costing a dollar more than the one before
+        saveProduct()
+        (1..4).forEach { version -> productRepository.changePrice(id, 1000L + version * 100) }
+
+        val first = service.findProductHistory(id, size = 2).unwrap()
+        val second = service.findProductHistory(id, first.next, size = 2).unwrap()
+        val last = service.findProductHistory(id, second.next, size = 2).unwrap()
+
+        assertEquals(
+            listOf(listOf(4, 3), listOf(2, 1), listOf(0)),
+            listOf(first, second, last).map { page -> page.items.map { it.product.version } }
+        )
+        assertEquals(null, last.next)
+        // Version 1 is the oldest on its page, and its change is still from version 0, on the next
+        assertEquals(listOf(PriceChanged(Money.usd(1000).unwrap(), Money.usd(1100).unwrap())), second.items[1].changes)
+        assertEquals(emptyList(), last.items.single().changes)
     }
 
     @Test

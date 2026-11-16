@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { httpError } from "./apiError";
 import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
+import { pagePath, type Page } from "./paging";
 import { describeChange, type ProductChange } from "./productChange";
+import { ShowMore } from "./ShowMore";
+import { usePagedList } from "./usePagedList";
 
 // Matches AdminProductVersion.kt on the server
 type ProductVersion = {
@@ -17,21 +19,16 @@ type ProductVersion = {
   changes: ProductChange[];
 };
 
-type HistoryState =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "loaded"; versions: ProductVersion[] };
-
-async function fetchHistory(productId: string, signal: AbortSignal): Promise<ProductVersion[]> {
-  const response = await apiFetch(`/admin/products/${productId}/history`, { signal });
+async function fetchHistory(productId: string, after: string | null, signal?: AbortSignal): Promise<Page<ProductVersion>> {
+  const response = await apiFetch(pagePath(`/admin/products/${productId}/history`, after), { signal });
   if (!response.ok) {
     throw httpError(i18n.t("errors.loadHistory"), response);
   }
   return response.json();
 }
 
-// Every version is rebuilt from the product's events, so this is its whole history. Changing
-// the version reloads it, because a save has added one.
+// The server gives the latest version first, a page at a time. Changing the version reloads it,
+// because a save has added one, and another product is another list, so it starts again.
 export function ProductHistory({
   productId,
   version,
@@ -42,32 +39,23 @@ export function ProductHistory({
   onError: (message: string) => void;
 }) {
   const { t } = useTranslation();
-  const [state, setState] = useState<HistoryState>({ status: "loading" });
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    fetchHistory(productId, controller.signal)
-      .then((versions) => setState({ status: "loaded", versions }))
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) {
-          setState({ status: "error", message: error.message });
-          onError(error.message);
-        }
-      });
-
-    return () => controller.abort();
-  }, [productId, version, i18n.language]);
+  const list = usePagedList(
+    (after: string | null, signal?: AbortSignal) => fetchHistory(productId, after, signal),
+    version,
+    onError,
+    productId,
+  );
+  const { state } = list;
 
   return (
     <div className="admin-form">
       <h3>{t("admin.history")}</h3>
       {state.status === "loading" && <p>{t("loading")}</p>}
       {state.status === "error" && <p>{state.message}</p>}
-      {state.status === "loaded" && (
-        // The server gives the oldest first, and the latest is the most useful to see first
-        <ol className="product-history" reversed>
-          {[...state.versions].reverse().map((version) => (
+      {state.status === "loaded" && state.items.length > 0 && (
+        // Numbered as versions are, from the latest down
+        <ol className="product-history" reversed start={state.items[0].version + 1}>
+          {state.items.map((version) => (
             <li key={version.version}>
               <div className="product-history-heading">
                 <strong>{t("admin.version", { version: version.version })}</strong>
@@ -78,6 +66,7 @@ export function ProductHistory({
           ))}
         </ol>
       )}
+      <ShowMore list={list} label={t("paging.showMoreVersions")} />
     </div>
   );
 }

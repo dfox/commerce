@@ -1972,7 +1972,7 @@ class ServerTest {
     }
 
     @Test
-    fun `admin product history gives every version with what changed`() = serverTest {
+    fun `admin product history gives every version, latest first, with what changed`() = serverTest {
         val _ = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
@@ -1982,17 +1982,19 @@ class ServerTest {
         val response = client.get("/admin/products/$productA/history")
 
         assertEquals(HttpStatusCode.OK, response.status)
-        val history = commerceObjectMapper.readValue(response.bodyAsText(), Array<ApiAdminProductVersion>::class.java)
-        assertEquals(listOf(0, 1), history.map { it.version })
-        assertEquals(listOf("Product A", "Renamed"), history.map { it.name })
-        assertEquals(emptyList(), history[0].changes)
+        val page = response.toPage<ApiAdminProductVersion>()
+        val history = page.items
+        assertEquals(null, page.next)
+        assertEquals(listOf(1, 0), history.map { it.version })
+        assertEquals(listOf("Renamed", "Product A"), history.map { it.name })
         assertEquals(
             listOf(
                 ApiProductChange.PriceChanged(ApiMoney("10.00", "USD"), ApiMoney("12.00", "USD")),
                 ApiProductChange.NameChanged("Product A", "Renamed")
             ),
-            history[1].changes
+            history[0].changes
         )
+        assertEquals(emptyList(), history[1].changes)
     }
 
     @Test

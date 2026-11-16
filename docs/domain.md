@@ -49,12 +49,12 @@ You might worry about `findEvents` returning a list. Lists that can grow without
 | Aggregate | What reads its events | What keeps that short |
 |---|---|---|
 | `Cart` | Every read | A snapshot, so only the events since are replayed |
-| `Product` | The admin's product history | Nothing yet. A product has as many events as it's had edits, and its history loads them all |
+| `Product` | The admin's product history | It's read a page at a time, newest first, and each page starts from the kept version before its oldest edit |
 | `InventoryItem` | Nothing outside the repository's tests | Its current state is kept, so its ledger, which grows with every sale, is never replayed |
 
 A cart shows each item's product as it was when the shopper added it, so they can see what's changed since. That means reading a past version of every product that has changed, every time the cart is read. Rebuilding it from the product's events would replay its whole history, so a cart of 20 products that are edited often would replay 20 histories on each read. So the repository keeps a copy of every version, under the same key as the event that made it, and `findVersion` reads that one value. It costs a copy of the product for each edit, which is cheap next to a shopper's wait, since products are edited far less often than carts are read. A store written before versions were kept has no copies of the edits made then, so `findVersion` replays those from the events.
 
-The admin's history of a product still loads every event at once. It shows what each edit changed from the version before, so it replays them from the start. A product gets few enough edits that it's cheap for now, and since every version is kept, a page of it could start from the version before its oldest edit.
+The admin's history of a product shows what each edit changed from the version before. It comes a page at a time, newest first, and a page reads only its own events. It applies them to the kept version before its oldest, so it knows what that edit changed too, and an old page costs no more to read than the latest.
 
 Lists are read a page at a time. `OrderRepository.findPage` returns a `Page` that starts after a given place, an `OrderCursor`, instead of every order. The repository keeps a sorted index for this, as a database would. Products are listed by name in each language, which is a different shape from how the catalog keeps them, so their pages come from the [product search](search.md) instead.
 
@@ -155,7 +155,7 @@ A SKU can't change, and products can't be deleted. SKUs compare by their charact
 
 Edits are versioned. The admin sends the version it read, and a stale save is refused with `ProductVersionConflict`, so it can't overwrite someone else's change.
 
-Every version of a product can be seen. `Product.versions(events)` gives the product as it was after each of its events, using the same `applyEvent` as a live change, and `Product.replay` is the last of them. `AdminService.findProductHistory` pairs each version with `changesSince` the one before, and the admin page shows that as the product's history. Nothing extra is stored for this, because the events already are the history.
+Every version of a product can be seen. `Product.versions(events)` gives the product as it was after each of its events, using the same `applyEvent` as a live change, and `Product.replay` is the last of them. `AdminService.findProductHistory` pairs each version with `changesSince` the one before, a page at a time, newest first, and the admin page shows that as the product's history. The events are the history, and the kept versions only let a page start part way through it.
 
 Orders keep every translation as it was when they were placed. If a product is renamed next year, last year's orders still say what the customer actually bought.
 

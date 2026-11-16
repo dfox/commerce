@@ -84,7 +84,8 @@
     "showMoreOrders": "Mostrar más pedidos",
     "showMoreDeadLetters": "Mostrar más cartas muertas",
     "showMoreAttributes": "Mostrar más atributos",
-    "showMoreSales": "Mostrar más ventas"
+    "showMoreSales": "Mostrar más ventas",
+    "showMoreVersions": "Mostrar versiones anteriores"
   },
   "admin": {
     "title": "Administración",

@@ -84,7 +84,8 @@
     "showMoreOrders": "Show more orders",
     "showMoreDeadLetters": "Show more dead letters",
     "showMoreAttributes": "Show more attributes",
-    "showMoreSales": "Show more sales"
+    "showMoreSales": "Show more sales",
+    "showMoreVersions": "Show earlier versions"
   },
   "admin": {
     "title": "Admin",

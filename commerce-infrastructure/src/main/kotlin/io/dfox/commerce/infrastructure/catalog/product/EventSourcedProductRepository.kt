@@ -57,10 +57,15 @@ class EventSourcedProductRepository(
     override suspend fun findVersion(id: ProductId, version: Int): Product? =
         read(id) { store.find(VERSIONS, eventKey(id, version)) ?: replayVersion(id, version) }
 
-    override suspend fun findEvents(productId: ProductId, fromSequenceNumber: Int): List<ProductEvent> =
+    override suspend fun findEvents(productId: ProductId, fromSequenceNumber: Int, toSequenceNumber: Int): List<ProductEvent> =
         read(productId) {
             val current = store.find(PRODUCTS, productId.toString())
-            if (current == null) emptyList() else findEvents(productId, fromSequenceNumber.coerceAtLeast(0)..current.version)
+            if (current == null) {
+                emptyList()
+            }
+            else {
+                findEvents(productId, fromSequenceNumber.coerceAtLeast(0)..minOf(toSequenceNumber, current.version))
+            }
         }
 
     override fun newId(sku: Sku): ProductId = idWith(sku.value, ProductId::random)
