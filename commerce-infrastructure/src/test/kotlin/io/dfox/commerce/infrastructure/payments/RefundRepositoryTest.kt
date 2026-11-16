@@ -13,7 +13,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
-import io.dfox.commerce.infrastructure.messaging.storeIn
 
 class RefundRepositoryTest {
 

@@ -16,9 +16,6 @@ suspend fun EventLog<*>.types(): List<String> =
 /** Every event in the log, oldest first in each partition */
 suspend fun <E : Any> EventLog<E>.events(): List<E> = readAll().toList().map { it.event.unwrap() }
 
-/** [log] as an aggregate's store, owning every stream, as one node does */
-fun <E : Any> storeIn(log: EventLog<E>): AggregateLog<E> = AggregateLog(log)
-
 /** Every topic, on the test's own logs, as a node that owns every stream */
 fun TestServers.topics(): Topics =
     Topics(

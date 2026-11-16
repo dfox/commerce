@@ -99,8 +99,7 @@ open class Dependencies(
         productRepository,
         index = searchIndex,
         serviceLog = serviceLog("product-search"),
-        deadLetters = deadLetterRecorder,
-        ownership = topics.ownership
+        deadLetters = deadLetterRecorder
     )
 
     val cartService = CartService(
@@ -181,7 +180,7 @@ open class Dependencies(
         serviceLog = serviceLog("events")
     )
 
-    val eventLogger = EventLogger(topics.all, topics.ownership)
+    val eventLogger = EventLogger(topics.all)
 
     val cartExpiry = PeriodicJob("cart-expiry", cartExpiryInterval, serviceLog("jobs")) {
         onSweeper { val _ = cartService.expireCarts() }
@@ -214,7 +213,6 @@ open class Dependencies(
         log,
         serviceLog = serviceLog(name),
         deadLetters = deadLetterRecorder,
-        ownership = topics.ownership,
         handle = handle
     )
 

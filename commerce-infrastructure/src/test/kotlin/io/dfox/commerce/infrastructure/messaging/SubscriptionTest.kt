@@ -308,8 +308,8 @@ class SubscriptionTest {
 
     /** Simulates the broker failing the first poll, as when it restarts */
     private class FirstPollFails<E : Any>(private val delegate: EventLog<E>) : EventLog<E> by delegate {
-        override fun consumer(group: String, ownership: Ownership): EventConsumer<E> {
-            val consumer = delegate.consumer(group, ownership)
+        override fun consumer(group: String): EventConsumer<E> {
+            val consumer = delegate.consumer(group)
             var failed = false
             return object : EventConsumer<E> by consumer {
                 override suspend fun poll(max: Int, wait: Duration): List<List<LogRecord<E>>> {

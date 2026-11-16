@@ -27,9 +27,7 @@ import io.dfox.commerce.infrastructure.avro.ReservationAvro
 import io.dfox.commerce.infrastructure.avro.SalesAvro
 import io.dfox.commerce.infrastructure.avro.StockAvro
 import io.dfox.commerce.infrastructure.messaging.EventLog
-import io.dfox.commerce.infrastructure.messaging.Ownership
 import io.dfox.commerce.infrastructure.messaging.Sweeper
-import io.dfox.commerce.infrastructure.messaging.StreamClaims
 import io.dfox.commerce.infrastructure.messaging.OperationRecord
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
@@ -39,10 +37,9 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Every topic, on Kafka. This is all the rest of the application sees of Kafka and Avro: each
- * property is an [EventLog] like any other, and [ownership] says which partitions of them this
- * node owns, each claimed in [claims], with a claim marker written to every topic.
+ * property is an [EventLog] like any other, and [sweeper] says whether this node sweeps.
  */
-class KafkaTopics private constructor(private val connection: KafkaConnection, claims: StreamClaims) : AutoCloseable {
+class KafkaTopics private constructor(private val connection: KafkaConnection) : AutoCloseable {
 
     private val logs = mutableListOf<KafkaEventLog<*>>()
 
@@ -60,13 +57,6 @@ class KafkaTopics private constructor(private val connection: KafkaConnection, c
     val deadLetters: EventLog<DeadLetterEvent> = log(TopicSpecs.deadLetters)
     val operations: EventLog<OperationRecord> = log(TopicSpecs.operations)
 
-    // Joins the group once every log is made, since a partition it's assigned is claimed in each
-    private val kafkaOwnership = KafkaOwnership(connection, connection.topicName(KafkaConnection.OWNERSHIP), claims) { stream, epoch ->
-        logs.forEach { it.claim(stream, epoch) }
-    }
-
-    val ownership: Ownership = kafkaOwnership
-
     private val kafkaSweeper = KafkaSweeper(connection, connection.topicName(KafkaConnection.SWEEPER))
 
     /** Whether this node is the one that sweeps and seeds */
@@ -75,10 +65,9 @@ class KafkaTopics private constructor(private val connection: KafkaConnection, c
     private fun <E : Any> log(spec: TopicSpec<E>): EventLog<E> =
         KafkaEventLog(spec, mappingOf(spec), connection).also { logs.add(it) }
 
-    // Leaving the group first hands this node's partitions on before its connection closes
+    // Leaving the groups first hands this node's partitions on before its connection closes
     override fun close() {
         kafkaSweeper.close()
-        kafkaOwnership.close()
         logs.forEach { it.close() }
         connection.close()
     }
@@ -114,7 +103,7 @@ class KafkaTopics private constructor(private val connection: KafkaConnection, c
 
         /**
          * Connects to the broker in [config], makes any topic that's missing, and returns once this
-         * node has joined the group that hands out the partitions, claiming each in [claims]. With
+         * node has joined the group that picks the sweeper. With
          * [reset], it first deletes every topic and consumer group under the config's prefix, for a
          * fresh start.
          *
@@ -122,7 +111,7 @@ class KafkaTopics private constructor(private val connection: KafkaConnection, c
          * [config]'s, such as one made before that changed, since its keys would be in other
          * partitions from where they belong now
          */
-        fun open(config: KafkaConfig, reset: Boolean, claims: StreamClaims): KafkaTopics {
+        fun open(config: KafkaConfig, reset: Boolean): KafkaTopics {
             val connection = KafkaConnection(config)
             if (reset) {
                 connection.reset()
@@ -136,9 +125,8 @@ class KafkaTopics private constructor(private val connection: KafkaConnection, c
                 connection.createTopic(topic, configs)
                 connection.configureTopic(topic, configs)
             }
-            connection.createTopic(connection.topicName(KafkaConnection.OWNERSHIP))
             connection.createTopic(connection.topicName(KafkaConnection.SWEEPER), partitions = 1)
-            (retentions.keys.map { connection.topicName(it.name) } + connection.topicName(KafkaConnection.OWNERSHIP)).forEach { topic ->
+            retentions.keys.map { connection.topicName(it.name) }.forEach { topic ->
                 val partitions = connection.partitionsOf(topic).size
                 if (partitions != config.partitions) {
                     connection.close()
@@ -148,10 +136,7 @@ class KafkaTopics private constructor(private val connection: KafkaConnection, c
                     )
                 }
             }
-            return KafkaTopics(connection, claims).also { topics ->
-                topics.kafkaOwnership.awaitAssignment(ASSIGNMENT_WAIT)
-                topics.kafkaSweeper.awaitAssignment(ASSIGNMENT_WAIT)
-            }
+            return KafkaTopics(connection).also { topics -> topics.kafkaSweeper.awaitAssignment(ASSIGNMENT_WAIT) }
         }
 
         // A rebalance takes a few seconds, and longer with nodes joining together

@@ -16,8 +16,6 @@ import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.infrastructure.messaging.DeadLetterRecorder
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.LogRecord
-import io.dfox.commerce.infrastructure.messaging.Ownership
-import io.dfox.commerce.infrastructure.messaging.SoleOwner
 import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.search.SearchCursor
 import io.dfox.commerce.infrastructure.search.SearchDocument
@@ -50,8 +48,7 @@ class IndexedProductSearch(
     private val productRepository: ProductRepository,
     private val index: SearchIndex,
     private val serviceLog: ServiceLog,
-    deadLetters: DeadLetterRecorder = DeadLetterRecorder.NONE,
-    ownership: Ownership = SoleOwner
+    deadLetters: DeadLetterRecorder = DeadLetterRecorder.NONE
 ) : ProductSearch {
     init {
         if (index.sorts != SORTS) {
@@ -59,7 +56,7 @@ class IndexedProductSearch(
         }
     }
 
-    val subscription = Subscription("product-search", products, serviceLog, deadLetters, ownership) { event ->
+    val subscription = Subscription("product-search", products, serviceLog, deadLetters) { event ->
         indexChanged(event)
     }
 

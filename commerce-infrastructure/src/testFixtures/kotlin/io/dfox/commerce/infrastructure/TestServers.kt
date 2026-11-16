@@ -1,6 +1,5 @@
 package io.dfox.commerce.infrastructure
 
-import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.TestMessage
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
@@ -65,9 +64,6 @@ class TestServers(
 
     /** The log of [spec], one of the application's topics. Asking again gives the same log. */
     fun <E : Any> log(spec: TopicSpec<E>): EventLog<E> = logs.log(spec)
-
-    /** [spec]'s log, for a repository to save to */
-    fun <E : Any> aggregateLog(spec: TopicSpec<E>): AggregateLog<E> = AggregateLog(log(spec))
 
     /** A log of [TestMessage]s named [name], for a test of how logs are used rather than what's in them */
     fun messages(name: String): EventLog<TestMessage> = logs.messages(name)

@@ -25,7 +25,6 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 
 /**
  * The sales report's topology, run without a broker. Its report is read from what it writes,
@@ -81,19 +80,11 @@ class ProductSalesTopologyTest {
         return SaleRecorded(OrderId.random(), lines = listOf(SalesLine(productId, quantity, total)), total)
     }
 
-    /** As a translator publishes [event], written with [epoch] */
-    private fun publish(event: SalesIntegrationEvent, epoch: Long = 0) {
+    /** As a save publishes [event] */
+    private fun publish(event: SalesIntegrationEvent) {
         val avro = SalesAvro.toAvro(event)
-        val headers = RecordHeaders()
-            .add(TYPE_HEADER, AvroCodec.typeOf(avro).toByteArray())
-            .add(EPOCH_HEADER, epoch.toString().toByteArray())
+        val headers = RecordHeaders().add(TYPE_HEADER, AvroCodec.typeOf(avro).toByteArray())
         sales.pipeInput(TestRecord(event.key, AvroCodec.encode(avro), headers))
-    }
-
-    /** As a node that takes the partition over writes before anything else */
-    private fun claim(epoch: Long) {
-        val headers = RecordHeaders().add(CLAIM_HEADER, epoch.toString().toByteArray())
-        sales.pipeInput(TestRecord(null, ByteArray(0), headers))
     }
 
     @Test
@@ -122,31 +113,11 @@ class ProductSalesTopologyTest {
     }
 
     @Test
-    fun testARecordWrittenUnderAnEarlierClaimIsLeftOut() {
-        claim(1)
-        publish(sale(2, productA), epoch = 1)
-        claim(2)
-
-        publish(sale(3, productA), epoch = 1)
-
-        assertEquals(2, lineOf(productA)?.unitsSold)
-    }
-
-    @Test
     fun testAnEventThatChangesNoSalesOnlyMovesThePositionOn() {
         publish(sale(2, productA))
         publish(CheckoutPaid(CheckoutId.random(), ReservationId.random()))
 
         assertEquals(1, orders())
-        assertEquals("1", report()[ReportKeys.positionOf(0)]?.let { String(it) })
-    }
-
-    @Test
-    fun testAClaimMarkerAndAFencedRecordMoveThePositionOnToo() {
-        claim(2)
-        publish(sale(3, productA), epoch = 1)
-
-        assertNull(orders())
         assertEquals("1", report()[ReportKeys.positionOf(0)]?.let { String(it) })
     }
 

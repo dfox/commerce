@@ -12,10 +12,7 @@ import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.EventDeadLettered
 import io.dfox.commerce.infrastructure.messaging.LogPosition
 import io.dfox.commerce.infrastructure.messaging.LogRecord
-import io.dfox.commerce.infrastructure.messaging.Ownership
-import io.dfox.commerce.infrastructure.messaging.owns
 import io.dfox.commerce.infrastructure.messaging.PartitionOffset
-import io.dfox.commerce.infrastructure.messaging.StreamEpoch
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
 import io.dfox.commerce.service.PartitionProgress
 import io.dfox.commerce.service.now
@@ -38,6 +35,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import org.apache.kafka.clients.consumer.ConsumerRebalanceListener
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.clients.consumer.OffsetAndMetadata
@@ -52,19 +50,12 @@ import kotlin.time.Instant
 import kotlin.time.TimeSource
 import kotlin.time.toJavaDuration
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
  * The header naming a record's type, such as "io.dfox.commerce.avro.sales.SaleRecorded", which
  * says which generated class to read its bytes as
  */
 internal const val TYPE_HEADER = "commerce.type"
-
-/** The header holding the epoch a record was written with, which a record without one wasn't */
-internal const val EPOCH_HEADER = "commerce.epoch"
-
-/** The header that makes a record a claim marker, holding the epoch its stream was claimed with */
-internal const val CLAIM_HEADER = "commerce.claim"
 
 /**
  * [spec]'s topic on Kafka, with each event written as Avro by [mapping] and [AvroCodec]. The topic
@@ -74,10 +65,6 @@ internal const val CLAIM_HEADER = "commerce.claim"
  * record that fails is tried again after [retryDelay], doubling up to [maxRetryDelay], and after
  * [maxAttempts] the group moves past it, leaving it in the topic, which keeps every record, for a
  * replay to read. Attempts are only counted in memory, so a restart starts them again.
- *
- * A record's epoch is in a header, so the Avro it holds doesn't change, and a claim marker is a
- * record with no value and a header of its own. A group commits the epoch in force at its place
- * as the offset's metadata, so a consumer that carries on from it knows which claim it's under.
  */
 internal class KafkaEventLog<E : Any>(
     private val spec: TopicSpec<E>,
@@ -108,22 +95,13 @@ internal class KafkaEventLog<E : Any>(
     // One follower for each number of recent records asked for, which every client asking for it shares
     private val followers = ConcurrentHashMap<Int, Flow<LogRecord<E>>>()
 
-    // Every group's consumer made from this log, which it closes as it closes
-    private val consumers = ConcurrentLinkedQueue<Consumer>()
+    // Each group's consumer, which this node is one member of, and which it closes as it closes
+    private val consumers = ConcurrentHashMap<String, Consumer>()
 
     @IgnorableReturnValue
-    override suspend fun publish(event: E, epoch: Long): LogPosition {
-        val sent = connection.send(recordOf(event, epoch))
-        return PartitionOffset(sent.partition(), sent.offset(), epoch)
-    }
-
-    override suspend fun claim(stream: String, epoch: Long) {
-        val partition = partitions.firstOrNull { PartitionOffset.streamOf(it.partition()) == stream }
-            ?: throw IllegalArgumentException("$name has no stream $stream")
-        val headers = RecordHeaders()
-        val _ = headers.add(CLAIM_HEADER, epoch.toString().toByteArray())
-        val marker = ProducerRecord<String, ByteArray>(topic, partition.partition(), null, ByteArray(0), headers)
-        val _ = connection.send(marker)
+    override suspend fun publish(event: E): LogPosition {
+        val sent = connection.send(recordOf(event))
+        return PartitionOffset(sent.partition(), sent.offset())
     }
 
     override fun positionOf(encoded: String): LogPosition = PartitionOffset.parse(encoded)
@@ -141,14 +119,11 @@ internal class KafkaEventLog<E : Any>(
      */
     private fun partitionOf(key: String): Int = Utils.toPositive(Utils.murmur2(key.toByteArray())) % partitions.size
 
-    /** [event] as a record for this topic, written as Avro, with [epoch] */
-    private fun recordOf(event: E, epoch: Long): ProducerRecord<String, ByteArray> {
+    /** [event] as a record for this topic, written as Avro */
+    private fun recordOf(event: E): ProducerRecord<String, ByteArray> {
         val headers = RecordHeaders()
         val record = mapping.toAvro(event)
         val _ = headers.add(TYPE_HEADER, AvroCodec.typeOf(record).toByteArray())
-        if (epoch != EventLog.UNFENCED) {
-            val _ = headers.add(EPOCH_HEADER, epoch.toString().toByteArray())
-        }
         val value = AvroCodec.encode(record)
         val key = spec.key(event)
         return ProducerRecord(topic, partitionOf(key), key, value, headers)
@@ -176,12 +151,15 @@ internal class KafkaEventLog<E : Any>(
                     }
                     records = consumer.poll(READ_POLL.toJavaDuration()).records(partition)
                 }
-                records.firstOrNull()?.takeIf { it.offset() == offset && claimOf(it) == null }?.let { read(it, epochOf(it)) }
+                records.firstOrNull()?.takeIf { it.offset() == offset }?.let(::read)
             }
         }
 
-    override fun consumer(group: String, ownership: Ownership): EventConsumer<E> =
-        Consumer(group, ownership).also { consumers.add(it) }
+    /**
+     * This node's one member of [group], which every caller asking for it shares, since a member
+     * that stopped polling would hold up the group's rebalances until Kafka gave up on it
+     */
+    override fun consumer(group: String): EventConsumer<E> = consumers.computeIfAbsent(group) { Consumer(group) }
 
     /**
      * Each poll is one batch, and the next isn't fetched until the collector has taken it. A poll
@@ -220,13 +198,11 @@ internal class KafkaEventLog<E : Any>(
         }
         consumer.pause(partitions - selected.toSet())
         consumer.seekToBeginning(selected)
-        val epochs = selected.associateWith { StreamEpoch(EventLog.UNFENCED) }.toMutableMap()
-        // A partition with a position starts just after it, under its epoch, and the rest from the beginning
+        // A partition with a position starts just after it, and the rest from the beginning
         after.forEach { position ->
             val (partition, offset) = partitionOffsetOf(position)
             if (partition in selected) {
                 consumer.seek(partition, offset + 1)
-                epochs[partition] = StreamEpoch((position as PartitionOffset).epoch)
             }
         }
         val ends = consumer.endOffsets(selected)
@@ -237,7 +213,7 @@ internal class KafkaEventLog<E : Any>(
             selected.forEach { partition ->
                 records.records(partition)
                     .filter { it.offset() < ends.getValue(partition) }
-                    .forEach { record -> admit(record, epochs.getValue(partition))?.let { emit(it) } }
+                    .forEach { record -> emit(read(record)) }
             }
         }
     }
@@ -249,7 +225,7 @@ internal class KafkaEventLog<E : Any>(
      */
     fun close() {
         following.cancel()
-        consumers.forEach { it.close() }
+        consumers.values.forEach { it.close() }
         if (keptReader.isInitialized()) {
             keptReader.value.close()
         }
@@ -290,14 +266,11 @@ internal class KafkaEventLog<E : Any>(
                 partitions.forEach { partition ->
                     consumer.seek(partition, maxOf(starts.getValue(partition), ends.getValue(partition) - recent))
                 }
-                val epochs = partitions.associateWith { StreamEpoch(EventLog.UNFENCED) }
                 // A poll blocks rather than suspends, so a quiet topic would otherwise never notice
                 // that its collector has gone, and would keep its consumer and thread for good
                 while (true) {
                     currentCoroutineContext().ensureActive()
-                    consumer.poll(FOLLOW_POLL.toJavaDuration()).forEach { record ->
-                        admit(record, epochs.getValue(TopicPartition(record.topic(), record.partition())))?.let { emit(it) }
-                    }
+                    consumer.poll(FOLLOW_POLL.toJavaDuration()).forEach { record -> emit(read(record)) }
                 }
             }
         }.flowOn(Dispatchers.IO.limitedParallelism(1))
@@ -309,34 +282,16 @@ internal class KafkaEventLog<E : Any>(
         return TopicPartition(topic, partition) to offset
     }
 
-    /** The epoch a claim marker carries, or null if [record] isn't one */
-    private fun claimOf(record: ConsumerRecord<String, ByteArray>): Long? = claimIn(record.headers())
-
-    /** The epoch [record] was written with */
-    private fun epochOf(record: ConsumerRecord<String, ByteArray>): Long = epochIn(record.headers())
-
     /**
-     * [record], if a reader that has got to [epochs] delivers it, which a claim marker it takes in
-     * never is
-     */
-    private fun admit(record: ConsumerRecord<String, ByteArray>, epochs: StreamEpoch): LogRecord<E>? {
-        claimOf(record)?.let { claimed ->
-            epochs.claim(claimed)
-            return null
-        }
-        return if (epochs.admits(epochOf(record))) read(record, epochs.epoch) else null
-    }
-
-    /**
-     * [record] as a record of events, under [epoch]. Its bytes come from outside the process, so
+     * [record] as a record of events. Its bytes come from outside the process, so
      * anything that goes wrong reading them, from bytes that aren't Avro to a schema this reader
      * doesn't have, is a failure to decode, which the consumer retries and then sets aside as a
      * dead letter.
      */
-    private fun read(record: ConsumerRecord<String, ByteArray>, epoch: Long): LogRecord<E> =
+    private fun read(record: ConsumerRecord<String, ByteArray>): LogRecord<E> =
         LogRecord(
             log = name,
-            position = PartitionOffset(record.partition(), record.offset(), epoch),
+            position = PartitionOffset(record.partition(), record.offset()),
             key = record.key(),
             event = decode(record)
         )
@@ -358,29 +313,30 @@ internal class KafkaEventLog<E : Any>(
     }
 
     /**
-     * One group's place in the topic, on one node. It's assigned the partitions that [ownership]
-     * says its node owns, rather than joining the group, since nodes already share the partitions
-     * out through the ownership group, and that keeps it from waiting on a rebalance of its own.
-     * Each node commits only its own partitions' places. Its state is only touched on its own
-     * dispatcher, one call at a time, as Kafka's consumer requires.
+     * One group's place in the topic, on one node. It joins the group, which shares the topic's
+     * partitions out between its members on every node, and the group's rebalances run inside its
+     * polls. A partition it's given is read from where the group got to, and one it loses is
+     * forgotten, since every acknowledgement is committed as it's made, so whichever member has it
+     * next carries on from there. Its state is only touched on its own dispatcher, one call at a
+     * time, as Kafka's consumer requires.
+     *
+     * On Kafka, the group is named after the topic as well, since a group whose consumers read
+     * different topics, as the logger's do, rebalances them all whenever any one joins or leaves.
      */
-    private inner class Consumer(override val group: String, private val ownership: Ownership) : EventConsumer<E> {
+    private inner class Consumer(override val group: String) : EventConsumer<E> {
 
         private val dispatcher = Dispatchers.IO.limitedParallelism(1)
 
-        private val consumer: KafkaConsumer<String, ByteArray> = connection.consumer(group)
+        private val consumer: KafkaConsumer<String, ByteArray> = connection.consumer("$group.$name")
 
         private val partitions = connection.partitionsOf(topic)
 
-        // The next offset to deliver in each partition it's assigned, which is one past the last
-        // acknowledged, and the epoch in force there
+        // The next offset to deliver in each partition it's given, which is one past the last acknowledged
         private val next = mutableMapOf<TopicPartition, Long>()
 
-        private val epochs = mutableMapOf<TopicPartition, Long>()
-
-        // Offsets the last poll left out of each partition after a record it delivered, which an
-        // acknowledgement may skip over
-        private val fenced = mutableMapOf<TopicPartition, Set<Long>>()
+        // Offsets the last poll received nothing at in each partition, before a record it
+        // delivered, which an acknowledgement may skip over
+        private val gaps = mutableMapOf<TopicPartition, Set<Long>>()
 
         private val attempts = mutableMapOf<TopicPartition, Int>()
 
@@ -388,61 +344,54 @@ internal class KafkaEventLog<E : Any>(
 
         private var lastError: String? = null
 
-        // The partitions it's assigned, which are those its node owned when it last looked
+        // The partitions the group has given it, which only change inside a poll
         private var assigned = emptySet<TopicPartition>()
 
-        init {
-            reassign()
+        private val rebalances = object : ConsumerRebalanceListener {
+            override fun onPartitionsAssigned(added: Collection<TopicPartition>) {
+                if (added.isEmpty()) {
+                    return
+                }
+                val committed = consumer.committed(added.toSet())
+                val starts = consumer.beginningOffsets(added)
+                added.forEach { partition ->
+                    next[partition] = committed[partition]?.offset() ?: starts.getValue(partition)
+                    consumer.seek(partition, next.getValue(partition))
+                }
+                assigned = assigned + added
+            }
+
+            override fun onPartitionsRevoked(removed: Collection<TopicPartition>) {
+                removed.forEach { partition ->
+                    val _ = next.remove(partition)
+                    val _ = gaps.remove(partition)
+                    val _ = attempts.remove(partition)
+                    val _ = retryAt.remove(partition)
+                }
+                assigned = assigned - removed.toSet()
+            }
+
+            // Another member may have them already, so they're let go of as if revoked
+            override fun onPartitionsLost(lost: Collection<TopicPartition>) = onPartitionsRevoked(lost)
         }
 
-        /** Closes the consumer once any call it's in has finished, since only one thread may use it */
+        init {
+            consumer.subscribe(listOf(topic), rebalances)
+        }
+
+        /** Closes the consumer once any call it's in has finished, which leaves the group */
         fun close() {
             runBlocking(dispatcher) { consumer.close() }
         }
 
         /**
-         * Assigns the consumer the partitions its node owns now. One it has just taken over starts
-         * from where the group got to, and one it has lost is forgotten, since its new owner
-         * carries on from what this one committed.
-         */
-        private fun reassign() {
-            val owned = partitions.filter { ownership.owns(PartitionOffset.streamOf(it.partition())) }.toSet()
-            if (owned == assigned) {
-                return
-            }
-            consumer.assign(owned)
-            val added = owned - assigned
-            if (added.isNotEmpty()) {
-                val committed = consumer.committed(added)
-                val starts = consumer.beginningOffsets(added)
-                added.forEach { partition ->
-                    next[partition] = committed[partition]?.offset() ?: starts.getValue(partition)
-                    epochs[partition] = committed[partition]?.metadata()?.toLongOrNull() ?: EventLog.UNFENCED
-                    consumer.seek(partition, next.getValue(partition))
-                }
-            }
-            (assigned - owned).forEach { partition ->
-                val _ = next.remove(partition)
-                val _ = epochs.remove(partition)
-                val _ = fenced.remove(partition)
-                val _ = attempts.remove(partition)
-                val _ = retryAt.remove(partition)
-            }
-            assigned = owned
-        }
-
-        /**
          * A record that wasn't acknowledged is read again, by seeking back to the group's place
-         * before polling, since Kafka's consumer has already moved past it
+         * before polling, since Kafka's consumer has already moved past it. A consumer that hasn't
+         * been given any partitions yet waits a moment, however briefly it was asked to, since it
+         * joins the group as it polls.
          */
         override suspend fun poll(max: Int, wait: Duration): List<List<LogRecord<E>>> =
             withContext(dispatcher) {
-                reassign()
-                // A consumer with nothing assigned can't poll, so it only waits
-                if (assigned.isEmpty()) {
-                    delay(wait)
-                    return@withContext emptyList()
-                }
                 val at = clock()
                 val (due, waiting) = assigned.partition { partition -> retryAt[partition]?.let { at >= it } ?: true }
                 consumer.pause(waiting)
@@ -453,9 +402,11 @@ internal class KafkaEventLog<E : Any>(
                     }
                 }
                 val untilRetry = waiting.mapNotNull { retryAt[it] }.minOrNull()?.let { it - at }
-                val timeout = untilRetry?.let { minOf(wait, it) } ?: wait
+                val asked = untilRetry?.let { minOf(wait, it) } ?: wait
+                val timeout = if (assigned.isEmpty()) maxOf(asked, JOIN_WAIT) else asked
                 val records = consumer.poll(timeout.coerceAtLeast(Duration.ZERO).toJavaDuration())
-                due.mapNotNull { partition ->
+                // A rebalance in the poll may have given it partitions, or taken them
+                assigned.filter { it !in waiting }.mapNotNull { partition ->
                     val received = records.records(partition)
                     // Retention dropped what the group hadn't reached, so it carries on from the oldest left
                     received.firstOrNull()?.offset()?.let { first ->
@@ -463,77 +414,38 @@ internal class KafkaEventLog<E : Any>(
                             next[partition] = first
                         }
                     }
-                    val delivered = deliverable(partition, received, max)
+                    val delivered = received.filter { it.offset() >= next.getValue(partition) }.take(max).map(::read)
                     // A transaction's commit marker, such as Kafka Streams writes, takes an offset
                     // but is never delivered, so the group moves past those too
                     if (delivered.isEmpty() && consumer.position(partition) > next.getValue(partition)) {
-                        skipTo(partition, consumer.position(partition), epochs.getValue(partition))
+                        skipTo(partition, consumer.position(partition))
+                    }
+                    delivered.lastOrNull()?.let { last ->
+                        val offsets = received.map { it.offset() }.toSet()
+                        gaps[partition] = (next.getValue(partition) until positionOf(last).second).filterNot { it in offsets }.toSet()
                     }
                     delivered.takeIf { it.isNotEmpty() }
                 }
             }
 
-        /**
-         * Up to [max] of [received] that [partition]'s place and epoch deliver. What's left out
-         * before the first is finished at once, so the group's place moves past it, and what's
-         * left out after it is remembered, so acknowledging the record after it skips it. So is
-         * an offset that nothing was received at, which a transaction's commit marker takes.
-         */
-        private fun deliverable(
-            partition: TopicPartition,
-            received: List<ConsumerRecord<String, ByteArray>>,
-            max: Int
-        ): List<LogRecord<E>> {
-            val epoch = StreamEpoch(epochs.getValue(partition))
-            val delivered = mutableListOf<LogRecord<E>>()
-            val skipped = mutableSetOf<Long>()
-            // Where the records left out before the first delivered end, and the epoch in force there
-            var skipTo: Pair<Long, Long>? = null
-            for (record in received.filter { it.offset() >= next.getValue(partition) }) {
-                if (delivered.size >= max) {
-                    break
-                }
-                val admitted = admit(record, epoch)
-                if (admitted != null) {
-                    delivered.add(admitted)
-                }
-                else if (delivered.isEmpty()) {
-                    skipTo = record.offset() + 1 to epoch.epoch
-                }
-                else {
-                    skipped.add(record.offset())
-                }
-            }
-            // Between the group's place and the last record delivered, every offset not received is a marker
-            delivered.lastOrNull()?.let { last ->
-                val offsets = received.map { it.offset() }.toSet()
-                (next.getValue(partition) until positionOf(last).second).filterNotTo(skipped) { it in offsets }
-            }
-            skipTo?.let { (offset, epochThere) -> skipTo(partition, offset, epochThere) }
-            fenced[partition] = skipped
-            return delivered
-        }
-
-        // A partition that moved since it was polled is the new owner's to finish, which it reads again
+        // A partition the group took away since it was polled is another member's to finish, which reads it again
         override suspend fun acknowledge(record: LogRecord<E>) {
             withContext(dispatcher) {
-                reassign()
                 val (partition, offset) = positionOf(record)
                 if (partition !in assigned) {
                     return@withContext
                 }
-                // What a claim fenced off between the group's place and this record was never delivered
-                val skipped = fenced[partition].orEmpty()
+                // A transaction's markers between the group's place and this record were never delivered
+                val skipped = gaps[partition].orEmpty()
                 if (offset < next.getValue(partition) || (next.getValue(partition) until offset).any { it !in skipped }) {
                     throw IllegalStateException("$group acknowledged ${record.position} out of order")
                 }
-                moveFrom(partition, offset, (record.position as PartitionOffset).epoch)
+                moveFrom(partition, offset)
             }
         }
 
         override suspend fun retryLater(record: LogRecord<E>, reason: String): EventDeadLettered? =
             withContext(dispatcher) {
-                reassign()
                 val (partition, offset) = positionOf(record)
                 if (partition !in assigned) {
                     return@withContext null
@@ -541,7 +453,7 @@ internal class KafkaEventLog<E : Any>(
                 val tries = (attempts[partition] ?: 0) + 1
                 lastError = reason
                 if (tries >= maxAttempts) {
-                    moveFrom(partition, offset, (record.position as PartitionOffset).epoch)
+                    moveFrom(partition, offset)
                     EventDeadLettered(
                         createdAt = clock(),
                         group,
@@ -559,9 +471,8 @@ internal class KafkaEventLog<E : Any>(
 
         override suspend fun progress(): ConsumerProgress =
             withContext(dispatcher) {
-                reassign()
                 val ends = consumer.endOffsets(partitions)
-                // Other nodes handle the rest, so how far they've got is what the group committed
+                // Other members handle the rest, so how far they've got is what the group committed
                 val others = (partitions - assigned).toSet()
                 val committed = if (others.isEmpty()) emptyMap() else consumer.committed(others)
                 val starts = consumer.beginningOffsets(others)
@@ -576,14 +487,13 @@ internal class KafkaEventLog<E : Any>(
                 )
             }
 
-        /** Commits past [offset] in [partition], under [epoch], so the group won't see it again */
-        private fun moveFrom(partition: TopicPartition, offset: Long, epoch: Long) = skipTo(partition, offset + 1, epoch)
+        /** Commits past [offset] in [partition], so the group won't see it again */
+        private fun moveFrom(partition: TopicPartition, offset: Long) = skipTo(partition, offset + 1)
 
-        /** Commits [offset] as the group's place in [partition], with [epoch] in force there */
-        private fun skipTo(partition: TopicPartition, offset: Long, epoch: Long) {
-            consumer.commitSync(mapOf(partition to OffsetAndMetadata(offset, epoch.toString())))
+        /** Commits [offset] as the group's place in [partition] */
+        private fun skipTo(partition: TopicPartition, offset: Long) {
+            consumer.commitSync(mapOf(partition to OffsetAndMetadata(offset)))
             next[partition] = offset
-            epochs[partition] = epoch
             val _ = attempts.remove(partition)
             val _ = retryAt.remove(partition)
             if (retryAt.isEmpty()) {
@@ -612,5 +522,8 @@ internal class KafkaEventLog<E : Any>(
 
         /** How long reading one record waits for the broker, which is a moment on a healthy one */
         val READ_WAIT = 10.seconds
+
+        /** How long a poll waits, at least, while its consumer joins its group */
+        val JOIN_WAIT = 200.milliseconds
     }
 }

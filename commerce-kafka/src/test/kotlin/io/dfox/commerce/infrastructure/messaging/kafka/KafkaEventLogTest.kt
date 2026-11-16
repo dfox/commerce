@@ -5,7 +5,6 @@ import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.infrastructure.avro.AvroMapping
 import io.dfox.commerce.infrastructure.avro.TestMessageAvro
-import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.EventLogContract
@@ -68,6 +67,38 @@ class KafkaEventLogTest : EventLogContract() {
         }
 
     @Test
+    fun testTwoNodesInOneGroupHandleEveryRecordOnceBetweenThem() = runBlocking {
+        // Each node has its own log on the topic, and so its own member of the group
+        val nodes = listOf(log(topicName), log(topicName))
+        val messages = ('a'..'h').map { key -> TestMessage(key.toString(), "text") }
+        messages.forEach { nodes.first().publish(it) }
+        val consumers = nodes.map { it.consumer("test") }
+
+        // Each joins the group as it first polls, and the group shares the partitions out between them
+        val handled = mutableListOf<String>()
+        withTimeout(60.seconds) {
+            while (handled.size < messages.size) {
+                consumers.forEach { consumer ->
+                    consumer.poll(max = 10, wait = 100.milliseconds).flatten().forEach { record ->
+                        consumer.acknowledge(record)
+                        handled.add(record.key)
+                    }
+                }
+            }
+        }
+
+        assertEquals(messages.map { it.key }.sorted(), handled.sorted())
+        nodes.forEach { it.close() }
+    }
+
+    @Test
+    fun testAConsumerAskedForAgainOnTheSameNodeIsTheSameMemberOfItsGroup() = runBlocking {
+        val log = log(topicName)
+
+        assertSame(log.consumer("test"), log.consumer("test"))
+    }
+
+    @Test
     fun testClientsFollowingAtOnceShareOneFollowerAndEachGetsEveryRecord() = runBlocking {
         val log = log(topicName)
         log.publish(TestMessage("a", "a1"))
@@ -105,12 +136,11 @@ class KafkaEventLogTest : EventLogContract() {
     }
 
     @Test
-    fun testAChangeThatCantBeWrittenPublishesNothingAndTheNextOneGoesThrough() = runBlocking {
+    fun testAnEventThatCantBeWrittenPublishesNothingAndTheNextOneGoesThrough() = runBlocking {
         val orders = log(topicName, mapping = refusing("unwritable"))
-        val aggregate = AggregateLog(orders)
 
-        val _ = assertFailsWith<IllegalStateException> { aggregate.record(TestMessage("a", "unwritable")) }
-        aggregate.record(TestMessage("a", "placed"))
+        val _ = assertFailsWith<IllegalStateException> { orders.publish(TestMessage("a", "unwritable")) }
+        orders.publish(TestMessage("a", "placed"))
 
         // A broker can take a moment to show what it has just confirmed
         val read = withTimeout(10.seconds) {

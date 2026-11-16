@@ -15,7 +15,6 @@ import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTestServer
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductSalesReport
-import io.dfox.commerce.infrastructure.messaging.StoreClaims
 import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import io.dfox.commerce.infrastructure.store.redis.RedisConfig
 import io.dfox.commerce.infrastructure.store.redis.RedisStore
@@ -62,14 +61,14 @@ class ClusterOnKafkaTest {
     fun stopNodes() = running.forEach { it.server.stop(gracePeriodMillis = 0, timeoutMillis = 1000) }
 
     /**
-     * A node, started on a port of its own, which has joined the group that hands out partitions
-     * and seeded what it owns
+     * A node, started on a port of its own, which has joined the group that picks the sweeper, and
+     * seeded the shop if it sweeps
      */
     private suspend fun start(): CommerceNode {
         val port = ServerSocket(0).use { it.localPort }
         val store = RedisStore(redis, codecs = emptyList())
         val node = commerceNode(
-            KafkaTopics.open(kafka, reset = false, StoreClaims(store)),
+            KafkaTopics.open(kafka, reset = false),
             store,
             OpenSearchIndex(openSearch, IndexedProductSearch.SORTS),
             port,
@@ -86,12 +85,6 @@ class ClusterOnKafkaTest {
         running.remove(node)
     }
 
-    private val CommerceNode.streams: Set<String>
-        get() = dependencies.topics.ownership.owned()?.keys.orEmpty()
-
-    private val every: Set<String>
-        get() = running.first().dependencies.topics.carts.streams().toSet()
-
     /** Waits for [settled], since rebalances and subscriptions take a moment */
     private suspend fun awaitThat(settled: suspend () -> Boolean) =
         withTimeout(60.seconds) {
@@ -100,18 +93,12 @@ class ClusterOnKafkaTest {
             }
         }
 
-    /** Two nodes that have shared the partitions out between them */
-    private suspend fun twoNodes(): Pair<CommerceNode, CommerceNode> {
-        val first = start()
-        val second = start()
-        awaitThat { first.streams.isNotEmpty() && second.streams.isNotEmpty() && first.streams + second.streams == every }
-        return first to second
-    }
+    /** Two nodes, which Kafka Streams shares the aggregates' partitions out between */
+    private suspend fun twoNodes(): Pair<CommerceNode, CommerceNode> = start() to start()
 
-    /** A new cart that [owner] owns, saved through [through] */
-    private suspend fun cartOwnedBy(owner: CommerceNode, through: CommerceNode): CartId {
-        val carts = through.dependencies.topics.carts
-        val cartId = generateSequence { CartId.random() }.first { carts.streamOfKey(it.toString()) in owner.streams }
+    /** A new cart, saved through [through] */
+    private suspend fun newCart(through: CommerceNode): CartId {
+        val cartId = CartId.random()
         through.dependencies.cartRepository.save(Cart.create(cartId, now())).unwrap()
         return cartId
     }
@@ -134,7 +121,7 @@ class ClusterOnKafkaTest {
     @Test
     fun testAPurchaseThroughOneNodeOfACartAndStockOnBothIsPaidForAndItsStockSold() = runBlocking {
         val (first, second) = twoNodes()
-        val cartId = cartOwnedBy(second, through = first)
+        val cartId = newCart(through = first)
         val products = Fixtures.products.take(4).map { first.dependencies.seededProductId(it.sku) }
         products.forEach { product -> val _ = first.dependencies.cartService.addItem(cartId, product, 1).unwrap() }
         val before = products.associateWith { product -> first.dependencies.inventory.findItem(product)?.onHand }
@@ -154,10 +141,8 @@ class ClusterOnKafkaTest {
 
     @Test
     fun testNodesReadingTheSalesReportOnKafkaStreamsEachCountAPurchase() = runBlocking {
-        val first = start()
-        val second = start()
-        awaitThat { first.streams + second.streams == every }
-        val cartId = cartOwnedBy(second, through = first)
+        val (first, second) = twoNodes()
+        val cartId = newCart(through = first)
         val product = first.dependencies.seededProductId(Fixtures.products.first().sku)
         val _ = first.dependencies.cartService.addItem(cartId, product, 2).unwrap()
 
@@ -175,12 +160,11 @@ class ClusterOnKafkaTest {
     @Test
     fun testANodeThatLeavesHandsItsPartitionsToTheOtherWhichCarriesOnWithItsCarts() = runBlocking {
         val (first, second) = twoNodes()
-        val cartId = cartOwnedBy(second, through = second)
+        val cartId = newCart(through = second)
         val lamp = first.dependencies.seededProductId("KIT-1001")
         val _ = second.dependencies.cartService.addItem(cartId, lamp, 1).unwrap()
 
         stop(second)
-        awaitThat { first.streams == every }
 
         val _ = first.dependencies.cartService.addItem(cartId, first.dependencies.seededProductId("KIT-1002"), 1).unwrap()
         val checkout = first.dependencies.checkoutService.start(cartId).unwrap().checkout
@@ -200,7 +184,7 @@ class ClusterOnKafkaTest {
             )
             .unwrap().product.id
         val _ = first.dependencies.adminService.receiveStock(product, 1).unwrap()
-        val carts = listOf(cartOwnedBy(first, through = first), cartOwnedBy(second, through = second))
+        val carts = listOf(newCart(through = first), newCart(through = second))
         carts.forEach { cartId -> val _ = first.dependencies.cartService.addItem(cartId, product, 1).unwrap() }
 
         val started = listOf(first to carts[0], second to carts[1])

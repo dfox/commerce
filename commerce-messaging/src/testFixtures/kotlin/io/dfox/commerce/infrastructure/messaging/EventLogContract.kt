@@ -162,46 +162,6 @@ abstract class EventLogContract {
         assertEquals(listOf(listOf("a1", "a2")), consumer.ready(2).texts())
     }
 
-    /** A node that owns [streams], which a test can change, as a rebalance would */
-    private class Owning(@Volatile var streams: Set<String>) : Ownership {
-        override fun owned(): Map<String, Long> = streams.associateWith { 1L }
-
-        override suspend fun holds(stream: String, epoch: Long): Boolean = true
-    }
-
-    /** A node that claimed [stream] with [epoch], which is the latest claim on it while [latest] */
-    private class Claimed(private val stream: String, private val epoch: Long, @Volatile var latest: Boolean = true) : Ownership {
-        override fun owned(): Map<String, Long> = mapOf(stream to epoch)
-
-        override suspend fun holds(stream: String, epoch: Long): Boolean = latest && stream == this.stream && epoch == this.epoch
-    }
-
-    private val stream by lazy { log.streamOf(TestMessage("a", "")) }
-
-    @Test
-    fun testAConsumerReadsOnlyItsNodesStreamsAndCarriesOnFromTheGroupsPlaceInOneItTakesOver() = runBlocking {
-        // Few enough that a poll, which takes up to 10 from each stream, returns all of a stream's
-        val messages = ('a'..'h').map { key -> TestMessage(key.toString(), "text") }
-        messages.forEach { log.publish(it) }
-        val mine = log.streamOf(messages.first())
-        val theirs = messages.filter { log.streamOf(it) != mine }
-        val me = Owning(setOf(mine))
-        val them = Owning(log.streams().toSet() - mine)
-        val consumer = log.consumer("test", me)
-        val other = log.consumer("test", them)
-
-        val read = consumer.ready(messages.count { log.streamOf(it) == mine }).flatten()
-        val handled = other.ready(theirs.size).flatten().first { it.key == theirs.first().key }
-        other.acknowledge(handled)
-
-        assertEquals(setOf(mine), read.map { it.position.stream }.toSet())
-        // The other node goes, and this one takes its streams over
-        them.streams = emptySet()
-        me.streams = log.streams().toSet()
-        val taken = consumer.ready(theirs.size).flatten().filter { it.position.stream != mine }
-        assertEquals(theirs.map { it.key }.toSet() - handled.key, taken.map { it.key }.toSet())
-    }
-
     @Test
     fun testProgressCountsWhatsLeft() = runBlocking {
         publish("a1", "a2")
@@ -252,7 +212,7 @@ abstract class EventLogContract {
 
     @Test
     fun testAConsumerThatHandledEveryRecordedChangeHasNoBacklog() = runBlocking {
-        AggregateLog(log).record(TestMessage("a", "placed"))
+        log.publish(TestMessage("a", "placed"))
         val consumer = log.consumer("test")
 
         consumer.acknowledge(consumer.ready(1).single().single())
@@ -263,34 +223,6 @@ abstract class EventLogContract {
                 assertEquals(emptyList(), consumer.poll(max = 10, wait = 100.milliseconds))
             }
         }
-    }
-
-    @Test
-    fun testAChangeIsWrittenWithTheEpochItsNodeClaimedItsStreamWith() = runBlocking {
-        log.claim(stream, 3)
-
-        val position = AggregateLog(log, Claimed(stream, 3)).record(TestMessage("a", "a1"))
-
-        assertEquals(listOf(position), log.readAll().toList().map { it.position })
-        assertEquals(3, (position as PartitionOffset).epoch)
-    }
-
-    @Test
-    fun testANodeWhoseClaimWasOvertakenCantCountItsChangeAsSaved() = runBlocking {
-        val overtaken = Claimed(stream, 3, latest = false)
-
-        val _ = assertFailsWith<IllegalStateException> { AggregateLog(log, overtaken).record(TestMessage("a", "a1")) }
-    }
-
-    @Test
-    fun testANodeCantRecordAChangeInAStreamItDoesntOwn() = runBlocking {
-        val ownsNothing = Owning(emptySet())
-
-        val _ = assertFailsWith<IllegalStateException> {
-            AggregateLog(log, ownsNothing).record(TestMessage("a", "a1"))
-        }
-
-        assertEquals(emptyList(), log.readAll().toList())
     }
 
     @Test
@@ -355,16 +287,6 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testRecordingAChangeSaysWhereItsEventWent() = runBlocking {
-        val aggregate = AggregateLog(log)
-
-        val first = aggregate.record(TestMessage("a", "a1"))
-        val second = aggregate.record(TestMessage("a", "a2"))
-
-        assertEquals(listOf(first, second), log.readAll().toList().map { it.position })
-    }
-
-    @Test
     fun testAPollWaitsForARecordToArrive() = runBlocking {
         val consumer = log.consumer("test")
         val polled = async(start = CoroutineStart.UNDISPATCHED) { consumer.poll(max = 10, wait = 10.seconds) }
@@ -392,66 +314,6 @@ abstract class EventLogContract {
         }
 
         assertEquals(listOf("a2", "a3", "a4"), followed.map { it.event.unwrap().text })
-    }
-
-    /** "before" from the stream's first owner, then a claim by the next, after which the first writes "stale" and the next "after" */
-    @IgnorableReturnValue
-    private suspend fun claimedPartWay(): LogPosition {
-        log.publish(TestMessage("a", "before"), epoch = 1)
-        log.claim(stream, 2)
-        log.publish(TestMessage("a", "stale"), epoch = 1)
-        return log.publish(TestMessage("a", "after"), epoch = 2)
-    }
-
-    @Test
-    fun testEveryReaderLeavesOutWhatAnEarlierOwnerWritesAfterAClaim() = runBlocking {
-        claimedPartWay()
-
-        assertEquals(listOf("before", "after"), log.readAll().toList().map { it.event.unwrap().text })
-        assertEquals(listOf(listOf("before", "after")), log.consumer("test").ready(2).texts())
-        val followed = withTimeout(10.seconds) { log.follow(recent = 10).take(2).toList() }
-        assertEquals(listOf("before", "after"), followed.map { it.event.unwrap().text })
-    }
-
-    @Test
-    fun testARecordWrittenWithoutAClaimIsNeverLeftOut() = runBlocking {
-        log.claim(stream, 2)
-
-        log.publish(TestMessage("a", "report"))
-
-        assertEquals(listOf("report"), log.readAll().toList().map { it.event.unwrap().text })
-    }
-
-    @Test
-    fun testAReadStartingAfterAClaimStillLeavesOutWhatItFencesOff() = runBlocking {
-        val after = claimedPartWay()
-        log.publish(TestMessage("a", "later stale"), epoch = 1)
-        log.publish(TestMessage("a", "later"), epoch = 2)
-
-        // As a store keeps a position as text and gives it back
-        val kept = log.positionOf(after.encoded())
-
-        assertEquals(listOf("later"), log.readAll(after = listOf(kept)).toList().map { it.event.unwrap().text })
-    }
-
-    @Test
-    fun testAGroupMovesPastWhatAClaimFencesOffAndRemembersTheClaim() = runBlocking {
-        claimedPartWay()
-        val consumer = log.consumer("test")
-        consumer.ready(2).flatten().forEach { consumer.acknowledge(it) }
-        log.publish(TestMessage("a", "later stale"), epoch = 1)
-        log.publish(TestMessage("a", "later"), epoch = 2)
-
-        // Made again, it carries on from the group's place, still knowing of the claim
-        val again = log.consumer("test")
-
-        assertEquals(listOf(listOf("later")), again.ready(1).texts())
-        again.acknowledge(again.ready(1).single().single())
-        withTimeout(10.seconds) {
-            while (again.progress().backlog > 0) {
-                assertEquals(emptyList(), again.poll(max = 10, wait = 100.milliseconds))
-            }
-        }
     }
 
     @Test

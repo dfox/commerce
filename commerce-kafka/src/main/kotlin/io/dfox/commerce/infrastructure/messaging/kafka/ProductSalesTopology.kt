@@ -13,7 +13,6 @@ import io.dfox.commerce.infrastructure.avro.AvroCodec
 import io.dfox.commerce.infrastructure.avro.SalesAvro
 import io.dfox.commerce.infrastructure.avro.StoredMoneyAvro
 import io.dfox.commerce.infrastructure.avro.StoredProductSalesLineAvro
-import io.dfox.commerce.infrastructure.messaging.StreamEpoch
 import io.dfox.commerce.service.reporting.ProductSales
 import io.dfox.commerce.service.reporting.ProductSalesLine
 import org.apache.kafka.common.header.internals.RecordHeaders
@@ -34,9 +33,8 @@ import org.apache.kafka.streams.state.Stores
 
 /**
  * The sales report as a Kafka Streams topology. Each partition of sales' log goes through
- * [Admit], which leaves out what a reader of the log never sees, claim markers and records a claim
- * fenced off, and what changes no sales. A sale is published once, in the transaction that saves
- * the order it's from, so nothing else needs leaving out. Every
+ * [Admit], which leaves out what changes no sales. A sale is published once, in the transaction
+ * that saves the order it's from, so nothing else needs leaving out. Every
  * record goes on to a topic of one partition, so that one task counts every sale with [ProductSales],
  * since the totals and the order of the best sellers span them all. A record that changes nothing
  * goes on without its value, so that [Count] still writes how far through each partition of sales'
@@ -51,9 +49,6 @@ import org.apache.kafka.streams.state.Stores
 internal object ProductSalesTopology {
     /** Where every node reads the report, as keyed by [ReportKeys] */
     const val REPORT_STORE = "product-sales-report"
-
-    // Each partition's latest claim
-    private const val EPOCHS = "sales-epochs"
 
     // Each product's line, and the orders and revenue, as the counting task keeps them
     private const val LINES = "sales-lines"
@@ -72,12 +67,11 @@ internal object ProductSalesTopology {
         stores: (String) -> KeyValueBytesStoreSupplier = Stores::persistentKeyValueStore
     ): Topology {
         val builder = StreamsBuilder()
-        builder.addStateStore(Stores.keyValueStoreBuilder(stores(EPOCHS), Serdes.Integer(), Serdes.Long()))
         builder.addStateStore(Stores.keyValueStoreBuilder(stores(LINES), Serdes.String(), Serdes.ByteArray()))
         builder.addStateStore(Stores.keyValueStoreBuilder(stores(TOTALS), Serdes.String(), Serdes.ByteArray()))
 
         builder.stream(salesTopic, Consumed.with(Serdes.String(), Serdes.ByteArray()))
-            .process(ProcessorSupplier { Admit() }, EPOCHS)
+            .process(ProcessorSupplier { Admit() })
             .repartition(Repartitioned.with(Serdes.String(), Serdes.ByteArray()).withName("counted").withNumberOfPartitions(1))
             .process(ProcessorSupplier { Count() }, LINES, TOTALS)
             .to(reportTopic, Produced.with(Serdes.String(), Serdes.ByteArray()))
@@ -92,38 +86,21 @@ internal object ProductSalesTopology {
 
     /**
      * Passes on each record of a partition of sales' log, keyed so that one task counts them all,
-     * with its value only if it changes the sales, once, as a reader of the log would see it
+     * with its value only if it changes the sales
      */
     private class Admit : Processor<String, ByteArray, String, ByteArray> {
         private lateinit var context: ProcessorContext<String, ByteArray>
-        private lateinit var epochs: KeyValueStore<Int, Long>
 
         override fun init(context: ProcessorContext<String, ByteArray>) {
             this.context = context
-            epochs = context.getStateStore(EPOCHS)
         }
 
         override fun process(record: Record<String, ByteArray>) {
             val metadata = context.recordMetadata().orElseThrow { IllegalStateException("A record of sales' log has no partition") }
             val partition = metadata.partition()
-            val counted = if (counts(record, partition)) record else record.withValue(null).withHeaders(RecordHeaders())
+            val counted = if (changesSales(eventOf(record))) record else record.withValue(null).withHeaders(RecordHeaders())
             val _ = counted.headers().add(POSITION_HEADER, "$partition:${metadata.offset()}".toByteArray())
             context.forward(counted.withKey(COUNTED_KEY))
-        }
-
-        /** Whether [record], from [partition], counts as a change to the sales, taking in its claim or epoch */
-        private fun counts(record: Record<String, ByteArray>, partition: Int): Boolean {
-            val epoch = StreamEpoch(epochs.get(partition) ?: 0L)
-            val claimed = claimIn(record.headers())
-            val admitted = if (claimed != null) {
-                epoch.claim(claimed)
-                false
-            }
-            else {
-                epoch.admits(epochIn(record.headers()))
-            }
-            epochs.put(partition, epoch.epoch)
-            return admitted && changesSales(eventOf(record))
         }
     }
 

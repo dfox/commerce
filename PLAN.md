@@ -58,10 +58,10 @@ That's the question everything else follows from. Streams' exactly-once covers w
   - [x] Service tests save through the topology, run in-process by Kafka Streams' `TopologyTestDriver`, with what it writes passed on to the test's own topics
   - [x] The repositories on the store, the projection and `FakePaymentProcessor` on the store go, and `Dependencies` takes the Streams ones. `StoreBatch` and `StoreCodecs` stay for the store's sales report and the stream owners, until they go.
   - [x] The translators go, and the sales report drops its pass over repeated sales and becomes the only report. Tests read it run in-process, as `TestLogs.salesReport` does.
-  - [ ] Claims, epochs, claim markers, `KafkaOwnership`, `StreamOwners` and forwarding requests to an owner go, in steps:
+  - [x] Claims, epochs, claim markers, `KafkaOwnership`, `StreamOwners` and forwarding requests to an owner go, in steps:
     - [x] One node sweeps and seeds: whichever a consumer group on a topic of one partition is assigned to
     - [x] Forwarding requests to an owner, the requests between nodes, `StreamOwners` and `COMMERCE_ADDRESS` go
-    - [ ] Subscriptions, the logger and the search become plain consumer groups, and `KafkaOwnership`, claims, epochs, claim markers and `AggregateLog` go
+    - [x] Subscriptions, the logger and the search become plain consumer groups, and `KafkaOwnership`, claims, epochs, claim markers and `AggregateLog` go
     - [x] `ClusterTest` goes or is rewritten, since its nodes already share one set of aggregates
   - [ ] `commerce-store`, `commerce-redis`, `REDIS_URL` and Redis in `start.sh` go
 - [ ] Rewrite the docs, and `./gradlew check`
@@ -88,6 +88,12 @@ That's the question everything else follows from. Streams' exactly-once covers w
 **Decisions.** *2026-11-16:* move everything to Kafka Streams, rather than only the sales report, the translators or the read models. *2026-11-16:* build it on Redis, rather than on the Postgres store, which was reverted, since Streams' stores replace the store either way. *2026-11-16:* saves go through Streams as commands, so Streams fences them and our claims, epochs and claim markers can go. *2026-11-16:* lists that span partitions are kept as global tables on every node, as the sales report is, rather than asking every node. *2026-11-16:* handlers with side effects stay as consumers on the log, with their retries and dead letters, and send commands to the aggregates they change. *2026-11-16:* the sales report on Streams, first tried on the Postgres line, is the starting point for the sales, with its setting kept until the stored report goes. *2026-11-16:* no translator topologies: once checkouts and orders take commands, their processors write integration events in the same transaction as the domain event, so a separate translator would be built twice. *2026-11-16:* the sales report drops its pass over repeated sales and becomes the only report in the removal step, rather than with checkouts and orders, since until then the old repositories and their translators, which publish at least once, are still what the tests and the default `Dependencies` use. *2026-11-16:* the fake payment processor's rules move to a module of their own, `commerce-fakepayments`, which the processor on the store and the one on Kafka Streams both follow, rather than being written again in `commerce-kafka`. *2026-11-16:* service tests run the real topology in-process with `TopologyTestDriver`, rather than one Streams for the whole run, whose shared topics would have every test's subscriptions handle the others' events, or a Streams for each test, which takes about 7 seconds to start and close alone and far longer when many start at once. Transactions and rebalances are tested by the Streams repository tests and the whole-node tests. *2026-11-16:* once ownership goes, the node that sweeps and seeds is whichever a consumer group on a topic of one partition is assigned to, rather than every node sweeping and seeding, which would do the work on every node and need seeding stock to be made safe to repeat.
 
 ## Planned and proposed
+
+### #76. `bench.sh` still collects save timings
+
+**Open** · Tooling, docs
+
+Saves went through `AggregateLog` and timed each step in `SaveTimings`, which a server wrote on `kill -5` for `bench.sh` to collect. Saves go through Kafka Streams now, so there are no timings: `bench.sh` still sends `kill -5` and keeps what comes back, which is nothing unless `COMMERCE_DEBUG_PROBES` is set, and [Shoppers](docs/shoppers.md#seeing-what-requests-wait-on) still describes the timings table. Both need the timings taken out, and the time a save takes measured another way if it's still wanted, such as from Streams' own metrics.
 
 Nothing planned or proposed.
 

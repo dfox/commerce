@@ -15,8 +15,8 @@ class UnreadableRecordLog<E : Any>(
     private val reason: String = "Unknown event"
 ) : EventLog<E> by delegate {
 
-    override fun consumer(group: String, ownership: Ownership): EventConsumer<E> {
-        val consumer = delegate.consumer(group, ownership)
+    override fun consumer(group: String): EventConsumer<E> {
+        val consumer = delegate.consumer(group)
         return object : EventConsumer<E> by consumer {
             override suspend fun poll(max: Int, wait: Duration) =
                 consumer.poll(max, wait).map { records -> records.map { it.unreadable() } }

@@ -11,11 +11,8 @@ import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.infrastructure.messaging.EventConsumer
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.LogRecord
-import io.dfox.commerce.infrastructure.messaging.Ownership
 import io.dfox.commerce.infrastructure.messaging.EventDeadLettered
 import io.dfox.commerce.infrastructure.messaging.JsonMessages
-import io.dfox.commerce.infrastructure.messaging.TopicSpec
-import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.UnreadableRecordLog
 import io.dfox.commerce.domain.sales.checkout.CheckoutClosed
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
@@ -398,8 +395,8 @@ class EventLoggerTest {
 
     /** Simulates a log the broker can't serve, whose every poll throws */
     private class UnreachableLog<E : Any>(private val delegate: EventLog<E>) : EventLog<E> by delegate {
-        override fun consumer(group: String, ownership: Ownership): EventConsumer<E> =
-            object : EventConsumer<E> by delegate.consumer(group, ownership) {
+        override fun consumer(group: String): EventConsumer<E> =
+            object : EventConsumer<E> by delegate.consumer(group) {
                 override suspend fun poll(max: Int, wait: Duration): List<List<LogRecord<E>>> =
                     throw IllegalStateException("The broker is unreachable")
             }

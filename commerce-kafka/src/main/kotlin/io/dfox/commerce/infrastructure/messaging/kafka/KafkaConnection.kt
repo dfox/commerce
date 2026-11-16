@@ -64,10 +64,10 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
     fun groupId(group: String): String = config.prefix + group
 
     /**
-     * A consumer in [group], or in none if it's null, as following needs.
-     * It commits only when told to, and a group with nothing committed starts at the beginning.
-     * It reads only committed records, which topics written in transactions before claims fenced
-     * writes still have.
+     * A consumer in [group], or in none if it's null, as following needs. It commits only when
+     * told to, and a group with nothing committed starts at the beginning. It reads only committed
+     * records, since Kafka Streams writes in transactions. A rebalance moves only the partitions
+     * that have to move, so a node keeps the rest while another joins or leaves.
      */
     fun consumer(group: String?): KafkaConsumer<String, ByteArray> =
         KafkaConsumer(
@@ -76,6 +76,9 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
                 put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)
                 put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
                 put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
+                put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, CooperativeStickyAssignor::class.java.name)
+                put(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG, GROUP_SESSION.inWholeMilliseconds.toInt())
+                put(ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG, GROUP_HEARTBEAT.inWholeMilliseconds.toInt())
                 group?.let { put(ConsumerConfig.GROUP_ID_CONFIG, groupId(it)) }
             },
             StringDeserializer(),
@@ -101,9 +104,6 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
             ByteArrayDeserializer()
         )
 
-    /** A consumer in the group that hands out ownership of the partitions */
-    fun ownershipConsumer(): KafkaConsumer<String, ByteArray> = groupMemberConsumer(OWNERSHIP)
-
     /**
      * A consumer in [group], which hands out the partitions of a topic between nodes. It commits
      * nothing, since it only takes part in the group. A rebalance moves only the partitions that
@@ -117,11 +117,8 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
                 ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG to false,
                 ConsumerConfig.GROUP_PROTOCOL_CONFIG to GroupProtocol.CLASSIC.name.lowercase(),
                 ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG to CooperativeStickyAssignor::class.java.name,
-                // A node that crashes keeps its partitions until its session runs out, and every
-                // save and read of them fails until then. Kafka's default of 45 seconds is far
-                // longer than a request waits for an owner, so a crash is noticed after 10.
-                ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG to OWNERSHIP_SESSION.inWholeMilliseconds.toInt(),
-                ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG to OWNERSHIP_HEARTBEAT.inWholeMilliseconds.toInt()
+                ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG to GROUP_SESSION.inWholeMilliseconds.toInt(),
+                ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG to GROUP_HEARTBEAT.inWholeMilliseconds.toInt()
             ),
             StringDeserializer(),
             ByteArrayDeserializer()
@@ -221,16 +218,18 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
     }
 
     companion object {
-        /** The topic and group that hand out ownership of the partitions, which holds no records */
-        const val OWNERSHIP = "ownership"
-
         /** The topic, of one partition, and group that pick the node that sweeps */
         const val SWEEPER = "sweeper"
 
         private val CREATE_RETRY = 200.milliseconds
 
-        /** The broker refuses a session shorter than 6 seconds, and a heartbeat should come at least 3 times in one */
-        private val OWNERSHIP_SESSION = 10.seconds
-        private val OWNERSHIP_HEARTBEAT = 3.seconds
+        /**
+         * A node that crashes keeps its partitions of every group until its session runs out, and
+         * nothing in them is handled until then. Kafka's default of 45 seconds is far longer than
+         * that should take, so a crash is noticed after 10. The broker refuses a session shorter
+         * than 6 seconds, and a heartbeat should come at least 3 times in one.
+         */
+        private val GROUP_SESSION = 10.seconds
+        private val GROUP_HEARTBEAT = 3.seconds
     }
 }

@@ -7,9 +7,7 @@ import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.JsonMessages
 import io.dfox.commerce.infrastructure.messaging.LogRecord
 import io.dfox.commerce.infrastructure.messaging.OperationRecord
-import io.dfox.commerce.infrastructure.messaging.Ownership
 import io.dfox.commerce.infrastructure.keepRunning
-import io.dfox.commerce.infrastructure.messaging.SoleOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,16 +23,15 @@ private val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger")
  * application's own code, because its state and actions all go to a topic. Each record is logged
  * as JSON in its envelope, with its log and position, at the level the envelope gives, and a
  * failure's stack trace follows the JSON. Being a group, it carries on where it left off, as it
- * would after a restart with a broker. Each node logs the streams that [ownership] says it owns,
- * so that every record is logged by one node.
+ * would after a restart with a broker. Every node's logger is a member of the group, which shares
+ * the streams out between them, so that every record is logged by one node.
  */
 class EventLogger(
     logs: List<EventLog<*>>,
-    ownership: Ownership = SoleOwner,
     private val pollInterval: Duration = 1.seconds
 ) {
     // Each log's consumer, by the log's name
-    private val consumers: Map<String, EventConsumer<*>> = logs.associate { it.name to it.consumer(GROUP, ownership) }
+    private val consumers: Map<String, EventConsumer<*>> = logs.associate { it.name to it.consumer(GROUP) }
 
     /** Logs everything that's waiting, and returns how many it logged */
     suspend fun runOnce(): Int = consumers.values.sumOf { consumer -> logBatch(consumer, Duration.ZERO) }

@@ -8,7 +8,6 @@ import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.attribute.*
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
-import io.dfox.commerce.infrastructure.messaging.storeIn
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals

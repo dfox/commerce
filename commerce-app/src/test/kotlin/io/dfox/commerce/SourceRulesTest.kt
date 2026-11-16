@@ -33,24 +33,6 @@ class SourceRulesTest {
     }
 
     /**
-     * An aggregate is the only boundary kept consistent at once, so only a repository saves through
-     * an AggregateLog, one aggregate's change at a time. AggregateLog is what writes with the epoch
-     * the node claimed the stream with, and checks afterwards that no other node has claimed it
-     * since.
-     */
-    @Test
-    fun testOnlyRepositoriesSaveThroughAnAggregateLog() {
-        production.files
-            .filter { file -> file.imports.any { it.name == "$MESSAGING_PACKAGE.AggregateLog" } }
-            .filter { it.nameWithExtension != "Dependencies.kt" }
-            .assertTrue(additionalMessage = "Save an aggregate's change in its repository, which records it in the aggregate's log") { file ->
-                file.classes(includeNested = false).all { cls ->
-                    cls.name.endsWith("Repository")
-                }
-            }
-    }
-
-    /**
      * Domain methods take an Instant, so that they stay pure and tests can set the time. now() in
      * service/Clock.kt is the only place that reads the clock, and services take it injected.
      */

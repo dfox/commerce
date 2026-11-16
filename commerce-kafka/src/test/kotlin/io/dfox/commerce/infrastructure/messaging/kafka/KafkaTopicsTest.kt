@@ -1,6 +1,5 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
-import io.dfox.commerce.infrastructure.messaging.CountingClaims
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -26,8 +25,6 @@ class KafkaTopicsTest {
 
     private val config = KafkaTestBroker.config()
 
-    private val claims = CountingClaims()
-
     @Test
     fun testAnEventGoesThroughTheBrokerAndComesBackAsItWas() = runBlocking {
         val productId = ProductId.random()
@@ -45,7 +42,7 @@ class KafkaTopicsTest {
             quantity = 2
         )
 
-        KafkaTopics.open(config, reset = true, claims).use { topics ->
+        KafkaTopics.open(config, reset = true).use { topics ->
             topics.sales.publish(sale)
             topics.carts.publish(added)
 
@@ -57,25 +54,23 @@ class KafkaTopicsTest {
     @Test
     fun testResettingDeletesWhatEachTopicAndGroupHadBefore() = runBlocking {
         val sale = SaleRecorded(OrderId.random(), lines = emptyList(), total = Money.usd(0).unwrap())
-        KafkaTopics.open(config, reset = true, claims).use { topics ->
+        KafkaTopics.open(config, reset = true).use { topics ->
             topics.sales.publish(sale)
             val consumer = topics.sales.consumer("reader")
             val _ = consumer.poll(max = 10, wait = 5.seconds)
         }
 
-        KafkaTopics.open(config, reset = true, claims).use { topics ->
+        KafkaTopics.open(config, reset = true).use { topics ->
             assertEquals(emptyList(), topics.sales.readAll().toList())
-            // Only the claim marker opening wrote to each partition, which a group that kept its place would be past
-            assertEquals(config.partitions.toLong(), topics.sales.consumer("reader").progress().backlog)
         }
     }
 
     @Test
     fun testOpeningWithoutAResetKeepsWhatWasThere() = runBlocking {
         val sale = SaleRecorded(OrderId.random(), lines = emptyList(), total = Money.usd(0).unwrap())
-        KafkaTopics.open(config, reset = true, claims).use { topics -> topics.sales.publish(sale) }
+        KafkaTopics.open(config, reset = true).use { topics -> topics.sales.publish(sale) }
 
-        KafkaTopics.open(config, reset = false, claims).use { topics ->
+        KafkaTopics.open(config, reset = false).use { topics ->
             assertEquals(listOf(sale), topics.sales.readAll().toList().map { it.event.unwrap() })
         }
     }
@@ -103,11 +98,11 @@ class KafkaTopicsTest {
 
     @Test
     fun testTheStateTopicsKeepEveryRecordAndOperationsKeepsAWeek() = runBlocking {
-        KafkaTopics.open(config, reset = true, claims).close()
+        KafkaTopics.open(config, reset = true).close()
         // A topic from before keeps what it had, so opening again must set its retention as well
         KafkaTestBroker.connection.configureTopic(config.prefix + "sales", mapOf(TopicConfig.RETENTION_MS_CONFIG to "1000"))
 
-        KafkaTopics.open(config, reset = false, claims).close()
+        KafkaTopics.open(config, reset = false).close()
 
         assertEquals("-1", retentionOf("sales", expected = "-1"))
         assertEquals("-1", retentionOf("carts", expected = "-1"))

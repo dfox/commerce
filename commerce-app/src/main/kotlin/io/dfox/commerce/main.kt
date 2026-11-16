@@ -12,7 +12,6 @@ import io.dfox.commerce.infrastructure.messaging.kafka.KafkaConfig
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductSalesReport
-import io.dfox.commerce.infrastructure.messaging.StoreClaims
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
@@ -33,7 +32,7 @@ fun main(args: Array<String>) {
     // The topics are the store, so they're kept. Only reset.sh clears them, since a node that
     // cleared them as it started would delete them from under the others.
     val kafkaConfig = KafkaConfig(bootstrapServers = setting("KAFKA_BOOTSTRAP_SERVERS"))
-    val kafka = KafkaTopics.open(kafkaConfig, reset = false, StoreClaims(redis))
+    val kafka = KafkaTopics.open(kafkaConfig, reset = false)
 
     val port = System.getenv("COMMERCE_PORT")?.toInt() ?: DEFAULT_PORT
     val node = commerceNode(
@@ -45,13 +44,13 @@ fun main(args: Array<String>) {
         salesReport = StreamsProductSalesReport(kafkaConfig),
         seed = Fixtures.seed + Catalog.load()
     )
-    // What a load test needs to see where requests wait, written on each `kill -5`
+    // What a load test needs to see where requests wait, written on each `kill -5`. It's always
+    // handled, since a signal nothing handles would stop the server.
     val _ = Signal.handle(Signal("TRAP")) {
-        print(node.dependencies.topics.timings.take())
         if (probes) {
             print(CoroutineDump.summary())
+            System.out.flush()
         }
-        System.out.flush()
     }
     runBlocking {
         node.start()
@@ -172,6 +171,5 @@ private fun topicsOn(kafka: KafkaTopics): Topics =
         paymentWebhooks = kafka.paymentWebhooks,
         deadLetters = kafka.deadLetters,
         operations = kafka.operations,
-        ownership = kafka.ownership,
         sweeper = kafka.sweeper
     )
