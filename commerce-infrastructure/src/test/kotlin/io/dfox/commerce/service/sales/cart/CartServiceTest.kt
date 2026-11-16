@@ -1,12 +1,12 @@
 package io.dfox.commerce.service.sales.cart
 
+import io.dfox.commerce.infrastructure.productRepository
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.checkoutRepository
 import io.dfox.commerce.infrastructure.cartRepository
 import io.dfox.commerce.infrastructure.attributeRepository
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
-import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
 import io.dfox.commerce.service.catalog.search.ProductQuery
 import io.dfox.commerce.service.catalog.search.ProductFilter
 import io.dfox.commerce.domain.catalog.attribute.Attribute
@@ -14,13 +14,11 @@ import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.attribute.AttributeValue
 import io.dfox.commerce.service.catalog.search.SortLanguage
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.messaging.storeIn
 import io.dfox.commerce.infrastructure.catalog.search.CaughtUpProductSearch
 import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
-import io.dfox.commerce.infrastructure.sales.checkout.EventSourcedCheckoutRepository
 import io.dfox.commerce.domain.sales.cart.QuantityLimitExceeded
 import io.dfox.commerce.domain.sales.cart.ItemNotInCart
 import io.dfox.commerce.domain.sales.cart.InvalidQuantity
@@ -43,9 +41,7 @@ import io.dfox.commerce.domain.sales.cart.CartItemAdded
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.sales.cart.CartRepositoryError
 import io.dfox.commerce.domain.sales.cart.CartVersionConflict
-import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
 import io.dfox.commerce.infrastructure.inventory.testInventory
-import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.inventory.ReservationRequest
 import io.dfox.commerce.domain.inventory.ReservationLine
@@ -81,7 +77,7 @@ class CartServiceTest {
     private val productB = ProductId.random()
     private val cartRepository = servers.cartRepository()
     private val productsLog = servers.log(TopicSpecs.products)
-    private val productRepository = EventSourcedProductRepository(storeIn(productsLog), servers.store)
+    private val productRepository = servers.productRepository()
     private val productSearch = CaughtUpProductSearch(productsLog, productRepository, servers.searchIndex(IndexedProductSearch.SORTS))
     private val inventory = servers.testInventory()
     private val checkoutRepository = servers.checkoutRepository()

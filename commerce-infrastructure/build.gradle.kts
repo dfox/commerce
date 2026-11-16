@@ -27,6 +27,8 @@ dependencies {
     // the test fixtures see them, so the main code still sees only the ports.
     testFixturesApi(testFixtures(project(":commerce-messaging")))
     testFixturesImplementation(testFixtures(project(":commerce-kafka")))
+    // Tests save through the aggregates' topology, run in-process, which their repositories come from
+    testFixturesApi(project(":commerce-kafka"))
     testFixturesImplementation(project(":commerce-redis"))
     testFixturesImplementation(testFixtures(project(":commerce-redis")))
     testFixturesImplementation(project(":commerce-opensearch"))

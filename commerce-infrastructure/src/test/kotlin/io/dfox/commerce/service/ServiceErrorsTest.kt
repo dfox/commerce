@@ -1,5 +1,6 @@
 package io.dfox.commerce.service
 
+import io.dfox.commerce.infrastructure.productRepository
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.deadLetterRepository
 import io.dfox.commerce.infrastructure.paymentProcessor
@@ -9,20 +10,16 @@ import io.dfox.commerce.infrastructure.cartRepository
 import io.dfox.commerce.infrastructure.attributeRepository
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
-import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
-import io.dfox.commerce.infrastructure.messaging.storeIn
 import io.dfox.commerce.infrastructure.catalog.search.CaughtUpProductSearch
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutNotFound
-import io.dfox.commerce.infrastructure.sales.checkout.EventSourcedCheckoutRepository
 import io.dfox.commerce.domain.sales.cart.InvalidQuantity
 import io.dfox.commerce.domain.sales.cart.CartNotFound
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.infrastructure.payments.succeedingCard
-import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
 import io.dfox.commerce.domain.catalog.product.toInput
 import io.dfox.commerce.validation.PatternMismatch
 import io.dfox.commerce.validation.FieldInvalid
@@ -32,11 +29,8 @@ import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.catalog.product.saveNew
-import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
 import io.dfox.commerce.infrastructure.inventory.testInventory
-import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
 import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
-import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -61,7 +55,7 @@ class ServiceErrorsTest {
 
     private val cartRepository = servers.cartRepository()
     private val productsLog = servers.log(TopicSpecs.products)
-    private val productRepository = EventSourcedProductRepository(storeIn(productsLog), servers.store)
+    private val productRepository = servers.productRepository()
     private val productSearch = CaughtUpProductSearch(productsLog, productRepository, servers.searchIndex(IndexedProductSearch.SORTS))
     private val inventory = servers.testInventory()
     private val checkoutRepository = servers.checkoutRepository()

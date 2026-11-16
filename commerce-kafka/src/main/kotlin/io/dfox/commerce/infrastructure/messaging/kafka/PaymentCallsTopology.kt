@@ -21,6 +21,7 @@ import org.apache.kafka.streams.StreamsBuilder
 import org.apache.kafka.streams.processor.api.Processor
 import org.apache.kafka.streams.processor.api.ProcessorContext
 import org.apache.kafka.streams.processor.api.Record
+import org.apache.kafka.streams.state.KeyValueBytesStoreSupplier
 import org.apache.kafka.streams.state.KeyValueStore
 import kotlin.time.Instant
 
@@ -64,8 +65,8 @@ internal object PaymentCallsTopology {
             .andThen(PaymentWebhookAvro::fromAvro)
             .getOrElse { error -> throw IllegalStateException("A payment's webhook can't be read: ${error.reason}") }
 
-    fun add(builder: StreamsBuilder, prefix: String, rules: FakeProcessorRules, clock: () -> Instant) =
-        AggregatesTopology.addCommands(builder, prefix, name, listOf(recordsStore(name))) { Answer(prefix, rules, clock) }
+    fun add(builder: StreamsBuilder, prefix: String, rules: FakeProcessorRules, clock: () -> Instant, stores: (String) -> KeyValueBytesStoreSupplier) =
+        AggregatesTopology.addCommands(builder, prefix, name, listOf(recordsStore(name)), stores) { Answer(prefix, rules, clock) }
 
     /** Answers each call, saving the webhook it sends, if it's new, and replies with the answer */
     private class Answer(

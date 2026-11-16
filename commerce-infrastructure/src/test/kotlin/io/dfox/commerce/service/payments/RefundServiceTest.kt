@@ -1,5 +1,7 @@
 package io.dfox.commerce.service.payments
 
+import io.dfox.commerce.infrastructure.paymentProcessor
+import io.dfox.commerce.infrastructure.refundRepository
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.Err
@@ -12,14 +14,11 @@ import io.dfox.commerce.domain.payments.PaymentProcessor
 import io.dfox.commerce.domain.payments.PaymentRefunded
 import io.dfox.commerce.domain.payments.PaymentUnavailable
 import io.dfox.commerce.domain.payments.Refund
-import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
 import io.dfox.commerce.domain.payments.published.RefundRejected
 import io.dfox.commerce.domain.payments.published.RefundSucceeded
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.RefundRequested
 import io.dfox.commerce.domain.sales.published.ReturnId
-import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
-import io.dfox.commerce.infrastructure.payments.EventSourcedRefundRepository
 import io.dfox.commerce.infrastructure.payments.paid
 import io.dfox.commerce.infrastructure.payments.refundFailingCard
 import io.dfox.commerce.service.payments.RefundServiceError.PaymentRefused
@@ -32,7 +31,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
-import io.dfox.commerce.infrastructure.messaging.storeIn
 
 class RefundServiceTest {
 
@@ -42,11 +40,11 @@ class RefundServiceTest {
     fun closeServers() = servers.close()
 
     private val webhooks = servers.webhooks()
-    private val processor = FakePaymentProcessor(storeIn(webhooks), servers.store)
+    private val processor = servers.paymentProcessor()
     private val paymentsLog = servers.log(TopicSpecs.payments)
     private val amount = Money.usd(1000).unwrap()
 
-    private fun service(payments: PaymentProcessor = processor) = RefundService(payments, EventSourcedRefundRepository(storeIn(paymentsLog), servers.store), RecordingServiceLog())
+    private fun service(payments: PaymentProcessor = processor) = RefundService(payments, servers.refundRepository(), RecordingServiceLog())
 
     private suspend fun requestFor(captureId: String) =
         RefundRequested(OrderId.random(), ReturnId.random(), captureId, amount)

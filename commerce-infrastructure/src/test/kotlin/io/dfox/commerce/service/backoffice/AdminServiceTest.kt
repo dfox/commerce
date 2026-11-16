@@ -1,14 +1,12 @@
 package io.dfox.commerce.service.backoffice
 
-import io.dfox.commerce.infrastructure.messaging.runUntilSettled
+import io.dfox.commerce.infrastructure.orderRepository
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.deadLetterRepository
 import io.dfox.commerce.infrastructure.productRepository
 import io.dfox.commerce.infrastructure.attributeRepository
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
-import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
-import io.dfox.commerce.domain.catalog.attribute.Attribute
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.attribute.AttributeValue
 import io.dfox.commerce.domain.catalog.attribute.AttributeVersionConflict
@@ -45,10 +43,6 @@ import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.service.backoffice.AdminServiceError.*
 import io.dfox.commerce.infrastructure.inventory.testInventory
-import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
-import io.dfox.commerce.infrastructure.messaging.salesTranslator
-import io.dfox.commerce.infrastructure.messaging.storeIn
-import io.dfox.commerce.domain.sales.order.OrderEvent
 import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
 import io.dfox.commerce.domain.sales.order.Order
 import io.dfox.commerce.domain.sales.published.OrderId
@@ -56,7 +50,6 @@ import io.dfox.commerce.domain.sales.order.OrderLine
 import io.dfox.commerce.domain.sales.order.OrderPlaced
 import io.dfox.commerce.domain.catalog.product.ProductChange.PriceChanged
 import io.dfox.commerce.domain.catalog.product.changePrice
-import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.catalog.product.ProductRepository
@@ -129,13 +122,12 @@ class AdminServiceTest {
         }
     }
 
-    private val productRepository = InterleavingProductRepository(EventSourcedProductRepository(storeIn(productsLog), servers.store))
+    private val productRepository = InterleavingProductRepository(servers.productRepository())
     private val productSearch = CaughtUpProductSearch(productsLog, productRepository, servers.searchIndex(IndexedProductSearch.SORTS))
     private val inventory = servers.testInventory()
     private val salesLog = servers.log(TopicSpecs.sales)
     private val ordersLog = servers.log(TopicSpecs.orders)
-    private val orderRepository = EventSourcedOrderRepository(storeIn(ordersLog), servers.store)
-    private val salesFromOrders = salesTranslator("sales-from-orders", ordersLog, salesLog, OrderEvent.Companion::integrationEventFor)
+    private val orderRepository = servers.orderRepository()
     private val serviceLog = RecordingServiceLog()
     private val attributeRepository = servers.attributeRepository()
     private val service = AdminService(
@@ -465,11 +457,8 @@ class AdminServiceTest {
         assertEquals(ProductRefused(ProductNotFound(id)), service.findProductHistory(id).getError())
     }
 
-    /** Saves [order], and publishes its sale to sales' log, where a rebuild reads it */
-    private suspend fun recordSale(order: OrderPlaced) {
-        orderRepository.save(order).unwrap()
-        salesFromOrders.runUntilSettled()
-    }
+    /** Saves [order], which publishes its sale to sales' log, where a rebuild reads it */
+    private suspend fun recordSale(order: OrderPlaced) = orderRepository.save(order).unwrap()
 
     @Test
     fun testFindSalesLagsUntilTheReadModelCatchesUp() = runBlocking {

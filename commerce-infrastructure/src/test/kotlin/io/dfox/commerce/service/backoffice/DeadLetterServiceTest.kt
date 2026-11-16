@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.backoffice
 
+import io.dfox.commerce.infrastructure.deadLetterRepository
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.Err
@@ -23,8 +24,6 @@ import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
-import io.dfox.commerce.infrastructure.messaging.storeIn
-import io.dfox.commerce.infrastructure.operations.deadletter.EventSourcedDeadLetterRepository
 import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.backoffice.DeadLetterServiceError.*
@@ -49,7 +48,7 @@ class DeadLetterServiceTest {
 
     private val topic = servers.log(TopicSpecs.deadLetters)
 
-    private val repository = EventSourcedDeadLetterRepository(storeIn(topic), servers.store)
+    private val repository = servers.deadLetterRepository()
 
     private val serviceLog = RecordingServiceLog()
 

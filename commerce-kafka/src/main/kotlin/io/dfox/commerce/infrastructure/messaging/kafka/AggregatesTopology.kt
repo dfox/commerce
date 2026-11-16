@@ -7,7 +7,6 @@ import io.dfox.commerce.infrastructure.avro.AvroCodec
 import org.apache.avro.specific.SpecificRecord
 import org.apache.kafka.common.header.internals.RecordHeaders
 import org.apache.kafka.common.serialization.Serdes
-import org.apache.kafka.common.utils.Bytes
 import org.apache.kafka.streams.StreamsBuilder
 import org.apache.kafka.streams.Topology
 import org.apache.kafka.streams.kstream.Consumed
@@ -18,6 +17,7 @@ import org.apache.kafka.streams.processor.api.Processor
 import org.apache.kafka.streams.processor.api.ProcessorContext
 import org.apache.kafka.streams.processor.api.ProcessorSupplier
 import org.apache.kafka.streams.processor.api.Record
+import org.apache.kafka.streams.state.KeyValueBytesStoreSupplier
 import org.apache.kafka.streams.state.KeyValueStore
 import org.apache.kafka.streams.state.Stores
 
@@ -52,17 +52,21 @@ internal object AggregatesTopology {
 
     private fun aggregatesStore(name: String) = "$name-aggregates"
 
-    /** The topology for [specs] and [commands], with whatever else [also] adds to it */
+    /**
+     * The topology for [specs] and [commands], with whatever else [also] adds to it, keeping its
+     * stores as [stores] makes them: on disk, as a node keeps them, unless it says otherwise
+     */
     fun build(
         prefix: String,
         specs: List<AggregateSpec<*, *>>,
         commands: List<CommandSpec<*, *, *>>,
-        also: (StreamsBuilder) -> Unit = {}
+        stores: (String) -> KeyValueBytesStoreSupplier = Stores::persistentKeyValueStore,
+        also: (StreamsBuilder, (String) -> KeyValueBytesStoreSupplier) -> Unit = { _, _ -> }
     ): Topology {
         val builder = StreamsBuilder()
-        specs.forEach { spec -> add(builder, prefix, spec) { Decide(spec, prefix) } }
-        commands.forEach { command -> add(builder, prefix, command.aggregate) { Handle(command, prefix) } }
-        also(builder)
+        specs.forEach { spec -> add(builder, prefix, spec, stores) { Decide(spec, prefix) } }
+        commands.forEach { command -> add(builder, prefix, command.aggregate, stores) { Handle(command, prefix) } }
+        also(builder, stores)
         return builder.build()
     }
 
@@ -76,10 +80,11 @@ internal object AggregatesTopology {
         prefix: String,
         name: String,
         stores: List<String>,
+        storeOf: (String) -> KeyValueBytesStoreSupplier,
         processor: () -> Processor<String, ByteArray, String, ByteArray>
     ) {
         stores.forEach { store ->
-            builder.addStateStore(Stores.keyValueStoreBuilder(Stores.persistentKeyValueStore(store), Serdes.String(), Serdes.ByteArray()))
+            builder.addStateStore(Stores.keyValueStoreBuilder(storeOf(store), Serdes.String(), Serdes.ByteArray()))
         }
         builder.stream(commandsTopic(prefix, name), Consumed.with(Serdes.String(), Serdes.ByteArray()))
             .process(ProcessorSupplier { processor() }, *stores.toTypedArray())
@@ -90,7 +95,7 @@ internal object AggregatesTopology {
         val _ = builder.globalTable(
             stateTopic(prefix, name),
             Consumed.with(Serdes.String(), Serdes.ByteArray()),
-            Materialized.`as`<String, ByteArray, KeyValueStore<Bytes, ByteArray>>(stateStore(name))
+            Materialized.`as`<String, ByteArray>(storeOf(stateStore(name)))
         )
     }
 
@@ -110,8 +115,9 @@ internal object AggregatesTopology {
         builder: StreamsBuilder,
         prefix: String,
         spec: AggregateSpec<*, *>,
+        storeOf: (String) -> KeyValueBytesStoreSupplier,
         processor: () -> Processor<String, ByteArray, String, ByteArray>
-    ) = addCommands(builder, prefix, spec.name, listOf(aggregatesStore(spec.name)), processor)
+    ) = addCommands(builder, prefix, spec.name, listOf(aggregatesStore(spec.name)), storeOf, processor)
 
     /** Checks each event a save proposes against its aggregate, saves the ones that follow on, and replies to every one */
     private class Decide<E : Any, S : Any>(spec: AggregateSpec<E, S>, prefix: String) : Saving<E, S>(spec, prefix) {

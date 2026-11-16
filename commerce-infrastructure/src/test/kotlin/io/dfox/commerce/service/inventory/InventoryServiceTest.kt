@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.inventory
 
+import io.dfox.commerce.infrastructure.restockRepository
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.unwrap
@@ -8,7 +9,6 @@ import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.ReservationRequest
 import io.dfox.commerce.domain.inventory.ReservationLine
 import io.dfox.commerce.domain.inventory.ReservationStatus
-import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
 import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
@@ -26,9 +26,7 @@ import kotlin.time.Duration.Companion.minutes
 import io.dfox.commerce.service.RecordingServiceLog
 import kotlin.time.Instant
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.messaging.storeIn
 import io.dfox.commerce.infrastructure.messaging.events
-import io.dfox.commerce.infrastructure.inventory.EventSourcedRestockRepository
 
 class InventoryServiceTest {
 
@@ -40,7 +38,7 @@ class InventoryServiceTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val lamp = ProductId.random()
     private val inventoryLog = servers.log(TopicSpecs.inventory)
-    private val repository = servers.testInventory(restocks = EventSourcedRestockRepository(storeIn(inventoryLog), servers.store))
+    private val repository = servers.testInventory(restocks = servers.restockRepository())
     private val service = InventoryService(repository, RecordingServiceLog()) { at }
 
     private fun accepted(quantity: Int): ReturnAccepted {

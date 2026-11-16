@@ -1,5 +1,9 @@
 package io.dfox.commerce.service.sales.order
 
+import io.dfox.commerce.infrastructure.paymentProcessor
+import io.dfox.commerce.infrastructure.refundRepository
+import io.dfox.commerce.infrastructure.restockRepository
+import io.dfox.commerce.infrastructure.orderRepository
 import io.dfox.commerce.infrastructure.deadLetterRepository
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
@@ -12,7 +16,6 @@ import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.product.sku
-import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.domain.payments.published.RefundSucceeded
@@ -38,16 +41,12 @@ import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.inventory.testInventory
-import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
-import io.dfox.commerce.infrastructure.payments.EventSourcedRefundRepository
 import io.dfox.commerce.infrastructure.payments.paid
 import io.dfox.commerce.infrastructure.payments.refundFailingCard
 import io.dfox.commerce.infrastructure.payments.sent
 import io.dfox.commerce.infrastructure.payments.succeedingCard
 import io.dfox.commerce.infrastructure.payments.webhooks
 import io.dfox.commerce.service.RecordingServiceLog
-import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
-import io.dfox.commerce.infrastructure.messaging.salesTranslator
 import io.dfox.commerce.service.inventory.InventoryService
 import io.dfox.commerce.service.payments.RefundService
 import io.dfox.commerce.service.payments.RefundServiceError
@@ -59,8 +58,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.time.Duration
 import kotlin.time.Instant
-import io.dfox.commerce.infrastructure.messaging.storeIn
-import io.dfox.commerce.infrastructure.inventory.EventSourcedRestockRepository
 
 /**
  * Returns are choreographed, so these tests wire the three contexts together as Dependencies does,
@@ -76,7 +73,7 @@ class ReturnServiceTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val lamp = ProductId.random()
     private val webhooks = servers.webhooks()
-    private val processor = FakePaymentProcessor(storeIn(webhooks), servers.store) { at }
+    private val processor = servers.paymentProcessor()
     private val serviceLog = RecordingServiceLog()
     private val unreachable = UnreachablePaymentProcessor(processor, down = false)
 
@@ -85,15 +82,13 @@ class ReturnServiceTest {
     private val inventoryLog = servers.log(TopicSpecs.inventory)
     private val paymentsLog = servers.log(TopicSpecs.payments)
     private val ordersLog = servers.log(TopicSpecs.orders)
-    private val orderRepository = EventSourcedOrderRepository(storeIn(ordersLog), servers.store)
+    private val orderRepository = servers.orderRepository()
 
-    // Translated once, whichever generation reads sales, so sales holds each event once
-    private val salesFromOrders = salesTranslator("sales-from-orders", ordersLog, salesLog, OrderEvent.Companion::integrationEventFor)
-    private val inventory = servers.testInventory(restocks = EventSourcedRestockRepository(storeIn(inventoryLog), servers.store))
+    private val inventory = servers.testInventory(restocks = servers.restockRepository())
 
     private val service = ReturnService(orderRepository, serviceLog) { at }
     private val inventoryService = InventoryService(inventory, serviceLog) { at }
-    private val refundService = RefundService(unreachable, EventSourcedRefundRepository(storeIn(paymentsLog), servers.store), serviceLog)
+    private val refundService = RefundService(unreachable, servers.refundRepository(), serviceLog)
 
     /**
      * Every subscription that takes part in a return. A new [generation] makes new consumer groups,
@@ -102,7 +97,6 @@ class ReturnServiceTest {
     private fun messaging(generation: String = "") =
         Messaging(
             subscriptions = listOf(
-                salesFromOrders,
                 Subscription("inventory-from-sales$generation", salesLog, serviceLog) { inventoryService.handle(it) },
                 Subscription("payments-from-sales$generation", salesLog, serviceLog) { refundService.handle(it) },
                 Subscription("sales-from-inventory$generation", inventoryLog, serviceLog) { service.handle(it) },

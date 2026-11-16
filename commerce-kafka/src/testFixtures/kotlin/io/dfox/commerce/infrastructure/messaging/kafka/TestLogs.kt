@@ -7,8 +7,18 @@ import io.dfox.commerce.infrastructure.messaging.TestMessage
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
 import io.dfox.commerce.service.now
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import org.apache.kafka.clients.producer.KafkaProducer
+import org.apache.kafka.clients.producer.ProducerConfig
+import org.apache.kafka.clients.producer.ProducerRecord
+import org.apache.kafka.common.header.internals.RecordHeader
+import org.apache.kafka.common.header.internals.RecordHeaders
+import org.apache.kafka.common.serialization.ByteArraySerializer
+import org.apache.kafka.common.serialization.StringSerializer
+import org.apache.kafka.streams.state.Stores
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /**
@@ -45,8 +55,39 @@ class TestLogs(
             KafkaEventLog(spec, mapping(), connection, retryDelay = retryDelay, maxAttempts = maxAttempts, clock = clock)
         } as EventLog<E>
 
+    // Publishes what driven aggregates write to the test's topics, as Streams would on the broker
+    private val publisher = lazy {
+        KafkaProducer(mapOf(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers), StringSerializer(), ByteArraySerializer())
+    }
+
+    // The topics made for driven aggregates, which may be ones no log was asked for
+    private val made = ConcurrentHashMap.newKeySet<String>()
+
+    private val driven = CopyOnWriteArrayList<StreamsAggregates>()
+
+    /**
+     * Aggregates saved through the topology a node runs, in-process, as [DrivenCommandRunner]
+     * runs it, with their events and what they publish going to these logs' topics. Times are
+     * read from [clock]. They're closed with the logs, and need no starting.
+     */
+    fun aggregates(clock: () -> Instant = this.clock): StreamsAggregates =
+        // In memory, since a test's stores last no longer than it does, and opening one on disk is slow
+        StreamsAggregates(config.prefix, config.partitions, waitLimit = 10.seconds, clock, Stores::inMemoryKeyValueStore) { topology, _ ->
+            DrivenCommandRunner(config.prefix, topology, clock) { topic, key, value, headers ->
+                if (made.add(topic)) {
+                    connection.createTopic(topic)
+                }
+                val record = ProducerRecord(topic, null, key, value, RecordHeaders(headers.map { (name, header) -> RecordHeader(name, header) }))
+                val _ = publisher.value.send(record).get()
+            }
+        }.also { driven.add(it) }
+
     override fun close() {
+        driven.forEach { it.close() }
         logs.values.forEach { it.close() }
+        if (publisher.isInitialized()) {
+            publisher.value.close()
+        }
         connection.close()
     }
 

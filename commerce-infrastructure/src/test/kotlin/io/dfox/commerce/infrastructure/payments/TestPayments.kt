@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.payments
 
+import io.dfox.commerce.domain.payments.PaymentProcessor
 import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
@@ -19,7 +20,7 @@ val succeedingCard = PaymentMethod(FakePaymentProcessor.SUCCEEDS)
 val refundFailingCard = PaymentMethod(FakePaymentProcessor.REFUND_FAILS)
 
 /** Takes [amount] with [method], as a completed checkout does, and returns the capture to refund */
-suspend fun FakePaymentProcessor.paid(amount: Money, method: PaymentMethod = succeedingCard): Capture {
+suspend fun PaymentProcessor.paid(amount: Money, method: PaymentMethod = succeedingCard): Capture {
     val key = Uuid.random().toString()
     return authorize(amount, method, reference = key, idempotencyKey = "$key:authorize")
         .andThen { authorization -> capture(authorization.id, "$key:capture") }

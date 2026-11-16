@@ -26,4 +26,8 @@ dependencies {
     testFixturesApi(testFixtures(project(":commerce-messaging")))
     testFixturesImplementation(project(":commerce-avro"))
     testFixturesImplementation(testFixtures(project(":commerce-avro")))
+    // Other modules' tests save through the aggregates' topology, run in-process, as TestLogs.aggregates runs it
+    testFixturesImplementation(libs.kafka.clients)
+    testFixturesImplementation(libs.kafka.streams)
+    testFixturesImplementation(libs.kafka.streams.test.utils)
 }

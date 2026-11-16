@@ -4,6 +4,7 @@ import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.TestMessage
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import io.dfox.commerce.infrastructure.search.SearchIndex
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchTestServer
@@ -42,6 +43,12 @@ class TestServers(
         val _ = RedisTestServer.url
         val _ = OpenSearchTestServer.url
     }
+
+    /**
+     * The aggregates, saved through the topology a node runs, in-process, with their events and
+     * what they publish on the test's topics
+     */
+    val aggregates: StreamsAggregates by lazy { logs.aggregates() }
 
     /** The store the test's repositories share, as the application's do */
     val store: Store by lazy { newStore() }

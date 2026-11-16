@@ -1,5 +1,10 @@
 package io.dfox.commerce.service.sales.checkout
 
+import io.dfox.commerce.infrastructure.paymentProcessor
+import io.dfox.commerce.infrastructure.productRepository
+import io.dfox.commerce.infrastructure.orderRepository
+import io.dfox.commerce.infrastructure.checkoutRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsPaymentProcessor
 import io.dfox.commerce.infrastructure.messaging.runUntilSettled
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.deadLetterRepository
@@ -9,7 +14,6 @@ import io.dfox.commerce.infrastructure.cartRepository
 import io.dfox.commerce.infrastructure.attributeRepository
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
-import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
 import io.dfox.commerce.infrastructure.catalog.search.CaughtUpProductSearch
 import io.dfox.commerce.domain.payments.PaymentFailed
 import com.github.michaelbull.result.andThen
@@ -24,17 +28,13 @@ import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.published.CheckoutPaid
 import com.github.michaelbull.result.Ok
 import io.dfox.commerce.domain.sales.checkout.*
-import io.dfox.commerce.infrastructure.sales.checkout.EventSourcedCheckoutRepository
 import io.dfox.commerce.domain.payments.InvalidPaymentMethod as ProcessorInvalidPaymentMethod
-import io.dfox.commerce.domain.inventory.ReservationNotFound
-import io.dfox.commerce.domain.inventory.ReservationClosed
 import io.dfox.commerce.domain.sales.cart.CartVersionConflict
 import io.dfox.commerce.domain.sales.cart.CartNotFound
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.infrastructure.payments.succeedingCard
-import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
 import io.dfox.commerce.domain.catalog.product.toInput
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
@@ -48,15 +48,9 @@ import io.dfox.commerce.domain.sales.cart.CartCheckoutEnded
 import io.dfox.commerce.domain.sales.cart.CartCheckoutStarted
 import io.dfox.commerce.domain.sales.cart.CartEvent
 import io.dfox.commerce.domain.sales.cart.CartItemAdded
-import io.dfox.commerce.domain.sales.cart.CartItemQuantityUpdated
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.sales.cart.CartRepositoryError
-import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
 import io.dfox.commerce.infrastructure.inventory.testInventory
-import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
-import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
-import io.dfox.commerce.domain.inventory.InventoryError
-import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.product.ProductRepository
@@ -96,10 +90,6 @@ import io.dfox.commerce.service.sales.cart.CartService
 import io.dfox.commerce.service.sales.cart.CartServiceError
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.infrastructure.messaging.events
-import io.dfox.commerce.infrastructure.messaging.storeIn
-import io.dfox.commerce.infrastructure.messaging.salesTranslator
-import io.dfox.commerce.infrastructure.inventory.EventSourcedInventoryRepository
-import io.dfox.commerce.infrastructure.inventory.EventSourcedReservationRepository
 import io.dfox.commerce.domain.inventory.ReservationRepository
 import io.dfox.commerce.domain.inventory.ReservationEvent
 import io.dfox.commerce.domain.inventory.ReservationRepositoryError
@@ -125,22 +115,19 @@ class CheckoutServiceTest {
     private var time = startedAt
 
     private val productsLog = servers.log(TopicSpecs.products)
-    private val productRepository = EventSourcedProductRepository(storeIn(productsLog), servers.store)
+    private val productRepository = servers.productRepository()
     private val productSearch = CaughtUpProductSearch(productsLog, productRepository, servers.searchIndex(IndexedProductSearch.SORTS))
     private val items = servers.inventoryRepository()
     private val reservations = servers.reservationRepository()
     private val inventory = servers.testInventory(items, reservations) { time }
     private val salesLog = servers.log(TopicSpecs.sales)
     private val checkoutEvents = servers.log(TopicSpecs.checkouts)
-    private val checkoutRepository = EventSourcedCheckoutRepository(storeIn(checkoutEvents), servers.store)
+    private val checkoutRepository = servers.checkoutRepository()
     private val serviceLog = RecordingServiceLog()
-    private val salesFromCheckouts =
-        salesTranslator("sales-from-checkouts", checkoutEvents, salesLog, CheckoutEvent.Companion::integrationEventFor)
 
     /** How inventory sells paid-for stock: it hears of each paid checkout through sales' log */
     private val inventoryReactions = Messaging(
         subscriptions = listOf(
-            salesFromCheckouts,
             Subscription("inventory-from-sales", salesLog, serviceLog) { event ->
                 InventoryService(inventory, serviceLog) { time }.handle(event)
             }
@@ -148,9 +135,9 @@ class CheckoutServiceTest {
         deadLetters = servers.deadLetterRepository()
     )
     private val orderEvents = servers.log(TopicSpecs.orders)
-    private val orderRepository = EventSourcedOrderRepository(storeIn(orderEvents), servers.store)
+    private val orderRepository = servers.orderRepository()
     private val webhooks = servers.webhooks()
-    private val paymentProcessor = FakePaymentProcessor(storeIn(webhooks), servers.store)
+    private val paymentProcessor = servers.paymentProcessor()
     private val cartRepository = InterleavingCartRepository(servers.cartRepository())
     private val service = CheckoutService(
         cartRepository,
@@ -1142,7 +1129,7 @@ class CheckoutServiceTest {
         assertEquals(Money.usd(5000).unwrap(), captured.amount)
         assertEquals(checkout.id.toString(), authorized.reference)
         assertEquals(checkout.id.toString(), captured.reference)
-        assertEquals(FakePaymentProcessor.Status.CAPTURED, paymentProcessor.findStatus(authorized.authorizationId))
+        assertEquals(StreamsPaymentProcessor.Status.CAPTURED, paymentProcessor.findStatus(authorized.authorizationId))
     }
 
     @Test
@@ -1242,7 +1229,7 @@ class CheckoutServiceTest {
         assertEquals(PaymentRefused(ProcessorPaymentUnavailable), payingThrough(failing).complete(checkout.id, succeedingCard).getError())
 
         assertEquals(CheckoutStatus.Active, status(checkout.id))
-        assertEquals(FakePaymentProcessor.Status.VOIDED, paymentProcessor.findStatus(authorizationId()))
+        assertEquals(StreamsPaymentProcessor.Status.VOIDED, paymentProcessor.findStatus(authorizationId()))
         assertCartUntouched()
     }
 
@@ -1259,7 +1246,7 @@ class CheckoutServiceTest {
         assertEquals(PaymentRefused(ProcessorPaymentUnavailable), payingThrough(losing).complete(checkout.id, succeedingCard).getError())
 
         assertEquals(CheckoutStatus.Active, status(checkout.id))
-        assertEquals(FakePaymentProcessor.Status.VOIDED, paymentProcessor.findStatus(authorizationId()))
+        assertEquals(StreamsPaymentProcessor.Status.VOIDED, paymentProcessor.findStatus(authorizationId()))
     }
 
     @Test
@@ -1296,7 +1283,7 @@ class CheckoutServiceTest {
         assertEquals(listOf<ServiceEvent>(CompletionsRecovered(time, completed = 0, abandoned = 1)), service.recoverCompletions())
 
         assertEquals(CheckoutStatus.Active, status(checkout.id))
-        assertEquals(FakePaymentProcessor.Status.VOIDED, paymentProcessor.findStatus(authorizationId()))
+        assertEquals(StreamsPaymentProcessor.Status.VOIDED, paymentProcessor.findStatus(authorizationId()))
     }
 
     @Test
@@ -1313,7 +1300,7 @@ class CheckoutServiceTest {
 
         val _ = service.recoverCompletions()
         assertEquals(CheckoutStatus.Active, status(checkout.id))
-        assertEquals(FakePaymentProcessor.Status.VOIDED, paymentProcessor.findStatus(authorizationId()))
+        assertEquals(StreamsPaymentProcessor.Status.VOIDED, paymentProcessor.findStatus(authorizationId()))
     }
 
     /**
@@ -1364,10 +1351,8 @@ class CheckoutServiceTest {
 
     private suspend fun orders() = orderRepository.findPage(after = null, Page.SIZE).items
 
-    private suspend fun paidCheckouts(): List<CheckoutPaid> {
-        salesFromCheckouts.runUntilSettled()
-        return salesLog.events().filterIsInstance<CheckoutPaid>()
-    }
+    // Published as each checkout is saved
+    private suspend fun paidCheckouts(): List<CheckoutPaid> = salesLog.events().filterIsInstance<CheckoutPaid>()
 
     @Test
     fun testTheCaptureWebhookFinishesASaleWhoseRequestStoppedAfterTakingTheMoneyWithoutWaitingForRecovery() = runBlocking {
