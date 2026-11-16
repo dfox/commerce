@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#76**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#77**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -41,13 +41,7 @@ Nothing is in progress.
 
 ## Planned and proposed
 
-### #76. `bench.sh` still collects save timings
-
-**Open** · Tooling, docs
-
-Saves went through `AggregateLog` and timed each step in `SaveTimings`, which a server wrote on `kill -5` for `bench.sh` to collect. Saves go through Kafka Streams now, so there are no timings: `bench.sh` still sends `kill -5` and keeps what comes back, which is nothing unless `COMMERCE_DEBUG_PROBES` is set, and [Comparing settings](docs/shoppers.md#comparing-settings) still says it collects each node's save timings. Both need the timings taken out, and the time a save takes measured another way if it's still wanted, such as from Streams' own metrics.
-
-Nothing planned or proposed.
+Nothing is planned or proposed.
 
 ## Out of scope
 

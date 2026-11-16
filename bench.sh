@@ -6,9 +6,9 @@
 # A setting is a name, a git ref, and any JVM options for its servers. Each ref is built once, in a
 # worktree of its own under build/bench, and "." builds this checkout as it is, uncommitted changes
 # and all. Then, in rounds, each setting resets Kafka and OpenSearch, starts the cluster, waits
-# for it to settle, warms it up with a run that isn't counted, resets the save timings, and sends the
-# shoppers with one seed. Every run's report, save timings and CPU go in build/bench/<time>, and a
-# table at the end has a row for each run. See docs/shoppers.md#comparing-settings.
+# for it to settle, warms it up with a run that isn't counted, and sends the shoppers with one seed.
+# Every run's report and CPU go in build/bench/<time>, and a table at the end has a row for each
+# run. See docs/shoppers.md#comparing-settings.
 #
 # Options, before the settings:
 #   --rounds <n>      How many times to run each setting (default 2)
@@ -141,13 +141,6 @@ cpu_seconds() {
   }'
 }
 
-# Each server writes its save timings when sent kill -5, and starts counting again from there
-dump_timings() {
-  local pid
-  for pid in $(node_pids); do
-    kill -5 "$pid" || true
-  done
-}
 
 run() {
   local setting=$1 round=$2
@@ -181,7 +174,6 @@ run() {
 
   local pids
   pids=$(node_pids)
-  dump_timings
   local cpu_before=0 pid
   for pid in $pids; do
     cpu_before=$(echo "$cpu_before + $(cpu_seconds "$pid")" | bc)
@@ -206,22 +198,6 @@ run() {
     cpu_after=$(echo "$cpu_after + $(cpu_seconds "$pid")" | bc)
   done
   echo "$cpu_before $cpu_after $((ended - started))" > "$dir/nodes-cpu.txt"
-
-  # Counted just before, since a server writes its timings a moment after it's asked, so counting
-  # after the first kill -5 could still take in the warm-up's
-  local lines=() port
-  for port in 8081 8082 8083; do
-    lines+=("$(wc -l < "build/cluster/node-$port.log")")
-  done
-  dump_timings
-  sleep 2
-  local i=0
-  for port in 8081 8082 8083; do
-    # The table, without the lines that EventLogger writes in among it, which start with a date
-    tail -n "+$((lines[i] + 1))" "build/cluster/node-$port.log" \
-      | sed -n '/^Save timings since the last/,$p' | grep -Ev '^[0-9]{4}-[0-9]{2}-[0-9]{2} ' > "$dir/timings-$port.txt" || true
-    i=$((i + 1))
-  done
 
   stop_cluster
   summarise "$round" "$name" "$dir" | tee -a "$out/summary.txt"
@@ -287,4 +263,4 @@ done
 
 echo
 echo "Times are in ms. cores is the three servers' CPU, busy% the whole machine's. Every run's"
-echo "report and save timings are in $out."
+echo "report and CPU are in $out."
