@@ -1,5 +1,10 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
+import com.github.michaelbull.result.getOrElse
+import io.dfox.commerce.domain.DomainError
+import io.dfox.commerce.infrastructure.avro.RemoteAvro
+import java.util.Base64
+
 /** What came of a command, as its processor replies, which a repository reads as its own errors */
 internal sealed interface CommandReply {
     data object Accepted : CommandReply
@@ -20,6 +25,12 @@ internal sealed interface CommandReply {
      */
     data class Refused(val reason: String) : CommandReply
 
+    /** The domain refused the command with [error], as the repository would have */
+    data class Rejected(val error: DomainError) : CommandReply
+
+    /** A command was handled, saving the event at [sequenceNumber], or nothing if it's null */
+    data class Handled(val sequenceNumber: Int?) : CommandReply
+
     fun encoded(): String =
         when (this) {
             Accepted -> ACCEPTED
@@ -28,6 +39,9 @@ internal sealed interface CommandReply {
             is Conflict -> "$CONFLICT:$current"
             is Duplicate -> "$DUPLICATE:$key"
             is Refused -> "$REFUSED:$reason"
+            // The error is Avro, written as text so every reply is
+            is Rejected -> "$REJECTED:" + Base64.getEncoder().encodeToString(RemoteAvro.encodeRefusal(error))
+            is Handled -> "$HANDLED:${sequenceNumber ?: ""}"
         }
 
     companion object {
@@ -37,6 +51,8 @@ internal sealed interface CommandReply {
         private const val CONFLICT = "conflict"
         private const val DUPLICATE = "duplicate"
         private const val REFUSED = "refused"
+        private const val REJECTED = "rejected"
+        private const val HANDLED = "handled"
 
         /** The reply in [text], which only a processor wrote, so one that can't be read is a bug */
         fun parse(text: String): CommandReply =
@@ -47,6 +63,12 @@ internal sealed interface CommandReply {
                 text.startsWith("$CONFLICT:") -> Conflict(text.substringAfter(':').toInt())
                 text.startsWith("$DUPLICATE:") -> Duplicate(text.substringAfter(':'))
                 text.startsWith("$REFUSED:") -> Refused(text.substringAfter(':'))
+                text.startsWith("$REJECTED:") ->
+                    Rejected(
+                        RemoteAvro.decodeRefusal(Base64.getDecoder().decode(text.substringAfter(':')))
+                            .getOrElse { error -> throw IllegalStateException("Unreadable refusal: ${error.reason}") }
+                    )
+                text.startsWith("$HANDLED:") -> Handled(text.substringAfter(':').takeIf { it.isNotEmpty() }?.toInt())
                 else -> throw IllegalStateException("Unreadable reply to a command: $text")
             }
     }

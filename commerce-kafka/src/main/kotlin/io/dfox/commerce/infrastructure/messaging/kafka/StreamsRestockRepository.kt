@@ -1,0 +1,28 @@
+package io.dfox.commerce.infrastructure.messaging.kafka
+
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
+import com.github.michaelbull.result.Result
+import io.dfox.commerce.domain.inventory.RestockRepository
+import io.dfox.commerce.domain.inventory.RestockRepositoryError
+import io.dfox.commerce.domain.inventory.StockAlreadyReturned
+import io.dfox.commerce.domain.inventory.published.RestockId
+import io.dfox.commerce.domain.inventory.published.StockRestocked
+
+/** Each finished restock, saved through Kafka Streams to inventory's topic, which is publishing it */
+internal class StreamsRestockRepository(private val aggregates: StreamsAggregates) : RestockRepository {
+
+    private val spec = RestockSpec.spec
+
+    override suspend fun findRestock(restockId: RestockId): StockRestocked? = aggregates.find(spec, restockId.toString())
+
+    override suspend fun save(restocked: StockRestocked): Result<Unit, RestockRepositoryError> =
+        when (val reply = aggregates.propose(spec, restocked)) {
+            CommandReply.Accepted -> Ok(Unit)
+            CommandReply.AlreadyExists -> Err(StockAlreadyReturned(restocked.restockId))
+            // A restock is only ever created, and claims nothing else
+            CommandReply.NotFound, is CommandReply.Conflict, is CommandReply.Duplicate, is CommandReply.Rejected, is CommandReply.Handled ->
+                throw IllegalStateException("A restock is only created, but got $reply")
+            is CommandReply.Refused -> throw IllegalStateException("A restock refused its own event: ${reply.reason}")
+        }
+}

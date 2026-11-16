@@ -39,5 +39,7 @@ internal class StreamsOrderRepository(private val aggregates: StreamsAggregates)
             is CommandReply.Conflict -> Err(OrderVersionConflict(event.orderId, reply.current, event.sequenceNumber))
             is CommandReply.Duplicate -> throw IllegalStateException("An order claims no unique keys, but ${reply.key} was taken")
             is CommandReply.Refused -> throw IllegalStateException("An order refused its own event: ${reply.reason}")
+            // Only a save that runs a command, or whose spec refuses events, gets these
+            is CommandReply.Rejected, is CommandReply.Handled -> throw IllegalStateException("An order is saved as events it proposes, but got $reply")
         }
 }

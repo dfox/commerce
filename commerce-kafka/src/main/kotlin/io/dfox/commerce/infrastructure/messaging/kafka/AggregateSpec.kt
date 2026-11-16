@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
+import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.infrastructure.avro.AvroMapping
 import io.dfox.commerce.infrastructure.avro.StoredMapping
 
@@ -17,6 +18,10 @@ import io.dfox.commerce.infrastructure.avro.StoredMapping
  * partition, which their IDs are made to. With [keepsHistory], every event and every version is
  * kept too, for an aggregate whose past is read often, such as a product a cart shows as it was.
  * Each of [publications] says what other contexts hear of an event that's saved.
+ *
+ * [refusalOf] can refuse an event that follows on, from what its task holds, with the domain's own
+ * error, such as a second open reservation for a holder, and [notesOf] gives what a saved event
+ * leaves in its task for such a check later, such as the holder's latest reservation.
  */
 internal class AggregateSpec<E : Any, S : Any>(
     val name: String,
@@ -31,5 +36,7 @@ internal class AggregateSpec<E : Any, S : Any>(
     val indexesOf: (S) -> List<String> = { emptyList() },
     val uniqueKeysOf: (E) -> List<String> = { emptyList() },
     val keepsHistory: Boolean = false,
-    val publications: List<Publication<E, *>> = emptyList()
+    val publications: List<Publication<E, *>> = emptyList(),
+    val refusalOf: (E, TaskState<S>) -> DomainError? = { _, _ -> null },
+    val notesOf: (E) -> Map<String, String> = { emptyMap() }
 )

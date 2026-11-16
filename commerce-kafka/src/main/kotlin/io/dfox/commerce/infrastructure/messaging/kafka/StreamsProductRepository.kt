@@ -49,5 +49,7 @@ internal class StreamsProductRepository(private val aggregates: StreamsAggregate
                 (event as? ProductCreated)?.let { created -> Err(DuplicateSku(created.sku)) }
                     ?: throw IllegalStateException("Only a new product claims a SKU, but ${reply.key} was taken by a change")
             is CommandReply.Refused -> throw IllegalStateException("A product refused its own event: ${reply.reason}")
+            // Only a save that runs a command, or whose spec refuses events, gets these
+            is CommandReply.Rejected, is CommandReply.Handled -> throw IllegalStateException("A product is saved as events it proposes, but got $reply")
         }
 }

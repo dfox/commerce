@@ -44,5 +44,7 @@ internal class StreamsAttributeRepository(private val aggregates: StreamsAggrega
             is CommandReply.Conflict -> Err(AttributeVersionConflict(event.attributeId, reply.current, event.sequenceNumber))
             is CommandReply.Duplicate -> throw IllegalStateException("An attribute claims no unique keys, but ${reply.key} was taken")
             is CommandReply.Refused -> throw IllegalStateException("An attribute refused its own event: ${reply.reason}")
+            // Only a save that runs a command, or whose spec refuses events, gets these
+            is CommandReply.Rejected, is CommandReply.Handled -> throw IllegalStateException("An attribute is saved as events it proposes, but got $reply")
         }
 }

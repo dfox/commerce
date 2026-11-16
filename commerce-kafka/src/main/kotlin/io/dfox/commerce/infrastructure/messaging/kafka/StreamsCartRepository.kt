@@ -46,6 +46,8 @@ internal class StreamsCartRepository(private val aggregates: StreamsAggregates) 
             is CommandReply.Conflict -> Err(CartVersionConflict(event.id, reply.current, event.sequenceNumber))
             is CommandReply.Duplicate -> throw IllegalStateException("A cart claims no unique keys, but ${reply.key} was taken")
             is CommandReply.Refused -> throw IllegalStateException("A cart refused its own event: ${reply.reason}")
+            // Only a save that runs a command, or whose spec refuses events, gets these
+            is CommandReply.Rejected, is CommandReply.Handled -> throw IllegalStateException("A cart is saved as events it proposes, but got $reply")
         }
 
     override suspend fun updateSnapshots(): SnapshotUpdates = SnapshotUpdates(updated = 0, failures = emptyMap())

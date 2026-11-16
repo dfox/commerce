@@ -51,8 +51,9 @@ That's the question everything else follows from. Streams' exactly-once covers w
 - [x] Products, with SKUs checked by the task that owns their partition
 - [x] Carts
 - [x] Checkouts and orders, whose processors write their integration events to `sales` in the same transaction, so a node runs no translators
-- [ ] Stock and reservations, whose processes span products
+- [x] Stock and reservations, whose processes span products
 - [ ] Sweeps for what's due, as global tables
+- [ ] The fake payment processor, refunds and dead letters, which are still saved through the store
 - [ ] Remove Redis, the `Store` port, the projection, claims, epochs, claim markers, `KafkaOwnership` and `StreamOwners`, the translators, and forwarding requests to an owner. The sales report then drops its pass over repeated sales and becomes the only report.
 - [ ] Rewrite the docs, and `./gradlew check`
 

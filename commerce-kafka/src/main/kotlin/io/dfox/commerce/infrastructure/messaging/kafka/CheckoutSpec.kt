@@ -22,7 +22,7 @@ internal object CheckoutSpec {
     private const val COMPLETING = "completing"
 
     /** Below and above the places of the open checkouts of the cart [cartId] */
-    fun openOf(cartId: String) = StateKeys.indexOf("$OPEN_BY_CART/$cartId/") to StateKeys.indexOf("$OPEN_BY_CART/$cartId/￿")
+    fun openOf(cartId: String) = StateKeys.indexOf("$OPEN_BY_CART/$cartId/") to StateKeys.indexOf("$OPEN_BY_CART/$cartId/\uffff")
 
     /** The place among the active checkouts, by when it expires, of a checkout at [cursor] */
     fun activePlaceOf(cursor: CheckoutCursor) = StateKeys.soonestFirst(ACTIVE_BY_EXPIRY, cursor.expiresAt, cursor.checkoutId.toString())

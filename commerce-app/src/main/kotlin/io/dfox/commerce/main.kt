@@ -152,6 +152,9 @@ fun commerceNode(
         orderRepository = aggregates.orderRepository,
         productRepository = aggregates.productRepository,
         attributeRepository = aggregates.attributeRepository,
+        inventoryRepository = aggregates.inventoryRepository,
+        reservationRepository = aggregates.reservationRepository,
+        restockRepository = aggregates.restockRepository,
         seed = seed,
         otherSalesReport = streamsSalesReport,
         translatesSales = false

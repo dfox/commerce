@@ -32,8 +32,8 @@ Every aggregate is saved as its events in its topic, and the topic is the record
 |---|---|
 | `Cart` | Its current state and its events, in Kafka Streams rather than the store, with a copy of every cart in use on every node, listed by when each last changed. A save is a command, as [Processes](processes.md#saves-as-commands-on-kafka-streams) explains |
 | `Product` | Its events, its current state, and every version it has had, so `findVersion` reads a past version in one go. They're in Kafka Streams rather than the store, with a copy on every node, and a save is a command, as [Processes](processes.md#saves-as-commands-on-kafka-streams) explains |
-| `InventoryItem` | One product's stock: its events, which are the product's ledger, and its current stock and holds |
-| `Reservation` | Its current state. Its events are in the `reservations` topic |
+| `InventoryItem` | One product's stock: its events, which are the product's ledger, and its current stock and holds, in Kafka Streams rather than the store, with a copy on every node. A change is a command the task runs, as [Processes](processes.md#saves-as-commands-on-kafka-streams) explains |
+| `Reservation` | Its current state, listed by when it expires while it's holding or held, in Kafka Streams rather than the store, with a copy on every node. A save is a command |
 | `Order` | Its current state, listed newest first, with each return naming its order, in Kafka Streams rather than the store, with a copy on every node. A save is a command, as [Processes](processes.md#saves-as-commands-on-kafka-streams) explains |
 | `Checkout` | Its current state, listed under its cart while it's open, by when it expires while it's active, and among those being paid for, in Kafka Streams rather than the store, with a copy on every node. A save is a command |
 | `Attribute` | Its current state, in Kafka Streams rather than the store, with a copy of every attribute on every node, listed by when it was created. Its events are in the `attributes` topic, which a save writes through a command, as [Processes](processes.md#saves-as-commands-on-kafka-streams) explains |

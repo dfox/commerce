@@ -4,6 +4,9 @@ import com.github.michaelbull.result.getOrElse
 import com.github.michaelbull.result.andThen
 import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
 import io.dfox.commerce.domain.catalog.product.ProductRepository
+import io.dfox.commerce.domain.inventory.InventoryRepository
+import io.dfox.commerce.domain.inventory.ReservationRepository
+import io.dfox.commerce.domain.inventory.RestockRepository
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
 import io.dfox.commerce.domain.sales.order.OrderRepository
@@ -50,6 +53,7 @@ import kotlin.io.path.createTempDirectory
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
@@ -68,7 +72,10 @@ class StreamsAggregates(
     private val waitLimit: Duration = 30.seconds
 ) : AutoCloseable {
 
-    private val specs: List<AggregateSpec<*, *>> = listOf(AttributeSpec.spec, ProductSpec.spec, CartSpec.spec, CheckoutSpec.spec, OrderSpec.spec)
+    private val specs: List<AggregateSpec<*, *>> =
+        listOf(AttributeSpec.spec, ProductSpec.spec, CartSpec.spec, CheckoutSpec.spec, OrderSpec.spec, ReservationSpec.spec, RestockSpec.spec)
+
+    private val commands: List<CommandSpec<*, *, *>> = listOf(StockSpec.commands)
 
     /** The attributes, saved through Streams */
     val attributeRepository: AttributeRepository = StreamsAttributeRepository(this)
@@ -84,6 +91,15 @@ class StreamsAggregates(
 
     /** The orders, saved through Streams, with what sales tells the other contexts of them */
     val orderRepository: OrderRepository = StreamsOrderRepository(this)
+
+    /** Each product's stock, changed by commands through Streams */
+    val inventoryRepository: InventoryRepository = StreamsInventoryRepository(this)
+
+    /** The reservations, saved through Streams */
+    val reservationRepository: ReservationRepository = StreamsReservationRepository(this)
+
+    /** The finished restocks, saved through Streams, which publishes them */
+    val restockRepository: RestockRepository = StreamsRestockRepository(this)
 
     private val admin = Admin.create(mapOf(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers))
 
@@ -121,7 +137,7 @@ class StreamsAggregates(
      */
     suspend fun start(scope: CoroutineScope) {
         withContext(Dispatchers.IO) {
-            specs.forEach { spec ->
+            (specs + commands.map { it.aggregate }).forEach { spec ->
                 createTopic(AggregatesTopology.commandsTopic(config.prefix, spec.name), config.partitions, emptyMap())
                 createTopic(AggregatesTopology.stateTopic(config.prefix, spec.name), 1, COMPACTED)
             }
@@ -134,10 +150,10 @@ class StreamsAggregates(
         }
         val _ = scope.launch(Dispatchers.IO.limitedParallelism(1)) { readReplies() }
         val started = withContext(Dispatchers.IO) {
-            KafkaStreams(AggregatesTopology.build(config.prefix, specs), properties()).also { it.start() }
+            KafkaStreams(AggregatesTopology.build(config.prefix, specs, commands), properties()).also { it.start() }
         }
         streams = started
-        await("the aggregates to run") {
+        await("the aggregates to run", START_LIMIT) {
             when (started.state()) {
                 KafkaStreams.State.RUNNING -> true
                 KafkaStreams.State.ERROR, KafkaStreams.State.NOT_RUNNING -> throw IllegalStateException("The aggregates stopped")
@@ -148,45 +164,64 @@ class StreamsAggregates(
 
     /**
      * Sends [event] as a command and waits for its reply, and if it was saved, until this node's
-     * copy shows it
+     * copy shows it. One that conflicts waits until this node's copy shows the version it
+     * conflicted with, so a caller that reads the aggregate to see what beat it finds it.
      *
      * @throws IllegalStateException if no reply comes in time, since the command may or may not
      * have been saved, which only a person can sort out
      */
     internal suspend fun <E : Any, S : Any> propose(spec: AggregateSpec<E, S>, event: E): CommandReply {
+        val avro = spec.events.toAvro(event)
+        val key = spec.keyOf(event)
+        val answer = send(spec, key, AvroCodec.encode(avro), TYPE_HEADER to AvroCodec.typeOf(avro))
+        if (answer == CommandReply.Accepted) {
+            if (spec.removes(event)) {
+                await("$key to be removed") { find(spec, key) == null }
+            }
+            else {
+                awaitVersion(spec, key, spec.sequenceNumberOf(event))
+            }
+        }
+        else if (answer is CommandReply.Conflict) {
+            awaitVersion(spec, key, answer.current)
+        }
+        return answer
+    }
+
+    /**
+     * Sends [command] to be run on its aggregate and waits for its reply, and if it saved an
+     * event, until this node's copy shows it
+     *
+     * @throws IllegalStateException if no reply comes in time, as for [propose]
+     */
+    internal suspend fun <C : Any, S : Any> handle(command: CommandSpec<C, *, S>, change: C): CommandReply {
+        val key = command.keyOf(change)
+        val answer = send(command.aggregate, key, command.encode(change))
+        if (answer is CommandReply.Handled && answer.sequenceNumber != null) {
+            awaitVersion(command.aggregate, key, answer.sequenceNumber)
+        }
+        return answer
+    }
+
+    /** Sends [value] to [spec]'s commands, in [key]'s partition, and waits for its reply */
+    private suspend fun send(spec: AggregateSpec<*, *>, key: String, value: ByteArray, vararg headers: Pair<String, String>): CommandReply {
         val request = Uuid.random().toString()
         val reply = CompletableDeferred<CommandReply>()
         waiting[request] = reply
         try {
-            val avro = spec.events.toAvro(event)
-            val headers = RecordHeaders()
-                .add(TYPE_HEADER, AvroCodec.typeOf(avro).toByteArray())
-                .add(AggregatesTopology.REQUEST_HEADER, request.toByteArray())
-            val command = ProducerRecord(
-                AggregatesTopology.commandsTopic(config.prefix, spec.name),
-                null,
-                spec.keyOf(event),
-                AvroCodec.encode(avro),
-                headers
-            )
+            val written = RecordHeaders().add(AggregatesTopology.REQUEST_HEADER, request.toByteArray())
+            headers.forEach { (name, header) -> val _ = written.add(name, header.toByteArray()) }
+            val command = ProducerRecord(AggregatesTopology.commandsTopic(config.prefix, spec.name), null, key, value, written)
             withContext(Dispatchers.IO) { val _ = producer.send(command).get() }
-            val answer = withTimeout(waitLimit) { reply.await() }
-            if (answer == CommandReply.Accepted) {
-                val key = spec.keyOf(event)
-                if (spec.removes(event)) {
-                    await("$key to be removed") { find(spec, key) == null }
-                }
-                else {
-                    await("$key to be at ${spec.sequenceNumberOf(event)}") {
-                        (find(spec, key)?.let(spec.versionOf) ?: -1) >= spec.sequenceNumberOf(event)
-                    }
-                }
-            }
-            return answer
+            return withTimeout(waitLimit) { reply.await() }
         } finally {
             val _ = waiting.remove(request)
         }
     }
+
+    /** Waits until this node's copy of [key]'s aggregate is at [version] or later */
+    private suspend fun <S : Any> awaitVersion(spec: AggregateSpec<*, S>, key: String, version: Int) =
+        await("$key to be at $version") { (find(spec, key)?.let(spec.versionOf) ?: -1) >= version }
 
     /** The aggregate with [key], as this node's copy has it, or null if there's none */
     internal fun <S : Any> find(spec: AggregateSpec<*, S>, key: String): S? =
@@ -256,12 +291,12 @@ class StreamsAggregates(
         }
     }
 
-    /** Waits until [done], which can block, checking again every [CHECK_EVERY] */
-    private suspend fun await(what: String, done: () -> Boolean) {
-        val deadline = System.nanoTime() + waitLimit.inWholeNanoseconds
+    /** Waits up to [limit] until [done], which can block, checking again every [CHECK_EVERY] */
+    private suspend fun await(what: String, limit: Duration = waitLimit, done: () -> Boolean) {
+        val deadline = System.nanoTime() + limit.inWholeNanoseconds
         while (!withContext(Dispatchers.IO) { runCatching(done).getOrDefault(false) }) {
             if (System.nanoTime() > deadline) {
-                throw IllegalStateException("Waited $waitLimit for $what")
+                throw IllegalStateException("Waited $limit for $what")
             }
             delay(CHECK_EVERY)
         }
@@ -321,6 +356,9 @@ class StreamsAggregates(
 
         // A reply is read within moments of being written, or never
         val REPLIES_RETENTION = mapOf(TopicConfig.RETENTION_MS_CONFIG to 1.hours.inWholeMilliseconds.toString())
+
+        // Starting takes a rebalance, and making each store's changelog, so far longer than a save
+        val START_LIMIT = 2.minutes
 
         val COMMIT_INTERVAL = 10.milliseconds
         val SESSION_TIMEOUT = 10.seconds

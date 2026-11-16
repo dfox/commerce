@@ -124,6 +124,8 @@ class StreamsCheckoutAndOrderRepositoryTest {
 
         assertEquals(1, saves.count { it.isOk })
         assertEquals(listOf(CheckoutVersionConflict(started.checkoutId, 1, 1)), saves.mapNotNull { it.getError() })
+        // The node that lost reads what beat it, as the service does to see that it's done
+        assertEquals(listOf(1, 1), listOf(first, second).map { it.findById(started.checkoutId)?.version })
     }
 
     @Test

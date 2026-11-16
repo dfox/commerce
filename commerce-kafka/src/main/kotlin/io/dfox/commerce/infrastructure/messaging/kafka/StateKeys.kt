@@ -20,6 +20,9 @@ internal object StateKeys {
     /** That [key]'s aggregate was removed, so its ID can't be used again, in the store of the task that checks it */
     fun removedOf(key: String) = "removed/$key"
 
+    /** A note an earlier save left for a check that spans aggregates, in the store of the task that checks it */
+    fun noteOf(name: String) = "note/$name"
+
     /** Below every place in [list] */
     fun firstOf(list: String) = indexOf("$list/")
 
