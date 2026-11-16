@@ -98,6 +98,7 @@ fun Application.configureRouting(
         staticResources("/", "static")
         staticResources("/admin", "static", index = "admin.html")
         staticResources("/admin/log", "static", index = "log.html")
+        staticResources("/admin/events", "static", index = "events.html")
 
         shopRoutes(cartService, checkoutService)
         adminRoutes(adminService, returnService, deadLetterService, entityHistoryService)

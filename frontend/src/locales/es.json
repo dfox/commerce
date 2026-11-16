@@ -93,6 +93,7 @@
     "revenue": "Ingresos",
     "pageTitle": "Administración",
     "backToShop": "Volver a la tienda",
+    "backToAdmin": "Volver a la administración",
     "newProduct": "Producto nuevo",
     "selectProduct": "Elige un producto para editarlo o crea uno nuevo.",
     "edit": "Editar",
@@ -417,7 +418,6 @@
       "PINNED": "Fijada",
       "COMMITTED": "Confirmada",
       "RELEASED": "Liberada"
-    },
-    "backToAdmin": "Volver a la administración"
+    }
   }
 }

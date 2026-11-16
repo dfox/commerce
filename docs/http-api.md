@@ -45,7 +45,7 @@ The API serves two audiences: the shop, used by shoppers, and the admin page. He
 | `GET /admin/entities/{kind}/{id}/versions/{version}` | The entity as it was straight after its event with that sequence number, with a `type` saying its kind and any text in the request's language. 404 for a version it never had |
 | `POST /admin/products/{id}/stock/receive` | Add stock |
 | `POST /admin/products/{id}/stock/remove` | Remove stock that isn't reserved |
-| `GET /`, `GET /admin`, `GET /admin/log` | The shop, the admin page and the entity log, from static resources |
+| `GET /`, `GET /admin`, `GET /admin/events`, `GET /admin/log` | The shop, the admin page, the event log and the entity log, from static resources |
 
 Checkout actions are `POST` sub-resources, such as `/complete` and `/cancel`. Paying for a checkout is a command, and it doesn't fit neatly into replacing the checkout's state with a `PUT` *(inferred)*. Mutations return the full updated cart or checkout.
 

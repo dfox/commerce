@@ -13,7 +13,6 @@ import { AttributesTable } from "./AttributesTable";
 import { fetchFacets } from "./facets";
 import { httpError, InvalidProductError, responseError, type FieldProblem } from "./apiError";
 import { ErrorBands, useErrorBands } from "./ErrorBands";
-import { EventLog } from "./EventLog";
 import i18n, { apiFetch, DEFAULT_LANGUAGE, LANGUAGES } from "./i18n";
 import { formatMoney, formatMoneyInput, parseMoneyInput, type Money } from "./money";
 import { OrdersTable } from "./OrdersTable";
@@ -195,6 +194,7 @@ export function AdminApp() {
         <PageHeader
           title={t("admin.title")}
           links={[
+            { href: "/admin/events", label: t("eventLog.title") },
             { href: "/admin/log", label: t("entityLog.title") },
             { href: "/", label: t("admin.backToShop") },
           ]}
@@ -279,7 +279,6 @@ export function AdminApp() {
             )}
           </section>
         </div>
-        <EventLog />
       </main>
     </>
   );

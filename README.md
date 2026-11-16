@@ -170,7 +170,7 @@ Each part of the design has its own document. If you're new to the code, the dom
 | [Events, logging and projections](docs/events.md) | How every change reaches a topic, and how topics are logged, streamed over SSE and projected into revenue and sales |
 | [Product search](docs/search.md) | The search as a read model, matching and ordering by name in each language, narrowing by attributes with a count for each value, its two indexes, and building it again |
 | [HTTP API](docs/http-api.md) | Routes, status codes, `ApiError` and languages |
-| [Frontend](docs/frontend.md) | The shop and admin pages, state, errors, the admin's event log, i18n and accessibility |
+| [Frontend](docs/frontend.md) | The shop and admin pages, state, errors, the event and entity logs, i18n and accessibility |
 | [Shoppers](docs/shoppers.md) | Simulated shoppers and an admin for a demo or a stress test, the traffic they send, and reading their report |
 | [Build and test](docs/build-and-test.md) | How Gradle builds the frontend, the tests, the architecture rules and coverage |
 | [Plan](PLAN.md) | Work in progress, what's planned or proposed, what's out of scope, and the known gaps |

@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && esbuild src/main.tsx src/admin.tsx src/log.tsx index.html admin.html log.html --bundle --minify --target=es2022 --format=esm --splitting --chunk-names=chunks/[name]-[hash] --loader:.html=copy --entry-names=[name] --outdir=../commerce-http/build/frontend",
+    "build": "tsc --noEmit && esbuild src/main.tsx src/admin.tsx src/log.tsx src/events.tsx index.html admin.html log.html events.html --bundle --minify --target=es2022 --format=esm --splitting --chunk-names=chunks/[name]-[hash] --loader:.html=copy --entry-names=[name] --outdir=../commerce-http/build/frontend",
     "test": "esbuild src/*.test.ts --bundle --platform=node --format=esm --out-extension:.js=.mjs --outdir=../commerce-http/build/frontend-test && node --no-experimental-webstorage --test \"../commerce-http/build/frontend-test/*.test.mjs\"",
     "check-mirrors": "tsc -p tsconfig.mirror.json"
   },

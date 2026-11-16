@@ -1777,6 +1777,15 @@ class ServerTest {
     }
 
     @Test
+    fun `the event log is a page of its own beside the admin page`() = serverTest {
+        val response = client.get("/admin/events")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertTrue(response.bodyAsText().contains("/events.js"))
+        assertEquals(HttpStatusCode.OK, client.get("/events.js").status)
+    }
+
+    @Test
     fun `root still serves the shop rather than the admin page`() = serverTest {
         assertTrue(client.get("/").bodyAsText().contains("/main.js"))
     }

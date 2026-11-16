@@ -2,7 +2,7 @@
 
 [← README](../README.md)
 
-Frontends tend to collect libraries: a router, a state library, a data-fetching library, each with its own way of doing things. This one has three simple pages, the shop, the admin page and the entity log, so it doesn't need any of them. It's React 19 with TypeScript in strict mode, bundled by esbuild, with plain CSS. `useState`, `useEffect` and `fetch` are enough. The pages are separate bundles and link to each other with plain links. The server serves them all, so there's one origin and no CORS or proxy to set up.
+Frontends tend to collect libraries: a router, a state library, a data-fetching library, each with its own way of doing things. This one has four simple pages, the shop, the admin page, the event log and the entity log, so it doesn't need any of them. It's React 19 with TypeScript in strict mode, bundled by esbuild, with plain CSS. `useState`, `useEffect` and `fetch` are enough. The pages are separate bundles and link to each other with plain links. The server serves them all, so there's one origin and no CORS or proxy to set up.
 
 ## The server is the source of truth
 
@@ -66,7 +66,7 @@ Dead letters can be dealt with one at a time, or a whole subscription's at once.
 
 ## Event log
 
-The admin page has an event log under its columns, which shows the `/events` stream. It's there for whoever runs the shop to watch the domain at work, so the shop itself doesn't show it. It's only there to look at, and it doesn't drive any updates to the products or stock.
+The event log is a page of its own at `/admin/events`, linked from the admin page's header, and it shows the `/events` stream. It's there for whoever runs the shop to watch the domain at work, so the shop itself doesn't show it. It has the whole window to itself, so on a wide screen it fills the height that's left under the header and scrolls inside it. It's only there to look at, and it doesn't drive any updates to the products or stock.
 
 Events can arrive out of order, through replay or saves happening at the same time. So the log places them by `createdAt` and then sequence number, not by when they arrived. Duplicates from reconnecting are removed by ID, and the log keeps at most 500 events.
 

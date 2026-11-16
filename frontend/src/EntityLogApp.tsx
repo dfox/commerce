@@ -60,7 +60,13 @@ export function EntityLogApp() {
     <>
       <ErrorBands errors={errors} onDismiss={dismissError} />
       <main>
-        <PageHeader title={t("entityLog.title")} links={[{ href: "/admin", label: t("entityLog.backToAdmin") }]} />
+        <PageHeader
+          title={t("entityLog.title")}
+          links={[
+            { href: "/admin/events", label: t("eventLog.title") },
+            { href: "/admin", label: t("admin.backToAdmin") },
+          ]}
+        />
         {/* A plain form, so showing an entity puts it in the address as a link to it does */}
         <form className="entity-log-form" method="get" action="/admin/log">
           <label>

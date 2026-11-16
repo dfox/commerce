@@ -4,7 +4,7 @@
 
 Clicking through the shop shows one cart at a time. That's fine for seeing how a checkout works, but it never shows what the shop does when hundreds of people use it at once: whether the revenue keeps up, how far the subscriptions fall behind, or which request gets slow first. `./shoppers.sh` sends simulated shoppers to a running shop, along with an admin who looks after it, so you can watch that happen.
 
-It has two uses. In a demo, a light run goes beside the admin page, and the revenue, the orders, the Subscriptions view and the event log all move as people buy. In a stress test, a heavy run, or a ramp, turns the traffic up until something gives, and the report shows where.
+It has two uses. In a demo, a light run goes beside the admin page, and the revenue, the orders, the Subscriptions view and the event log page all move as people buy. In a stress test, a heavy run, or a ramp, turns the traffic up until something gives, and the report shows where.
 
 ## Running it
 

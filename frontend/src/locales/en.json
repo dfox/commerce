@@ -93,6 +93,7 @@
     "revenue": "Revenue",
     "pageTitle": "Admin",
     "backToShop": "Back to shop",
+    "backToAdmin": "Back to admin",
     "newProduct": "New product",
     "selectProduct": "Choose a product to edit, or create a new one.",
     "edit": "Edit",
@@ -409,7 +410,6 @@
       "PINNED": "Pinned",
       "COMMITTED": "Committed",
       "RELEASED": "Released"
-    },
-    "backToAdmin": "Back to admin"
+    }
   }
 }

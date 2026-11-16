@@ -181,8 +181,7 @@ export function EventLog() {
   }, []);
 
   return (
-    <section>
-      <h2>{t("eventLog.title")}</h2>
+    <section className="event-log-section">
       <p role="status" className="event-log-status">{t(`eventLog.status.${status}`)}</p>
       {events.length === 0 ? (
         <p>{t("eventLog.empty")}</p>

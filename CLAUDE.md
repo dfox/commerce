@@ -151,7 +151,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 
 > You're changing the React app in `frontend/`.
 >
-> - React 19 function components and hooks, strict TypeScript, plain CSS. Don't add a router, state library or data-fetching library: `useState`, `useEffect` and `fetch` are enough. The shop (`main.tsx`), the admin page (`admin.tsx`) and the entity log (`log.tsx`) are separate bundles.
+> - React 19 function components and hooks, strict TypeScript, plain CSS. Don't add a router, state library or data-fetching library: `useState`, `useEffect` and `fetch` are enough. The shop (`main.tsx`), the admin page (`admin.tsx`), the event log (`events.tsx`) and the entity log (`log.tsx`) are separate bundles.
 > - **The server is the source of truth.** After every action, reload what it could have affected, whether or not it worked, and ignore mutation responses. Don't predict state or do money arithmetic on the client: format what the server sends with `formatMoney`, and use `parseMoneyInput` for typed prices, which keeps them as exact decimal strings.
 > - A list the server pages is read with `usePagedList` and shown with `ShowMore`, and reloads through it, so it keeps as many items as it showed.
 - Model loading state as a discriminated union on `status` (`loading`, `error`, `loaded`). Cancel requests with `AbortController` in effect cleanups. Make requests through `apiFetch`, which sends `Accept-Language`.

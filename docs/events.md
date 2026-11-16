@@ -53,7 +53,7 @@ An operation's level is decided when it's reported, and an event's when it's log
 
 ## The event stream over SSE
 
-`GET /events` streams domain events to the event log on the admin page. It's a view of the domain, so it carries only domain events, including what the payment processor did and refused. The operations topic is about running the application, so it isn't included.
+`GET /events` streams domain events to the event log page. It's a view of the domain, so it carries only domain events, including what the payment processor did and refused. The operations topic is about running the application, so it isn't included.
 
 The route reads `DomainEventFeed`, a port in `service` with one flow per family, so that each family's mapping stays exhaustive. `TopicDomainEventFeed` follows each topic with `EventLog.follow`, which doesn't belong to any consumer group. It starts with the newest 5 records in each partition and then gets each new one, which is what a live view needs. A record it can't read is left out and reported to the operations topic.
 

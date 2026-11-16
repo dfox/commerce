@@ -500,7 +500,7 @@ tr.has-returns > td {
   margin: 0.5rem 0 0;
 }
 
-/* Fill the window, with the lists scrolling in the space above the event log */
+/* Fill the window, with the lists, and the event log on its own page, scrolling in the space that's left */
 @media (min-width: 64rem) and (min-height: 40rem) {
   main {
     display: flex;
@@ -567,9 +567,15 @@ tr.has-returns > td {
     min-height: 0;
   }
 
-  .event-log {
-    /* The header and 5 events, at 2.5rem of text and padding plus a 1px border per row */
-    height: calc(6 * 2.5rem + 6px);
+  .event-log-section {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .event-log-section .event-log {
+    flex: 1;
     max-height: none;
   }
 }
