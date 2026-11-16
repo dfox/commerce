@@ -126,6 +126,7 @@ class EventsTest {
             store = servers.store,
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
             aggregates = servers.aggregates,
+            salesReport = servers.salesReport,
             cartExpiryInterval = 1.milliseconds
         ).seeded()
         // Left alone long enough to expire
@@ -147,6 +148,7 @@ class EventsTest {
             store = servers.store,
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
             aggregates = servers.aggregates,
+            salesReport = servers.salesReport,
             cartRepository = cartRepository,
             reservationRepository = failingSweeps(IllegalStateException("Sweep failed"), servers.reservationRepository()),
             jobInterval = 1.milliseconds,
@@ -172,6 +174,7 @@ class EventsTest {
             store = servers.store,
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
             aggregates = servers.aggregates,
+            salesReport = servers.salesReport,
             cartRepository = cartRepository
         ).seeded()
 

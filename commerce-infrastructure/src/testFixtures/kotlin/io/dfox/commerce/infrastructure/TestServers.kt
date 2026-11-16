@@ -5,6 +5,7 @@ import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.TestMessage
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
+import io.dfox.commerce.service.reporting.ProductSalesReport
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import io.dfox.commerce.infrastructure.search.SearchIndex
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchTestServer
@@ -55,6 +56,9 @@ class TestServers(
      * what they publish on the test's topics
      */
     val aggregates: StreamsAggregates by lazy { logs.aggregates() }
+
+    /** The sales report a node keeps on Kafka Streams, run in-process, reading the test's sales */
+    val salesReport: ProductSalesReport by lazy { logs.salesReport() }
 
     /** The store the test's repositories share, as the application's do */
     val store: Store by lazy { newStore() }

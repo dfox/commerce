@@ -101,16 +101,19 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
             ByteArrayDeserializer()
         )
 
+    /** A consumer in the group that hands out ownership of the partitions */
+    fun ownershipConsumer(): KafkaConsumer<String, ByteArray> = groupMemberConsumer(OWNERSHIP)
+
     /**
-     * A consumer in the group that hands out ownership of the partitions. It commits nothing, since
-     * it only takes part in the group. A rebalance moves only the partitions that have to move, so
-     * a node keeps the rest while another joins or leaves.
+     * A consumer in [group], which hands out the partitions of a topic between nodes. It commits
+     * nothing, since it only takes part in the group. A rebalance moves only the partitions that
+     * have to move, so a node keeps the rest while another joins or leaves.
      */
-    fun ownershipConsumer(): KafkaConsumer<String, ByteArray> =
+    fun groupMemberConsumer(group: String): KafkaConsumer<String, ByteArray> =
         KafkaConsumer(
             mapOf(
                 ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
-                ConsumerConfig.GROUP_ID_CONFIG to groupId(OWNERSHIP),
+                ConsumerConfig.GROUP_ID_CONFIG to groupId(group),
                 ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG to false,
                 ConsumerConfig.GROUP_PROTOCOL_CONFIG to GroupProtocol.CLASSIC.name.lowercase(),
                 ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG to CooperativeStickyAssignor::class.java.name,
@@ -161,8 +164,8 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
      * Makes [topic] unless it's there already. Just after a reset, the broker may still be deleting
      * a topic of the same name, so making it is retried until [timeout].
      */
-    fun createTopic(topic: String, configs: Map<String, String> = emptyMap(), timeout: Duration = 30.seconds) {
-        val newTopic = NewTopic(topic, config.partitions, config.replicationFactor).configs(configs)
+    fun createTopic(topic: String, configs: Map<String, String> = emptyMap(), timeout: Duration = 30.seconds, partitions: Int = config.partitions) {
+        val newTopic = NewTopic(topic, partitions, config.replicationFactor).configs(configs)
         val deadline = System.nanoTime() + timeout.inWholeNanoseconds
         while (true) {
             try {
@@ -220,6 +223,9 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
     companion object {
         /** The topic and group that hand out ownership of the partitions, which holds no records */
         const val OWNERSHIP = "ownership"
+
+        /** The topic, of one partition, and group that pick the node that sweeps */
+        const val SWEEPER = "sweeper"
 
         private val CREATE_RETRY = 200.milliseconds
 

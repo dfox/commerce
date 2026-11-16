@@ -169,6 +169,7 @@ class ServerTest {
             store = servers.store,
             searchIndex = searchIndex,
             aggregates = servers.aggregates,
+            salesReport = servers.salesReport,
             cartRepository = repository ?: servers.cartRepository(),
             productRepository = productRepository ?: servers.productRepository(),
             paymentProcessor = paymentProcessor ?: servers.paymentProcessor()
@@ -217,7 +218,7 @@ class ServerTest {
     /** The app as it starts for real, with only the seeded data */
     private fun seededServerTest(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         val searchIndex = CaughtUpSearchIndex(servers.searchIndex(IndexedProductSearch.SORTS))
-        val dependencies = Dependencies(servers.topics(), servers.store, searchIndex, servers.aggregates).seeded()
+        val dependencies = Dependencies(servers.topics(), servers.store, searchIndex, servers.aggregates, servers.salesReport).seeded()
         searchIndex.search = dependencies.productSearch
 
         application {

@@ -18,7 +18,6 @@ import io.dfox.commerce.service.reporting.ProductSales
 import io.dfox.commerce.service.reporting.ProductSalesLine
 import org.apache.kafka.common.header.internals.RecordHeaders
 import org.apache.kafka.common.serialization.Serdes
-import org.apache.kafka.common.utils.Bytes
 import org.apache.kafka.streams.StreamsBuilder
 import org.apache.kafka.streams.Topology
 import org.apache.kafka.streams.kstream.Consumed
@@ -29,13 +28,15 @@ import org.apache.kafka.streams.processor.api.Processor
 import org.apache.kafka.streams.processor.api.ProcessorContext
 import org.apache.kafka.streams.processor.api.ProcessorSupplier
 import org.apache.kafka.streams.processor.api.Record
+import org.apache.kafka.streams.state.KeyValueBytesStoreSupplier
 import org.apache.kafka.streams.state.KeyValueStore
 import org.apache.kafka.streams.state.Stores
 
 /**
  * The sales report as a Kafka Streams topology. Each partition of sales' log goes through
- * [Admit], which leaves out what a reader of the log never sees: claim markers, records a claim
- * fenced off, and a sale published twice in a row, since translators publish at least once. Every
+ * [Admit], which leaves out what a reader of the log never sees, claim markers and records a claim
+ * fenced off, and what changes no sales. A sale is published once, in the transaction that saves
+ * the order it's from, so nothing else needs leaving out. Every
  * record goes on to a topic of one partition, so that one task counts every sale with [ProductSales],
  * since the totals and the order of the best sellers span them all. A record that changes nothing
  * goes on without its value, so that [Count] still writes how far through each partition of sales'
@@ -51,9 +52,8 @@ internal object ProductSalesTopology {
     /** Where every node reads the report, as keyed by [ReportKeys] */
     const val REPORT_STORE = "product-sales-report"
 
-    // Each partition's latest claim, and the last sale or refund it let through
+    // Each partition's latest claim
     private const val EPOCHS = "sales-epochs"
-    private const val LAST_COUNTED = "sales-last-counted"
 
     // Each product's line, and the orders and revenue, as the counting task keeps them
     private const val LINES = "sales-lines"
@@ -65,15 +65,19 @@ internal object ProductSalesTopology {
     // Which partition and offset of sales' log a record came from, as "partition:offset"
     private const val POSITION_HEADER = "commerce.sales-position"
 
-    fun build(salesTopic: String, reportTopic: String): Topology {
+    /** The topology, keeping its stores as [stores] makes them: on disk, as a node keeps them, unless it says otherwise */
+    fun build(
+        salesTopic: String,
+        reportTopic: String,
+        stores: (String) -> KeyValueBytesStoreSupplier = Stores::persistentKeyValueStore
+    ): Topology {
         val builder = StreamsBuilder()
-        builder.addStateStore(Stores.keyValueStoreBuilder(Stores.persistentKeyValueStore(EPOCHS), Serdes.Integer(), Serdes.Long()))
-        builder.addStateStore(Stores.keyValueStoreBuilder(Stores.persistentKeyValueStore(LAST_COUNTED), Serdes.Integer(), Serdes.String()))
-        builder.addStateStore(Stores.keyValueStoreBuilder(Stores.persistentKeyValueStore(LINES), Serdes.String(), Serdes.ByteArray()))
-        builder.addStateStore(Stores.keyValueStoreBuilder(Stores.persistentKeyValueStore(TOTALS), Serdes.String(), Serdes.ByteArray()))
+        builder.addStateStore(Stores.keyValueStoreBuilder(stores(EPOCHS), Serdes.Integer(), Serdes.Long()))
+        builder.addStateStore(Stores.keyValueStoreBuilder(stores(LINES), Serdes.String(), Serdes.ByteArray()))
+        builder.addStateStore(Stores.keyValueStoreBuilder(stores(TOTALS), Serdes.String(), Serdes.ByteArray()))
 
         builder.stream(salesTopic, Consumed.with(Serdes.String(), Serdes.ByteArray()))
-            .process(ProcessorSupplier { Admit() }, EPOCHS, LAST_COUNTED)
+            .process(ProcessorSupplier { Admit() }, EPOCHS)
             .repartition(Repartitioned.with(Serdes.String(), Serdes.ByteArray()).withName("counted").withNumberOfPartitions(1))
             .process(ProcessorSupplier { Count() }, LINES, TOTALS)
             .to(reportTopic, Produced.with(Serdes.String(), Serdes.ByteArray()))
@@ -81,7 +85,7 @@ internal object ProductSalesTopology {
         val _ = builder.globalTable(
             reportTopic,
             Consumed.with(Serdes.String(), Serdes.ByteArray()),
-            Materialized.`as`<String, ByteArray, KeyValueStore<Bytes, ByteArray>>(REPORT_STORE)
+            Materialized.`as`<String, ByteArray>(stores(REPORT_STORE))
         )
         return builder.build()
     }
@@ -93,12 +97,10 @@ internal object ProductSalesTopology {
     private class Admit : Processor<String, ByteArray, String, ByteArray> {
         private lateinit var context: ProcessorContext<String, ByteArray>
         private lateinit var epochs: KeyValueStore<Int, Long>
-        private lateinit var lastCounted: KeyValueStore<Int, String>
 
         override fun init(context: ProcessorContext<String, ByteArray>) {
             this.context = context
             epochs = context.getStateStore(EPOCHS)
-            lastCounted = context.getStateStore(LAST_COUNTED)
         }
 
         override fun process(record: Record<String, ByteArray>) {
@@ -121,16 +123,7 @@ internal object ProductSalesTopology {
                 epoch.admits(epochIn(record.headers()))
             }
             epochs.put(partition, epoch.epoch)
-            if (!admitted) {
-                return false
-            }
-            // The same sale or refund again, straight after itself, was published twice
-            val countedAs = countedAs(eventOf(record)) ?: return false
-            if (lastCounted.get(partition) == countedAs) {
-                return false
-            }
-            lastCounted.put(partition, countedAs)
-            return true
+            return admitted && changesSales(eventOf(record))
         }
     }
 
@@ -190,15 +183,11 @@ internal object ProductSalesTopology {
             context.forward(Record(key, value, record.timestamp()))
     }
 
-    /**
-     * The sale or refund that [event] counts, which is never counted twice in a row, or null if it
-     * changes no sales
-     */
-    private fun countedAs(event: SalesIntegrationEvent): String? =
+    /** Whether [event] is a sale or a refund, which are what the report counts */
+    private fun changesSales(event: SalesIntegrationEvent): Boolean =
         when (event) {
-            is SaleRecorded -> "sale ${event.orderId}"
-            is RefundIssued -> "refund ${event.returnId}"
-            is CheckoutPaid, is ReturnAccepted, is RefundRequested -> null
+            is SaleRecorded, is RefundIssued -> true
+            is CheckoutPaid, is ReturnAccepted, is RefundRequested -> false
         }
 
     /** Every reader knows sales' events, so a record that can't be read means the log is corrupt */

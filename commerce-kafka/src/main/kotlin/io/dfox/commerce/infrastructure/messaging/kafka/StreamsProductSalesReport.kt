@@ -52,16 +52,14 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * The sales report on Kafka Streams, beside `StoredProductSalesReport` so the two can be compared.
- * [ProductSalesTopology] does the counting. This runs it, and answers reads from the report it
+ * The sales report on Kafka Streams. [ProductSalesTopology] does the counting. This runs it, and answers reads from the report it
  * writes, which every node keeps a copy of.
  *
  * A rebuild runs the topology again under a new application ID, a generation, which reads sales'
  * log from the start into a report of its own, beside the one being read. Once its report has got
  * as far through every partition as the log had when it began, it's marked ready, this node reads
  * it instead, and the generation is recorded in a topic of its own. Every node follows that topic
- * and moves to the new generation once its copy is ready. That's the same idea as the stored
- * report's generations, but Streams keeps each generation's place, its state and its fencing.
+ * and moves to the new generation once its copy is ready. Streams keeps each generation's place, its state and its fencing.
  * The topics of a generation that's been replaced are left for `reset.sh`.
  *
  * Each node runs every generation it reads, with its stores under [stateDirectory], and the
@@ -120,20 +118,7 @@ class StreamsProductSalesReport(
     }
 
     override suspend fun findPage(after: ProductSalesCursor?, size: Int): Page<SoldProduct, ProductSalesCursor> =
-        withContext(Dispatchers.IO) {
-            val report = generation().report()
-            // Just past the cursor's place, since a range includes both ends
-            val from = after?.let { ReportKeys.rankOf(it.productId, it.unitsSold) + "\u0000" } ?: ReportKeys.FIRST_RANK
-            val products = report.range(from, ReportKeys.LAST_RANK).use { ranks ->
-                ranks.asSequence().take(size + 1).map { rank -> ReportKeys.productOf(rank.key) }.toList()
-            }
-            val sold = products.asSequence().mapNotNull { productId ->
-                report.get(ReportKeys.lineOf(productId))?.let(ProductSalesTopology::lineOf)?.let { line ->
-                    SoldProduct(productId, line.unitsSold, line.revenue)
-                }
-            }
-            Page.of(sold, size, ProductSalesCursor::of)
-        }
+        withContext(Dispatchers.IO) { ReportReads.findPage(generation().report(), after, size) }
 
     override suspend fun findSummary(): SalesSummary = withContext(Dispatchers.IO) { summaryOf(generation()) }
 
@@ -232,13 +217,7 @@ class StreamsProductSalesReport(
         }
     }
 
-    private fun summaryOf(generation: Generation): SalesSummary {
-        val report = generation.report()
-        return SalesSummary(
-            orders = report.get(ReportKeys.ORDERS)?.let { String(it).toInt() } ?: 0,
-            revenue = report.get(ReportKeys.REVENUE)?.let(ProductSalesTopology::moneyOf) ?: Money.zero(Money.USD)
-        )
-    }
+    private fun summaryOf(generation: Generation): SalesSummary = ReportReads.summaryOf(generation.report())
 
     /** The generation the nodes read, as the last rebuild recorded it, or null if there's been none */
     private suspend fun latestGeneration(): Int? =

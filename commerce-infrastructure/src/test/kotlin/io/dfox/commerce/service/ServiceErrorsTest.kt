@@ -30,7 +30,6 @@ import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.catalog.product.saveNew
 import io.dfox.commerce.infrastructure.inventory.testInventory
-import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -79,7 +78,7 @@ class ServiceErrorsTest {
         productSearch,
         inventory,
         orderRepository,
-        productSales = StoredProductSalesReport(servers.log(TopicSpecs.sales), RecordingServiceLog(), servers.store),
+        productSales = servers.salesReport,
         subscriptions = Messaging(subscriptions = emptyList(), deadLetters = servers.deadLetterRepository()),
         serviceLog = adminLog
     )

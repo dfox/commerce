@@ -5,6 +5,8 @@ import io.dfox.commerce.infrastructure.avro.TestMessageAvro
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.TestMessage
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
+import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.service.reporting.ProductSalesReport
 import io.dfox.commerce.service.now
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -82,8 +84,17 @@ class TestLogs(
             }
         }.also { driven.add(it) }
 
+    private val reports = CopyOnWriteArrayList<DrivenProductSalesReport>()
+
+    /**
+     * The sales report a node keeps on Kafka Streams, run in-process, reading these logs' sales,
+     * as [DrivenProductSalesReport] does. It's closed with the logs.
+     */
+    fun salesReport(): ProductSalesReport = DrivenProductSalesReport(log(TopicSpecs.sales)).also { reports.add(it) }
+
     override fun close() {
         driven.forEach { it.close() }
+        reports.forEach { it.close() }
         logs.values.forEach { it.close() }
         if (publisher.isInitialized()) {
             publisher.value.close()

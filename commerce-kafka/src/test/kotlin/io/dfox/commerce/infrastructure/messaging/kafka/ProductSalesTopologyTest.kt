@@ -122,17 +122,6 @@ class ProductSalesTopologyTest {
     }
 
     @Test
-    fun testASalePublishedTwiceInARowIsCountedOnce() {
-        val sale = sale(2, productA)
-
-        publish(sale)
-        publish(sale)
-
-        assertEquals(2, lineOf(productA)?.unitsSold)
-        assertEquals(1, orders())
-    }
-
-    @Test
     fun testARecordWrittenUnderAnEarlierClaimIsLeftOut() {
         claim(1)
         publish(sale(2, productA), epoch = 1)

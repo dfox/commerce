@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.cluster
 
+import io.dfox.commerce.infrastructure.messaging.owns
+import io.dfox.commerce.infrastructure.messaging.Sweeper
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.messaging.topics
 import io.dfox.commerce.infrastructure.TestServers
@@ -103,7 +105,11 @@ class ClusterTest {
             deadLetters = shared.deadLetters,
             operations = shared.operations,
             ownership = ownership,
-            nodes = ClusterNodes(owners, transport)
+            nodes = ClusterNodes(owners, transport),
+            // The node that owns p0 sweeps and seeds, as the first does
+            sweeper = object : Sweeper {
+                override fun sweepsHere(): Boolean = ownership.owns("p0")
+            }
         )
 
     /** A node that answers the others, as one does once its server has started, but hasn't seeded yet */
@@ -111,8 +117,14 @@ class ClusterTest {
         val owners = StreamOwners(ownership, store, address)
         runBlocking { owners.register() }
         // Both save through the same aggregates, as nodes share Streams
-        return Dependencies(topics = topicsFor(ownership, owners), store = store, searchIndex = searchIndex, aggregates = servers.aggregates)
-            .also { node -> transport.nodes[address] = node.nodeRequests }
+        // Nothing is asked of another node now, so each answers nothing
+        return Dependencies(
+            topics = topicsFor(ownership, owners),
+            store = store,
+            searchIndex = searchIndex,
+            aggregates = servers.aggregates,
+            salesReport = servers.salesReport
+        ).also { transport.nodes[address] = NodeRequests(emptyList()) }
     }
 
     /**
@@ -265,27 +277,6 @@ class ClusterTest {
             assertEquals(reservedBefore + 1, first.inventory.findItem(lamp)?.reserved)
         }
     }
-
-    @Test
-    fun testTheNodeThatOwnsP0CountsEverySaleAndMakesARebuildAskedOfAnother() = runBlocking {
-        val lamp = ProductId.random()
-        val _ = shared.sales.publish(saleIn("p0", lamp))
-        val _ = shared.sales.publish(saleIn("p1", lamp))
-        settle()
-
-        // The first node counted the sale in p1 too, and either node reads what it counted
-        assertEquals(2, unitsSold(second, lamp))
-        transport.sent.clear()
-
-        val summary = second.productSales.rebuild()
-
-        assertEquals(listOf(Triple("first", "rebuild/product-sales", "p0")), transport.sent.toList())
-        assertEquals(2, summary.orders)
-        assertEquals(2, unitsSold(first, lamp))
-    }
-
-    private suspend fun unitsSold(node: Dependencies, productId: ProductId): Int? =
-        node.productSales.findPage(after = null, size = Page.SIZE).items.singleOrNull { it.productId == productId }?.unitsSold
 
     @Test
     fun testNodesStartingAgainTogetherFindTheShopTheySeededWithoutWaitingForEachOther() = runBlocking {

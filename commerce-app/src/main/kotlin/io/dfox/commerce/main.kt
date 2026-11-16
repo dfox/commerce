@@ -10,7 +10,6 @@ import io.dfox.commerce.infrastructure.cluster.ClusterNodes
 import io.dfox.commerce.infrastructure.cluster.HttpNodeTransport
 import io.dfox.commerce.infrastructure.cluster.OwnerForwarding
 import io.dfox.commerce.infrastructure.cluster.StreamOwners
-import io.dfox.commerce.infrastructure.cluster.nodeRoutes
 import io.dfox.commerce.infrastructure.messaging.Nodes
 import io.dfox.commerce.infrastructure.messaging.Topics
 import io.dfox.commerce.infrastructure.messaging.TopicServiceLog
@@ -45,12 +44,6 @@ fun main(args: Array<String>) {
     // cleared them as it started would delete them from under the others.
     val kafkaConfig = KafkaConfig(bootstrapServers = setting("KAFKA_BOOTSTRAP_SERVERS"))
     val kafka = KafkaTopics.open(kafkaConfig, reset = false, StoreClaims(redis))
-    // Which sales report the admin reads, to compare the one on the store with the one on Kafka Streams
-    val streamsSalesReport = when (val report = System.getenv("COMMERCE_SALES_REPORT") ?: "store") {
-        "store" -> null
-        "streams" -> StreamsProductSalesReport(kafkaConfig)
-        else -> throw IllegalStateException("COMMERCE_SALES_REPORT is $report, but can only be store or streams")
-    }
 
     val port = System.getenv("COMMERCE_PORT")?.toInt() ?: DEFAULT_PORT
     // Where other nodes reach this one, which they find in the store
@@ -62,8 +55,8 @@ fun main(args: Array<String>) {
         port,
         address,
         aggregates = StreamsAggregates(kafkaConfig),
-        seed = Fixtures.seed + Catalog.load(),
-        streamsSalesReport = streamsSalesReport
+        salesReport = StreamsProductSalesReport(kafkaConfig),
+        seed = Fixtures.seed + Catalog.load()
     )
     // What a load test needs to see where requests wait, written on each `kill -5`
     val _ = Signal.handle(Signal("TRAP")) {
@@ -89,7 +82,7 @@ class CommerceNode(
     val dependencies: Dependencies,
     val owners: StreamOwners,
     private val aggregates: StreamsAggregates,
-    private val streamsSalesReport: StreamsProductSalesReport? = null
+    private val salesReport: StreamsProductSalesReport
 ) {
 
     /**
@@ -104,7 +97,7 @@ class CommerceNode(
         // Before anything reads the sales, which it can't until its first generation runs
         // Saves of what's moved to Streams wait on it, and seeding saves attributes
         aggregates.start(server.application)
-        streamsSalesReport?.let { report -> val _ = report.start(server.application) }
+        val _ = salesReport.start(server.application)
         try {
             dependencies.seedShop()
         } catch (e: Exception) {
@@ -124,9 +117,8 @@ class CommerceNode(
  * A node on [kafka], [redis] and [openSearch], serving on [port], where other nodes reach it at
  * [address]. Nodes share the topics, the store and the search. Stopping the server closes [kafka],
  * [redis] and [openSearch], which hands this node's partitions to the others. [seed] is what the
- * shop starts with the first time. [aggregates] are those saved through Kafka Streams, and
- * [streamsSalesReport], if there is one, is read in place of the report on the store. The node
- * starts and closes both with its server.
+ * shop starts with the first time. [aggregates] save everything through Kafka Streams, and
+ * [salesReport] counts the sales there. The node starts and closes both with its server.
  */
 fun commerceNode(
     kafka: KafkaTopics,
@@ -135,8 +127,8 @@ fun commerceNode(
     port: Int,
     address: String,
     aggregates: StreamsAggregates,
-    seed: Seed = Fixtures.seed,
-    streamsSalesReport: StreamsProductSalesReport? = null
+    salesReport: StreamsProductSalesReport,
+    seed: Seed = Fixtures.seed
 ): CommerceNode {
     val owners = StreamOwners(kafka.ownership, redis, address)
     runBlocking { owners.register() }
@@ -147,8 +139,8 @@ fun commerceNode(
         redis,
         openSearch,
         aggregates,
-        seed = seed,
-        otherSalesReport = streamsSalesReport
+        salesReport,
+        seed = seed
     )
 
     val server = embeddedServer(Netty, port = port) {
@@ -165,9 +157,8 @@ fun commerceNode(
 
         val ownersLog = TopicServiceLog("cluster", topics.operations)
         val _ = PeriodicJob("stream-owners", OWNERS_INTERVAL, ownersLog) { owners.register() }.launchIn(this)
-        routing { nodeRoutes(dependencies.nodeRequests) }
         monitor.subscribe(ApplicationStopped) {
-            streamsSalesReport?.close()
+            salesReport.close()
             aggregates.close()
             kafka.close()
             redis.close()
@@ -184,7 +175,7 @@ fun commerceNode(
             eventFeed = dependencies.eventFeed
         )
     }
-    return CommerceNode(server, dependencies, owners, aggregates, streamsSalesReport)
+    return CommerceNode(server, dependencies, owners, aggregates, salesReport)
 }
 
 /**
@@ -217,5 +208,6 @@ private fun topicsOn(kafka: KafkaTopics, nodes: Nodes?): Topics =
         deadLetters = kafka.deadLetters,
         operations = kafka.operations,
         ownership = kafka.ownership,
-        nodes = nodes
+        nodes = nodes,
+        sweeper = kafka.sweeper
     )

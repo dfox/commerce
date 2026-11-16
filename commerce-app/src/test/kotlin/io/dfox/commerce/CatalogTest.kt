@@ -88,6 +88,7 @@ class CatalogTest {
             store = servers.store,
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
             aggregates = servers.aggregates,
+            salesReport = servers.salesReport,
             seed = Fixtures.seed + catalog
         ).seeded()
         val department = Fixtures.attribute(Fixtures.DEPARTMENT)
@@ -116,6 +117,7 @@ class CatalogTest {
             store = servers.store,
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
             aggregates = servers.aggregates,
+            salesReport = servers.salesReport,
             seed = Fixtures.seed + catalog
         ).seeded()
 

@@ -36,8 +36,7 @@ class SourceRulesTest {
      * An aggregate is the only boundary kept consistent at once, so only a repository saves through
      * an AggregateLog, one aggregate's change at a time. AggregateLog is what writes with the epoch
      * the node claimed the stream with, and checks afterwards that no other node has claimed it
-     * since. So does IntegrationEventTranslator, which publishes what a saved change tells other
-     * contexts, fenced in the change's own stream as its save was.
+     * since.
      */
     @Test
     fun testOnlyRepositoriesSaveThroughAnAggregateLog() {
@@ -46,7 +45,7 @@ class SourceRulesTest {
             .filter { it.nameWithExtension != "Dependencies.kt" }
             .assertTrue(additionalMessage = "Save an aggregate's change in its repository, which records it in the aggregate's log") { file ->
                 file.classes(includeNested = false).all { cls ->
-                    cls.name.endsWith("Repository") || cls.name == "IntegrationEventTranslator"
+                    cls.name.endsWith("Repository")
                 }
             }
     }

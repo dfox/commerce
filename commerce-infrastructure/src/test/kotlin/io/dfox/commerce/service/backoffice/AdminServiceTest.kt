@@ -43,7 +43,6 @@ import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.service.backoffice.AdminServiceError.*
 import io.dfox.commerce.infrastructure.inventory.testInventory
-import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
 import io.dfox.commerce.domain.sales.order.Order
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.order.OrderLine
@@ -136,7 +135,7 @@ class AdminServiceTest {
         productSearch,
         inventory,
         orderRepository,
-        productSales = StoredProductSalesReport(salesLog, RecordingServiceLog(), servers.store),
+        productSales = servers.salesReport,
         subscriptions = Messaging(subscriptions = emptyList(), deadLetters = servers.deadLetterRepository()),
         serviceLog
     ) { time }
@@ -461,17 +460,6 @@ class AdminServiceTest {
     private suspend fun recordSale(order: OrderPlaced) = orderRepository.save(order).unwrap()
 
     @Test
-    fun testFindSalesLagsUntilTheReadModelCatchesUp() = runBlocking {
-        saveProduct()
-        recordSale(placed(1, listOf(id)))
-
-        // Nothing has kept the read model up to date, so it hasn't heard of the order
-        assertEquals(0, service.findSalesSummary().orders)
-        assertEquals(1, service.rebuildSales().orders)
-        assertEquals(1, service.findSalesSummary().orders)
-    }
-
-    @Test
     fun testRebuildSalesCountsEveryOrderBestSellerFirst() = runBlocking {
         val other = ProductId.random()
         saveProduct()
@@ -524,7 +512,7 @@ class AdminServiceTest {
             StaleProductSearch(productSearch, stale),
             inventory,
             orderRepository,
-            productSales = StoredProductSalesReport(salesLog, RecordingServiceLog(), servers.store),
+            productSales = servers.salesReport,
             subscriptions = Messaging(subscriptions = emptyList(), deadLetters = servers.deadLetterRepository()),
             serviceLog
         )

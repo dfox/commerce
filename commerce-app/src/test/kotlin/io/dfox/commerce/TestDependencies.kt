@@ -6,6 +6,6 @@ import io.dfox.commerce.infrastructure.messaging.topics
 
 /**
  * The application on the test's own topics, store and search index, as one node that owns every
- * stream, saving through the test's aggregates
+ * stream, saving through the test's aggregates and reading its sales report
  */
-fun TestServers.dependencies(): Dependencies = Dependencies(topics(), store, searchIndex(IndexedProductSearch.SORTS), aggregates)
+fun TestServers.dependencies(): Dependencies = Dependencies(topics(), store, searchIndex(IndexedProductSearch.SORTS), aggregates, salesReport)

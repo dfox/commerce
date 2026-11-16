@@ -66,9 +66,9 @@ class ClusterOnKafkaTest {
 
     /**
      * A node, started on a port of its own, which has joined the group that hands out partitions
-     * and seeded what it owns. With [streamsSales], its admin reads the sales report on Kafka Streams.
+     * and seeded what it owns
      */
-    private suspend fun start(streamsSales: Boolean = false): CommerceNode {
+    private suspend fun start(): CommerceNode {
         val port = ServerSocket(0).use { it.localPort }
         val store = RedisStore(redis, StoreCodecs.all)
         val node = commerceNode(
@@ -78,7 +78,7 @@ class ClusterOnKafkaTest {
             port,
             address = "http://localhost:$port",
             aggregates = StreamsAggregates(kafka, createTempDirectory("aggregates")),
-            streamsSalesReport = if (streamsSales) StreamsProductSalesReport(kafka, createTempDirectory("product-sales")) else null
+            salesReport = StreamsProductSalesReport(kafka, createTempDirectory("product-sales"))
         )
         running.add(node)
         node.start()
@@ -165,8 +165,8 @@ class ClusterOnKafkaTest {
 
     @Test
     fun testNodesReadingTheSalesReportOnKafkaStreamsEachCountAPurchase() = runBlocking {
-        val first = start(streamsSales = true)
-        val second = start(streamsSales = true)
+        val first = start()
+        val second = start()
         awaitThat { first.streams + second.streams == every }
         val cartId = cartOwnedBy(second, through = first)
         val product = first.dependencies.seededProductId(Fixtures.products.first().sku)

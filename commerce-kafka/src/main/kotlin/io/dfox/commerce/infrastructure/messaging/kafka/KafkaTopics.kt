@@ -28,6 +28,7 @@ import io.dfox.commerce.infrastructure.avro.SalesAvro
 import io.dfox.commerce.infrastructure.avro.StockAvro
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.Ownership
+import io.dfox.commerce.infrastructure.messaging.Sweeper
 import io.dfox.commerce.infrastructure.messaging.StreamClaims
 import io.dfox.commerce.infrastructure.messaging.OperationRecord
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
@@ -66,11 +67,17 @@ class KafkaTopics private constructor(private val connection: KafkaConnection, c
 
     val ownership: Ownership = kafkaOwnership
 
+    private val kafkaSweeper = KafkaSweeper(connection, connection.topicName(KafkaConnection.SWEEPER))
+
+    /** Whether this node is the one that sweeps and seeds */
+    val sweeper: Sweeper = kafkaSweeper
+
     private fun <E : Any> log(spec: TopicSpec<E>): EventLog<E> =
         KafkaEventLog(spec, mappingOf(spec), connection).also { logs.add(it) }
 
     // Leaving the group first hands this node's partitions on before its connection closes
     override fun close() {
+        kafkaSweeper.close()
         kafkaOwnership.close()
         logs.forEach { it.close() }
         connection.close()
@@ -130,6 +137,7 @@ class KafkaTopics private constructor(private val connection: KafkaConnection, c
                 connection.configureTopic(topic, configs)
             }
             connection.createTopic(connection.topicName(KafkaConnection.OWNERSHIP))
+            connection.createTopic(connection.topicName(KafkaConnection.SWEEPER), partitions = 1)
             (retentions.keys.map { connection.topicName(it.name) } + connection.topicName(KafkaConnection.OWNERSHIP)).forEach { topic ->
                 val partitions = connection.partitionsOf(topic).size
                 if (partitions != config.partitions) {
@@ -140,7 +148,10 @@ class KafkaTopics private constructor(private val connection: KafkaConnection, c
                     )
                 }
             }
-            return KafkaTopics(connection, claims).also { topics -> topics.kafkaOwnership.awaitAssignment(ASSIGNMENT_WAIT) }
+            return KafkaTopics(connection, claims).also { topics ->
+                topics.kafkaOwnership.awaitAssignment(ASSIGNMENT_WAIT)
+                topics.kafkaSweeper.awaitAssignment(ASSIGNMENT_WAIT)
+            }
         }
 
         // A rebalance takes a few seconds, and longer with nodes joining together

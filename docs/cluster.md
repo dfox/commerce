@@ -142,11 +142,9 @@ Product sales have one writer for everything: the node that counts them, which t
 
 Indexes don't need anything special. Each member of a sorted set belongs to one aggregate, so writes from different partitions add and remove different members.
 
-Fixtures have no IDs of their own. Each product is seeded by the owner of its SKU, which gives it an ID there, and a later start's seed is refused as a duplicate SKU. If a start stopped between saving a product and receiving its stock, the product has never had stock. The next start finds it by its SKU and gives it its stock. A product and its stock have the same key, so they have the same owner. Tests find a seeded product by its SKU.
+Fixtures have no IDs of their own. Each product is given an ID with its SKU, and a later start's seed is refused as a duplicate SKU. If a start stopped between saving a product and receiving its stock, the product has never had stock, so the next start finds it by its SKU and gives it its stock.
 
-Nodes starting together share the partitions out a few times while they join, and that can move a product's SKU from a node that hasn't reached it yet to one that's already gone past it. So a node goes through the products it owns again until its partitions stay the same for a whole pass. Attributes are different: there are only six, and a product needs its attributes whichever node seeds it, so every node tries every one, and a second try is refused as already there. A save that another node owns can come back refused, so every repository's refusals, attributes' included, can be sent between nodes.
-
-Seeding still needs the other nodes. Every node tries every attribute, and an attribute that another node owns is saved there. Say all three nodes start together. If each one seeded before its server started, each would send the others its saves, and none of them would answer, since none of their servers were up yet. They'd all give up after about 20 seconds. So `CommerceNode.start` starts the server first, then calls `Dependencies.seedShop`, and only then starts the subscriptions, the logger and the sweeps, since the sales and the search are built before their subscriptions run. Shoppers can reach a node while it seeds, so on a first start the products show up as they're saved.
+Only one node seeds: the one that sweeps, which the next section explains. Two nodes seeding at once would each find a new product had no stock, and both would receive it, so it would have twice what it should. The others read what it saved from their own copy of every aggregate, and shoppers can reach any node while it seeds, so on a first start the products show up as they're saved. `CommerceNode.start` starts the server, seeds, and only then starts the subscriptions, the logger and the sweeps, since the search is built before its subscription runs.
 
 ## Background work
 
@@ -158,11 +156,9 @@ Each subscription, and the logger, uses the node's ownership. So every event is 
 
 The Subscriptions view shows every partition's progress. A partition this node handles shows where its consumer has got to, and one that another node handles shows what the group committed.
 
-Only one node sweeps: whichever owns `p0`, and another takes over if it goes. A sweep reads indexes that span every partition and sends each save to its owner. Splitting it by partition would need an index for each, and two nodes sweeping at once would only do the same work twice. Building the sales on a new store also happens there.
+Only one node sweeps. The nodes join a consumer group on the `sweeper` topic, which has one partition, so Kafka assigns it to one node, and if that node goes, to another. `KafkaSweeper` follows the group on a thread of its own, and a sweep runs only where it says this node has the partition. A sweep reads lists that span every partition, from the node's own copy, and two nodes sweeping at once would only do the same work twice.
 
-The sales are counted there too, every partition of sales' log, rather than each node counting its own. The admin page lists the best seller first, a page at a time, from an index that each sale moves its products along. To move a product, the counter needs the product's total, and no node would know it if each counted only some of the sales. One node can keep up, since sales' log gets a handful of records for each order. Its `product-sales` consumer is given every partition while its node owns `p0`, and none otherwise, so the group carries on from where it got to when `p0` moves. Each write is fenced with the node's claim on `p0`, so a node that lost it without knowing can't write over the new counter's sales. A rebuild asked of another node is sent to the counter, through `/internal/rebuild/product-sales`.
-
-The revenue total keeps up on the other nodes by reading it from the store every 2 seconds, which is one value.
+The sales are counted by Kafka Streams, which shares the counting between the nodes and gives every node a copy of the report, as [Events](events.md) explains.
 
 No server clears the topics. One that did when it started would delete them from under the others, so only `reset.sh` resets.
 
