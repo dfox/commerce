@@ -48,5 +48,6 @@ internal class StreamsProductRepository(private val aggregates: StreamsAggregate
             is CommandReply.Duplicate ->
                 (event as? ProductCreated)?.let { created -> Err(DuplicateSku(created.sku)) }
                     ?: throw IllegalStateException("Only a new product claims a SKU, but ${reply.key} was taken by a change")
+            is CommandReply.Refused -> throw IllegalStateException("A product refused its own event: ${reply.reason}")
         }
 }

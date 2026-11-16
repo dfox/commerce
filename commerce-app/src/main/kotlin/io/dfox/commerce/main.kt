@@ -147,6 +147,7 @@ fun commerceNode(
         topics,
         redis,
         openSearch,
+        cartRepository = aggregates.cartRepository,
         productRepository = aggregates.productRepository,
         attributeRepository = aggregates.attributeRepository,
         seed = seed,

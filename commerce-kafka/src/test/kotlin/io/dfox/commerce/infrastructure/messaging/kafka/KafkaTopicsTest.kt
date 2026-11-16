@@ -14,6 +14,9 @@ import kotlinx.coroutines.flow.toList
 import org.apache.kafka.common.config.ConfigResource
 import org.apache.kafka.common.config.TopicConfig
 import kotlin.test.Test
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
@@ -77,7 +80,21 @@ class KafkaTopicsTest {
         }
     }
 
-    /** What the broker keeps of [name], in milliseconds */
+    /**
+     * What the broker keeps of [name], in milliseconds, once it shows [expected]. A topic's config
+     * can be described by a broker that hasn't caught up with the latest change, so it's read again
+     * for a while before giving up.
+     */
+    private suspend fun retentionOf(name: String, expected: String): String =
+        withTimeoutOrNull(10.seconds) {
+            var retention = retentionOf(name)
+            while (retention != expected) {
+                delay(100.milliseconds)
+                retention = retentionOf(name)
+            }
+            retention
+        } ?: retentionOf(name)
+
     private fun retentionOf(name: String): String {
         val resource = ConfigResource(ConfigResource.Type.TOPIC, config.prefix + name)
         return KafkaTestBroker.connection.admin.describeConfigs(listOf(resource)).all().get()
@@ -92,8 +109,9 @@ class KafkaTopicsTest {
 
         KafkaTopics.open(config, reset = false, claims).close()
 
-        assertEquals("-1", retentionOf("sales"))
-        assertEquals("-1", retentionOf("carts"))
-        assertEquals(7.days.inWholeMilliseconds.toString(), retentionOf("operations"))
+        assertEquals("-1", retentionOf("sales", expected = "-1"))
+        assertEquals("-1", retentionOf("carts", expected = "-1"))
+        val week = 7.days.inWholeMilliseconds.toString()
+        assertEquals(week, retentionOf("operations", expected = week))
     }
 }

@@ -30,7 +30,7 @@ Every aggregate is saved as its events in its topic, and the topic is the record
 
 | Aggregate | Stored as |
 |---|---|
-| `Cart` | Its events only. A read rebuilds the cart from them, on top of a snapshot |
+| `Cart` | Its current state and its events, in Kafka Streams rather than the store, with a copy of every cart in use on every node, listed by when each last changed. A save is a command, as [Processes](processes.md#saves-as-commands-on-kafka-streams) explains |
 | `Product` | Its events, its current state, and every version it has had, so `findVersion` reads a past version in one go. They're in Kafka Streams rather than the store, with a copy on every node, and a save is a command, as [Processes](processes.md#saves-as-commands-on-kafka-streams) explains |
 | `InventoryItem` | One product's stock: its events, which are the product's ledger, and its current stock and holds |
 | `Reservation` | Its current state. Its events are in the `reservations` topic |
@@ -38,9 +38,7 @@ Every aggregate is saved as its events in its topic, and the topic is the record
 | `Checkout` | Its current state. Its events are in the `checkouts` topic |
 | `Attribute` | Its current state, in Kafka Streams rather than the store, with a copy of every attribute on every node, listed by when it was created. Its events are in the `attributes` topic, which a save writes through a command, as [Processes](processes.md#saves-as-commands-on-kafka-streams) explains |
 
-Carts are fully event sourced. Reading a cart finds the latest snapshot and replays only the events saved since. A periodic job, `CartService.updateSnapshots`, brings the snapshots up to date every 5 seconds, so a cart doesn't replay its whole history every time it's read. The repository notes each cart whose events have moved past its snapshot, and the job only reads those.
-
-In a cluster that job runs on one node, while a cart is saved on whichever node owns it. So a save could land while the job is writing a snapshot. To catch that, the job reads the cart's version again after writing, and notes the cart again if it moved. Reads are correct even with an old snapshot, so a snapshot that fails to update is simply reported and tried again on the next run.
+A cart is read on every request, so it's kept as it is. The task that saves a cart's commands applies each event as it's saved, and every node's copy has the cart after it, so a read replays nothing. The cart's events are kept beside it, for `findEvents`. The snapshots that once saved a read from replaying a cart's whole history aren't needed any more, so `updateSnapshots` finds nothing to do, and the job that runs it every 5 seconds is left until the stores go, as [#74 in the plan](../PLAN.md#74-everything-on-kafka-streams) says.
 
 The other aggregates keep their current state as well, so reading them doesn't replay anything. Products and stock keep their events too, each under its aggregate and sequence number, for the things that need history in a hurry: a product's past versions, and the stock ledger. The admin's log of an entity, which comes next, needs history too, but it isn't in a hurry, so it reads the topics instead of a copy. The sales are rebuilt from sales' own log, as [Events](events.md) explains.
 
@@ -48,7 +46,6 @@ You might worry about `findEvents` returning a list. Lists that can grow without
 
 | Aggregate | What reads its events | What keeps that short |
 |---|---|---|
-| `Cart` | Every read | A snapshot, so only the events since are replayed |
 | `Product` | The admin's product history | It's read a page at a time, newest first, and each page starts from the kept version before its oldest edit |
 | `InventoryItem` | Nothing outside the repository's tests | Its current state is kept, so its ledger, which grows with every sale, is never replayed |
 
@@ -72,11 +69,11 @@ Reading the topic shows what the store has thrown away. An expired cart's events
 
 There are no users yet, but each shopper still needs a cart of their own. So every cart is a guest cart. The first time the shop opens in a browser, it asks for a new cart with `POST /carts` and keeps the cart's ID in `localStorage`. The ID is a random UUID made by the server, and it's the only thing that lets someone use the cart. That's about as secure as `/admin` is today, which is fine for a demonstration. When users come, a cart can be claimed by whoever signs in, the way most shops carry a guest's cart over when they log in.
 
-Anyone can make a cart, and most shoppers never come back to theirs. Left alone, carts would pile up in the store for good. So a cart that no one has changed for 30 days (`Cart.EXPIRES_AFTER`) expires. `Cart` knows when its latest event happened, as `updatedAt`, and `Cart.expire` refuses with `CartNotExpired` until the time is up. A checkout holding the cart keeps it too, since the shopper is still using it. A sweep, `CartService.expireCarts`, runs once an hour and records `CartExpired` for each cart that's due. A cart can sit for 30 days, so it doesn't matter if one is reaped up to an hour late, and the sweep doesn't keep reading the index for nothing. The repository indexes carts by when they last changed, so the sweep only reads carts that have been left long enough, a page at a time. A cart a shopper changes after the sweep read it has a newer version, so its expiry conflicts and it's passed over.
+Anyone can make a cart, and most shoppers never come back to theirs. Left alone, carts would pile up in the store for good. So a cart that no one has changed for 30 days (`Cart.EXPIRES_AFTER`) expires. `Cart` knows when its latest event happened, as `updatedAt`, and `Cart.expire` refuses with `CartNotExpired` until the time is up. A checkout holding the cart keeps it too, since the shopper is still using it. A sweep, `CartService.expireCarts`, runs once an hour and records `CartExpired` for each cart that's due. A cart can sit for 30 days, so it doesn't matter if one is reaped up to an hour late, and the sweep doesn't keep reading the index for nothing. Carts are listed by when they last changed, so the sweep only reads carts that have been left long enough, a page at a time. A cart a shopper changes after the sweep read it has a newer version, so its expiry conflicts and it's passed over.
 
-An expired cart is gone. When the projection applies `CartExpired`, it deletes the cart's events, its snapshot and its version from the store, and keeps only the version it expired at. That one small value is there so the ID can't be used for a new cart, and a save of any other event for it is `CartNotFound`. The shop gets a 404 for its saved ID and quietly makes a new cart.
+An expired cart is gone. When the task that saves it accepts `CartExpired`, it takes the cart, its place in the list and its events out of every node's copy, and keeps only that its ID was used, in its own store. That's there so the ID can't be used for a new cart, and a save of any other event for it is `CartNotFound`. The shop gets a 404 for its saved ID and quietly makes a new cart.
 
-The carts topic still keeps the expired cart's events, as every topic keeps everything. Kafka can't drop one cart's records from a topic: compaction keeps the latest record for each key, which would leave each cart with only its last event, and a time limit would also drop the first events of carts that are still in use. So the store stays the size of the carts in use, while the topic grows with every cart ever made.
+The carts topic still keeps the expired cart's events, as every topic keeps everything. Kafka can't drop one cart's records from a topic: compaction keeps the latest record for each key, which would leave each cart with only its last event, and a time limit would also drop the first events of carts that are still in use. So the copy stays the size of the carts in use, while the topic grows with every cart ever made, which is also why an expired cart's [log](#an-entitys-log) can still be read.
 
 ## Objects are always valid
 

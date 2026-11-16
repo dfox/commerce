@@ -97,19 +97,58 @@ internal object AggregatesTopology {
                 spec.state.decode(bytes).getOrElse { error -> throw IllegalStateException("$key can't be read: ${error.reason}") }
             }
             val taken = spec.uniqueKeysOf(event).firstOrNull { unique -> aggregates.get(StateKeys.uniqueOf(unique)) != null }
+            val removed = aggregates.get(StateKeys.removedOf(key)) != null
             val reply = when {
-                spec.creates(event) && current != null -> CommandReply.AlreadyExists
+                spec.creates(event) && (current != null || removed) -> CommandReply.AlreadyExists
                 spec.creates(event) && taken != null -> CommandReply.Duplicate(taken)
                 current == null && !spec.creates(event) -> CommandReply.NotFound
                 current != null && spec.versionOf(current) != spec.sequenceNumberOf(event) - 1 ->
                     CommandReply.Conflict(spec.versionOf(current))
-                else -> {
-                    spec.uniqueKeysOf(event).forEach { unique -> aggregates.put(StateKeys.uniqueOf(unique), key.toByteArray()) }
-                    save(record, key, type, event, current, spec.apply(current, event))
-                    CommandReply.Accepted
-                }
+                else -> applied(record, key, type, event, current)
             }
             write(record, repliesTopic(prefix), request, reply.encoded().toByteArray())
+        }
+
+        /**
+         * Saves [event], unless the aggregate refuses it. A refusal is a bug, but it's replied to
+         * rather than thrown, since a throw here would stop the whole topology, every aggregate's
+         * saves with it.
+         */
+        private fun applied(record: Record<String, ByteArray>, key: String, type: String, event: E, current: S?): CommandReply {
+            val after = try {
+                spec.apply(current, event)
+            } catch (e: IllegalStateException) {
+                return CommandReply.Refused(e.message ?: e.toString())
+            } catch (e: IllegalArgumentException) {
+                return CommandReply.Refused(e.message ?: e.toString())
+            }
+            spec.uniqueKeysOf(event).forEach { unique -> aggregates.put(StateKeys.uniqueOf(unique), key.toByteArray()) }
+            if (after == null) {
+                remove(record, key, type, event, checkNotNull(current) { "$key was removed before it was made" })
+            }
+            else {
+                save(record, key, type, event, current, after)
+            }
+            return CommandReply.Accepted
+        }
+
+        /**
+         * Writes the event to its topic, and takes the aggregate, its places in its lists and its
+         * history out of the state topic, keeping only that its ID was used
+         */
+        private fun remove(record: Record<String, ByteArray>, key: String, type: String, event: E, before: S) {
+            aggregates.delete(key)
+            aggregates.put(StateKeys.removedOf(key), spec.sequenceNumberOf(event).toString().toByteArray())
+            write(record, prefix + spec.name, key, record.value(), TYPE_HEADER to type)
+            val stateTopic = stateTopic(prefix, spec.name)
+            write(record, stateTopic, StateKeys.aggregateOf(key), null)
+            spec.indexesOf(before).forEach { place -> write(record, stateTopic, StateKeys.indexOf(place), null) }
+            if (spec.keepsHistory) {
+                (0..spec.versionOf(before)).forEach { sequenceNumber ->
+                    write(record, stateTopic, StateKeys.versionOf(key, sequenceNumber), null)
+                    write(record, stateTopic, StateKeys.eventOf(key, sequenceNumber), null)
+                }
+            }
         }
 
         /** Writes the event to its topic, and the aggregate after it, with its places in its lists, to the state topic */

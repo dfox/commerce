@@ -49,7 +49,7 @@ That's the question everything else follows from. Streams' exactly-once covers w
 
 - [x] The command mechanism, with attributes end to end: a save sends the event it proposes as a command, a processor checks it against the aggregate in its store and writes the event and its reply together, and the attributes are kept as a global table for reads
 - [x] Products, with SKUs checked by the task that owns their partition
-- [ ] Carts
+- [x] Carts
 - [ ] Checkouts and orders, whose processors write their integration events to `sales` in the same transaction, so the translators go and the sales report drops its pass over repeated sales and becomes the only report
 - [ ] Stock and reservations, whose processes span products
 - [ ] Sweeps for what's due, as global tables
@@ -441,9 +441,3 @@ The cart and availability only refresh after the user's own actions or on page l
 **To confirm** · Build
 
 It may be because `commerce-app` applies the Ktor plugin and `commerce-http` the Node plugin, so each subproject gets its own plugin classpath *(inferred)*. Nothing has broken from it so far.
-
-#### #73. A Kafka retention check failed once under load
-
-**Open** · Build
-
-`KafkaTopicsTest.testTheStateTopicsKeepEveryRecordAndOperationsKeepsAWeek` failed once on 2026-11-16, reading a retention of 1000 where it had just set it back to forever, while the Streams sales report's tests loaded the shared broker. It passed in three other runs. A change to a topic's config may take a moment to show *(inferred)*, so the test may need to wait for it, as `reset` now waits for deleted topics to go.

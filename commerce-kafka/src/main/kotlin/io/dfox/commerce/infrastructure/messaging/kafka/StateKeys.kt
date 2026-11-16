@@ -17,6 +17,9 @@ internal object StateKeys {
     /** A unique key an aggregate has claimed, in the store of the task that checks it, naming the aggregate */
     fun uniqueOf(key: String) = "unique/$key"
 
+    /** That [key]'s aggregate was removed, so its ID can't be used again, in the store of the task that checks it */
+    fun removedOf(key: String) = "removed/$key"
+
     /** Below every place in [list] */
     fun firstOf(list: String) = indexOf("$list/")
 

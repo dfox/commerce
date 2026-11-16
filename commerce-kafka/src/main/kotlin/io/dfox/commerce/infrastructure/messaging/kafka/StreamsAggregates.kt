@@ -4,6 +4,7 @@ import com.github.michaelbull.result.getOrElse
 import com.github.michaelbull.result.andThen
 import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
 import io.dfox.commerce.domain.catalog.product.ProductRepository
+import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.infrastructure.avro.AvroCodec
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,7 @@ import org.apache.kafka.common.serialization.ByteArraySerializer
 import org.apache.kafka.common.serialization.StringDeserializer
 import org.apache.kafka.common.serialization.StringSerializer
 import org.apache.kafka.common.utils.Utils
+import org.apache.kafka.streams.CloseOptions
 import org.apache.kafka.streams.KafkaStreams
 import org.apache.kafka.streams.StoreQueryParameters
 import org.apache.kafka.streams.StreamsConfig
@@ -64,13 +66,16 @@ class StreamsAggregates(
     private val waitLimit: Duration = 30.seconds
 ) : AutoCloseable {
 
-    private val specs: List<AggregateSpec<*, *>> = listOf(AttributeSpec.spec, ProductSpec.spec)
+    private val specs: List<AggregateSpec<*, *>> = listOf(AttributeSpec.spec, ProductSpec.spec, CartSpec.spec)
 
     /** The attributes, saved through Streams */
     val attributeRepository: AttributeRepository = StreamsAttributeRepository(this)
 
     /** The products, saved through Streams */
     val productRepository: ProductRepository = StreamsProductRepository(this)
+
+    /** The carts, saved through Streams */
+    val cartRepository: CartRepository = StreamsCartRepository(this)
 
     private val admin = Admin.create(mapOf(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers))
 
@@ -160,8 +165,13 @@ class StreamsAggregates(
             val answer = withTimeout(waitLimit) { reply.await() }
             if (answer == CommandReply.Accepted) {
                 val key = spec.keyOf(event)
-                await("$key to be at ${spec.sequenceNumberOf(event)}") {
-                    (find(spec, key)?.let(spec.versionOf) ?: -1) >= spec.sequenceNumberOf(event)
+                if (spec.removes(event)) {
+                    await("$key to be removed") { find(spec, key) == null }
+                }
+                else {
+                    await("$key to be at ${spec.sequenceNumberOf(event)}") {
+                        (find(spec, key)?.let(spec.versionOf) ?: -1) >= spec.sequenceNumberOf(event)
+                    }
                 }
             }
             return answer
@@ -281,13 +291,18 @@ class StreamsAggregates(
                     // A save waits for its transaction to commit, so they commit often
                     StreamsConfig.COMMIT_INTERVAL_MS_CONFIG to COMMIT_INTERVAL.inWholeMilliseconds,
                     StreamsConfig.REPLICATION_FACTOR_CONFIG to config.replicationFactor.toInt(),
-                    StreamsConfig.STATE_DIR_CONFIG to stateDirectory.toString()
+                    StreamsConfig.STATE_DIR_CONFIG to stateDirectory.toString(),
+                    // A node that dies hands its tasks on as soon as it would hand its partitions on
+                    StreamsConfig.consumerPrefix(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG) to SESSION_TIMEOUT.inWholeMilliseconds.toInt(),
+                    StreamsConfig.consumerPrefix(ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG) to HEARTBEAT_INTERVAL.inWholeMilliseconds.toInt()
                 )
             )
         }
 
     override fun close() {
-        streams?.close(CLOSE_WAIT)
+        // Leaving the group hands this node's tasks on at once, where Streams would otherwise
+        // wait for the session to time out, as it does to save a rebalance on a quick restart
+        val _ = streams?.close(CloseOptions.groupMembershipOperation(CloseOptions.GroupMembershipOperation.LEAVE_GROUP).withTimeout(CLOSE_WAIT))
         replies.wakeup()
         producer.close()
         admin.close()
@@ -300,6 +315,8 @@ class StreamsAggregates(
         val REPLIES_RETENTION = mapOf(TopicConfig.RETENTION_MS_CONFIG to 1.hours.inWholeMilliseconds.toString())
 
         val COMMIT_INTERVAL = 10.milliseconds
+        val SESSION_TIMEOUT = 10.seconds
+        val HEARTBEAT_INTERVAL = 3.seconds
         val CHECK_EVERY = 10.milliseconds
         val POLL_WAIT: JavaDuration = JavaDuration.ofMillis(100)
         val CLOSE_WAIT: JavaDuration = JavaDuration.ofSeconds(30)
