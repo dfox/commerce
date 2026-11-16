@@ -4,12 +4,6 @@ import com.github.michaelbull.result.Result
 import io.dfox.commerce.domain.Page
 import kotlin.time.Instant
 
-/** How many snapshots changed, and why any carts' snapshots could not be updated */
-data class SnapshotUpdates(
-    val updated: Int,
-    val failures: Map<CartId, Exception>
-)
-
 interface CartRepository {
     /** The cart, or null if there's no such cart, which includes one that expired */
     suspend fun findCart(id: CartId): Cart?
@@ -32,12 +26,5 @@ interface CartRepository {
      * [CartExpired] removes the cart, and its ID can't be used for a new one.
      */
     suspend fun save(event: CartEvent): Result<Unit, CartRepositoryError>
-
-    /**
-     * Brings the snapshots up to date with the saved events. A cart that fails is reported
-     * in the result and doesn't stop the others from being updated.
-     * [findCart] is correct however far behind they are, but has more events to replay.
-     */
-    suspend fun updateSnapshots(): SnapshotUpdates
 }
 

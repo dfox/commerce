@@ -21,8 +21,6 @@ import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.published.ReservationId
 import com.github.michaelbull.result.unwrap
-import io.dfox.commerce.service.sales.cart.CartServiceError.CartSnapshotFailed
-import io.dfox.commerce.service.sales.cart.CartServiceError.CartSnapshotUpdatesFailed
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutExpiryFailed
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.Money
@@ -35,7 +33,6 @@ import io.dfox.commerce.domain.inventory.ReleaseReason
 import io.dfox.commerce.domain.inventory.ReservationRequest
 import io.dfox.commerce.domain.inventory.ReservationLine
 import io.dfox.commerce.domain.inventory.ReservationStatus
-import io.dfox.commerce.domain.sales.cart.SnapshotUpdates
 import io.dfox.commerce.infrastructure.inventory.testInventory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -47,9 +44,6 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import io.dfox.commerce.service.sales.cart.CartService
-import io.dfox.commerce.service.sales.cart.CartServiceError
-import io.dfox.commerce.service.sales.cart.CartServiceEvent
-import io.dfox.commerce.service.sales.cart.CartSnapshotsUpdated
 import io.dfox.commerce.service.sales.checkout.CheckoutService
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceEvent
@@ -91,10 +85,6 @@ class BackgroundWorkTest {
             serviceLog = serviceLog
         ) { sweptAt }
 
-    private fun failingCarts(failure: Exception) = object : CartRepository by servers.cartRepository() {
-        override suspend fun updateSnapshots(): SnapshotUpdates = throw failure
-    }
-
     /** Simulates another request changing [refused] first, so that its expiry is never saved */
     private class RefusingCheckoutRepository(
         private val delegate: CheckoutRepository,
@@ -124,66 +114,11 @@ class BackgroundWorkTest {
     private fun failingInventory(failure: Exception) = servers.testInventory(reservations = failingSweeps(failure, servers.reservationRepository()))
 
     @Test
-    fun testUpdateSnapshotsReportsHowMany() = runBlocking {
-        // Carts on Kafka Streams are kept as they are, so need no snapshots, and only a repository that keeps them says how many
-        val repository = object : CartRepository by servers.cartRepository() {
-            override suspend fun updateSnapshots() = SnapshotUpdates(2, emptyMap())
-        }
-
-        assertEquals(listOf<ServiceEvent>(CartSnapshotsUpdated(startedAt, 2)), cartService(repository).updateSnapshots())
-    }
-
-    @Test
-    fun testUpdateSnapshotsReportsEachCartThatFailed() = runBlocking {
-        val cartId = CartId.random()
-        val repository = object : CartRepository by servers.cartRepository() {
-            override suspend fun updateSnapshots() = SnapshotUpdates(1, mapOf(cartId to cause))
-        }
-
-        assertEquals(
-            listOf(CartSnapshotsUpdated(startedAt, 1), CartSnapshotFailed(startedAt, cartId, cause)),
-            cartService(repository).updateSnapshots()
-        )
-    }
-
-    @Test
-    fun testUpdateSnapshotsReportsFailureRatherThanThrowing() = runBlocking {
-        assertEquals(
-            listOf<ServiceEvent>(CartSnapshotUpdatesFailed(startedAt, cause)),
-            cartService(failingCarts(cause)).updateSnapshots()
-        )
-    }
-
-    @Test
-    fun testUpdateSnapshotsReportsEachAsAnEventOrAnErrorOnly() = runBlocking {
-        val cartId = CartId.random()
-        val repository = object : CartRepository by servers.cartRepository() {
-            override suspend fun updateSnapshots() = SnapshotUpdates(1, mapOf(cartId to cause))
-        }
-        val service = cartService(repository)
-
-        val _ = service.updateSnapshots()
-
-        assertEquals(listOf<CartServiceEvent>(CartSnapshotsUpdated(startedAt, 1)), serviceLog.events)
-        assertEquals(listOf<CartServiceError>(CartSnapshotFailed(startedAt, cartId, cause)), serviceLog.errors)
-    }
-
-    @Test
-    fun testUpdateSnapshotsReportsARunThatFailed() = runBlocking {
-        val service = cartService(failingCarts(cause))
-
-        val _ = service.updateSnapshots()
-
-        assertEquals(emptyList(), serviceLog.events)
-        assertEquals(listOf<CartServiceError>(CartSnapshotUpdatesFailed(startedAt, cause)), serviceLog.errors)
-    }
-
-    @Test
     fun testARunWithNothingToDoReportsNothing() = runBlocking {
         val cartService = cartService(servers.cartRepository())
         val checkoutService = checkoutService(inventory)
 
-        val _ = cartService.updateSnapshots()
+        val _ = cartService.expireCarts()
         val _ = checkoutService.expireReservations()
 
         assertEquals(emptyList(), serviceLog.events)
@@ -200,13 +135,6 @@ class BackgroundWorkTest {
 
         assertEquals(emptyList(), serviceLog.events)
         assertEquals(listOf<CheckoutServiceError>(CheckoutExpiryFailed(sweptAt, cause)), serviceLog.errors)
-    }
-
-    @Test
-    fun testUpdateSnapshotsLetsCancellationThrough() = runBlocking {
-        val _ = assertFailsWith<CancellationException> {
-            cartService(failingCarts(CancellationException("Cancelled"))).updateSnapshots()
-        }
     }
 
     @Test

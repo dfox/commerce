@@ -1,6 +1,6 @@
 package io.dfox.commerce.infrastructure.sales.order
 
-
+import io.dfox.commerce.infrastructure.orderRepository
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.domain.sales.published.ReturnId
@@ -25,9 +25,8 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
-import io.dfox.commerce.infrastructure.messaging.storeIn
 
-class EventSourcedOrderRepositoryTest {
+class OrderRepositoryTest {
 
     private val servers = TestServers()
 
@@ -36,7 +35,7 @@ class EventSourcedOrderRepositoryTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val orders = servers.log(TopicSpecs.orders)
-    private val repository = EventSourcedOrderRepository(storeIn(orders), servers.store)
+    private val repository = servers.orderRepository()
 
     private fun placed(id: OrderId = OrderId.random(), placedAt: Instant = at) =
         Order.place(
@@ -170,17 +169,5 @@ class EventSourcedOrderRepositoryTest {
             OrderNotFound(orderId),
             repository.save(ReturnRefundFailed(orderId, sequenceNumber = 1, createdAt = at, ReturnId.random())).getError()
         )
-    }
-
-    @Test
-    fun testAnotherCopyOfTheRepositoryRebuildsOrdersAndTheirPlacesFromTheTopic() = runBlocking {
-        val older = placed(placedAt = at)
-        val newer = placed(placedAt = at + 1.minutes)
-        listOf(older, newer).forEach { repository.save(it).unwrap() }
-
-        val rebuilt = EventSourcedOrderRepository(storeIn(orders), servers.store)
-
-        assertEquals(listOf(newer.orderId, older.orderId), rebuilt.findPage(after = null, size = 10).items.map { it.id })
-        assertEquals(repository.findById(older.orderId), rebuilt.findById(older.orderId))
     }
 }

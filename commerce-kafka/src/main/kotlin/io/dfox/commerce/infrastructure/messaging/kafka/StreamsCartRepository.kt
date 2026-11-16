@@ -13,7 +13,6 @@ import io.dfox.commerce.domain.sales.cart.CartNotFound
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.sales.cart.CartRepositoryError
 import io.dfox.commerce.domain.sales.cart.CartVersionConflict
-import io.dfox.commerce.domain.sales.cart.SnapshotUpdates
 import kotlin.time.Instant
 
 /**
@@ -50,5 +49,4 @@ internal class StreamsCartRepository(private val aggregates: StreamsAggregates) 
             is CommandReply.Rejected, is CommandReply.Handled, is CommandReply.Answered -> throw IllegalStateException("A cart is saved as events it proposes, but got $reply")
         }
 
-    override suspend fun updateSnapshots(): SnapshotUpdates = SnapshotUpdates(updated = 0, failures = emptyMap())
 }

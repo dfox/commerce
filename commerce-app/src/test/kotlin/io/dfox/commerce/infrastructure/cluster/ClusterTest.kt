@@ -28,7 +28,7 @@ import io.dfox.commerce.infrastructure.messaging.Ownership
 import io.dfox.commerce.infrastructure.messaging.Topics
 import io.dfox.commerce.infrastructure.messaging.types
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
-import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
+import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import io.dfox.commerce.service.backoffice.AdminServiceError
 import io.dfox.commerce.service.catalog.search.SortLanguage
 import io.dfox.commerce.service.now
@@ -110,7 +110,8 @@ class ClusterTest {
     private fun node(address: String, ownership: Ownership): Dependencies {
         val owners = StreamOwners(ownership, store, address)
         runBlocking { owners.register() }
-        return Dependencies(topics = topicsFor(ownership, owners), store = store, searchIndex = searchIndex)
+        // Both save through the same aggregates, as nodes share Streams
+        return Dependencies(topics = topicsFor(ownership, owners), store = store, searchIndex = searchIndex, aggregates = servers.aggregates)
             .also { node -> transport.nodes[address] = node.nodeRequests }
     }
 
@@ -187,7 +188,7 @@ class ClusterTest {
         val before = products.associateWith { product -> first.inventory.findItem(product)?.onHand }
 
         val checkout = first.checkoutService.start(cartId).unwrap().checkout
-        val completed = first.checkoutService.complete(checkout.id, PaymentMethod(FakePaymentProcessor.SUCCEEDS)).unwrap()
+        val completed = first.checkoutService.complete(checkout.id, PaymentMethod(FakeProcessorRules.SUCCEEDS)).unwrap()
         settle()
 
         assertEquals(CheckoutStatus.Completed, completed.checkout.status)

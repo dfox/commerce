@@ -17,7 +17,7 @@ import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductSalesReport
 import io.dfox.commerce.infrastructure.messaging.StoreClaims
-import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
+import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import io.dfox.commerce.infrastructure.store.redis.RedisConfig
 import io.dfox.commerce.infrastructure.store.redis.RedisStore
 import io.dfox.commerce.infrastructure.store.redis.RedisTestServer
@@ -120,7 +120,7 @@ class ClusterOnKafkaTest {
         return cartId
     }
 
-    private val paying = PaymentMethod(FakePaymentProcessor.SUCCEEDS)
+    private val paying = PaymentMethod(FakeProcessorRules.SUCCEEDS)
 
     private val client = HttpClient.newHttpClient()
 
@@ -194,7 +194,7 @@ class ClusterOnKafkaTest {
 
         val started = first.post("/cart/$cartId/checkout")
         val checkoutId = jacksonObjectMapper().readTree(started.body())["id"].asText()
-        val completed = first.post("/checkout/$checkoutId/complete", """{"paymentMethod":"${FakePaymentProcessor.SUCCEEDS}"}""")
+        val completed = first.post("/checkout/$checkoutId/complete", """{"paymentMethod":"${FakeProcessorRules.SUCCEEDS}"}""")
 
         assertEquals(200 to 200, started.statusCode() to completed.statusCode())
         // Carts and checkouts are saved as commands on Kafka Streams, which any node can send

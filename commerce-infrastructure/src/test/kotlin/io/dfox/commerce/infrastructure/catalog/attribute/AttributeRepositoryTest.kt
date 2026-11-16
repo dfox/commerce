@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.catalog.attribute
 
+import io.dfox.commerce.infrastructure.attributeRepository
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.getError
@@ -15,7 +16,7 @@ import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
-class EventSourcedAttributeRepositoryTest {
+class AttributeRepositoryTest {
 
     private val servers = TestServers()
 
@@ -24,7 +25,7 @@ class EventSourcedAttributeRepositoryTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val attributes = servers.log(TopicSpecs.attributes)
-    private val repository = EventSourcedAttributeRepository(storeIn(attributes), servers.store)
+    private val repository = servers.attributeRepository()
 
     private fun created(id: AttributeId = AttributeId.random(), name: String = "Color", createdAt: Instant = at) =
         Attribute.create(id, mapOf("en" to name), createdAt).unwrap()

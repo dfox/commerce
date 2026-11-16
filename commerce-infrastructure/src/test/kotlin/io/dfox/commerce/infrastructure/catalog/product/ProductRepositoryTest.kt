@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.catalog.product
 
+import io.dfox.commerce.infrastructure.productRepository
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.domain.catalog.product.sku
@@ -14,17 +15,13 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Instant
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
-import io.dfox.commerce.infrastructure.messaging.FailingLog
-import io.dfox.commerce.infrastructure.messaging.storeIn
-import io.dfox.commerce.infrastructure.store.StoreChanges
 
-class EventSourcedProductRepositoryTest {
+class ProductRepositoryTest {
 
     private val servers = TestServers()
 
@@ -34,7 +31,7 @@ class EventSourcedProductRepositoryTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val id = ProductId.random()
     private val products = servers.log(TopicSpecs.products)
-    private val repository = EventSourcedProductRepository(storeIn(products), servers.store)
+    private val repository = servers.productRepository()
 
     private fun created(id: ProductId = this.id, sku: String = "SKU-1", name: String = "Lamp") =
         Product.create(
@@ -169,53 +166,11 @@ class EventSourcedProductRepositoryTest {
     }
 
     @Test
-    fun testFindVersionReadsAKeptVersionRatherThanReplayingItsEvents() = runBlocking {
-        repository.save(created()).unwrap()
-        repository.save(updated(1, "Desk Lamp")).unwrap()
-        // Replaying would need the creation event, so with it gone only the kept version can answer
-        servers.store.write(StoreChanges().delete(EventSourcedProductRepository.EVENTS, EventSourcedProductRepository.eventKey(id, 0)))
-
-        assertEquals("Lamp", repository.findVersion(id, 0)?.name)
-    }
-
-    @Test
-    fun testFindVersionReplaysAVersionThatAStoreFromBeforeVersionsWereKeptHasNoCopyOf() = runBlocking {
-        repository.save(created()).unwrap()
-        repository.save(updated(1, "Desk Lamp")).unwrap()
-        servers.store.write(StoreChanges().delete(EventSourcedProductRepository.VERSIONS, EventSourcedProductRepository.eventKey(id, 0)))
-
-        assertEquals("Lamp", repository.findVersion(id, 0)?.name)
-    }
-
-    @Test
     fun testFindVersionReturnsNullForAVersionOrProductThatNeverExisted() = runBlocking {
         repository.save(created()).unwrap()
 
         assertNull(repository.findVersion(id, 1))
         assertNull(repository.findVersion(id, -1))
         assertNull(repository.findVersion(ProductId.random(), 0))
-    }
-
-    @Test
-    fun testAnotherCopyOfTheRepositoryRebuildsEveryProductFromTheTopic() = runBlocking {
-        repository.save(created()).unwrap()
-        repository.save(updated(1, "Desk Lamp")).unwrap()
-
-        val rebuilt = EventSourcedProductRepository(storeIn(products), servers.store)
-
-        assertEquals(repository.findById(id), rebuilt.findById(id))
-        assertEquals("Lamp", rebuilt.findVersion(id, 0)?.name)
-        assertEquals(id, rebuilt.findBySku(sku("SKU-1"))?.id)
-        assertEquals(DuplicateSku(sku("SKU-1")), rebuilt.save(created(ProductId.random())).getError())
-    }
-
-    @Test
-    fun testAProductThatWasntRecordedGivesItsSkuBack() = runBlocking {
-        val refusing = EventSourcedProductRepository(storeIn(FailingLog(products, lands = false)), servers.store)
-
-        val _ = assertFailsWith<IllegalStateException> { refusing.save(created()) }
-
-        assertNull(refusing.findById(id))
-        refusing.save(created(ProductId.random())).unwrap()
     }
 }

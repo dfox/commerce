@@ -113,7 +113,6 @@ class CommerceNode(
         }
         val application = server.application
         val _ = dependencies.eventLogger.launchIn(application)
-        val _ = dependencies.cartSnapshotUpdates.launchIn(application)
         val _ = dependencies.cartExpiry.launchIn(application)
         val _ = dependencies.reservationExpiry.launchIn(application)
         val _ = dependencies.completionRecovery.launchIn(application)
@@ -147,20 +146,9 @@ fun commerceNode(
         topics,
         redis,
         openSearch,
-        cartRepository = aggregates.cartRepository,
-        checkoutRepository = aggregates.checkoutRepository,
-        orderRepository = aggregates.orderRepository,
-        productRepository = aggregates.productRepository,
-        attributeRepository = aggregates.attributeRepository,
-        inventoryRepository = aggregates.inventoryRepository,
-        reservationRepository = aggregates.reservationRepository,
-        restockRepository = aggregates.restockRepository,
-        refundRepository = aggregates.refundRepository,
-        deadLetterRepository = aggregates.deadLetterRepository,
-        paymentProcessor = aggregates.paymentProcessor,
+        aggregates,
         seed = seed,
-        otherSalesReport = streamsSalesReport,
-        translatesSales = false
+        otherSalesReport = streamsSalesReport
     )
 
     val server = embeddedServer(Netty, port = port) {

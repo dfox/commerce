@@ -56,9 +56,9 @@ That's the question everything else follows from. Streams' exactly-once covers w
 - [x] The fake payment processor, refunds and dead letters
 - [ ] Remove Redis and the hand-built machinery, in steps that each leave the shop working:
   - [x] Service tests save through the topology, run in-process by Kafka Streams' `TopologyTestDriver`, with what it writes passed on to the test's own topics
-  - [ ] The repositories on the store, `StoreCodecs`, the projection, `StoreBatch` and `FakePaymentProcessor` on the store go, and `Dependencies` takes the Streams ones
+  - [x] The repositories on the store, the projection and `FakePaymentProcessor` on the store go, and `Dependencies` takes the Streams ones. `StoreBatch` and `StoreCodecs` stay for the store's sales report and the stream owners, until they go.
   - [ ] The translators go, and the sales report drops its pass over repeated sales and becomes the only report
-  - [ ] Claims, epochs, claim markers, `KafkaOwnership`, `StreamOwners` and forwarding requests to an owner go, and subscriptions become plain consumer groups
+  - [ ] Claims, epochs, claim markers, `KafkaOwnership`, `StreamOwners` and forwarding requests to an owner go, and subscriptions become plain consumer groups. `ClusterTest`'s nodes already share one set of aggregates, so its tests of saves sent to an owner test nothing that's left, and it goes or is rewritten here.
   - [ ] `commerce-store`, `commerce-redis`, `REDIS_URL` and Redis in `start.sh` go
 - [ ] Rewrite the docs, and `./gradlew check`
 

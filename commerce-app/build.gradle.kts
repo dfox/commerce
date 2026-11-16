@@ -30,6 +30,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.debug)
 
     testImplementation(testFixtures(project(":commerce-core")))
+    // The fake payment processor's test cards, by name
+    testImplementation(project(":commerce-fakepayments"))
     testImplementation(testFixtures(project(":commerce-messaging")))
     testImplementation(testFixtures(project(":commerce-infrastructure")))
     // The repositories are tested on a real Redis too, in a container

@@ -18,19 +18,16 @@ import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.checkout.CheckoutEnded
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
-import io.dfox.commerce.domain.sales.checkout.CheckoutNotFound
 import io.dfox.commerce.domain.sales.checkout.EndReason
 import io.dfox.commerce.domain.catalog.product.ProductNotFound as DomainProductNotFound
 import io.dfox.commerce.domain.inventory.InventoryItem
-import io.dfox.commerce.domain.inventory.ReservationNotFound
 import io.dfox.commerce.domain.sales.cart.CartNotFound as DomainCartNotFound
-import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.published.ReservationId
-import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
+import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import com.github.michaelbull.result.Err
 import io.dfox.commerce.domain.inventory.StockReleased
 import io.dfox.commerce.domain.payments.PaymentUnavailable
@@ -52,7 +49,6 @@ import io.dfox.commerce.domain.sales.cart.CartEvent
 import io.dfox.commerce.domain.sales.cart.CartItemQuantityUpdated
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.sales.cart.CartRepositoryError
-import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.inventory.ReservationRequest
 import io.dfox.commerce.domain.inventory.ReservationLine
@@ -108,8 +104,6 @@ import io.dfox.commerce.api.ProductChange as ApiProductChange
 import io.dfox.commerce.api.Revenue as ApiRevenue
 import io.dfox.commerce.api.Stock as ApiStock
 import io.dfox.commerce.domain.Page
-import io.dfox.commerce.infrastructure.messaging.Topics
-import io.dfox.commerce.infrastructure.messaging.AggregateLog
 import io.dfox.commerce.infrastructure.messaging.events
 
 class ServerTest {
@@ -174,6 +168,7 @@ class ServerTest {
             topics = topics,
             store = servers.store,
             searchIndex = searchIndex,
+            aggregates = servers.aggregates,
             cartRepository = repository ?: servers.cartRepository(),
             productRepository = productRepository ?: servers.productRepository(),
             paymentProcessor = paymentProcessor ?: servers.paymentProcessor()
@@ -222,7 +217,7 @@ class ServerTest {
     /** The app as it starts for real, with only the seeded data */
     private fun seededServerTest(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         val searchIndex = CaughtUpSearchIndex(servers.searchIndex(IndexedProductSearch.SORTS))
-        val dependencies = Dependencies(servers.topics(), servers.store, searchIndex).seeded()
+        val dependencies = Dependencies(servers.topics(), servers.store, searchIndex, servers.aggregates).seeded()
         searchIndex.search = dependencies.productSearch
 
         application {
@@ -338,12 +333,12 @@ class ServerTest {
 
     private suspend fun ApplicationTestBuilder.completeCheckout(
         id: Uuid,
-        paymentMethod: String = FakePaymentProcessor.SUCCEEDS
+        paymentMethod: String = FakeProcessorRules.SUCCEEDS
     ): HttpResponse =
         sendJson(HttpMethod.Post, "/checkout/$id/complete", """{"paymentMethod":"$paymentMethod"}""")
 
     /** Cancelling ignores a body, so the same request can complete or cancel */
-    private val succeedingCardBody = """{"paymentMethod":"${FakePaymentProcessor.SUCCEEDS}"}"""
+    private val succeedingCardBody = """{"paymentMethod":"${FakeProcessorRules.SUCCEEDS}"}"""
 
     /** A page of a list, read as what the client gets */
     private suspend inline fun <reified T> HttpResponse.toPage(): ApiPage<T> =

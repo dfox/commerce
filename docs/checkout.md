@@ -103,7 +103,7 @@ Afterwards, the `product-sales` subscription hears of `SaleRecorded` and adds it
 
 Every call takes an idempotency key, and repeating a call with the same key returns its first result, so a call that timed out can be retried. Capture and void are keyed by the authorization, so neither can happen twice. Each attempt to complete gets its own authorization key, so after a decline the same checkout can try another card.
 
-The card is a token, as a vendor's client library would make in the browser, so card details never reach the server. `FakePaymentProcessor` decides each payment from tokens named after Stripe's test payment methods, such as `pm_card_visa`, which succeeds, and `pm_card_chargeDeclinedInsufficientFunds`. `pm_card_refundFail` pays but refuses any refund, which is useful for trying out [returns](returns.md).
+The card is a token, as a vendor's client library would make in the browser, so card details never reach the server. The fake payment processor's rules, `FakeProcessorRules`, decide each payment from tokens named after Stripe's test payment methods, such as `pm_card_visa`, which succeeds, and `pm_card_chargeDeclinedInsufficientFunds`. `pm_card_refundFail` pays but refuses any refund, which is useful for trying out [returns](returns.md).
 
 A decline is the shopper's to fix, so it's a 402 with the reason. An unknown token is a 400, and an unavailable processor is a 503. Each one leaves the checkout active, unless the processor can't say what happened, as below.
 

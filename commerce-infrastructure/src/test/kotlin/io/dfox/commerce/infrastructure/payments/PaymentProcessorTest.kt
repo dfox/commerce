@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.payments
 
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsPaymentProcessor
+import io.dfox.commerce.infrastructure.paymentProcessor
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.domain.payments.CaptureNotFound
@@ -14,7 +16,6 @@ import io.dfox.commerce.domain.payments.DeclineReason
 import io.dfox.commerce.domain.payments.InvalidPaymentMethod
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.messaging.storeIn
 import io.dfox.commerce.domain.payments.PaymentDeclined
 import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.payments.PaymentAuthorized
@@ -24,30 +25,23 @@ import io.dfox.commerce.domain.payments.PaymentVoided
 import kotlin.test.assertIs
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.async
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CompletableDeferred
 import io.dfox.commerce.infrastructure.messaging.events
-import io.dfox.commerce.infrastructure.messaging.LogPosition
-import io.dfox.commerce.infrastructure.messaging.EventLog
-import io.dfox.commerce.domain.payments.PaymentEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
-class FakePaymentProcessorTest {
+class PaymentProcessorTest {
 
-    private val servers = TestServers(partitions = 1)
+    private val at = Instant.parse("2026-01-01T12:00:00Z")
+
+    // The processor makes its webhooks at the servers' time
+    private val servers = TestServers(partitions = 1, clock = { at })
 
     @AfterTest
     fun closeServers() = servers.close()
-
-    private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val webhooks = servers.webhooks()
-    private val processor = FakePaymentProcessor(storeIn(webhooks), servers.store) { at }
+    private val processor = servers.paymentProcessor()
     private val amount = Money.usd(1999).unwrap()
 
     private companion object {
@@ -66,13 +60,13 @@ class FakePaymentProcessorTest {
         val authorization = authorized()
 
         assertEquals(amount, authorization.amount)
-        assertEquals(FakePaymentProcessor.Status.AUTHORIZED, processor.findStatus(authorization.id))
+        assertEquals(StreamsPaymentProcessor.Status.AUTHORIZED, processor.findStatus(authorization.id))
 
         val capture = processor.capture(authorization.id, "capture").unwrap()
 
         assertEquals(authorization.id, capture.authorizationId)
         assertEquals(amount, capture.amount)
-        assertEquals(FakePaymentProcessor.Status.CAPTURED, processor.findStatus(authorization.id))
+        assertEquals(StreamsPaymentProcessor.Status.CAPTURED, processor.findStatus(authorization.id))
     }
 
     @Test
@@ -134,7 +128,7 @@ class FakePaymentProcessorTest {
 
         processor.void(authorization.id, "void").unwrap()
 
-        assertEquals(FakePaymentProcessor.Status.VOIDED, processor.findStatus(authorization.id))
+        assertEquals(StreamsPaymentProcessor.Status.VOIDED, processor.findStatus(authorization.id))
         assertEquals(AuthorizationClosed(authorization.id), processor.capture(authorization.id, "capture").getError())
         assertEquals(AuthorizationClosed(authorization.id), processor.void(authorization.id, "void again").getError())
     }
@@ -308,34 +302,11 @@ class FakePaymentProcessorTest {
     }
 
     @Test
-    fun testAnotherCopyRebuiltFromItsWebhooksAnswersAsTheFirstDid() = runBlocking {
-        val authorization = authorized()
-        val capture = processor.capture(authorization.id, "capture").unwrap()
-        val failing = processor.paid(amount, refundFailingCard)
-        val _ = processor.refund(capture.id, Money.usd(500).unwrap(), reference = "return-1", idempotencyKey = "refund").unwrap()
-        val sent = webhooks.sent().size
-
-        val rebuilt = FakePaymentProcessor(storeIn(webhooks), servers.store) { at }
-
-        assertEquals(FakePaymentProcessor.Status.CAPTURED, rebuilt.findStatus(authorization.id))
-        // The same call gets the same answer, and sends nothing
-        assertEquals(capture, rebuilt.capture(authorization.id, "capture").unwrap())
-        assertEquals(sent, webhooks.sent().size)
-        // It knows the card, and how much of the capture is left
-        assertEquals(RefundRefused(failing.id), rebuilt.refund(failing.id, amount, "return-2", "refund 2").getError())
-        assertEquals(
-            RefundExceedsCapture(capture.id, refundable = Money.usd(1499).unwrap(), requested = amount),
-            rebuilt.refund(capture.id, amount, "return-3", "refund 3").getError()
-        )
-        assertEquals(sent + 3, rebuilt.refund(capture.id, Money.usd(1499).unwrap(), "return-4", "refund 4").let { webhooks.sent().size })
-    }
-
-    @Test
     fun testKeepsEveryWebhookOfAPaymentInOnePartition() = runBlocking {
         // Enough partitions that a payment's webhooks would spread across them if they weren't kept together
         TestServers(partitions = 8).use { eight ->
             val partitioned = eight.log(TopicSpecs.paymentWebhooks)
-            val processor = FakePaymentProcessor(storeIn(partitioned), eight.store) { at }
+            val processor = eight.paymentProcessor()
             val authorization = processor.authorize(amount, succeedingCard, REFERENCE, idempotencyKey = "authorize").unwrap()
             val capture = processor.capture(authorization.id, "capture").unwrap()
             val _ = processor.void(authorization.id, "void").getError()
@@ -344,41 +315,6 @@ class FakePaymentProcessorTest {
 
             assertEquals(5, partitioned.events().size)
             assertEquals(setOf(partitioned.streamOfKey(REFERENCE)), partitioned.events().map(partitioned::streamOf).toSet())
-        }
-    }
-
-    @Test
-    fun testACallDoesNotWaitForOneAboutAnotherPayment() = runBlocking {
-        val slow = SlowLog(servers.webhooks(), reference = REFERENCE)
-        val processor = FakePaymentProcessor(storeIn(slow), servers.store) { at }
-
-        val waiting = async(Dispatchers.Default) {
-            processor.authorize(amount, succeedingCard, REFERENCE, idempotencyKey = "slow")
-        }
-        slow.reached.await()
-        val other = withTimeout(5.seconds) {
-            processor.authorize(amount, succeedingCard, reference = "checkout-2", idempotencyKey = "other").unwrap()
-        }
-        slow.release.complete(Unit)
-
-        assertEquals("checkout-2", other.reference)
-        assertEquals(REFERENCE, waiting.await().unwrap().reference)
-    }
-
-    /** Simulates a slow write for one payment: its webhook waits to be written until [release] completes */
-    private class SlowLog(
-        private val delegate: EventLog<PaymentEvent>,
-        private val reference: String
-    ) : EventLog<PaymentEvent> by delegate {
-        val reached = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-
-        override suspend fun publish(event: PaymentEvent, epoch: Long): LogPosition {
-            if (event.reference == reference) {
-                reached.complete(Unit)
-                release.await()
-            }
-            return delegate.publish(event, epoch)
         }
     }
 }

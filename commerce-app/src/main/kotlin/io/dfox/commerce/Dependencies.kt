@@ -1,16 +1,11 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.sales.cart.CartRepository
-import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
-import io.dfox.commerce.infrastructure.inventory.EventSourcedInventoryRepository
-import io.dfox.commerce.infrastructure.inventory.EventSourcedReservationRepository
-import io.dfox.commerce.infrastructure.inventory.EventSourcedRestockRepository
 import io.dfox.commerce.domain.inventory.ReservationRepository
 import io.dfox.commerce.domain.inventory.RestockRepository
 import io.dfox.commerce.service.inventory.Inventory
-import io.dfox.commerce.infrastructure.catalog.attribute.EventSourcedAttributeRepository
-import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
 import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.catalog.product.DuplicateSku
 import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
@@ -26,9 +21,6 @@ import io.dfox.commerce.domain.catalog.attribute.AttributeAlreadyExists
 import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.service.now
-import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
-import io.dfox.commerce.infrastructure.sales.checkout.EventSourcedCheckoutRepository
-import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
 import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
 import io.dfox.commerce.service.reporting.ProductSalesReport
@@ -44,11 +36,6 @@ import io.dfox.commerce.domain.payments.RefundRepository
 import io.dfox.commerce.infrastructure.messaging.DeadLetterRecorder
 import io.dfox.commerce.infrastructure.messaging.EventDeadLettered
 import io.dfox.commerce.infrastructure.messaging.EventLog
-import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
-import io.dfox.commerce.infrastructure.messaging.IntegrationEventTranslator
-import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
-import io.dfox.commerce.domain.sales.order.OrderEvent
-import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.infrastructure.messaging.owns
 import io.dfox.commerce.infrastructure.cluster.NodeRequests
 import io.dfox.commerce.infrastructure.messaging.Messaging
@@ -60,8 +47,6 @@ import io.dfox.commerce.infrastructure.messaging.Topics
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceLog
 import com.github.michaelbull.result.Result
-import io.dfox.commerce.infrastructure.payments.EventSourcedRefundRepository
-import io.dfox.commerce.infrastructure.operations.deadletter.EventSourcedDeadLetterRepository
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterRepository
 import io.dfox.commerce.service.backoffice.DeadLetterService
 import io.dfox.commerce.service.backoffice.EntityHistoryService
@@ -73,8 +58,9 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Every component, wired by hand. A repository saves each change to its topic, which is the record
- * of truth, and the payment processor saves each call as the webhook it sends. Subscriptions carry what's in one context's topic to the
+ * Every component, wired by hand. A repository saves each change through [aggregates], to its
+ * topic, which is the record of truth, and the payment processor saves each call as the webhook
+ * it sends. Subscriptions carry what's in one context's topic to the
  * contexts that react to it, services report to the operations topic, and the logger and the
  * event log in the UI read the topics. See [Topics].
  */
@@ -84,37 +70,26 @@ open class Dependencies(
     val store: Store,
     // Where the product search keeps products, which it can build again from their topic
     searchIndex: SearchIndex,
-    val cartRepository: CartRepository = EventSourcedCartRepository(topics.aggregateLogOf(topics.carts), store),
-    val productRepository: ProductRepository =
-        EventSourcedProductRepository(topics.aggregateLogOf(topics.products), store),
-    val attributeRepository: AttributeRepository =
-        EventSourcedAttributeRepository(topics.aggregateLogOf(topics.attributes), store),
-    val inventoryRepository: InventoryRepository =
-        EventSourcedInventoryRepository(topics.aggregateLogOf(topics.stock), store),
-    val reservationRepository: ReservationRepository =
-        EventSourcedReservationRepository(topics.aggregateLogOf(topics.reservations), store),
-    val restockRepository: RestockRepository =
-        EventSourcedRestockRepository(topics.aggregateLogOf(topics.inventory), store),
-    val checkoutRepository: CheckoutRepository =
-        EventSourcedCheckoutRepository(topics.aggregateLogOf(topics.checkouts), store),
-    val orderRepository: OrderRepository =
-        EventSourcedOrderRepository(topics.aggregateLogOf(topics.orders), store),
-    val refundRepository: RefundRepository =
-        EventSourcedRefundRepository(topics.aggregateLogOf(topics.payments), store),
-    val paymentProcessor: PaymentProcessor =
-        FakePaymentProcessor(topics.aggregateLogOf(topics.paymentWebhooks), store),
-    val deadLetterRepository: DeadLetterRepository =
-        EventSourcedDeadLetterRepository(topics.aggregateLogOf(topics.deadLetters), store),
+    // What saves every aggregate, and answers the payment processor's calls, through Kafka Streams
+    val aggregates: StreamsAggregates,
+    val cartRepository: CartRepository = aggregates.cartRepository,
+    val productRepository: ProductRepository = aggregates.productRepository,
+    val attributeRepository: AttributeRepository = aggregates.attributeRepository,
+    val inventoryRepository: InventoryRepository = aggregates.inventoryRepository,
+    val reservationRepository: ReservationRepository = aggregates.reservationRepository,
+    val restockRepository: RestockRepository = aggregates.restockRepository,
+    val checkoutRepository: CheckoutRepository = aggregates.checkoutRepository,
+    val orderRepository: OrderRepository = aggregates.orderRepository,
+    val refundRepository: RefundRepository = aggregates.refundRepository,
+    val paymentProcessor: PaymentProcessor = aggregates.paymentProcessor,
+    val deadLetterRepository: DeadLetterRepository = aggregates.deadLetterRepository,
     jobInterval: Duration = 5.seconds,
     // A cart only expires after 30 days, so an hour late makes no difference
     cartExpiryInterval: Duration = 1.hours,
     // What the shop starts with, which is only the small shop unless the caller asks for more
     private val seed: Seed = Fixtures.seed,
     // Another sales report to read in place of the stored one, such as the one on Kafka Streams, which keeps itself up
-    private val otherSalesReport: ProductSalesReport? = null,
-    // Whether translators publish what sales tells the other contexts, which checkouts and orders
-    // saved through Kafka Streams publish themselves, as they're saved
-    translatesSales: Boolean = true
+    private val otherSalesReport: ProductSalesReport? = null
 ) {
     /** Inventory's steps across products, which the services share */
     val inventory = Inventory(inventoryRepository, reservationRepository, restockRepository)
@@ -171,20 +146,9 @@ open class Dependencies(
     /** The sales the admin reads: the stored report, unless another was given, which then counts them instead */
     val salesReport: ProductSalesReport = otherSalesReport ?: productSales
 
-    /** What sales tells the other contexts, published from the checkouts and orders topics once they're saved */
-    private val salesTranslators = if (translatesSales) {
-        listOf(
-            translator("sales-from-checkouts", topics.checkouts, CheckoutEvent.Companion::integrationEventFor),
-            translator("sales-from-orders", topics.orders, OrderEvent.Companion::integrationEventFor)
-        )
-    }
-    else {
-        emptyList()
-    }
-
     /** Who reacts to what. Each subscription is its own consumer group, so each keeps its own place. */
     val messaging = Messaging(
-        subscriptions = salesTranslators.map { it.subscription } + listOf(
+        subscriptions = listOf(
             subscription("inventory-from-sales", topics.sales, inventoryService::handle),
             subscription("payments-from-sales", topics.sales, refundService::handle),
             subscription("sales-from-inventory", topics.inventory, returnService::handle),
@@ -236,27 +200,8 @@ open class Dependencies(
 
     val eventLogger = EventLogger(topics.all, topics.ownership)
 
-    /** What this node answers other nodes about the entities it owns, and the sales it counts */
-    val nodeRequests = NodeRequests(
-        listOf(
-            cartRepository,
-            productRepository,
-            attributeRepository,
-            inventoryRepository,
-            reservationRepository,
-            restockRepository,
-            checkoutRepository,
-            orderRepository,
-            refundRepository,
-            paymentProcessor,
-            deadLetterRepository
-        ).mapNotNull { repository -> (repository as? EventSourcedRepository<*, *>)?.requests } +
-            listOfNotNull(productSales.requests.takeIf { otherSalesReport == null })
-    )
-
-    val cartSnapshotUpdates = PeriodicJob("cart-snapshots", jobInterval, serviceLog("jobs")) {
-        onSweeper { val _ = cartService.updateSnapshots() }
-    }
+    /** What this node answers other nodes about the sales it counts */
+    val nodeRequests = NodeRequests(listOfNotNull(productSales.requests.takeIf { otherSalesReport == null }))
 
     val cartExpiry = PeriodicJob("cart-expiry", cartExpiryInterval, serviceLog("jobs")) {
         onSweeper { val _ = cartService.expireCarts() }
@@ -296,20 +241,6 @@ open class Dependencies(
         deadLetters = deadLetterRecorder,
         ownership = topics.ownership,
         handle = handle
-    )
-
-    private fun <E : Any> translator(
-        name: String,
-        log: EventLog<E>,
-        translate: (E) -> SalesIntegrationEvent?
-    ) = IntegrationEventTranslator(
-        name,
-        source = log,
-        target = topics.aggregateLogOf(topics.sales),
-        serviceLog = serviceLog(name),
-        deadLetters = deadLetterRecorder,
-        ownership = topics.ownership,
-        translate = translate
     )
 
     private suspend fun recordDeadLetter(deadLettered: EventDeadLettered) {

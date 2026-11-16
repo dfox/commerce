@@ -1,11 +1,12 @@
 package io.dfox.commerce.infrastructure.inventory
 
 
+import io.dfox.commerce.infrastructure.restockRepository
+import io.dfox.commerce.infrastructure.inventoryRepository
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
-import io.dfox.commerce.infrastructure.messaging.storeIn
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.*
@@ -42,10 +43,10 @@ class InventoryTest {
 
     private val stock = servers.log(TopicSpecs.stock)
     private val inventoryLog = servers.log(TopicSpecs.inventory)
-    private val items = EventSourcedInventoryRepository(storeIn(stock), servers.store)
+    private val items = servers.inventoryRepository()
     private val repository = servers.testInventory(
         items = items,
-        restocks = EventSourcedRestockRepository(storeIn(inventoryLog), servers.store),
+        restocks = servers.restockRepository(),
         clock = { at }
     )
 

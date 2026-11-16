@@ -13,8 +13,14 @@ import io.dfox.commerce.infrastructure.store.StoreCodec
 import io.dfox.commerce.infrastructure.store.redis.RedisTestServer
 import io.dfox.commerce.service.now
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.io.path.createTempDirectory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 /**
@@ -68,8 +74,25 @@ class TestServers(
     /** A search index of its own, sorting by [sorts] */
     fun searchIndex(sorts: Set<String>): SearchIndex = OpenSearchTestServer.index(sorts).also { opened.add(it) }
 
+    // Where aggregates on Kafka Streams read their replies, which stops when the servers close
+    private val streams = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Aggregates on Kafka Streams on the broker, over the test's topics, as a node runs them, for a
+     * test of what only Streams does, such as a node starting again from what its topics hold.
+     * Each has stores of its own on disk, and a node that closes hands its tasks on. They're closed
+     * with the servers, unless the test closes one first.
+     */
+    suspend fun startAggregates(): StreamsAggregates =
+        StreamsAggregates(logs.config, createTempDirectory("aggregates"), waitLimit = 1.minutes)
+            .also { aggregates ->
+                opened.add(aggregates)
+                aggregates.start(streams)
+            }
+
     override fun close() {
         opened.forEach { it.close() }
+        streams.cancel()
         logs.close()
     }
 }

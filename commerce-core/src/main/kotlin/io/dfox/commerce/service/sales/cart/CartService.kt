@@ -3,8 +3,6 @@ package io.dfox.commerce.service.sales.cart
 import com.github.michaelbull.result.*
 import io.dfox.commerce.service.sales.cart.CartServiceError.CartExpiryFailed
 import io.dfox.commerce.service.sales.cart.CartServiceError.CartRefused
-import io.dfox.commerce.service.sales.cart.CartServiceError.CartSnapshotFailed
-import io.dfox.commerce.service.sales.cart.CartServiceError.CartSnapshotUpdatesFailed
 import io.dfox.commerce.service.sales.cart.CartServiceError.InsufficientStock
 import io.dfox.commerce.service.sales.cart.CartServiceError.ProductNotFound
 import io.dfox.commerce.service.sales.cart.CartServiceError.ProductVersionNotFound
@@ -154,33 +152,6 @@ class CartService(
             checkVersionExists(productId, productVersion)
                 .andThen { cart.changeProductVersion(productId, productVersion, clock()).mapError(::CartRefused) }
         }
-
-    /**
-     * Brings the cart snapshots up to date. Reads are still correct with old snapshots, so a
-     * failure is reported rather than thrown, and the next run tries again. What happened is
-     * reported as well as returned.
-     */
-    suspend fun updateSnapshots(): List<ServiceEvent> {
-        val at = clock()
-        return try {
-            val updates = cartRepository.updateSnapshots()
-            val updated = if (updates.updated > 0) listOf(CartSnapshotsUpdated(at, updates.updated)) else emptyList()
-            val failed = updates.failures.map { (cartId, e) -> CartSnapshotFailed(at, cartId, e) }
-            updated.forEach { event ->
-                serviceLog.recordEvent(event)
-            }
-            failed.forEach { error ->
-                serviceLog.recordError(error)
-            }
-            updated + failed
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            val failed = CartSnapshotUpdatesFailed(at, e)
-            serviceLog.recordError(failed)
-            listOf(failed)
-        }
-    }
 
     /**
      * Reaps the carts that no one has changed for [Cart.EXPIRES_AFTER], so that carts that

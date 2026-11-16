@@ -47,7 +47,7 @@ import io.dfox.commerce.domain.inventory.StockReceived
 import io.dfox.commerce.http.commerceObjectMapper
 import io.dfox.commerce.service.sales.cart.CartServiceError.CartRefused
 import io.dfox.commerce.service.backoffice.AdminServiceError.InvalidProduct
-import io.dfox.commerce.service.sales.cart.CartSnapshotsUpdated
+import io.dfox.commerce.service.sales.cart.CartsExpired
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceEvent
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutRefused
@@ -168,7 +168,7 @@ class EventLoggerTest {
 
     @Test
     fun testTypeComesFirst() {
-        val logged = logged(CartSnapshotsUpdated(at, 2)).single()
+        val logged = logged(CartsExpired(at, 2)).single()
 
         assertEquals("type", logged.json().fieldNames().next())
     }
@@ -344,13 +344,13 @@ class EventLoggerTest {
     fun testARecordThatCantBeReadIsLoggedAsAWarningAndLoggingContinues() {
         val log = UnreadableRecordLog(topics.operations, key = "broken", reason = "Unknown event")
         val logged = loggedFrom(listOf(log), count = 2) {
-            log.publish(JsonMessages.operation(CartSnapshotsUpdated(at, 1), source = "broken"))
-            log.publish(JsonMessages.operation(CartSnapshotsUpdated(at, 2), source = "test"))
+            log.publish(JsonMessages.operation(CartsExpired(at, 1), source = "broken"))
+            log.publish(JsonMessages.operation(CartsExpired(at, 2), source = "test"))
         }
 
         assertEquals(Level.WARN, logged[0].level)
         assertEquals("operations p0@0 can't be read: Unknown event", logged[0].formattedMessage)
-        assertEquals("CartSnapshotsUpdated", logged[1].json()["type"].asText())
+        assertEquals("CartsExpired", logged[1].json()["type"].asText())
     }
 
     @Test
@@ -369,14 +369,14 @@ class EventLoggerTest {
 
     @Test
     fun testLeavesTheLevelOutOfTheJson() {
-        assertFalse(logged(CartSnapshotsUpdated(at, 1)).single().json().has("level"))
+        assertFalse(logged(CartsExpired(at, 1)).single().json().has("level"))
     }
 
     @Test
     fun testLogsMessagesInOrder() {
-        val logged = logged(CartSnapshotsUpdated(at, 1), CartSnapshotsUpdated(at, 2))
+        val logged = logged(CartsExpired(at, 1), CartsExpired(at, 2))
 
-        assertEquals(listOf(1, 2), logged.map { it.json()["payload"]["updated"].asInt() })
+        assertEquals(listOf(1, 2), logged.map { it.json()["payload"]["expired"].asInt() })
     }
 
     @Test

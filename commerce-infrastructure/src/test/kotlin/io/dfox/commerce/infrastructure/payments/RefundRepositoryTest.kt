@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.payments
 
+import io.dfox.commerce.infrastructure.refundRepository
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.getError
@@ -14,7 +15,7 @@ import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
 import io.dfox.commerce.infrastructure.messaging.storeIn
 
-class EventSourcedRefundRepositoryTest {
+class RefundRepositoryTest {
 
     private val servers = TestServers()
 
@@ -22,7 +23,7 @@ class EventSourcedRefundRepositoryTest {
     fun closeServers() = servers.close()
 
     private val payments = servers.log(TopicSpecs.payments)
-    private val repository = EventSourcedRefundRepository(storeIn(payments), servers.store)
+    private val repository = servers.refundRepository()
 
     @Test
     fun testRecordsAndPublishesAnOutcomeOnlyOnce() = runBlocking {

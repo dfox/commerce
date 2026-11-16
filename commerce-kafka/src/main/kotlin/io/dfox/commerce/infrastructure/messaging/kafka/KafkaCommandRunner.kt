@@ -29,6 +29,7 @@ import java.time.Duration as JavaDuration
 import java.util.Properties
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
@@ -204,7 +205,12 @@ internal class KafkaCommandRunner(
             )
         }
 
+    private val closed = AtomicBoolean()
+
     override fun close() {
+        if (closed.getAndSet(true)) {
+            return
+        }
         // Leaving the group hands this node's tasks on at once, where Streams would otherwise
         // wait for the session to time out, as it does to save a rebalance on a quick restart
         val _ = streams?.close(CloseOptions.groupMembershipOperation(CloseOptions.GroupMembershipOperation.LEAVE_GROUP).withTimeout(CLOSE_WAIT))

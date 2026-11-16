@@ -1,5 +1,6 @@
 package io.dfox.commerce
 
+import kotlin.time.Duration.Companion.days
 import io.dfox.commerce.infrastructure.messaging.topics
 import io.dfox.commerce.infrastructure.cartRepository
 import io.dfox.commerce.infrastructure.reservationRepository
@@ -19,13 +20,9 @@ import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.sales.cart.CartCreated
 import io.dfox.commerce.domain.sales.cart.CartRepository
-import io.dfox.commerce.infrastructure.sales.cart.EventSourcedCartRepository
-import io.dfox.commerce.infrastructure.inventory.testInventory
-import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.sales.order.Order
 import io.dfox.commerce.domain.sales.order.OrderLine
-import io.dfox.commerce.domain.sales.cart.SnapshotUpdates
 import io.dfox.commerce.service.now
 import io.dfox.commerce.service.sales.cart.CartServiceError.CartRefused
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutRefused
@@ -128,20 +125,20 @@ class EventsTest {
             topics = servers.topics(),
             store = servers.store,
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
-            jobInterval = 1.milliseconds
+            aggregates = servers.aggregates,
+            cartExpiryInterval = 1.milliseconds
         ).seeded()
-        val _ = dependencies.cartService.createCart().unwrap()
+        // Left alone long enough to expire
+        dependencies.cartRepository.save(Cart.create(CartId.random(), now() - Cart.EXPIRES_AFTER - 1.days)).unwrap()
 
-        val job = dependencies.cartSnapshotUpdates.launchIn(this)
-        dependencies.topics.operations.await("CartSnapshotsUpdated")
+        val job = dependencies.cartExpiry.launchIn(this)
+        dependencies.topics.operations.await("CartsExpired")
         job.cancel()
     }
 
     @Test
     fun testErrorsFromBackgroundJobsReachTheOperationsTopic() = runBlocking {
         val cartRepository = object : CartRepository by servers.cartRepository() {
-            override suspend fun updateSnapshots(): SnapshotUpdates = throw IllegalStateException("Update failed")
-
             override suspend fun findDue(at: Instant, after: CartCursor?, size: Int): Page<Cart, CartCursor> =
                 throw IllegalStateException("Sweep failed")
         }
@@ -149,19 +146,17 @@ class EventsTest {
             topics = servers.topics(),
             store = servers.store,
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
+            aggregates = servers.aggregates,
             cartRepository = cartRepository,
             reservationRepository = failingSweeps(IllegalStateException("Sweep failed"), servers.reservationRepository()),
             jobInterval = 1.milliseconds,
             cartExpiryInterval = 1.milliseconds
         ).seeded()
 
-        val snapshots = dependencies.cartSnapshotUpdates.launchIn(this)
         val cartExpiry = dependencies.cartExpiry.launchIn(this)
         val expiry = dependencies.reservationExpiry.launchIn(this)
-        dependencies.topics.operations.await("CartSnapshotUpdatesFailed")
         dependencies.topics.operations.await("CartExpiryFailed")
         dependencies.topics.operations.await("CheckoutExpiryFailed")
-        snapshots.cancel()
         cartExpiry.cancel()
         expiry.cancel()
     }
@@ -169,18 +164,20 @@ class EventsTest {
     @Test
     fun testABackgroundFailureIsReportedOnce() = runBlocking {
         val cartRepository = object : CartRepository by servers.cartRepository() {
-            override suspend fun updateSnapshots(): SnapshotUpdates = throw IllegalStateException("Update failed")
+            override suspend fun findDue(at: Instant, after: CartCursor?, size: Int): Page<Cart, CartCursor> =
+                throw IllegalStateException("Sweep failed")
         }
         val dependencies = Dependencies(
             topics = servers.topics(),
             store = servers.store,
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
+            aggregates = servers.aggregates,
             cartRepository = cartRepository
         ).seeded()
 
-        val _ = dependencies.cartService.updateSnapshots()
+        val _ = dependencies.cartService.expireCarts()
 
-        assertEquals(listOf("CartSnapshotUpdatesFailed"), dependencies.topics.operations.types())
+        assertEquals(listOf("CartExpiryFailed"), dependencies.topics.operations.types())
     }
 
     @Test

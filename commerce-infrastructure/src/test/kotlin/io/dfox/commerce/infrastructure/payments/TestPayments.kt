@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.payments
 
+import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import io.dfox.commerce.domain.payments.PaymentProcessor
 import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.unwrap
@@ -14,10 +15,10 @@ import io.dfox.commerce.infrastructure.messaging.events
 import kotlin.uuid.Uuid
 
 /** A card that the fake processor always accepts */
-val succeedingCard = PaymentMethod(FakePaymentProcessor.SUCCEEDS)
+val succeedingCard = PaymentMethod(FakeProcessorRules.SUCCEEDS)
 
 /** A card that pays, but whose issuer refuses every refund */
-val refundFailingCard = PaymentMethod(FakePaymentProcessor.REFUND_FAILS)
+val refundFailingCard = PaymentMethod(FakeProcessorRules.REFUND_FAILS)
 
 /** Takes [amount] with [method], as a completed checkout does, and returns the capture to refund */
 suspend fun PaymentProcessor.paid(amount: Money, method: PaymentMethod = succeedingCard): Capture {

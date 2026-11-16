@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.catalog.search
 
+import io.dfox.commerce.infrastructure.productRepository
 import kotlin.time.Duration.Companion.milliseconds
 import io.dfox.commerce.infrastructure.messaging.Subscription
 import kotlin.test.AfterTest
@@ -12,9 +13,7 @@ import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.catalog.product.toInput
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
-import io.dfox.commerce.infrastructure.catalog.product.EventSourcedProductRepository
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.messaging.storeIn
 import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.service.catalog.search.ProductCursor
 import io.dfox.commerce.service.catalog.search.ProductFilter
@@ -43,7 +42,7 @@ class IndexedProductSearchTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val log = servers.log(TopicSpecs.products)
-    private val productRepository = EventSourcedProductRepository(storeIn(log), servers.store)
+    private val productRepository = servers.productRepository()
     private val index = servers.searchIndex(IndexedProductSearch.SORTS)
     private val serviceLog = RecordingServiceLog()
     private val search = IndexedProductSearch(log, productRepository, index, serviceLog)

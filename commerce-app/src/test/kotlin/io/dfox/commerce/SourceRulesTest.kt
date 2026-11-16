@@ -36,9 +36,8 @@ class SourceRulesTest {
      * An aggregate is the only boundary kept consistent at once, so only a repository saves through
      * an AggregateLog, one aggregate's change at a time. AggregateLog is what writes with the epoch
      * the node claimed the stream with, and checks afterwards that no other node has claimed it
-     * since. A class that keeps its own records as a EventSourcedRepository, such as the fake
-     * payment processor, counts as one. So does IntegrationEventTranslator, which publishes what a
-     * saved change tells other contexts, fenced in the change's own stream as its save was.
+     * since. So does IntegrationEventTranslator, which publishes what a saved change tells other
+     * contexts, fenced in the change's own stream as its save was.
      */
     @Test
     fun testOnlyRepositoriesSaveThroughAnAggregateLog() {
@@ -47,27 +46,8 @@ class SourceRulesTest {
             .filter { it.nameWithExtension != "Dependencies.kt" }
             .assertTrue(additionalMessage = "Save an aggregate's change in its repository, which records it in the aggregate's log") { file ->
                 file.classes(includeNested = false).all { cls ->
-                    cls.name.endsWith("Repository") ||
-                        cls.name == "IntegrationEventTranslator" ||
-                        cls.parents().any { it.name.startsWith("EventSourcedRepository") }
+                    cls.name.endsWith("Repository") || cls.name == "IntegrationEventTranslator"
                 }
-            }
-    }
-
-    /**
-     * Only the node that owns an aggregate may save it, so a repository's save runs inside
-     * saving(event) { … }, which sends it to the owner. One that took the lock with withLock instead
-     * would work on one node, and save on the wrong node in a cluster. A save may also hand its
-     * event to another save, as restocks do. Konsist doesn't see calls, so this reads the text.
-     */
-    @Test
-    fun testRepositoriesSaveAtTheOwner() {
-        production.classes()
-            .filter { cls -> cls.parents().any { it.name.startsWith("EventSourcedAggregateRepository") } }
-            .flatMap { it.functions() }
-            .filter { it.name == "save" }
-            .assertTrue(additionalMessage = "Check and record the event inside saving(event) { … }") { save ->
-                "saving(" in save.text || SAVE_CALL.findAll(save.text).count() > 1
             }
     }
 
@@ -232,9 +212,6 @@ class SourceRulesTest {
 
         /** The package where a context puts what other contexts may use */
         const val PUBLISHED = "published"
-
-        /** A call to save, which a save's own declaration counts as one of */
-        val SAVE_CALL = Regex("""\bsave\(""")
 
         val FAMILIES = listOf(
             // Before Event, so that an integration event family isn't taken for a domain one

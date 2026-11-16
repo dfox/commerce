@@ -1,5 +1,7 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
+import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.messaging.topics
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
@@ -13,8 +15,6 @@ import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.inventory.StockChange
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.payments.PaymentMethod
-import io.dfox.commerce.infrastructure.inventory.EventSourcedInventoryRepository
-import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -35,18 +35,25 @@ class RestartTest {
 
     private val topics = servers.topics()
 
-    /** The application over [topics], with a store and a search index of its own that start empty */
-    private fun started() = Dependencies(topics, servers.newStore(), servers.searchIndex(IndexedProductSearch.SORTS))
+    /**
+     * The application over [topics], saving through aggregates on Kafka Streams that start with
+     * stores of their own, as a node starting again does, and with a store and a search index of
+     * its own that start empty
+     */
+    private suspend fun started(aggregates: StreamsAggregates? = null) =
+        Dependencies(topics, servers.newStore(), servers.searchIndex(IndexedProductSearch.SORTS), aggregates ?: servers.startAggregates())
 
     @Test
     fun testStartingAgainFindsWhatWasSavedAndSeedsNothingTwice() = runBlocking {
-        val first = started().seeded()
+        val firstAggregates = servers.startAggregates()
+        val first = started(firstAggregates).seeded()
         val lamp = first.seededProductId("KIT-1001")
         val cartId = first.cartService.createCart().unwrap().cart.id
         val _ = first.cartService.addItem(cartId, lamp, 2).unwrap()
         val checkout = first.checkoutService.start(cartId).unwrap().checkout
-        val _ = first.checkoutService.complete(checkout.id, PaymentMethod(FakePaymentProcessor.SUCCEEDS)).unwrap()
+        val _ = first.checkoutService.complete(checkout.id, PaymentMethod(FakeProcessorRules.SUCCEEDS)).unwrap()
         first.messaging.runUntilSettled()
+        firstAggregates.close()
 
         val again = started().seeded()
 
@@ -77,16 +84,18 @@ class RestartTest {
 
     @Test
     fun testStartingAgainFinishesASeedThatStoppedBeforeReceivingAProductsStock() = runBlocking {
-        val store = servers.newStore()
-        val stopping = StoppingInventoryRepository(EventSourcedInventoryRepository(topics.aggregateLogOf(topics.stock), store))
+        val firstAggregates = servers.startAggregates()
+        val stopping = StoppingInventoryRepository(firstAggregates.inventoryRepository)
         val _ = assertFailsWith<IllegalStateException> {
             Dependencies(
                 topics,
-                store,
+                servers.newStore(),
                 searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
+                aggregates = firstAggregates,
                 inventoryRepository = stopping
             ).seeded()
         }
+        firstAggregates.close()
 
         val again = started().seeded()
 

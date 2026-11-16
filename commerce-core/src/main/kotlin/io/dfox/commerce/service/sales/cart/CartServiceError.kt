@@ -26,17 +26,6 @@ sealed interface CartServiceError : ServiceError {
     /** Products that the cart holds are gone, unlike [ProductNotFound], which is one being added */
     data class ProductsNotFound(val cartId: CartId, val productIds: Set<ProductId>): CartServiceError
 
-    data class CartSnapshotFailed(
-        override val createdAt: Instant,
-        val cartId: CartId,
-        override val cause: Exception
-    ): ServiceFailure, CartServiceError
-
-    data class CartSnapshotUpdatesFailed(
-        override val createdAt: Instant,
-        override val cause: Exception
-    ): ServiceFailure, CartServiceError
-
     data class CartExpiryFailed(
         override val createdAt: Instant,
         override val cause: Exception
