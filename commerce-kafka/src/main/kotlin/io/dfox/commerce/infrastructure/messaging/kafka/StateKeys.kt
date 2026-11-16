@@ -31,6 +31,15 @@ internal object StateKeys {
      * bytes puts them in order: the seconds, with the sign bit flipped so earlier times come
      * first, then the nanoseconds, each as hex, then the ID, which breaks a tie
      */
-    fun soonestFirst(list: String, at: Instant, id: String) =
-        "$list/" + "%016x".format(at.epochSeconds xor Long.MIN_VALUE) + "%08x".format(at.nanosecondsOfSecond) + "/" + id
+    fun soonestFirst(list: String, at: Instant, id: String) = "$list/" + sortable(at) + "/" + id
+
+    /**
+     * A place in [list] for [id] at [at], the latest first, and the greatest ID first among the
+     * same: the time and the ID as hex, with each digit swapped for its opposite, which reverses
+     * their order, then the ID as it is, to read back
+     */
+    fun newestFirst(list: String, at: Instant, id: String) =
+        "$list/" + (sortable(at) + id.replace("-", "")).map { digit -> "fedcba9876543210"[digit.digitToInt(16)] }.joinToString("") + "/" + id
+
+    private fun sortable(at: Instant) = "%016x".format(at.epochSeconds xor Long.MIN_VALUE) + "%08x".format(at.nanosecondsOfSecond)
 }

@@ -79,6 +79,28 @@ class StreamsAttributeRepositoryTest {
     }
 
     @Test
+    fun testAConsumerOfTheTopicAcknowledgesEveryEventThoughEachTransactionLeavesAMarker() = runBlocking {
+        val attributes = node()
+        val created = created()
+        attributes.save(created).unwrap()
+        attributes.save(renamed(created, "Colour")).unwrap()
+        val consumer = attributesLog.consumer("reader")
+
+        val read = mutableListOf<Any>()
+        eventually {
+            consumer.poll(max = 10, wait = 1.seconds).flatten().forEach { record ->
+                consumer.acknowledge(record)
+                read.add(record.event.unwrap())
+            }
+            read.size == 2
+        }
+
+        // The last transaction's marker is passed over by the next poll, as a claim marker is
+        assertEquals(emptyList(), consumer.poll(max = 10, wait = 1.seconds).flatten())
+        assertEquals(0, consumer.progress().backlog)
+    }
+
+    @Test
     fun testASaveThatDoesntFollowOnIsRefusedAsTheRepositoryWouldRefuseIt() = runBlocking {
         val attributes = node()
         val created = created()

@@ -148,10 +148,13 @@ fun commerceNode(
         redis,
         openSearch,
         cartRepository = aggregates.cartRepository,
+        checkoutRepository = aggregates.checkoutRepository,
+        orderRepository = aggregates.orderRepository,
         productRepository = aggregates.productRepository,
         attributeRepository = aggregates.attributeRepository,
         seed = seed,
-        otherSalesReport = streamsSalesReport
+        otherSalesReport = streamsSalesReport,
+        translatesSales = false
     )
 
     val server = embeddedServer(Netty, port = port) {

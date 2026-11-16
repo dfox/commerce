@@ -464,8 +464,8 @@ internal class KafkaEventLog<E : Any>(
                         }
                     }
                     val delivered = deliverable(partition, received, max)
-                    // A transaction's commit marker, in a topic written before claims fenced writes,
-                    // takes an offset but is never delivered, so the group moves past those too
+                    // A transaction's commit marker, such as Kafka Streams writes, takes an offset
+                    // but is never delivered, so the group moves past those too
                     if (delivered.isEmpty() && consumer.position(partition) > next.getValue(partition)) {
                         skipTo(partition, consumer.position(partition), epochs.getValue(partition))
                     }
@@ -476,7 +476,8 @@ internal class KafkaEventLog<E : Any>(
         /**
          * Up to [max] of [received] that [partition]'s place and epoch deliver. What's left out
          * before the first is finished at once, so the group's place moves past it, and what's
-         * left out after it is remembered, so acknowledging the record after it skips it.
+         * left out after it is remembered, so acknowledging the record after it skips it. So is
+         * an offset that nothing was received at, which a transaction's commit marker takes.
          */
         private fun deliverable(
             partition: TopicPartition,
@@ -502,6 +503,11 @@ internal class KafkaEventLog<E : Any>(
                 else {
                     skipped.add(record.offset())
                 }
+            }
+            // Between the group's place and the last record delivered, every offset not received is a marker
+            delivered.lastOrNull()?.let { last ->
+                val offsets = received.map { it.offset() }.toSet()
+                (next.getValue(partition) until positionOf(last).second).filterNotTo(skipped) { it in offsets }
             }
             skipTo?.let { (offset, epochThere) -> skipTo(partition, offset, epochThere) }
             fenced[partition] = skipped

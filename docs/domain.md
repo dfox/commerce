@@ -34,8 +34,8 @@ Every aggregate is saved as its events in its topic, and the topic is the record
 | `Product` | Its events, its current state, and every version it has had, so `findVersion` reads a past version in one go. They're in Kafka Streams rather than the store, with a copy on every node, and a save is a command, as [Processes](processes.md#saves-as-commands-on-kafka-streams) explains |
 | `InventoryItem` | One product's stock: its events, which are the product's ledger, and its current stock and holds |
 | `Reservation` | Its current state. Its events are in the `reservations` topic |
-| `Order` | Its current state, and which order each return belongs to. Its events are in the `orders` topic |
-| `Checkout` | Its current state. Its events are in the `checkouts` topic |
+| `Order` | Its current state, listed newest first, with each return naming its order, in Kafka Streams rather than the store, with a copy on every node. A save is a command, as [Processes](processes.md#saves-as-commands-on-kafka-streams) explains |
+| `Checkout` | Its current state, listed under its cart while it's open, by when it expires while it's active, and among those being paid for, in Kafka Streams rather than the store, with a copy on every node. A save is a command |
 | `Attribute` | Its current state, in Kafka Streams rather than the store, with a copy of every attribute on every node, listed by when it was created. Its events are in the `attributes` topic, which a save writes through a command, as [Processes](processes.md#saves-as-commands-on-kafka-streams) explains |
 
 A cart is read on every request, so it's kept as it is. The task that saves a cart's commands applies each event as it's saved, and every node's copy has the cart after it, so a read replays nothing. The cart's events are kept beside it, for `findEvents`. The snapshots that once saved a read from replaying a cart's whole history aren't needed any more, so `updateSnapshots` finds nothing to do, and the job that runs it every 5 seconds is left until the stores go, as [#74 in the plan](../PLAN.md#74-everything-on-kafka-streams) says.

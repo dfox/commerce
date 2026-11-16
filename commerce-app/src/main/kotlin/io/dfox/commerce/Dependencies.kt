@@ -111,7 +111,10 @@ open class Dependencies(
     // What the shop starts with, which is only the small shop unless the caller asks for more
     private val seed: Seed = Fixtures.seed,
     // Another sales report to read in place of the stored one, such as the one on Kafka Streams, which keeps itself up
-    private val otherSalesReport: ProductSalesReport? = null
+    private val otherSalesReport: ProductSalesReport? = null,
+    // Whether translators publish what sales tells the other contexts, which checkouts and orders
+    // saved through Kafka Streams publish themselves, as they're saved
+    translatesSales: Boolean = true
 ) {
     /** Inventory's steps across products, which the services share */
     val inventory = Inventory(inventoryRepository, reservationRepository, restockRepository)
@@ -169,10 +172,15 @@ open class Dependencies(
     val salesReport: ProductSalesReport = otherSalesReport ?: productSales
 
     /** What sales tells the other contexts, published from the checkouts and orders topics once they're saved */
-    private val salesTranslators = listOf(
-        translator("sales-from-checkouts", topics.checkouts, CheckoutEvent.Companion::integrationEventFor),
-        translator("sales-from-orders", topics.orders, OrderEvent.Companion::integrationEventFor)
-    )
+    private val salesTranslators = if (translatesSales) {
+        listOf(
+            translator("sales-from-checkouts", topics.checkouts, CheckoutEvent.Companion::integrationEventFor),
+            translator("sales-from-orders", topics.orders, OrderEvent.Companion::integrationEventFor)
+        )
+    }
+    else {
+        emptyList()
+    }
 
     /** Who reacts to what. Each subscription is its own consumer group, so each keeps its own place. */
     val messaging = Messaging(

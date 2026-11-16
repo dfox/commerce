@@ -16,6 +16,7 @@ import io.dfox.commerce.infrastructure.avro.StoredMapping
  * the task that owns the partition checks it, so aggregates that share a unique key must share a
  * partition, which their IDs are made to. With [keepsHistory], every event and every version is
  * kept too, for an aggregate whose past is read often, such as a product a cart shows as it was.
+ * Each of [publications] says what other contexts hear of an event that's saved.
  */
 internal class AggregateSpec<E : Any, S : Any>(
     val name: String,
@@ -29,5 +30,6 @@ internal class AggregateSpec<E : Any, S : Any>(
     val removes: (E) -> Boolean = { false },
     val indexesOf: (S) -> List<String> = { emptyList() },
     val uniqueKeysOf: (E) -> List<String> = { emptyList() },
-    val keepsHistory: Boolean = false
+    val keepsHistory: Boolean = false,
+    val publications: List<Publication<E, *>> = emptyList()
 )

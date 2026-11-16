@@ -129,7 +129,15 @@ internal object AggregatesTopology {
             else {
                 save(record, key, type, event, current, after)
             }
+            spec.publications.forEach { publication -> publish(record, publication, event) }
             return CommandReply.Accepted
+        }
+
+        /** Writes what other contexts hear of [event], if anything, in the same transaction as the event */
+        private fun <I : Any> publish(record: Record<String, ByteArray>, publication: Publication<E, I>, event: E) {
+            val told = publication.translate(event) ?: return
+            val avro = publication.mapping.toAvro(told)
+            write(record, prefix + publication.topic, publication.keyOf(told), AvroCodec.encode(avro), TYPE_HEADER to AvroCodec.typeOf(avro))
         }
 
         /**

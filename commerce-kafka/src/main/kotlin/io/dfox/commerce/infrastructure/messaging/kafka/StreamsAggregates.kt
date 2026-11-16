@@ -5,6 +5,8 @@ import com.github.michaelbull.result.andThen
 import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.sales.cart.CartRepository
+import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
+import io.dfox.commerce.domain.sales.order.OrderRepository
 import io.dfox.commerce.infrastructure.avro.AvroCodec
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -66,7 +68,7 @@ class StreamsAggregates(
     private val waitLimit: Duration = 30.seconds
 ) : AutoCloseable {
 
-    private val specs: List<AggregateSpec<*, *>> = listOf(AttributeSpec.spec, ProductSpec.spec, CartSpec.spec)
+    private val specs: List<AggregateSpec<*, *>> = listOf(AttributeSpec.spec, ProductSpec.spec, CartSpec.spec, CheckoutSpec.spec, OrderSpec.spec)
 
     /** The attributes, saved through Streams */
     val attributeRepository: AttributeRepository = StreamsAttributeRepository(this)
@@ -76,6 +78,12 @@ class StreamsAggregates(
 
     /** The carts, saved through Streams */
     val cartRepository: CartRepository = StreamsCartRepository(this)
+
+    /** The checkouts, saved through Streams, with what sales tells the other contexts of them */
+    val checkoutRepository: CheckoutRepository = StreamsCheckoutRepository(this)
+
+    /** The orders, saved through Streams, with what sales tells the other contexts of them */
+    val orderRepository: OrderRepository = StreamsOrderRepository(this)
 
     private val admin = Admin.create(mapOf(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers))
 
