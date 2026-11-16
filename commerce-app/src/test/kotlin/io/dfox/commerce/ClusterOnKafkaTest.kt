@@ -16,9 +16,6 @@ import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductSalesReport
 import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
-import io.dfox.commerce.infrastructure.store.redis.RedisConfig
-import io.dfox.commerce.infrastructure.store.redis.RedisStore
-import io.dfox.commerce.infrastructure.store.redis.RedisTestServer
 import io.dfox.commerce.service.now
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError
 import kotlinx.coroutines.Dispatchers
@@ -51,8 +48,6 @@ class ClusterOnKafkaTest {
 
     private val kafka = KafkaTestServer.config()
 
-    private val redis = RedisConfig(RedisTestServer.url, prefix = "test-${Uuid.random()}:")
-
     private val openSearch = OpenSearchConfig(OpenSearchTestServer.url, index = "test-${Uuid.random()}")
 
     private val running = mutableListOf<CommerceNode>()
@@ -66,10 +61,8 @@ class ClusterOnKafkaTest {
      */
     private suspend fun start(): CommerceNode {
         val port = ServerSocket(0).use { it.localPort }
-        val store = RedisStore(redis, codecs = emptyList())
         val node = commerceNode(
             KafkaTopics.open(kafka, reset = false),
-            store,
             OpenSearchIndex(openSearch, IndexedProductSearch.SORTS),
             port,
             aggregates = StreamsAggregates(kafka, createTempDirectory("aggregates")),

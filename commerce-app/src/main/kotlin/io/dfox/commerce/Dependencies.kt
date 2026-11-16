@@ -47,7 +47,6 @@ import io.dfox.commerce.domain.operations.deadletter.DeadLetterRepository
 import io.dfox.commerce.service.backoffice.DeadLetterService
 import io.dfox.commerce.service.backoffice.EntityHistoryService
 import com.github.michaelbull.result.get
-import io.dfox.commerce.infrastructure.store.Store
 import java.math.BigDecimal
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
@@ -62,8 +61,6 @@ import kotlin.time.Duration.Companion.seconds
  */
 open class Dependencies(
     val topics: Topics,
-    // Where the repositories keep their copy of the topics. Each kind of value has a name of its own.
-    val store: Store,
     // Where the product search keeps products, which it can build again from their topic
     searchIndex: SearchIndex,
     // What saves every aggregate, and answers the payment processor's calls, through Kafka Streams

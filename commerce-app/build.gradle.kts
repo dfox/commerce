@@ -14,8 +14,6 @@ dependencies {
     implementation(project(":commerce-messaging"))
     implementation(project(":commerce-infrastructure"))
     implementation(project(":commerce-kafka"))
-    implementation(project(":commerce-store"))
-    implementation(project(":commerce-redis"))
     implementation(project(":commerce-search"))
     implementation(project(":commerce-opensearch"))
     implementation(project(":commerce-http"))
@@ -32,8 +30,6 @@ dependencies {
     testImplementation(project(":commerce-fakepayments"))
     testImplementation(testFixtures(project(":commerce-messaging")))
     testImplementation(testFixtures(project(":commerce-infrastructure")))
-    // The repositories are tested on a real Redis too, in a container
-    testImplementation(testFixtures(project(":commerce-redis")))
     // And several nodes on a real broker, as a cluster, sharing a real search
     testImplementation(testFixtures(project(":commerce-kafka")))
     testImplementation(testFixtures(project(":commerce-opensearch")))

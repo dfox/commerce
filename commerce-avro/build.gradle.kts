@@ -1,4 +1,4 @@
-// How events and stored state are written as Avro, which the log on Kafka and the store on Redis
+// How events and stored state are written as Avro, which the log on Kafka and Kafka Streams' state topics
 // share, from the IDL in src/main/avro, with each schema's history
 plugins {
     id("commerce.kotlin")

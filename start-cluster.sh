@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Runs the application as a cluster of three servers on Kafka, Redis and OpenSearch: starts them
-# from compose.yaml, builds the application, starts a server on each of ports 8081 to 8083, and puts a
-# balancer in front of them on port 8080. Each server owns a share of the topics' partitions and
-# sends what it doesn't own to the server that does (see docs/cluster.md). Their logs are in
+# Runs the application as a cluster of three servers on Kafka and OpenSearch: starts them from
+# compose.yaml, builds the application, starts a server on each of ports 8081 to 8083, and puts a
+# balancer in front of them on port 8080. Kafka shares the topics' partitions out between the
+# servers, for Kafka Streams and for each consumer group (see docs/cluster.md). Their logs are in
 # build/cluster. Ctrl-C, or TERM, stops the servers and the balancer, and leaves the rest running.
 # COMMERCE_INSTALL runs an install that's already built, rather than building this one, and
 # COMMERCE_NODE_OPTS adds JVM options to each server's, which is how ./bench.sh runs its settings.
@@ -13,7 +13,7 @@ source scripts/compose.sh
 
 NODES=(8081 8082 8083)
 
-compose up -d kafka redis opensearch
+compose up -d kafka opensearch
 
 # A container is up before the server inside it can take connections
 wait_for() {
@@ -32,7 +32,6 @@ wait_for() {
 }
 
 wait_for "Kafka on localhost:9092" kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
-wait_for "Redis on localhost:6379" redis redis-cli ping
 wait_for "OpenSearch on localhost:9200" opensearch curl -sf localhost:9200/_cluster/health
 
 # One build that every server runs, rather than three Gradle runs at once
@@ -56,7 +55,7 @@ trap 'exit 143' TERM
 for port in "${NODES[@]}"; do
   # The JVM gives each server a GC thread for every core, so three on one machine would have three
   # times as many as it has cores, all wanting one at once when they collect
-  KAFKA_BOOTSTRAP_SERVERS=localhost:9092 REDIS_URL=redis://localhost:6379 OPENSEARCH_URL=http://localhost:9200 \
+  KAFKA_BOOTSTRAP_SERVERS=localhost:9092 OPENSEARCH_URL=http://localhost:9200 \
     COMMERCE_PORT=$port COMMERCE_APP_OPTS="-XX:ParallelGCThreads=2 -XX:ConcGCThreads=1 ${COMMERCE_NODE_OPTS:-}" \
     "$install/bin/commerce-app" > "build/cluster/node-$port.log" 2>&1 &
   pids+=($!)

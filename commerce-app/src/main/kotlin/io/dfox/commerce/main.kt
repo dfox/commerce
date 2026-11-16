@@ -6,8 +6,6 @@ import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.http.configureRouting
 import io.dfox.commerce.http.configureSerialization
 import io.dfox.commerce.infrastructure.messaging.Topics
-import io.dfox.commerce.infrastructure.store.redis.RedisConfig
-import io.dfox.commerce.infrastructure.store.redis.RedisStore
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaConfig
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
@@ -27,7 +25,6 @@ fun main(args: Array<String>) {
     if (probes) {
         CoroutineDump.install()
     }
-    val redis = RedisStore(RedisConfig(setting("REDIS_URL")), codecs = emptyList())
     val openSearch = OpenSearchIndex(OpenSearchConfig(setting("OPENSEARCH_URL")), IndexedProductSearch.SORTS)
     // The topics are the store, so they're kept. Only reset.sh clears them, since a node that
     // cleared them as it started would delete them from under the others.
@@ -37,7 +34,6 @@ fun main(args: Array<String>) {
     val port = System.getenv("COMMERCE_PORT")?.toInt() ?: DEFAULT_PORT
     val node = commerceNode(
         kafka,
-        redis,
         openSearch,
         port,
         aggregates = StreamsAggregates(kafkaConfig),
@@ -96,15 +92,14 @@ class CommerceNode(
 }
 
 /**
- * A node on [kafka], [redis] and [openSearch], serving on [port]. Nodes share the topics, the store
- * and the search. Stopping the server closes [kafka],
- * [redis] and [openSearch], which hands this node's partitions to the others. [seed] is what the
+ * A node on [kafka] and [openSearch], serving on [port]. Nodes share the topics and the search.
+ * Stopping the server closes [kafka] and [openSearch], which hands this node's partitions to the
+ * others. [seed] is what the
  * shop starts with the first time. [aggregates] save everything through Kafka Streams, and
  * [salesReport] counts the sales there. The node starts and closes both with its server.
  */
 fun commerceNode(
     kafka: KafkaTopics,
-    redis: RedisStore,
     openSearch: OpenSearchIndex,
     port: Int,
     aggregates: StreamsAggregates,
@@ -114,7 +109,6 @@ fun commerceNode(
     val topics = topicsOn(kafka)
     val dependencies = Dependencies(
         topics,
-        redis,
         openSearch,
         aggregates,
         salesReport,
@@ -128,7 +122,6 @@ fun commerceNode(
             salesReport.close()
             aggregates.close()
             kafka.close()
-            redis.close()
             openSearch.close()
         }
 
@@ -146,13 +139,13 @@ fun commerceNode(
 }
 
 /**
- * The environment variable [name], such as REDIS_URL, which says where one of the servers the
+ * The environment variable [name], such as OPENSEARCH_URL, which says where one of the servers the
  * application runs on is
  *
  * @throws IllegalStateException if it isn't set, since the application can't run without them
  */
 private fun setting(name: String): String =
-    System.getenv(name) ?: throw IllegalStateException("$name isn't set. ./start.sh starts Kafka, Redis and OpenSearch and sets it.")
+    System.getenv(name) ?: throw IllegalStateException("$name isn't set. ./start.sh starts Kafka and OpenSearch and sets it.")
 
 private const val DEFAULT_PORT = 8080
 

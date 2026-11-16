@@ -54,7 +54,7 @@ That's the question everything else follows from. Streams' exactly-once covers w
 - [x] Stock and reservations, whose processes span products
 - [x] Sweeps for what's due, as global tables, which each aggregate's spec keeps as its due list. Choosing the node that runs each sweep goes with the ownership, in the removal step.
 - [x] The fake payment processor, refunds and dead letters
-- [ ] Remove Redis and the hand-built machinery, in steps that each leave the shop working:
+- [x] Remove Redis and the hand-built machinery, in steps that each leave the shop working:
   - [x] Service tests save through the topology, run in-process by Kafka Streams' `TopologyTestDriver`, with what it writes passed on to the test's own topics
   - [x] The repositories on the store, the projection and `FakePaymentProcessor` on the store go, and `Dependencies` takes the Streams ones. `StoreBatch` and `StoreCodecs` stay for the store's sales report and the stream owners, until they go.
   - [x] The translators go, and the sales report drops its pass over repeated sales and becomes the only report. Tests read it run in-process, as `TestLogs.salesReport` does.
@@ -63,7 +63,7 @@ That's the question everything else follows from. Streams' exactly-once covers w
     - [x] Forwarding requests to an owner, the requests between nodes, `StreamOwners` and `COMMERCE_ADDRESS` go
     - [x] Subscriptions, the logger and the search become plain consumer groups, and `KafkaOwnership`, claims, epochs, claim markers and `AggregateLog` go
     - [x] `ClusterTest` goes or is rewritten, since its nodes already share one set of aggregates
-  - [ ] `commerce-store`, `commerce-redis`, `REDIS_URL` and Redis in `start.sh` go
+  - [x] `commerce-store`, `commerce-redis`, `REDIS_URL` and Redis in `start.sh` go
 - [ ] Rewrite the docs, and `./gradlew check`
 
 **Direction**, with commands through Streams:

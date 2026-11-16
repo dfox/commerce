@@ -123,7 +123,6 @@ class EventsTest {
     fun testEventsFromBackgroundJobsReachTheOperationsTopic() = runBlocking {
         val dependencies = Dependencies(
             topics = servers.topics(),
-            store = servers.store,
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
             aggregates = servers.aggregates,
             salesReport = servers.salesReport,
@@ -145,7 +144,6 @@ class EventsTest {
         }
         val dependencies = Dependencies(
             topics = servers.topics(),
-            store = servers.store,
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
             aggregates = servers.aggregates,
             salesReport = servers.salesReport,
@@ -171,7 +169,6 @@ class EventsTest {
         }
         val dependencies = Dependencies(
             topics = servers.topics(),
-            store = servers.store,
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
             aggregates = servers.aggregates,
             salesReport = servers.salesReport,

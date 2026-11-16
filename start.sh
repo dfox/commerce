@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Runs the application with its topics on Kafka, the repositories' store on Redis and the product
-# search on OpenSearch: starts them from compose.yaml, waits until they answer, and then runs the
-# server. The topics are where everything is saved, and Redis keeps a copy of them, so a restart
-# carries on from where the last run left off without reading the topics again. Run ./reset.sh
-# first to start afresh, or `docker compose down -v` to delete Kafka's and Redis's data.
+# Runs the application with its topics on Kafka and the product search on OpenSearch: starts them
+# from compose.yaml, waits until they answer, and then runs the server. The topics are where
+# everything is saved, so a restart carries on from where the last run left off, with Kafka Streams
+# rebuilding its stores from their changelogs. Run ./reset.sh first to start afresh, or
+# `docker compose down -v` to delete Kafka's data.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -28,8 +28,7 @@ wait_for() {
 }
 
 wait_for "Kafka on localhost:9092" kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
-wait_for "Redis on localhost:6379" redis redis-cli ping
 wait_for "OpenSearch on localhost:9200" opensearch curl -sf localhost:9200/_cluster/health
 
-exec env KAFKA_BOOTSTRAP_SERVERS=localhost:9092 REDIS_URL=redis://localhost:6379 OPENSEARCH_URL=http://localhost:9200 \
+exec env KAFKA_BOOTSTRAP_SERVERS=localhost:9092 OPENSEARCH_URL=http://localhost:9200 \
   ./gradlew run

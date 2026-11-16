@@ -42,8 +42,6 @@ include(
     "commerce-avro",
     "commerce-fakepayments",
     "commerce-kafka",
-    "commerce-store",
-    "commerce-redis",
     "commerce-search",
     "commerce-opensearch",
     "commerce-infrastructure",

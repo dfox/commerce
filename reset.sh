@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Clears what the application keeps on Kafka, Redis and OpenSearch, for a fresh start: every topic
-# and consumer group named "commerce.", every Redis key named "commerce:", and the product search's
+# Clears what the application keeps on Kafka and OpenSearch, for a fresh start: every topic and
+# consumer group named "commerce.", which includes Kafka Streams' own, and the product search's
 # index. A server never does this itself, since a node that did as it started would delete the
-# topics from under the others. Other topics, groups, keys and indexes are left alone. The search
+# topics from under the others. Other topics, groups and indexes are left alone. The search
 # goes too, since a rebuild only writes products, so one kept would still find those from before. The containers and their volumes are kept, so the
 # next ./start.sh makes the topics again and seeds the fixtures. Run `docker compose down -v`
-# instead to delete both servers' data.
+# instead to delete Kafka's data.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 source scripts/compose.sh
 
-# Clearing isn't one step, and a running server would write to the topics and Redis meanwhile,
-# leaving a copy that disagrees with its topics
+# Clearing isn't one step, and a running server would write to the topics meanwhile, leaving its
+# Kafka Streams stores disagreeing with them
 if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://localhost:8080/products || true)" != "000" ]; then
   echo "A server is running on localhost:8080. Stop it before resetting." >&2
   exit 1
@@ -37,7 +37,6 @@ wait_for() {
 }
 
 wait_for "Kafka on localhost:9092" kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
-wait_for "Redis on localhost:6379" redis redis-cli ping
 wait_for "OpenSearch on localhost:9200" opensearch curl -sf localhost:9200/_cluster/health
 
 kafka() {
@@ -58,9 +57,6 @@ for group in $groups; do
   echo "Deleting consumer group $group"
   kafka kafka-consumer-groups.sh --delete --group "$group"
 done
-
-echo "Deleting Redis keys under commerce:"
-compose exec -T redis sh -c "redis-cli --scan --pattern 'commerce:*' --count 1000 | xargs -r redis-cli unlink > /dev/null"
 
 echo "Deleting the OpenSearch index commerce-products"
 compose exec -T opensearch curl -s -o /dev/null -X DELETE localhost:9200/commerce-products

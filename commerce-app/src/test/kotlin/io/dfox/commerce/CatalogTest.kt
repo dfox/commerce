@@ -85,7 +85,6 @@ class CatalogTest {
     fun testAShopSeededWithTheCatalogCountsItsDepartments() = runBlocking {
         val dependencies = Dependencies(
             topics = servers.topics(),
-            store = servers.store,
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
             aggregates = servers.aggregates,
             salesReport = servers.salesReport,
@@ -114,7 +113,6 @@ class CatalogTest {
     fun testAShopSeededWithTheCatalogListsEveryProductAndFindsThemBySearch() = runBlocking {
         val dependencies = Dependencies(
             topics = servers.topics(),
-            store = servers.store,
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
             aggregates = servers.aggregates,
             salesReport = servers.salesReport,

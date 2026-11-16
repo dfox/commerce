@@ -7,9 +7,8 @@ plugins {
 
 dependencies {
     api(project(":commerce-core"))
-    // Repositories take the topics they save to and the store they keep their copy in
+    // Subscriptions read the topics
     api(project(":commerce-messaging"))
-    api(project(":commerce-store"))
     // The product search takes the index it keeps products in
     api(project(":commerce-search"))
     // JsonMessages writes operations and log lines as JSON
@@ -17,14 +16,12 @@ dependencies {
     // TopicServiceLog says when it can't record something, since the operations topic is where it would go
     implementation(libs.slf4j.api)
 
-    // Tests run on Kafka, Redis and OpenSearch, as the application does, through TestServers. Only
+    // Tests run on Kafka and OpenSearch, as the application does, through TestServers. Only
     // the test fixtures see them, so the main code still sees only the ports.
     testFixturesApi(testFixtures(project(":commerce-messaging")))
     testFixturesImplementation(testFixtures(project(":commerce-kafka")))
     // Tests save through the aggregates' topology, run in-process, which their repositories come from
     testFixturesApi(project(":commerce-kafka"))
-    testFixturesImplementation(project(":commerce-redis"))
-    testFixturesImplementation(testFixtures(project(":commerce-redis")))
     testFixturesImplementation(project(":commerce-opensearch"))
     testFixturesImplementation(testFixtures(project(":commerce-opensearch")))
 

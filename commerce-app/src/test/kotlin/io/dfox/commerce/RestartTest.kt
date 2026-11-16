@@ -23,8 +23,8 @@ import kotlin.test.assertNotNull
 
 /**
  * The topics are where everything is saved, so a second set of components over the same topics,
- * with a store and a search index that start empty, stands in for the application starting again
- * with only its topics kept
+ * with Kafka Streams' stores and a search index that start empty, stands in for the application
+ * starting again with only its topics kept
  */
 class RestartTest {
 
@@ -37,11 +37,11 @@ class RestartTest {
 
     /**
      * The application over [topics], saving through aggregates on Kafka Streams that start with
-     * stores of their own, as a node starting again does, and with a store and a search index of
-     * its own that start empty
+     * stores of their own, as a node starting again does, and with a search index of its own that
+     * starts empty
      */
     private suspend fun started(aggregates: StreamsAggregates? = null) =
-        Dependencies(topics, servers.newStore(), servers.searchIndex(IndexedProductSearch.SORTS), aggregates ?: servers.startAggregates(), servers.salesReport)
+        Dependencies(topics, servers.searchIndex(IndexedProductSearch.SORTS), aggregates ?: servers.startAggregates(), servers.salesReport)
 
     @Test
     fun testStartingAgainFindsWhatWasSavedAndSeedsNothingTwice() = runBlocking {
@@ -63,7 +63,7 @@ class RestartTest {
         assertEquals(Fixtures.stockBySku.getValue("KIT-1001") - 2, products.single { it.product.id == lamp }.stock.onHand)
         assertEquals(checkout.id.value, again.orderRepository.findPage(after = null, Page.SIZE).items.single().id.value)
         assertEquals(null, assertNotNull(again.cartRepository.findCart(cartId)).checkoutId)
-        // The sales are kept in the store, which starts empty, so they're built again
+        // The sales are counted again from sales' log
         assertEquals(1, again.adminService.findSalesSummary().orders)
         // And it carries on where the first left off
         val _ = again.cartService.addItem(cartId, lamp, 1).unwrap()
@@ -89,7 +89,6 @@ class RestartTest {
         val _ = assertFailsWith<IllegalStateException> {
             Dependencies(
                 topics,
-                servers.newStore(),
                 searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
                 aggregates = firstAggregates,
                 salesReport = servers.salesReport,
