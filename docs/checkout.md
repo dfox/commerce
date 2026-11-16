@@ -79,7 +79,7 @@ The webhook also makes sure every product's hold is pinned first, in case the re
 
 Usually the request wins, and the webhook finds the checkout completed. But if the server stops after the money is taken, the webhook is already saved, so the subscription finishes the sale as soon as it reads it. It doesn't have to wait 5 minutes for recovery. This is how real integrations with a card processor work: it's the webhook, not the browser's request, that says the money was taken. A capture for a checkout that isn't completing could only come from a bug. It's refused with `PaidCheckoutNotCompleting`, so it's retried and becomes a [dead letter](processes.md#dead-letters) for a person to refund.
 
-Selling the stock isn't part of completing. Inventory hears of `CheckoutPaid` and commits the pinned reservation. That's [choreography](processes.md) and not a call, so for a moment after the sale the stock shows as held, not yet sold. `CheckoutPaid` is translated from `CheckoutCompleted` once the checkout is saved, by the `sales-from-checkouts` subscription. So inventory can't miss it, even if the server stops, because the saved event is translated when the server starts again.
+Selling the stock isn't part of completing. Inventory hears of `CheckoutPaid` and commits the pinned reservation. That's [choreography](processes.md) and not a call, so for a moment after the sale the stock shows as held, not yet sold. `CheckoutPaid` is published in the same transaction that saves `CheckoutCompleted`, as [Telling other contexts](processes.md#telling-other-contexts) explains. So inventory can't miss it, even if the server stops, since the checkout isn't completed unless it's published.
 
 The order of these steps is deliberate. It's arranged so that a failure can't lose a sale, strand stock, or take money for nothing. Here's how each part does that.
 
@@ -95,7 +95,7 @@ Failures after the payment are bugs. A failing cart save, order save or checkout
 
 A declined card makes the checkout active again, still holding its stock and prices, so the shopper can try another card. If it's past its expiry by then, it expires as usual.
 
-Afterwards, the `product-sales` subscription hears of `SaleRecorded` and adds it to the sales and the revenue total, which the admin page receives live.
+Afterwards, the sales report hears of `SaleRecorded` and adds it to the sales and the revenue total, which the admin page receives live.
 
 ## Payment
 

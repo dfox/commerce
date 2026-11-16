@@ -91,46 +91,19 @@ POST /checkout/{id}/complete                     5901      0    227ms    504ms  
 
 The shop took between 550 and 780 requests a second, and every request got an answer. Completing a checkout was the slowest route, at half a second at the 95th percentile, and about 110 shoppers were in the shop at once. The subscriptions' backlog grew to about 1,200 events half a minute in, and was down to about 200 by the end. Every one of the 3,906 orders was counted by the sales, so the shop added up. A run straight after the cluster starts is much slower, as #64 in [the plan](../PLAN.md) says, which is why this one followed a warm-up.
 
-The reasons we'd expect a heavy run to find are these *(inferred)*. Completing is the slowest route, since it makes the most saves, and two of them are payment calls. Every save waits until its event has been read back from its topic, as #31 in [the plan](../PLAN.md) says. A popular product's stock changes take turns under the product's lock, as [Concurrency](concurrency.md) explains. One node counts every sale, so the `product-sales` backlog grows on a cluster before the others do.
+The reasons we'd expect a heavy run to find are these *(inferred)*. Completing is the slowest route, since it makes the most saves, and two of them are payment calls. Every save goes through Kafka Streams and waits for its reply, as [Processes](processes.md#how-a-save-works) explains. A popular product's stock changes take turns in the task that owns its partition. One task counts every sale, so the sales report would fall behind before the subscriptions do.
 
 ## Seeing what requests wait on
 
-The report says which route is slow, but not why. A thread dump doesn't help much either. Nearly everything the server does is a coroutine, and a coroutine waiting for a lock, a store or its event to come back from a topic gives up its thread, so under load the threads look idle while hundreds of requests queue.
+The report says which route is slow, but not why. A thread dump doesn't help much either. Nearly everything the server does is a coroutine, and a coroutine waiting for a reply from Kafka Streams or a search gives up its thread, so under load the threads look idle while hundreds of requests queue.
 
-So the server can say how long each step of a save took, and where its coroutines wait. Send it `kill -5` while the shoppers run, and it writes how long each step took since the last time you sent one, so a `kill -5` just before a run starts it counting from there:
+So the server can say where its coroutines wait. Start it with `COMMERCE_DEBUG_PROBES` set, and send it `kill -5` while the shoppers run:
 
 ```
 kill -5 $(lsof -t -i :8080 -s TCP:LISTEN)
 ```
 
-It writes to standard output, which is the console for `./start.sh` and `build/cluster` for the cluster, where each node listens on a port from 8081 to 8083. On a cluster each node counts its own saves, so a save sent to another node is timed on both: on the one that sent it, as one step, and on the owner, step by step.
-
-```
-Save timings since the last, in ms          count      p50      p95      p99      max
-carts          lock                          8812      0.1      410     2900     9800
-carts          write to topic                8812      4.1       12       31      140
-carts          wait for projection           8812       95     1800     6100    10000
-carts          run: wait for its turn       14020       40      180      260      410
-carts          run: whole                    2210       35      110      180      330
-carts          run: read topic               2210       22       61       90      210
-carts          batch: read and apply         2210      5.8       19       44       70
-carts          batch: write store            2210      3.9       11       25       60
-carts          sent to another node          5874      120     2400     9900    20000
-```
-
-The first three are a save's: waiting for its aggregate's lock, writing its event to the topic, and waiting until the store has it. That last wait is made of the rest, which are the projection's. Every save, and every read a handler makes, waits for its turn, since runs take turns, and once one has its turn, the run reads the topic and then applies and writes a batch at a time. A whole run is timed too, so if its parts add up to much less, the time went somewhere they don't cover, such as waiting for a thread. A run goes on in the coroutine of whichever save or read began it, so if that one fails or stops waiting, the run stops with it, and "run: given up" counts how often that happened and how far each got. Reading the topic includes asking Kafka for the end offsets and fetching, which the timings can't tell apart, since only the log knows about Kafka. A percentile is the top of a bucket, so it can be up to a fifth more than the real time, and the max is exact.
-
-Recording a step is a few atomic adds, so the timings are always on. `SaveTimings` in `commerce-messaging` keeps them, and every repository on a node shares one through its `AggregateLog`.
-
-To see where requests wait, rather than how long, start the server with `COMMERCE_DEBUG_PROBES` set too, and each `kill -5` also writes a summary of its coroutines. Coroutines waiting in the same place are counted together, most first, with the application's own frames below the place, so you can see which request is waiting and for what:
-
-```
-Coroutines: 0 created, 86 running, 157 suspended
-     5 waiting in io.dfox.commerce.infrastructure.messaging.EventSourcedRepository.project(EventSourcedRepository.kt:413)
-         from io.dfox.commerce.infrastructure.messaging.EventSourcedRepository.read(EventSourcedRepository.kt:116)
-         from io.dfox.commerce.service.sales.cart.CartService.findCart-MsmnpiU(CartService.kt:105)
-         from io.dfox.commerce.http.ShopRoutingKt$shopRoutes$2.invokeSuspend(ShopRouting.kt:65)
-```
+It writes a summary of its coroutines to standard output, which is the console for `./start.sh` and `build/cluster` for the cluster, where each node listens on a port from 8081 to 8083. Coroutines waiting in the same place are counted together, most first, with the application's own frames below the place, so you can see which request is waiting and for what, such as a save waiting for its reply from Kafka Streams.
 
 The biggest group is usually Ktor's connections waiting for their next request, with no frames of ours, and the subscriptions and periodic jobs waiting for work. Those are idle. What matters is a group under a route that grows as the rate goes up. A coroutine counted as running is ready to go but may be queued for a thread, so a lot of them means the server is short of CPU.
 
@@ -148,7 +121,7 @@ Say you've changed how a save waits for its event and want to know if checkouts 
 ./bench.sh --rounds 3 before=HEAD~1 after=. -- --profile heavy --duration 2m --seed 2
 ```
 
-Each ref is built once, in a git worktree of its own under `build/bench/worktrees`, so you can compare commits without checking them out, and `.` builds the checkout as it is, uncommitted changes and all. Options for the nodes come after the server's own, so the JVM takes them over its defaults. Then every run resets Kafka, Redis and OpenSearch as `./reset.sh` does, starts the cluster with `./start-cluster.sh`, and waits 45 seconds after it answers, since a cluster that has just started is slow while it seeds (#64). It warms the servers up with a short run that isn't counted, sends `kill -5` so the save timings start from nothing, runs the shoppers with a fixed seed, sends `kill -5` again and stops the cluster. Anything after `--` goes to the shoppers for the run that counts, which is a heavy run of 2 minutes with seed 2 unless you say otherwise, and `--warmup` gives the warm-up's options.
+Each ref is built once, in a git worktree of its own under `build/bench/worktrees`, so you can compare commits without checking them out, and `.` builds the checkout as it is, uncommitted changes and all. Options for the nodes come after the server's own, so the JVM takes them over its defaults. Then every run resets Kafka and OpenSearch as `./reset.sh` does, starts the cluster with `./start-cluster.sh`, and waits 45 seconds after it answers, since a cluster that has just started is slow while it seeds (#64). It warms the servers up with a short run that isn't counted, sends `kill -5` so the save timings start from nothing, runs the shoppers with a fixed seed, sends `kill -5` again and stops the cluster. Anything after `--` goes to the shoppers for the run that counts, which is a heavy run of 2 minutes with seed 2 unless you say otherwise, and `--warmup` gives the warm-up's options.
 
 The settings take turns, and every other round goes the other way round, so a machine that drifts, such as one getting hotter over half an hour, doesn't always favour the same setting. A difference is only worth believing if every round agrees on it. That's what the table at the end is for, with a row for each run. Here's the second command above, on 2026-11-15, comparing the two GC threads that `./start-cluster.sh` gives each server with eight:
 
@@ -168,6 +141,6 @@ It runs a cluster of its own, so ports 8080 to 8083 have to be free, and it dele
 
 ## Tests
 
-`SettingsTest`, `StatsTest` and `PlanTest` in `commerce-shoppers` check the options, the percentiles and that a seed draws the same plans, and `SaveTimingsTest` in `commerce-messaging` the save timings' buckets. `CoroutineDumpTest` in `commerce-app` checks that coroutines waiting in the same place are counted together. `ShoppersTest` in `commerce-app` runs the shoppers against the whole application in Ktor's test host, at 30 a second for 2 seconds, and checks that no visit failed, that some cards were declined, that stocking up left no shopper refused for stock, that the admin edited products, that a ramp reports each step, and that the shop adds up. It's in `commerce-app` because that's where `Dependencies` is.
+`SettingsTest`, `StatsTest` and `PlanTest` in `commerce-shoppers` check the options, the percentiles and that a seed draws the same plans. `CoroutineDumpTest` in `commerce-app` checks that coroutines waiting in the same place are counted together. `ShoppersTest` in `commerce-app` runs the shoppers against the whole application in Ktor's test host, at 30 a second for 2 seconds, and checks that no visit failed, that some cards were declined, that stocking up left no shopper refused for stock, that the admin edited products, that a ramp reports each step, and that the shop adds up. It's in `commerce-app` because that's where `Dependencies` is.
 
 [Build and test](build-and-test.md) has more on how the tests are laid out.

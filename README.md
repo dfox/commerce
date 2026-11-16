@@ -45,7 +45,7 @@ Every design choice here has a cost, and a teaching example should be upfront ab
 | [A product's history comes from its events](docs/domain.md#products-prices-and-languages). The admin page shows every version of a product and what changed in each, rebuilt with the same code as a live change. | Auditing comes for free, since the events are the history. | Each page of the history replays its own events, on top of the kept version before them. |
 | [Returns are choreographed](docs/processes.md). Each context reacts to the others' integration events, which are published from the saved change that causes them, and subscriptions deliver at least once. The log works as a Kafka or Pulsar topic would, so a broker could replace it. Checkout stays orchestrated, so both patterns can be compared. | Nothing coordinates a return, every step is safe to repeat, and a return finishes after a failure or a lost signal. | The flow is spread across contexts, and the admin sees a return finish a moment after asking for it. |
 | [Product search is a read model in OpenSearch](docs/search.md). Products are found by SKU, name or description, narrowed by their attributes, and listed by name in the reader's language, with those found by SKU or name first, from an index kept up from the products topic. The index only finds IDs, and the services load the products from the catalog. | The catalog's repository stays in the shape that saving needs, the search can be thrown away and built again, and what's shown is never out of date. | A new product takes a moment to be listed, and there's one more server to run. |
-| [Sales are a read model that can be rebuilt](docs/events.md#sales-a-read-model-that-can-be-rebuilt). `ProductSales` is folded from what sales publishes, and the admin page can throw it away and build it again. A [second version on Kafka Streams](docs/events.md#the-same-report-on-kafka-streams) sits behind the same port, to compare the two. | It shows that a read model is disposable, and that applying an event twice must be harmless. | It can lag the latest order. |
+| [Sales are a read model that can be rebuilt](docs/events.md#sales-a-read-model-that-can-be-rebuilt). `ProductSales` is folded from what sales publishes, and the admin page can throw it away and build it again. It's counted by a Kafka Streams topology. | It shows that a read model is disposable, and that a transaction can count each sale once. | It can lag the latest order. |
 | [A cart shows what changed since each item was added](docs/domain.md#what-changed-since-it-was-added). A cart item records its product's version, and the cart compares that version with the current one. The shopper can dismiss the changes, which records the version they were shown. | Changes are worked out from history rather than stored, so nothing has to react when a product is edited. | Every cart read reads one past version per changed item, which the repository keeps a copy of for each edit. |
 | [Every cart is a guest cart](docs/domain.md#guest-carts-and-how-they-expire). The server makes a cart with a random ID, which the browser keeps, and a cart left for 30 days expires and is removed from the store. | Each shopper has their own cart without users or sign-in, and abandoned carts don't pile up. | Anyone who learns a cart's ID can change it, a shopper who clears their browser's storage loses their cart, and the carts topic still keeps every cart ever made. |
 | [Adding to a cart holds nothing](docs/checkout.md#adding-to-a-cart-holds-nothing). Stock is only reserved when a checkout starts. | Abandoned carts can't lock up inventory. | A shopper can find out at checkout that an item has sold out. |
@@ -91,24 +91,24 @@ There are some rules the compiler can't check, such as no `var` in the domain an
 
 ### Packages follow the business
 
-If you want to find the code for carts, you shouldn't have to look through one package of models, another of services and a third of repositories. Within `domain`, `service` and `infrastructure`, packages are grouped by [bounded context](docs/contexts.md) first, and then by part of the business. So everything about carts is in `domain.sales.cart`, `service.sales.cart` and `infrastructure.sales.cart`. What a context lets the others use is in its `published` package, such as `domain.catalog.published`. What every context shares stays at the layer's root, such as `Money` in `domain` and `ServiceLog` in `service`.
+If you want to find the code for carts, you shouldn't have to look through one package of models, another of services and a third of repositories. Within `domain` and `service`, packages are grouped by [bounded context](docs/contexts.md) first, and then by part of the business. So everything about carts is in `domain.sales.cart` and `service.sales.cart`. What a context lets the others use is in its `published` package, such as `domain.catalog.published`. What every context shares stays at the layer's root, such as `Money` in `domain` and `ServiceLog` in `service`.
 
 | Context | Package | `domain` | `service` | `infrastructure` |
 |---|---|---|---|---|
-| Catalog | `catalog.product`, `catalog.attribute` | `Product`, `Attribute` | | `EventSourcedProductRepository`, `EventSourcedAttributeRepository` |
+| Catalog | `catalog.product`, `catalog.attribute` | `Product`, `Attribute` | | `StreamsProductRepository`, `StreamsAttributeRepository`, and `IndexedProductSearch` in `catalog.search` |
 | | `catalog.published` | `ProductId`, `Sku`, `ProductTranslations` | | |
-| Inventory | `inventory` | `InventoryItem`, `Reservation` | `InventoryService`, and `Inventory`, which runs steps across products | `EventSourcedInventoryRepository`, `EventSourcedReservationRepository`, `EventSourcedRestockRepository` |
+| Inventory | `inventory` | `InventoryItem`, `Reservation` | `InventoryService`, and `Inventory`, which runs steps across products | `StreamsInventoryRepository`, `StreamsReservationRepository`, `StreamsRestockRepository` |
 | | `inventory.published` | `ReservationId`, `RestockId`, `InventoryIntegrationEvent` | | |
-| Sales | `sales.cart` | `Cart` | `CartService` | `EventSourcedCartRepository` |
-| | `sales.checkout` | `Checkout` | `CheckoutService` | `EventSourcedCheckoutRepository` |
-| | `sales.order` | `Order` | `ReturnService` | `EventSourcedOrderRepository` |
+| Sales | `sales.cart` | `Cart` | `CartService` | `StreamsCartRepository` |
+| | `sales.checkout` | `Checkout` | `CheckoutService` | `StreamsCheckoutRepository` |
+| | `sales.order` | `Order` | `ReturnService` | `StreamsOrderRepository` |
 | | `sales.published` | `OrderId`, `ReturnId`, `CheckoutId`, `SalesIntegrationEvent` | | |
-| Payments | `payments` | `PaymentProcessor`, `RefundRepository` | `RefundService` | `FakePaymentProcessor`, `EventSourcedRefundRepository` |
+| Payments | `payments` | `PaymentProcessor`, `RefundRepository` | `RefundService` | `StreamsPaymentProcessor`, following `FakeProcessorRules`, and `StreamsRefundRepository` |
 | | `payments.published` | `PaymentsIntegrationEvent` | | |
-| Reporting | `reporting` | | `ProductSales`, `ProductSalesReport` | `StoredProductSalesReport` |
-| Operations | `operations.deadletter` | `DeadLetter` | | `EventSourcedDeadLetterRepository` |
+| Reporting | `reporting` | | `ProductSales`, `ProductSalesReport` | `StreamsProductSalesReport` |
+| Operations | `operations.deadletter` | `DeadLetter` | | `StreamsDeadLetterRepository` |
 | Back office | `backoffice` | | `AdminService`, `DeadLetterService` | |
-| Every context | the root | `IntegrationEvent` | `ServiceLog`, `DomainEventFeed`, `SubscriptionMonitor`, `MessagingStatus` | `messaging`: `Topics`, `TopicSpecs`, `EventSourcedRepository`, `EventSourcedAggregateRepository`, `Subscription`, `TopicServiceLog`, `TopicDomainEventFeed`, and in `commerce-messaging`, `EventLog` and `AggregateLog` |
+| Every context | the root | `IntegrationEvent` | `ServiceLog`, `DomainEventFeed`, `SubscriptionMonitor`, `MessagingStatus` | `messaging`: `Topics`, `TopicSpecs`, `Subscription`, `TopicServiceLog`, `TopicDomainEventFeed`, and in `commerce-messaging`, `EventLog` |
 
 ### How a change travels
 
@@ -130,7 +130,9 @@ CQRS can mean anything from separate method names to separate databases. Here it
 
 A command goes to an aggregate, which handles it and gives back an event or an error, and then the event is saved. A query reads from the repositories and puts together a read model, such as a cart with its product details, or a product with how many are in stock. Domain events are saved to one topic per aggregate. That topic is where the aggregate is stored, and it's what the event log in the UI follows. Integration events are what one context tells the others. They're published from the saved change that causes them and delivered by subscriptions, which is how reporting stays up to date and how returns are [choreographed](docs/processes.md).
 
-Apart from the sales and the product search, there's no separate read store, so reads and writes share a repository. Those two are there to show what a separate read store involves: it's built from events, it can be rebuilt, and it can fall behind. The search goes further, and keeps its read model in another kind of store, [OpenSearch](docs/search.md). Carts, products and attributes are saved as commands on Kafka Streams, which keeps each one's current state. The other aggregates also keep their current state, in the store. The details are in [How aggregates are stored](docs/domain.md#how-aggregates-are-stored).
+The repositories and the sales report are in `commerce-kafka`, in `infrastructure.messaging.kafka`, beside the Kafka Streams topologies they save and count through, rather than in each context's package, since they're how one broker keeps the aggregates.
+
+Apart from the sales and the product search, there's no separate read store, so reads and writes share a repository. Those two are there to show what a separate read store involves: it's built from events, it can be rebuilt, and it can fall behind. The search goes further, and keeps its read model in another kind of store, [OpenSearch](docs/search.md). Every aggregate is saved as commands on Kafka Streams, which keeps each one's current state. The details are in [How aggregates are stored](docs/domain.md#how-aggregates-are-stored).
 
 Background work, such as expiring reservations, is an ordinary service method that does one run. That way a test can simply call it. `PeriodicJob` in infrastructure only provides the timer. If a run throws, it reports `PeriodicJobFailed` and tries again at the next interval. In fact every loop that lives as long as the server keeps going after a failure: the subscriptions, the logger's consumers, the periodic jobs and the Kafka ownership thread. If one of them stopped, its work would stop for good while the server carried on serving as if nothing was wrong.
 
@@ -160,11 +162,11 @@ Each part of the design has its own document. If you're new to the code, the dom
 |---|---|
 | [Domain model](docs/domain.md) | Aggregates, commands and events, always-valid objects, validation, money, products and languages, stock |
 | [Bounded contexts](docs/contexts.md) | The contexts, the map between them, the shared kernel and the rule that checks it |
-| [Processes across contexts](docs/processes.md) | Orchestration and choreography, topics as the store, subscriptions, what reacts to what, and moving to Kafka or Pulsar |
+| [Processes across contexts](docs/processes.md) | Orchestration and choreography, topics as the store, subscriptions, what reacts to what, how a save works on Kafka Streams, and moving to Pulsar |
 | [Checkout](docs/checkout.md) | The checkout and its reservation, starting and completing, payment, idempotency, expiry |
 | [Returns](docs/returns.md) | Returning items, making every step safe to repeat, resuming, and refusals |
 | [Concurrency](docs/concurrency.md) | Why most aggregates are optimistic and a product's stock is locked |
-| [Running as a cluster](docs/cluster.md) | Partition ownership, claims and fencing, sending saves and writes about one key to their owner, keeping keys in one partition, and background work across nodes |
+| [Running as a cluster](docs/cluster.md) | Partitions, how any node saves anything through Kafka Streams, keeping keys in one partition, seeding, and background work across nodes |
 | [Errors](docs/errors.md) | `Result` versus exceptions, and how errors pass through the layers |
 | [Events, logging and projections](docs/events.md) | How every change reaches a topic, and how topics are logged, streamed over SSE and projected into revenue and sales |
 | [Product search](docs/search.md) | The search as a read model, matching and ordering by name in each language, narrowing by attributes with a count for each value, its two indexes, and building it again |

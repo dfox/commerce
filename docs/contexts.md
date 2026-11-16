@@ -13,9 +13,9 @@ In a store, "product" means different things to different people. To the catalog
 | Sales | `sales.cart`, `sales.checkout`, `sales.order` | Shopping, buying and returning: carts, the `Checkout` that fixes prices and decides whether a purchase can go ahead, and orders with their returns |
 | Payments | `payments` | Taking and refunding money, in the language of card processors' APIs |
 
-Each context is a package under `domain`, and the same names group `service` and `infrastructure`, such as `service.sales.checkout` and `infrastructure.sales.checkout`.
+Each context is a package under `domain`, and the same names group `service`, such as `service.sales.checkout`, and the infrastructure that belongs to one context, such as the product search in `infrastructure.catalog.search`. The repositories are in `commerce-kafka`, beside the Kafka Streams topology they save through.
 
-A few things sit outside the contexts. Reporting, such as revenue and product sales, is a read side built from sales' events, in `service.reporting` and `infrastructure.reporting`. `AdminService` serves the admin page, which spans every context, so it lives in `service.backoffice`. Dead letters, in `domain.operations.deadletter`, are about running the application and not about the business. So operations isn't a context either, and no context depends on it. There's more on that in [Dead letters](processes.md#dead-letters).
+A few things sit outside the contexts. Reporting, such as revenue and product sales, is a read side built from sales' events, in `service.reporting`, counted by a Kafka Streams topology in `commerce-kafka`. `AdminService` serves the admin page, which spans every context, so it lives in `service.backoffice`. Dead letters, in `domain.operations.deadletter`, are about running the application and not about the business. So operations isn't a context either, and no context depends on it. There's more on that in [Dead letters](processes.md#dead-letters).
 
 ## The map
 

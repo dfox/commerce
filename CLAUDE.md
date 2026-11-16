@@ -18,7 +18,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > |---|---|---|
 > | `commerce-validation` | `validation` | `kotlin-result` |
 > | `commerce-core` | `domain`, `service` | `commerce-validation`, `kotlin-result`, coroutines |
-> | `commerce-messaging` | `infrastructure.messaging`: the `EventLog` port and `AggregateLog` | `commerce-core` |
+> | `commerce-messaging` | `infrastructure.messaging`: the `EventLog` port | `commerce-core` |
 > | `commerce-avro` | `infrastructure.avro`: events and stored state as Avro | `commerce-messaging`, Avro |
 > | `commerce-fakepayments` | `infrastructure.payments.fake`: the fake payment processor's rules, and the `PaymentRecords` they read | `commerce-core`, `commerce-avro` |
 > | `commerce-kafka` | `infrastructure.messaging.kafka`: the log on Kafka, the aggregates saved as commands on Kafka Streams, the fake payment processor's calls on Kafka Streams, and the sales report on Kafka Streams | `commerce-messaging`, `commerce-avro`, `commerce-fakepayments` |
@@ -31,7 +31,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 >
 > - `domain` and `service` are pure. They don't log, schedule work, read the clock or use any framework. Infrastructure depends on them, never the other way round.
 > - Routes call services and never touch repositories. Each route makes one service call. Services return domain objects, or a view such as `CartView` when a response needs several aggregates, and routes convert them with `toApi`.
-> - **Bounded contexts.** The domain is split into the catalog, inventory, sales and payments contexts (see `docs/contexts.md`). Within `domain`, `service` and `infrastructure`, packages are grouped by context and then by area: everything about carts is in `domain.sales.cart`, `service.sales.cart` and `infrastructure.sales.cart`. Reporting (`service.reporting`, `infrastructure.reporting`) and the back office (`service.backoffice`) sit outside the contexts. What every context shares stays at the layer's root, such as `Money` and `ServiceLog`.
+> - **Bounded contexts.** The domain is split into the catalog, inventory, sales and payments contexts (see `docs/contexts.md`). Within `domain` and `service`, packages are grouped by context and then by area: everything about carts is in `domain.sales.cart` and `service.sales.cart`. Infrastructure that belongs to one context goes in its package too, such as the product search in `infrastructure.catalog.search`, while the repositories and the sales report are in `commerce-kafka`, beside the topologies they run on. Reporting (`service.reporting`) and the back office (`service.backoffice`) sit outside the contexts. What every context shares stays at the layer's root, such as `Money` and `ServiceLog`.
 > - A context's domain imports only its own packages, the shared root, and other contexts' `published` packages, such as `domain.catalog.published` (enforced by `SourceRulesTest`). To let another context use something, move it into the `published` package rather than importing around the rule. Inventory and the catalog never depend on sales, not even its IDs. Services may cross contexts, which is an accepted gap.
 > - Use `api` in a build file only for what a module's public types expose, and `implementation` for everything else.
 >

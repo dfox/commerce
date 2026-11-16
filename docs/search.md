@@ -14,7 +14,7 @@ None of that is something the catalog's repository is good at. It keeps each pro
 
 The version is what makes this safe. The index refuses to write a version older than the one it has, so it doesn't matter if an event is delivered twice, or a rebuild runs while the subscription is catching up, or two nodes both handle a partition for a moment while it moves between them. The worst any of those can do is write the same version again.
 
-Now and then a reader is a moment behind what the broker has confirmed, as [#31 in the plan](../PLAN.md#31-every-save-and-every-handlers-read-reads-its-topic) describes. If the repository's copy doesn't have the event yet when the subscription handles it, the handler returns `ProductCopyBehind`, reports it, and the event is tried again a moment later.
+Now and then a node's copy of the products is a moment behind the products topic, since each node reads its copy as Kafka Streams writes it. If the node's copy doesn't have the event yet when the subscription handles it, the handler returns `ProductCopyBehind`, reports it, and the event is tried again a moment later.
 
 The services use the search through the `ProductSearch` port in `service.catalog.search`. It only finds IDs. `CartService` and `AdminService` then load the products themselves with `findByIds`, so what's shown is always the product as the catalog has it now, even when the search hasn't caught up. Say an admin renames a lamp to "Floor lamp". For a moment, a search for "desk" can still find it, but the list shows its new name.
 
@@ -48,7 +48,7 @@ The search keeps products in a `SearchIndex`, a port in `commerce-search` that k
 
 `OpenSearchIndex`, in `commerce-opensearch`, keeps them in OpenSearch, which `OPENSEARCH_URL` locates. It talks to OpenSearch's REST API with the JDK's `HttpClient`, so every request is plain to see in the code. OpenSearch would normally analyse text itself, with its own idea of words, and probably stemming too. We don't let it. Each document is written with the words `SearchText` made, as keyword fields that OpenSearch compares exactly, and a search is a prefix query on them. That gives up stemming and scoring by relevance, and in return which products a search finds is decided by `SearchText`, in our own code, where you can see it. Ranks still use OpenSearch's scores, but only as constants. Each way of matching is a `constant_score` query that scores its rank, they're put together in a `dis_max`, which takes the best rather than adding them up, and the list is sorted by score, then by the order's key. Each document is written with its version as `external_gte`, so OpenSearch itself refuses an older one. A write doesn't wait for OpenSearch to refresh the index, which it does every second, so a search sees it within a second. Waiting would let the subscription, which writes each change before it handles the next, manage only one change a second, so seeding the catalog would take minutes to show. A rebuild does wait, with `refresh()`, so the admin who asked for it sees every product once it's done, and so do the tests of the index.
 
-With Kafka and Redis there can be several nodes, and each node's subscription only handles the products in the partitions it owns. A search in each node's memory would only find those, so nodes have to share one index. That's why the search is in OpenSearch, which every node shares.
+There can be several nodes, and each node's subscription only handles the products in the partitions its group gives it. A search in each node's memory would only find those, so nodes have to share one index. That's why the search is in OpenSearch, which every node shares.
 
 ## Building it again
 
@@ -56,7 +56,7 @@ The search holds nothing that the products topic doesn't, so it can be thrown aw
 
 When a node starts, the node that runs the sweeps calls `buildIfNew`, which rebuilds the search if the index is empty. So OpenSearch in `compose.yaml` has no volume. If its container is removed, the next start builds the index again from the topic. The admin page has a "Rebuild search" button too, `POST /admin/search/rebuild`, which reports `SearchRebuilt` with how many products it wrote.
 
-There's one thing a rebuild can't put right. Since it only writes, an index that outlives its topics, such as one kept while Kafka was reset, still finds the products from before. The services leave out any product the catalog doesn't have, so nothing breaks, but pages come back with gaps. That's why `reset.sh` deletes the index along with the topics and Redis's keys.
+There's one thing a rebuild can't put right. Since it only writes, an index that outlives its topics, such as one kept while Kafka was reset, still finds the products from before. The services leave out any product the catalog doesn't have, so nothing breaks, but pages come back with gaps. That's why `reset.sh` deletes the index along with the topics.
 
 ## What it costs
 
