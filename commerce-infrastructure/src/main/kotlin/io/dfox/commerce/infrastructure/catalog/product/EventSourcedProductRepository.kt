@@ -16,8 +16,11 @@ import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.ValueSpec
 
 /**
- * Products saved as their events in the products topic, with each product's current state and
- * events kept in the store, each event under its own key. The products are indexed by SKU, so one
+ * Products saved as their events in the products topic, with each product's current state, its
+ * events and every version it has had kept in the store, each event and version under its own key.
+ * A cart shows each item's product as it was when it was added, so a past version is read on every
+ * cart read, and keeping each one makes that a single read, at the cost of a copy of the product
+ * for each edit. The products are indexed by SKU, so one
  * is found by its SKU, and a SKU that's taken is found without reading every product. Lists of
  * products come from the product search instead, which orders them by name.
  *
@@ -51,17 +54,8 @@ class EventSourcedProductRepository(
     override suspend fun findByIds(ids: Set<ProductId>): Map<ProductId, Product> =
         read { findAll(ids.map { it.toString() }).associateBy { it.id } }
 
-    // A product's sequence numbers start at 0, so version n is its first n + 1 events
     override suspend fun findVersion(id: ProductId, version: Int): Product? =
-        read(id) {
-            val current = store.find(PRODUCTS, id.toString())
-            if (current == null || version !in 0..current.version) {
-                null
-            }
-            else {
-                Product.replay(findEvents(id, 0..version))
-            }
-        }
+        read(id) { store.find(VERSIONS, eventKey(id, version)) ?: replayVersion(id, version) }
 
     override suspend fun findEvents(productId: ProductId, fromSequenceNumber: Int): List<ProductEvent> =
         read(productId) {
@@ -115,10 +109,26 @@ class EventSourcedProductRepository(
             current.applyEvent(event)
         }
         batch.put(PRODUCTS, key, product)
+        batch.put(VERSIONS, eventKey(event.productId, event.sequenceNumber), product)
         batch.put(EVENTS, eventKey(event.productId, event.sequenceNumber), event)
     }
 
-    /** Every product found among [keys], in their order, leaving out any that aren't found */
+    /**
+     * Version [version] of the product, rebuilt from its events, or null if it has no such version.
+     * A store written before versions were kept has none for the edits made then.
+     */
+    private suspend fun replayVersion(id: ProductId, version: Int): Product? {
+        val current = store.find(PRODUCTS, id.toString())
+        // A product's sequence numbers start at 0, so version n is its first n + 1 events
+        return if (current == null || version !in 0..current.version) {
+            null
+        }
+        else {
+            Product.replay(findEvents(id, 0..version))
+        }
+    }
+
+        /** Every product found among [keys], in their order, leaving out any that aren't found */
     private suspend fun findAll(keys: List<String>): List<Product> {
         val found = store.findAll(PRODUCTS, keys)
         return keys.mapNotNull { found[it] }
@@ -133,6 +143,9 @@ class EventSourcedProductRepository(
     companion object {
         val PRODUCTS = ValueSpec<Product>("products")
         val EVENTS = ValueSpec<ProductEvent>("product-events")
+
+        /** Each version of each product, under the same key as the event that made it */
+        val VERSIONS = ValueSpec<Product>("product-versions")
         const val BY_SKU = "products-by-sku"
 
         // Below any character a SKU can have, so a SKU's members come before a longer SKU's
@@ -140,6 +153,6 @@ class EventSourcedProductRepository(
 
         private fun skuPrefix(sku: Sku) = "${sku.value}$SEPARATOR"
 
-        private fun eventKey(productId: ProductId, sequenceNumber: Int) = "$productId/$sequenceNumber"
+        internal fun eventKey(productId: ProductId, sequenceNumber: Int) = "$productId/$sequenceNumber"
     }
 }

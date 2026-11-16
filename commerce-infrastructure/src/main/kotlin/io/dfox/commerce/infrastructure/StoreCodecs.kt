@@ -51,6 +51,7 @@ object StoreCodecs {
 
     val all: List<StoreCodec<*>> = listOf(
         state(EventSourcedProductRepository.PRODUCTS, StoredProductAvro),
+        state(EventSourcedProductRepository.VERSIONS, StoredProductAvro),
         event(EventSourcedProductRepository.EVENTS, ProductAvro),
         state(EventSourcedAttributeRepository.ATTRIBUTES, StoredAttributeAvro),
         state(EventSourcedCartRepository.SNAPSHOTS, StoredCartAvro),

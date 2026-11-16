@@ -31,7 +31,7 @@ Every aggregate is saved as its events in its topic, and the topic is the record
 | Aggregate | Stored as |
 |---|---|
 | `Cart` | Its events only. A read rebuilds the cart from them, on top of a snapshot |
-| `Product` | Its events and its current state, so any past version can be rebuilt with `findVersion` |
+| `Product` | Its events, its current state, and every version it has had, so `findVersion` reads a past version in one go |
 | `InventoryItem` | One product's stock: its events, which are the product's ledger, and its current stock and holds |
 | `Reservation` | Its current state, rebuilt from the `reservations` topic |
 | `Order` | Its current state, and which order each return belongs to. Its events are in the `orders` topic |
@@ -49,10 +49,12 @@ You might worry about `findEvents` returning a list. Lists that can grow without
 | Aggregate | What reads its events | What keeps that short |
 |---|---|---|
 | `Cart` | Every read | A snapshot, so only the events since are replayed |
-| `Product` | `findVersion`, once per cart item on each cart read, and the admin's product history | Nothing yet. A product has as many events as it's had edits, and both replay from its creation |
+| `Product` | The admin's product history | Nothing yet. A product has as many events as it's had edits, and its history loads them all |
 | `InventoryItem` | Nothing outside the repository's tests | Its current state is kept, so its ledger, which grows with every sale, is never replayed |
 
-A product that's edited very often is the one that would grow. The answer would be the same as for carts: a snapshot every so many versions, so a past version is rebuilt from the nearest snapshot before it. Paging the product history wouldn't help on its own, because building even the newest page needs every event before it. For now, products get few enough edits that replaying them is cheap *(inferred)*.
+A cart shows each item's product as it was when the shopper added it, so they can see what's changed since. That means reading a past version of every product that has changed, every time the cart is read. Rebuilding it from the product's events would replay its whole history, so a cart of 20 products that are edited often would replay 20 histories on each read. So the repository keeps a copy of every version, under the same key as the event that made it, and `findVersion` reads that one value. It costs a copy of the product for each edit, which is cheap next to a shopper's wait, since products are edited far less often than carts are read. A store written before versions were kept has no copies of the edits made then, so `findVersion` replays those from the events.
+
+The admin's history of a product still loads every event at once. It shows what each edit changed from the version before, so it replays them from the start. A product gets few enough edits that it's cheap for now, and since every version is kept, a page of it could start from the version before its oldest edit.
 
 Lists are read a page at a time. `OrderRepository.findPage` returns a `Page` that starts after a given place, an `OrderCursor`, instead of every order. The repository keeps a sorted index for this, as a database would. Products are listed by name in each language, which is a different shape from how the catalog keeps them, so their pages come from the [product search](search.md) instead.
 
@@ -175,7 +177,7 @@ A product's attributes are how it's found, not what a shopper is buying. So `cha
 
 Say a shopper puts a jacket in their cart at $45 and comes back two days later. In the meantime the price has dropped to $39. It would be nice to tell them. To do that, a cart item records the version of its product when it was added, on `CartItemAdded`. Changing the quantity keeps that version, while removing the item and adding it again records the new one. So a cart can show the shopper what's different about a product since they chose it.
 
-Any past version can be loaded. `ProductRepository.findVersion(id, version)` rebuilds a product from its events with `Product.replay`, the same code that applies a live change. Products and their events are never deleted, so a version a cart recorded is always there, and a missing one means there's a bug.
+Any past version can be loaded. `ProductRepository.findVersion(id, version)` reads the copy the repository kept of that version, which it made by applying each event with the same code that applies a live change, as [How aggregates are stored](#how-aggregates-are-stored) explains. Products and their events are never deleted, so a version a cart recorded is always there, and a missing one means there's a bug.
 
 Changes are worked out when they're read, and never stored. `Product.changesSince(earlier)` compares the two versions' values and returns a `ProductChange`: `PriceChanged` or `TranslationsChanged`. Because it compares values and not events, an edit that changed nothing isn't reported. In fact such an edit isn't even recorded, since `Product.update` gives no event for it.
 

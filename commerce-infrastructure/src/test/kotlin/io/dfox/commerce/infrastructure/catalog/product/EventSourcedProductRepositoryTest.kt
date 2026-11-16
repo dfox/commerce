@@ -22,6 +22,7 @@ import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
 import io.dfox.commerce.infrastructure.messaging.FailingLog
 import io.dfox.commerce.infrastructure.messaging.storeIn
+import io.dfox.commerce.infrastructure.store.StoreChanges
 
 class EventSourcedProductRepositoryTest {
 
@@ -165,6 +166,25 @@ class EventSourcedProductRepositoryTest {
         assertEquals("Lamp", first.name)
         assertEquals(Money.usd(1000).unwrap(), first.price)
         assertEquals(repository.findById(id), repository.findVersion(id, 1))
+    }
+
+    @Test
+    fun testFindVersionReadsAKeptVersionRatherThanReplayingItsEvents() = runBlocking {
+        repository.save(created()).unwrap()
+        repository.save(updated(1, "Desk Lamp")).unwrap()
+        // Replaying would need the creation event, so with it gone only the kept version can answer
+        servers.store.write(StoreChanges().delete(EventSourcedProductRepository.EVENTS, EventSourcedProductRepository.eventKey(id, 0)))
+
+        assertEquals("Lamp", repository.findVersion(id, 0)?.name)
+    }
+
+    @Test
+    fun testFindVersionReplaysAVersionThatAStoreFromBeforeVersionsWereKeptHasNoCopyOf() = runBlocking {
+        repository.save(created()).unwrap()
+        repository.save(updated(1, "Desk Lamp")).unwrap()
+        servers.store.write(StoreChanges().delete(EventSourcedProductRepository.VERSIONS, EventSourcedProductRepository.eventKey(id, 0)))
+
+        assertEquals("Lamp", repository.findVersion(id, 0)?.name)
     }
 
     @Test
