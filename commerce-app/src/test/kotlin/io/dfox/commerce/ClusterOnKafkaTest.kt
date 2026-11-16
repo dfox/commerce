@@ -14,6 +14,7 @@ import io.dfox.commerce.domain.sales.published.OrderId
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTestServer
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductSalesReport
 import io.dfox.commerce.infrastructure.messaging.StoreClaims
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
 import io.dfox.commerce.infrastructure.store.redis.RedisConfig
@@ -42,6 +43,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.io.path.createTempDirectory
 import kotlin.uuid.Uuid
 
 /**
@@ -61,8 +63,11 @@ class ClusterOnKafkaTest {
     @AfterTest
     fun stopNodes() = running.forEach { it.server.stop(gracePeriodMillis = 0, timeoutMillis = 1000) }
 
-    /** A node, started on a port of its own, which has joined the group that hands out partitions and seeded what it owns */
-    private suspend fun start(): CommerceNode {
+    /**
+     * A node, started on a port of its own, which has joined the group that hands out partitions
+     * and seeded what it owns. With [streamsSales], its admin reads the sales report on Kafka Streams.
+     */
+    private suspend fun start(streamsSales: Boolean = false): CommerceNode {
         val port = ServerSocket(0).use { it.localPort }
         val store = RedisStore(redis, StoreCodecs.all)
         val node = commerceNode(
@@ -70,7 +75,8 @@ class ClusterOnKafkaTest {
             store,
             OpenSearchIndex(openSearch, IndexedProductSearch.SORTS),
             port,
-            address = "http://localhost:$port"
+            address = "http://localhost:$port",
+            streamsSalesReport = if (streamsSales) StreamsProductSalesReport(kafka, createTempDirectory("product-sales")) else null
         )
         running.add(node)
         node.start()
@@ -151,6 +157,26 @@ class ClusterOnKafkaTest {
             products.all { product ->
                 val item = second.dependencies.inventory.findItem(product)
                 item?.reserved == 0 && item.onHand == before.getValue(product)?.minus(1)
+            }
+        }
+    }
+
+    @Test
+    fun testNodesReadingTheSalesReportOnKafkaStreamsEachCountAPurchase() = runBlocking {
+        val first = start(streamsSales = true)
+        val second = start(streamsSales = true)
+        awaitThat { first.streams + second.streams == every }
+        val cartId = cartOwnedBy(second, through = first)
+        val product = first.dependencies.seededProductId(Fixtures.products.first().sku)
+        val _ = first.dependencies.cartService.addItem(cartId, product, 2).unwrap()
+
+        val checkout = first.dependencies.checkoutService.start(cartId).unwrap().checkout
+        val _ = first.dependencies.checkoutService.complete(checkout.id, paying).unwrap()
+
+        awaitThat {
+            listOf(first, second).all { node ->
+                node.dependencies.adminService.findSalesSummary().orders == 1 &&
+                    node.dependencies.adminService.findSales().items.singleOrNull()?.unitsSold == 2
             }
         }
     }

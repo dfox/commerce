@@ -310,12 +310,10 @@ internal class KafkaEventLog<E : Any>(
     }
 
     /** The epoch a claim marker carries, or null if [record] isn't one */
-    private fun claimOf(record: ConsumerRecord<String, ByteArray>): Long? =
-        record.headers().lastHeader(CLAIM_HEADER)?.value()?.let { String(it).toLong() }
+    private fun claimOf(record: ConsumerRecord<String, ByteArray>): Long? = claimIn(record.headers())
 
     /** The epoch [record] was written with */
-    private fun epochOf(record: ConsumerRecord<String, ByteArray>): Long =
-        record.headers().lastHeader(EPOCH_HEADER)?.value()?.let { String(it).toLong() } ?: EventLog.UNFENCED
+    private fun epochOf(record: ConsumerRecord<String, ByteArray>): Long = epochIn(record.headers())
 
     /**
      * [record], if a reader that has got to [epochs] delivers it, which a claim marker it takes in
@@ -354,7 +352,7 @@ internal class KafkaEventLog<E : Any>(
 
     /** The record's bytes, as the type its header names */
     private fun decodeValue(record: ConsumerRecord<String, ByteArray>, value: ByteArray): Result<Any, EventDecodeFailed> {
-        val type = record.headers().lastHeader(TYPE_HEADER)?.value()?.let { String(it) }
+        val type = typeIn(record.headers())
             ?: return Err(EventDecodeFailed("Can't be read: no $TYPE_HEADER header"))
         return AvroCodec.decode(type, value)
     }

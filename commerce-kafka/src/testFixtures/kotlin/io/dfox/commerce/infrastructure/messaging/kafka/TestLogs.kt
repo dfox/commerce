@@ -25,7 +25,10 @@ class TestLogs(
     private val clock: () -> Instant = ::now
 ) : AutoCloseable {
 
-    private val connection = KafkaConnection(KafkaTestServer.config().copy(partitions = partitions))
+    /** Where the logs are, for anything else that reads the same topics, such as a Kafka Streams topology */
+    val config: KafkaConfig = KafkaTestServer.config().copy(partitions = partitions)
+
+    private val connection = KafkaConnection(config)
 
     private val logs = ConcurrentHashMap<String, KafkaEventLog<*>>()
 

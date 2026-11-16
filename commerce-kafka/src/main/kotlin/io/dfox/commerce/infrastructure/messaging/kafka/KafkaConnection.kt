@@ -192,10 +192,19 @@ internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable 
     }
 
     /** Deletes every topic and consumer group under the prefix, and waits until they're gone */
-    fun reset() {
+    fun reset(timeout: Duration = 30.seconds) {
         val topics = admin.listTopics().names().get().filter { it.startsWith(config.prefix) }
         if (topics.isNotEmpty()) {
             admin.deleteTopics(topics).all().get()
+        }
+        // The broker accepts a deletion before it's done, and a topic still listed would be kept
+        // rather than made again, with what it held
+        val deadline = System.nanoTime() + timeout.inWholeNanoseconds
+        while (admin.listTopics().names().get().any { it in topics }) {
+            if (System.nanoTime() > deadline) {
+                throw IllegalStateException("The topics under ${config.prefix} were still being deleted after $timeout")
+            }
+            Thread.sleep(CREATE_RETRY.inWholeMilliseconds)
         }
         val groups = admin.listGroups().all().get().map { it.groupId() }.filter { it.startsWith(config.prefix) }
         if (groups.isNotEmpty()) {

@@ -87,6 +87,31 @@ The pure fold and the interface, `ProductSalesReport`, are in `service.reporting
 
 The list on the admin page is the best seller first, and it's read a page at a time. Each product is a member of an index ordered by units sold, and counting a sale moves it along, taking out its old member and adding its new one. `GET /admin/sales` reads a page of members and the lines they name, and `GET /admin/sales/summary` reads the orders and the revenue. Moving a product along needs its total, though, so one node counts every partition, as [Running as a cluster](cluster.md#background-work) explains.
 
+### The same report on Kafka Streams
+
+Most of `StoredProductSalesReport` isn't about sales at all. It's positions, generations, a lock while a rebuild switches, fencing on its writes, and choosing one node to count. Kafka Streams does that kind of work for a living, so there's a second version of the report on it, `StreamsProductSalesReport` in `commerce-kafka`, behind the same `ProductSalesReport` port. `COMMERCE_SALES_REPORT=streams ./start.sh` reads it instead, and it's `store` unless you say otherwise. Both fold the events with the same `ProductSales`, so they give the same figures, and you can run the same load against each and compare.
+
+`ProductSalesTopology` is the counting. Each partition of sales' log goes through `Admit`, and then through a topic of one partition, so that one task, `Count`, counts every sale, since the totals and the order of the best sellers span them all. `Count` keeps each product's line and the totals in Streams' own stores, which Kafka backs up in topics of their own, and writes each change to a compacted report topic. Every node reads that topic into a `GlobalKTable`, so any node answers a read from its own copy, as any node reads the store today. The report is keyed so that a range read gives the best sellers in order: each product's place is its units sold and its ID, written so they sort the best first.
+
+Here's what moved from our code into Streams, and what didn't:
+
+| | `StoredProductSalesReport` | `StreamsProductSalesReport` |
+|---|---|---|
+| Counting each record once | Its place in each partition, kept with the sales, and checked on every record | A task's place, its stores and what it writes commit in one transaction |
+| One writer | One node counts, the one that owns `p0`, and fences its writes with its claim | Streams gives the counting task to one node, and its transactions fence a node that lost it |
+| Where the sales are | Values and an index in Redis | Stores on the node that counts, and a copy of the report on every node |
+| A rebuild | A generation in each key, built beside the current one, then a lock while it switches | A new application ID, which reads the log from the start into a report of its own |
+| Claim markers, fenced records, a sale published twice | Left out by the log, and the report remembers the last sale it counted | Left out by `Admit`, which keeps each partition's claim and last sale in its stores |
+| Seeing it lag | The Subscriptions view | Not shown there, since it isn't a subscription, which is [#72 in the plan](../PLAN.md#72-the-subscriptions-view-doesnt-show-the-streams-sales-report) |
+
+The last two rows are the interesting ones. Streams' exactly-once covers what Streams writes, but sales' log is written by our translators, at least once, with our own epochs in its headers. So `Admit` still has to do what every reader of our logs does: take in each claim marker, leave out a record written under an earlier claim, and pass over a sale published twice in a row. Streams can't take that over until the translators write in Kafka transactions too.
+
+A rebuild is a new generation, as with the stored report, but Streams keeps the generation's place and state. `rebuild` starts the topology again under a new application ID, beside the one being read, and waits until its report has got as far through each partition as the log had when it began. That's what `Count`'s positions in the report are for: every record goes on to `Count`, with its value only if it counts, so the position moves on past claim markers and repeats too. Offsets alone couldn't say, since the topic between the two steps is written in transactions, and each transaction's marker takes an offset of its own. Then the new report is marked ready, this node reads it, and the generation goes in a topic that every node follows, moving once its own copy is ready. The topics of the generation it replaced are left for `reset.sh`, which is [#71 in the plan](../PLAN.md#71-a-rebuilt-streams-sales-report-leaves-its-old-generations-topics).
+
+There's a cost to running it. Each node keeps the stores of the tasks it runs on disk, under a directory of its own, and a node that takes a task over rebuilds its stores from their topics before it counts again. A brand new generation reads the whole of sales' log before it's ready.
+
+`ProductSalesTopologyTest` runs the topology without a broker, with `TopologyTestDriver`, and `StreamsProductSalesReportTest` runs the report on a real one, including a rebuild that a second node moves to. `ClusterOnKafkaTest` runs two whole nodes on it and checks that each counts a purchase.
+
 ## Integration events on the wire
 
 A broker needs bytes. So on Kafka, `KafkaEventLog` writes every event as Avro with `AvroCodec`. It uses Avro's single-object encoding, which puts a fingerprint of the writer's schema in front of the bytes, and names the record's type in a `commerce.type` header, so a reader knows which generated class to read it as. A reader knows the schemas it was built with, plus every earlier version of them, and a record written with any other schema fails to decode.

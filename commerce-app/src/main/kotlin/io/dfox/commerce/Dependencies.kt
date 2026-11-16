@@ -31,6 +31,7 @@ import io.dfox.commerce.infrastructure.sales.checkout.EventSourcedCheckoutReposi
 import io.dfox.commerce.infrastructure.sales.order.EventSourcedOrderRepository
 import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.infrastructure.reporting.StoredProductSalesReport
+import io.dfox.commerce.service.reporting.ProductSalesReport
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.search.SearchIndex
 import io.dfox.commerce.service.backoffice.AdminService
@@ -108,7 +109,9 @@ open class Dependencies(
     // A cart only expires after 30 days, so an hour late makes no difference
     cartExpiryInterval: Duration = 1.hours,
     // What the shop starts with, which is only the small shop unless the caller asks for more
-    private val seed: Seed = Fixtures.seed
+    private val seed: Seed = Fixtures.seed,
+    // Another sales report to read in place of the stored one, such as the one on Kafka Streams, which keeps itself up
+    private val otherSalesReport: ProductSalesReport? = null
 ) {
     /** Inventory's steps across products, which the services share */
     val inventory = Inventory(inventoryRepository, reservationRepository, restockRepository)
@@ -162,6 +165,9 @@ open class Dependencies(
         counter = SWEEPER
     )
 
+    /** The sales the admin reads: the stored report, unless another was given, which then counts them instead */
+    val salesReport: ProductSalesReport = otherSalesReport ?: productSales
+
     /** What sales tells the other contexts, published from the checkouts and orders topics once they're saved */
     private val salesTranslators = listOf(
         translator("sales-from-checkouts", topics.checkouts, CheckoutEvent.Companion::integrationEventFor),
@@ -177,9 +183,8 @@ open class Dependencies(
             subscription("sales-from-payments", topics.payments, returnService::handle),
             // The processor's webhooks, which finish a sale whose request stopped after paying
             subscription("sales-from-payment-webhooks", topics.paymentWebhooks, checkoutService::handle),
-            productSales.subscription,
             productSearch.subscription
-        ),
+        ) + listOfNotNull(productSales.subscription.takeIf { otherSalesReport == null }),
         deadLetters = deadLetterRepository
     )
 
@@ -191,7 +196,7 @@ open class Dependencies(
         productSearch,
         inventory,
         orderRepository,
-        productSales,
+        salesReport,
         messaging,
         serviceLog = serviceLog("admin")
     )
@@ -237,7 +242,8 @@ open class Dependencies(
             refundRepository,
             paymentProcessor,
             deadLetterRepository
-        ).mapNotNull { repository -> (repository as? EventSourcedRepository<*, *>)?.requests } + productSales.requests
+        ).mapNotNull { repository -> (repository as? EventSourcedRepository<*, *>)?.requests } +
+            listOfNotNull(productSales.requests.takeIf { otherSalesReport == null })
     )
 
     val cartSnapshotUpdates = PeriodicJob("cart-snapshots", jobInterval, serviceLog("jobs")) {
@@ -362,7 +368,9 @@ open class Dependencies(
         // so they're built from every sale before it starts, by one node. The same goes for a
         // new search index, which also holds what was seeded before its subscription ran.
         onSweeper {
-            productSales.buildIfNew()
+            if (otherSalesReport == null) {
+                productSales.buildIfNew()
+            }
             productSearch.buildIfNew()
         }
     }

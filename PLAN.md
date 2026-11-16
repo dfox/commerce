@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#69**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#75**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -37,7 +37,46 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
-Nothing in progress.
+### #74. Everything on Kafka Streams
+
+**In progress** · Infrastructure, cluster, storage
+
+Today the application does by hand what Kafka Streams does for a living: each repository projects its topic into Redis and records how far it got, nodes share the partitions out through an ownership group, a node that lost a partition is fenced off by claims and epochs (`StoreClaims`, `StreamEpoch`, claim markers), saves are sent to the owning node, and translators publish at least once, so readers pass over repeats. The sales report on Streams (see [Events](docs/events.md#the-same-report-on-kafka-streams)) showed that Streams can take the counting over cleanly, but that it doesn't help with what Streams doesn't write itself: our appends, and our fencing on them.
+
+That's the question everything else follows from. Streams' exactly-once covers what a topology writes, in one transaction with its state and its place in its input. A save today appends its event from the request, outside any topology, so if saves stay as they are, the claims, epochs and claim markers stay too, and moving the rest only moves the projections. Fencing comes for free only if saves go through Streams as commands.
+
+**Checklist.**
+
+- [ ] Translators as topologies, writing integration events in the same transaction as their place in the domain topic, with readers reading only committed records
+- [ ] The sales report drops its pass over repeated sales, and becomes the only report
+- [ ] Attributes end to end: commands, a processor and its store, reads routed to the owner, and the list as a global table
+- [ ] Products, with SKUs checked by the task that owns their partition
+- [ ] Carts, orders and checkouts
+- [ ] Stock and reservations, whose processes span products
+- [ ] Sweeps for what's due, as global tables
+- [ ] Remove Redis, the `Store` port, the projection, claims, epochs, claim markers, `KafkaOwnership` and `StreamOwners`
+- [ ] Rewrite the docs, and `./gradlew check`
+
+**Direction**, with commands through Streams:
+
+1. A command topic for each aggregate, keyed as its events are. A processor for each runs a command against the aggregate in its state store, with the aggregate's own command method, and commits the event, the new state and its reply together. The domain doesn't change. A repository's `save` becomes sending a command and waiting for its reply, so the services barely change, but every save waits for a round trip through Kafka.
+2. Aggregates kept together by their IDs, as `idWith` already does for a SKU's products, a holder's reservations and a cart's checkouts, are in the same partition, so the same task checks uniqueness across them, with no second set of locks.
+3. Reads: an aggregate's state is in the stores of the node whose task owns its partition. A read for another partition goes to that node, using Streams' metadata, `queryMetadataForKey`, in place of `StreamOwners`, and the HTTP between nodes that saves use now. Lists that span partitions, such as orders newest first and the sweeps for what's due, either ask every node and merge, or are kept as global tables on every node, as the sales report is.
+4. Translators become topologies that read a domain topic and write an integration topic in the same transaction, so nothing is published twice, and readers read only committed records.
+5. Handlers with side effects, such as reserving stock or asking the payment processor for a refund, can't be retried inside a topology, which has no backoff or dead letters for them. Each stays a consumer, or becomes a processor that sends commands and leaves calling the payment processor to a consumer.
+6. What goes: Redis, the `Store` port, `EventSourcedRepository`'s projection and `StoreBatch`, `StripedLocks` and `saving`, `KafkaOwnership`, `StreamOwners`, claims, epochs and claim markers, and most of [Running as a cluster](docs/cluster.md) and [Processes](docs/processes.md), which would be rewritten. The `EventLog` port can't stay broker-neutral, since topologies are Kafka's own (#66).
+
+**Steps**, each leaving the shop working:
+
+1. Translators, as in 4, which also lets the sales report drop its pass over repeated sales.
+2. One aggregate end to end, attributes, since nothing else depends on them: commands, a processor, its store, reads routed to the owner, and its list.
+3. Products, with SKUs, then carts, orders and checkouts, then stock and reservations, whose processes span products.
+4. Lists and sweeps across partitions.
+5. Remove Redis and the hand-built machinery, and rewrite the docs.
+
+**Costs.** Every save waits for a round trip through Kafka, where it waits for one write to the topic now. Each node keeps its tasks' state on disk, and a node that takes a task over rebuilds that state from its changelog before it answers. A read of another partition's aggregate goes over HTTP to its owner, where any node reads Redis now. Tests that save anything need a broker and Streams' startup, which is about 5 seconds a topology. And it changes what the project teaches: the projection, positions and fencing that the docs walk through become Streams' own business, out of sight.
+
+**Decisions.** *2026-11-16:* move everything to Kafka Streams, rather than only the sales report, the translators or the read models. *2026-11-16:* build it on Redis, rather than on the Postgres store, which was reverted, since Streams' stores replace the store either way. *2026-11-16:* saves go through Streams as commands, so Streams fences them and our claims, epochs and claim markers can go. *2026-11-16:* lists that span partitions are kept as global tables on every node, as the sales report is, rather than asking every node. *2026-11-16:* handlers with side effects stay as consumers on the log, with their retries and dead letters, and send commands to the aggregates they change. *2026-11-16:* the sales report on Streams, first tried on the Postgres line, is the starting point for the sales, with its setting kept until the stored report goes.
 
 ## Planned and proposed
 
@@ -209,6 +248,20 @@ The sales read model passes over any record at or before where it has got to, so
 **Accepted** · Messaging
 
 The log has already moved past the record when the subscription records it, so if the dead-letters topic can't take it, the subscription reports `DeadLetterRecordFailed` beside `EventDeadLettered`, and the record has to be found from those.
+
+#### #71. A rebuilt Streams sales report leaves its old generation's topics
+
+**Accepted** · Reporting, Kafka
+
+A rebuild of `StreamsProductSalesReport` starts a new application ID, and once every node has moved to it, nothing deletes the old one's report topic, its stores' topics or its group. They're named with the prefix, so `reset.sh` deletes them, but a shop that rebuilds often keeps a copy of the sales for each rebuild. Deleting them needs every node to have moved first, which one node can't see.
+
+**Direction.** The rebuilding node could delete a generation two behind the current one, since every node has long since moved past it, or each node could record the generation it reads, as `StreamOwners` records owners.
+
+#### #72. The Subscriptions view doesn't show the Streams sales report
+
+**Open** · Reporting, frontend
+
+With `COMMERCE_SALES_REPORT=streams`, the sales are counted by Kafka Streams rather than the `product-sales` subscription, so the Subscriptions view has nothing for them, and a report that's fallen behind doesn't show. Streams knows each task's lag, through `KafkaStreams.metadataForLocalThreads` and its consumer group, so it could be shown beside the subscriptions as a row of its own.
 
 ### Schemas and events
 
@@ -383,3 +436,9 @@ The cart and availability only refresh after the user's own actions or on page l
 **To confirm** · Build
 
 It may be because `commerce-app` applies the Ktor plugin and `commerce-http` the Node plugin, so each subproject gets its own plugin classpath *(inferred)*. Nothing has broken from it so far.
+
+#### #73. A Kafka retention check failed once under load
+
+**Open** · Build
+
+`KafkaTopicsTest.testTheStateTopicsKeepEveryRecordAndOperationsKeepsAWeek` failed once on 2026-11-16, reading a retention of 1000 where it had just set it back to forever, while the Streams sales report's tests loaded the shared broker. It passed in three other runs. A change to a topic's config may take a moment to show *(inferred)*, so the test may need to wait for it, as `reset` now waits for deleted topics to go.
