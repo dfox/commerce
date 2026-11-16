@@ -46,7 +46,7 @@ Here's the problem with comparing two load tests. If shoppers decide what to do 
 
 So a run decides everything first. It reads the whole catalog once, and the facets in English and Spanish, and draws every arrival, each a moment in its step, with a plan of everything that shopper will do. Then it adds up how much of each product the plans could have in carts at once, and receives that much stock before the first shopper arrives. Nothing sells out, so no refusal depends on timing. Products sold out on purpose stay sold out, since plans only choose products that were available, and every product ends the run with at least what it started with. The report's first line says how many products it stocked up.
 
-A few requests still depend on the answers. When the admin edits a product that's in a shopper's cart, the shopper acknowledges the change, and only shoppers who read their cart after the edit see it. A double click, or a payment that hasn't finished, gets `CHECKOUT_IN_PROGRESS`, and how many times the shopper asks again depends on how long the payment takes. A request that fails or isn't answered ends that visit early. And the times are fixed only for arrivals: within a visit, each request waits for the one before it. So a slow shop gets the same requests later, and the number shopping at once grows, which is what we want it to show. Two runs with one seed, back to back on a cluster, sent 7,563 and 7,538 requests, with every one of 869 visits ending the same way, and the difference was those retries and one acknowledgement. Their times still differed by twice, which is #57 in [the plan](../PLAN.md).
+A few requests still depend on the answers. When the admin edits a product that's in a shopper's cart, the shopper acknowledges the change, and only shoppers who read their cart after the edit see it. A double click, or a payment that hasn't finished, gets `CHECKOUT_IN_PROGRESS`, and how many times the shopper asks again depends on how long the payment takes. A request that fails or isn't answered ends that visit early. And the times are fixed only for arrivals: within a visit, each request waits for the one before it. So a slow shop gets the same requests later, and the number shopping at once grows, which is what we want it to show. Two runs with one seed, back to back on a cluster, sent 7,563 and 7,538 requests, with every one of 869 visits ending the same way, and the difference was those retries and one acknowledgement. Their times still differed by twice, which is why comparing settings takes the steps [below](#comparing-settings).
 
 ## The admin
 
@@ -135,6 +135,36 @@ Coroutines: 0 created, 86 running, 157 suspended
 The biggest group is usually Ktor's connections waiting for their next request, with no frames of ours, and the subscriptions and periodic jobs waiting for work. Those are idle. What matters is a group under a route that grows as the rate goes up. A coroutine counted as running is ready to go but may be queued for a thread, so a lot of them means the server is short of CPU.
 
 Keeping track of every coroutine slows each one down a little, so the probes are off unless the variable is set, and a run with them on isn't one to compare times with. `CoroutineDump` in `commerce-app` installs them as the server starts, and the JVM warns that an agent was loaded while it ran, which is expected.
+
+## Comparing settings
+
+Say you've changed how a save waits for its event and want to know if checkouts got faster. Run the shoppers against the old build, then the new one, and the second run might well be quicker. But it would also follow a cluster that the first had warmed up, on a laptop that the first had warmed up in the other sense, and two runs of the same build have differed by twice. So a comparison needs to start every run the same way, and run each setting more than once.
+
+`./bench.sh` does that. A setting is a name, a git ref, and any JVM options for its servers:
+
+```
+./bench.sh before=HEAD~1 after=HEAD
+./bench.sh gc2=HEAD 'gc8=HEAD -XX:ParallelGCThreads=8 -XX:ConcGCThreads=2'
+./bench.sh --rounds 3 before=HEAD~1 after=. -- --profile heavy --duration 2m --seed 2
+```
+
+Each ref is built once, in a git worktree of its own under `build/bench/worktrees`, so you can compare commits without checking them out, and `.` builds the checkout as it is, uncommitted changes and all. Options for the nodes come after the server's own, so the JVM takes them over its defaults. Then every run resets Kafka, Redis and OpenSearch as `./reset.sh` does, starts the cluster with `./start-cluster.sh`, and waits 45 seconds after it answers, since a cluster that has just started is slow while it seeds (#64). It warms the servers up with a short run that isn't counted, sends `kill -5` so the save timings start from nothing, runs the shoppers with a fixed seed, sends `kill -5` again and stops the cluster. Anything after `--` goes to the shoppers for the run that counts, which is a heavy run of 2 minutes with seed 2 unless you say otherwise, and `--warmup` gives the warm-up's options.
+
+The settings take turns, and every other round goes the other way round, so a machine that drifts, such as one getting hotter over half an hour, doesn't always favour the same setting. A difference is only worth believing if every round agrees on it. That's what the table at the end is for, with a row for each run. Here's the second command above, on 2026-11-15, comparing the two GC threads that `./start-cluster.sh` gives each server with eight:
+
+```
+round setting      requests errors    p50    p95 start-p50  done-p50  done-p95  backlog  cores busy% therm
+1     gc2             51651      0     13    103        62        94       158       22   2.38    87    ok
+1     gc8             51642      0     13    101        61        94       150       24   2.40    86    ok
+2     gc8             51649      0     13    104        63        97       153       26   2.47    87    ok
+2     gc2             51649      0     13    102        62        94       157       22   2.38    87    ok
+```
+
+Each setting's two runs are within about 3% of each other on every column, and the two settings are too, with neither ahead in both rounds. So the GC threads make no difference at this load, which makes sense now that garbage collection takes a fraction of a percent of a run. Before runs started this way, the same build's p95 differed by twice from one run to the next, so a result like this one couldn't be told from noise.
+
+Times are in milliseconds. `start` and `done` are starting and completing a checkout, which make the most saves. `backlog` is the largest the subscriptions reached, `cores` the three servers' CPU averaged over the run, `busy%` the whole machine's, Docker's VM included, and `therm` says whether macOS recorded a thermal or performance warning from `pmset -g therm` before or after the run. A row that ends "doesn't add up" had a report that didn't (#63). Everything behind the table is in `build/bench/<time>`, a folder for each run with the shoppers' report, the warm-up's, each node's save timings and the machine's CPU every 5 seconds.
+
+It runs a cluster of its own, so ports 8080 to 8083 have to be free, and it deletes the shop's data on every run. A benchmark of four runs takes about 25 minutes.
 
 ## Tests
 
