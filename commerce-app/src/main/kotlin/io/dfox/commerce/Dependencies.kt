@@ -53,6 +53,7 @@ import io.dfox.commerce.infrastructure.cluster.NodeRequests
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.messaging.TopicDomainEventFeed
+import io.dfox.commerce.infrastructure.messaging.TopicEntityEvents
 import io.dfox.commerce.infrastructure.messaging.TopicServiceLog
 import io.dfox.commerce.infrastructure.messaging.Topics
 import io.dfox.commerce.service.ServiceError
@@ -197,13 +198,16 @@ open class Dependencies(
 
     /** Any entity's log, and the entity at each version in it, for the admin page */
     val entityHistoryService = EntityHistoryService(
-        productRepository,
-        attributeRepository,
-        cartRepository,
-        checkoutRepository,
-        orderRepository,
-        reservationRepository,
-        serviceLog = serviceLog("entity-history")
+        TopicEntityEvents(
+            products = topics.products,
+            attributes = topics.attributes,
+            carts = topics.carts,
+            checkouts = topics.checkouts,
+            orders = topics.orders,
+            reservations = topics.reservations,
+            serviceLog = serviceLog("entity-history")
+        ),
+        serviceLog("entity-history")
     )
 
     /** The domain's events as they happen, for the event log in the UI */

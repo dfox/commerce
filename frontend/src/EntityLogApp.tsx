@@ -16,13 +16,14 @@ import { usePagedList } from "./usePagedList";
 type VersionState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "loaded"; entity: EntityVersion };
+  // Null when nothing is left of the entity at that version, as when a cart expires
+  | { status: "loaded"; entity: EntityVersion | null };
 
 function entityPath({ kind, id }: EntityTarget): string {
   return `/admin/entities/${kind}/${encodeURIComponent(id)}`;
 }
 
-// A 404 means there's no such entity, which is worth saying plainly, since an expired cart is one
+// A 404 means there's no such entity, which is worth saying plainly, since a mistyped ID is one
 async function fetchEvents(target: EntityTarget, after: string | null, signal?: AbortSignal): Promise<Page<EventData>> {
   const response = await apiFetch(pagePath(`${entityPath(target)}/events`, after), { signal });
   if (response.status === 404) {
@@ -34,8 +35,12 @@ async function fetchEvents(target: EntityTarget, after: string | null, signal?: 
   return response.json();
 }
 
-async function fetchVersion(target: EntityTarget, version: number, signal: AbortSignal): Promise<EntityVersion> {
+// The version is one of the entity's own, so a 404 means nothing is left of it there
+async function fetchVersion(target: EntityTarget, version: number, signal: AbortSignal): Promise<EntityVersion | null> {
   const response = await apiFetch(`${entityPath(target)}/versions/${version}`, { signal });
+  if (response.status === 404) {
+    return null;
+  }
   if (!response.ok) {
     throw httpError(i18n.t("errors.loadEntityVersion"), response);
   }
@@ -189,7 +194,8 @@ function VersionPanel({
       <h3 role="status">{t("entityLog.atVersion", { version })}</h3>
       {state.status === "loading" && <p>{t("loading")}</p>}
       {state.status === "error" && <p>{state.message}</p>}
-      {state.status === "loaded" && <VersionDetails entity={state.entity} />}
+      {state.status === "loaded" &&
+        (state.entity === null ? <p>{t("entityLog.nothingLeft")}</p> : <VersionDetails entity={state.entity} />)}
     </div>
   );
 }

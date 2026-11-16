@@ -55,23 +55,10 @@ class EventSourcedCartRepository(
             Page.of(carts.asSequence().takeWhile { it.isExpiredAt(at) }, size, CartCursor::of)
         }
 
-    override suspend fun findEvents(cartId: CartId, fromSequenceNumber: Int, toSequenceNumber: Int): List<CartEvent> =
+    override suspend fun findEvents(cartId: CartId, fromSequenceNumber: Int): List<CartEvent> =
         read(cartId) {
             val version = store.find(VERSIONS, cartId.toString())
-            if (version == null) {
-                emptyList()
-            }
-            else {
-                findEvents(cartId, fromSequenceNumber.coerceAtLeast(0)..minOf(toSequenceNumber, version))
-            }
-        }
-
-    // A cart's sequence numbers start at 0, so version n is its first n + 1 events. Carts change
-    // a few times in their lives, so replaying from the start is cheap.
-    override suspend fun findVersion(id: CartId, version: Int): Cart? =
-        read(id) {
-            val latest = store.find(VERSIONS, id.toString())
-            if (latest == null || version !in 0..latest) null else Cart.replay(findEvents(id, 0..version))
+            if (version == null) emptyList() else findEvents(cartId, fromSequenceNumber.coerceAtLeast(0)..version)
         }
 
     override suspend fun save(event: CartEvent): Result<Unit, CartRepositoryError> =

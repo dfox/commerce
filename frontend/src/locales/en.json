@@ -349,7 +349,7 @@
     "choose": "Choose a kind of entity and paste its ID, or follow an ID elsewhere on the page, to see every event it's made of.",
     "reload": "Reload",
     "eventsOf": "Events of {{id}}",
-    "notFound": "There's no such {{kind}}. An expired cart's events are gone from the store.",
+    "notFound": "There's no such {{kind}}.",
     "showVersion": "Show version {{version}}",
     "atVersion": "As it was at version {{version}}",
     "showEvents": "Show its events",
@@ -410,6 +410,7 @@
       "PINNED": "Pinned",
       "COMMITTED": "Committed",
       "RELEASED": "Released"
-    }
+    },
+    "nothingLeft": "Nothing is left of it at this version, as when a cart expires."
   }
 }

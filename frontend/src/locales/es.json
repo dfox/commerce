@@ -357,7 +357,7 @@
     "choose": "Elige un tipo de entidad y pega su ID, o sigue un ID en otra parte de la página, para ver todos los eventos que la forman.",
     "reload": "Recargar",
     "eventsOf": "Eventos de {{id}}",
-    "notFound": "No hay ningún registro de {{kind}} con ese ID. Los eventos de un carrito caducado ya no están en el almacén.",
+    "notFound": "No hay ningún registro de {{kind}} con ese ID.",
     "showVersion": "Mostrar la versión {{version}}",
     "atVersion": "Tal como estaba en la versión {{version}}",
     "showEvents": "Mostrar sus eventos",
@@ -418,6 +418,7 @@
       "PINNED": "Fijada",
       "COMMITTED": "Confirmada",
       "RELEASED": "Liberada"
-    }
+    },
+    "nothingLeft": "No queda nada en esta versión, como cuando caduca un carrito."
   }
 }

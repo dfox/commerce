@@ -32,6 +32,8 @@ import io.dfox.commerce.infrastructure.cartRepository
 import io.dfox.commerce.infrastructure.checkoutRepository
 import io.dfox.commerce.infrastructure.orderRepository
 import io.dfox.commerce.infrastructure.productRepository
+import io.dfox.commerce.infrastructure.messaging.TopicEntityEvents
+import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.reservationRepository
 import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.service.backoffice.EntityHistoryServiceError.EntityNotFound
@@ -41,6 +43,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -60,13 +63,17 @@ class EntityHistoryServiceTest {
     private val orderRepository = servers.orderRepository()
     private val reservationRepository = servers.reservationRepository()
     private val serviceLog = RecordingServiceLog()
+    // Read from the topics the repositories save to
     private val service = EntityHistoryService(
-        productRepository,
-        attributeRepository,
-        cartRepository,
-        checkoutRepository,
-        orderRepository,
-        reservationRepository,
+        TopicEntityEvents(
+            products = servers.log(TopicSpecs.products),
+            attributes = servers.log(TopicSpecs.attributes),
+            carts = servers.log(TopicSpecs.carts),
+            checkouts = servers.log(TopicSpecs.checkouts),
+            orders = servers.log(TopicSpecs.orders),
+            reservations = servers.log(TopicSpecs.reservations),
+            serviceLog
+        ),
         serviceLog
     )
 
@@ -77,7 +84,9 @@ class EntityHistoryServiceTest {
     }
 
     // Version 2, holding 1 of the product and then 3
-    private suspend fun saveCart(): CartId {
+    private suspend fun saveCart(): CartId = saveCartAt().id
+
+    private suspend fun saveCartAt(): Cart {
         val id = CartId.random()
         val created = Cart.create(id, at)
         cartRepository.save(created).unwrap()
@@ -85,11 +94,11 @@ class EntityHistoryServiceTest {
         cartRepository.save(added).unwrap()
         val updated = Cart.applyCreate(created).applyEvent(added).updateQuantity(productId, quantity = 3, at).unwrap()
         cartRepository.save(updated).unwrap()
-        return id
+        return Cart.applyCreate(created).applyEvent(added).applyEvent(updated)
     }
 
     @Test
-    fun testFindEventsGivesAPageAtATimeNewestFirst() = runBlocking {
+    fun testFindEventsGivesAPageAtATimeNewestFirstFromTheTopic() = runBlocking {
         saveProductWithFiveVersions()
         val product = EntityRef.Product(productId)
 
@@ -210,6 +219,20 @@ class EntityHistoryServiceTest {
 
         assertEquals(ReservationStatus.Holding, first.status)
         assertEquals(ReservationStatus.Released(ReleaseReason.REQUESTED), last.status)
+    }
+
+    @Test
+    fun testAnExpiredCartsLogIsStillReadFromItsTopicThoughNothingIsLeftOnceItExpires() = runBlocking {
+        val cart = saveCartAt()
+        cartRepository.save(cart.expire(at + 31.days).unwrap()).unwrap()
+        val entity = EntityRef.Cart(cart.id)
+
+        val events = service.findEvents(entity).unwrap().items
+        val beforeExpiry = assertIs<EntityVersionView.Cart>(service.findVersion(entity, 2).unwrap()).cart
+
+        assertEquals(listOf(3, 2, 1, 0), events.map { it.sequenceNumber })
+        assertEquals(listOf(3), beforeExpiry.items.map { it.quantity })
+        assertEquals(VersionNotFound(entity, 3), service.findVersion(entity, 3).getError())
     }
 
     @Test

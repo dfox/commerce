@@ -59,12 +59,16 @@ class Cart private constructor(
 
         /**
          * The cart as [events] leave it, which is how a past version is loaded. Null if
-         * there are no events.
+         * there are no events, or if they end with [CartExpired], since an expired cart is removed
+         * rather than changed, so nothing is left of it.
          *
          * @throws IllegalStateException if the events don't start with [CartCreated] and follow on
          */
         fun replay(events: List<CartEvent>): Cart? {
             val first = events.firstOrNull() ?: return null
+            if (events.last() is CartExpired) {
+                return null
+            }
             if (first !is CartCreated) {
                 throw IllegalStateException("History doesn't start with CartCreated: ${first.id}")
             }

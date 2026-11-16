@@ -18,10 +18,9 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
 import kotlin.time.Instant
 
 /**
- * Reservations saved as their events in the reservations topic, with each one's current state and
- * its events kept in the store, each event under its own key for the admin's log of it. They're
- * locked optimistically, as the products are. Those that are holding or held are indexed by when
- * they expire, so the sweep reads only those that are due.
+ * Reservations saved as their events in the reservations topic, with each one's current state
+ * kept in the store, and locked optimistically, as the products are. Those that are holding or held
+ * are indexed by when they expire, so the sweep reads only those that are due.
  *
  * A holder may only have one open reservation, which no one reservation's lock can promise, so a
  * new reservation also takes its holder's lock, from a set of its own, while it checks the
@@ -52,24 +51,6 @@ class EventSourcedReservationRepository(
             val found = store.findAll(RESERVATIONS, keys)
             val due = keys.asSequence().mapNotNull { found[it] }.takeWhile { it.isExpiredAt(at) }
             Page.of(due, size, ReservationCursor::of)
-        }
-
-    override suspend fun findEvents(reservationId: ReservationId, fromSequenceNumber: Int, toSequenceNumber: Int): List<ReservationEvent> =
-        read(reservationId) {
-            val current = store.find(RESERVATIONS, reservationId.toString())
-            if (current == null) {
-                emptyList()
-            }
-            else {
-                findEvents(reservationId, fromSequenceNumber.coerceAtLeast(0)..minOf(toSequenceNumber, current.version))
-            }
-        }
-
-    // A reservation's sequence numbers start at 0, so version n is its first n + 1 events
-    override suspend fun findVersion(id: ReservationId, version: Int): Reservation? =
-        read(id) {
-            val current = store.find(RESERVATIONS, id.toString())
-            if (current == null || version !in 0..current.version) null else Reservation.replay(findEvents(id, 0..version))
         }
 
     override suspend fun save(event: ReservationEvent): Result<Unit, ReservationRepositoryError> =
@@ -120,7 +101,6 @@ class EventSourcedReservationRepository(
             reservation.applyEvent(event)
         }
         batch.put(RESERVATIONS, key, applied)
-        batch.put(EVENTS, eventKey(event.reservationId, event.sequenceNumber), event)
         batch.index(
             UNBOUGHT_BY_EXPIRY,
             memberOf(ReservationCursor.of(applied)),
@@ -128,21 +108,12 @@ class EventSourcedReservationRepository(
         )
     }
 
-    private suspend fun findEvents(id: ReservationId, sequenceNumbers: IntRange): List<ReservationEvent> {
-        val keys = sequenceNumbers.map { eventKey(id, it) }
-        val found = store.findAll(EVENTS, keys)
-        return keys.map { key -> found[key] ?: throw IllegalStateException("No event $key, though its reservation is past it") }
-    }
-
     companion object {
         val RESERVATIONS = ValueSpec<Reservation>("reservations")
-        val EVENTS = ValueSpec<ReservationEvent>("reservation-events")
         val LATEST_BY_HOLDER = ValueSpec<String>("latest-reservation-ids-by-holder")
         const val UNBOUGHT_BY_EXPIRY = "reservations-unbought-by-expiry"
 
         private fun memberOf(cursor: ReservationCursor) =
             IndexMembers.soonestFirst(cursor.expiresAt, cursor.reservationId.value)
-
-        private fun eventKey(id: ReservationId, sequenceNumber: Int) = "$id/$sequenceNumber"
     }
 }

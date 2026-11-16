@@ -21,20 +21,6 @@ interface ReservationRepository {
     suspend fun findDue(at: Instant, after: ReservationCursor?, size: Int): Page<Reservation, ReservationCursor>
 
     /**
-     * The reservation's saved events from [fromSequenceNumber] to [toSequenceNumber], in order, or to
-     * its latest if that's earlier. Empty if there are none, which includes a reservation that
-     * doesn't exist.
-     */
-    suspend fun findEvents(
-        reservationId: ReservationId,
-        fromSequenceNumber: Int,
-        toSequenceNumber: Int = Int.MAX_VALUE
-    ): List<ReservationEvent>
-
-    /** The reservation as it was at [version]. Null if it doesn't exist or never had that version. */
-    suspend fun findVersion(id: ReservationId, version: Int): Reservation?
-
-    /**
      * Saves [event] if the reservation is still at the version its command was handled on. A new
      * one is refused with [ActiveReservationExists] if its holder has another that's open when
      * it's requested, which no one reservation could check on its own.

@@ -2,103 +2,108 @@ package io.dfox.commerce.service.backoffice
 
 import com.github.michaelbull.result.*
 import io.dfox.commerce.domain.Page
-import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
-import io.dfox.commerce.domain.catalog.product.ProductRepository
-import io.dfox.commerce.domain.inventory.ReservationRepository
-import io.dfox.commerce.domain.sales.cart.CartRepository
-import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
-import io.dfox.commerce.domain.sales.order.OrderRepository
+import io.dfox.commerce.domain.catalog.attribute.Attribute
+import io.dfox.commerce.domain.catalog.product.Product
+import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.sales.cart.Cart
+import io.dfox.commerce.domain.sales.checkout.Checkout
+import io.dfox.commerce.domain.sales.order.Order
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.backoffice.EntityHistoryServiceError.*
 
 /**
  * Any entity's log, and the entity as it was at any version in it, so the admin can see that an
- * aggregate is its events. It reads across contexts, as the back office does, and each kind of
- * entity reads its own repository.
+ * aggregate is its events. It's a tool for looking into one entity, so it reads the events from
+ * where they're kept for good, through [entityEvents], rather than keeping a copy of them, and
+ * rebuilds a version with the aggregate's own `replay`, as the application would.
  */
 class EntityHistoryService(
-    private val productRepository: ProductRepository,
-    private val attributeRepository: AttributeRepository,
-    private val cartRepository: CartRepository,
-    private val checkoutRepository: CheckoutRepository,
-    private val orderRepository: OrderRepository,
-    private val reservationRepository: ReservationRepository,
+    private val entityEvents: EntityEvents,
     private val serviceLog: ServiceLog
 ) {
-    /**
-     * A page of [entity]'s events, newest first, starting before [before] or from the latest. A
-     * page reads only its own events, so an old page costs no more than a new one.
-     */
+    /** A page of [entity]'s events, newest first, starting before [before] or from the latest */
     suspend fun findEvents(
         entity: EntityRef,
         before: EntityHistoryCursor? = null,
         size: Int = Page.SIZE
     ): Result<Page<EntityEvent, EntityHistoryCursor>, EntityHistoryServiceError> =
-        findLatestVersion(entity)
+        historyOf(entity)
             .toResultOr { EntityNotFound(entity) }
-            .map { latest -> pageOf(entity, latest, before, size) }
+            .map { history -> pageOf(history.events, before, size) }
             .publishError()
 
     /** [entity] as it was straight after its event with sequence number [version] */
     suspend fun findVersion(entity: EntityRef, version: Int): Result<EntityVersionView, EntityHistoryServiceError> =
-        findLatestVersion(entity)
+        historyOf(entity)
             .toResultOr { EntityNotFound(entity) }
-            .andThen { findVersionOf(entity, version).toResultOr { VersionNotFound(entity, version) } }
+            .andThen { history -> history.versionAt(version).toResultOr { VersionNotFound(entity, version) } }
             .publishError()
 
-    /** Up to [size] of [entity]'s events before [before], or from [latest], newest first */
-    private suspend fun pageOf(
-        entity: EntityRef,
-        latest: Int,
-        before: EntityHistoryCursor?,
-        size: Int
-    ): Page<EntityEvent, EntityHistoryCursor> {
+    /** Up to [size] of [events] before [before], or from the latest, newest first */
+    private fun pageOf(events: List<EntityEvent>, before: EntityHistoryCursor?, size: Int): Page<EntityEvent, EntityHistoryCursor> {
         if (size < 1) {
             throw IllegalArgumentException("A page must hold at least one event, not $size")
         }
-        val newest = minOf(before?.sequenceNumber?.minus(1) ?: latest, latest)
-        if (newest < 0) {
-            return Page(emptyList(), null)
-        }
-        val oldest = (newest - size + 1).coerceAtLeast(0)
-        val events = findEventsOf(entity, oldest, newest)
-        return Page(events.reversed(), if (oldest > 0) EntityHistoryCursor(oldest) else null)
+        val newer = events.filter { event -> before == null || event.sequenceNumber < before.sequenceNumber }
+        val page = newer.takeLast(size).reversed()
+        val next = if (newer.size > size) EntityHistoryCursor(page.last().sequenceNumber) else null
+        return Page(page, next)
     }
 
-    /** The sequence number of [entity]'s latest event, or null if there's no such entity */
-    private suspend fun findLatestVersion(entity: EntityRef): Int? =
+    /** [entity]'s events, with how to rebuild it at each, or null if it has none */
+    private suspend fun historyOf(entity: EntityRef): EntityHistory? =
         when (entity) {
-            is EntityRef.Product -> productRepository.findById(entity.id)?.version
-            is EntityRef.Attribute -> attributeRepository.findById(entity.id)?.version
-            is EntityRef.Cart -> cartRepository.findCart(entity.id)?.version
-            is EntityRef.Checkout -> checkoutRepository.findById(entity.id)?.version
-            is EntityRef.Order -> orderRepository.findById(entity.id)?.version
-            is EntityRef.Reservation -> reservationRepository.findReservation(entity.id)?.version
+            is EntityRef.Product ->
+                historyOf(entityEvents.findProductEvents(entity.id), EntityEvent::Product) { events ->
+                    Product.replay(events)?.let(EntityVersionView::Product)
+                }
+            is EntityRef.Attribute ->
+                historyOf(entityEvents.findAttributeEvents(entity.id), EntityEvent::Attribute) { events ->
+                    Attribute.replay(events)?.let(EntityVersionView::Attribute)
+                }
+            is EntityRef.Cart ->
+                historyOf(entityEvents.findCartEvents(entity.id), EntityEvent::Cart) { events ->
+                    Cart.replay(events)?.let(EntityVersionView::Cart)
+                }
+            is EntityRef.Checkout ->
+                historyOf(entityEvents.findCheckoutEvents(entity.id), EntityEvent::Checkout) { events ->
+                    Checkout.replay(events)?.let(EntityVersionView::Checkout)
+                }
+            is EntityRef.Order ->
+                historyOf(entityEvents.findOrderEvents(entity.id), EntityEvent::Order) { events ->
+                    Order.replay(events)?.let(EntityVersionView::Order)
+                }
+            is EntityRef.Reservation ->
+                historyOf(entityEvents.findReservationEvents(entity.id), EntityEvent::Reservation) { events ->
+                    Reservation.replay(events)?.let(EntityVersionView::Reservation)
+                }
         }
 
-    /** [entity]'s events from [from] to [to], oldest first */
-    private suspend fun findEventsOf(entity: EntityRef, from: Int, to: Int): List<EntityEvent> =
-        when (entity) {
-            is EntityRef.Product -> productRepository.findEvents(entity.id, from, to).map(EntityEvent::Product)
-            is EntityRef.Attribute -> attributeRepository.findEvents(entity.id, from, to).map(EntityEvent::Attribute)
-            is EntityRef.Cart -> cartRepository.findEvents(entity.id, from, to).map(EntityEvent::Cart)
-            is EntityRef.Checkout -> checkoutRepository.findEvents(entity.id, from, to).map(EntityEvent::Checkout)
-            is EntityRef.Order -> orderRepository.findEvents(entity.id, from, to).map(EntityEvent::Order)
-            is EntityRef.Reservation ->
-                reservationRepository.findEvents(entity.id, from, to).map(EntityEvent::Reservation)
+    /**
+     * [events], each wrapped as an [EntityEvent] by [wrap], and rebuilt at a version by [replay],
+     * which is given the events up to it. Null if there are none.
+     */
+    private fun <E : Any> historyOf(
+        events: List<E>,
+        wrap: (E) -> EntityEvent,
+        replay: (List<E>) -> EntityVersionView?
+    ): EntityHistory? {
+        if (events.isEmpty()) {
+            return null
         }
+        val wrapped = events.map(wrap)
+        return EntityHistory(wrapped) { version ->
+            if (wrapped.none { it.sequenceNumber == version }) {
+                null
+            }
+            else {
+                replay(events.filterIndexed { index, _ -> wrapped[index].sequenceNumber <= version })
+            }
+        }
+    }
 
-    /** [entity] at [version], or null if it was never at that version */
-    private suspend fun findVersionOf(entity: EntityRef, version: Int): EntityVersionView? =
-        when (entity) {
-            is EntityRef.Product -> productRepository.findVersion(entity.id, version)?.let(EntityVersionView::Product)
-            is EntityRef.Attribute -> attributeRepository.findVersion(entity.id, version)?.let(EntityVersionView::Attribute)
-            is EntityRef.Cart -> cartRepository.findVersion(entity.id, version)?.let(EntityVersionView::Cart)
-            is EntityRef.Checkout -> checkoutRepository.findVersion(entity.id, version)?.let(EntityVersionView::Checkout)
-            is EntityRef.Order -> orderRepository.findVersion(entity.id, version)?.let(EntityVersionView::Order)
-            is EntityRef.Reservation ->
-                reservationRepository.findVersion(entity.id, version)?.let(EntityVersionView::Reservation)
-        }
+    /** An entity's events, oldest first, and the entity at a version, or null if it never had that one */
+    private class EntityHistory(val events: List<EntityEvent>, val versionAt: (Int) -> EntityVersionView?)
 
     private suspend fun <T> Result<T, EntityHistoryServiceError>.publishError(): Result<T, EntityHistoryServiceError> =
         onErr { error -> serviceLog.recordError(error) }

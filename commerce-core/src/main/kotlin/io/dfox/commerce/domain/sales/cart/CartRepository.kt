@@ -22,21 +22,10 @@ interface CartRepository {
     suspend fun findDue(at: Instant, after: CartCursor?, size: Int): Page<Cart, CartCursor>
 
     /**
-     * The cart's saved events from [fromSequenceNumber] to [toSequenceNumber], in order, or to
-     * its latest if that's earlier. Empty if there are none, which includes a cart that doesn't
-     * exist or has expired.
+     * The cart's saved events from [fromSequenceNumber] onwards, in order. Empty if there
+     * are none, which includes a cart that doesn't exist.
      */
-    suspend fun findEvents(
-        cartId: CartId,
-        fromSequenceNumber: Int,
-        toSequenceNumber: Int = Int.MAX_VALUE
-    ): List<CartEvent>
-
-    /**
-     * The cart as it was at [version]. Null if it doesn't exist, has expired or never had that
-     * version.
-     */
-    suspend fun findVersion(id: CartId, version: Int): Cart?
+    suspend fun findEvents(cartId: CartId, fromSequenceNumber: Int): List<CartEvent>
 
     /**
      * Saves [event] if the cart is still at the version its command was handled on. Saving a
