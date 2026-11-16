@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { httpError } from "./apiError";
+import { entityLogPath } from "./EntityLink";
 import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
 import { pagePath, type Page } from "./paging";
@@ -49,7 +50,10 @@ export function ProductHistory({
 
   return (
     <div className="admin-form">
-      <h3>{t("admin.history")}</h3>
+      <div className="section-header">
+        <h3>{t("admin.history")}</h3>
+        <a href={entityLogPath({ kind: "products", id: productId })}>{t("entityLog.showEvents")}</a>
+      </div>
       {state.status === "loading" && <p>{t("loading")}</p>}
       {state.status === "error" && <p>{state.message}</p>}
       {state.status === "loaded" && state.items.length > 0 && (

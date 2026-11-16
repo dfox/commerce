@@ -2,7 +2,7 @@
 
 [← README](../README.md)
 
-Frontends tend to collect libraries: a router, a state library, a data-fetching library, each with its own way of doing things. This one has two simple pages, the shop and the admin page, so it doesn't need any of them. It's React 19 with TypeScript in strict mode, bundled by esbuild, with plain CSS. `useState`, `useEffect` and `fetch` are enough. The two pages are separate bundles and link to each other with plain links. The server serves both, so there's one origin and no CORS or proxy to set up.
+Frontends tend to collect libraries: a router, a state library, a data-fetching library, each with its own way of doing things. This one has three simple pages, the shop, the admin page and the entity log, so it doesn't need any of them. It's React 19 with TypeScript in strict mode, bundled by esbuild, with plain CSS. `useState`, `useEffect` and `fetch` are enough. The pages are separate bundles and link to each other with plain links. The server serves them all, so there's one origin and no CORS or proxy to set up.
 
 ## The server is the source of truth
 
@@ -71,6 +71,18 @@ The admin page has an event log under its columns, which shows the `/events` str
 Events can arrive out of order, through replay or saves happening at the same time. So the log places them by `createdAt` and then sequence number, not by when they arrived. Duplicates from reconnecting are removed by ID, and the log keeps at most 500 events.
 
 `LogEvent` is a union that mirrors `api.Event`, and each type is formatted by its own case. So when someone adds a new event type, `FrontendMirrorTest` fails until `LogEvent` has it, and then it's a compile error until it has a case. An event from a newer server shows as raw JSON, so it isn't lost.
+
+A cart or product ID in the log links to that entity's log, which comes next.
+
+## Entity log
+
+The event log shows everything as it happens, but it's hard to follow one cart through it. So there's an entity log, a page of its own at `/admin/log`, which shows one entity's events and what they built. It needs the whole width of the window, which the admin page's columns don't have room for. You can pick a kind and paste an ID, or follow an ID from the event log or the orders view, or a product's "Show its events" link.
+
+The entity is in the address, as `/admin/log?kind=orders&id=…`, so every ID is a plain link, and the form is a plain `GET` form that builds the same address. That's how we get by without a router: going from an order to its cart is a new page load, the back button goes back to the order, and any entity's log can be bookmarked or sent to someone.
+
+`EntityLog` reads the events newest first, a page at a time with `usePagedList` and `ShowMore`, and formats each with the event log's own `EventDetails`, so a new event type is still one case. Each event has a "Show" button, which loads the entity as it was straight after it, and until one is chosen the latest is shown. The heading above it, "As it was at version 3" for instance, is a `role="status"` region, so choosing a version is announced. IDs in that version link to their own logs, so you can go from an order to its cart, and from the cart to its checkout. "Reload" reads the events and the version again, since the page doesn't follow the stream.
+
+`EntityVersion` in `entityVersion.ts` mirrors the server's wire type, and `VersionDetails` switches over it exhaustively, as the event log does over `LogEvent`. Attribute and reservation events are in `LogEvent` too, though only an entity's log shows them, since `/events` doesn't carry them.
 
 ## Internationalization
 

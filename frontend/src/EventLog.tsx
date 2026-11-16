@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { EntityLink } from "./EntityLink";
 import { formatMoney, type Money } from "./money";
 
 const MAX_EVENTS = 500;
@@ -18,6 +19,8 @@ type PaymentEvent = Common & { reference: string; authorizationId: string };
 type StockEvent = Common & { productId: string; quantity: number };
 type ReturnEvent = Common & { orderId: string; returnId: string };
 type CheckoutEvent = Common & { checkoutId: string };
+type AttributeEvent = Common & { attributeId: string };
+type ReservationEvent = Common & { reservationId: string };
 
 type OrderLine = {
   productId: string;
@@ -116,7 +119,27 @@ export type LogEvent =
       name: string;
       description: string;
       price: Money;
-    });
+    })
+  // Attribute and reservation events only appear in an entity's log, not the stream
+  | (AttributeEvent & { type: "AttributeCreated"; name: string })
+  | (AttributeEvent & { type: "AttributeRenamed"; name: string })
+  | (ReservationEvent & {
+      type: "ReservationRequested";
+      holder: string;
+      lines: { productId: string; quantity: number }[];
+      expiresAt: string;
+    })
+  | (ReservationEvent & { type: "ReservationHeld" })
+  | (ReservationEvent & { type: "ReservationPinned" })
+  | (ReservationEvent & { type: "ReservationUnpinned" })
+  | (ReservationEvent & { type: "ReservationCommitted" })
+  | (ReservationEvent & { type: "ReservationReleased"; reason: "REQUESTED" | "EXPIRED" });
+
+// Distributes over a union, so each case keeps its own fields
+type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
+
+// An event as the server sends it, before the stream adds its id
+export type EventData = WithoutId<LogEvent>;
 
 export type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
@@ -181,9 +204,17 @@ export function EventLog() {
                 <tr key={event.id}>
                   <td>{new Date(event.createdAt).toLocaleTimeString(i18n.language)}</td>
                   <td>{event.type}</td>
-                  <td>{"cartId" in event && <ShortId id={event.cartId} />}</td>
+                  <td>
+                    {"cartId" in event && (
+                      <EntityLink target={{ kind: "carts", id: event.cartId }} />
+                    )}
+                  </td>
                   <td className="number">{event.sequenceNumber}</td>
-                  <td>{"productId" in event && <ShortId id={event.productId} />}</td>
+                  <td>
+                    {"productId" in event && (
+                      <EntityLink target={{ kind: "products", id: event.productId }} />
+                    )}
+                  </td>
                   <td><EventDetails event={event} /></td>
                 </tr>
               ))}
@@ -195,13 +226,17 @@ export function EventLog() {
   );
 }
 
-function EventDetails({ event }: { event: LogEvent }) {
+export function EventDetails({ event }: { event: EventData }) {
   const { t } = useTranslation();
 
   switch (event.type) {
     case "CartCreated":
     case "CartItemRemoved":
     case "CartExpired":
+    case "ReservationHeld":
+    case "ReservationPinned":
+    case "ReservationUnpinned":
+    case "ReservationCommitted":
       return null;
     case "CartItemAdded":
       return (
@@ -357,6 +392,20 @@ function EventDetails({ event }: { event: LogEvent }) {
           ]}
         />
       );
+    case "AttributeCreated":
+    case "AttributeRenamed":
+      return <EventFields fields={[[t("eventLog.details.name"), event.name]]} />;
+    case "ReservationRequested":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.holder"), event.holder],
+            [t("eventLog.details.lines"), event.lines.length],
+          ]}
+        />
+      );
+    case "ReservationReleased":
+      return <EventFields fields={[[t("eventLog.details.reason"), t(`eventLog.details.reasons.${event.reason}`)]]} />;
     default: {
       // Assigning to never makes a missing case a compile error, and at runtime this shows an
       // event from a newer server rather than losing it
@@ -376,8 +425,4 @@ function EventFields({ fields }: { fields: [name: string, value: string | number
       ))}
     </dl>
   );
-}
-
-function ShortId({ id }: { id: string }) {
-  return <code title={id}>{id.slice(0, 8)}</code>;
 }

@@ -37,6 +37,20 @@ data class Attribute private constructor(
                 names = event.names
             )
 
+        /**
+         * The attribute as [events] leave it, which is how a past version is loaded. Null if
+         * there are no events.
+         *
+         * @throws IllegalStateException if the events don't start with [AttributeCreated] and follow on
+         */
+        fun replay(events: List<AttributeEvent>): Attribute? {
+            val first = events.firstOrNull() ?: return null
+            if (first !is AttributeCreated) {
+                throw IllegalStateException("History doesn't start with AttributeCreated: ${first.attributeId}")
+            }
+            return events.drop(1).fold(applyCreate(first), Attribute::applyEvent)
+        }
+
         /** Every problem with [names], reported under `names`, such as `names.es` */
         private fun namesOf(names: Map<String, String>): Result<AttributeNames, List<ValidationError>> =
             collect(listOf(field(Attribute::names, AttributeNames.parse(names).asOneError()))) { (validNames) -> validNames }

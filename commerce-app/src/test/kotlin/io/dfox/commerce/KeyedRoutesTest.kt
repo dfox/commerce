@@ -30,6 +30,7 @@ class KeyedRoutesTest {
                 adminService = dependencies.adminService,
                 returnService = dependencies.returnService,
                 deadLetterService = dependencies.deadLetterService,
+                entityHistoryService = dependencies.entityHistoryService,
                 eventFeed = dependencies.eventFeed
             )
             routes = plugin(RoutingRoot).getAllRoutes().mapNotNull { route ->

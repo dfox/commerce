@@ -69,6 +69,20 @@ data class Checkout private constructor(
             )
 
         /**
+         * The checkout as [events] leave it, which is how a past version is loaded. Null if
+         * there are no events.
+         *
+         * @throws IllegalStateException if the events don't start with [CheckoutStarted] and follow on
+         */
+        fun replay(events: List<CheckoutEvent>): Checkout? {
+            val first = events.firstOrNull() ?: return null
+            if (first !is CheckoutStarted) {
+                throw IllegalStateException("History doesn't start with CheckoutStarted: ${first.checkoutId}")
+            }
+            return events.drop(1).fold(applyStarted(first), Checkout::applyEvent)
+        }
+
+        /**
          * A checkout a store kept, from the properties of one it saved. Only stores may call this
          * (enforced by SourceRulesTest), since everything else changes a checkout through its events.
          */

@@ -317,7 +317,7 @@ export function App() {
     <>
       <ErrorBands errors={errors} onDismiss={dismissError} />
       <main>
-        <PageHeader title={t("appName")} link={{ href: "/admin", label: t("admin.title") }} />
+        <PageHeader title={t("appName")} links={[{ href: "/admin", label: t("admin.title") }]} />
         {notice && <p role="status">{notice}</p>}
         <div className={cartOpen ? "columns" : "columns cart-collapsed"}>
           <ProductList

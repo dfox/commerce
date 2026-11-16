@@ -33,24 +33,25 @@ Every aggregate is saved as its events in its topic, and the topic is the record
 | `Cart` | Its events only. A read rebuilds the cart from them, on top of a snapshot |
 | `Product` | Its events, its current state, and every version it has had, so `findVersion` reads a past version in one go |
 | `InventoryItem` | One product's stock: its events, which are the product's ledger, and its current stock and holds |
-| `Reservation` | Its current state, rebuilt from the `reservations` topic |
-| `Order` | Its current state, and which order each return belongs to. Its events are in the `orders` topic |
-| `Checkout` | Its current state only. Its events are in the `checkouts` topic, which is what it's rebuilt from |
-| `Attribute` | Its current state, indexed by when it was created, for the admin's list. Its events are in the `attributes` topic |
+| `Reservation` | Its events and its current state |
+| `Order` | Its events, its current state, and which order each return belongs to |
+| `Checkout` | Its events and its current state |
+| `Attribute` | Its events and its current state, indexed by when it was created, for the admin's list |
 
 Carts are fully event sourced. Reading a cart finds the latest snapshot and replays only the events saved since. A periodic job, `CartService.updateSnapshots`, brings the snapshots up to date every 5 seconds, so a cart doesn't replay its whole history every time it's read. The repository notes each cart whose events have moved past its snapshot, and the job only reads those.
 
 In a cluster that job runs on one node, while a cart is saved on whichever node owns it. So a save could land while the job is writing a snapshot. To catch that, the job reads the cart's version again after writing, and notes the cart again if it moved. Reads are correct even with an old snapshot, so a snapshot that fails to update is simply reported and tried again on the next run.
 
-The other aggregates keep their current state as well, so reading them doesn't replay anything. Products and stock keep their events too, for the things that need history: a product's past versions, and the stock ledger. The sales are rebuilt from sales' own log, as [Events](events.md) explains.
+The other aggregates keep their current state as well, so reading them doesn't replay anything. They keep their events too, each under its aggregate and sequence number, for the things that need history: the stock ledger, a product's past versions, and the admin's log of any entity, which comes next. The sales are rebuilt from sales' own log, as [Events](events.md) explains.
 
 You might worry about `findEvents` returning a list. Lists that can grow without limit, such as all carts or all orders, come in pages. But `findEvents` reads one aggregate's events, and those only grow with that one aggregate's life, not with the business. Here's how each kind keeps its list short:
 
 | Aggregate | What reads its events | What keeps that short |
 |---|---|---|
 | `Cart` | Every read | A snapshot, so only the events since are replayed |
-| `Product` | The admin's product history | It's read a page at a time, newest first, and each page starts from the kept version before its oldest edit |
-| `InventoryItem` | Nothing outside the repository's tests | Its current state is kept, so its ledger, which grows with every sale, is never replayed |
+| `Product` | The admin's product history and entity log | It's read a page at a time, newest first, and each page starts from the kept version before its oldest edit |
+| `Checkout`, `Order`, `Reservation`, `Attribute` | The admin's entity log | Each changes only a few times in its life, so even rebuilding its latest version replays a handful of events |
+| `InventoryItem` | Nothing outside the repository's tests | Its current state is kept, so its ledger, which grows with every sale, is never replayed. That's why stock has no entity log |
 
 A cart shows each item's product as it was when the shopper added it, so they can see what's changed since. That means reading a past version of every product that has changed, every time the cart is read. Rebuilding it from the product's events would replay its whole history, so a cart of 20 products that are edited often would replay 20 histories on each read. So the repository keeps a copy of every version, under the same key as the event that made it, and `findVersion` reads that one value. It costs a copy of the product for each edit, which is cheap next to a shopper's wait, since products are edited far less often than carts are read. A store written before versions were kept has no copies of the edits made then, so `findVersion` replays those from the events.
 
@@ -58,7 +59,13 @@ The admin's history of a product shows what each edit changed from the version b
 
 Lists are read a page at a time. `OrderRepository.findPage` returns a `Page` that starts after a given place, an `OrderCursor`, instead of every order. The repository keeps a sorted index for this, as a database would. Products are listed by name in each language, which is a different shape from how the catalog keeps them, so their pages come from the [product search](search.md) instead.
 
-Checkouts keep nothing but their state, because nothing reads a checkout's history yet. Its events still go to the `checkouts` topic, so the log and `/events` see every change.
+## An entity's log
+
+Every aggregate is its events, and the clearest way to see that is to look at them. Say a shopper tells you their order came to the wrong total. You can open the order, see `OrderPlaced` and each return after it, and then click any of them to see the order exactly as it was straight after that event. Follow the order's cart from there, and you can watch the cart fill up, item by item.
+
+`EntityHistoryService` gives this for products, attributes, carts, checkouts, orders and reservations. An `EntityRef` names one, as its kind with its own typed ID, so each kind reads its own repository, and every `when` over the kinds is exhaustive. `findEvents` gives a page of its events, newest first, which reads only that page's events, and `findVersion` gives the entity at one version as an `EntityVersionView`. Each repository's `findVersion` rebuilds it with the aggregate's `replay`, which runs the same `applyEvent` as a live change, so what you see at a version is what the application saw. Products read their kept copy instead.
+
+There are a few edges to know about. An expired cart has had its events removed from the store, so its log is not found, even though the carts topic still has it. Stock isn't one of the kinds, since its ledger grows with every sale and a late version would replay all of it. And a store written before checkouts, orders, reservations and attributes kept their events has none for those saved then, so reading their log fails until `./reset.sh` starts the store afresh. The entity log page shows it, as [Frontend](frontend.md#entity-log) describes.
 
 ## Guest carts, and how they expire
 

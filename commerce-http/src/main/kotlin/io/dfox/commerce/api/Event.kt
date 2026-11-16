@@ -49,6 +49,17 @@ import io.dfox.commerce.domain.inventory.StockRemoved
 import io.dfox.commerce.domain.inventory.StockReserved
 import io.dfox.commerce.domain.inventory.StockPinned
 import io.dfox.commerce.domain.inventory.StockUnpinned
+import io.dfox.commerce.domain.catalog.attribute.AttributeCreated
+import io.dfox.commerce.domain.catalog.attribute.AttributeEvent
+import io.dfox.commerce.domain.catalog.attribute.AttributeRenamed
+import io.dfox.commerce.domain.inventory.ReservationCommitted
+import io.dfox.commerce.domain.inventory.ReservationEvent
+import io.dfox.commerce.domain.inventory.ReservationHeld
+import io.dfox.commerce.domain.inventory.ReservationPinned
+import io.dfox.commerce.domain.inventory.ReservationReleased
+import io.dfox.commerce.domain.inventory.ReservationRequested
+import io.dfox.commerce.domain.inventory.ReservationUnpinned
+import io.dfox.commerce.service.backoffice.EntityEvent
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -331,6 +342,63 @@ sealed class Event(val type: String) {
         val description: String,
         val price: Money
     ): Event("ProductUpdated")
+
+    // Attribute and reservation events aren't on the stream, only in an entity's log
+    data class AttributeCreated(
+        val attributeId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val name: String
+    ): Event("AttributeCreated")
+
+    data class AttributeRenamed(
+        val attributeId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val name: String
+    ): Event("AttributeRenamed")
+
+    /** [holder] is whatever the caller chose, such as a cart's ID */
+    data class ReservationRequested(
+        val reservationId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val holder: String,
+        val lines: List<ReservationLine>,
+        val expiresAt: Instant
+    ): Event("ReservationRequested")
+
+    data class ReservationHeld(
+        val reservationId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant
+    ): Event("ReservationHeld")
+
+    data class ReservationPinned(
+        val reservationId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant
+    ): Event("ReservationPinned")
+
+    data class ReservationUnpinned(
+        val reservationId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant
+    ): Event("ReservationUnpinned")
+
+    data class ReservationCommitted(
+        val reservationId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant
+    ): Event("ReservationCommitted")
+
+    /** [reason] is REQUESTED or EXPIRED */
+    data class ReservationReleased(
+        val reservationId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val reason: String
+    ): Event("ReservationReleased")
 }
 
 // Each family is mapped on its own, which keeps every mapping exhaustive, because only each
@@ -619,4 +687,41 @@ private fun PaymentError.code(): String =
         is CaptureNotFound -> "CAPTURE_NOT_FOUND"
         is RefundExceedsCapture -> "REFUND_EXCEEDS_CAPTURE"
         is RefundRefused -> "REFUND_REFUSED"
+    }
+
+fun AttributeEvent.toApi(): Event =
+    when (this) {
+        is AttributeCreated ->
+            Event.AttributeCreated(attributeId = attributeId.value, sequenceNumber, createdAt, name = names.defaultName())
+        is AttributeRenamed ->
+            Event.AttributeRenamed(attributeId = attributeId.value, sequenceNumber, createdAt, name = names.defaultName())
+    }
+
+fun ReservationEvent.toApi(): Event =
+    when (this) {
+        is ReservationRequested ->
+            Event.ReservationRequested(
+                reservationId = reservationId.value,
+                sequenceNumber,
+                createdAt,
+                holder,
+                lines = lines.map { it.toApi() },
+                expiresAt
+            )
+        is ReservationHeld -> Event.ReservationHeld(reservationId = reservationId.value, sequenceNumber, createdAt)
+        is ReservationPinned -> Event.ReservationPinned(reservationId = reservationId.value, sequenceNumber, createdAt)
+        is ReservationUnpinned -> Event.ReservationUnpinned(reservationId = reservationId.value, sequenceNumber, createdAt)
+        is ReservationCommitted -> Event.ReservationCommitted(reservationId = reservationId.value, sequenceNumber, createdAt)
+        is ReservationReleased ->
+            Event.ReservationReleased(reservationId = reservationId.value, sequenceNumber, createdAt, reason = reason.name)
+    }
+
+fun EntityEvent.toApi(): Event =
+    when (this) {
+        is EntityEvent.Product -> event.toApi()
+        is EntityEvent.Attribute -> event.toApi()
+        is EntityEvent.Cart -> event.toApi()
+        is EntityEvent.Checkout -> event.toApi()
+        is EntityEvent.Order -> event.toApi()
+        is EntityEvent.Reservation -> event.toApi()
     }

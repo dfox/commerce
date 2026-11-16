@@ -34,5 +34,19 @@ interface CheckoutRepository {
      */
     suspend fun findCompleting(since: Instant): List<Checkout>
 
+    /**
+     * The checkout's saved events from [fromSequenceNumber] to [toSequenceNumber], in order, or to
+     * its latest if that's earlier. Empty if there are none, which includes a checkout that
+     * doesn't exist.
+     */
+    suspend fun findEvents(
+        checkoutId: CheckoutId,
+        fromSequenceNumber: Int,
+        toSequenceNumber: Int = Int.MAX_VALUE
+    ): List<CheckoutEvent>
+
+    /** The checkout as it was at [version]. Null if it doesn't exist or never had that version. */
+    suspend fun findVersion(id: CheckoutId, version: Int): Checkout?
+
     suspend fun save(event: CheckoutEvent): Result<Unit, CheckoutRepositoryError>
 }

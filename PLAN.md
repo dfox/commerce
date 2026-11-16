@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#67**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#69**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -369,6 +369,14 @@ Right after `./start-cluster.sh`, requests take seconds, because the seed is sti
 **Status:** Accepted. **Area:** search, frontend.
 
 `CartService.findFacets` asks for at most 20 values of each attribute, those most products have first. The catalog's Color has more than that, so a shopper can't pick a rarer color, such as Lilac, until a search or another pick leaves fewer. It keeps the panel short and the count's cost bounded. A fix would be a "Show more" for an attribute, asking for its values alone with a higher limit.
+
+#### #68. An entity's log fails for aggregates saved before their events were kept
+
+**Open** · Back office, storage
+
+Checkouts, orders, reservations and attributes only began keeping their events in the store when the entity log was added. A store written before then has none for those saved earlier, so asking for one's log or a version of it finds the aggregate but not its events, and the repository throws, which the admin sees as a 500. `./reset.sh` puts it right by starting afresh. A product's kept versions had the same problem, and `findVersion` replays from the events when a copy is missing, but there's nothing to fall back on here except the topic.
+
+**Direction.** The repository could report a missing early event as an error the service passes on, so the page can say the log isn't kept for that entity. Reading the aggregate's events back from its topic would fill them in, but a topic can't be read by key, so it would scan the whole partition.
 
 #### #34. The UI doesn't react to other clients' changes
 

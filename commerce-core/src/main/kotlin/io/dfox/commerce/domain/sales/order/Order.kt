@@ -94,6 +94,20 @@ data class Order private constructor(
             )
 
         /**
+         * The order as [events] leave it, which is how a past version is loaded. Null if
+         * there are no events.
+         *
+         * @throws IllegalStateException if the events don't start with [OrderPlaced] and follow on
+         */
+        fun replay(events: List<OrderEvent>): Order? {
+            val first = events.firstOrNull() ?: return null
+            if (first !is OrderPlaced) {
+                throw IllegalStateException("History doesn't start with OrderPlaced: ${first.orderId}")
+            }
+            return events.drop(1).fold(applyPlaced(first), Order::applyEvent)
+        }
+
+        /**
          * An order a store kept, from the properties of one it saved. Only stores may call this
          * (enforced by SourceRulesTest), since everything else changes an order through its events.
          */

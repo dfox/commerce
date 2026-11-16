@@ -108,7 +108,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > - Map errors exhaustively: match the service's wrapper, then the domain error inside it. Status codes: 400 for invalid input, 402 for a declined card, 404 (empty body) for something unknown, 409 for a valid request that conflicts with current state, 503 when payment is unavailable. Treat a `ServiceFailure` or an impossible wrapped error as a bug and throw.
 > - Error bodies are `ApiError`: a sealed class with a stable SCREAMING_SNAKE `code` and only the values needed to word a message. The client owns the wording. Field problems are `FieldProblem` with a dotted path, such as `translations.es.name`.
 > - New domain events need a case in their family's `toApi` for `/events`, and that `when` is exhaustive, so the compiler will point to it.
-> - **Keep the frontend in step.** `api.Event` is mirrored by `LogEvent` in `EventLog.tsx`, `ApiError`/`FieldProblem` by `frontend/src/apiError.ts`, and `api.ProductChange` by `frontend/src/productChange.ts`. Change both sides together. `FrontendMirrorTest` needs an example of every new case, and `checkFrontendMirrors` type checks its examples against the frontend's copies, so a mismatch fails `check`.
+> - **Keep the frontend in step.** `api.Event` is mirrored by `LogEvent` in `EventLog.tsx`, `ApiError`/`FieldProblem` by `frontend/src/apiError.ts`, `api.ProductChange` by `frontend/src/productChange.ts`, and `api.EntityVersion` by `frontend/src/entityVersion.ts`. Change both sides together. `FrontendMirrorTest` needs an example of every new case, and `checkFrontendMirrors` type checks its examples against the frontend's copies, so a mismatch fails `check`.
 
 ---
 
@@ -151,7 +151,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 
 > You're changing the React app in `frontend/`.
 >
-> - React 19 function components and hooks, strict TypeScript, plain CSS. Don't add a router, state library or data-fetching library: `useState`, `useEffect` and `fetch` are enough. The shop (`main.tsx`) and the admin page (`admin.tsx`) are separate bundles.
+> - React 19 function components and hooks, strict TypeScript, plain CSS. Don't add a router, state library or data-fetching library: `useState`, `useEffect` and `fetch` are enough. The shop (`main.tsx`), the admin page (`admin.tsx`) and the entity log (`log.tsx`) are separate bundles.
 > - **The server is the source of truth.** After every action, reload what it could have affected, whether or not it worked, and ignore mutation responses. Don't predict state or do money arithmetic on the client: format what the server sends with `formatMoney`, and use `parseMoneyInput` for typed prices, which keeps them as exact decimal strings.
 > - A list the server pages is read with `usePagedList` and shown with `ShowMore`, and reloads through it, so it keeps as many items as it showed.
 - Model loading state as a discriminated union on `status` (`loading`, `error`, `loaded`). Cancel requests with `AbortController` in effect cleanups. Make requests through `apiFetch`, which sends `Accept-Language`.

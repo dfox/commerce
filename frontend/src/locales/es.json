@@ -85,7 +85,8 @@
     "showMoreDeadLetters": "Mostrar más cartas muertas",
     "showMoreAttributes": "Mostrar más atributos",
     "showMoreSales": "Mostrar más ventas",
-    "showMoreVersions": "Mostrar versiones anteriores"
+    "showMoreVersions": "Mostrar versiones anteriores",
+    "showMoreEvents": "Mostrar eventos anteriores"
   },
   "admin": {
     "title": "Administración",
@@ -244,7 +245,9 @@
         "EXPIRED": "caducada",
         "CART_CHANGED": "carrito modificado"
       },
-      "restock": "Reposición"
+      "restock": "Reposición",
+      "holder": "Titular",
+      "lines": "Líneas"
     },
     "status": {
       "connecting": "Conectando…",
@@ -341,6 +344,80 @@
     "deadLetterClosed": "Esta carta muerta ya se reenvió o se descartó",
     "deadLetterChanged": "Otra persona se ocupó de esta carta muerta al mismo tiempo",
     "earlierDeadLetterWaiting": "La carta muerta {{id}} tiene la misma clave y es anterior, así que ocúpate de ella primero",
-    "replayFailed": "El reenvío falló: {{reason}}"
+    "replayFailed": "El reenvío falló: {{reason}}",
+    "loadEntityLog": "No se pudo cargar el registro",
+    "loadEntityVersion": "No se pudo cargar esa versión"
+  },
+  "entityLog": {
+    "title": "Registro de entidades",
+    "kind": "Tipo",
+    "id": "ID",
+    "show": "Mostrar",
+    "choose": "Elige un tipo de entidad y pega su ID, o sigue un ID en otra parte de la página, para ver todos los eventos que la forman.",
+    "reload": "Recargar",
+    "eventsOf": "Eventos de {{id}}",
+    "notFound": "No hay ningún registro de {{kind}} con ese ID. Los eventos de un carrito caducado ya no están en el almacén.",
+    "showVersion": "Mostrar la versión {{version}}",
+    "atVersion": "Tal como estaba en la versión {{version}}",
+    "showEvents": "Mostrar sus eventos",
+    "openLog": "Mostrar el registro de {{kind}} {{id}}",
+    "cartItem": "{{quantity}} en la versión {{version}} del producto",
+    "line": "{{quantity}} a {{price}} cada uno de",
+    "kinds": {
+      "products": "Productos",
+      "attributes": "Atributos",
+      "carts": "Carritos",
+      "checkouts": "Compras",
+      "orders": "Pedidos",
+      "reservations": "Reservas"
+    },
+    "kindNames": {
+      "products": "producto",
+      "attributes": "atributo",
+      "carts": "carrito",
+      "checkouts": "compra",
+      "orders": "pedido",
+      "reservations": "reserva"
+    },
+    "fields": {
+      "none": "Ninguno",
+      "sku": "SKU",
+      "name": "Nombre",
+      "description": "Descripción",
+      "price": "Precio",
+      "attributes": "Atributos",
+      "names": "Nombres",
+      "createdAt": "Creado",
+      "updatedAt": "Último cambio",
+      "checkout": "Compra",
+      "items": "Artículos",
+      "status": "Estado",
+      "cart": "Carrito",
+      "cartVersion": "Versión del carrito",
+      "reservation": "Reserva",
+      "total": "Total",
+      "expiresAt": "Caduca",
+      "completionBeganAt": "Pago iniciado",
+      "lines": "Líneas",
+      "placedAt": "Realizado",
+      "capture": "Cobro",
+      "returns": "Devoluciones",
+      "holder": "Titular",
+      "requestedAt": "Solicitada"
+    },
+    "checkoutStatuses": {
+      "ACTIVE": "Activo",
+      "COMPLETING": "Pagando",
+      "COMPLETED": "Completado",
+      "ENDED": "Terminado"
+    },
+    "reservationStatuses": {
+      "HOLDING": "Reteniendo",
+      "ACTIVE": "Retenida",
+      "PINNED": "Fijada",
+      "COMMITTED": "Confirmada",
+      "RELEASED": "Liberada"
+    },
+    "backToAdmin": "Volver a la administración"
   }
 }

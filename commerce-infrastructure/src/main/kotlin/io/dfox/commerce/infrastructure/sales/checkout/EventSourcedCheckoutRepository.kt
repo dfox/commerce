@@ -18,10 +18,11 @@ import io.dfox.commerce.domain.Page
 import kotlin.time.Instant
 
 /**
- * Checkouts saved as their events in the checkouts topic, with each one's current state kept in
- * the store. Checkouts are locked optimistically, as carts and orders are: a change is saved only
- * if the checkout is still at the version its command was handled on, and that check is what lets
- * only one request begin paying. What other contexts should hear of a change is published afterwards,
+ * Checkouts saved as their events in the checkouts topic, with each one's current state and its
+ * events kept in the store, each event under its own key, for the admin's log of it. Checkouts
+ * are locked optimistically, as carts and orders are: a change is saved only if the checkout is
+ * still at the version its command was handled on, and that check is what lets only one request
+ * begin paying. What other contexts should hear of a change is published afterwards,
  * from the checkouts topic, by an `IntegrationEventTranslator`.
  *
  * Active checkouts are indexed by when they expire, so a sweep reads only those that are due, and
@@ -60,6 +61,24 @@ class EventSourcedCheckoutRepository(
         read {
             val keys = store.findMembers(COMPLETING, after = null, limit = Int.MAX_VALUE)
             store.findAll(CHECKOUTS, keys).values.filter { it.isCompletingSince(since) }
+        }
+
+    override suspend fun findEvents(checkoutId: CheckoutId, fromSequenceNumber: Int, toSequenceNumber: Int): List<CheckoutEvent> =
+        read(checkoutId) {
+            val current = store.find(CHECKOUTS, checkoutId.toString())
+            if (current == null) {
+                emptyList()
+            }
+            else {
+                findEvents(checkoutId, fromSequenceNumber.coerceAtLeast(0)..minOf(toSequenceNumber, current.version))
+            }
+        }
+
+    // A checkout's sequence numbers start at 0, so version n is its first n + 1 events
+    override suspend fun findVersion(id: CheckoutId, version: Int): Checkout? =
+        read(id) {
+            val current = store.find(CHECKOUTS, id.toString())
+            if (current == null || version !in 0..current.version) null else Checkout.replay(findEvents(id, 0..version))
         }
 
     override suspend fun save(event: CheckoutEvent): Result<Unit, CheckoutRepositoryError> =
@@ -104,6 +123,7 @@ class EventSourcedCheckoutRepository(
             checkout.applyEvent(event)
         }
         batch.put(CHECKOUTS, key, applied)
+        batch.put(EVENTS, eventKey(event.checkoutId, event.sequenceNumber), event)
         batch.index(COMPLETING, key, present = applied.status == CheckoutStatus.Completing)
         // Only active checkouts can expire, which one can be again after an abandoned payment
         batch.index(ACTIVE_BY_EXPIRY, memberOf(CheckoutCursor.of(applied)), present = applied.status == CheckoutStatus.Active)
@@ -116,12 +136,21 @@ class EventSourcedCheckoutRepository(
         }
     }
 
+    private suspend fun findEvents(id: CheckoutId, sequenceNumbers: IntRange): List<CheckoutEvent> {
+        val keys = sequenceNumbers.map { eventKey(id, it) }
+        val found = store.findAll(EVENTS, keys)
+        return keys.map { key -> found[key] ?: throw IllegalStateException("No event $key, though its checkout is past it") }
+    }
+
     companion object {
         val CHECKOUTS = ValueSpec<Checkout>("checkouts")
+        val EVENTS = ValueSpec<CheckoutEvent>("checkout-events")
         val OPEN_BY_CART = ValueSpec<String>("open-checkout-ids-by-cart")
         const val ACTIVE_BY_EXPIRY = "checkouts-active-by-expiry"
         const val COMPLETING = "checkouts-completing"
 
         private fun memberOf(cursor: CheckoutCursor) = IndexMembers.soonestFirst(cursor.expiresAt, cursor.checkoutId.value)
+
+        private fun eventKey(id: CheckoutId, sequenceNumber: Int) = "$id/$sequenceNumber"
     }
 }

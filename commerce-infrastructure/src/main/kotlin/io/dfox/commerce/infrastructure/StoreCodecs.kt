@@ -3,13 +3,17 @@ package io.dfox.commerce.infrastructure
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.getOrElse
+import io.dfox.commerce.infrastructure.avro.AttributeAvro
 import io.dfox.commerce.infrastructure.avro.AvroCodec
 import io.dfox.commerce.infrastructure.avro.AvroMapping
 import io.dfox.commerce.infrastructure.avro.CartAvro
+import io.dfox.commerce.infrastructure.avro.CheckoutAvro
 import io.dfox.commerce.infrastructure.avro.InventoryAvro
+import io.dfox.commerce.infrastructure.avro.OrderAvro
 import io.dfox.commerce.infrastructure.avro.PaymentWebhookAvro
 import io.dfox.commerce.infrastructure.avro.PaymentsAvro
 import io.dfox.commerce.infrastructure.avro.ProductAvro
+import io.dfox.commerce.infrastructure.avro.ReservationAvro
 import io.dfox.commerce.infrastructure.avro.StockAvro
 import io.dfox.commerce.infrastructure.avro.StoredAttributeAvro
 import io.dfox.commerce.infrastructure.avro.StoredCartAvro
@@ -54,18 +58,22 @@ object StoreCodecs {
         state(EventSourcedProductRepository.VERSIONS, StoredProductAvro),
         event(EventSourcedProductRepository.EVENTS, ProductAvro),
         state(EventSourcedAttributeRepository.ATTRIBUTES, StoredAttributeAvro),
+        event(EventSourcedAttributeRepository.EVENTS, AttributeAvro),
         state(EventSourcedCartRepository.SNAPSHOTS, StoredCartAvro),
         event(EventSourcedCartRepository.EVENTS, CartAvro),
         number(EventSourcedCartRepository.VERSIONS),
         number(EventSourcedCartRepository.EXPIRED),
         state(EventSourcedCheckoutRepository.CHECKOUTS, StoredCheckoutAvro),
+        event(EventSourcedCheckoutRepository.EVENTS, CheckoutAvro),
         text(EventSourcedCheckoutRepository.OPEN_BY_CART),
         state(EventSourcedOrderRepository.ORDERS, StoredOrderAvro),
+        event(EventSourcedOrderRepository.EVENTS, OrderAvro),
         text(EventSourcedOrderRepository.ORDER_IDS_BY_RETURN),
         state(EventSourcedInventoryRepository.ITEMS, StoredInventoryItemAvro),
         event(EventSourcedInventoryRepository.EVENTS, StockAvro),
         event(EventSourcedInventoryRepository.RETURNS, StockAvro),
         state(EventSourcedReservationRepository.RESERVATIONS, StoredReservationAvro),
+        event(EventSourcedReservationRepository.EVENTS, ReservationAvro),
         text(EventSourcedReservationRepository.LATEST_BY_HOLDER),
         event(EventSourcedRestockRepository.RESTOCKS, InventoryAvro),
         event(EventSourcedRefundRepository.OUTCOMES, PaymentsAvro),

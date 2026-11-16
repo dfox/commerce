@@ -189,6 +189,7 @@ class ServerTest {
                 adminService = dependencies.adminService,
                 returnService = dependencies.returnService,
                 deadLetterService = dependencies.deadLetterService,
+                entityHistoryService = dependencies.entityHistoryService,
                 eventFeed = dependencies.eventFeed
             )
         }
@@ -233,6 +234,7 @@ class ServerTest {
                 adminService = dependencies.adminService,
                 returnService = dependencies.returnService,
                 deadLetterService = dependencies.deadLetterService,
+                entityHistoryService = dependencies.entityHistoryService,
                 eventFeed = dependencies.eventFeed
             )
         }
@@ -1766,6 +1768,15 @@ class ServerTest {
     }
 
     @Test
+    fun `the entity log is a page of its own beside the admin page`() = serverTest {
+        val response = client.get("/admin/log?kind=orders&id=${OrderId.random()}")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertTrue(response.bodyAsText().contains("/log.js"))
+        assertEquals(HttpStatusCode.OK, client.get("/log.js").status)
+    }
+
+    @Test
     fun `root still serves the shop rather than the admin page`() = serverTest {
         assertTrue(client.get("/").bodyAsText().contains("/main.js"))
     }
@@ -2000,6 +2011,27 @@ class ServerTest {
     @Test
     fun `admin product history returns not found for an unknown product`() = serverTest {
         assertEquals(HttpStatusCode.NotFound, client.get("/admin/products/${ProductId.random()}/history").status)
+    }
+
+    @Test
+    fun `an entity's log gives its events newest first, and the entity at any of them`() = serverTest {
+        val events = commerceObjectMapper.readTree(client.get("/admin/entities/carts/$cartId/events").bodyAsText())
+        val version = client.get("/admin/entities/carts/$cartId/versions/1")
+
+        assertEquals(listOf(2, 1, 0), events["items"].map { it["sequenceNumber"].asInt() })
+        assertEquals(listOf("CartItemAdded", "CartItemAdded", "CartCreated"), events["items"].map { it["type"].asText() })
+        assertTrue(events["next"].isNull)
+        assertEquals(HttpStatusCode.OK, version.status)
+        val cart = commerceObjectMapper.readTree(version.bodyAsText())
+        assertEquals("Cart", cart["type"].asText())
+        assertEquals(listOf(productA.toString()), cart["items"].map { it["productId"].asText() })
+    }
+
+    @Test
+    fun `an entity's log returns not found for an unknown entity or version, and bad request for an unknown kind`() = serverTest {
+        assertEquals(HttpStatusCode.NotFound, client.get("/admin/entities/orders/${OrderId.random()}/events").status)
+        assertEquals(HttpStatusCode.NotFound, client.get("/admin/entities/carts/$cartId/versions/3").status)
+        assertEquals(HttpStatusCode.BadRequest, client.get("/admin/entities/payments/$cartId/events").status)
     }
 
     @Test

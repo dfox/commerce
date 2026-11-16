@@ -1,6 +1,24 @@
 package io.dfox.commerce.api
 
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.catalog.attribute.Attribute
+import io.dfox.commerce.domain.catalog.attribute.AttributeCreated
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.attribute.AttributeNames
+import io.dfox.commerce.domain.catalog.attribute.AttributeRenamed
+import io.dfox.commerce.domain.catalog.product.Product
+import io.dfox.commerce.domain.inventory.Reservation
+import io.dfox.commerce.domain.inventory.ReservationCommitted
+import io.dfox.commerce.domain.inventory.ReservationHeld
+import io.dfox.commerce.domain.inventory.ReservationLine
+import io.dfox.commerce.domain.inventory.ReservationPinned
+import io.dfox.commerce.domain.inventory.ReservationReleased
+import io.dfox.commerce.domain.inventory.ReservationRequested
+import io.dfox.commerce.domain.inventory.ReservationUnpinned
+import io.dfox.commerce.domain.sales.cart.Cart
+import io.dfox.commerce.domain.sales.checkout.Checkout
+import io.dfox.commerce.domain.sales.order.Order
+import io.dfox.commerce.service.backoffice.EntityVersionView
 import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.product.ProductUpdated
@@ -97,6 +115,35 @@ class FrontendMirrorTest {
         mapOf(ProductTranslations.DEFAULT_LOCALE to ProductText.of("Lamp", "A lamp").unwrap())
     ).unwrap()
     private val returnLines = listOf(DomainReturnLine(productId, quantity = 1, unitPrice = twenty))
+    private val attributeId = AttributeId.random()
+    private val names = AttributeNames.parse(mapOf("en" to "Color")).unwrap()
+    private val reservationLines = listOf(ReservationLine(productId, quantity = 2))
+    private val productCreated = ProductCreated(
+        productId,
+        createdAt = at,
+        Sku.of("KIT-1").unwrap(),
+        translations,
+        attributes = ProductAttributes.NONE,
+        price = twenty
+    )
+    private val checkoutStarted = CheckoutStarted(
+        checkoutId,
+        createdAt = at,
+        cartId,
+        cartVersion = 2,
+        reservationId,
+        lines = listOf(CheckoutLine(productId, 2, twenty)),
+        expiresAt = at + 10.minutes
+    )
+    private val orderPlaced = OrderPlaced(
+        orderId,
+        createdAt = at,
+        cartId,
+        lines = listOf(
+            DomainOrderLine(productId, Sku.of("KIT-1").unwrap(), translations, quantity = 2, unitPrice = twenty)
+        ),
+        captureId = "cap_1"
+    )
 
     private val apiErrors: List<ApiError> = DeclineReason.entries.map { reason -> ApiError.PaymentDeclined(reason.name) } +
         listOf(
@@ -155,7 +202,7 @@ class FrontendMirrorTest {
 
     /** Mapped from domain events, so that every reason and error code is one the server really sends */
     private val events: List<Event> = cartEvents() + stockEvents() + checkoutEvents() + productEvents() +
-        orderEvents() + paymentEvents()
+        orderEvents() + paymentEvents() + attributeEvents() + reservationEvents()
 
     private fun cartEvents() =
         listOf(
@@ -188,15 +235,7 @@ class FrontendMirrorTest {
     private fun checkoutEvents() =
         (
             listOf(
-                CheckoutStarted(
-                    checkoutId,
-                    createdAt = at,
-                    cartId,
-                    cartVersion = 2,
-                    reservationId,
-                    lines = listOf(CheckoutLine(productId, 2, twenty)),
-                    expiresAt = at + 10.minutes
-                ),
+                checkoutStarted,
                 CheckoutCompletionBegan(checkoutId, sequenceNumber = 1, createdAt = at),
                 CheckoutCompletionAbandoned(checkoutId, sequenceNumber = 2, createdAt = at),
                 CheckoutCompleted(checkoutId, sequenceNumber = 2, createdAt = at, reservationId)
@@ -207,14 +246,7 @@ class FrontendMirrorTest {
 
     private fun productEvents() =
         listOf(
-            ProductCreated(
-                productId,
-                createdAt = at,
-                Sku.of("KIT-1").unwrap(),
-                translations,
-                attributes = ProductAttributes.NONE,
-                price = twenty
-            ),
+            productCreated,
             ProductUpdated(
                 productId,
                 sequenceNumber = 1,
@@ -227,15 +259,7 @@ class FrontendMirrorTest {
 
     private fun orderEvents() =
         listOf(
-            OrderPlaced(
-                orderId,
-                createdAt = at,
-                cartId,
-                lines = listOf(
-                    DomainOrderLine(productId, Sku.of("KIT-1").unwrap(), translations, quantity = 2, unitPrice = twenty)
-                ),
-                captureId = "cap_1"
-            ),
+            orderPlaced,
             ReturnStarted(orderId, sequenceNumber = 1, createdAt = at, returnId, returnLines),
             ReturnRestocked(orderId, sequenceNumber = 2, createdAt = at, returnId, captureId = "cap_1", amount = twenty),
             ReturnRefunded(orderId, sequenceNumber = 3, createdAt = at, returnId, refundId = "re_1", returnLines),
@@ -276,6 +300,68 @@ class FrontendMirrorTest {
         ).map { it.toApi() }
     }
 
+    private fun attributeEvents() =
+        listOf(
+            AttributeCreated(attributeId, createdAt = at, names),
+            AttributeRenamed(attributeId, sequenceNumber = 1, createdAt = at, names)
+        ).map { it.toApi() }
+
+    private fun reservationEvents() =
+        (
+            listOf(
+                ReservationRequested(reservationId, createdAt = at, holder = "cart-1", reservationLines, expiresAt = at + 10.minutes),
+                ReservationHeld(reservationId, sequenceNumber = 1, createdAt = at),
+                ReservationPinned(reservationId, sequenceNumber = 2, createdAt = at),
+                ReservationUnpinned(reservationId, sequenceNumber = 3, createdAt = at),
+                ReservationCommitted(reservationId, sequenceNumber = 4, createdAt = at)
+            ) + ReleaseReason.entries.map { reason ->
+                ReservationReleased(reservationId, sequenceNumber = 4, createdAt = at, reason)
+            }
+        ).map { it.toApi() }
+
+    /** Rebuilt from events, as the service rebuilds them, with every status each kind can have */
+    private fun entityVersions(): List<EntityVersion> {
+        val product = Product.applyCreate(productCreated)
+        val attribute = Attribute.applyCreate(AttributeCreated(attributeId, createdAt = at, names))
+        val cartCreated = CartCreated(cartId, at)
+        val cart = Cart.applyCreate(cartCreated)
+            .applyEvent(CartItemAdded(cartId, sequenceNumber = 1, createdAt = at, productId, productVersion = 2, quantity = 3))
+            .applyEvent(CartCheckoutStarted(cartId, sequenceNumber = 2, createdAt = at, checkoutId))
+        val checkout = Checkout.applyStarted(checkoutStarted)
+        val checkouts = listOf(
+            checkout,
+            checkout.applyEvent(CheckoutCompletionBegan(checkoutId, sequenceNumber = 1, createdAt = at)),
+            checkout.applyEvent(CheckoutCompletionBegan(checkoutId, sequenceNumber = 1, createdAt = at))
+                .applyEvent(CheckoutCompleted(checkoutId, sequenceNumber = 2, createdAt = at, reservationId))
+        ) + EndReason.entries.map { reason ->
+            checkout.applyEvent(CheckoutEnded(checkoutId, sequenceNumber = 1, createdAt = at, reason))
+        }
+        val order = Order.applyPlaced(orderPlaced)
+            .applyEvent(ReturnStarted(orderId, sequenceNumber = 1, createdAt = at, returnId, returnLines))
+        val reservation = Reservation.applyRequested(
+            ReservationRequested(reservationId, createdAt = at, holder = "cart-1", reservationLines, expiresAt = at + 10.minutes)
+        )
+        val held = reservation.applyEvent(ReservationHeld(reservationId, sequenceNumber = 1, createdAt = at))
+        val pinned = held.applyEvent(ReservationPinned(reservationId, sequenceNumber = 2, createdAt = at))
+        val reservations = listOf(
+            reservation,
+            held,
+            pinned,
+            pinned.applyEvent(ReservationCommitted(reservationId, sequenceNumber = 3, createdAt = at))
+        ) + ReleaseReason.entries.map { reason ->
+            reservation.applyEvent(ReservationReleased(reservationId, sequenceNumber = 1, createdAt = at, reason))
+        }
+        return (
+            listOf(
+                EntityVersionView.Product(product),
+                EntityVersionView.Attribute(attribute),
+                EntityVersionView.Cart(Cart.applyCreate(cartCreated)),
+                EntityVersionView.Cart(cart),
+                EntityVersionView.Order(order)
+            ) + checkouts.map(EntityVersionView::Checkout) + reservations.map(EntityVersionView::Reservation)
+        ).map { it.toApi(emptyList()) }
+    }
+
     /** Fails naming the cases of [family] that [examples] leaves out */
     private fun <T : Any> assertCoversEveryCase(family: KClass<T>, examples: List<T>) {
         assertEquals(emptySet(), family.sealedSubclasses.toSet() - examples.map { it::class }.toSet())
@@ -287,6 +373,7 @@ class FrontendMirrorTest {
         assertCoversEveryCase(FieldProblem::class, fieldProblems)
         assertCoversEveryCase(ProductChange::class, productChanges)
         assertCoversEveryCase(Event::class, events)
+        assertCoversEveryCase(EntityVersion::class, entityVersions())
     }
 
     @Test
@@ -299,6 +386,7 @@ class FrontendMirrorTest {
             // Written by FrontendMirrorTest. Each example is what the server writes, and type checking
             // this file fails if the frontend's copy of its type doesn't match.
             import type { ApiError, ServerFieldProblem } from "$sources/apiError";
+            import type { EntityVersion } from "$sources/entityVersion";
             import type { LogEvent } from "$sources/EventLog";
             import type { ProductChange } from "$sources/productChange";
 
@@ -315,7 +403,8 @@ class FrontendMirrorTest {
                 examples("apiErrors", "ApiError", "code", apiErrors.map { it to it.code }),
                 examples("fieldProblems", "ServerFieldProblem", "error", fieldProblems.map { it to it.error }),
                 examples("productChanges", "ProductChange", "type", productChanges.map { it to it.type }),
-                examples("events", "Sent<LogEvent>", "type", events.map { it to it.type }, union = "LogEvent")
+                examples("events", "Sent<LogEvent>", "type", events.map { it to it.type }, union = "LogEvent"),
+                examples("entityVersions", "EntityVersion", "type", entityVersions().map { it to it.type })
             ).joinToString(separator = "\n\n", postfix = "\n")
         )
     }

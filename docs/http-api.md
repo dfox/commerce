@@ -41,9 +41,11 @@ The API serves two audiences: the shop, used by shoppers, and the admin page. He
 | `POST /admin/products` | Create a product, with no stock, and its values for each attribute, as `"attributes":[{"attributeId":…,"values":["Blue"]}]`. Returns 201. 400 `ATTRIBUTES_NOT_FOUND` naming any attribute that doesn't exist. |
 | `PUT /admin/products/{id}` | Change a product's translations, attributes and price, sending the version that was read. An attribute that isn't listed, or has no values, is one the product no longer has. |
 | `GET /admin/products/{id}/history` | A page of the product's versions, latest first, each with what changed from the one before, in the request's language |
+| `GET /admin/entities/{kind}/{id}/events` | A page of an entity's events, newest first, as they're written on `/events`. The kind is `products`, `attributes`, `carts`, `checkouts`, `orders` or `reservations`, and any other is a 400. 404 for an entity that doesn't exist, which includes an expired cart |
+| `GET /admin/entities/{kind}/{id}/versions/{version}` | The entity as it was straight after its event with that sequence number, with a `type` saying its kind and any text in the request's language. 404 for a version it never had |
 | `POST /admin/products/{id}/stock/receive` | Add stock |
 | `POST /admin/products/{id}/stock/remove` | Remove stock that isn't reserved |
-| `GET /`, `GET /admin` | The shop and the admin page, from static resources |
+| `GET /`, `GET /admin`, `GET /admin/log` | The shop, the admin page and the entity log, from static resources |
 
 Checkout actions are `POST` sub-resources, such as `/complete` and `/cancel`. Paying for a checkout is a command, and it doesn't fit neatly into replacing the checkout's state with a `PUT` *(inferred)*. Mutations return the full updated cart or checkout.
 
@@ -51,7 +53,7 @@ The `api` package has its own wire types, separate from the domain ones. That wa
 
 ## Long lists come in pages
 
-A store with 12 products can send them all at once. A store with 12,000 can't, and its order history grows every day. So the product, order and sales lists, and a product's history, each return a page of at most 50, as `{"items":[…],"next":"…"}`. To get the next page, the client sends `next` back as `?after=…`. On the last page, `next` is null.
+A store with 12 products can send them all at once. A store with 12,000 can't, and its order history grows every day. So the product, order and sales lists, a product's history and an entity's log each return a page of at most 50, as `{"items":[…],"next":"…"}`. To get the next page, the client sends `next` back as `?after=…`. On the last page, `next` is null.
 
 A page starts after a place in the list, not after a count of items. `next` is the last item's place in the list's order: its name and SKU for products, when it was placed plus its ID for orders, and its units sold plus its ID for sales. Think about what an offset would do here. If the admin is looking at orders 51 to 100 and a new order comes in, every order shifts down by one, and the next page shows order 100 again. Starting after a place avoids that, so nothing is shown twice or skipped. It also means a database could read a page straight from an index.
 

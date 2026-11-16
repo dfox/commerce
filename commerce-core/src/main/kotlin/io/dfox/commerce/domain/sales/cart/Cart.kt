@@ -58,6 +58,20 @@ class Cart private constructor(
             applyCreate(create(id, createdAt))
 
         /**
+         * The cart as [events] leave it, which is how a past version is loaded. Null if
+         * there are no events.
+         *
+         * @throws IllegalStateException if the events don't start with [CartCreated] and follow on
+         */
+        fun replay(events: List<CartEvent>): Cart? {
+            val first = events.firstOrNull() ?: return null
+            if (first !is CartCreated) {
+                throw IllegalStateException("History doesn't start with CartCreated: ${first.id}")
+            }
+            return events.drop(1).fold(applyCreate(first), Cart::applyEvent)
+        }
+
+        /**
          * A cart a store kept, from the properties of one it saved. Only stores may call this
          * (enforced by SourceRulesTest), since everything else changes a cart through its events.
          */

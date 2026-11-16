@@ -17,5 +17,19 @@ interface OrderRepository {
     /** The order that the return belongs to, or null if no order has it */
     suspend fun findByReturn(returnId: ReturnId): Order?
 
+    /**
+     * The order's saved events from [fromSequenceNumber] to [toSequenceNumber], in order, or to
+     * its latest if that's earlier. Empty if there are none, which includes an order that
+     * doesn't exist.
+     */
+    suspend fun findEvents(
+        orderId: OrderId,
+        fromSequenceNumber: Int,
+        toSequenceNumber: Int = Int.MAX_VALUE
+    ): List<OrderEvent>
+
+    /** The order as it was at [version]. Null if it doesn't exist or never had that version. */
+    suspend fun findVersion(id: OrderId, version: Int): Order?
+
     suspend fun save(event: OrderEvent): Result<Unit, OrderRepositoryError>
 }

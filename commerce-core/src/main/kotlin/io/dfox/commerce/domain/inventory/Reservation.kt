@@ -110,6 +110,20 @@ data class Reservation private constructor(
             )
 
         /**
+         * The reservation as [events] leave it, which is how a past version is loaded. Null if
+         * there are no events.
+         *
+         * @throws IllegalStateException if the events don't start with [ReservationRequested] and follow on
+         */
+        fun replay(events: List<ReservationEvent>): Reservation? {
+            val first = events.firstOrNull() ?: return null
+            if (first !is ReservationRequested) {
+                throw IllegalStateException("History doesn't start with ReservationRequested: ${first.reservationId}")
+            }
+            return events.drop(1).fold(applyRequested(first), Reservation::applyEvent)
+        }
+
+        /**
          * A reservation a store kept, from the properties of one it saved. Only stores may call
          * this (enforced by SourceRulesTest), since everything else changes it through its events.
          */

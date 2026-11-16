@@ -17,12 +17,12 @@ import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.ValueSpec
 
 /**
- * Orders saved as their events in the orders topic, with each one's current state kept in the
- * store. Orders are locked optimistically, as carts are: a change is saved only if the order is
- * still at the version its command was handled on. What other contexts should hear of a change is
- * published afterwards, from the orders topic, by an `IntegrationEventTranslator`. Orders are
- * indexed newest first, so a page is read from its
- * starting place rather than by sorting every order, and each return names its order, so finding
+ * Orders saved as their events in the orders topic, with each one's current state and its events
+ * kept in the store, each event under its own key, for the admin's log of it. Orders are locked
+ * optimistically, as carts are: a change is saved only if the order is still at the version its
+ * command was handled on. What other contexts should hear of a change is published afterwards,
+ * from the orders topic, by an `IntegrationEventTranslator`. Orders are indexed newest first, so a
+ * page is read from its starting place rather than by sorting every order, and each return names its order, so finding
  * an order by a return reads one key.
  */
 class EventSourcedOrderRepository(
@@ -49,6 +49,24 @@ class EventSourcedOrderRepository(
     override suspend fun findByReturn(returnId: ReturnId): Order? =
         read {
             store.find(ORDER_IDS_BY_RETURN, returnId.toString())?.let { orderId -> store.find(ORDERS, orderId) }
+        }
+
+    override suspend fun findEvents(orderId: OrderId, fromSequenceNumber: Int, toSequenceNumber: Int): List<OrderEvent> =
+        read(orderId) {
+            val current = store.find(ORDERS, orderId.toString())
+            if (current == null) {
+                emptyList()
+            }
+            else {
+                findEvents(orderId, fromSequenceNumber.coerceAtLeast(0)..minOf(toSequenceNumber, current.version))
+            }
+        }
+
+    // An order's sequence numbers start at 0, so version n is its first n + 1 events
+    override suspend fun findVersion(id: OrderId, version: Int): Order? =
+        read(id) {
+            val current = store.find(ORDERS, id.toString())
+            if (current == null || version !in 0..current.version) null else Order.replay(findEvents(id, 0..version))
         }
 
     override suspend fun save(event: OrderEvent): Result<Unit, OrderRepositoryError> =
@@ -92,14 +110,24 @@ class EventSourcedOrderRepository(
             batch.put(ORDER_IDS_BY_RETURN, event.returnId.toString(), key)
         }
         batch.put(ORDERS, key, applied)
+        batch.put(EVENTS, eventKey(event.orderId, event.sequenceNumber), event)
+    }
+
+    private suspend fun findEvents(id: OrderId, sequenceNumbers: IntRange): List<OrderEvent> {
+        val keys = sequenceNumbers.map { eventKey(id, it) }
+        val found = store.findAll(EVENTS, keys)
+        return keys.map { key -> found[key] ?: throw IllegalStateException("No event $key, though its order is past it") }
     }
 
     companion object {
         val ORDERS = ValueSpec<Order>("orders")
+        val EVENTS = ValueSpec<OrderEvent>("order-events")
         val ORDER_IDS_BY_RETURN = ValueSpec<String>("order-ids-by-return")
         const val NEWEST_FIRST = "orders-newest-first"
 
         // An order's place never changes, since it's when the order was placed
         private fun memberOf(cursor: OrderCursor) = IndexMembers.newestFirst(cursor.placedAt, cursor.orderId.value)
+
+        private fun eventKey(id: OrderId, sequenceNumber: Int) = "$id/$sequenceNumber"
     }
 }

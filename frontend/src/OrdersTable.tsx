@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 import { httpError, responseError } from "./apiError";
+import { EntityLink } from "./EntityLink";
 import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
 import { pagePath, type Page } from "./paging";
@@ -188,7 +189,7 @@ function OrderRows({
     <>
       <tr className={order.returns.length > 0 ? "has-returns" : undefined}>
         <td>{new Date(order.placedAt).toLocaleString(i18n.language)}</td>
-        <td><code title={order.id}>{order.id.slice(0, 8)}</code></td>
+        <td><EntityLink target={{ kind: "orders", id: order.id }} /></td>
         <td>
           {order.lines.map((line) => (
             <div key={line.productId}>

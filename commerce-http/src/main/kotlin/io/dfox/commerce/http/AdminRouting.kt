@@ -79,6 +79,16 @@ import io.dfox.commerce.service.backoffice.DeadLetterServiceError
 import io.dfox.commerce.service.reporting.ProductSalesCursor
 import io.dfox.commerce.service.sales.order.ReturnService
 import io.dfox.commerce.service.sales.order.ReturnServiceError
+import io.dfox.commerce.api.entityHistoryCursor
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.service.backoffice.EntityHistoryCursor
+import io.dfox.commerce.service.backoffice.EntityHistoryService
+import io.dfox.commerce.service.backoffice.EntityHistoryServiceError
+import io.dfox.commerce.service.backoffice.EntityRef
+import io.ktor.server.plugins.BadRequestException
+import kotlin.uuid.Uuid
 import io.ktor.http.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
@@ -92,7 +102,8 @@ import kotlin.time.Duration.Companion.seconds
 fun Route.adminRoutes(
     adminService: AdminService,
     returnService: ReturnService,
-    deadLetterService: DeadLetterService
+    deadLetterService: DeadLetterService,
+    entityHistoryService: EntityHistoryService
 ) {
     // Each message is the whole total, so a slow client skipping one still ends up correct
     sse("/admin/revenue") {
@@ -262,6 +273,45 @@ fun Route.adminRoutes(
             call.respondProduct(adminService.removeStock(id, quantity))
         }
     }
+
+    // Any entity's events, newest first, and the entity as it was at each of them
+    route("/admin/entities/{kind}/{id}") {
+        get("/events") {
+            val entity = call.entityRef()
+
+            entityHistoryService.findEvents(entity, call.after(::entityHistoryCursor)).mapBoth(
+                success = { events -> call.respond(events.toApi(EntityHistoryCursor::toApi) { it.toApi() }) },
+                failure = { error -> call.respondEntityHistoryServiceError(error) }
+            )
+        }
+
+        get("/versions/{version}") {
+            val entity = call.entityRef()
+            val version = call.pathParameters.getOrFail<Int>("version")
+
+            entityHistoryService.findVersion(entity, version).mapBoth(
+                success = { found -> call.respond(found.toApi(call.languages())) },
+                failure = { error -> call.respondEntityHistoryServiceError(error) }
+            )
+        }
+    }
+}
+
+/**
+ * The entity that the `kind` and `id` path parameters name. An unknown kind fails the request with
+ * 400, as a malformed ID does.
+ */
+private fun RoutingCall.entityRef(): EntityRef {
+    val id = pathParameters.getOrFail<Uuid>("id")
+    return when (val kind = pathParameters.getOrFail("kind")) {
+        "products" -> EntityRef.Product(ProductId(id))
+        "attributes" -> EntityRef.Attribute(AttributeId(id))
+        "carts" -> EntityRef.Cart(CartId(id))
+        "checkouts" -> EntityRef.Checkout(CheckoutId(id))
+        "orders" -> EntityRef.Order(OrderId(id))
+        "reservations" -> EntityRef.Reservation(ReservationId(id))
+        else -> throw BadRequestException("Unknown kind of entity: $kind")
+    }
 }
 
 private suspend fun RoutingCall.respondProduct(
@@ -301,6 +351,13 @@ private suspend fun RoutingCall.respondAdminServiceError(error: AdminServiceErro
             respond(HttpStatusCode.BadRequest, ApiError.InvalidProduct(error.errors.toApi()))
         is AdminServiceError.InsufficientStock ->
             respond(HttpStatusCode.Conflict, error.shortages.toApiError(languages()))
+    }
+}
+
+private suspend fun RoutingCall.respondEntityHistoryServiceError(error: EntityHistoryServiceError) {
+    when (error) {
+        is EntityHistoryServiceError.EntityNotFound, is EntityHistoryServiceError.VersionNotFound ->
+            respond(HttpStatusCode.NotFound)
     }
 }
 

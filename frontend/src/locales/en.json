@@ -85,7 +85,8 @@
     "showMoreDeadLetters": "Show more dead letters",
     "showMoreAttributes": "Show more attributes",
     "showMoreSales": "Show more sales",
-    "showMoreVersions": "Show earlier versions"
+    "showMoreVersions": "Show earlier versions",
+    "showMoreEvents": "Show earlier events"
   },
   "admin": {
     "title": "Admin",
@@ -242,7 +243,9 @@
         "EXPIRED": "expired",
         "CART_CHANGED": "cart changed"
       },
-      "restock": "Restock"
+      "restock": "Restock",
+      "holder": "Holder",
+      "lines": "Lines"
     },
     "status": {
       "connecting": "Connecting…",
@@ -333,6 +336,80 @@
     "deadLetterClosed": "This dead letter has already been replayed or dismissed",
     "deadLetterChanged": "Someone else dealt with this dead letter at the same moment",
     "earlierDeadLetterWaiting": "Dead letter {{id}} has the same key and is older, so deal with it first",
-    "replayFailed": "The replay failed: {{reason}}"
+    "replayFailed": "The replay failed: {{reason}}",
+    "loadEntityLog": "Could not load the log",
+    "loadEntityVersion": "Could not load that version"
+  },
+  "entityLog": {
+    "title": "Entity log",
+    "kind": "Kind",
+    "id": "ID",
+    "show": "Show",
+    "choose": "Choose a kind of entity and paste its ID, or follow an ID elsewhere on the page, to see every event it's made of.",
+    "reload": "Reload",
+    "eventsOf": "Events of {{id}}",
+    "notFound": "There's no such {{kind}}. An expired cart's events are gone from the store.",
+    "showVersion": "Show version {{version}}",
+    "atVersion": "As it was at version {{version}}",
+    "showEvents": "Show its events",
+    "openLog": "Show the log of {{kind}} {{id}}",
+    "cartItem": "{{quantity}} at product version {{version}} of",
+    "line": "{{quantity}} at {{price}} each of",
+    "kinds": {
+      "products": "Products",
+      "attributes": "Attributes",
+      "carts": "Carts",
+      "checkouts": "Checkouts",
+      "orders": "Orders",
+      "reservations": "Reservations"
+    },
+    "kindNames": {
+      "products": "product",
+      "attributes": "attribute",
+      "carts": "cart",
+      "checkouts": "checkout",
+      "orders": "order",
+      "reservations": "reservation"
+    },
+    "fields": {
+      "none": "None",
+      "sku": "SKU",
+      "name": "Name",
+      "description": "Description",
+      "price": "Price",
+      "attributes": "Attributes",
+      "names": "Names",
+      "createdAt": "Created",
+      "updatedAt": "Last changed",
+      "checkout": "Checkout",
+      "items": "Items",
+      "status": "Status",
+      "cart": "Cart",
+      "cartVersion": "Cart version",
+      "reservation": "Reservation",
+      "total": "Total",
+      "expiresAt": "Expires",
+      "completionBeganAt": "Payment began",
+      "lines": "Lines",
+      "placedAt": "Placed",
+      "capture": "Capture",
+      "returns": "Returns",
+      "holder": "Holder",
+      "requestedAt": "Requested"
+    },
+    "checkoutStatuses": {
+      "ACTIVE": "Active",
+      "COMPLETING": "Paying",
+      "COMPLETED": "Completed",
+      "ENDED": "Ended"
+    },
+    "reservationStatuses": {
+      "HOLDING": "Holding",
+      "ACTIVE": "Held",
+      "PINNED": "Pinned",
+      "COMMITTED": "Committed",
+      "RELEASED": "Released"
+    },
+    "backToAdmin": "Back to admin"
   }
 }

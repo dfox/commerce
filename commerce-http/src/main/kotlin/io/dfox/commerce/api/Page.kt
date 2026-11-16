@@ -6,6 +6,7 @@ import io.dfox.commerce.domain.operations.deadletter.DeadLetterCursor
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterId
 import io.dfox.commerce.domain.sales.order.OrderCursor
 import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.service.backoffice.EntityHistoryCursor
 import io.dfox.commerce.service.backoffice.ProductHistoryCursor
 import io.dfox.commerce.service.catalog.search.ProductCursor
 import io.dfox.commerce.service.reporting.ProductSalesCursor
@@ -95,3 +96,9 @@ fun ProductHistoryCursor.toApi(): String = encode("$version")
 /** The place in a product's history in [cursor], or null if it can't be read */
 fun productHistoryCursor(cursor: String): ProductHistoryCursor? =
     decode(cursor)?.toIntOrNull()?.let(::ProductHistoryCursor)
+
+fun EntityHistoryCursor.toApi(): String = encode("$sequenceNumber")
+
+/** The place in an entity's log in [cursor], or null if it can't be read */
+fun entityHistoryCursor(cursor: String): EntityHistoryCursor? =
+    decode(cursor)?.toIntOrNull()?.let(::EntityHistoryCursor)

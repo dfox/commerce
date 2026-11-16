@@ -2,16 +2,18 @@ import { LanguageSwitcher } from "./LanguageSwitcher";
 
 export function PageHeader({
   title,
-  link,
+  links,
 }: {
   title: string;
-  link: { href: string; label: string };
+  links: { href: string; label: string }[];
 }) {
   return (
     <header className="page-header">
       <h1>{title}</h1>
       <div className="page-header-actions">
-        <a href={link.href}>{link.label}</a>
+        {links.map((link) => (
+          <a key={link.href} href={link.href}>{link.label}</a>
+        ))}
         <LanguageSwitcher />
       </div>
     </header>

@@ -15,6 +15,7 @@ import io.dfox.commerce.service.DomainEventFeed
 import io.dfox.commerce.api.ApiError
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.backoffice.DeadLetterService
+import io.dfox.commerce.service.backoffice.EntityHistoryService
 import io.dfox.commerce.service.sales.order.ReturnService
 import io.dfox.commerce.service.sales.cart.CartService
 import io.dfox.commerce.service.sales.checkout.CheckoutService
@@ -88,6 +89,7 @@ fun Application.configureRouting(
     adminService: AdminService,
     returnService: ReturnService,
     deadLetterService: DeadLetterService,
+    entityHistoryService: EntityHistoryService,
     eventFeed: DomainEventFeed
 ) {
     install(SSE)
@@ -95,9 +97,10 @@ fun Application.configureRouting(
     routing {
         staticResources("/", "static")
         staticResources("/admin", "static", index = "admin.html")
+        staticResources("/admin/log", "static", index = "log.html")
 
         shopRoutes(cartService, checkoutService)
-        adminRoutes(adminService, returnService, deadLetterService)
+        adminRoutes(adminService, returnService, deadLetterService, entityHistoryService)
         eventRoutes(eventFeed)
     }
 }

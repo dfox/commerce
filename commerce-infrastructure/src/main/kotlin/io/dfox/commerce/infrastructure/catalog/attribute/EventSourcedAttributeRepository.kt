@@ -16,8 +16,8 @@ import io.dfox.commerce.infrastructure.store.ValueSpec
 
 /**
  * Attributes saved as their events in the attributes topic, with each attribute's current state
- * kept in the store, and indexed by when it was created, oldest first, for the admin's list.
- * Nothing about an attribute has to be unique, so its own lock is all a save needs.
+ * and its events kept in the store, each event under its own key for the admin's log of it.
+ * Attributes are indexed by when they were created, oldest first, for the admin's list. Nothing about an attribute has to be unique, so its own lock is all a save needs.
  */
 class EventSourcedAttributeRepository(
     attributes: AggregateLog<AttributeEvent>,
@@ -41,6 +41,24 @@ class EventSourcedAttributeRepository(
             val keys = members.map { IndexMembers.idOf(it).toString() }
             val found = store.findAll(ATTRIBUTES, keys)
             Page.of(keys.asSequence().mapNotNull { found[it] }, size, AttributeCursor::of)
+        }
+
+    override suspend fun findEvents(attributeId: AttributeId, fromSequenceNumber: Int, toSequenceNumber: Int): List<AttributeEvent> =
+        read(attributeId) {
+            val current = store.find(ATTRIBUTES, attributeId.toString())
+            if (current == null) {
+                emptyList()
+            }
+            else {
+                findEvents(attributeId, fromSequenceNumber.coerceAtLeast(0)..minOf(toSequenceNumber, current.version))
+            }
+        }
+
+    // An attribute's sequence numbers start at 0, so version n is its first n + 1 events
+    override suspend fun findVersion(id: AttributeId, version: Int): Attribute? =
+        read(id) {
+            val current = store.find(ATTRIBUTES, id.toString())
+            if (current == null || version !in 0..current.version) null else Attribute.replay(findEvents(id, 0..version))
         }
 
     override suspend fun save(event: AttributeEvent): Result<Unit, AttributeRepositoryError> =
@@ -72,13 +90,23 @@ class EventSourcedAttributeRepository(
             current.applyEvent(event)
         }
         batch.put(ATTRIBUTES, key, attribute)
+        batch.put(EVENTS, eventKey(event.attributeId, event.sequenceNumber), event)
+    }
+
+    private suspend fun findEvents(id: AttributeId, sequenceNumbers: IntRange): List<AttributeEvent> {
+        val keys = sequenceNumbers.map { eventKey(id, it) }
+        val found = store.findAll(EVENTS, keys)
+        return keys.map { key -> found[key] ?: throw IllegalStateException("No event $key, though its attribute is past it") }
     }
 
     companion object {
         val ATTRIBUTES = ValueSpec<Attribute>("attributes")
+        val EVENTS = ValueSpec<AttributeEvent>("attribute-events")
         const val OLDEST_FIRST = "attributes-oldest-first"
 
         // An attribute's place never changes, since it's when the attribute was created
         private fun memberOf(cursor: AttributeCursor) = IndexMembers.soonestFirst(cursor.createdAt, cursor.attributeId.value)
+
+        private fun eventKey(id: AttributeId, sequenceNumber: Int) = "$id/$sequenceNumber"
     }
 }

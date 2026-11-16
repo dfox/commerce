@@ -62,6 +62,7 @@ import io.dfox.commerce.infrastructure.payments.EventSourcedRefundRepository
 import io.dfox.commerce.infrastructure.operations.deadletter.EventSourcedDeadLetterRepository
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterRepository
 import io.dfox.commerce.service.backoffice.DeadLetterService
+import io.dfox.commerce.service.backoffice.EntityHistoryService
 import com.github.michaelbull.result.get
 import io.dfox.commerce.infrastructure.store.Store
 import java.math.BigDecimal
@@ -192,6 +193,17 @@ open class Dependencies(
         productSales,
         messaging,
         serviceLog = serviceLog("admin")
+    )
+
+    /** Any entity's log, and the entity at each version in it, for the admin page */
+    val entityHistoryService = EntityHistoryService(
+        productRepository,
+        attributeRepository,
+        cartRepository,
+        checkoutRepository,
+        orderRepository,
+        reservationRepository,
+        serviceLog = serviceLog("entity-history")
     )
 
     /** The domain's events as they happen, for the event log in the UI */

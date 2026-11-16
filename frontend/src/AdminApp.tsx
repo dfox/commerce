@@ -135,7 +135,6 @@ export function AdminApp() {
   const [ordersVersion, setOrdersVersion] = useState(0);
   const [updating, setUpdating] = useState(false);
   const { errors, showError, dismissError } = useErrorBands();
-
   useEffect(() => {
     document.title = t("admin.pageTitle");
   }, [t]);
@@ -193,7 +192,13 @@ export function AdminApp() {
     <>
       <ErrorBands errors={errors} onDismiss={dismissError} />
       <main>
-        <PageHeader title={t("admin.title")} link={{ href: "/", label: t("admin.backToShop") }} />
+        <PageHeader
+          title={t("admin.title")}
+          links={[
+            { href: "/admin/log", label: t("entityLog.title") },
+            { href: "/", label: t("admin.backToShop") },
+          ]}
+        />
         <div className="columns">
           <section>
             <div className="section-header">

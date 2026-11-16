@@ -140,6 +140,7 @@ fun commerceNode(
             adminService = dependencies.adminService,
             returnService = dependencies.returnService,
             deadLetterService = dependencies.deadLetterService,
+            entityHistoryService = dependencies.entityHistoryService,
             eventFeed = dependencies.eventFeed
         )
     }
