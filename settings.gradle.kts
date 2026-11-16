@@ -40,6 +40,7 @@ include(
     "commerce-core",
     "commerce-messaging",
     "commerce-avro",
+    "commerce-fakepayments",
     "commerce-kafka",
     "commerce-store",
     "commerce-redis",

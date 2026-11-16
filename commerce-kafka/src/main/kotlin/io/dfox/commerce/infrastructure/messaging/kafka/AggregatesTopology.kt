@@ -52,34 +52,66 @@ internal object AggregatesTopology {
 
     private fun aggregatesStore(name: String) = "$name-aggregates"
 
-    fun build(prefix: String, specs: List<AggregateSpec<*, *>>, commands: List<CommandSpec<*, *, *>>): Topology {
+    /** The topology for [specs] and [commands], with whatever else [also] adds to it */
+    fun build(
+        prefix: String,
+        specs: List<AggregateSpec<*, *>>,
+        commands: List<CommandSpec<*, *, *>>,
+        also: (StreamsBuilder) -> Unit = {}
+    ): Topology {
         val builder = StreamsBuilder()
         specs.forEach { spec -> add(builder, prefix, spec) { Decide(spec, prefix) } }
         commands.forEach { command -> add(builder, prefix, command.aggregate) { Handle(command, prefix) } }
+        also(builder)
         return builder.build()
     }
+
+    /**
+     * Reads [name]'s commands into [processor], which takes them one at a time for each partition,
+     * with [stores], and sends what it writes to the topic each record names, as [written] says,
+     * and reads [name]'s state topic into a global table on every node
+     */
+    fun addCommands(
+        builder: StreamsBuilder,
+        prefix: String,
+        name: String,
+        stores: List<String>,
+        processor: () -> Processor<String, ByteArray, String, ByteArray>
+    ) {
+        stores.forEach { store ->
+            builder.addStateStore(Stores.keyValueStoreBuilder(Stores.persistentKeyValueStore(store), Serdes.String(), Serdes.ByteArray()))
+        }
+        builder.stream(commandsTopic(prefix, name), Consumed.with(Serdes.String(), Serdes.ByteArray()))
+            .process(ProcessorSupplier { processor() }, *stores.toTypedArray())
+            .to(
+                TopicNameExtractor { _, _, context -> String(context.headers().lastHeader(TARGET_HEADER).value()) },
+                Produced.with(Serdes.String(), Serdes.ByteArray())
+            )
+        val _ = builder.globalTable(
+            stateTopic(prefix, name),
+            Consumed.with(Serdes.String(), Serdes.ByteArray()),
+            Materialized.`as`<String, ByteArray, KeyValueStore<Bytes, ByteArray>>(stateStore(name))
+        )
+    }
+
+    /** [value] under [key], going to [topic], or deleting [key] there if it's null, at the time of the command it follows from */
+    fun written(command: Record<String, ByteArray>, topic: String, key: String, value: ByteArray?, vararg headers: Pair<String, String>): Record<String, ByteArray> {
+        val written = RecordHeaders().add(TARGET_HEADER, topic.toByteArray())
+        headers.forEach { (name, header) -> val _ = written.add(name, header.toByteArray()) }
+        return Record(key, value, command.timestamp(), written)
+    }
+
+    /** The request [command] asks for a reply to */
+    fun requestOf(command: Record<String, ByteArray>, name: String): String =
+        command.headers().lastHeader(REQUEST_HEADER)?.value()?.let { String(it) }
+            ?: throw IllegalStateException("A command to $name has no request to reply to")
 
     private fun add(
         builder: StreamsBuilder,
         prefix: String,
         spec: AggregateSpec<*, *>,
         processor: () -> Processor<String, ByteArray, String, ByteArray>
-    ) {
-        builder.addStateStore(
-            Stores.keyValueStoreBuilder(Stores.persistentKeyValueStore(aggregatesStore(spec.name)), Serdes.String(), Serdes.ByteArray())
-        )
-        builder.stream(commandsTopic(prefix, spec.name), Consumed.with(Serdes.String(), Serdes.ByteArray()))
-            .process(ProcessorSupplier { processor() }, aggregatesStore(spec.name))
-            .to(
-                TopicNameExtractor { _, _, context -> String(context.headers().lastHeader(TARGET_HEADER).value()) },
-                Produced.with(Serdes.String(), Serdes.ByteArray())
-            )
-        val _ = builder.globalTable(
-            stateTopic(prefix, spec.name),
-            Consumed.with(Serdes.String(), Serdes.ByteArray()),
-            Materialized.`as`<String, ByteArray, KeyValueStore<Bytes, ByteArray>>(stateStore(spec.name))
-        )
-    }
+    ) = addCommands(builder, prefix, spec.name, listOf(aggregatesStore(spec.name)), processor)
 
     /** Checks each event a save proposes against its aggregate, saves the ones that follow on, and replies to every one */
     private class Decide<E : Any, S : Any>(spec: AggregateSpec<E, S>, prefix: String) : Saving<E, S>(spec, prefix) {
@@ -154,11 +186,8 @@ internal object AggregatesTopology {
             }
 
         /** Writes [reply] to the replies topic, keyed by the request the command answers */
-        protected fun reply(record: Record<String, ByteArray>, reply: CommandReply) {
-            val request = record.headers().lastHeader(REQUEST_HEADER)?.value()?.let { String(it) }
-                ?: throw IllegalStateException("A command to ${spec.name} has no request to reply to")
-            write(record, repliesTopic(prefix), request, reply.encoded().toByteArray())
-        }
+        protected fun reply(record: Record<String, ByteArray>, reply: CommandReply) =
+            write(record, repliesTopic(prefix), requestOf(record, spec.name), reply.encoded().toByteArray())
 
         /**
          * Saves [event] and gives [saved], unless the domain refuses it, from what the task holds,
@@ -204,6 +233,7 @@ internal object AggregatesTopology {
             aggregates.put(StateKeys.removedOf(key), spec.sequenceNumberOf(event).toString().toByteArray())
             write(record, prefix + spec.name, key, AvroCodec.encode(avro), TYPE_HEADER to AvroCodec.typeOf(avro))
             val stateTopic = stateTopic(prefix, spec.name)
+            count(record, before, null)
             write(record, stateTopic, StateKeys.aggregateOf(key), null)
             spec.indexesOf(before).forEach { place -> write(record, stateTopic, StateKeys.indexOf(place), null) }
             if (spec.keepsHistory) {
@@ -220,6 +250,7 @@ internal object AggregatesTopology {
             aggregates.put(key, state)
             write(record, prefix + spec.name, key, AvroCodec.encode(avro), TYPE_HEADER to AvroCodec.typeOf(avro))
             val stateTopic = stateTopic(prefix, spec.name)
+            count(record, before, after)
             write(record, stateTopic, StateKeys.aggregateOf(key), state)
             if (spec.keepsHistory) {
                 val sequenceNumber = spec.sequenceNumberOf(event)
@@ -233,11 +264,24 @@ internal object AggregatesTopology {
             places.forEach { place -> write(record, stateTopic, StateKeys.indexOf(place), key.toByteArray()) }
         }
 
-        /** Writes [value] under [key] to [topic], or deletes [key] there if it's null */
-        private fun write(record: Record<String, ByteArray>, topic: String, key: String, value: ByteArray?, vararg headers: Pair<String, String>) {
-            val written = RecordHeaders().add(TARGET_HEADER, topic.toByteArray())
-            headers.forEach { (name, header) -> val _ = written.add(name, header.toByteArray()) }
-            context.forward(Record(key, value, record.timestamp(), written))
+        /** Moves the aggregate from the counts [before] is in to those [after] is in, writing each count that changed */
+        private fun count(record: Record<String, ByteArray>, before: S?, after: S?) {
+            val left = before?.let(spec.countsOf).orEmpty().groupingBy { it }.eachCount()
+            val joined = after?.let(spec.countsOf).orEmpty().groupingBy { it }.eachCount()
+            (left.keys + joined.keys).forEach { name ->
+                val change = (joined[name] ?: 0) - (left[name] ?: 0)
+                if (change != 0) {
+                    val key = StateKeys.countOf(name)
+                    val counted = (aggregates.get(key)?.let { String(it).toInt() } ?: 0) + change
+                    val value = counted.takeIf { it > 0 }?.toString()?.toByteArray()
+                    if (value == null) aggregates.delete(key) else aggregates.put(key, value)
+                    write(record, stateTopic(prefix, spec.name), key, value)
+                }
+            }
         }
+
+        /** Writes [value] under [key] to [topic], or deletes [key] there if it's null */
+        private fun write(record: Record<String, ByteArray>, topic: String, key: String, value: ByteArray?, vararg headers: Pair<String, String>) =
+            context.forward(written(record, topic, key, value, *headers))
     }
 }

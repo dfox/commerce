@@ -1,25 +1,24 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
-import com.github.michaelbull.result.getOrElse
 import com.github.michaelbull.result.andThen
+import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.inventory.ReservationRepository
 import io.dfox.commerce.domain.inventory.RestockRepository
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterRepository
+import io.dfox.commerce.domain.payments.PaymentEvent
+import io.dfox.commerce.domain.payments.RefundRepository
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
 import io.dfox.commerce.domain.sales.order.OrderRepository
 import io.dfox.commerce.infrastructure.avro.AvroCodec
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import io.dfox.commerce.infrastructure.avro.ProcessorAnswer
+import io.dfox.commerce.infrastructure.avro.ProcessorCall
+import io.dfox.commerce.infrastructure.avro.RemoteAvro
+import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
+import io.dfox.commerce.service.now
 import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.AdminClientConfig
 import org.apache.kafka.clients.admin.NewTopic
@@ -55,7 +54,17 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /**
  * The aggregates whose saves go through Kafka Streams as commands, as each node runs them. Every
@@ -69,11 +78,12 @@ import kotlin.uuid.Uuid
 class StreamsAggregates(
     private val config: KafkaConfig,
     private val stateDirectory: Path = createTempDirectory("commerce-aggregates"),
-    private val waitLimit: Duration = 30.seconds
+    private val waitLimit: Duration = 30.seconds,
+    private val clock: () -> Instant = ::now
 ) : AutoCloseable {
 
     private val specs: List<AggregateSpec<*, *>> =
-        listOf(AttributeSpec.spec, ProductSpec.spec, CartSpec.spec, CheckoutSpec.spec, OrderSpec.spec, ReservationSpec.spec, RestockSpec.spec)
+        listOf(AttributeSpec.spec, ProductSpec.spec, CartSpec.spec, CheckoutSpec.spec, OrderSpec.spec, ReservationSpec.spec, RestockSpec.spec, RefundSpec.spec, DeadLetterSpec.spec)
 
     private val commands: List<CommandSpec<*, *, *>> = listOf(StockSpec.commands)
 
@@ -100,6 +110,18 @@ class StreamsAggregates(
 
     /** The finished restocks, saved through Streams, which publishes them */
     val restockRepository: RestockRepository = StreamsRestockRepository(this)
+
+    /** The refunds' outcomes, saved through Streams, which publishes them */
+    val refundRepository: RefundRepository = StreamsRefundRepository(this)
+
+    /** The dead letters, saved through Streams */
+    val deadLetterRepository: DeadLetterRepository = StreamsDeadLetterRepository(this)
+
+    // A payment's IDs go to its partition, so its calls are all answered by one task
+    private val rules = FakeProcessorRules { key, random -> idWith(key, random) }
+
+    /** The fake payment processor, whose calls are answered through Streams */
+    val paymentProcessor: StreamsPaymentProcessor = StreamsPaymentProcessor(this)
 
     private val admin = Admin.create(mapOf(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers))
 
@@ -137,9 +159,9 @@ class StreamsAggregates(
      */
     suspend fun start(scope: CoroutineScope) {
         withContext(Dispatchers.IO) {
-            (specs + commands.map { it.aggregate }).forEach { spec ->
-                createTopic(AggregatesTopology.commandsTopic(config.prefix, spec.name), config.partitions, emptyMap())
-                createTopic(AggregatesTopology.stateTopic(config.prefix, spec.name), 1, COMPACTED)
+            ((specs + commands.map { it.aggregate }).map { it.name } + PaymentCallsTopology.name).forEach { name ->
+                createTopic(AggregatesTopology.commandsTopic(config.prefix, name), config.partitions, emptyMap())
+                createTopic(AggregatesTopology.stateTopic(config.prefix, name), 1, COMPACTED)
             }
             createTopic(AggregatesTopology.repliesTopic(config.prefix), 1, REPLIES_RETENTION)
             // From the end, before any command is sent, so no reply to this node can come before it
@@ -150,7 +172,9 @@ class StreamsAggregates(
         }
         val _ = scope.launch(Dispatchers.IO.limitedParallelism(1)) { readReplies() }
         val started = withContext(Dispatchers.IO) {
-            KafkaStreams(AggregatesTopology.build(config.prefix, specs, commands), properties()).also { it.start() }
+            KafkaStreams(AggregatesTopology.build(config.prefix, specs, commands) { builder ->
+                PaymentCallsTopology.add(builder, config.prefix, rules, clock)
+            }, properties()).also { it.start() }
         }
         streams = started
         await("the aggregates to run", START_LIMIT) {
@@ -173,7 +197,7 @@ class StreamsAggregates(
     internal suspend fun <E : Any, S : Any> propose(spec: AggregateSpec<E, S>, event: E): CommandReply {
         val avro = spec.events.toAvro(event)
         val key = spec.keyOf(event)
-        val answer = send(spec, key, AvroCodec.encode(avro), TYPE_HEADER to AvroCodec.typeOf(avro))
+        val answer = send(spec.name, key, AvroCodec.encode(avro), TYPE_HEADER to AvroCodec.typeOf(avro))
         if (answer == CommandReply.Accepted) {
             if (spec.removes(event)) {
                 await("$key to be removed") { find(spec, key) == null }
@@ -196,22 +220,47 @@ class StreamsAggregates(
      */
     internal suspend fun <C : Any, S : Any> handle(command: CommandSpec<C, *, S>, change: C): CommandReply {
         val key = command.keyOf(change)
-        val answer = send(command.aggregate, key, command.encode(change))
+        val answer = send(command.aggregate.name, key, command.encode(change))
         if (answer is CommandReply.Handled && answer.sequenceNumber != null) {
             awaitVersion(command.aggregate, key, answer.sequenceNumber)
         }
         return answer
     }
 
-    /** Sends [value] to [spec]'s commands, in [key]'s partition, and waits for its reply */
-    private suspend fun send(spec: AggregateSpec<*, *>, key: String, value: ByteArray, vararg headers: Pair<String, String>): CommandReply {
+    /**
+     * Sends [call] to the payment processor, and waits for its answer, and until this node's copy
+     * of its records shows it
+     *
+     * @throws IllegalStateException if no answer comes in time, as for [propose]
+     */
+    internal suspend fun call(call: ProcessorCall): ProcessorAnswer {
+        val reply = send(PaymentCallsTopology.name, FakeProcessorRules.keyOf(call), RemoteAvro.encodeCall(call))
+        if (reply !is CommandReply.Answered) {
+            throw IllegalStateException("A call to the payment processor got $reply")
+        }
+        val answer = PaymentCallsTopology.answerOf(FakeProcessorRules.idempotencyKeyOf(call))
+        await("the answer to $call") { stateOf(PaymentCallsTopology.name).get(answer) != null }
+        return reply.answer
+    }
+
+    /** The payment processor's record under [key], as this node's copy has it, or null if there's none */
+    internal fun findWebhook(key: String): PaymentEvent? = stateOf(PaymentCallsTopology.name).get(key)?.let(PaymentCallsTopology::decode)
+
+    /** The payment processor's records under the keys from [from] to [to], in order */
+    internal fun findWebhooks(from: String, to: String): List<PaymentEvent> =
+        stateOf(PaymentCallsTopology.name).range(from, to).use { webhooks ->
+            webhooks.asSequence().map { webhook -> PaymentCallsTopology.decode(webhook.value) }.toList()
+        }
+
+    /** Sends [value] to the commands of what's [name]d, in [key]'s partition, and waits for its reply */
+    private suspend fun send(name: String, key: String, value: ByteArray, vararg headers: Pair<String, String>): CommandReply {
         val request = Uuid.random().toString()
         val reply = CompletableDeferred<CommandReply>()
         waiting[request] = reply
         try {
             val written = RecordHeaders().add(AggregatesTopology.REQUEST_HEADER, request.toByteArray())
             headers.forEach { (name, header) -> val _ = written.add(name, header.toByteArray()) }
-            val command = ProducerRecord(AggregatesTopology.commandsTopic(config.prefix, spec.name), null, key, value, written)
+            val command = ProducerRecord(AggregatesTopology.commandsTopic(config.prefix, name), null, key, value, written)
             withContext(Dispatchers.IO) { val _ = producer.send(command).get() }
             return withTimeout(waitLimit) { reply.await() }
         } finally {
@@ -225,23 +274,23 @@ class StreamsAggregates(
 
     /** The aggregate with [key], as this node's copy has it, or null if there's none */
     internal fun <S : Any> find(spec: AggregateSpec<*, S>, key: String): S? =
-        stateOf(spec).get(StateKeys.aggregateOf(key))?.let { bytes ->
+        stateOf(spec.name).get(StateKeys.aggregateOf(key))?.let { bytes ->
             spec.state.decode(bytes).getOrElse { error -> throw IllegalStateException("$key can't be read: ${error.reason}") }
         }
 
     /** The aggregate at [place] in one of [spec]'s lists, or null if none is there */
     internal fun <S : Any> findAt(spec: AggregateSpec<*, S>, place: String): S? =
-        stateOf(spec).get(StateKeys.indexOf(place))?.let { key -> find(spec, String(key)) }
+        stateOf(spec.name).get(StateKeys.indexOf(place))?.let { key -> find(spec, String(key)) }
 
     /** The aggregate with [key] as it was at [version], for one that keeps its history, or null if it never was */
     internal fun <S : Any> findVersion(spec: AggregateSpec<*, S>, key: String, version: Int): S? =
-        stateOf(spec).get(StateKeys.versionOf(key, version))?.let { bytes ->
+        stateOf(spec.name).get(StateKeys.versionOf(key, version))?.let { bytes ->
             spec.state.decode(bytes).getOrElse { error -> throw IllegalStateException("$key at $version can't be read: ${error.reason}") }
         }
 
     /** [key]'s events from [from] to [to], in order, for one that keeps its history. Empty if it has none. */
     internal fun <E : Any> findEvents(spec: AggregateSpec<E, *>, key: String, from: Int, to: Int): List<E> =
-        stateOf(spec).range(StateKeys.eventOf(key, from), StateKeys.eventOf(key, to)).use { events ->
+        stateOf(spec.name).range(StateKeys.eventOf(key, from), StateKeys.eventOf(key, to)).use { events ->
             events.asSequence().map { event ->
                 AvroCodec.decodeValue(event.value)
                     .andThen(spec.events::fromAvro)
@@ -261,18 +310,24 @@ class StreamsAggregates(
     // The same hash as the producer's, and the log's, so a key's commands and events share a partition number
     private fun partitionOf(key: String): Int = Utils.toPositive(Utils.murmur2(key.toByteArray())) % config.partitions
 
+    /** Every count [spec]'s aggregates are in, by name. One with none in it isn't there. */
+    internal fun findCounts(spec: AggregateSpec<*, *>): Map<String, Int> =
+        stateOf(spec.name).range(StateKeys.countOf(""), StateKeys.countOf("\uffff")).use { counts ->
+            counts.asSequence().associate { count -> count.key.removePrefix(StateKeys.countOf("")) to String(count.value).toInt() }
+        }
+
     /** Up to [limit] of the aggregates at places in [spec]'s lists from [from] to [to], in order */
     internal fun <S : Any> findBetween(spec: AggregateSpec<*, S>, from: String, to: String, limit: Int): List<S> {
-        val keys = stateOf(spec).range(from, to).use { places ->
+        val keys = stateOf(spec.name).range(from, to).use { places ->
             places.asSequence().take(limit).map { place -> String(place.value) }.toList()
         }
         return keys.mapNotNull { key -> find(spec, key) }
     }
 
     // Stale reads are allowed, so a node reads its copy even while Streams moves tasks between nodes
-    private fun stateOf(spec: AggregateSpec<*, *>): ReadOnlyKeyValueStore<String, ByteArray> =
+    private fun stateOf(name: String): ReadOnlyKeyValueStore<String, ByteArray> =
         checkNotNull(streams) { "The aggregates haven't started" }.store(
-            StoreQueryParameters.fromNameAndType(AggregatesTopology.stateStore(spec.name), QueryableStoreTypes.keyValueStore<String, ByteArray>())
+            StoreQueryParameters.fromNameAndType(AggregatesTopology.stateStore(name), QueryableStoreTypes.keyValueStore<String, ByteArray>())
                 .enableStaleStores()
         )
 

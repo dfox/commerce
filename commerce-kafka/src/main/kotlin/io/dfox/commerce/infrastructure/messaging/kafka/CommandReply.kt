@@ -2,6 +2,7 @@ package io.dfox.commerce.infrastructure.messaging.kafka
 
 import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.domain.DomainError
+import io.dfox.commerce.infrastructure.avro.ProcessorAnswer
 import io.dfox.commerce.infrastructure.avro.RemoteAvro
 import java.util.Base64
 
@@ -31,6 +32,9 @@ internal sealed interface CommandReply {
     /** A command was handled, saving the event at [sequenceNumber], or nothing if it's null */
     data class Handled(val sequenceNumber: Int?) : CommandReply
 
+    /** The payment processor answered a call with [answer] */
+    data class Answered(val answer: ProcessorAnswer) : CommandReply
+
     fun encoded(): String =
         when (this) {
             Accepted -> ACCEPTED
@@ -42,6 +46,7 @@ internal sealed interface CommandReply {
             // The error is Avro, written as text so every reply is
             is Rejected -> "$REJECTED:" + Base64.getEncoder().encodeToString(RemoteAvro.encodeRefusal(error))
             is Handled -> "$HANDLED:${sequenceNumber ?: ""}"
+            is Answered -> "$ANSWERED:" + Base64.getEncoder().encodeToString(RemoteAvro.encodeAnswer(answer))
         }
 
     companion object {
@@ -53,6 +58,7 @@ internal sealed interface CommandReply {
         private const val REFUSED = "refused"
         private const val REJECTED = "rejected"
         private const val HANDLED = "handled"
+        private const val ANSWERED = "answered"
 
         /** The reply in [text], which only a processor wrote, so one that can't be read is a bug */
         fun parse(text: String): CommandReply =
@@ -69,6 +75,11 @@ internal sealed interface CommandReply {
                             .getOrElse { error -> throw IllegalStateException("Unreadable refusal: ${error.reason}") }
                     )
                 text.startsWith("$HANDLED:") -> Handled(text.substringAfter(':').takeIf { it.isNotEmpty() }?.toInt())
+                text.startsWith("$ANSWERED:") ->
+                    Answered(
+                        RemoteAvro.decodeAnswer(Base64.getDecoder().decode(text.substringAfter(':')))
+                            .getOrElse { error -> throw IllegalStateException("Unreadable answer: ${error.reason}") }
+                    )
                 else -> throw IllegalStateException("Unreadable reply to a command: $text")
             }
     }

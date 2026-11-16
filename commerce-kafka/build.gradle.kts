@@ -9,8 +9,10 @@ dependencies {
     // Only this module sees Kafka, and Avro only through commerce-avro, so nothing else can depend
     // on the broker or the wire format
     implementation(project(":commerce-avro"))
+    // The fake payment processor's rules, which its calls on Kafka Streams follow
+    implementation(project(":commerce-fakepayments"))
     implementation(libs.kafka.clients)
-    // Only for the sales report on Kafka Streams, which sits beside the one on the store to compare them
+    // The aggregates' saves, and the sales report, run as topologies on Kafka Streams
     implementation(libs.kafka.streams)
 
     testImplementation(testFixtures(project(":commerce-messaging")))

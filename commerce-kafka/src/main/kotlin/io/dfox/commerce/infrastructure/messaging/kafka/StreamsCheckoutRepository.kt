@@ -55,7 +55,7 @@ internal class StreamsCheckoutRepository(private val aggregates: StreamsAggregat
             is CommandReply.Conflict -> Err(CheckoutVersionConflict(event.checkoutId, reply.current, event.sequenceNumber))
             is CommandReply.Duplicate -> throw IllegalStateException("A checkout claims no unique keys, but ${reply.key} was taken")
             is CommandReply.Refused -> throw IllegalStateException("A checkout refused its own event: ${reply.reason}")
-            // Only a save that runs a command, or whose spec refuses events, gets these
-            is CommandReply.Rejected, is CommandReply.Handled -> throw IllegalStateException("A checkout is saved as events it proposes, but got $reply")
+            // Only other kinds of save get these
+            is CommandReply.Rejected, is CommandReply.Handled, is CommandReply.Answered -> throw IllegalStateException("A checkout is saved as events it proposes, but got $reply")
         }
 }

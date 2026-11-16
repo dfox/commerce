@@ -37,7 +37,8 @@ internal class StreamsInventoryRepository(private val aggregates: StreamsAggrega
                 Err(reply.error as? InventoryError ?: throw IllegalStateException("A stock change was refused with ${reply.error}"))
             is CommandReply.Refused -> throw IllegalStateException("A product's stock refused its own event: ${reply.reason}")
             // Only a save that proposes an event gets these
-            CommandReply.Accepted, CommandReply.AlreadyExists, CommandReply.NotFound, is CommandReply.Conflict, is CommandReply.Duplicate ->
+            CommandReply.Accepted, CommandReply.AlreadyExists, CommandReply.NotFound, is CommandReply.Conflict, is CommandReply.Duplicate,
+            is CommandReply.Answered ->
                 throw IllegalStateException("Stock is changed by commands, but got $reply")
         }
 }

@@ -14,6 +14,8 @@ dependencies {
     api(project(":commerce-search"))
     // Nodes send each other events and stock changes as the same Avro the topics use
     implementation(project(":commerce-avro"))
+    // The fake payment processor's rules, which the processor on Kafka Streams follows too
+    implementation(project(":commerce-fakepayments"))
     // Other nodes reach this one's requests through a Ktor route
     api(ktorLibs.server.core)
     // JsonMessages writes operations and log lines as JSON

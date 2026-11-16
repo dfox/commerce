@@ -22,6 +22,10 @@ import io.dfox.commerce.infrastructure.avro.StoredMapping
  * [refusalOf] can refuse an event that follows on, from what its task holds, with the domain's own
  * error, such as a second open reservation for a holder, and [notesOf] gives what a saved event
  * leaves in its task for such a check later, such as the holder's latest reservation.
+ *
+ * [countsOf] names the counts an aggregate is in, such as the dead letters waiting from its
+ * subscription, which every node reads without reading what they count. A count is kept by the
+ * task, so the aggregates it counts must share a partition, as their IDs are made to.
  */
 internal class AggregateSpec<E : Any, S : Any>(
     val name: String,
@@ -38,5 +42,6 @@ internal class AggregateSpec<E : Any, S : Any>(
     val keepsHistory: Boolean = false,
     val publications: List<Publication<E, *>> = emptyList(),
     val refusalOf: (E, TaskState<S>) -> DomainError? = { _, _ -> null },
-    val notesOf: (E) -> Map<String, String> = { emptyMap() }
+    val notesOf: (E) -> Map<String, String> = { emptyMap() },
+    val countsOf: (S) -> List<String> = { emptyList() }
 )

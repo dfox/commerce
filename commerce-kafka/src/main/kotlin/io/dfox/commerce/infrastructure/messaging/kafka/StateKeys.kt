@@ -23,6 +23,9 @@ internal object StateKeys {
     /** A note an earlier save left for a check that spans aggregates, in the store of the task that checks it */
     fun noteOf(name: String) = "note/$name"
 
+    /** How many aggregates are in the count [name], in the state topic and the store of the task that keeps it */
+    fun countOf(name: String) = "count/$name"
+
     /** Below every place in [list] */
     fun firstOf(list: String) = indexOf("$list/")
 

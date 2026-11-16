@@ -1,47 +1,39 @@
 package io.dfox.commerce.infrastructure.payments
 
-import com.github.michaelbull.result.getOrElse
-import com.github.michaelbull.result.mapBoth
-import io.dfox.commerce.infrastructure.avro.ProcessorAnswer
-import io.dfox.commerce.infrastructure.avro.ProcessorCall
-import io.dfox.commerce.infrastructure.avro.RemoteAvro
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
-import io.dfox.commerce.domain.payments.Authorization
-import io.dfox.commerce.domain.payments.AuthorizationClosed
-import io.dfox.commerce.domain.payments.AuthorizationNotFound
-import io.dfox.commerce.domain.payments.Capture
-import io.dfox.commerce.domain.payments.CaptureNotFound
-import io.dfox.commerce.domain.payments.DeclineReason
-import io.dfox.commerce.domain.payments.InvalidPaymentMethod
+import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.payments.Authorization
+import io.dfox.commerce.domain.payments.Capture
 import io.dfox.commerce.domain.payments.PaymentAuthorized
 import io.dfox.commerce.domain.payments.PaymentCaptured
-import io.dfox.commerce.domain.payments.PaymentDeclined
 import io.dfox.commerce.domain.payments.PaymentError
 import io.dfox.commerce.domain.payments.PaymentEvent
 import io.dfox.commerce.domain.payments.PaymentFailed
 import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.payments.PaymentProcessor
 import io.dfox.commerce.domain.payments.PaymentRefunded
-import io.dfox.commerce.domain.payments.Refund
-import io.dfox.commerce.domain.payments.RefundExceedsCapture
-import io.dfox.commerce.domain.payments.RefundRefused
 import io.dfox.commerce.domain.payments.PaymentVoided
+import io.dfox.commerce.domain.payments.Refund
+import io.dfox.commerce.infrastructure.avro.ProcessorAnswer
+import io.dfox.commerce.infrastructure.avro.ProcessorCall
+import io.dfox.commerce.infrastructure.avro.RemoteAvro
 import io.dfox.commerce.infrastructure.messaging.AggregateLog
-import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.EventSourcedRepository
+import io.dfox.commerce.infrastructure.messaging.StoreBatch
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.service.now
+import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
+import io.dfox.commerce.infrastructure.payments.fake.PaymentRecords
 import io.dfox.commerce.infrastructure.store.Store
 import io.dfox.commerce.infrastructure.store.ValueSpec
+import io.dfox.commerce.service.now
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 /**
- * Stands in for a card processor. Like a vendor's test mode, it decides each payment from the
- * token, which is named after one of Stripe's test payment methods, and moves no real money.
+ * Stands in for a card processor, answering each call as [FakeProcessorRules] says, from the
+ * records it keeps in the store.
  *
  * It keeps its records as the webhooks it sends: each call it answers sends exactly one, to
  * [webhooks], and its authorizations, captures, refunds and answers are built from them and kept
@@ -64,6 +56,8 @@ class FakePaymentProcessor(
         CAPTURED,
         VOIDED
     }
+
+    private val rules = FakeProcessorRules { key, random -> idWith(key, random) }
 
     override suspend fun authorize(
         amount: Money,
@@ -113,7 +107,7 @@ class FakePaymentProcessor(
      */
     private val calls = saves(
         name = "call",
-        keyOf = ::keyOfCall,
+        keyOf = FakeProcessorRules::keyOf,
         encode = RemoteAvro::encodeCall,
         decode = RemoteAvro::decodeCall,
         encodeAnswer = RemoteAvro::encodeAnswer,
@@ -121,117 +115,33 @@ class FakePaymentProcessor(
         family = Nothing::class
     ) { call -> save(call) }
 
-    private fun keyOfCall(call: ProcessorCall): String =
-        when (call) {
-            is ProcessorCall.Authorize -> call.reference
-            is ProcessorCall.Capture -> call.authorizationId
-            is ProcessorCall.Void -> call.authorizationId
-            is ProcessorCall.Refund -> call.captureId
-        }
-
-    /** Saves [call] as the one webhook it sends, and answers it */
+    /** Saves [call] as the one webhook it sends, unless an earlier call with its idempotency key sent it, and answers it */
     private suspend fun save(call: ProcessorCall): Result<ProcessorAnswer, Nothing> =
         saving(calls, call) {
-            val answer = when (call) {
-                is ProcessorCall.Authorize -> authorizeHere(call.amount, call.method, call.reference, call.idempotencyKey)
-                    .mapBoth(ProcessorAnswer::Authorized, ProcessorAnswer::Refused)
-                is ProcessorCall.Capture -> captureHere(call.authorizationId, call.idempotencyKey)
-                    .mapBoth(ProcessorAnswer::Captured, ProcessorAnswer::Refused)
-                is ProcessorCall.Void -> voidHere(call.authorizationId, call.idempotencyKey)
-                    .mapBoth({ ProcessorAnswer.Done }, ProcessorAnswer::Refused)
-                is ProcessorCall.Refund -> refundHere(call.captureId, call.amount, call.reference, call.idempotencyKey)
-                    .mapBoth(ProcessorAnswer::Refunded, ProcessorAnswer::Refused)
+            val webhook = rules.webhookFor(call, records, clock())
+            if (webhook.isNew) {
+                record(webhook.event)
             }
-            Ok(answer)
+            Ok(FakeProcessorRules.answerOf(webhook.event))
         }
 
-    private suspend fun authorizeHere(
-        amount: Money,
-        method: PaymentMethod,
-        reference: String,
-        idempotencyKey: String
-    ): Result<Authorization, PaymentError> =
-        once(reference, idempotencyKey) { sequenceNumber ->
-            val decline = DECLINES[method.token]
-            when {
-                method.token == SUCCEEDS || method.token == REFUND_FAILS ->
-                    PaymentAuthorized(
-                        sequenceNumber,
-                        createdAt = clock(),
-                        reference,
-                        idempotencyKey,
-                        authorizationId = idWith(reference) { "auth_${Uuid.random()}" },
-                        amount,
-                        method
-                    )
-                decline != null -> failed(sequenceNumber, reference, null, idempotencyKey, PaymentDeclined(decline))
-                else -> failed(sequenceNumber, reference, null, idempotencyKey, InvalidPaymentMethod(method.token))
-            }
-        }
+    /** What the store holds, as the rules read it, while [save] holds the call's key's lock */
+    private val records = object : PaymentRecords {
+        override suspend fun findAnswer(idempotencyKey: String) = store.find(ANSWERS, idempotencyKey)
 
-    private suspend fun captureHere(authorizationId: String, idempotencyKey: String): Result<Capture, PaymentError> =
-        once(authorizationId, idempotencyKey) { sequenceNumber ->
-            closing(sequenceNumber, authorizationId, idempotencyKey) { authorized ->
-                PaymentCaptured(
-                    sequenceNumber,
-                    createdAt = clock(),
-                    reference = authorized.reference,
-                    idempotencyKey,
-                    authorizationId,
-                    captureId = idWith(authorizationId) { "cap_${Uuid.random()}" },
-                    amount = authorized.amount
-                )
-            }
-        }
+        override suspend fun findLatest(key: String) = store.find(LATEST, key)
 
-    private suspend fun voidHere(authorizationId: String, idempotencyKey: String): Result<Unit, PaymentError> =
-        once(authorizationId, idempotencyKey) { sequenceNumber ->
-            closing(sequenceNumber, authorizationId, idempotencyKey) { authorized ->
-                PaymentVoided(
-                    sequenceNumber,
-                    createdAt = clock(),
-                    reference = authorized.reference,
-                    idempotencyKey,
-                    authorizationId
-                )
-            }
-        }
+        override suspend fun findAuthorization(authorizationId: String) = store.find(AUTHORIZATIONS, authorizationId)
 
-    /**
-     * Refunds a capture, unless it was paid for with [REFUND_FAILS], whose issuer refuses every
-     * refund, as Stripe's test card does
-     */
-    private suspend fun refundHere(
-        captureId: String,
-        amount: Money,
-        reference: String,
-        idempotencyKey: String
-    ): Result<Refund, PaymentError> =
-        once(captureId, idempotencyKey) { sequenceNumber ->
-            val captured = store.find(CAPTURES, captureId)
-            val method = captured?.let { store.find(AUTHORIZATIONS, it.authorizationId)?.method }
-            val refundable = captured?.let { it.amount - (store.find(REFUNDED, captureId) ?: Money.zero(it.amount.currency)) }
-            when {
-                captured == null || method == null || refundable == null ->
-                    failed(sequenceNumber, reference, null, idempotencyKey, CaptureNotFound(captureId))
-                method.token == REFUND_FAILS -> failed(sequenceNumber, reference, null, idempotencyKey, RefundRefused(captureId))
-                amount.amount > refundable.amount ->
-                    failed(sequenceNumber, reference, null, idempotencyKey, RefundExceedsCapture(captureId, refundable, amount))
-                else ->
-                    PaymentRefunded(
-                        sequenceNumber,
-                        createdAt = clock(),
-                        reference,
-                        idempotencyKey,
-                        captureId,
-                        refundId = "re_${Uuid.random()}",
-                        amount
-                    )
-            }
-        }
+        override suspend fun findClosing(authorizationId: String) = store.find(CLOSINGS, authorizationId)
+
+        override suspend fun findCapture(captureId: String) = store.find(CAPTURES, captureId)
+
+        override suspend fun findRefunded(captureId: String) = store.find(REFUNDED, captureId)
+    }
 
     override suspend fun findCapture(reference: String): Result<Capture?, PaymentError> =
-        read(reference) { Ok(store.find(CAPTURES_BY_REFERENCE, reference)?.let(::captureOf)) }
+        read(reference) { Ok(store.find(CAPTURES_BY_REFERENCE, reference)?.let(FakeProcessorRules::captureOf)) }
 
     override suspend fun findAuthorizations(reference: String): Result<List<Authorization>, PaymentError> =
         read(reference) {
@@ -250,69 +160,6 @@ class FakePaymentProcessor(
                 else -> store.find(AUTHORIZATIONS, authorizationId)?.let { Status.AUTHORIZED }
             }
         }
-
-    /** Only a held authorization can be captured or voided, and only once, which [close] decides */
-    private suspend fun closing(
-        sequenceNumber: Int,
-        authorizationId: String,
-        idempotencyKey: String,
-        close: (PaymentAuthorized) -> PaymentEvent
-    ): PaymentEvent {
-        val authorized = store.find(AUTHORIZATIONS, authorizationId)
-        return when {
-            authorized == null ->
-                failed(sequenceNumber, null, authorizationId, idempotencyKey, AuthorizationNotFound(authorizationId))
-            store.find(CLOSINGS, authorizationId) != null ->
-                failed(sequenceNumber, authorized.reference, authorizationId, idempotencyKey, AuthorizationClosed(authorizationId))
-            else -> close(authorized)
-        }
-    }
-
-    private fun failed(
-        sequenceNumber: Int,
-        reference: String?,
-        authorizationId: String?,
-        idempotencyKey: String,
-        error: PaymentError
-    ) =
-        PaymentFailed(
-            sequenceNumber,
-            createdAt = clock(),
-            reference,
-            idempotencyKey,
-            authorizationId,
-            error
-        )
-
-    /**
-     * Answers the first call with [idempotencyKey] with the webhook that [decide] makes, which is
-     * given [key]'s next sequence number, and sending it, and every later call with the same
-     * answer, which the webhook recorded. [key]'s lock must be held, as [save] holds it.
-     */
-    @Suppress("UNCHECKED_CAST")
-    private suspend fun <T> once(
-        key: String,
-        idempotencyKey: String,
-        decide: suspend (Int) -> PaymentEvent
-    ): Result<T, PaymentError> {
-        val answered = store.find(ANSWERS, idempotencyKey) ?: run {
-            val next = (store.find(LATEST, key)?.sequenceNumber ?: 0) + 1
-            decide(next).also { record(it) }
-        }
-        return answerOf(answered) as Result<T, PaymentError>
-    }
-
-    /** The answer that [event] recorded, as the call that sent it returned it */
-    private fun answerOf(event: PaymentEvent): Result<Any, PaymentError> =
-        when (event) {
-            is PaymentAuthorized -> Ok(Authorization(event.authorizationId, event.amount, event.reference))
-            is PaymentCaptured -> Ok(captureOf(event))
-            is PaymentVoided -> Ok(Unit)
-            is PaymentRefunded -> Ok(Refund(event.refundId, event.captureId, event.amount))
-            is PaymentFailed -> Err(event.error)
-        }
-
-    private fun captureOf(event: PaymentCaptured) = Capture(event.captureId, event.authorizationId, event.amount)
 
     override suspend fun readAhead(events: List<PaymentEvent>, batch: StoreBatch) {
         batch.readAhead(LATEST, events.map(keyOf))
@@ -360,10 +207,9 @@ class FakePaymentProcessor(
     }
 
     companion object {
-        const val SUCCEEDS = "pm_card_visa"
+        const val SUCCEEDS = FakeProcessorRules.SUCCEEDS
 
-        /** Pays like [SUCCEEDS], but every refund of the payment is refused */
-        const val REFUND_FAILS = "pm_card_refundFail"
+        const val REFUND_FAILS = FakeProcessorRules.REFUND_FAILS
 
         /** Each call's webhook by its idempotency key, so that repeating a call answers it again */
         val ANSWERS = ValueSpec<PaymentEvent>("payment-answers")
@@ -382,12 +228,5 @@ class FakePaymentProcessor(
 
         /** Each key's latest webhook, whose sequence number the next one with that key follows */
         val LATEST = ValueSpec<PaymentEvent>("payment-latest")
-
-        private val DECLINES = mapOf(
-            "pm_card_chargeDeclined" to DeclineReason.CARD_DECLINED,
-            "pm_card_chargeDeclinedInsufficientFunds" to DeclineReason.INSUFFICIENT_FUNDS,
-            "pm_card_chargeDeclinedExpiredCard" to DeclineReason.EXPIRED_CARD,
-            "pm_card_chargeDeclinedProcessingError" to DeclineReason.PROCESSING_ERROR
-        )
     }
 }

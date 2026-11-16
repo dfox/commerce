@@ -14,14 +14,18 @@ internal class StreamsRestockRepository(private val aggregates: StreamsAggregate
 
     private val spec = RestockSpec.spec
 
-    override suspend fun findRestock(restockId: RestockId): StockRestocked? = aggregates.find(spec, restockId.toString())
+    override suspend fun findRestock(restockId: RestockId): StockRestocked? =
+        when (val restocked = aggregates.find(spec, restockId.toString())) {
+            is StockRestocked -> restocked
+            null -> null
+        }
 
     override suspend fun save(restocked: StockRestocked): Result<Unit, RestockRepositoryError> =
         when (val reply = aggregates.propose(spec, restocked)) {
             CommandReply.Accepted -> Ok(Unit)
             CommandReply.AlreadyExists -> Err(StockAlreadyReturned(restocked.restockId))
             // A restock is only ever created, and claims nothing else
-            CommandReply.NotFound, is CommandReply.Conflict, is CommandReply.Duplicate, is CommandReply.Rejected, is CommandReply.Handled ->
+            CommandReply.NotFound, is CommandReply.Conflict, is CommandReply.Duplicate, is CommandReply.Rejected, is CommandReply.Handled, is CommandReply.Answered ->
                 throw IllegalStateException("A restock is only created, but got $reply")
             is CommandReply.Refused -> throw IllegalStateException("A restock refused its own event: ${reply.reason}")
         }

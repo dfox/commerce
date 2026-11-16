@@ -45,6 +45,6 @@ internal class StreamsReservationRepository(private val aggregates: StreamsAggre
                 Err(reply.error as? ReservationRepositoryError ?: throw IllegalStateException("A reservation was refused with ${reply.error}"))
             is CommandReply.Duplicate -> throw IllegalStateException("A reservation claims no unique keys, but ${reply.key} was taken")
             is CommandReply.Refused -> throw IllegalStateException("A reservation refused its own event: ${reply.reason}")
-            is CommandReply.Handled -> throw IllegalStateException("A reservation is saved as events it proposes, but got $reply")
+            is CommandReply.Handled, is CommandReply.Answered -> throw IllegalStateException("A reservation is saved as events it proposes, but got $reply")
         }
 }
