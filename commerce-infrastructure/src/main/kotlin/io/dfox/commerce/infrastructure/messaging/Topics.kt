@@ -19,8 +19,7 @@ import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
  * the subscriptions gave up on and what people did about them, and operations holds what services
  * did and the errors they returned, for the people running the application.
  * [ownership] says which of their streams this node may write, with the epoch it claimed each with,
- * [nodes] are the other nodes, which a change to an entity this node doesn't own is sent to, and
- * [sweeper] says whether this node sweeps and seeds.
+ * and [sweeper] says whether this node sweeps and seeds.
  */
 class Topics(
     val sales: EventLog<SalesIntegrationEvent>,
@@ -37,7 +36,6 @@ class Topics(
     val deadLetters: EventLog<DeadLetterEvent>,
     val operations: EventLog<OperationRecord>,
     val ownership: Ownership = SoleOwner,
-    val nodes: Nodes? = null,
     val sweeper: Sweeper = SoleSweeper
 ) {
     val all: List<EventLog<*>> =
@@ -61,5 +59,5 @@ class Topics(
     val timings = SaveTimings()
 
     /** Where an aggregate saved in [log] records its changes, as this node */
-    fun <E : Any> aggregateLogOf(log: EventLog<E>): AggregateLog<E> = AggregateLog(log, ownership, nodes, timings)
+    fun <E : Any> aggregateLogOf(log: EventLog<E>): AggregateLog<E> = AggregateLog(log, ownership, timings)
 }

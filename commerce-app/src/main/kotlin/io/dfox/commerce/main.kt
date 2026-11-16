@@ -5,14 +5,7 @@ import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchConfig
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.http.configureRouting
 import io.dfox.commerce.http.configureSerialization
-import io.dfox.commerce.infrastructure.PeriodicJob
-import io.dfox.commerce.infrastructure.cluster.ClusterNodes
-import io.dfox.commerce.infrastructure.cluster.HttpNodeTransport
-import io.dfox.commerce.infrastructure.cluster.OwnerForwarding
-import io.dfox.commerce.infrastructure.cluster.StreamOwners
-import io.dfox.commerce.infrastructure.messaging.Nodes
 import io.dfox.commerce.infrastructure.messaging.Topics
-import io.dfox.commerce.infrastructure.messaging.TopicServiceLog
 import io.dfox.commerce.infrastructure.store.redis.RedisConfig
 import io.dfox.commerce.infrastructure.store.redis.RedisStore
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaConfig
@@ -20,17 +13,14 @@ import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductSalesReport
 import io.dfox.commerce.infrastructure.messaging.StoreClaims
-import io.dfox.commerce.infrastructure.StoreCodecs
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
 import io.ktor.server.plugins.autohead.*
-import io.ktor.server.plugins.doublereceive.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import sun.misc.Signal
-import kotlin.time.Duration.Companion.seconds
 
 fun main(args: Array<String>) {
     // First, so that it sees every coroutine
@@ -38,7 +28,7 @@ fun main(args: Array<String>) {
     if (probes) {
         CoroutineDump.install()
     }
-    val redis = RedisStore(RedisConfig(setting("REDIS_URL")), StoreCodecs.all)
+    val redis = RedisStore(RedisConfig(setting("REDIS_URL")), codecs = emptyList())
     val openSearch = OpenSearchIndex(OpenSearchConfig(setting("OPENSEARCH_URL")), IndexedProductSearch.SORTS)
     // The topics are the store, so they're kept. Only reset.sh clears them, since a node that
     // cleared them as it started would delete them from under the others.
@@ -46,14 +36,11 @@ fun main(args: Array<String>) {
     val kafka = KafkaTopics.open(kafkaConfig, reset = false, StoreClaims(redis))
 
     val port = System.getenv("COMMERCE_PORT")?.toInt() ?: DEFAULT_PORT
-    // Where other nodes reach this one, which they find in the store
-    val address = System.getenv("COMMERCE_ADDRESS") ?: "http://localhost:$port"
     val node = commerceNode(
         kafka,
         redis,
         openSearch,
         port,
-        address,
         aggregates = StreamsAggregates(kafkaConfig),
         salesReport = StreamsProductSalesReport(kafkaConfig),
         seed = Fixtures.seed + Catalog.load()
@@ -73,14 +60,10 @@ fun main(args: Array<String>) {
     }
 }
 
-/**
- * A node's HTTP server and everything it serves, wired together, which [start] starts, with
- * [owners], where it finds which node owns each stream
- */
+/** A node's HTTP server and everything it serves, wired together, which [start] starts */
 class CommerceNode(
     val server: EmbeddedServer<*, *>,
     val dependencies: Dependencies,
-    val owners: StreamOwners,
     private val aggregates: StreamsAggregates,
     private val salesReport: StreamsProductSalesReport
 ) {
@@ -114,8 +97,8 @@ class CommerceNode(
 }
 
 /**
- * A node on [kafka], [redis] and [openSearch], serving on [port], where other nodes reach it at
- * [address]. Nodes share the topics, the store and the search. Stopping the server closes [kafka],
+ * A node on [kafka], [redis] and [openSearch], serving on [port]. Nodes share the topics, the store
+ * and the search. Stopping the server closes [kafka],
  * [redis] and [openSearch], which hands this node's partitions to the others. [seed] is what the
  * shop starts with the first time. [aggregates] save everything through Kafka Streams, and
  * [salesReport] counts the sales there. The node starts and closes both with its server.
@@ -125,15 +108,11 @@ fun commerceNode(
     redis: RedisStore,
     openSearch: OpenSearchIndex,
     port: Int,
-    address: String,
     aggregates: StreamsAggregates,
     salesReport: StreamsProductSalesReport,
     seed: Seed = Fixtures.seed
 ): CommerceNode {
-    val owners = StreamOwners(kafka.ownership, redis, address)
-    runBlocking { owners.register() }
-    val nodes = ClusterNodes(owners, HttpNodeTransport())
-    val topics = topicsOn(kafka, nodes)
+    val topics = topicsOn(kafka)
     val dependencies = Dependencies(
         topics,
         redis,
@@ -146,17 +125,6 @@ fun commerceNode(
     val server = embeddedServer(Netty, port = port) {
         configureSerialization()
         install(AutoHeadResponse)
-        // Before routing, so a write about a key another node owns is handled there instead
-        install(DoubleReceive)
-        install(OwnerForwarding) {
-            routes = KeyedRoutes.all
-            streamOfKey = topics.carts::streamOfKey
-            ownership = topics.ownership
-            this.owners = owners
-        }
-
-        val ownersLog = TopicServiceLog("cluster", topics.operations)
-        val _ = PeriodicJob("stream-owners", OWNERS_INTERVAL, ownersLog) { owners.register() }.launchIn(this)
         monitor.subscribe(ApplicationStopped) {
             salesReport.close()
             aggregates.close()
@@ -175,7 +143,7 @@ fun commerceNode(
             eventFeed = dependencies.eventFeed
         )
     }
-    return CommerceNode(server, dependencies, owners, aggregates, salesReport)
+    return CommerceNode(server, dependencies, aggregates, salesReport)
 }
 
 /**
@@ -187,12 +155,9 @@ fun commerceNode(
 private fun setting(name: String): String =
     System.getenv(name) ?: throw IllegalStateException("$name isn't set. ./start.sh starts Kafka, Redis and OpenSearch and sets it.")
 
-/** How often a node records itself as the owner of the streams it has just taken over */
-private val OWNERS_INTERVAL = 1.seconds
-
 private const val DEFAULT_PORT = 8080
 
-private fun topicsOn(kafka: KafkaTopics, nodes: Nodes?): Topics =
+private fun topicsOn(kafka: KafkaTopics): Topics =
     Topics(
         sales = kafka.sales,
         inventory = kafka.inventory,
@@ -208,6 +173,5 @@ private fun topicsOn(kafka: KafkaTopics, nodes: Nodes?): Topics =
         deadLetters = kafka.deadLetters,
         operations = kafka.operations,
         ownership = kafka.ownership,
-        nodes = nodes,
         sweeper = kafka.sweeper
     )

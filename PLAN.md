@@ -60,9 +60,9 @@ That's the question everything else follows from. Streams' exactly-once covers w
   - [x] The translators go, and the sales report drops its pass over repeated sales and becomes the only report. Tests read it run in-process, as `TestLogs.salesReport` does.
   - [ ] Claims, epochs, claim markers, `KafkaOwnership`, `StreamOwners` and forwarding requests to an owner go, in steps:
     - [x] One node sweeps and seeds: whichever a consumer group on a topic of one partition is assigned to
-    - [ ] Forwarding requests to an owner, the requests between nodes, `StreamOwners` and `COMMERCE_ADDRESS` go
+    - [x] Forwarding requests to an owner, the requests between nodes, `StreamOwners` and `COMMERCE_ADDRESS` go
     - [ ] Subscriptions, the logger and the search become plain consumer groups, and `KafkaOwnership`, claims, epochs, claim markers and `AggregateLog` go
-    - [ ] `ClusterTest` goes or is rewritten, since its nodes already share one set of aggregates
+    - [x] `ClusterTest` goes or is rewritten, since its nodes already share one set of aggregates
   - [ ] `commerce-store`, `commerce-redis`, `REDIS_URL` and Redis in `start.sh` go
 - [ ] Rewrite the docs, and `./gradlew check`
 

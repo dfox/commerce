@@ -73,7 +73,7 @@ class TestServers(
     fun messages(name: String): EventLog<TestMessage> = logs.messages(name)
 
     /** A store apart from [store], such as for a repository that starts again with an empty copy */
-    fun newStore(): Store = RedisTestServer.store(StoreCodecs.all + codecs).also { opened.add(it) }
+    fun newStore(): Store = RedisTestServer.store(codecs).also { opened.add(it) }
 
     /** A search index of its own, sorting by [sorts] */
     fun searchIndex(sorts: Set<String>): SearchIndex = OpenSearchTestServer.index(sorts).also { opened.add(it) }

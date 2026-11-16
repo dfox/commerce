@@ -6,9 +6,7 @@ package io.dfox.commerce.infrastructure.messaging
  * What other contexts hear of a change is published afterwards from [log], by an
  * `IntegrationEventTranslator`.
  *
- * Only the node that [ownership] says owns an event's stream may record it. Its repository sends
- * a change to another node's entity to that node, through [nodes], which is null on a node alone.
- * Each record carries the epoch the node claimed its stream with, so if another node has claimed
+ * Only the node that [ownership] says owns an event's stream may record it. Each record carries the epoch the node claimed its stream with, so if another node has claimed
  * it since, readers leave the record out. A node that was paused can't know that, so it asks after
  * writing whether its claim is still the latest, and refuses to say the change was saved if not.
  *
@@ -18,7 +16,6 @@ package io.dfox.commerce.infrastructure.messaging
 class AggregateLog<E : Any>(
     val log: EventLog<E>,
     val ownership: Ownership = SoleOwner,
-    val nodes: Nodes? = null,
     val timings: SaveTimings = SaveTimings()
 ) {
 

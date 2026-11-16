@@ -26,7 +26,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > | `commerce-redis` | `infrastructure.store.redis`: the store on Redis | `commerce-store`, Lettuce |
 > | `commerce-search` | `infrastructure.search`: the `SearchIndex` port that read models are searched through, and `SearchText` | coroutines |
 > | `commerce-opensearch` | `infrastructure.search.opensearch`: the search index on OpenSearch | `commerce-search`, Jackson |
-> | `commerce-infrastructure` | `infrastructure`: subscriptions, translators, the cluster, periodic jobs, the product search, `StoreCodecs` | `commerce-messaging`, `commerce-avro`, `commerce-store`, `commerce-search`, Ktor's server core, Jackson |
+> | `commerce-infrastructure` | `infrastructure`: subscriptions, periodic jobs, the product search | `commerce-messaging`, `commerce-store`, `commerce-search`, Jackson |
 > | `commerce-http` | `http`, `api`, frontend build | `commerce-core`, Ktor, Jackson |
 > | `commerce-shoppers` | `shoppers`: simulated shoppers and an admin who use the shop over HTTP, and their report | `commerce-http`, for its wire types, Ktor's client |
 > | `commerce-app` | `Dependencies`, `Fixtures`, `Catalog`, `EventLogger`, `main` | everything |

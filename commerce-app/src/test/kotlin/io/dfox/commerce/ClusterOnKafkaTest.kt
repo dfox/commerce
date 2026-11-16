@@ -11,7 +11,6 @@ import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.published.OrderId
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTestServer
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
@@ -21,7 +20,6 @@ import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import io.dfox.commerce.infrastructure.store.redis.RedisConfig
 import io.dfox.commerce.infrastructure.store.redis.RedisStore
 import io.dfox.commerce.infrastructure.store.redis.RedisTestServer
-import io.dfox.commerce.infrastructure.StoreCodecs
 import io.dfox.commerce.service.now
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +39,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.io.path.createTempDirectory
@@ -70,13 +67,12 @@ class ClusterOnKafkaTest {
      */
     private suspend fun start(): CommerceNode {
         val port = ServerSocket(0).use { it.localPort }
-        val store = RedisStore(redis, StoreCodecs.all)
+        val store = RedisStore(redis, codecs = emptyList())
         val node = commerceNode(
             KafkaTopics.open(kafka, reset = false, StoreClaims(store)),
             store,
             OpenSearchIndex(openSearch, IndexedProductSearch.SORTS),
             port,
-            address = "http://localhost:$port",
             aggregates = StreamsAggregates(kafka, createTempDirectory("aggregates")),
             salesReport = StreamsProductSalesReport(kafka, createTempDirectory("product-sales"))
         )
@@ -135,13 +131,6 @@ class ClusterOnKafkaTest {
         return client.send(request, HttpResponse.BodyHandlers.ofString())
     }
 
-    /** The logs whose saves this node sent to another since the last time its timings were taken */
-    private fun CommerceNode.sentSaves(): Set<String> =
-        dependencies.topics.timings.take().lines()
-            .filter { line -> "sent to another node" in line }
-            .map { line -> line.substringBefore(' ') }
-            .toSet()
-
     @Test
     fun testAPurchaseThroughOneNodeOfACartAndStockOnBothIsPaidForAndItsStockSold() = runBlocking {
         val (first, second) = twoNodes()
@@ -181,25 +170,6 @@ class ClusterOnKafkaTest {
                     node.dependencies.adminService.findSales().items.singleOrNull()?.unitsSold == 2
             }
         }
-    }
-
-    @Test
-    fun testACheckoutThroughANodeThatDoesntOwnItsCartSendsNoneOfItsSavesToAnotherNode() = runBlocking {
-        val (first, second) = twoNodes()
-        val cartId = cartOwnedBy(second, through = first)
-        val _ = first.dependencies.cartService.addItem(cartId, first.dependencies.seededProductId("KIT-1001"), 1).unwrap()
-        val stream = first.dependencies.topics.carts.streamOfKey(cartId.toString())
-        awaitThat { first.owners.ownerOf(stream) == second.address() }
-        val _ = first.dependencies.topics.timings.take()
-
-        val started = first.post("/cart/$cartId/checkout")
-        val checkoutId = jacksonObjectMapper().readTree(started.body())["id"].asText()
-        val completed = first.post("/checkout/$checkoutId/complete", """{"paymentMethod":"${FakeProcessorRules.SUCCEEDS}"}""")
-
-        assertEquals(200 to 200, started.statusCode() to completed.statusCode())
-        // Carts and checkouts are saved as commands on Kafka Streams, which any node can send
-        val sent = first.sentSaves()
-        assertTrue("carts" !in sent && "checkouts" !in sent, "$sent")
     }
 
     @Test
