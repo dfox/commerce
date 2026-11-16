@@ -7,7 +7,6 @@ import kotlinx.coroutines.runBlocking
 import org.apache.kafka.clients.consumer.ConsumerRebalanceListener
 import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.errors.WakeupException
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -32,8 +31,11 @@ internal class KafkaOwnership(
     private val mark: suspend (stream: String, epoch: Long) -> Unit
 ) : Ownership, AutoCloseable {
 
-    // Each owned stream, with the epoch this node claimed it with
-    private val owned = ConcurrentHashMap<String, Long>()
+    // Each owned stream, with the epoch this node claimed it with. Saves, runs and polls ask for it
+    // all the time, and copying a map each time showed in a profile, so the group's thread, the
+    // only one that changes it, replaces it whole, and everyone else reads it as it is.
+    @Volatile
+    private var owned: Map<String, Long> = emptyMap()
 
     private val assigned = CountDownLatch(1)
 
@@ -46,19 +48,18 @@ internal class KafkaOwnership(
         override fun onPartitionsAssigned(partitions: Collection<TopicPartition>) {
             partitions.forEach { partition ->
                 val stream = PartitionOffset.streamOf(partition.partition())
-                owned[stream] = runBlocking {
+                val epoch = runBlocking {
                     val epoch = claims.claim(stream)
                     mark(stream, epoch)
                     epoch
                 }
+                owned = owned + (stream to epoch)
             }
             assigned.countDown()
         }
 
         override fun onPartitionsRevoked(partitions: Collection<TopicPartition>) {
-            partitions.forEach { partition ->
-                val _ = owned.remove(PartitionOffset.streamOf(partition.partition()))
-            }
+            owned = owned - partitions.map { PartitionOffset.streamOf(it.partition()) }.toSet()
         }
 
         // Another node may already own them, so they're let go of as if revoked
@@ -94,7 +95,7 @@ internal class KafkaOwnership(
         consumer.subscribe(listOf(topic), listener)
     }
 
-    override fun owned(): Map<String, Long> = owned.toMap()
+    override fun owned(): Map<String, Long> = owned
 
     override suspend fun holds(stream: String, epoch: Long): Boolean = claims.latest(stream) == epoch
 

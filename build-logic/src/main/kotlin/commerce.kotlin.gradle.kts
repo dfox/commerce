@@ -36,12 +36,20 @@ tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     // One module's tests at a time, since each starts its own containers, as TestRuns explains
     usesService(testRuns)
-    // Test classes run at the same time, sharing each server's container, since a test makes its
-    // own topics, keys and index there and spends most of its time waiting on them. A class's own
-    // tests still run one after another.
+    // Tests run at the same time, about one for each core, sharing each server's container, since a
+    // test makes its own topics, keys and index there and spends most of its time waiting on them.
+    // A class's own tests do too, since each gets an instance of its own, and ServerTest's 151 one
+    // after another took six minutes while every other class had finished.
     systemProperty("junit.jupiter.execution.parallel.enabled", "true")
-    systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread")
+    systemProperty("junit.jupiter.execution.parallel.mode.default", "concurrent")
     systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent")
+    // At most one test for each core. Left to itself, JUnit adds threads while a class waits for
+    // its tests, and so many ran at once, each with its own connections to every server, that the
+    // test JVM ran out of files.
+    val cores = Runtime.getRuntime().availableProcessors()
+    systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
+    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", cores)
+    systemProperty("junit.jupiter.execution.parallel.config.fixed.max-pool-size", cores)
     // A test waiting on a server that never answers fails, saying where it waited, rather than holding up the build
     systemProperty("junit.jupiter.execution.timeout.default", "2m")
 }

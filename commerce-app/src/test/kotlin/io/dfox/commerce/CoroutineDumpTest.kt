@@ -8,9 +8,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.junit.jupiter.api.parallel.Isolated
 import kotlin.test.Test
 import kotlin.test.assertContains
 
+// Run alone, since the probes see every coroutine in the JVM, and another test's would be counted too
+@Isolated
 @OptIn(ExperimentalCoroutinesApi::class)
 class CoroutineDumpTest {
 
