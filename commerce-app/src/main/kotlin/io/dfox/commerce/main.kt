@@ -18,6 +18,7 @@ import io.dfox.commerce.infrastructure.store.redis.RedisConfig
 import io.dfox.commerce.infrastructure.store.redis.RedisStore
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaConfig
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductSalesReport
 import io.dfox.commerce.infrastructure.messaging.StoreClaims
 import io.dfox.commerce.infrastructure.StoreCodecs
@@ -60,6 +61,7 @@ fun main(args: Array<String>) {
         openSearch,
         port,
         address,
+        aggregates = StreamsAggregates(kafkaConfig),
         seed = Fixtures.seed + Catalog.load(),
         streamsSalesReport = streamsSalesReport
     )
@@ -86,6 +88,7 @@ class CommerceNode(
     val server: EmbeddedServer<*, *>,
     val dependencies: Dependencies,
     val owners: StreamOwners,
+    private val aggregates: StreamsAggregates,
     private val streamsSalesReport: StreamsProductSalesReport? = null
 ) {
 
@@ -99,6 +102,8 @@ class CommerceNode(
     suspend fun start() {
         val _ = server.startSuspend(wait = false)
         // Before anything reads the sales, which it can't until its first generation runs
+        // Saves of what's moved to Streams wait on it, and seeding saves attributes
+        aggregates.start(server.application)
         streamsSalesReport?.let { report -> val _ = report.start(server.application) }
         try {
             dependencies.seedShop()
@@ -120,8 +125,9 @@ class CommerceNode(
  * A node on [kafka], [redis] and [openSearch], serving on [port], where other nodes reach it at
  * [address]. Nodes share the topics, the store and the search. Stopping the server closes [kafka],
  * [redis] and [openSearch], which hands this node's partitions to the others. [seed] is what the
- * shop starts with the first time. [streamsSalesReport], if there is one, is read in place of the
- * report on the store, and the node starts and closes it with its server.
+ * shop starts with the first time. [aggregates] are those saved through Kafka Streams, and
+ * [streamsSalesReport], if there is one, is read in place of the report on the store. The node
+ * starts and closes both with its server.
  */
 fun commerceNode(
     kafka: KafkaTopics,
@@ -129,6 +135,7 @@ fun commerceNode(
     openSearch: OpenSearchIndex,
     port: Int,
     address: String,
+    aggregates: StreamsAggregates,
     seed: Seed = Fixtures.seed,
     streamsSalesReport: StreamsProductSalesReport? = null
 ): CommerceNode {
@@ -136,7 +143,14 @@ fun commerceNode(
     runBlocking { owners.register() }
     val nodes = ClusterNodes(owners, HttpNodeTransport())
     val topics = topicsOn(kafka, nodes)
-    val dependencies = Dependencies(topics, redis, openSearch, seed = seed, otherSalesReport = streamsSalesReport)
+    val dependencies = Dependencies(
+        topics,
+        redis,
+        openSearch,
+        attributeRepository = aggregates.attributeRepository,
+        seed = seed,
+        otherSalesReport = streamsSalesReport
+    )
 
     val server = embeddedServer(Netty, port = port) {
         configureSerialization()
@@ -155,6 +169,7 @@ fun commerceNode(
         routing { nodeRoutes(dependencies.nodeRequests) }
         monitor.subscribe(ApplicationStopped) {
             streamsSalesReport?.close()
+            aggregates.close()
             kafka.close()
             redis.close()
             openSearch.close()
@@ -170,7 +185,7 @@ fun commerceNode(
             eventFeed = dependencies.eventFeed
         )
     }
-    return CommerceNode(server, dependencies, owners, streamsSalesReport)
+    return CommerceNode(server, dependencies, owners, aggregates, streamsSalesReport)
 }
 
 /**

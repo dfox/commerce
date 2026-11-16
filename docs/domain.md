@@ -36,7 +36,7 @@ Every aggregate is saved as its events in its topic, and the topic is the record
 | `Reservation` | Its current state. Its events are in the `reservations` topic |
 | `Order` | Its current state, and which order each return belongs to. Its events are in the `orders` topic |
 | `Checkout` | Its current state. Its events are in the `checkouts` topic |
-| `Attribute` | Its current state, indexed by when it was created, for the admin's list. Its events are in the `attributes` topic |
+| `Attribute` | Its current state, in Kafka Streams rather than the store, with a copy of every attribute on every node, listed by when it was created. Its events are in the `attributes` topic, which a save writes through a command, as [Processes](processes.md#saves-as-commands-on-kafka-streams) explains |
 
 Carts are fully event sourced. Reading a cart finds the latest snapshot and replays only the events saved since. A periodic job, `CartService.updateSnapshots`, brings the snapshots up to date every 5 seconds, so a cart doesn't replay its whole history every time it's read. The repository notes each cart whose events have moved past its snapshot, and the job only reads those.
 

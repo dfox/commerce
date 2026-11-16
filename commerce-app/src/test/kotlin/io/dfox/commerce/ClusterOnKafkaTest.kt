@@ -14,6 +14,7 @@ import io.dfox.commerce.domain.sales.published.OrderId
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTestServer
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductSalesReport
 import io.dfox.commerce.infrastructure.messaging.StoreClaims
 import io.dfox.commerce.infrastructure.payments.FakePaymentProcessor
@@ -76,6 +77,7 @@ class ClusterOnKafkaTest {
             OpenSearchIndex(openSearch, IndexedProductSearch.SORTS),
             port,
             address = "http://localhost:$port",
+            aggregates = StreamsAggregates(kafka, createTempDirectory("aggregates")),
             streamsSalesReport = if (streamsSales) StreamsProductSalesReport(kafka, createTempDirectory("product-sales")) else null
         )
         running.add(node)

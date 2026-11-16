@@ -47,11 +47,10 @@ That's the question everything else follows from. Streams' exactly-once covers w
 
 **Checklist.**
 
-- [ ] Translators as topologies, writing integration events in the same transaction as their place in the domain topic, with readers reading only committed records
-- [ ] The sales report drops its pass over repeated sales, and becomes the only report
-- [ ] Attributes end to end: commands, a processor and its store, reads routed to the owner, and the list as a global table
+- [x] The command mechanism, with attributes end to end: a save sends the event it proposes as a command, a processor checks it against the aggregate in its store and writes the event and its reply together, and the attributes are kept as a global table for reads
 - [ ] Products, with SKUs checked by the task that owns their partition
-- [ ] Carts, orders and checkouts
+- [ ] Carts
+- [ ] Checkouts and orders, whose processors write their integration events to `sales` in the same transaction, so the translators go and the sales report drops its pass over repeated sales and becomes the only report
 - [ ] Stock and reservations, whose processes span products
 - [ ] Sweeps for what's due, as global tables
 - [ ] Remove Redis, the `Store` port, the projection, claims, epochs, claim markers, `KafkaOwnership` and `StreamOwners`
@@ -76,7 +75,7 @@ That's the question everything else follows from. Streams' exactly-once covers w
 
 **Costs.** Every save waits for a round trip through Kafka, where it waits for one write to the topic now. Each node keeps its tasks' state on disk, and a node that takes a task over rebuilds that state from its changelog before it answers. A read of another partition's aggregate goes over HTTP to its owner, where any node reads Redis now. Tests that save anything need a broker and Streams' startup, which is about 5 seconds a topology. And it changes what the project teaches: the projection, positions and fencing that the docs walk through become Streams' own business, out of sight.
 
-**Decisions.** *2026-11-16:* move everything to Kafka Streams, rather than only the sales report, the translators or the read models. *2026-11-16:* build it on Redis, rather than on the Postgres store, which was reverted, since Streams' stores replace the store either way. *2026-11-16:* saves go through Streams as commands, so Streams fences them and our claims, epochs and claim markers can go. *2026-11-16:* lists that span partitions are kept as global tables on every node, as the sales report is, rather than asking every node. *2026-11-16:* handlers with side effects stay as consumers on the log, with their retries and dead letters, and send commands to the aggregates they change. *2026-11-16:* the sales report on Streams, first tried on the Postgres line, is the starting point for the sales, with its setting kept until the stored report goes.
+**Decisions.** *2026-11-16:* move everything to Kafka Streams, rather than only the sales report, the translators or the read models. *2026-11-16:* build it on Redis, rather than on the Postgres store, which was reverted, since Streams' stores replace the store either way. *2026-11-16:* saves go through Streams as commands, so Streams fences them and our claims, epochs and claim markers can go. *2026-11-16:* lists that span partitions are kept as global tables on every node, as the sales report is, rather than asking every node. *2026-11-16:* handlers with side effects stay as consumers on the log, with their retries and dead letters, and send commands to the aggregates they change. *2026-11-16:* the sales report on Streams, first tried on the Postgres line, is the starting point for the sales, with its setting kept until the stored report goes. *2026-11-16:* no translator topologies: once checkouts and orders take commands, their processors write integration events in the same transaction as the domain event, so a separate translator would be built twice.
 
 ## Planned and proposed
 

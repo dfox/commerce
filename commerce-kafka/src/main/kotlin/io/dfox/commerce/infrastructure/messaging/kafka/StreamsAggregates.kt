@@ -1,0 +1,269 @@
+package io.dfox.commerce.infrastructure.messaging.kafka
+
+import com.github.michaelbull.result.getOrElse
+import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
+import io.dfox.commerce.infrastructure.avro.AvroCodec
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.apache.kafka.clients.admin.Admin
+import org.apache.kafka.clients.admin.AdminClientConfig
+import org.apache.kafka.clients.admin.NewTopic
+import org.apache.kafka.clients.consumer.ConsumerConfig
+import org.apache.kafka.clients.consumer.KafkaConsumer
+import org.apache.kafka.clients.producer.KafkaProducer
+import org.apache.kafka.clients.producer.ProducerConfig
+import org.apache.kafka.clients.producer.ProducerRecord
+import org.apache.kafka.common.TopicPartition
+import org.apache.kafka.common.config.TopicConfig
+import org.apache.kafka.common.errors.TopicExistsException
+import org.apache.kafka.common.errors.WakeupException
+import org.apache.kafka.common.header.internals.RecordHeaders
+import org.apache.kafka.common.serialization.ByteArrayDeserializer
+import org.apache.kafka.common.serialization.ByteArraySerializer
+import org.apache.kafka.common.serialization.StringDeserializer
+import org.apache.kafka.common.serialization.StringSerializer
+import org.apache.kafka.streams.KafkaStreams
+import org.apache.kafka.streams.StoreQueryParameters
+import org.apache.kafka.streams.StreamsConfig
+import org.apache.kafka.streams.state.QueryableStoreTypes
+import org.apache.kafka.streams.state.ReadOnlyKeyValueStore
+import java.nio.file.Path
+import java.time.Duration as JavaDuration
+import java.util.Properties
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import kotlin.io.path.createTempDirectory
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.uuid.Uuid
+
+/**
+ * The aggregates whose saves go through Kafka Streams as commands, as each node runs them. Every
+ * node runs the same application, [AggregatesTopology], and Streams shares its tasks out between
+ * them, as it does its partitions. A save on any node sends its command to the partition its
+ * aggregate's key goes to, and waits for the reply, which every node reads from the replies topic
+ * and hands to whichever of its saves is waiting for it. A save then waits until this node's copy
+ * of the aggregate shows it, so a read straight after it sees the change, as it would have from
+ * the store.
+ */
+class StreamsAggregates(
+    private val config: KafkaConfig,
+    private val stateDirectory: Path = createTempDirectory("commerce-aggregates"),
+    private val waitLimit: Duration = 30.seconds
+) : AutoCloseable {
+
+    private val specs: List<AggregateSpec<*, *>> = listOf(AttributeSpec.spec)
+
+    /** The attributes, saved through Streams */
+    val attributeRepository: AttributeRepository = StreamsAttributeRepository(this)
+
+    private val admin = Admin.create(mapOf(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers))
+
+    // Commands go to their aggregate's partition, as its events do, by the same hash of the key
+    private val producer = KafkaProducer(
+        mapOf(
+            ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
+            ProducerConfig.ACKS_CONFIG to "all",
+            ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG to true,
+            ProducerConfig.LINGER_MS_CONFIG to 0
+        ),
+        StringSerializer(),
+        ByteArraySerializer()
+    )
+
+    // Only what a committed transaction wrote, so a reply always comes after what it replies to
+    private val replies = KafkaConsumer(
+        mapOf(
+            ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
+            ConsumerConfig.ISOLATION_LEVEL_CONFIG to "read_committed"
+        ),
+        StringDeserializer(),
+        ByteArrayDeserializer()
+    )
+
+    // Each save waiting for its reply, by its request
+    private val waiting = ConcurrentHashMap<String, CompletableDeferred<CommandReply>>()
+
+    private var streams: KafkaStreams? = null
+
+    /**
+     * Makes the topics the commands need, starts reading replies from now on, and starts the
+     * topology, waiting until it runs, so that the node's saves can be answered. The replies are
+     * read in [scope].
+     */
+    suspend fun start(scope: CoroutineScope) {
+        withContext(Dispatchers.IO) {
+            specs.forEach { spec ->
+                createTopic(AggregatesTopology.commandsTopic(config.prefix, spec.name), config.partitions, emptyMap())
+                createTopic(AggregatesTopology.stateTopic(config.prefix, spec.name), 1, COMPACTED)
+            }
+            createTopic(AggregatesTopology.repliesTopic(config.prefix), 1, REPLIES_RETENTION)
+            // From the end, before any command is sent, so no reply to this node can come before it
+            val partition = TopicPartition(AggregatesTopology.repliesTopic(config.prefix), 0)
+            replies.assign(listOf(partition))
+            replies.seekToEnd(listOf(partition))
+            val _ = replies.position(partition)
+        }
+        val _ = scope.launch(Dispatchers.IO.limitedParallelism(1)) { readReplies() }
+        val started = withContext(Dispatchers.IO) {
+            KafkaStreams(AggregatesTopology.build(config.prefix, specs), properties()).also { it.start() }
+        }
+        streams = started
+        await("the aggregates to run") {
+            when (started.state()) {
+                KafkaStreams.State.RUNNING -> true
+                KafkaStreams.State.ERROR, KafkaStreams.State.NOT_RUNNING -> throw IllegalStateException("The aggregates stopped")
+                else -> false
+            }
+        }
+    }
+
+    /**
+     * Sends [event] as a command and waits for its reply, and if it was saved, until this node's
+     * copy shows it
+     *
+     * @throws IllegalStateException if no reply comes in time, since the command may or may not
+     * have been saved, which only a person can sort out
+     */
+    internal suspend fun <E : Any, S : Any> propose(spec: AggregateSpec<E, S>, event: E): CommandReply {
+        val request = Uuid.random().toString()
+        val reply = CompletableDeferred<CommandReply>()
+        waiting[request] = reply
+        try {
+            val avro = spec.events.toAvro(event)
+            val headers = RecordHeaders()
+                .add(TYPE_HEADER, AvroCodec.typeOf(avro).toByteArray())
+                .add(AggregatesTopology.REQUEST_HEADER, request.toByteArray())
+            val command = ProducerRecord(
+                AggregatesTopology.commandsTopic(config.prefix, spec.name),
+                null,
+                spec.keyOf(event),
+                AvroCodec.encode(avro),
+                headers
+            )
+            withContext(Dispatchers.IO) { val _ = producer.send(command).get() }
+            val answer = withTimeout(waitLimit) { reply.await() }
+            if (answer == CommandReply.Accepted) {
+                val key = spec.keyOf(event)
+                await("$key to be at ${spec.sequenceNumberOf(event)}") {
+                    (find(spec, key)?.let(spec.versionOf) ?: -1) >= spec.sequenceNumberOf(event)
+                }
+            }
+            return answer
+        } finally {
+            val _ = waiting.remove(request)
+        }
+    }
+
+    /** The aggregate with [key], as this node's copy has it, or null if there's none */
+    internal fun <S : Any> find(spec: AggregateSpec<*, S>, key: String): S? =
+        stateOf(spec).get(StateKeys.aggregateOf(key))?.let { bytes ->
+            spec.state.decode(bytes).getOrElse { error -> throw IllegalStateException("$key can't be read: ${error.reason}") }
+        }
+
+    /** Up to [limit] of the aggregates at places in [spec]'s lists from [from] to [to], in order */
+    internal fun <S : Any> findBetween(spec: AggregateSpec<*, S>, from: String, to: String, limit: Int): List<S> {
+        val keys = stateOf(spec).range(from, to).use { places ->
+            places.asSequence().take(limit).map { place -> String(place.value) }.toList()
+        }
+        return keys.mapNotNull { key -> find(spec, key) }
+    }
+
+    // Stale reads are allowed, so a node reads its copy even while Streams moves tasks between nodes
+    private fun stateOf(spec: AggregateSpec<*, *>): ReadOnlyKeyValueStore<String, ByteArray> =
+        checkNotNull(streams) { "The aggregates haven't started" }.store(
+            StoreQueryParameters.fromNameAndType(AggregatesTopology.stateStore(spec.name), QueryableStoreTypes.keyValueStore<String, ByteArray>())
+                .enableStaleStores()
+        )
+
+    /** Hands each reply to the save waiting for it, if it's on this node, until the node stops */
+    private suspend fun readReplies() {
+        try {
+            while (currentCoroutineContext().isActive) {
+                replies.poll(POLL_WAIT).forEach { record ->
+                    val _ = waiting[record.key()]?.complete(CommandReply.parse(String(record.value())))
+                }
+            }
+        } catch (_: WakeupException) {
+            // Closing wakes the consumer, which is how it stops
+        } finally {
+            replies.close()
+        }
+    }
+
+    /** Waits until [done], which can block, checking again every [CHECK_EVERY] */
+    private suspend fun await(what: String, done: () -> Boolean) {
+        val deadline = System.nanoTime() + waitLimit.inWholeNanoseconds
+        while (!withContext(Dispatchers.IO) { runCatching(done).getOrDefault(false) }) {
+            if (System.nanoTime() > deadline) {
+                throw IllegalStateException("Waited $waitLimit for $what")
+            }
+            delay(CHECK_EVERY)
+        }
+    }
+
+    /** Makes [topic] with [partitions] and [configs], unless it's there, and waits until a consumer can see it */
+    private fun createTopic(topic: String, partitions: Int, configs: Map<String, String>) {
+        try {
+            admin.createTopics(listOf(NewTopic(topic, partitions, config.replicationFactor).configs(configs))).all().get()
+        } catch (e: ExecutionException) {
+            if (e.cause !is TopicExistsException) {
+                throw e
+            }
+        }
+        KafkaConsumer(mapOf(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers), StringDeserializer(), ByteArrayDeserializer())
+            .use { consumer ->
+                val deadline = System.nanoTime() + waitLimit.inWholeNanoseconds
+                while (consumer.partitionsFor(topic).isNullOrEmpty()) {
+                    if (System.nanoTime() > deadline) {
+                        throw IllegalStateException("Waited $waitLimit for $topic to show")
+                    }
+                    Thread.sleep(CHECK_EVERY.inWholeMilliseconds)
+                }
+            }
+    }
+
+    private fun properties(): Properties =
+        Properties().apply {
+            putAll(
+                mapOf(
+                    // Named with the prefix, so its topics and group go with the rest on a reset
+                    StreamsConfig.APPLICATION_ID_CONFIG to "${config.prefix}aggregates",
+                    StreamsConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
+                    StreamsConfig.PROCESSING_GUARANTEE_CONFIG to StreamsConfig.EXACTLY_ONCE_V2,
+                    // A save waits for its transaction to commit, so they commit often
+                    StreamsConfig.COMMIT_INTERVAL_MS_CONFIG to COMMIT_INTERVAL.inWholeMilliseconds,
+                    StreamsConfig.REPLICATION_FACTOR_CONFIG to config.replicationFactor.toInt(),
+                    StreamsConfig.STATE_DIR_CONFIG to stateDirectory.toString()
+                )
+            )
+        }
+
+    override fun close() {
+        streams?.close(CLOSE_WAIT)
+        replies.wakeup()
+        producer.close()
+        admin.close()
+    }
+
+    private companion object {
+        val COMPACTED = mapOf(TopicConfig.CLEANUP_POLICY_CONFIG to TopicConfig.CLEANUP_POLICY_COMPACT)
+
+        // A reply is read within moments of being written, or never
+        val REPLIES_RETENTION = mapOf(TopicConfig.RETENTION_MS_CONFIG to 1.hours.inWholeMilliseconds.toString())
+
+        val COMMIT_INTERVAL = 10.milliseconds
+        val CHECK_EVERY = 10.milliseconds
+        val POLL_WAIT: JavaDuration = JavaDuration.ofMillis(100)
+        val CLOSE_WAIT: JavaDuration = JavaDuration.ofSeconds(30)
+    }
+}
