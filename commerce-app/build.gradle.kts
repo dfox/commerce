@@ -21,6 +21,8 @@ dependencies {
     implementation(project(":commerce-http"))
     implementation(ktorLibs.server.netty)
     implementation(ktorLibs.server.autoHeadResponse)
+    // OwnerForwarding reads a request's body before routing does, which then reads it again
+    implementation(ktorLibs.server.doubleReceive)
     implementation(libs.logback.classic)
     // The catalog to seed is a JSON resource
     implementation(libs.jackson.module.kotlin)

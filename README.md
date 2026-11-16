@@ -164,7 +164,7 @@ Each part of the design has its own document. If you're new to the code, the dom
 | [Checkout](docs/checkout.md) | The checkout and its reservation, starting and completing, payment, idempotency, expiry |
 | [Returns](docs/returns.md) | Returning items, making every step safe to repeat, resuming, and refusals |
 | [Concurrency](docs/concurrency.md) | Why most aggregates are optimistic and a product's stock is locked |
-| [Running as a cluster](docs/cluster.md) | Partition ownership, claims and fencing, sending saves to their owner, keeping keys in one partition, and background work across nodes |
+| [Running as a cluster](docs/cluster.md) | Partition ownership, claims and fencing, sending saves and writes about one key to their owner, keeping keys in one partition, and background work across nodes |
 | [Errors](docs/errors.md) | `Result` versus exceptions, and how errors pass through the layers |
 | [Events, logging and projections](docs/events.md) | How every change reaches a topic, and how topics are logged, streamed over SSE and projected into revenue and sales |
 | [Product search](docs/search.md) | The search as a read model, matching and ordering by name in each language, narrowing by attributes with a count for each value, its two indexes, and building it again |

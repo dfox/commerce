@@ -27,7 +27,10 @@ class StreamOwners(
 
     private val known = ConcurrentHashMap<String, String>()
 
-    /** Records this node as the owner of each stream it has taken over since it last did */
+    /**
+     * Records this node as the owner of each stream it has taken over since it last did, and
+     * forgets that it owned those it has lost
+     */
     suspend fun register() {
         registering.withLock {
             val owned = ownership.owned() ?: return
@@ -38,6 +41,8 @@ class StreamOwners(
                     known[stream] = self
                 }
             }
+            // This node was the owner it knew of, so forget it, or a request would be sent back here
+            (registered.keys - owned.keys).forEach(::forget)
             registered.keys.retainAll(owned.keys)
         }
     }

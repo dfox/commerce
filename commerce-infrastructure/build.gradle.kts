@@ -34,4 +34,6 @@ dependencies {
     testImplementation(testFixtures(project(":commerce-messaging")))
     // HttpNodeTransportTest sends requests to a real server
     testImplementation(ktorLibs.server.netty)
+    // OwnerForwardingTest's servers read a request's body again after the plugin has, as main's do
+    testImplementation(ktorLibs.server.doubleReceive)
 }

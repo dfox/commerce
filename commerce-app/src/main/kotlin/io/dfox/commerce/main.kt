@@ -8,6 +8,7 @@ import io.dfox.commerce.http.configureSerialization
 import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.infrastructure.cluster.ClusterNodes
 import io.dfox.commerce.infrastructure.cluster.HttpNodeTransport
+import io.dfox.commerce.infrastructure.cluster.OwnerForwarding
 import io.dfox.commerce.infrastructure.cluster.StreamOwners
 import io.dfox.commerce.infrastructure.cluster.nodeRoutes
 import io.dfox.commerce.infrastructure.messaging.Nodes
@@ -23,6 +24,7 @@ import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
 import io.ktor.server.plugins.autohead.*
+import io.ktor.server.plugins.doublereceive.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
@@ -60,8 +62,11 @@ fun main(args: Array<String>) {
     }
 }
 
-/** A node's HTTP server and everything it serves, wired together, which [start] starts */
-class CommerceNode(val server: EmbeddedServer<*, *>, val dependencies: Dependencies) {
+/**
+ * A node's HTTP server and everything it serves, wired together, which [start] starts, with
+ * [owners], where it finds which node owns each stream
+ */
+class CommerceNode(val server: EmbeddedServer<*, *>, val dependencies: Dependencies, val owners: StreamOwners) {
 
     /**
      * Starts the server, then seeds the shop, and once it has, starts the subscriptions, the logger
@@ -111,6 +116,14 @@ fun commerceNode(
     val server = embeddedServer(Netty, port = port) {
         configureSerialization()
         install(AutoHeadResponse)
+        // Before routing, so a write about a key another node owns is handled there instead
+        install(DoubleReceive)
+        install(OwnerForwarding) {
+            routes = KeyedRoutes.all
+            streamOfKey = topics.carts::streamOfKey
+            ownership = topics.ownership
+            this.owners = owners
+        }
 
         val ownersLog = TopicServiceLog("cluster", topics.operations)
         val _ = PeriodicJob("stream-owners", OWNERS_INTERVAL, ownersLog) { owners.register() }.launchIn(this)
@@ -130,7 +143,7 @@ fun commerceNode(
             eventFeed = dependencies.eventFeed
         )
     }
-    return CommerceNode(server, dependencies)
+    return CommerceNode(server, dependencies, owners)
 }
 
 /**

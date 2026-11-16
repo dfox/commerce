@@ -11,6 +11,7 @@ import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.published.OrderId
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTestServer
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
 import io.dfox.commerce.infrastructure.messaging.StoreClaims
@@ -29,11 +30,16 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.math.BigDecimal
 import java.net.ServerSocket
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
@@ -108,6 +114,26 @@ class ClusterOnKafkaTest {
 
     private val paying = PaymentMethod(FakePaymentProcessor.SUCCEEDS)
 
+    private val client = HttpClient.newHttpClient()
+
+    private suspend fun CommerceNode.address() = "http://localhost:${server.engine.resolvedConnectors().first().port}"
+
+    /** A POST of [body], as JSON, to [path] on this node, as the balancer would send it */
+    private suspend fun CommerceNode.post(path: String, body: String = ""): HttpResponse<String> {
+        val request = HttpRequest.newBuilder(URI.create("${address()}$path"))
+            .POST(HttpRequest.BodyPublishers.ofString(body))
+            .header("Content-Type", "application/json")
+            .build()
+        return client.send(request, HttpResponse.BodyHandlers.ofString())
+    }
+
+    /** The logs whose saves this node sent to another since the last time its timings were taken */
+    private fun CommerceNode.sentSaves(): Set<String> =
+        dependencies.topics.timings.take().lines()
+            .filter { line -> "sent to another node" in line }
+            .map { line -> line.substringBefore(' ') }
+            .toSet()
+
     @Test
     fun testAPurchaseThroughOneNodeOfACartAndStockOnBothIsPaidForAndItsStockSold() = runBlocking {
         val (first, second) = twoNodes()
@@ -127,6 +153,25 @@ class ClusterOnKafkaTest {
                 item?.reserved == 0 && item.onHand == before.getValue(product)?.minus(1)
             }
         }
+    }
+
+    @Test
+    fun testACheckoutThroughANodeThatDoesntOwnItsCartIsHandledByTheOwnerSoNoneOfItsSavesAreSent() = runBlocking {
+        val (first, second) = twoNodes()
+        val cartId = cartOwnedBy(second, through = first)
+        val _ = first.dependencies.cartService.addItem(cartId, first.dependencies.seededProductId("KIT-1001"), 1).unwrap()
+        val stream = first.dependencies.topics.carts.streamOfKey(cartId.toString())
+        awaitThat { first.owners.ownerOf(stream) == second.address() }
+        val _ = first.dependencies.topics.timings.take()
+
+        val started = first.post("/cart/$cartId/checkout")
+        val checkoutId = jacksonObjectMapper().readTree(started.body())["id"].asText()
+        val completed = first.post("/checkout/$checkoutId/complete", """{"paymentMethod":"${FakePaymentProcessor.SUCCEEDS}"}""")
+
+        assertEquals(200 to 200, started.statusCode() to completed.statusCode())
+        val sent = first.sentSaves()
+        assertTrue("carts" !in sent && "checkouts" !in sent, "$sent")
+        assertTrue(second.dependencies.topics.timings.take().lines().any { line -> line.startsWith("checkouts") })
     }
 
     @Test

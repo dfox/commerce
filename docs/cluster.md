@@ -92,6 +92,30 @@ What goes over the wire is Avro, in `remote.avdl`. A save sends its event as the
 
 Each node has an address. `COMMERCE_PORT` sets the port, 8080 unless it's set, and `COMMERCE_ADDRESS` sets where other nodes reach it, `http://localhost` and the port unless it's set. Nodes can only find each other with both Kafka and Redis, since they share the store.
 
+## Writes go to their owner too
+
+Sending each save to its owner works, but a checkout shows its cost. Starting one, or completing it, makes a dozen saves, and most of them are in the cart's partition, since a checkout and its reservation are made there. The balancer picks a node at random, so with three nodes a checkout lands on a node that doesn't own its cart two times in three, and that node sends those saves to the owner one after another, each a round trip of its own.
+
+So a node passes a whole request to the owner instead, when the request changes one key and the node doesn't own it. `OwnerForwarding`, a Ktor plugin, looks at each request before routing does. If it matches a route in `KeyedRoutes`, such as `POST /cart/{id}/checkout`, it finds the partition of the ID in the path with `streamOfKey`, and if another node owns that partition, `HttpRequestForwarder` sends it the same method, path, query, `Accept-Language`, `Content-Type` and body, and passes back whatever it answers. The owner handles the request as an ordinary one, so its saves to that partition are made there, under their locks, with no hop. The routes in `commerce-http` don't know any of this happens. Every topic's key is an ID as text, and every topic puts a key in the same partition, so the ID in a path says where its saves go: a cart's routes have the cart's ID, a checkout's ID is made in its cart's partition, an order has its checkout's ID, and a product's and an attribute's routes have their own. `KeyedRoutesTest` checks every entry in the table against the routes the server has, since a route that was renamed would otherwise just stop being forwarded.
+
+It's only an optimisation, so anything unusual falls back to what was there before. Reads aren't forwarded, since the shared store answers them on any node, and forwarding one would add a hop. Neither is `POST /carts`, whose new cart could land in any partition. A request marked with the `Commerce-Forwarded` header is handled where it lands, so there's at most one hop, and if the partition has moved in the meantime, `saving` still sends each save to the new owner. A partition with no owner recorded, or an owner that refuses the connection, means the owner never got the request, so the node that got it handles it itself. The plugin reads the body before routing does, and `DoubleReceive` keeps it, so the route can read it again.
+
+As with a save, a request that may have reached the owner but whose answer didn't come back can't be handled again, since adding an item twice adds it twice. Here it answers 503, saying the request didn't go through as far as this node knows, rather than the 500 that a save whose confirmation was lost gives. A shopper who tries again may still find the first one was done, such as an item added twice, which is the same risk a lost confirmation has.
+
+A node's `StreamOwners` knows it owned every partition when it started alone, and forgets each one it loses when it next records what it owns, a second at most later. Without that, it would go on sending requests about a partition it had lost back to itself.
+
+We measured it with `./bench.sh` on 2026-11-15, two rounds of a heavy run of 2 minutes on three nodes on one laptop, against the commit before:
+
+| | Before | After |
+|---|---|---|
+| Saves sent to another node | about 70,700 | about 27,700 |
+| Starting a checkout, at the median | 60 and 80ms | 57 and 75ms |
+| Completing a checkout, at the median | 92 and 120ms | 86 and 113ms |
+| Every request, at the p95 | 100 and 133ms | 93 and 124ms |
+| The three nodes' CPU | 2.36 and 2.44 cores | 2.33 and 2.41 cores |
+
+The second round was slower for both, with the machine 94% busy rather than 87%, but forwarding was ahead in both, by 5 to 7% on every time. The sends that are left are stock's, about 23,500, since each product's stock is in its own partition, and about 4,000 for new carts. Forwarding didn't save the CPU we'd hoped, about 1%, probably because a forwarded request still costs a hop of its own *(inferred)*.
+
 ## A handler's reads ask the owner to catch up
 
 When a handler reads something in another node's partition, it first asks the owner to bring its copy up to date, and then reads the shared store. That way it sees every event the topic had when it asked, as [Processes](processes.md) explains. A list asks every other node. Comparing the copy's position with the end of the topic wouldn't work, since claim markers and fenced records take up offsets that the copy's position never reaches *(inferred)*. Other reads, such as a shopper's, just read the shared store, which every save has written to by the time it returns, whichever node made it.
