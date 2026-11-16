@@ -31,7 +31,7 @@ Every aggregate is saved as its events in its topic, and the topic is the record
 | Aggregate | Stored as |
 |---|---|
 | `Cart` | Its events only. A read rebuilds the cart from them, on top of a snapshot |
-| `Product` | Its events, its current state, and every version it has had, so `findVersion` reads a past version in one go |
+| `Product` | Its events, its current state, and every version it has had, so `findVersion` reads a past version in one go. They're in Kafka Streams rather than the store, with a copy on every node, and a save is a command, as [Processes](processes.md#saves-as-commands-on-kafka-streams) explains |
 | `InventoryItem` | One product's stock: its events, which are the product's ledger, and its current stock and holds |
 | `Reservation` | Its current state. Its events are in the `reservations` topic |
 | `Order` | Its current state, and which order each return belongs to. Its events are in the `orders` topic |

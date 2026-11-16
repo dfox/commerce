@@ -96,13 +96,16 @@ internal object AggregatesTopology {
             val current = aggregates.get(key)?.let { bytes ->
                 spec.state.decode(bytes).getOrElse { error -> throw IllegalStateException("$key can't be read: ${error.reason}") }
             }
+            val taken = spec.uniqueKeysOf(event).firstOrNull { unique -> aggregates.get(StateKeys.uniqueOf(unique)) != null }
             val reply = when {
                 spec.creates(event) && current != null -> CommandReply.AlreadyExists
+                spec.creates(event) && taken != null -> CommandReply.Duplicate(taken)
                 current == null && !spec.creates(event) -> CommandReply.NotFound
                 current != null && spec.versionOf(current) != spec.sequenceNumberOf(event) - 1 ->
                     CommandReply.Conflict(spec.versionOf(current))
                 else -> {
-                    save(record, key, type, current, spec.apply(current, event))
+                    spec.uniqueKeysOf(event).forEach { unique -> aggregates.put(StateKeys.uniqueOf(unique), key.toByteArray()) }
+                    save(record, key, type, event, current, spec.apply(current, event))
                     CommandReply.Accepted
                 }
             }
@@ -110,12 +113,17 @@ internal object AggregatesTopology {
         }
 
         /** Writes the event to its topic, and the aggregate after it, with its places in its lists, to the state topic */
-        private fun save(record: Record<String, ByteArray>, key: String, type: String, before: S?, after: S) {
+        private fun save(record: Record<String, ByteArray>, key: String, type: String, event: E, before: S?, after: S) {
             val state = spec.state.encode(after)
             aggregates.put(key, state)
             write(record, prefix + spec.name, key, record.value(), TYPE_HEADER to type)
             val stateTopic = stateTopic(prefix, spec.name)
             write(record, stateTopic, StateKeys.aggregateOf(key), state)
+            if (spec.keepsHistory) {
+                val sequenceNumber = spec.sequenceNumberOf(event)
+                write(record, stateTopic, StateKeys.versionOf(key, sequenceNumber), state)
+                write(record, stateTopic, StateKeys.eventOf(key, sequenceNumber), AvroCodec.encodeValue(spec.events.toAvro(event)))
+            }
             val places = spec.indexesOf(after)
             before?.let(spec.indexesOf).orEmpty().filterNot { it in places }.forEach { place ->
                 write(record, stateTopic, StateKeys.indexOf(place), null)

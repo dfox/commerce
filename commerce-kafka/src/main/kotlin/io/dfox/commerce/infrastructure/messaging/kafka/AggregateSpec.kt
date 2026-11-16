@@ -10,6 +10,11 @@ import io.dfox.commerce.infrastructure.avro.StoredMapping
  * version of one that does, as a repository's save checks now. [apply] gives the aggregate after
  * it, which is kept as [state] writes it. [indexesOf] names the places in its lists an aggregate
  * has, each of which reads back as its key, so lists come a page at a time in order.
+ *
+ * A creation that claims one of [uniqueKeysOf] that another aggregate has already is refused. Only
+ * the task that owns the partition checks it, so aggregates that share a unique key must share a
+ * partition, which their IDs are made to. With [keepsHistory], every event and every version is
+ * kept too, for an aggregate whose past is read often, such as a product a cart shows as it was.
  */
 internal class AggregateSpec<E : Any, S : Any>(
     val name: String,
@@ -20,5 +25,7 @@ internal class AggregateSpec<E : Any, S : Any>(
     val creates: (E) -> Boolean,
     val versionOf: (S) -> Int,
     val apply: (S?, E) -> S,
-    val indexesOf: (S) -> List<String> = { emptyList() }
+    val indexesOf: (S) -> List<String> = { emptyList() },
+    val uniqueKeysOf: (E) -> List<String> = { emptyList() },
+    val keepsHistory: Boolean = false
 )

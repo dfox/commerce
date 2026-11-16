@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#75**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#76**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -48,7 +48,7 @@ That's the question everything else follows from. Streams' exactly-once covers w
 **Checklist.**
 
 - [x] The command mechanism, with attributes end to end: a save sends the event it proposes as a command, a processor checks it against the aggregate in its store and writes the event and its reply together, and the attributes are kept as a global table for reads
-- [ ] Products, with SKUs checked by the task that owns their partition
+- [x] Products, with SKUs checked by the task that owns their partition
 - [ ] Carts
 - [ ] Checkouts and orders, whose processors write their integration events to `sales` in the same transaction, so the translators go and the sales report drops its pass over repeated sales and becomes the only report
 - [ ] Stock and reservations, whose processes span products
@@ -247,6 +247,12 @@ The sales read model passes over any record at or before where it has got to, so
 **Accepted** · Messaging
 
 The log has already moved past the record when the subscription records it, so if the dead-letters topic can't take it, the subscription reports `DeadLetterRecordFailed` beside `EventDeadLettered`, and the record has to be found from those.
+
+#### #75. An aggregate moved to Kafka Streams starts without what the store had
+
+**Open** · Infrastructure, Kafka
+
+Once a kind of aggregate saves through Kafka Streams, its state is in Streams' stores, which start empty. Nothing reads its topic from before into them, so a shop that switches over without `./reset.sh` doesn't see the attributes, or later the products, it already had, and the seed saves them again under new IDs. A rebuild from the topic, as the sales report's generations do, would read the old events into the stores before the first command.
 
 #### #71. A rebuilt Streams sales report leaves its old generation's topics
 

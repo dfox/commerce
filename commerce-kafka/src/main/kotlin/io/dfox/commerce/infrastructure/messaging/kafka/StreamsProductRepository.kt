@@ -1,0 +1,52 @@
+package io.dfox.commerce.infrastructure.messaging.kafka
+
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
+import com.github.michaelbull.result.Result
+import io.dfox.commerce.domain.catalog.product.DuplicateSku
+import io.dfox.commerce.domain.catalog.product.Product
+import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
+import io.dfox.commerce.domain.catalog.product.ProductCreated
+import io.dfox.commerce.domain.catalog.product.ProductEvent
+import io.dfox.commerce.domain.catalog.product.ProductNotFound
+import io.dfox.commerce.domain.catalog.product.ProductRepository
+import io.dfox.commerce.domain.catalog.product.ProductRepositoryError
+import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.Sku
+
+/**
+ * Products saved through Kafka Streams: a save is a command, which the task that owns the
+ * product's partition checks and saves, and reads come from this node's copy of every product,
+ * with every version and event each has had
+ */
+internal class StreamsProductRepository(private val aggregates: StreamsAggregates) : ProductRepository {
+
+    private val spec = ProductSpec.spec
+
+    // In the SKU's partition, so the task that checks the SKU is the one that saves the product
+    override fun newId(sku: Sku): ProductId = aggregates.idWith(sku.value, ProductId::random)
+
+    override suspend fun findById(id: ProductId): Product? = aggregates.find(spec, id.toString())
+
+    override suspend fun findBySku(sku: Sku): Product? = aggregates.findAt(spec, ProductSpec.placeOf(sku))
+
+    override suspend fun findByIds(ids: Set<ProductId>): Map<ProductId, Product> =
+        ids.mapNotNull { id -> aggregates.find(spec, id.toString()) }.associateBy { it.id }
+
+    override suspend fun findVersion(id: ProductId, version: Int): Product? = aggregates.findVersion(spec, id.toString(), version)
+
+    override suspend fun findEvents(productId: ProductId, fromSequenceNumber: Int, toSequenceNumber: Int): List<ProductEvent> =
+        aggregates.findEvents(spec, productId.toString(), fromSequenceNumber.coerceAtLeast(0), toSequenceNumber)
+
+    override suspend fun save(event: ProductEvent): Result<Unit, ProductRepositoryError> =
+        when (val reply = aggregates.propose(spec, event)) {
+            CommandReply.Accepted -> Ok(Unit)
+            CommandReply.AlreadyExists -> Err(ProductAlreadyExists(event.productId))
+            CommandReply.NotFound -> Err(ProductNotFound(event.productId))
+            is CommandReply.Conflict -> Err(ProductVersionConflict(event.productId, reply.current, event.sequenceNumber))
+            is CommandReply.Duplicate ->
+                (event as? ProductCreated)?.let { created -> Err(DuplicateSku(created.sku)) }
+                    ?: throw IllegalStateException("Only a new product claims a SKU, but ${reply.key} was taken by a change")
+        }
+}

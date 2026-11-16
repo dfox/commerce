@@ -16,7 +16,7 @@ internal object ReportKeys {
 
     // Below and above every place among the best sellers
     const val FIRST_RANK = "rank/"
-    const val LAST_RANK = "rank/￿"
+    const val LAST_RANK = "rank/\uffff"
 
     fun lineOf(productId: ProductId) = "line/$productId"
 

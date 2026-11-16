@@ -8,11 +8,20 @@ internal object StateKeys {
 
     fun indexOf(place: String) = "index/$place"
 
+    /** [key]'s aggregate as it was at [sequenceNumber], for one that keeps its history */
+    fun versionOf(key: String, sequenceNumber: Int) = "version/$key/${"%010d".format(sequenceNumber)}"
+
+    /** [key]'s event at [sequenceNumber], written with its type, for one that keeps its history */
+    fun eventOf(key: String, sequenceNumber: Int) = "event/$key/${"%010d".format(sequenceNumber)}"
+
+    /** A unique key an aggregate has claimed, in the store of the task that checks it, naming the aggregate */
+    fun uniqueOf(key: String) = "unique/$key"
+
     /** Below every place in [list] */
     fun firstOf(list: String) = indexOf("$list/")
 
     /** Above every place in [list] */
-    fun lastOf(list: String) = indexOf("$list/￿")
+    fun lastOf(list: String) = indexOf("$list/\uffff")
 
     /**
      * A place in [list] for [id] at [at], the earliest first, written so that comparing their

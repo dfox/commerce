@@ -11,12 +11,16 @@ internal sealed interface CommandReply {
     /** The aggregate is at [current], which the command didn't follow on from */
     data class Conflict(val current: Int) : CommandReply
 
+    /** Another aggregate has [key], one of the unique keys a creation claims */
+    data class Duplicate(val key: String) : CommandReply
+
     fun encoded(): String =
         when (this) {
             Accepted -> ACCEPTED
             AlreadyExists -> ALREADY_EXISTS
             NotFound -> NOT_FOUND
             is Conflict -> "$CONFLICT:$current"
+            is Duplicate -> "$DUPLICATE:$key"
         }
 
     companion object {
@@ -24,6 +28,7 @@ internal sealed interface CommandReply {
         private const val ALREADY_EXISTS = "already-exists"
         private const val NOT_FOUND = "not-found"
         private const val CONFLICT = "conflict"
+        private const val DUPLICATE = "duplicate"
 
         /** The reply in [text], which only a processor wrote, so one that can't be read is a bug */
         fun parse(text: String): CommandReply =
@@ -32,6 +37,7 @@ internal sealed interface CommandReply {
                 text == ALREADY_EXISTS -> AlreadyExists
                 text == NOT_FOUND -> NotFound
                 text.startsWith("$CONFLICT:") -> Conflict(text.substringAfter(':').toInt())
+                text.startsWith("$DUPLICATE:") -> Duplicate(text.substringAfter(':'))
                 else -> throw IllegalStateException("Unreadable reply to a command: $text")
             }
     }

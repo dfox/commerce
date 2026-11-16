@@ -147,6 +147,7 @@ fun commerceNode(
         topics,
         redis,
         openSearch,
+        productRepository = aggregates.productRepository,
         attributeRepository = aggregates.attributeRepository,
         seed = seed,
         otherSalesReport = streamsSalesReport

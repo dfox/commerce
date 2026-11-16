@@ -1,7 +1,9 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
 import com.github.michaelbull.result.getOrElse
+import com.github.michaelbull.result.andThen
 import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
+import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.infrastructure.avro.AvroCodec
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +31,7 @@ import org.apache.kafka.common.serialization.ByteArrayDeserializer
 import org.apache.kafka.common.serialization.ByteArraySerializer
 import org.apache.kafka.common.serialization.StringDeserializer
 import org.apache.kafka.common.serialization.StringSerializer
+import org.apache.kafka.common.utils.Utils
 import org.apache.kafka.streams.KafkaStreams
 import org.apache.kafka.streams.StoreQueryParameters
 import org.apache.kafka.streams.StreamsConfig
@@ -61,10 +64,13 @@ class StreamsAggregates(
     private val waitLimit: Duration = 30.seconds
 ) : AutoCloseable {
 
-    private val specs: List<AggregateSpec<*, *>> = listOf(AttributeSpec.spec)
+    private val specs: List<AggregateSpec<*, *>> = listOf(AttributeSpec.spec, ProductSpec.spec)
 
     /** The attributes, saved through Streams */
     val attributeRepository: AttributeRepository = StreamsAttributeRepository(this)
+
+    /** The products, saved through Streams */
+    val productRepository: ProductRepository = StreamsProductRepository(this)
 
     private val admin = Admin.create(mapOf(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers))
 
@@ -169,6 +175,38 @@ class StreamsAggregates(
         stateOf(spec).get(StateKeys.aggregateOf(key))?.let { bytes ->
             spec.state.decode(bytes).getOrElse { error -> throw IllegalStateException("$key can't be read: ${error.reason}") }
         }
+
+    /** The aggregate at [place] in one of [spec]'s lists, or null if none is there */
+    internal fun <S : Any> findAt(spec: AggregateSpec<*, S>, place: String): S? =
+        stateOf(spec).get(StateKeys.indexOf(place))?.let { key -> find(spec, String(key)) }
+
+    /** The aggregate with [key] as it was at [version], for one that keeps its history, or null if it never was */
+    internal fun <S : Any> findVersion(spec: AggregateSpec<*, S>, key: String, version: Int): S? =
+        stateOf(spec).get(StateKeys.versionOf(key, version))?.let { bytes ->
+            spec.state.decode(bytes).getOrElse { error -> throw IllegalStateException("$key at $version can't be read: ${error.reason}") }
+        }
+
+    /** [key]'s events from [from] to [to], in order, for one that keeps its history. Empty if it has none. */
+    internal fun <E : Any> findEvents(spec: AggregateSpec<E, *>, key: String, from: Int, to: Int): List<E> =
+        stateOf(spec).range(StateKeys.eventOf(key, from), StateKeys.eventOf(key, to)).use { events ->
+            events.asSequence().map { event ->
+                AvroCodec.decodeValue(event.value)
+                    .andThen(spec.events::fromAvro)
+                    .getOrElse { error -> throw IllegalStateException("${event.key} can't be read: ${error.reason}") }
+            }.toList()
+        }
+
+    /**
+     * An ID from [random] whose key goes to the same partition as [key], so that the task that
+     * checks [key] is the one that saves it. About one ID in as many as there are partitions does.
+     */
+    internal fun <I : Any> idWith(key: String, random: () -> I): I {
+        val partition = partitionOf(key)
+        return generateSequence(random).first { id -> partitionOf(id.toString()) == partition }
+    }
+
+    // The same hash as the producer's, and the log's, so a key's commands and events share a partition number
+    private fun partitionOf(key: String): Int = Utils.toPositive(Utils.murmur2(key.toByteArray())) % config.partitions
 
     /** Up to [limit] of the aggregates at places in [spec]'s lists from [from] to [to], in order */
     internal fun <S : Any> findBetween(spec: AggregateSpec<*, S>, from: String, to: String, limit: Int): List<S> {
