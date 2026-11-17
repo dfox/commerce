@@ -68,10 +68,6 @@ data class Order private constructor(
             .map { it.amount }
             .fold(Money.zero(total.currency), Money::plus)
 
-    /** Returns that a step is still due for, which can be continued from where they stopped */
-    val unfinishedReturns: List<OrderReturn>
-        get() = returns.filterNot { it.isFinished }
-
     companion object {
         fun place(id: OrderId, cartId: CartId, lines: List<OrderLine>, captureId: String, placedAt: Instant) =
             OrderPlaced(

@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.sales.cart
 
+import io.dfox.commerce.infrastructure.inventoryRepository
 import io.dfox.commerce.infrastructure.productRepository
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.checkoutRepository
@@ -79,6 +80,7 @@ class CartServiceTest {
     private val productsLog = servers.log(TopicSpecs.products)
     private val productRepository = servers.productRepository()
     private val productSearch = CaughtUpProductSearch(productsLog, productRepository, servers.searchIndex(IndexedProductSearch.SORTS))
+    private val items = servers.inventoryRepository()
     private val inventory = servers.testInventory()
     private val checkoutRepository = servers.checkoutRepository()
     private val serviceLog = RecordingServiceLog()
@@ -195,7 +197,7 @@ class CartServiceTest {
         )
 
         assertEquals(10, availability()[productA])
-        assertEquals(4, inventory.findItem(productA)?.reserved)
+        assertEquals(4, items.findItem(productA)?.reserved)
     }
 
     @Test
@@ -209,7 +211,7 @@ class CartServiceTest {
         )
 
         assertEquals(3, service.addItem(cartId, productB, 3).unwrap().cart.findItemByProductId(productB)?.quantity)
-        assertEquals(10, inventory.findItem(productB)?.reserved)
+        assertEquals(10, items.findItem(productB)?.reserved)
     }
 
     @Test

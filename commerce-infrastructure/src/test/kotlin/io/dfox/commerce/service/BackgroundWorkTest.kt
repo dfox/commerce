@@ -1,5 +1,6 @@
 package io.dfox.commerce.service
 
+import io.dfox.commerce.infrastructure.inventoryRepository
 import io.dfox.commerce.infrastructure.productRepository
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.reservationRepository
@@ -63,6 +64,7 @@ class BackgroundWorkTest {
     private val productsLog = servers.log(TopicSpecs.products)
     private val productRepository = servers.productRepository()
     private val productSearch = CaughtUpProductSearch(productsLog, productRepository, servers.searchIndex(IndexedProductSearch.SORTS))
+    private val items = servers.inventoryRepository()
     private val inventory = servers.testInventory()
     private val checkoutRepository = servers.checkoutRepository()
     private val cause = IllegalStateException("Failed")
@@ -169,7 +171,7 @@ class BackgroundWorkTest {
             ReservationStatus.Released(ReleaseReason.EXPIRED),
             inventory.findReservation(reservation.id)?.status
         )
-        assertEquals(0, inventory.findItem(productId)?.reserved)
+        assertEquals(0, items.findItem(productId)?.reserved)
         assertEquals(emptyList(), service.expireReservations())
     }
 

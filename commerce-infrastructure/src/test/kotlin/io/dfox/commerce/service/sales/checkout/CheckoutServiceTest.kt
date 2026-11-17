@@ -200,7 +200,7 @@ class CheckoutServiceTest {
     /** Lets inventory catch up with what sales has published first, as it soon would */
     private suspend fun assertStock(productId: ProductId, onHand: Int, reserved: Int) {
         inventoryReactions.runUntilSettled()
-        val item = assertNotNull(inventory.findItem(productId))
+        val item = assertNotNull(items.findItem(productId))
         assertEquals(onHand, item.onHand)
         assertEquals(reserved, item.reserved)
     }

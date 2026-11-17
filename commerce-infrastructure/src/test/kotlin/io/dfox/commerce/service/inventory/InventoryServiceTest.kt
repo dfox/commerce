@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.inventory
 
+import io.dfox.commerce.infrastructure.inventoryRepository
 import io.dfox.commerce.infrastructure.restockRepository
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
@@ -38,6 +39,7 @@ class InventoryServiceTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val lamp = ProductId.random()
     private val inventoryLog = servers.log(TopicSpecs.inventory)
+    private val items = servers.inventoryRepository()
     private val repository = servers.testInventory(restocks = servers.restockRepository())
     private val service = InventoryService(repository, RecordingServiceLog()) { at }
 
@@ -58,7 +60,7 @@ class InventoryServiceTest {
         service.handle(accepted).unwrap()
         service.handle(accepted).unwrap()
 
-        assertEquals(2, repository.findItem(lamp)?.onHand)
+        assertEquals(2, items.findItem(lamp)?.onHand)
         assertEquals(listOf(StockRestocked(accepted.restockId)), inventoryLog.events())
     }
 
@@ -79,6 +81,6 @@ class InventoryServiceTest {
         service.handle(paid).unwrap()
 
         assertEquals(ReservationStatus.Committed, repository.findReservation(reservation.id)?.status)
-        assertEquals(3, repository.findItem(lamp)?.onHand)
+        assertEquals(3, items.findItem(lamp)?.onHand)
     }
 }

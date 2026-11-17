@@ -117,7 +117,7 @@ class ClusterOnKafkaTest {
         val cartId = newCart(through = first)
         val products = Fixtures.products.take(4).map { first.dependencies.seededProductId(it.sku) }
         products.forEach { product -> val _ = first.dependencies.cartService.addItem(cartId, product, 1).unwrap() }
-        val before = products.associateWith { product -> first.dependencies.inventory.findItem(product)?.onHand }
+        val before = products.associateWith { product -> first.dependencies.inventoryRepository.findItem(product)?.onHand }
 
         val checkout = first.dependencies.checkoutService.start(cartId).unwrap().checkout
         val _ = first.dependencies.checkoutService.complete(checkout.id, paying).unwrap()
@@ -126,7 +126,7 @@ class ClusterOnKafkaTest {
         // Each product's owner sells its stock once it hears that the checkout was paid for
         awaitThat {
             products.all { product ->
-                val item = second.dependencies.inventory.findItem(product)
+                val item = second.dependencies.inventoryRepository.findItem(product)
                 item?.reserved == 0 && item.onHand == before.getValue(product)?.minus(1)
             }
         }
@@ -186,6 +186,6 @@ class ClusterOnKafkaTest {
 
         assertEquals(1, started.count { it.isOk })
         val _ = assertIs<CheckoutServiceError.InsufficientStock>(started.firstNotNullOf { it.getError() })
-        assertEquals(1, second.dependencies.inventory.findItem(product)?.reserved)
+        assertEquals(1, second.dependencies.inventoryRepository.findItem(product)?.reserved)
     }
 }

@@ -185,8 +185,6 @@ class OrderTest {
         assertEquals(ReturnStatus.Restocked, restocked.findReturn(returnId)?.status)
         assertEquals(ReturnStatus.Refunded("re_1"), refunded.findReturn(returnId)?.status)
         assertEquals(3, refunded.version)
-        assertEquals(listOf(returnId), restocked.unfinishedReturns.map { it.id })
-        assertEquals(emptyList(), refunded.unfinishedReturns)
     }
 
     @Test
@@ -219,7 +217,6 @@ class OrderTest {
         val failed = restocked.applyEvent(restocked.recordRefundFailed(returnId, at).unwrap())
 
         assertEquals(ReturnStatus.RefundFailed, failed.findReturn(returnId)?.status)
-        assertEquals(emptyList(), failed.unfinishedReturns)
         assertEquals(1, failed.returnableQuantity(lamp.productId))
         assertEquals(Money.zero(Money.USD), failed.refunded)
     }

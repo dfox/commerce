@@ -43,9 +43,6 @@ class Inventory(
     /** An ID for a new reservation for [holder], which inventory keeps with the holder's others */
     fun newReservationId(holder: String): ReservationId = reservations.newId(holder)
 
-    /** The product's stock, or null if it has never had any */
-    suspend fun findItem(productId: ProductId): InventoryItem? = items.findItem(productId)
-
     /**
      * How many of each product can be bought at [at], which is 0 for a product that has never had
      * stock. Stock held by a hold that has run out counts as available, even before it's released.

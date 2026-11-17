@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.sales.order
 
+import io.dfox.commerce.infrastructure.inventoryRepository
 import io.dfox.commerce.infrastructure.paymentProcessor
 import io.dfox.commerce.infrastructure.refundRepository
 import io.dfox.commerce.infrastructure.restockRepository
@@ -84,6 +85,7 @@ class ReturnServiceTest {
     private val ordersLog = servers.log(TopicSpecs.orders)
     private val orderRepository = servers.orderRepository()
 
+    private val items = servers.inventoryRepository()
     private val inventory = servers.testInventory(restocks = servers.restockRepository())
 
     private val service = ReturnService(orderRepository, serviceLog) { at }
@@ -174,13 +176,13 @@ class ReturnServiceTest {
         val order = service.startReturn(orderId, Uuid.random(), mapOf(lamp to 2)).unwrap()
 
         assertEquals(ReturnStatus.Started, order.returns.single().status)
-        assertEquals(null, inventory.findItem(lamp))
+        assertEquals(null, items.findItem(lamp))
 
         running.runUntilSettled()
 
         assertEquals(ReturnStatus.Refunded(refunds().single().refundId), statusOf(orderId))
         assertEquals(Money.usd(2000).unwrap(), refunds().single().amount)
-        assertEquals(2, inventory.findItem(lamp)?.onHand)
+        assertEquals(2, items.findItem(lamp)?.onHand)
     }
 
     @Test
@@ -200,7 +202,7 @@ class ReturnServiceTest {
         running.runUntilSettled()
 
         assertEquals(ReturnStatus.Refunded(refunds().single().refundId), statusOf(orderId))
-        assertEquals(1, inventory.findItem(lamp)?.onHand)
+        assertEquals(1, items.findItem(lamp)?.onHand)
     }
 
     @Test
@@ -213,7 +215,7 @@ class ReturnServiceTest {
         messaging(generation = "-again").runUntilSettled()
 
         assertEquals(1, refunds().size)
-        assertEquals(2, inventory.findItem(lamp)?.onHand)
+        assertEquals(2, items.findItem(lamp)?.onHand)
         assertEquals(ReturnStatus.Refunded(refunds().single().refundId), statusOf(orderId))
     }
 
@@ -242,7 +244,7 @@ class ReturnServiceTest {
         running.runUntilSettled()
 
         assertEquals(ReturnStatus.RefundFailed, statusOf(orderId))
-        assertEquals(1, inventory.findItem(lamp)?.onHand)
+        assertEquals(1, items.findItem(lamp)?.onHand)
     }
 
     @Test
@@ -269,7 +271,7 @@ class ReturnServiceTest {
         assertEquals(emptyList(), serviceLog.errors)
         running.runUntilSettled()
         assertEquals(1, refunds().size)
-        assertEquals(1, inventory.findItem(lamp)?.onHand)
+        assertEquals(1, items.findItem(lamp)?.onHand)
     }
 
     @Test

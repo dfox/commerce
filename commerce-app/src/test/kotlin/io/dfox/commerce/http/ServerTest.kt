@@ -806,7 +806,7 @@ class ServerTest {
         val products = client.get("/products").toProducts()
 
         assertEquals(7, products.single { it.id == product.value }.available)
-        assertEquals(2, dependencies.inventory.findItem(product)?.reserved)
+        assertEquals(2, dependencies.inventoryRepository.findItem(product)?.reserved)
         assertEquals(
             ReservationStatus.Active,
             dependencies.inventory.findReservation(reservation.id)?.status
@@ -2277,8 +2277,8 @@ class ServerTest {
             ),
             checkout.items
         )
-        assertEquals(1, dependencies.inventory.findItem(productA)?.reserved)
-        assertEquals(2, dependencies.inventory.findItem(productB)?.reserved)
+        assertEquals(1, dependencies.inventoryRepository.findItem(productA)?.reserved)
+        assertEquals(2, dependencies.inventoryRepository.findItem(productB)?.reserved)
     }
 
     private suspend fun Dependencies.changePrice(id: ProductId, cents: Long) {
@@ -2341,7 +2341,7 @@ class ServerTest {
         val first = startCheckout()
 
         assertEquals(first, startCheckout())
-        assertEquals(1, dependencies.inventory.findItem(productA)?.reserved)
+        assertEquals(1, dependencies.inventoryRepository.findItem(productA)?.reserved)
     }
 
     @Test
@@ -2388,7 +2388,7 @@ class ServerTest {
             """,
             response
         )
-        assertEquals(0, dependencies.inventory.findItem(productA)?.reserved)
+        assertEquals(0, dependencies.inventoryRepository.findItem(productA)?.reserved)
     }
 
     @Test
@@ -2452,11 +2452,11 @@ class ServerTest {
 
     /** [productId]'s stock once inventory has sold what was held, which it does after hearing a checkout was paid */
     private suspend fun Dependencies.soldItem(productId: ProductId): InventoryItem {
-        var item = inventory.findItem(productId)
+        var item = inventoryRepository.findItem(productId)
         withTimeout(10.seconds) {
             while (item?.reserved != 0) {
                 delay(20)
-                item = inventory.findItem(productId)
+                item = inventoryRepository.findItem(productId)
             }
         }
         return assertNotNull(item)
@@ -2563,7 +2563,7 @@ class ServerTest {
                 assertEquals(setOf(productA.toString(), productB.toString()), body["productIds"].map { it.asText() }.toSet())
             }
             assertEquals(HttpStatusCode.NoContent, client.get("/cart/$cartId/checkout").status)
-            assertEquals(0, dependencies.inventory.findItem(productA)?.reserved)
+            assertEquals(0, dependencies.inventoryRepository.findItem(productA)?.reserved)
         }
     }
 
@@ -2619,7 +2619,7 @@ class ServerTest {
 
         assertEquals(HttpStatusCode.Conflict, response.status)
         assertErrorBody("""{"code":"CHECKOUT_EXPIRED"}""", response)
-        assertEquals(0, dependencies.inventory.findItem(productA)?.reserved)
+        assertEquals(0, dependencies.inventoryRepository.findItem(productA)?.reserved)
         assertEquals(2, client.get("/cart/$cartId").toCart().items.size)
     }
 
@@ -2644,7 +2644,7 @@ class ServerTest {
 
             assertEquals(HttpStatusCode.Conflict, response.status)
             assertErrorBody("""{"code":"CART_CHANGED"}""", response)
-            assertEquals(0, dependencies.inventory.findItem(productA)?.reserved)
+            assertEquals(0, dependencies.inventoryRepository.findItem(productA)?.reserved)
             assertEquals(HttpStatusCode.NoContent, client.get("/cart/$cartId/checkout").status)
 
             // Nothing holds the cart, so the shopper can start again with what it now holds
@@ -2684,7 +2684,7 @@ class ServerTest {
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals("CANCELLED", response.toCheckout().status)
-        assertEquals(0, dependencies.inventory.findItem(productA)?.reserved)
+        assertEquals(0, dependencies.inventoryRepository.findItem(productA)?.reserved)
         assertEquals(HttpStatusCode.OK, patchQuantity(body = """{"quantity":5}""").status)
     }
 

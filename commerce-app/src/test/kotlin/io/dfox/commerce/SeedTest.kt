@@ -68,6 +68,6 @@ class SeedTest {
     private suspend fun assertEveryProductSeededOnce(node: Dependencies) =
         Fixtures.products.forEach { product ->
             val id = assertNotNull(findBySku(node, product.sku), product.sku).id
-            assertEquals(Fixtures.seed.stockBySku[product.sku], node.inventory.findItem(id)?.onHand, product.sku)
+            assertEquals(Fixtures.seed.stockBySku[product.sku], node.inventoryRepository.findItem(id)?.onHand, product.sku)
         }
 }

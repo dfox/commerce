@@ -13,8 +13,4 @@ data class OrderReturn(
 ) {
     val amount: Money
         get() = lines.map { it.lineTotal }.reduce(Money::plus)
-
-    /** Whether there's still something to do, which a stopped return can be resumed from */
-    val isFinished: Boolean
-        get() = status is ReturnStatus.Refunded || status == ReturnStatus.RefundFailed
 }

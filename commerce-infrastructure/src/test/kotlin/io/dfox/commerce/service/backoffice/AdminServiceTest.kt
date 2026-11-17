@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.backoffice
 
+import io.dfox.commerce.infrastructure.inventoryRepository
 import io.dfox.commerce.infrastructure.orderRepository
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.deadLetterRepository
@@ -123,6 +124,7 @@ class AdminServiceTest {
 
     private val productRepository = InterleavingProductRepository(servers.productRepository())
     private val productSearch = CaughtUpProductSearch(productsLog, productRepository, servers.searchIndex(IndexedProductSearch.SORTS))
+    private val items = servers.inventoryRepository()
     private val inventory = servers.testInventory()
     private val salesLog = servers.log(TopicSpecs.sales)
     private val ordersLog = servers.log(TopicSpecs.orders)
@@ -210,7 +212,7 @@ class AdminServiceTest {
         time = startedAt + 11.minutes
 
         assertEquals(StockLevel(10, 0), stock())
-        assertEquals(3, inventory.findItem(id)?.reserved)
+        assertEquals(3, items.findItem(id)?.reserved)
     }
 
     @Test
@@ -373,7 +375,7 @@ class AdminServiceTest {
     fun testStockChangesReportUnknownProductAndChangeNothing() = runBlocking {
         assertEquals(ProductRefused(ProductNotFound(id)), service.receiveStock(id, 5).getError())
         assertEquals(ProductRefused(ProductNotFound(id)), service.removeStock(id, 5).getError())
-        assertEquals(null, inventory.findItem(id))
+        assertEquals(null, items.findItem(id))
     }
 
     @Test

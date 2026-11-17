@@ -61,7 +61,7 @@ class InventoryTest {
     )
 
     private suspend fun assertStock(productId: ProductId, onHand: Int, reserved: Int) {
-        val item = assertNotNull(repository.findItem(productId))
+        val item = assertNotNull(items.findItem(productId))
         assertEquals(onHand, item.onHand)
         assertEquals(reserved, item.reserved)
     }
@@ -89,7 +89,7 @@ class InventoryTest {
 
     @Test
     fun testUnknownProductHasNoStockOrEvents() = runBlocking {
-        assertNull(repository.findItem(productA))
+        assertNull(items.findItem(productA))
         assertEquals(mapOf(productA to 0), repository.findAvailability(setOf(productA), at))
         assertEquals(emptyList(), repository.findEvents(productA, 1))
     }
@@ -120,7 +120,7 @@ class InventoryTest {
     fun testRejectedReceiveDoesNotCreateItem() = runBlocking {
         assertInventoryError(InvalidStockQuantity(0), repository.receive(productA, 0, at))
 
-        assertNull(repository.findItem(productA))
+        assertNull(items.findItem(productA))
     }
 
     @Test
@@ -230,7 +230,7 @@ class InventoryTest {
         )
         assertStock(productA, 5, 0)
         assertStock(productB, 1, 0)
-        assertNull(repository.findItem(unstocked))
+        assertNull(items.findItem(unstocked))
         // The attempt is recorded, and released at once, holding nothing
         assertEquals(
             ReservationStatus.Released(ReleaseReason.REQUESTED),
@@ -622,7 +622,7 @@ class InventoryTest {
             InsufficientStock(listOf(StockShortage(productA, 1, 0))),
             repository.remove(productA, 1, at).getError()
         )
-        assertNull(repository.findItem(productA))
+        assertNull(items.findItem(productA))
     }
 
     @Test
@@ -687,7 +687,7 @@ class InventoryTest {
             val replayed = repository.findEvents(productId, 1)
                 .fold(InventoryItem.create(productId)) { item, event -> item.applyEvent(event) }
 
-            assertEquals(repository.findItem(productId), replayed)
+            assertEquals(items.findItem(productId), replayed)
         }
     }
 
@@ -768,10 +768,10 @@ class InventoryTest {
 
         repository.returnStock(returnId, mapOf(productA to 2, productB to 1), at).assertOk()
 
-        assertEquals(7, repository.findItem(productA)?.onHand)
-        assertEquals(1, repository.findItem(productB)?.onHand)
+        assertEquals(7, items.findItem(productA)?.onHand)
+        assertEquals(1, items.findItem(productB)?.onHand)
         assertInventoryError(StockAlreadyReturned(returnId), repository.returnStock(returnId, mapOf(productA to 2), at))
-        assertEquals(7, repository.findItem(productA)?.onHand)
+        assertEquals(7, items.findItem(productA)?.onHand)
     }
 
     @Test
@@ -782,7 +782,7 @@ class InventoryTest {
             InvalidStockQuantity(0),
             repository.returnStock(returnId, mapOf(productA to 1, productB to 0), at)
         )
-        assertNull(repository.findItem(productA))
+        assertNull(items.findItem(productA))
     }
 
     @Test
@@ -794,8 +794,8 @@ class InventoryTest {
 
         repository.returnStock(restockId, mapOf(productA to 2, productB to 1), at).assertOk()
 
-        assertEquals(7, repository.findItem(productA)?.onHand)
-        assertEquals(1, repository.findItem(productB)?.onHand)
+        assertEquals(7, items.findItem(productA)?.onHand)
+        assertEquals(1, items.findItem(productB)?.onHand)
         assertInventoryError(
             StockAlreadyReturned(restockId),
             items.change(productA, StockChange.Return(2, restockId, at))

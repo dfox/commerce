@@ -5,8 +5,6 @@ import io.dfox.commerce.domain.sales.published.CheckoutId
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.map
-import io.dfox.commerce.domain.EntityWithEvent
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
@@ -116,11 +114,6 @@ class Cart private constructor(
         val quantity: Int,
         val updatedAt: Instant
     )
-
-    fun applyMutation(
-        mutation: (cart: Cart) -> Result<CartEvent, CartError>
-    ): Result<EntityWithEvent<Cart, CartEvent>, CartError> =
-        mutation(this).map { EntityWithEvent(applyEvent(it), it) }
 
     fun applyEvent(event: CartEvent): Cart {
         if (event.id != id) {
