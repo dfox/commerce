@@ -283,9 +283,24 @@ When the shop falls behind, the shoppers still in it when the run's minute of gr
 
 **Open** · Cluster
 
-Right after `./start-cluster.sh`, requests take seconds, because the seed is still saving products while shoppers arrive, and every node's caches are cold. In a run at 50 shoppers a second on 2026-11-14 started straight away, `GET /products` took 7 seconds at the median. Load tests wait 45 seconds after the cluster answers before starting, which hides it *(inferred: not timed separately)*.
+A cluster that has just started takes a while to be ready, and is slower for a while once it is. Measured on 2026-11-17, with `./start-cluster.sh --telemetry` after `./reset.sh`, and a heavy run of shoppers started the moment the seed had finished:
 
-**Direction.** Hold the balancer off a node until it has seeded, or let `GET /products` answer from the search before the seed is done. Measure it first.
+| From the start | What happened |
+|---|---|
+| 5 s | The balancer gets an answer from a node, but its sales report isn't running, so a request for the sales gets a 500 |
+| 21 s | The sales answer |
+| 89 s | The seed has finished |
+| About 40 s after the shoppers start | Requests settle to the times of a cluster that has warmed up. Until then the p95 is two to three times as long |
+
+The seed saves one product at a time, its product and then its stock, and each save waits for its round trip. During the seed a save took about 130 ms at the p95, against 37 ms once shoppers were busy, and the three nodes used about one core between them, so the seed spends its time waiting rather than working. The first ten seconds of load used five cores, where later ones used two or three, which looks like the JVM compiling the code that's busiest *(inferred)*. In the same run, 11 items added to carts got a 404, as if the node didn't yet have the product its search had found *(inferred: not looked into)*.
+
+The shoppers plan their visits from the products there are as they start, so a run that starts before the seed has finished finds nothing. That's why load tests wait for the cluster.
+
+A node now answers 503 until its Kafka Streams and sales report run, so nothing gets a 500 from a node that's half started, as [Running as a cluster](docs/cluster.md#seeding) explains. What's left is the seed's minute and a half, and the slower minute after it.
+
+**Direction.** Seed several products at once, which is safe since a product's first stock can't be received twice and each SKU is checked in its own partition. Warming a node up before it takes traffic would shorten the slow minute, at the cost of a start that takes longer.
+
+**Decisions.** *2026-11-17: a node answers 503, with Retry-After, until its aggregates and sales report run, and the balancer tries a read on another node when it gets one. Seeding in parallel and warming up are left for now.*
 
 ### Bounded contexts
 

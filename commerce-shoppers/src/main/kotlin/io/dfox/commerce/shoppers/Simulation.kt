@@ -3,6 +3,7 @@ package io.dfox.commerce.shoppers
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.api.AdminProduct
 import io.dfox.commerce.api.SalesSummary
@@ -73,7 +74,7 @@ class Simulation(
      * be reached at all, or refuses to be stocked up
      */
     suspend fun run(): Result<RunSummary, Refusal> {
-        val before = observer.findSalesSummary().getOrElse { return Err(it) }
+        val before = awaitSales().getOrElse { return Err(it) }
         val catalog = readCatalog().getOrElse { return Err(it) }
         val arrivals = arrivals(catalog)
         val stockedUp = stockUp(arrivals).getOrElse { return Err(it) }
@@ -317,7 +318,34 @@ class Simulation(
 
     private fun Duration?.millis(): String = this?.let { "${it.inWholeMilliseconds}ms" } ?: "-"
 
+    /**
+     * The sales before the run, once the shop answers. A node answers 503 while it starts, as
+     * every node does just after `./start-cluster.sh`, so that's waited out, for up to
+     * [START_WAIT]. Anything else it refuses ends the run.
+     */
+    private suspend fun awaitSales(): Result<SalesSummary, Refusal> {
+        val started = TimeSource.Monotonic.markNow()
+        var sales = observer.findSalesSummary()
+        if (sales.isStarting()) {
+            out("${settings.target} is starting, so the shoppers wait for it")
+        }
+        while (sales.isStarting() && started.elapsedNow() < START_WAIT) {
+            delay(START_POLL)
+            sales = observer.findSalesSummary()
+        }
+        return sales
+    }
+
+    private fun Result<SalesSummary, Refusal>.isStarting(): Boolean = getError()?.status == SERVICE_UNAVAILABLE
+
     private companion object {
+        /** How long a shop that's starting has to answer before the run gives up */
+        val START_WAIT = 3.minutes
+
+        val START_POLL = 1.seconds
+
+        const val SERVICE_UNAVAILABLE = 503
+
         /** How long shoppers still in the shop when arrivals stop have to finish */
         val GRACE = 1.minutes
 

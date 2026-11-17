@@ -91,7 +91,7 @@ Each status code means one kind of failure, so a client can decide what to do fr
 | 402 | The card was declined | `ApiError` with the reason |
 | 404 | Unknown cart, checkout, product, attribute or cart item | Empty |
 | 409 | A valid request that conflicts with current state: the cart, product or attribute changed, insufficient stock, a checkout in progress or closed, products in the cart gone, changes already acknowledged, an order changed by another request, an empty cart, a duplicate SKU | `ApiError` |
-| 503 | The payment processor is unavailable | `ApiError` |
+| 503 | The payment processor is unavailable, or the server is still starting, with `Retry-After` | `ApiError` for the payment processor, and empty while starting |
 
 `ApiError` is JSON with a stable `code` and the values a message needs, such as `{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"…","name":"Dutch Oven","available":2}]}`. The client owns the wording, so all the translations live in one place, and the server never has to know how to phrase a message in Spanish.
 

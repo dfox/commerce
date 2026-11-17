@@ -18,6 +18,8 @@ Start a shop first, with `./start.sh` or `./start-cluster.sh`, and then point th
 
 `--target` is required. The shoppers really buy things, so the script never guesses where a shop is. A shop on port 8080 could be someone else's, and filling it with orders isn't a kind thing to do.
 
+A shop that has only just started answers 503 until it's ready, so the script waits for it, for up to 3 minutes, rather than giving up. It plans every shopper's visit from the products there are when it starts, though, so on a first start, wait until the seed has finished. Otherwise the shoppers find nothing to buy (#64).
+
 | Option | What it sets |
 |---|---|
 | `--profile` | `light`, the default, is about one shopper a second, each reading the pages as a person would. `heavy` is about 50 a second, each moving on quickly. Both run for 2 minutes, and any other option changes what the profile sets |

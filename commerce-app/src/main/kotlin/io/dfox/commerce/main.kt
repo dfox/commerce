@@ -21,6 +21,7 @@ import io.ktor.server.engine.*
 import io.ktor.server.netty.*
 import io.ktor.server.plugins.autohead.*
 import io.ktor.server.routing.*
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import sun.misc.Signal
@@ -74,22 +75,23 @@ class CommerceNode(
     val server: EmbeddedServer<*, *>,
     val dependencies: Dependencies,
     private val aggregates: StreamsAggregates,
-    private val salesReport: StreamsProductSalesReport
+    private val salesReport: StreamsProductSalesReport,
+    private val started: AtomicBoolean
 ) {
 
     /**
-     * Starts the server, then seeds the shop, and once it has, starts the subscriptions, the logger
-     * and the sweeps. The server comes first so that this node answers the others while they seed,
-     * as they may need it to. Shoppers are served while it seeds too, so on a first start the
-     * products appear as they're saved. If the seed fails, the server stops, as there's nothing
-     * left to do about it but start again.
+     * Starts the server, which answers 503 until the aggregates and the sales report run, then
+     * seeds the shop, and once it has, starts the subscriptions, the logger and the sweeps.
+     * Shoppers are served while it seeds, so on a first start the products appear as they're
+     * saved. If the seed fails, the server stops, as there's nothing left to do about it but start
+     * again.
      */
     suspend fun start() {
         val _ = server.startSuspend(wait = false)
-        // Before anything reads the sales, which it can't until its first generation runs
-        // Saves of what's moved to Streams wait on it, and seeding saves attributes
+        // Every save waits on the aggregates, and every read of the sales on the report's first generation
         aggregates.start(server.application)
         val _ = salesReport.start(server.application)
+        started.set(true)
         try {
             dependencies.seedShop()
         } catch (e: Exception) {
@@ -134,7 +136,9 @@ fun commerceNode(
         meters = meters
     )
 
+    val started = AtomicBoolean()
     val server = embeddedServer(Netty, port = port) {
+        refuseUntilStarted { started.get() }
         configureSerialization()
         install(AutoHeadResponse)
         install(MicrometerMetrics) {
@@ -159,7 +163,7 @@ fun commerceNode(
             eventFeed = dependencies.eventFeed
         )
     }
-    return CommerceNode(server, dependencies, aggregates, salesReport)
+    return CommerceNode(server, dependencies, aggregates, salesReport, started)
 }
 
 /**
