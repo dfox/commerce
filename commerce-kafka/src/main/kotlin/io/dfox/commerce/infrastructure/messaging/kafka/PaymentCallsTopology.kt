@@ -1,7 +1,7 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
 import com.github.michaelbull.result.andThen
-import com.github.michaelbull.result.getOrElse
+import com.github.michaelbull.result.getOrThrow
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.payments.PaymentAuthorized
 import io.dfox.commerce.domain.payments.PaymentCaptured
@@ -63,7 +63,7 @@ internal object PaymentCallsTopology {
     fun decode(bytes: ByteArray): PaymentEvent =
         AvroCodec.decodeValue(bytes)
             .andThen(PaymentWebhookAvro::fromAvro)
-            .getOrElse { error -> throw IllegalStateException("A payment's webhook can't be read: ${error.reason}") }
+            .getOrThrow { error -> IllegalStateException("A payment's webhook can't be read: ${error.reason}") }
 
     fun add(builder: StreamsBuilder, prefix: String, rules: FakeProcessorRules, clock: () -> Instant, stores: (String) -> KeyValueBytesStoreSupplier) =
         AggregatesTopology.addCommands(builder, prefix, name, listOf(recordsStore(name)), stores) { Answer(prefix, rules, clock) }
@@ -99,7 +99,7 @@ internal object PaymentCallsTopology {
 
         override fun process(record: Record<String, ByteArray>) {
             val call = RemoteAvro.decodeCall(record.value())
-                .getOrElse { error -> throw IllegalStateException("A call to the payment processor can't be read: ${error.reason}") }
+                .getOrThrow { error -> IllegalStateException("A call to the payment processor can't be read: ${error.reason}") }
             val webhook = runBlocking { rules.webhookFor(call, records, clock()) }
             if (webhook.isNew) {
                 save(record, webhook.event)
@@ -150,7 +150,7 @@ internal object PaymentCallsTopology {
 
         private fun refunded(captureId: String): Money? =
             store.get(refundedOf(captureId))?.let { bytes ->
-                StoredMoneyAvro.decode(bytes).getOrElse { error -> throw IllegalStateException("$captureId's refunds can't be read: ${error.reason}") }
+                StoredMoneyAvro.decode(bytes).getOrThrow { error -> IllegalStateException("$captureId's refunds can't be read: ${error.reason}") }
             }
 
         /** Keeps [value] under [key] in the task's store, for the calls that come after */

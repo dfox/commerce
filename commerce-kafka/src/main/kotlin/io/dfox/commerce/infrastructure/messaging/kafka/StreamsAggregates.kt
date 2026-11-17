@@ -1,7 +1,7 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
 import com.github.michaelbull.result.andThen
-import com.github.michaelbull.result.getOrElse
+import com.github.michaelbull.result.getOrThrow
 import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.inventory.InventoryRepository
@@ -231,7 +231,7 @@ class StreamsAggregates internal constructor(
     /** The aggregate with [key], as this node's copy has it, or null if there's none */
     internal fun <S : Any> find(spec: AggregateSpec<*, S>, key: String): S? =
         stateOf(spec.name).get(StateKeys.aggregateOf(key))?.let { bytes ->
-            spec.state.decode(bytes).getOrElse { error -> throw IllegalStateException("$key can't be read: ${error.reason}") }
+            spec.state.decode(bytes).getOrThrow { error -> IllegalStateException("$key can't be read: ${error.reason}") }
         }
 
     /** The aggregate at [place] in one of [spec]'s lists, or null if none is there */
@@ -241,7 +241,7 @@ class StreamsAggregates internal constructor(
     /** The aggregate with [key] as it was at [version], for one that keeps its history, or null if it never was */
     internal fun <S : Any> findVersion(spec: AggregateSpec<*, S>, key: String, version: Int): S? =
         stateOf(spec.name).get(StateKeys.versionOf(key, version))?.let { bytes ->
-            spec.state.decode(bytes).getOrElse { error -> throw IllegalStateException("$key at $version can't be read: ${error.reason}") }
+            spec.state.decode(bytes).getOrThrow { error -> IllegalStateException("$key at $version can't be read: ${error.reason}") }
         }
 
     /** [key]'s events from [from] to [to], in order, for one that keeps its history. Empty if it has none. */
@@ -250,7 +250,7 @@ class StreamsAggregates internal constructor(
             events.asSequence().map { event ->
                 AvroCodec.decodeValue(event.value)
                     .andThen(spec.events::fromAvro)
-                    .getOrElse { error -> throw IllegalStateException("${event.key} can't be read: ${error.reason}") }
+                    .getOrThrow { error -> IllegalStateException("${event.key} can't be read: ${error.reason}") }
             }.toList()
         }
 

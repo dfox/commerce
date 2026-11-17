@@ -1,6 +1,6 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
-import com.github.michaelbull.result.getOrElse
+import com.github.michaelbull.result.getOrThrow
 import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.infrastructure.avro.ProcessorAnswer
 import io.dfox.commerce.infrastructure.avro.RemoteAvro
@@ -72,13 +72,13 @@ internal sealed interface CommandReply {
                 text.startsWith("$REJECTED:") ->
                     Rejected(
                         RemoteAvro.decodeRefusal(Base64.getDecoder().decode(text.substringAfter(':')))
-                            .getOrElse { error -> throw IllegalStateException("Unreadable refusal: ${error.reason}") }
+                            .getOrThrow { error -> IllegalStateException("Unreadable refusal: ${error.reason}") }
                     )
                 text.startsWith("$HANDLED:") -> Handled(text.substringAfter(':').takeIf { it.isNotEmpty() }?.toInt())
                 text.startsWith("$ANSWERED:") ->
                     Answered(
                         RemoteAvro.decodeAnswer(Base64.getDecoder().decode(text.substringAfter(':')))
-                            .getOrElse { error -> throw IllegalStateException("Unreadable answer: ${error.reason}") }
+                            .getOrThrow { error -> IllegalStateException("Unreadable answer: ${error.reason}") }
                     )
                 else -> throw IllegalStateException("Unreadable reply to a command: $text")
             }

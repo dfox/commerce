@@ -1,7 +1,7 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
 import com.github.michaelbull.result.andThen
-import com.github.michaelbull.result.getOrElse
+import com.github.michaelbull.result.getOrThrow
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.sales.published.CheckoutPaid
 import io.dfox.commerce.domain.sales.published.RefundIssued
@@ -172,13 +172,13 @@ internal object ProductSalesTopology {
         val type = typeIn(record.headers()) ?: throw IllegalStateException("A record of sales' log has no type")
         return AvroCodec.decode(type, record.value())
             .andThen(SalesAvro::fromAvro)
-            .getOrElse { error -> throw IllegalStateException("A record of sales' log can't be read: ${error.reason}") }
+            .getOrThrow { error -> IllegalStateException("A record of sales' log can't be read: ${error.reason}") }
     }
 
     /** The report wrote every value, so one that can't be read means it's corrupt */
     fun lineOf(bytes: ByteArray): ProductSalesLine =
-        StoredProductSalesLineAvro.decode(bytes).getOrElse { error -> throw IllegalStateException("A product's sales can't be read: ${error.reason}") }
+        StoredProductSalesLineAvro.decode(bytes).getOrThrow { error -> IllegalStateException("A product's sales can't be read: ${error.reason}") }
 
     fun moneyOf(bytes: ByteArray): Money =
-        StoredMoneyAvro.decode(bytes).getOrElse { error -> throw IllegalStateException("The revenue can't be read: ${error.reason}") }
+        StoredMoneyAvro.decode(bytes).getOrThrow { error -> IllegalStateException("The revenue can't be read: ${error.reason}") }
 }

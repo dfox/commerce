@@ -21,6 +21,8 @@ class SourceRulesTest {
      * Calling unwrap means that the caller knows a result can't be an error, which is knowledge
      * that belongs with the type. The other accessors that throw for an error are the same thing,
      * and a wildcard import would hide any of them. Seeding in Dependencies is allowed for now.
+     * getOrThrow is allowed, since no error in main code is a Throwable, so the only form it can
+     * call is the one given the exception to throw, which says the error would be a bug.
      */
     @Test
     fun testMainCodeDoesNotUnwrapResults() {
@@ -219,7 +221,7 @@ class SourceRulesTest {
 
         const val RESULT_PACKAGE = "com.github.michaelbull.result"
 
-        val UNWRAPS = listOf("unwrap", "unwrapError", "expect", "expectError", "getOrThrow")
+        val UNWRAPS = listOf("unwrap", "unwrapError", "expect", "expectError")
             .map { "$RESULT_PACKAGE.$it" }
 
         const val METRICS_PACKAGE = "io.micrometer"

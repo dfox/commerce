@@ -1,6 +1,6 @@
 package io.dfox.commerce.infrastructure.catalog.photo.s3
 
-import com.github.michaelbull.result.getOrElse
+import com.github.michaelbull.result.getOrThrow
 import io.dfox.commerce.domain.catalog.photo.Photo
 import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.photo.PhotoStore
@@ -46,7 +46,7 @@ class S3PhotoStore(
     override suspend fun find(id: PhotoId): Photo? {
         val response = send("GET", "/$id", body = null)
         return when (response.statusCode()) {
-            200 -> Photo.of(response.body()).getOrElse { error -> throw IllegalStateException("Photo $id can't be read: $error") }
+            200 -> Photo.of(response.body()).getOrThrow { error -> IllegalStateException("Photo $id can't be read: $error") }
             // No such photo, or no bucket yet, since nothing has been saved
             404 -> null
             else -> throw IllegalStateException("The store answered GET $base/$id with ${response.statusCode()}: ${String(response.body())}")

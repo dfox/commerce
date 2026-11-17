@@ -1,7 +1,7 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
 import com.github.michaelbull.result.andThen
-import com.github.michaelbull.result.getOrElse
+import com.github.michaelbull.result.getOrThrow
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.inventory.InventoryItem
@@ -43,7 +43,7 @@ internal object StockSpec {
         aggregate = spec,
         encode = { (productId, change) -> RemoteAvro.encodeStockChange(productId, change) },
         decode = { bytes ->
-            RemoteAvro.decodeStockChange(bytes).getOrElse { error -> throw IllegalStateException("A stock change can't be read: ${error.reason}") }
+            RemoteAvro.decodeStockChange(bytes).getOrThrow { error -> IllegalStateException("A stock change can't be read: ${error.reason}") }
         },
         keyOf = { (productId, _) -> productId.toString() },
         decide = { current, (productId, change) -> change.decide(current ?: InventoryItem.create(productId)) }

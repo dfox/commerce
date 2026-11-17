@@ -1,6 +1,6 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
-import com.github.michaelbull.result.getOrElse
+import com.github.michaelbull.result.getOrThrow
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
@@ -95,7 +95,7 @@ internal class DrivenProductSalesReport(private val sales: EventLog<SalesIntegra
                     throw IllegalStateException("Waited $CATCH_UP_LIMIT for the sales report to take sales' log in")
                 }
                 consumer.poll(max = BATCH, wait = POLL_WAIT).flatten().forEach { record ->
-                    val event = record.event.getOrElse { error -> throw IllegalStateException("A sale can't be read: ${error.reason}") }
+                    val event = record.event.getOrThrow { error -> IllegalStateException("A sale can't be read: ${error.reason}") }
                     val avro = SalesAvro.toAvro(event)
                     val headers = RecordHeaders().add(TYPE_HEADER, AvroCodec.typeOf(avro).toByteArray())
                     input.pipeInput(TestRecord(event.key, AvroCodec.encode(avro), headers))

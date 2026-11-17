@@ -1,7 +1,7 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
 import com.github.michaelbull.result.andThen
-import com.github.michaelbull.result.getOrElse
+import com.github.michaelbull.result.getOrThrow
 import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.infrastructure.avro.AvroCodec
 import org.apache.avro.specific.SpecificRecord
@@ -130,7 +130,7 @@ internal object AggregatesTopology {
             val type = typeIn(record.headers()) ?: throw IllegalStateException("A command to ${spec.name} has no type")
             val event = AvroCodec.decode(type, record.value())
                 .andThen(spec.events::fromAvro)
-                .getOrElse { error -> throw IllegalStateException("A command to ${spec.name} can't be read: ${error.reason}") }
+                .getOrThrow { error -> IllegalStateException("A command to ${spec.name} can't be read: ${error.reason}") }
             val key = spec.keyOf(event)
             val current = current(key)
             val taken = spec.uniqueKeysOf(event).firstOrNull { unique -> aggregates.get(StateKeys.uniqueOf(unique)) != null }
@@ -193,7 +193,7 @@ internal object AggregatesTopology {
         /** The aggregate with [key] as this task holds it, or null if there's none */
         protected fun current(key: String): S? =
             aggregates.get(key)?.let { bytes ->
-                spec.state.decode(bytes).getOrElse { error -> throw IllegalStateException("$key can't be read: ${error.reason}") }
+                spec.state.decode(bytes).getOrThrow { error -> IllegalStateException("$key can't be read: ${error.reason}") }
             }
 
         /** Writes [reply] to the replies topic, keyed by the request the command answers */

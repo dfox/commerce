@@ -1,7 +1,7 @@
 package io.dfox.commerce.infrastructure.catalog.search
 
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.getOrElse
+import com.github.michaelbull.result.getOrThrow
 import com.github.michaelbull.result.map
 import com.github.michaelbull.result.onErr
 import com.github.michaelbull.result.toResultOr
@@ -166,8 +166,8 @@ class IndexedProductSearch(
 
     /** Every reader knows products' events, so a record that can't be read means the log is corrupt */
     private fun eventOf(record: LogRecord<ProductEvent>): ProductEvent =
-        record.event.getOrElse { error ->
-            throw IllegalStateException("${record.log} ${record.position} can't be read: ${error.reason}")
+        record.event.getOrThrow { error ->
+            IllegalStateException("${record.log} ${record.position} can't be read: ${error.reason}")
         }
 
     private fun productIdOf(id: String) = ProductId(Uuid.parse(id))
@@ -180,7 +180,7 @@ class IndexedProductSearch(
 
     /** Only products' values are indexed, so one that isn't a value means the index is corrupt */
     private fun valueOf(value: String): AttributeValue =
-        AttributeValue.of(value).getOrElse { error -> throw IllegalStateException("The index has an attribute value a product can't have: $value, $error") }
+        AttributeValue.of(value).getOrThrow { error -> IllegalStateException("The index has an attribute value a product can't have: $value, $error") }
 
     companion object {
         /** The orders an index must keep for products, one for each language */

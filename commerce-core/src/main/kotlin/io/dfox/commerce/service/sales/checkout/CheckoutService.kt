@@ -261,8 +261,8 @@ class CheckoutService(
 
     /** This request started the checkout and nothing else has seen it, so nothing can have changed it */
     private suspend fun endOwnCheckout(checkout: Checkout, at: Instant) {
-        val ended = checkout.endForCartChange(at).getOrElse { error ->
-            throw IllegalStateException("Could not end checkout ${checkout.id}, which this request started: $error")
+        val ended = checkout.endForCartChange(at).getOrThrow { error ->
+            IllegalStateException("Could not end checkout ${checkout.id}, which this request started: $error")
         }
         val _ = save(checkout, ended)
         inventory.release(checkout.reservationId, at).onErr { error ->
@@ -681,8 +681,8 @@ class CheckoutService(
             throw IllegalStateException("Could not finish pinning ${checkout.reservationId} for paid checkout ${checkout.id}: $error")
         }
         // Products can't be deleted, so a checkout's products are always there
-        val products = findProducts(checkout.cartId, checkout.productIds).getOrElse { error ->
-            throw IllegalStateException("Paid checkout ${checkout.id} can't find its products: $error")
+        val products = findProducts(checkout.cartId, checkout.productIds).getOrThrow { error ->
+            IllegalStateException("Paid checkout ${checkout.id} can't find its products: $error")
         }
         val _ = finishCompletion(checkout, products, captureId)
     }
