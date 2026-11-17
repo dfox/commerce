@@ -47,6 +47,20 @@ class SourceRulesTest {
     }
 
     /**
+     * The domain and services say what happened through events and the service log, and how long
+     * things take is measured around them, in infrastructure, so that they stay pure. Micrometer
+     * isn't a dependency of commerce-core, and this keeps it that way.
+     */
+    @Test
+    fun testOnlyInfrastructureMeasures() {
+        core.files
+            .flatMap { it.imports }
+            .assertFalse(additionalMessage = "Time it where it's called from, in infrastructure or commerce-app") {
+                it.name.startsWith("$METRICS_PACKAGE.")
+            }
+    }
+
+    /**
      * Routes call services and never see repositories, so that every change goes through a
      * service's rules and is published on its flows.
      */
@@ -207,6 +221,8 @@ class SourceRulesTest {
 
         val UNWRAPS = listOf("unwrap", "unwrapError", "expect", "expectError", "getOrThrow")
             .map { "$RESULT_PACKAGE.$it" }
+
+        const val METRICS_PACKAGE = "io.micrometer"
 
         val CLOCKS = setOf("kotlin.time.Clock", "java.time.Clock", "java.time.Instant")
 

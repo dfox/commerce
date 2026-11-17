@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Clears what the application keeps on Kafka and OpenSearch, for a fresh start: every topic and
 # consumer group named "commerce.", which includes Kafka Streams' own, and the product search's
-# index. A server never does this itself, since a node that did as it started would delete the
+# index, and Prometheus' data. A server never does this itself, since a node that did as it started would delete the
 # topics from under the others. Other topics, groups and indexes are left alone. The search
 # goes too, since a rebuild only writes products, so one kept would still find those from before. The containers and their volumes are kept, so the
 # next ./start.sh makes the topics again and seeds the fixtures. Run `docker compose down -v`
@@ -60,5 +60,16 @@ done
 
 echo "Deleting the OpenSearch index commerce-products"
 compose exec -T opensearch curl -s -o /dev/null -X DELETE localhost:9200/commerce-products
+
+# Prometheus' history is of the shop that's been cleared, so its volume goes too. A volume in use
+# can't be deleted, so its container goes first, and comes back if it was running. Compose names
+# the volume after this directory, as it does the project.
+prometheus=$(compose --profile telemetry ps -q prometheus)
+compose --profile telemetry rm -s -f prometheus > /dev/null
+echo "Deleting Prometheus' data"
+docker volume rm -f "$(basename "$PWD" | tr '[:upper:]' '[:lower:]')_prometheus-data" > /dev/null
+if [ -n "$prometheus" ]; then
+  compose --profile telemetry up -d prometheus
+fi
 
 echo "Reset done"

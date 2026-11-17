@@ -60,9 +60,9 @@ The products view can rebuild the product search. "Rebuild search" asks the serv
 
 The sales view can rebuild its read model. "Rebuild from events" asks the server to build the sales again and then reloads them, as it would after any action. How many orders the sales are counted from is shown in a `role="status"` region, so a screen reader announces the result of a rebuild.
 
-The subscriptions view shows the contexts catching up with each other. It lists each subscription with how much it has handled in each partition, its backlog, its dead letters and its latest error, and refreshes every second. [Processes across contexts](processes.md#seeing-it-lag) explains what you're looking at.
+The dead letters view is where a person deals with the records a subscription gave up on. Dead letters can be dealt with one at a time, or a whole subscription's at once. `DeadLettersView` lists each subscription that has some waiting, with how many and a "Replay all" button, and reads the counts again every 5 seconds. Under them, `DeadLettersTable` lists those waiting, oldest first, with why each one failed. "Replay" hands one to its subscription again, and "Dismiss" opens a field for the reason, which takes focus. The list reloads after every action and whenever the count waiting changes, and what an action did is announced in a `role="status"` region. There's more in [Dead letters](processes.md#dead-letters).
 
-Dead letters can be dealt with one at a time, or a whole subscription's at once. Under the subscriptions, `DeadLettersTable` lists those waiting, oldest first, with why each one failed. "Replay" hands one to its subscription again, and "Dismiss" opens a field for the reason, which takes focus. A subscription with dead letters has a "Replay all" button. The list reloads after every action and whenever the subscriptions' count changes, and what an action did is announced in a `role="status"` region. There's more in [Dead letters](processes.md#dead-letters).
+How far each subscription has got isn't on the admin page. It's on Grafana's dashboard, with everything else that can lag, as [Telemetry](telemetry.md) explains.
 
 ## Event log
 

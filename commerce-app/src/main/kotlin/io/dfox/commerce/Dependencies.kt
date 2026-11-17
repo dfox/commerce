@@ -1,5 +1,7 @@
 package io.dfox.commerce
 
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.composite.CompositeMeterRegistry
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.sales.cart.CartRepository
@@ -82,7 +84,9 @@ open class Dependencies(
     // A cart only expires after 30 days, so an hour late makes no difference
     cartExpiryInterval: Duration = 1.hours,
     // What the shop starts with, which is only the small shop unless the caller asks for more
-    private val seed: Seed = Fixtures.seed
+    private val seed: Seed = Fixtures.seed,
+    // Where the periodic jobs' runs are timed, which records nothing unless main hands in a registry
+    meters: MeterRegistry = CompositeMeterRegistry()
 ) {
     /** Inventory's steps across products, which the services share */
     val inventory = Inventory(inventoryRepository, reservationRepository, restockRepository)
@@ -179,15 +183,15 @@ open class Dependencies(
 
     val eventLogger = EventLogger(topics.all)
 
-    val cartExpiry = PeriodicJob("cart-expiry", cartExpiryInterval, serviceLog("jobs")) {
+    val cartExpiry = PeriodicJob("cart-expiry", cartExpiryInterval, serviceLog("jobs"), meters = meters) {
         onSweeper { val _ = cartService.expireCarts() }
     }
 
-    val completionRecovery = PeriodicJob("completion-recovery", jobInterval, serviceLog("jobs")) {
+    val completionRecovery = PeriodicJob("completion-recovery", jobInterval, serviceLog("jobs"), meters = meters) {
         onSweeper { val _ = checkoutService.recoverCompletions() }
     }
 
-    val reservationExpiry = PeriodicJob("reservation-expiry", jobInterval, serviceLog("jobs")) {
+    val reservationExpiry = PeriodicJob("reservation-expiry", jobInterval, serviceLog("jobs"), meters = meters) {
         onSweeper { val _ = checkoutService.expireReservations() }
     }
 

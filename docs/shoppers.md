@@ -4,7 +4,7 @@
 
 Clicking through the shop shows one cart at a time. That's fine for seeing how a checkout works, but it never shows what the shop does when hundreds of people use it at once: whether the revenue keeps up, how far the subscriptions fall behind, or which request gets slow first. `./shoppers.sh` sends simulated shoppers to a running shop, along with an admin who looks after it, so you can watch that happen.
 
-It has two uses. In a demo, a light run goes beside the admin page, and the revenue, the orders, the Subscriptions view and the event log page all move as people buy. In a stress test, a heavy run, or a ramp, turns the traffic up until something gives, and the report shows where.
+It has two uses. In a demo, a light run goes beside the admin page, and the revenue, the orders, the event log page and, with `--telemetry`, the dashboard all move as people buy. In a stress test, a heavy run, or a ramp, turns the traffic up until something gives, and the report shows where.
 
 ## Running it
 
@@ -121,21 +121,28 @@ Say you've changed how a save waits for its event and want to know if checkouts 
 ./bench.sh --rounds 3 before=HEAD~1 after=. -- --profile heavy --duration 2m --seed 2
 ```
 
-Each ref is built once, in a git worktree of its own under `build/bench/worktrees`, so you can compare commits without checking them out, and `.` builds the checkout as it is, uncommitted changes and all. Options for the nodes come after the server's own, so the JVM takes them over its defaults. Then every run resets Kafka and OpenSearch as `./reset.sh` does, starts the cluster with `./start-cluster.sh`, and waits 45 seconds after it answers, since a cluster that has just started is slow while it seeds (#64). It warms the servers up with a short run that isn't counted, runs the shoppers with a fixed seed, and stops the cluster. Anything after `--` goes to the shoppers for the run that counts, which is a heavy run of 2 minutes with seed 2 unless you say otherwise, and `--warmup` gives the warm-up's options.
+Each ref is built once, in a git worktree of its own under `build/bench/worktrees`, so you can compare commits without checking them out, and `.` builds the checkout as it is, uncommitted changes and all. Options for the nodes come after the server's own, so the JVM takes them over its defaults. Then every run resets Kafka, OpenSearch and Prometheus as `./reset.sh` does, starts the cluster with `./start-cluster.sh --telemetry`, and waits 45 seconds after it answers, since a cluster that has just started is slow while it seeds (#64). It warms the servers up with a short run that isn't counted, runs the shoppers with a fixed seed, asks Prometheus what the servers saw while they ran, and stops the cluster. Anything after `--` goes to the shoppers for the run that counts, which is a heavy run of 2 minutes with seed 2 unless you say otherwise, and `--warmup` gives the warm-up's options.
 
-The settings take turns, and every other round goes the other way round, so a machine that drifts, such as one getting hotter over half an hour, doesn't always favour the same setting. A difference is only worth believing if every round agrees on it. That's what the table at the end is for, with a row for each run. Here's the second command above, on 2026-11-15, comparing the two GC threads that `./start-cluster.sh` gives each server with eight:
+The settings take turns, and every other round goes the other way round, so a machine that drifts, such as one getting hotter over half an hour, doesn't always favour the same setting. A difference is only worth believing if every round agrees on it. That's what the table at the end is for, with a row for each run:
 
 ```
-round setting      requests errors    p50    p95 start-p50  done-p50  done-p95  backlog  cores busy% therm
-1     gc2             51651      0     13    103        62        94       158       22   2.38    87    ok
-1     gc8             51642      0     13    101        61        94       150       24   2.40    86    ok
-2     gc8             51649      0     13    104        63        97       153       26   2.47    87    ok
-2     gc2             51649      0     13    102        62        94       157       22   2.38    87    ok
+round setting      requests errors    p50    p95 start-p50  done-p50  done-p95 save-p95  pay-p95 backlog sales-lag  dead gc-max  cores busy% therm
 ```
 
-Each setting's two runs are within about 3% of each other on every column, and the two settings are too, with neither ahead in both rounds. So the GC threads make no difference at this load, which makes sense now that garbage collection takes a fraction of a percent of a run. Before runs started this way, the same build's p95 differed by twice from one run to the next, so a result like this one couldn't be told from noise.
+When the second command above compared the two GC threads that `./start-cluster.sh` gives each server with eight, both settings' runs agreed with each other on every column, and neither setting was ahead in both rounds, so the GC threads made no difference at that load. Before runs started this way, the same build's p95 could differ by twice from one run to the next, so a result like that couldn't be told from noise.
 
-Times are in milliseconds. `start` and `done` are starting and completing a checkout, which make the most saves. `backlog` is the largest the subscriptions reached, `cores` the three servers' CPU averaged over the run, `busy%` the whole machine's, Docker's VM included, and `therm` says whether macOS recorded a thermal or performance warning from `pmset -g therm` before or after the run. A row that ends "doesn't add up" had a report that didn't (#63). Everything behind the table is in `build/bench/<time>`, a folder for each run with the shoppers' report, the warm-up's, and the machine's CPU every 5 seconds.
+Times are in milliseconds. The columns up to `done-p95` are from the shoppers' report: `start` and `done` are starting and completing a checkout, which make the most saves. `backlog` is the largest the subscriptions reached, as the report's progress lines showed it. The next columns are the servers' own, from Prometheus, over the run's window:
+
+| Column | What it is |
+|---|---|
+| `save-p95` | A save's round trip through Kafka Streams at the 95th percentile, over every aggregate. It's the cost every save pays, so it says how much of a checkout's time is the design itself |
+| `pay-p95` | A call to the payment processor at the 95th percentile, which tells the payment calls apart from the saves in completing's time |
+| `sales-lag` | The most records the sales report's Kafka Streams had still to fetch in any partition, which leaves out what it had fetched but not yet counted (#78) |
+| `dead` | The dead letters waiting at the end. The run starts from a reset, so these are all new, and anything but 0 is a record a subscription gave up on |
+| `gc-max` | The longest garbage collection pause on any node, for explaining a slow round |
+| `cores` | The three servers' CPU, as each JVM measures it, averaged over the run |
+
+`busy%` is the whole machine's CPU, Docker's VM included, from `top`, and `therm` says whether macOS recorded a thermal or performance warning from `pmset -g therm` before or after the run. A ref from before the servers had metrics shows `-` in the Prometheus columns. A row that ends "doesn't add up" had a report that didn't (#63). Everything behind the table is in `build/bench/<time>`, a folder for each run with the shoppers' report, the warm-up's, the machine's CPU every 5 seconds, and `prometheus.txt`, with what else Prometheus saw: a stock change's p95, how many saves conflicted, the longest Streams commit, the largest backlog across the subscriptions and the logger, rebalances, and the requests each node took. [Telemetry](telemetry.md) has the rest of the metrics, and the dashboard shows them as a run goes.
 
 It runs a cluster of its own, so ports 8080 to 8083 have to be free, and it deletes the shop's data on every run. A benchmark of four runs takes about 25 minutes.
 

@@ -77,7 +77,7 @@ First, it can be thrown away and built again. It's built from sales' log, which 
 
 Second, each sale is counted once. A sale is published exactly once, in the transaction that saves its order, and the report is a Kafka Streams topology, which commits a task's place in its input, its stores and what it writes in one transaction. So a sale is never counted twice, even when a node stops part way through counting it.
 
-Third, it can lag. The report hears of a sale after it's saved, so `GET /admin/sales` can be a moment behind. It isn't a subscription, so the Subscriptions view doesn't show by how much, which is [#72 in the plan](../PLAN.md#72-the-subscriptions-view-doesnt-show-the-streams-sales-report). This is the eventual consistency that a separate read model brings.
+Third, it can lag. The report hears of a sale after it's saved, so `GET /admin/sales` can be a moment behind. Its Kafka Streams reports how far it is behind sales' log, which Grafana's dashboard shows beside the subscriptions' lag, as [Telemetry](telemetry.md) explains. This is the eventual consistency that a separate read model brings.
 
 The revenue total comes from the same sales. `ProductSales.revenue` is the money made from orders less refunds, and each sale or refund changes it by its lines' totals, as it changes each product's revenue. `ProductSalesReport.followRevenue` gives the current total and then each change, and `GET /admin/revenue` streams it to the admin page through `AdminService.followRevenue`. A sale's total is the sum of its lines, so the total always agrees with the figures for each product, and a rebuild resets both.
 

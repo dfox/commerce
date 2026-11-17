@@ -19,12 +19,18 @@ import io.dfox.commerce.infrastructure.avro.ProcessorCall
 import io.dfox.commerce.infrastructure.avro.RemoteAvro
 import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import io.dfox.commerce.service.now
+import io.micrometer.core.instrument.Gauge
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.Tags
+import io.micrometer.core.instrument.Timer
+import io.micrometer.core.instrument.composite.CompositeMeterRegistry
 import org.apache.kafka.common.utils.Utils
 import org.apache.kafka.streams.Topology
 import org.apache.kafka.streams.state.KeyValueBytesStoreSupplier
 import org.apache.kafka.streams.state.Stores
 import org.apache.kafka.streams.state.ReadOnlyKeyValueStore
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -42,7 +48,7 @@ import kotlinx.coroutines.withContext
  * until this node's copy of the aggregate shows it, so a read straight after it sees the change,
  * as it would have from the store. What runs the topology is the runner [runnerFor] makes, which
  * for a node is Kafka Streams on the broker, with topics named from [prefix] in [partitions] partitions,
- * and its stores as [stores] makes them.
+ * and its stores as [stores] makes them. Each save and payment call is timed on [meters].
  */
 class StreamsAggregates internal constructor(
     private val prefix: String,
@@ -50,6 +56,8 @@ class StreamsAggregates internal constructor(
     private val waitLimit: Duration,
     private val clock: () -> Instant,
     private val stores: (String) -> KeyValueBytesStoreSupplier,
+    // Records nothing unless a node hands in a registry, as tests needn't
+    private val meters: MeterRegistry = CompositeMeterRegistry(),
     runnerFor: (topology: Topology, names: List<String>) -> CommandRunner
 ) : AutoCloseable {
 
@@ -57,9 +65,10 @@ class StreamsAggregates internal constructor(
         config: KafkaConfig,
         stateDirectory: Path = createTempDirectory("commerce-aggregates"),
         waitLimit: Duration = 30.seconds,
-        clock: () -> Instant = ::now
-    ) : this(config.prefix, config.partitions, waitLimit, clock, Stores::persistentKeyValueStore, { topology, names ->
-        KafkaCommandRunner(config, stateDirectory, waitLimit, topology, names)
+        clock: () -> Instant = ::now,
+        meters: MeterRegistry = CompositeMeterRegistry()
+    ) : this(config.prefix, config.partitions, waitLimit, clock, Stores::persistentKeyValueStore, meters, { topology, names ->
+        KafkaCommandRunner(config, stateDirectory, waitLimit, topology, names, meters)
     })
 
     private val specs: List<AggregateSpec<*, *>> =
@@ -111,8 +120,15 @@ class StreamsAggregates internal constructor(
         runnerFor(topology, (specs + commands.map { it.aggregate }).map { it.name } + PaymentCallsTopology.name)
     }
 
-    /** Starts running the topology, in [scope], and returns once this node's saves can be answered */
-    suspend fun start(scope: CoroutineScope) = runner.start(scope)
+    /**
+     * Starts running the topology, in [scope], and returns once this node's saves can be answered.
+     * From then on, [meters] also show how many dead letters are waiting, which every node reads
+     * from its own copy, so each gives the same number.
+     */
+    suspend fun start(scope: CoroutineScope) {
+        runner.start(scope)
+        val _ = Gauge.builder(DEAD_LETTERS_WAITING) { findCounts(DeadLetterSpec.spec).values.sum() }.register(meters)
+    }
 
     /**
      * Sends [event] as a command and waits for its reply, and if it was saved, until this node's
@@ -123,6 +139,7 @@ class StreamsAggregates internal constructor(
      * have been saved, which only a person can sort out
      */
     internal suspend fun <E : Any, S : Any> propose(spec: AggregateSpec<E, S>, event: E): CommandReply {
+        val started = System.nanoTime()
         val avro = spec.events.toAvro(event)
         val key = spec.keyOf(event)
         val answer = send(spec.name, key, AvroCodec.encode(avro), TYPE_HEADER to AvroCodec.typeOf(avro))
@@ -137,6 +154,7 @@ class StreamsAggregates internal constructor(
         else if (answer is CommandReply.Conflict) {
             awaitVersion(spec, key, answer.current)
         }
+        timerOf(SAVES, "aggregate" to spec.name, "reply" to answer.javaClass.simpleName).record(System.nanoTime() - started, TimeUnit.NANOSECONDS)
         return answer
     }
 
@@ -147,11 +165,13 @@ class StreamsAggregates internal constructor(
      * @throws IllegalStateException if no reply comes in time, as for [propose]
      */
     internal suspend fun <C : Any, S : Any> handle(command: CommandSpec<C, *, S>, change: C): CommandReply {
+        val started = System.nanoTime()
         val key = command.keyOf(change)
         val answer = send(command.aggregate.name, key, command.encode(change))
         if (answer is CommandReply.Handled && answer.sequenceNumber != null) {
             awaitVersion(command.aggregate, key, answer.sequenceNumber)
         }
+        timerOf(SAVES, "aggregate" to command.aggregate.name, "reply" to answer.javaClass.simpleName).record(System.nanoTime() - started, TimeUnit.NANOSECONDS)
         return answer
     }
 
@@ -162,14 +182,27 @@ class StreamsAggregates internal constructor(
      * @throws IllegalStateException if no answer comes in time, as for [propose]
      */
     internal suspend fun call(call: ProcessorCall): ProcessorAnswer {
+        val started = System.nanoTime()
         val reply = send(PaymentCallsTopology.name, FakeProcessorRules.keyOf(call), RemoteAvro.encodeCall(call))
         if (reply !is CommandReply.Answered) {
             throw IllegalStateException("A call to the payment processor got $reply")
         }
         val answer = PaymentCallsTopology.answerOf(FakeProcessorRules.idempotencyKeyOf(call))
         await("the answer to $call") { stateOf(PaymentCallsTopology.name).get(answer) != null }
+        timerOf(PAYMENT_CALLS, "call" to call.javaClass.simpleName, "answer" to reply.answer.javaClass.simpleName)
+            .record(System.nanoTime() - started, TimeUnit.NANOSECONDS)
         return reply.answer
     }
+
+    /**
+     * The timer [name]d, labelled by [tags], with buckets so Prometheus can work out percentiles
+     * across every node. The registry keeps one per name and labels, so asking again finds it.
+     */
+    private fun timerOf(name: String, vararg tags: Pair<String, String>): Timer =
+        Timer.builder(name)
+            .tags(tags.fold(Tags.empty()) { all, (tag, value) -> all.and(tag, value) })
+            .publishPercentileHistogram()
+            .register(meters)
 
     /** The payment processor's record under [key], as this node's copy has it, or null if there's none */
     internal fun findWebhook(key: String): PaymentEvent? = stateOf(PaymentCallsTopology.name).get(key)?.let(PaymentCallsTopology::decode)
@@ -257,5 +290,14 @@ class StreamsAggregates internal constructor(
 
     private companion object {
         val CHECK_EVERY = 10.milliseconds
+
+        /** How long a save took, from sending its command until this node's copy shows it */
+        const val SAVES = "commerce.saves"
+
+        /** How many dead letters are waiting, across every subscription */
+        const val DEAD_LETTERS_WAITING = "commerce.dead.letters.waiting"
+
+        /** How long a call to the payment processor took, from sending it until this node's copy shows its answer */
+        const val PAYMENT_CALLS = "commerce.payment.calls"
     }
 }

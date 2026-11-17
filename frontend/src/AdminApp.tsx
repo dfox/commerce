@@ -24,7 +24,7 @@ import { NoProducts } from "./ProductList";
 import { SearchBox } from "./SearchBox";
 import { RevenuePanel } from "./RevenuePanel";
 import { SalesTable } from "./SalesTable";
-import { SubscriptionsTable } from "./SubscriptionsTable";
+import { DeadLettersView } from "./DeadLettersView";
 import { usePages } from "./usePages";
 
 // What prices are typed in, because the server sets the currency of a new price
@@ -226,15 +226,15 @@ export function AdminApp() {
                 <ActionButton aria-pressed={view === "sales"} onClick={() => setView("sales")}>
                   {t("admin.sales")}
                 </ActionButton>
-                <ActionButton aria-pressed={view === "subscriptions"} onClick={() => setView("subscriptions")}>
-                  {t("admin.subscriptions")}
+                <ActionButton aria-pressed={view === "deadLetters"} onClick={() => setView("deadLetters")}>
+                  {t("admin.deadLetters")}
                 </ActionButton>
               </div>
             </div>
             {view === "attributes" && <AttributesTable onError={showError} />}
             {view === "orders" && <OrdersTable version={ordersVersion} onError={showError} />}
             {view === "sales" && <SalesTable version={ordersVersion} onError={showError} />}
-            {view === "subscriptions" && <SubscriptionsTable onError={showError} />}
+            {view === "deadLetters" && <DeadLettersView onError={showError} />}
             {view === "products" && (
               <>
                 <SearchBox onSearch={setQuery} />
@@ -284,7 +284,7 @@ export function AdminApp() {
   );
 }
 
-type View = "products" | "attributes" | "orders" | "sales" | "subscriptions";
+type View = "products" | "attributes" | "orders" | "sales" | "deadLetters";
 
 function viewTitle(view: View): string {
   switch (view) {
@@ -296,8 +296,8 @@ function viewTitle(view: View): string {
       return i18n.t("admin.orders");
     case "sales":
       return i18n.t("admin.sales");
-    case "subscriptions":
-      return i18n.t("admin.subscriptions");
+    case "deadLetters":
+      return i18n.t("admin.deadLetters");
   }
 }
 

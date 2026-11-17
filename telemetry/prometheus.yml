@@ -1,0 +1,22 @@
+# What Prometheus scrapes: each server's metrics, on the port beside its shop's (see docs/telemetry.md).
+# One server is on 9080, and a cluster's three are on 9081 to 9083, so whichever isn't running shows
+# as down, and the dashboard reads the rest.
+global:
+  # Often enough to see a benchmark's few minutes in detail
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: commerce
+    static_configs:
+      - targets:
+          - host.docker.internal:9080
+          - host.docker.internal:9081
+          - host.docker.internal:9082
+          - host.docker.internal:9083
+    # Each server by its shop's port, as the scripts and logs name it, rather than its metrics port
+    relabel_configs:
+      - source_labels: [__address__]
+        regex: ".*:90(8[0-3])"
+        target_label: node
+        replacement: "80$1"

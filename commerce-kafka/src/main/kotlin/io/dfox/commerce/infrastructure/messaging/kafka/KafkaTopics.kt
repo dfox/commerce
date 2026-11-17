@@ -31,6 +31,8 @@ import io.dfox.commerce.infrastructure.messaging.Sweeper
 import io.dfox.commerce.infrastructure.messaging.OperationRecord
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.composite.CompositeMeterRegistry
 import org.apache.kafka.common.config.TopicConfig
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
@@ -105,14 +107,15 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
          * Connects to the broker in [config], makes any topic that's missing, and returns once this
          * node has joined the group that picks the sweeper. With
          * [reset], it first deletes every topic and consumer group under the config's prefix, for a
-         * fresh start.
+         * fresh start. Each group's consumer, such as a subscription's, reports how far behind it is
+         * to [meters].
          *
          * @throws IllegalStateException if a topic has a different number of partitions from
          * [config]'s, such as one made before that changed, since its keys would be in other
          * partitions from where they belong now
          */
-        fun open(config: KafkaConfig, reset: Boolean): KafkaTopics {
-            val connection = KafkaConnection(config)
+        fun open(config: KafkaConfig, reset: Boolean, meters: MeterRegistry = CompositeMeterRegistry()): KafkaTopics {
+            val connection = KafkaConnection(config, meters)
             if (reset) {
                 connection.reset()
             }

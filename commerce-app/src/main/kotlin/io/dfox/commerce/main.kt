@@ -11,6 +11,12 @@ import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductSalesReport
 import io.ktor.server.application.*
+import io.ktor.server.metrics.micrometer.*
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.composite.CompositeMeterRegistry
+import io.micrometer.core.instrument.distribution.DistributionStatisticConfig
+import io.micrometer.prometheusmetrics.PrometheusConfig
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
 import io.ktor.server.plugins.autohead.*
@@ -25,21 +31,28 @@ fun main(args: Array<String>) {
     if (probes) {
         CoroutineDump.install()
     }
+    // Every node's metrics are kept here, and served on a port of their own
+    val meters = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
     val openSearch = OpenSearchIndex(OpenSearchConfig(setting("OPENSEARCH_URL")), IndexedProductSearch.SORTS)
     // The topics are the store, so they're kept. Only reset.sh clears them, since a node that
     // cleared them as it started would delete them from under the others.
     val kafkaConfig = KafkaConfig(bootstrapServers = setting("KAFKA_BOOTSTRAP_SERVERS"))
-    val kafka = KafkaTopics.open(kafkaConfig, reset = false)
+    val kafka = KafkaTopics.open(kafkaConfig, reset = false, meters)
 
     val port = System.getenv("COMMERCE_PORT")?.toInt() ?: DEFAULT_PORT
     val node = commerceNode(
         kafka,
         openSearch,
         port,
-        aggregates = StreamsAggregates(kafkaConfig),
-        salesReport = StreamsProductSalesReport(kafkaConfig),
-        seed = Fixtures.seed + Catalog.load()
+        aggregates = StreamsAggregates(kafkaConfig, meters = meters),
+        salesReport = StreamsProductSalesReport(kafkaConfig, meters = meters),
+        seed = Fixtures.seed + Catalog.load(),
+        meters = meters
     )
+    // Beside the shop's port, so each node in a cluster has its own without being told
+    val metricsPort = System.getenv("COMMERCE_METRICS_PORT")?.toInt() ?: (port + METRICS_PORT_OFFSET)
+    // Before the node, so that what it does while it starts can be watched
+    val metrics = metricsServer(meters, metricsPort).start(wait = false)
     // What a load test needs to see where requests wait, written on each `kill -5`. It's always
     // handled, since a signal nothing handles would stop the server.
     val _ = Signal.handle(Signal("TRAP")) {
@@ -53,6 +66,7 @@ fun main(args: Array<String>) {
         // Until the server stops, as it does when the process is told to
         node.server.application.coroutineContext.job.join()
     }
+    metrics.stop()
 }
 
 /** A node's HTTP server and everything it serves, wired together, which [start] starts */
@@ -96,7 +110,8 @@ class CommerceNode(
  * Stopping the server closes [kafka] and [openSearch], which hands this node's partitions to the
  * others. [seed] is what the
  * shop starts with the first time. [aggregates] save everything through Kafka Streams, and
- * [salesReport] counts the sales there. The node starts and closes both with its server.
+ * [salesReport] counts the sales there. The node starts and closes both with its server. Each
+ * request is timed on [meters], with the JVM's own metrics.
  */
 fun commerceNode(
     kafka: KafkaTopics,
@@ -104,7 +119,9 @@ fun commerceNode(
     port: Int,
     aggregates: StreamsAggregates,
     salesReport: StreamsProductSalesReport,
-    seed: Seed = Fixtures.seed
+    seed: Seed = Fixtures.seed,
+    // Records nothing unless main hands in a registry, as tests needn't
+    meters: MeterRegistry = CompositeMeterRegistry()
 ): CommerceNode {
     val topics = topicsOn(kafka)
     val dependencies = Dependencies(
@@ -112,12 +129,18 @@ fun commerceNode(
         openSearch,
         aggregates,
         salesReport,
-        seed = seed
+        seed = seed,
+        meters = meters
     )
 
     val server = embeddedServer(Netty, port = port) {
         configureSerialization()
         install(AutoHeadResponse)
+        install(MicrometerMetrics) {
+            registry = meters
+            // Buckets, so Prometheus can work out percentiles across every node
+            distributionStatisticConfig = DistributionStatisticConfig.builder().percentilesHistogram(true).build()
+        }
         monitor.subscribe(ApplicationStopped) {
             salesReport.close()
             aggregates.close()
@@ -148,6 +171,8 @@ private fun setting(name: String): String =
     System.getenv(name) ?: throw IllegalStateException("$name isn't set. ./start.sh starts Kafka and OpenSearch and sets it.")
 
 private const val DEFAULT_PORT = 8080
+
+private const val METRICS_PORT_OFFSET = 1000
 
 private fun topicsOn(kafka: KafkaTopics): Topics =
     Topics(

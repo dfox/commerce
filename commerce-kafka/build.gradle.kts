@@ -14,6 +14,8 @@ dependencies {
     implementation(libs.kafka.clients)
     // The aggregates' saves, and the sales report, run as topologies on Kafka Streams
     implementation(libs.kafka.streams)
+    // Saves, payment calls and the Kafka clients are measured on a registry the node hands in
+    api(libs.micrometer.core)
 
     testImplementation(testFixtures(project(":commerce-messaging")))
     testImplementation(testFixtures(project(":commerce-avro")))

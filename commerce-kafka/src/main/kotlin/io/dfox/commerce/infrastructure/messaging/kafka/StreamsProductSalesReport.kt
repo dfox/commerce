@@ -35,6 +35,10 @@ import org.apache.kafka.common.serialization.ByteArrayDeserializer
 import org.apache.kafka.common.serialization.ByteArraySerializer
 import org.apache.kafka.common.serialization.StringDeserializer
 import org.apache.kafka.common.serialization.StringSerializer
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.Tags
+import io.micrometer.core.instrument.binder.kafka.KafkaStreamsMetrics
+import io.micrometer.core.instrument.composite.CompositeMeterRegistry
 import org.apache.kafka.streams.KafkaStreams
 import org.apache.kafka.streams.StoreQueryParameters
 import org.apache.kafka.streams.StreamsConfig
@@ -63,12 +67,15 @@ import kotlin.time.Duration.Companion.seconds
  * The topics of a generation that's been replaced are left for `reset.sh`.
  *
  * Each node runs every generation it reads, with its stores under [stateDirectory], and the
- * nodes share each generation's work as Streams assigns it.
+ * nodes share each generation's work as Streams assigns it. Each generation's Streams metrics,
+ * such as how far it is behind sales' log, go to [meters], labelled `client=sales-report`.
  */
 class StreamsProductSalesReport(
     private val config: KafkaConfig,
     private val stateDirectory: Path = createTempDirectory("commerce-product-sales"),
-    private val waitLimit: Duration = 5.minutes
+    private val waitLimit: Duration = 5.minutes,
+    // Records nothing unless a node hands in a registry, as tests needn't
+    private val meters: MeterRegistry = CompositeMeterRegistry()
 ) : ProductSalesReport, AutoCloseable {
 
     private val admin = Admin.create(mapOf(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers))
@@ -91,14 +98,19 @@ class StreamsProductSalesReport(
     // Moving to another generation, by a rebuild here or one followed from another node, one at a time
     private val moving = Mutex()
 
-    /** One run of the topology, with its own application ID and report */
-    private class Generation(val number: Int, val streams: KafkaStreams) {
+    /** One run of the topology, with its own application ID and report, and its metrics */
+    private class Generation(val number: Int, val streams: KafkaStreams, private val metrics: KafkaStreamsMetrics) {
         // Stale reads are allowed, so a node reads its copy even while Streams moves tasks between nodes
         fun report(): ReadOnlyKeyValueStore<String, ByteArray> =
             streams.store(
                 StoreQueryParameters.fromNameAndType(ProductSalesTopology.REPORT_STORE, QueryableStoreTypes.keyValueStore<String, ByteArray>())
                     .enableStaleStores()
             )
+
+        fun close() {
+            metrics.close()
+            val _ = streams.close(CLOSE_WAIT)
+        }
     }
 
     /**
@@ -163,7 +175,7 @@ class StreamsProductSalesReport(
     }
 
     private fun moveTo(next: Generation) {
-        current.getAndSet(next)?.streams?.close(CLOSE_WAIT)
+        current.getAndSet(next)?.close()
     }
 
     private fun generation(): Generation = current.get() ?: throw IllegalStateException("The sales report hasn't started")
@@ -178,7 +190,7 @@ class StreamsProductSalesReport(
             createTopic(reportTopicOf(number))
             val streams = KafkaStreams(ProductSalesTopology.build(salesTopic, reportTopicOf(number)), propertiesOf(number))
             streams.start()
-            Generation(number, streams)
+            Generation(number, streams, KafkaStreamsMetrics(streams, Tags.of(CLIENT_TAG, "sales-report")).also { it.bindTo(meters) })
         }
         await("generation $number to run") {
             when (generation.streams.state()) {
@@ -297,7 +309,7 @@ class StreamsProductSalesReport(
         }
 
     override fun close() {
-        current.getAndSet(null)?.streams?.close(CLOSE_WAIT)
+        current.getAndSet(null)?.close()
         producer.close()
         admin.close()
     }

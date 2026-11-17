@@ -15,6 +15,8 @@ dependencies {
     implementation(libs.jackson.module.kotlin)
     // TopicServiceLog says when it can't record something, since the operations topic is where it would go
     implementation(libs.slf4j.api)
+    // Each periodic job's runs are timed on a registry the node hands in
+    api(libs.micrometer.core)
 
     // Tests run on Kafka and OpenSearch, as the application does, through TestServers. Only
     // the test fixtures see them, so the main code still sees only the ports.

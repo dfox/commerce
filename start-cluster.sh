@@ -6,14 +6,18 @@
 # build/cluster. Ctrl-C, or TERM, stops the servers and the balancer, and leaves the rest running.
 # COMMERCE_INSTALL runs an install that's already built, rather than building this one, and
 # COMMERCE_NODE_OPTS adds JVM options to each server's, which is how ./bench.sh runs its settings.
+# With --telemetry, it also starts Prometheus and Grafana, which shows the servers' metrics on
+# http://localhost:3000, and leaves them running when the cluster stops, to look back over.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 source scripts/compose.sh
+source scripts/telemetry.sh "$@"
 
 NODES=(8081 8082 8083)
 
 compose up -d kafka opensearch
+start_telemetry
 
 # A container is up before the server inside it can take connections
 wait_for() {

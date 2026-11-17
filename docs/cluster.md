@@ -60,7 +60,7 @@ Only one node seeds: the one that sweeps, which the next section explains. Two n
 
 Each subscription, and the logger, is a consumer group, and every node's consumer is a member. Kafka shares each topic's partitions out between the members, so every event is handled by one node, and every record is logged once. A partition a node is given starts from where the group committed, and one it loses is forgotten, since every acknowledgement is committed as it's made. A node that crashes keeps its partitions until its session runs out, after 10 seconds, where Kafka's default is 45.
 
-The Subscriptions view shows every partition's progress. A partition this node handles shows where its consumer has got to, and one that another node handles shows what the group committed.
+Each node reports its own consumers' lag in each partition it has, so Grafana's dashboard, which reads every node's, shows every partition, whichever node handles it. See [Telemetry](telemetry.md).
 
 Only one node sweeps. The nodes join a consumer group on the `sweeper` topic, which has one partition, so Kafka assigns it to one node, and if that node goes, to another. `KafkaSweeper` follows the group on a thread of its own, and a sweep runs only where it says this node has the partition. A sweep reads lists that span every partition, from the node's own copy, and two nodes sweeping at once would only do the same work twice.
 

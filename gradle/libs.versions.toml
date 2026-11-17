@@ -9,6 +9,7 @@ kafka = "4.4.0"
 testcontainers = "2.0.5"
 jackson = "2.22.2"
 slf4j = "2.0.19"
+micrometer = "1.17.2"
 
 [libraries]
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -28,6 +29,8 @@ testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "
 jackson-module-kotlin = { module = "com.fasterxml.jackson.module:jackson-module-kotlin", version.ref = "jackson" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
+micrometer-core = { module = "io.micrometer:micrometer-core", version.ref = "micrometer" }
+micrometer-registry-prometheus = { module = "io.micrometer:micrometer-registry-prometheus", version.ref = "micrometer" }
 
 [plugins]
 node = { id = "com.github.node-gradle.node", version = "7.1.0" }

@@ -41,7 +41,7 @@ import kotlin.io.path.createTempDirectory
 import kotlin.uuid.Uuid
 
 /**
- * Nodes as main starts them, on one broker, one Redis and one OpenSearch, each in a container,
+ * Nodes as main starts them, on one broker and one OpenSearch, each in a container,
  * reaching each other over HTTP. Each test has topics, groups, keys and an index of its own.
  */
 class ClusterOnKafkaTest {

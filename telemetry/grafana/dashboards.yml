@@ -1,0 +1,8 @@
+# Loads the checked-in dashboards, which are edited as files here rather than in Grafana
+apiVersion: 1
+providers:
+  - name: commerce
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards

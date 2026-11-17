@@ -1,6 +1,8 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
 import kotlinx.coroutines.suspendCancellableCoroutine
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.composite.CompositeMeterRegistry
 import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.AlterConfigOp
 import org.apache.kafka.clients.admin.ConfigEntry
@@ -34,7 +36,11 @@ import kotlin.time.Duration.Companion.seconds
  * that can't be read still reaches its consumer as a failure to decode rather than an exception
  * inside Kafka's client.
  */
-internal class KafkaConnection(private val config: KafkaConfig) : AutoCloseable {
+internal class KafkaConnection(
+    private val config: KafkaConfig,
+    // Records nothing unless a node hands in a registry, as tests needn't
+    val meters: MeterRegistry = CompositeMeterRegistry()
+) : AutoCloseable {
 
     /** How many partitions every topic has, which opening the topics checks */
     val partitionCount: Int

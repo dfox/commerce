@@ -47,9 +47,9 @@ The read side has the same problem. The sales report counts each sale and refund
 
 ## Carrying on after a failure
 
-Payment processors go down. When ours is unavailable, `RefundService` returns an error, and the `payments-from-sales` subscription asks the log to try the event again. It's tried again, a little later each time, until it goes through. If the outage lasts more than about 80 seconds, the event becomes a dead letter, and a person can replay it from the Subscriptions view once the processor is back. [Dead letters](processes.md#dead-letters) explains how that works.
+Payment processors go down. When ours is unavailable, `RefundService` returns an error, and the `payments-from-sales` subscription asks the log to try the event again. It's tried again, a little later each time, until it goes through. If the outage lasts more than about 80 seconds, the event becomes a dead letter, and a person can replay it from the admin page's Dead letters view once the processor is back. [Dead letters](processes.md#dead-letters) explains how that works.
 
-Meanwhile the return simply waits at `RESTOCKED`, and the Subscriptions view shows the event in the subscription's backlog with its latest error. `testAReturnWaitsForAnUnavailableProcessorAndFinishesWhenItIsBack` walks through it.
+Meanwhile the return simply waits at `RESTOCKED`, the subscription's lag shows on the dashboard, and each failed try is on the operations topic, which the logger logs. `testAReturnWaitsForAnUnavailableProcessorAndFinishesWhenItIsBack` walks through it.
 
 ## A refused refund isn't undone
 

@@ -3,13 +3,16 @@
 # from compose.yaml, waits until they answer, and then runs the server. The topics are where
 # everything is saved, so a restart carries on from where the last run left off, with Kafka Streams
 # rebuilding its stores from their changelogs. Run ./reset.sh first to start afresh, or
-# `docker compose down -v` to delete Kafka's data.
+# `docker compose down -v` to delete Kafka's data. With --telemetry, it also starts Prometheus and
+# Grafana, which shows the server's metrics on http://localhost:3000.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 source scripts/compose.sh
+source scripts/telemetry.sh "$@"
 
 compose up -d
+start_telemetry
 
 # A container is up before the server inside it can take connections
 wait_for() {

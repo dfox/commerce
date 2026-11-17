@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#77**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#79**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -207,12 +207,6 @@ A rebuild of `StreamsProductSalesReport` starts a new application ID, and once e
 
 **Direction.** The rebuilding node could delete a generation two behind the current one, since every node has long since moved past it, or each node could record the generation it reads, as `StreamOwners` records owners.
 
-#### #72. The Subscriptions view doesn't show the Streams sales report
-
-**Open** · Reporting, frontend
-
-The sales are counted by Kafka Streams rather than a subscription, so the Subscriptions view has nothing for them, and a report that's fallen behind doesn't show. Streams knows each task's lag, through `KafkaStreams.metadataForLocalThreads` and its consumer group, so it could be shown beside the subscriptions as a row of its own.
-
 ### Schemas and events
 
 #### #24. Schemas have no registry
@@ -248,6 +242,15 @@ Losing it mustn't fail a request, so `TopicServiceLog` catches the failure. This
 A malformed ID or body gets its 400 before any service runs. Ktor logs its own errors.
 
 ### Performance and cluster
+
+#### #78. The sales report's lag leaves out what Streams has buffered
+
+**Open** · Reporting, operations
+
+The dashboard's and `bench.sh`'s `sales-lag` is Kafka Streams' own lag for the sales report, which counts only the records it hasn't fetched. Streams fetches ahead, and keeps up to a thousand records a partition until it processes them, so a report that's well behind can show a lag of none. The subscriptions had the same problem, which each consumer's own backlog gauge fixed, but Streams doesn't say how many records it holds.
+
+**Direction.** The report already records, in its store, the offset of the last record it counted in each partition of sales' log, which a rebuild compares with the log's ends. A gauge could do the same, asking for the ends as it's read. Commit markers take offsets that are never counted, so it needs the same care with the last offset that `awaitCaughtUp` takes.
+
 
 #### #30. Several servers can run, with some limits
 

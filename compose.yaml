@@ -8,7 +8,8 @@
 #   KAFKA_BOOTSTRAP_SERVERS=localhost:9092 OPENSEARCH_URL=http://localhost:9200 ./gradlew run
 #
 # ./start-cluster.sh runs three servers instead, behind the balancer below, which only starts with
-# the `cluster` profile.
+# the `cluster` profile. Either script with --telemetry also starts Prometheus and Grafana, which
+# only start with the `telemetry` profile.
 #
 # The topics are the record of truth, and Kafka Streams keeps its stores' changelogs in topics too,
 # so they're kept in a volume, which outlives `docker compose down`. `docker compose down -v`
@@ -64,5 +65,40 @@ services:
       - ./cluster/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./cluster/unavailable.html:/etc/nginx/pages/unavailable.html:ro
 
+  # Scrapes each server's metrics, which are on the machine rather than in Compose. Its data is kept
+  # in a volume for its default 15 days, so the dashboard keeps its history across restarts, and
+  # ./reset.sh deletes it with Kafka's.
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: ["telemetry"]
+    ports:
+      - "9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./telemetry/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  # Shows the dashboard on localhost:3000, with no login, since only this machine reaches it
+  grafana:
+    image: grafana/grafana:13.2.6
+    profiles: ["telemetry"]
+    ports:
+      - "3000:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/commerce.json
+    volumes:
+      - ./telemetry/grafana/datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./telemetry/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ./telemetry/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
 volumes:
   kafka-data:
+  prometheus-data:

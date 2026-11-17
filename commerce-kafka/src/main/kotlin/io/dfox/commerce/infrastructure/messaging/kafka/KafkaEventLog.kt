@@ -35,6 +35,9 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import io.micrometer.core.instrument.Gauge
+import io.micrometer.core.instrument.Tags
+import io.micrometer.core.instrument.binder.kafka.KafkaClientMetrics
 import org.apache.kafka.clients.consumer.ConsumerRebalanceListener
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.apache.kafka.clients.consumer.KafkaConsumer
@@ -329,6 +332,17 @@ internal class KafkaEventLog<E : Any>(
 
         private val consumer: KafkaConsumer<String, ByteArray> = connection.consumer("$group.$name")
 
+        // Kafka's own, such as how long its fetches take and how often the group rebalances
+        private val metrics = KafkaClientMetrics(consumer, Tags.of(CLIENT_TAG, group)).also { it.bindTo(connection.meters) }
+
+        // How many records are left in each partition it has, as of its last poll, for [BACKLOG]'s
+        // gauges, which are read on another thread. Kafka's own lag only counts what it hasn't
+        // fetched yet, and a poll fetches more than it delivers, so it would leave out the records
+        // fetched but not yet handled.
+        private val backlog = ConcurrentHashMap<TopicPartition, Long>()
+
+        private val backlogGauges = mutableMapOf<TopicPartition, Gauge>()
+
         private val partitions = connection.partitionsOf(topic)
 
         // The next offset to deliver in each partition it's given, which is one past the last acknowledged
@@ -359,6 +373,11 @@ internal class KafkaEventLog<E : Any>(
                     consumer.seek(partition, next.getValue(partition))
                 }
                 assigned = assigned + added
+                added.forEach { partition ->
+                    backlogGauges[partition] = Gauge.builder(BACKLOG, backlog) { it[partition]?.toDouble() ?: 0.0 }
+                        .tags(Tags.of(CLIENT_TAG, group, "partition", partition.partition().toString()))
+                        .register(connection.meters)
+                }
             }
 
             override fun onPartitionsRevoked(removed: Collection<TopicPartition>) {
@@ -367,6 +386,8 @@ internal class KafkaEventLog<E : Any>(
                     val _ = gaps.remove(partition)
                     val _ = attempts.remove(partition)
                     val _ = retryAt.remove(partition)
+                    val _ = backlog.remove(partition)
+                    backlogGauges.remove(partition)?.let { gauge -> val _ = connection.meters.remove(gauge) }
                 }
                 assigned = assigned - removed.toSet()
             }
@@ -381,7 +402,11 @@ internal class KafkaEventLog<E : Any>(
 
         /** Closes the consumer once any call it's in has finished, which leaves the group */
         fun close() {
-            runBlocking(dispatcher) { consumer.close() }
+            metrics.close()
+            runBlocking(dispatcher) {
+                backlogGauges.values.forEach { gauge -> val _ = connection.meters.remove(gauge) }
+                consumer.close()
+            }
         }
 
         /**
@@ -425,6 +450,18 @@ internal class KafkaEventLog<E : Any>(
                         gaps[partition] = (next.getValue(partition) until positionOf(last).second).filterNot { it in offsets }.toSet()
                     }
                     delivered.takeIf { it.isNotEmpty() }
+                }.also { recordBacklog() }
+            }
+
+        /**
+         * How far behind each partition it has is, without asking the broker: what it hasn't fetched,
+         * as the last fetch said, and what it has fetched but not delivered or had acknowledged
+         */
+        private fun recordBacklog() =
+            assigned.forEach { partition ->
+                val unfetched = consumer.currentLag(partition)
+                if (unfetched.isPresent) {
+                    backlog[partition] = unfetched.asLong + consumer.position(partition) - next.getValue(partition)
                 }
             }
 
@@ -513,6 +550,9 @@ internal class KafkaEventLog<E : Any>(
     }
 
     private companion object {
+        /** How many records a consumer group has left in one partition, which is a subscription's backlog */
+        const val BACKLOG = "commerce.consumer.backlog"
+
         val READ_POLL = 100.milliseconds
         val FOLLOW_POLL = 500.milliseconds
         val FOLLOW_RETRY = 1.seconds

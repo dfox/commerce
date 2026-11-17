@@ -20,6 +20,9 @@ dependencies {
     implementation(ktorLibs.server.netty)
     implementation(ktorLibs.server.autoHeadResponse)
     implementation(libs.logback.classic)
+    // Each node's metrics, for Prometheus to scrape, with Ktor's own for its requests
+    implementation(libs.micrometer.registry.prometheus)
+    implementation(ktorLibs.server.metrics.micrometer)
     // The catalog to seed is a JSON resource
     implementation(libs.jackson.module.kotlin)
     // COMMERCE_DEBUG_PROBES lets `kill -5` show where every coroutine is waiting, for load tests

@@ -7,8 +7,9 @@
 # worktree of its own under build/bench, and "." builds this checkout as it is, uncommitted changes
 # and all. Then, in rounds, each setting resets Kafka and OpenSearch, starts the cluster, waits
 # for it to settle, warms it up with a run that isn't counted, and sends the shoppers with one seed.
-# Every run's report and CPU go in build/bench/<time>, and a table at the end has a row for each
-# run. See docs/shoppers.md#comparing-settings.
+# The cluster runs with Prometheus, which is asked afterwards for what the servers saw during the
+# run. Every run's report, CPU and server-side figures go in build/bench/<time>, and a table at the
+# end has a row for each run. See docs/shoppers.md#comparing-settings.
 #
 # Options, before the settings:
 #   --rounds <n>      How many times to run each setting (default 2)
@@ -16,7 +17,7 @@
 # Anything after -- goes to the shoppers for the run that counts (default: --profile heavy --duration 2m --seed 2).
 #
 # It runs its own cluster, so ports 8080 to 8083 must be free, and it deletes what the application
-# keeps on Kafka and OpenSearch, as ./reset.sh does.
+# keeps on Kafka and OpenSearch, and Prometheus' data, as ./reset.sh does.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -124,21 +125,46 @@ stop_cluster() {
 }
 trap stop_cluster EXIT
 
-node_pids() {
-  local port
-  for port in 8081 8082 8083; do
-    lsof -t -i ":$port" -s TCP:LISTEN || true
-  done
+# Prometheus' answer to the query $1 at the time $2, as one number, or - if it has none, such as
+# for a ref from before the servers had metrics. Every query here gives a single value.
+prometheus() {
+  curl -s --max-time 10 http://localhost:9090/api/v1/query --data-urlencode "query=$1" --data-urlencode "time=$2" |
+    sed -n -E 's/.*"value":\[[^,]*,"([^"]*)"\].*/\1/p' |
+    awk '$1 != "NaN" && $1 != "" { v = $1 } END { print (v == "") ? "-" : v }'
 }
 
-# A process's CPU time in seconds, from ps's [[dd-]hh:]mm:ss.cc, or 0 if it has stopped
-cpu_seconds() {
-  { ps -o time= -p "$1" || true; } | awk 'END { if (NR == 0) print 0 } {
-    n = split($1, d, "-"); days = (n == 2) ? d[1] : 0; t = d[n]
-    n = split(t, p, ":"); s = 0
-    for (i = 1; i <= n; i++) s = s * 60 + p[i]
-    print s + days * 86400
-  }'
+# $1 rounded to a whole number, since Prometheus works out a count over a window from the samples
+# at either end of it, or - for none
+whole() { awk -v v="$1" 'BEGIN { if (v == "-") print "-"; else printf "%.0f\n", v }'; }
+
+# $1 in milliseconds, from seconds, or - for none
+ms() { awk -v v="$1" 'BEGIN { if (v == "-") print "-"; else printf "%.0f\n", v * 1000 }'; }
+
+# What the servers saw over the run that ended at $1 and lasted $2 seconds. The table's figures go
+# in $3/prometheus.env, to be read by summarise, and the rest in $3/prometheus.txt.
+ask_prometheus() {
+  local at=$1 range="$2s" dir=$3
+  local slow="histogram_quantile(0.95, sum by (le) (increase(commerce_saves_seconds_bucket[$range])))"
+  {
+    echo "save_p95=$(ms "$(prometheus "$slow" "$at")")"
+    echo "pay_p95=$(ms "$(prometheus "histogram_quantile(0.95, sum by (le) (increase(commerce_payment_calls_seconds_bucket[$range])))" "$at")")"
+    echo "sales_lag=$(prometheus "max_over_time(max(kafka_consumer_fetch_manager_records_lag{client=\"sales-report\"})[$range:5s])" "$at")"
+    echo "dead=$(prometheus "max(commerce_dead_letters_waiting)" "$at")"
+    echo "gc_max=$(ms "$(prometheus "max_over_time(max(jvm_gc_pause_seconds_max)[$range:5s])" "$at")")"
+    echo "cores=$(prometheus "sum(increase(process_cpu_time_ns_total[$range])) / 1e9 / $2" "$at")"
+  } > "$dir/prometheus.env"
+  {
+    echo "Over the run, from Prometheus. Times are in ms."
+    echo "stock save p95           $(ms "$(prometheus "histogram_quantile(0.95, sum by (le) (increase(commerce_saves_seconds_bucket{aggregate=\"stock\"}[$range])))" "$at")")"
+    echo "save conflicts           $(whole "$(prometheus "sum(increase(commerce_saves_seconds_count{reply=\"Conflict\"}[$range]))" "$at")")"
+    echo "longest Streams commit   $(prometheus "max_over_time(max(kafka_stream_thread_commit_latency_max{client=\"aggregates\"})[$range:5s])" "$at")"
+    echo "largest backlog          $(prometheus "max_over_time(sum(commerce_consumer_backlog)[$range:5s])" "$at"), the logger's included"
+    echo "rebalances               $(whole "$(prometheus "sum(increase(kafka_consumer_coordinator_rebalance_total[$range]))" "$at")")"
+    local node
+    for node in 8081 8082 8083; do
+      echo "requests on $node        $(whole "$(prometheus "sum(increase(ktor_http_server_requests_seconds_count{node=\"$node\"}[$range]))" "$at")")"
+    done
+  } > "$dir/prometheus.txt"
 }
 
 
@@ -153,7 +179,7 @@ run() {
   echo "Round $round, $name: $ref ${opts}"
 
   ./reset.sh > "$dir/reset.log" 2>&1
-  COMMERCE_INSTALL=$(install_of "$ref") COMMERCE_NODE_OPTS=$opts ./start-cluster.sh > "$dir/cluster.log" 2>&1 &
+  COMMERCE_INSTALL=$(install_of "$ref") COMMERCE_NODE_OPTS=$opts ./start-cluster.sh --telemetry > "$dir/cluster.log" 2>&1 &
   cluster=$!
 
   local waited=0
@@ -172,12 +198,6 @@ run() {
   # shellcheck disable=SC2086
   "$shoppers" --target http://localhost:8080 $warmup > "$dir/warmup.txt" 2>&1 || true
 
-  local pids
-  pids=$(node_pids)
-  local cpu_before=0 pid
-  for pid in $pids; do
-    cpu_before=$(echo "$cpu_before + $(cpu_seconds "$pid")" | bc)
-  done
   pmset -g therm > "$dir/therm-before.txt" 2>&1 || true
   # The machine's CPU every 5 seconds. top's first sample covers the time since it started, so
   # it's left out.
@@ -193,11 +213,9 @@ run() {
   wait "$sampler" 2> /dev/null || true
   sampler=""
   pmset -g therm > "$dir/therm-after.txt" 2>&1 || true
-  local cpu_after=0
-  for pid in $pids; do
-    cpu_after=$(echo "$cpu_after + $(cpu_seconds "$pid")" | bc)
-  done
-  echo "$cpu_before $cpu_after $((ended - started))" > "$dir/nodes-cpu.txt"
+  # Prometheus scrapes every 5 seconds, so it's given one more before it's asked
+  sleep 6
+  ask_prometheus "$ended" "$((ended - started))" "$dir"
 
   stop_cluster
   summarise "$round" "$name" "$dir" | tee -a "$out/summary.txt"
@@ -215,29 +233,31 @@ route_ms() {
 }
 
 header() {
-  printf '%-5s %-12s %8s %6s %6s %6s %9s %9s %9s %8s %6s %5s %5s\n' \
-    round setting requests errors p50 p95 start-p50 done-p50 done-p95 backlog cores busy% therm
+  printf '%-5s %-12s %8s %6s %6s %6s %9s %9s %9s %8s %8s %7s %9s %5s %6s %6s %5s %5s\n' \
+    round setting requests errors p50 p95 start-p50 done-p50 done-p95 save-p95 pay-p95 backlog sales-lag dead gc-max cores busy% therm
 }
 
 summarise() {
   local round=$1 name=$2 dir=$3 report=$3/report.txt
-  local requests errors backlog cores busy therm adds
+  local requests errors backlog busy therm adds save_p95 pay_p95 sales_lag dead gc_max cores
   requests=$(awk '/^all requests /{ print $3; exit }' "$report")
   errors=$(awk '/^all requests /{ print $4; exit }' "$report")
   # The largest backlog the progress lines showed
   backlog=$(awk '{ for (i = 1; i < NF; i++) if ($i == "backlog" && $(i + 1) > m) m = $(i + 1) } END { print m + 0 }' "$report")
-  # The three servers' CPU, as cores used on average over the run
-  cores=$(awk '{ printf "%.2f", ($2 - $1) / $3 }' "$dir/nodes-cpu.txt")
+  # The servers' figures from Prometheus, among them their CPU, as cores used on average over the run
+  # shellcheck disable=SC1091
+  source "$dir/prometheus.env"
+  [ "$cores" = "-" ] || cores=$(awk -v c="$cores" 'BEGIN { printf "%.2f", c }')
   busy=$(awk 'NR > 1 { for (i = 1; i <= NF; i++) if ($i == "idle") { v = $(i - 1); sub(/%/, "", v); s += 100 - v; n++ } } END { if (n) printf "%.0f", s / n; else print "-" }' "$dir/cpu.txt")
   # pmset says "No ... has been recorded" for each kind of warning when there's been none
   if grep -qv -e '^Note: No ' -e '^$' "$dir/therm-before.txt" "$dir/therm-after.txt"; then therm=warn; else therm=ok; fi
   if grep -q '^The shop adds up' "$report"; then adds=""; else adds="  doesn't add up"; fi
-  printf '%-5s %-12s %8s %6s %6s %6s %9s %9s %9s %8s %6s %5s %5s%s\n' \
+  printf '%-5s %-12s %8s %6s %6s %6s %9s %9s %9s %8s %8s %7s %9s %5s %6s %6s %5s %5s%s\n' \
     "$round" "$name" "${requests:--}" "${errors:--}" \
     "$(route_ms "$report" "all requests" p50)" "$(route_ms "$report" "all requests" p95)" \
     "$(route_ms "$report" "POST /cart/{id}/checkout" p50)" \
     "$(route_ms "$report" "POST /checkout/{id}/complete" p50)" "$(route_ms "$report" "POST /checkout/{id}/complete" p95)" \
-    "$backlog" "$cores" "$busy" "$therm" "$adds"
+    "$save_p95" "$pay_p95" "$backlog" "$sales_lag" "$dead" "$gc_max" "$cores" "$busy" "$therm" "$adds"
 }
 
 header | tee "$out/summary.txt"
@@ -262,5 +282,6 @@ while [ $round -le "$rounds" ]; do
 done
 
 echo
-echo "Times are in ms. cores is the three servers' CPU, busy% the whole machine's. Every run's"
-echo "report and CPU are in $out."
+echo "Times are in ms. save-p95, pay-p95, sales-lag, dead, gc-max and cores are the servers' own"
+echo "figures from Prometheus, where cores is their CPU and busy% the whole machine's. Every run's"
+echo "report, CPU and the rest of what Prometheus saw are in $out."

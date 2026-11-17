@@ -1,5 +1,8 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.Tags
+import io.micrometer.core.instrument.binder.kafka.KafkaStreamsMetrics
 import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.AdminClientConfig
 import org.apache.kafka.clients.admin.NewTopic
@@ -51,14 +54,16 @@ import kotlinx.coroutines.withTimeout
  * Streams shares its tasks out between them, as it does its partitions. A command goes to the
  * partition its key goes to, and every node reads the replies topic and hands each reply to
  * whichever of its commands is waiting for it. The commands and state topics of each of [names]
- * are made before it starts.
+ * are made before it starts. Kafka Streams' own metrics, such as each task's lag and how long
+ * its commits take, go to [meters].
  */
 internal class KafkaCommandRunner(
     private val config: KafkaConfig,
     private val stateDirectory: Path,
     private val waitLimit: Duration,
     private val topology: Topology,
-    private val names: List<String>
+    private val names: List<String>,
+    private val meters: MeterRegistry
 ) : CommandRunner {
 
     private val admin = Admin.create(mapOf(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers))
@@ -90,6 +95,8 @@ internal class KafkaCommandRunner(
 
     private var streams: KafkaStreams? = null
 
+    private var streamsMetrics: KafkaStreamsMetrics? = null
+
     /**
      * Makes the topics the commands need, starts reading replies from now on, and starts the
      * topology, waiting until it runs. The replies are read in [scope].
@@ -113,6 +120,7 @@ internal class KafkaCommandRunner(
         val _ = scope.launch(Dispatchers.IO.limitedParallelism(1)) { readReplies() }
         val started = withContext(Dispatchers.IO) { KafkaStreams(topology, properties()).also { it.start() } }
         streams = started
+        streamsMetrics = KafkaStreamsMetrics(started, Tags.of(CLIENT_TAG, "aggregates")).also { it.bindTo(meters) }
         val deadline = System.nanoTime() + START_LIMIT.inWholeNanoseconds
         while (started.state() != KafkaStreams.State.RUNNING) {
             when {
@@ -213,6 +221,7 @@ internal class KafkaCommandRunner(
         }
         // Leaving the group hands this node's tasks on at once, where Streams would otherwise
         // wait for the session to time out, as it does to save a rebalance on a quick restart
+        streamsMetrics?.close()
         val _ = streams?.close(CloseOptions.groupMembershipOperation(CloseOptions.GroupMembershipOperation.LEAVE_GROUP).withTimeout(CLOSE_WAIT))
         replies.wakeup()
         producer.close()

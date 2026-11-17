@@ -3,6 +3,11 @@ package io.dfox.commerce.infrastructure
 import io.dfox.commerce.service.ServiceFailure
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.now
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.Timer
+import io.micrometer.core.instrument.composite.CompositeMeterRegistry
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,12 +23,17 @@ data class PeriodicJobFailed(
     override val cause: Exception
 ) : ServiceFailure
 
-/** Runs [run] every [interval], as [name], reporting a run that throws to [serviceLog] */
+/**
+ * Runs [run] every [interval], as [name], reporting a run that throws to [serviceLog]. Each run is
+ * timed on [meters], labelled by the job and whether it `ran` or `failed`.
+ */
 class PeriodicJob(
     private val name: String,
     private val interval: Duration,
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now,
+    // Records nothing unless the node hands in a registry, as tests needn't
+    private val meters: MeterRegistry = CompositeMeterRegistry(),
     private val run: suspend () -> Unit
 ) {
     fun launchIn(scope: CoroutineScope): Job =
@@ -34,7 +44,24 @@ class PeriodicJob(
                 report = { e -> serviceLog.recordEvent(PeriodicJobFailed(clock(), name, cause = e)) }
             ) {
                 delay(interval)
-                run()
+                val started = System.nanoTime()
+                try {
+                    run()
+                    record("ran", started)
+                } catch (e: Exception) {
+                    if (e !is CancellationException) {
+                        record("failed", started)
+                    }
+                    throw e
+                }
             }
         }
+
+    private fun record(outcome: String, started: Long) =
+        Timer.builder(RUNS).tags("job", name, "outcome", outcome).register(meters).record(System.nanoTime() - started, TimeUnit.NANOSECONDS)
+
+    private companion object {
+        /** How long each run of a job took */
+        const val RUNS = "commerce.jobs"
+    }
 }
