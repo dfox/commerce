@@ -103,14 +103,20 @@ class IndexedProductSearch(
             }
         }
         indexed += indexAll(created)
+        index.markBuilt()
         // So the admin who asked for it sees every product as soon as it's done
         index.refresh()
         return indexed
     }
 
-    /** Builds the search from the products topic if the index has nothing yet, as when it's new */
+    /**
+     * Builds the search from the products topic unless the index has been built, as when it's
+     * new. It goes by the index's mark rather than whether it holds anything, since another node's
+     * subscription may already have put a product in a new index, which would otherwise leave
+     * every other product out of it.
+     */
     suspend fun buildIfNew() {
-        if (index.isEmpty()) {
+        if (!index.isBuilt()) {
             val _ = rebuild()
         }
     }

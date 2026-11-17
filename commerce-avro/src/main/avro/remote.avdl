@@ -90,11 +90,12 @@ protocol Remote {
         io.dfox.commerce.avro.reservations.ReleaseReason reason;
         @logicalType("timestamp-nanos") long at;
     }
+    record ReceiveFirstStock { int quantity; @logicalType("timestamp-nanos") long at; }
 
     /** A change to [productId]'s stock, for the node that owns the product */
     record StockChangeRequest {
         uuid productId;
-        union { ReceiveStock, RemoveStock, ReturnStock, HoldStock, PinStock, UnpinStock, CommitStock, ReleaseStock } change;
+        union { ReceiveStock, RemoveStock, ReturnStock, HoldStock, PinStock, UnpinStock, CommitStock, ReleaseStock, ReceiveFirstStock } change;
     }
 
     record Authorize { io.dfox.commerce.avro.Money amount; string method; string reference; string idempotencyKey; }

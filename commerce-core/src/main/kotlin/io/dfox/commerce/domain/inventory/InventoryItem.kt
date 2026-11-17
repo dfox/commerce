@@ -106,6 +106,14 @@ data class InventoryItem private constructor(
      * refused if the product took back the same restock already, so a step that's repeated after a
      * failure can't add it twice.
      */
+    /**
+     * Receives [quantity] as the product's first stock, or does nothing, giving null, if it has
+     * had stock before. A seed can then be run again, or by two nodes at once, without the stock
+     * being received twice, since the product's task runs one command at a time.
+     */
+    fun receiveFirst(quantity: Int, at: Instant): Result<StockReceived?, InventoryError> =
+        if (version > 0) Ok(null) else receive(quantity, at)
+
     fun returnStock(quantity: Int, restockId: RestockId, at: Instant): Result<StockReturned, InventoryError> =
         if (quantity < 1) {
             Err(InvalidStockQuantity(quantity))

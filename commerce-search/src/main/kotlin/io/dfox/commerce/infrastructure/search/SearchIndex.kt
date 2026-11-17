@@ -65,8 +65,15 @@ interface SearchIndex {
      */
     suspend fun countFacets(text: String, filters: Map<String, Set<String>>, limit: Int): Map<String, List<FacetCount>>
 
-    /** Whether the index has no documents, as when it's new, so whoever keeps it knows to build it */
-    suspend fun isEmpty(): Boolean
+    /**
+     * Whether [markBuilt] has been called on this index, so whoever keeps it knows whether to
+     * build it. A new index isn't, even after documents are put in it, since a subscription may
+     * put one before the index has been built from everything.
+     */
+    suspend fun isBuilt(): Boolean
+
+    /** Records that the index has been built from everything, which it keeps until it's thrown away */
+    suspend fun markBuilt()
 
     companion object {
         /** The rank of a document that a query matches by its keywords or text */

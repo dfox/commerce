@@ -151,6 +151,7 @@ class RemoteAvroTest {
     fun testSendsEveryStockChange() {
         val changes = listOf(
             StockChange.Receive(5, at),
+            StockChange.ReceiveFirst(5, at),
             StockChange.Remove(2, at),
             StockChange.Return(1, restockId, at),
             StockChange.Hold(reservationId, 2, expiresAt = at, at = at),

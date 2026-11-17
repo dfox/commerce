@@ -8,6 +8,7 @@ import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -93,6 +94,19 @@ class InventoryItemTest {
             ),
             partlyReservedItem().receive(5, at).unwrap()
         )
+    }
+
+    @Test
+    fun testReceivingFirstStockReceivesItForAProductThatHasNeverHadAny() {
+        assertEquals(
+            StockReceived(productId, sequenceNumber = 1, createdAt = at, quantity = 5),
+            InventoryItem.create(productId).receiveFirst(5, at).unwrap()
+        )
+    }
+
+    @Test
+    fun testReceivingFirstStockDoesNothingForAProductThatHasHadSome() {
+        assertNull(partlyReservedItem().receiveFirst(5, at).unwrap())
     }
 
     @Test

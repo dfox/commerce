@@ -1,0 +1,15 @@
+[ {
+  "type" : "record",
+  "name" : "ReceiveFirstStock",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "fields" : [ {
+    "name" : "quantity",
+    "type" : "int"
+  }, {
+    "name" : "at",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  } ]
+} ]

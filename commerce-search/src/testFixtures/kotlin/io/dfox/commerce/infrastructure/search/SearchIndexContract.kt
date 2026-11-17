@@ -195,12 +195,22 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testIsEmptyUntilADocumentIsPut() = runBlocking {
-        assertTrue(index.isEmpty())
+    fun testIsOnlyBuiltOnceMarkedEvenWithDocumentsInIt() = runBlocking {
+        assertFalse(index.isBuilt())
 
         put(document("1"))
+        assertFalse(index.isBuilt())
 
-        assertFalse(index.isEmpty())
+        index.markBuilt()
+        assertTrue(index.isBuilt())
+    }
+
+    @Test
+    fun testTheMarkIsNotADocument() = runBlocking {
+        index.markBuilt()
+        put(document("1"))
+
+        assertEquals(listOf("1"), find(""))
     }
 
     @Test
@@ -208,7 +218,7 @@ abstract class SearchIndexContract {
         val _ = assertFailsWith<IllegalArgumentException> {
             put(document("1", sortKeys = mapOf(BY_NAME to "a")))
         }
-        assertTrue(index.isEmpty())
+        assertEquals(emptyList(), find(""))
     }
 
     @Test

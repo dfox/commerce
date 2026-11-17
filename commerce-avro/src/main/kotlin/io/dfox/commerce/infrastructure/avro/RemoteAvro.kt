@@ -94,6 +94,7 @@ import io.dfox.commerce.avro.remote.PinStock as AvroPinStock
 import io.dfox.commerce.avro.remote.ProductAlreadyExists as AvroProductAlreadyExists
 import io.dfox.commerce.avro.remote.ProductNotFound as AvroProductNotFound
 import io.dfox.commerce.avro.remote.ProductVersionConflict as AvroProductVersionConflict
+import io.dfox.commerce.avro.remote.ReceiveFirstStock as AvroReceiveFirstStock
 import io.dfox.commerce.avro.remote.ReceiveStock as AvroReceiveStock
 import io.dfox.commerce.avro.remote.Refund as AvroRefund
 import io.dfox.commerce.avro.remote.RefundAlreadyRecorded as AvroRefundAlreadyRecorded
@@ -291,6 +292,7 @@ object RemoteAvro {
     private fun StockChange.toAvro(): SpecificRecord =
         when (this) {
             is StockChange.Receive -> AvroReceiveStock(quantity, at.toAvro())
+            is StockChange.ReceiveFirst -> AvroReceiveFirstStock(quantity, at.toAvro())
             is StockChange.Remove -> AvroRemoveStock(quantity, at.toAvro())
             is StockChange.Return -> AvroReturnStock(quantity, restockId.value.toAvro(), at.toAvro())
             is StockChange.Hold -> AvroHoldStock(reservationId.value.toAvro(), quantity, expiresAt.toAvro(), at.toAvro())
@@ -303,6 +305,7 @@ object RemoteAvro {
     private fun toStockChange(record: Any): Result<StockChange, EventDecodeFailed> =
         when (record) {
             is AvroReceiveStock -> Ok(StockChange.Receive(record.quantity, record.at.toInstant()))
+            is AvroReceiveFirstStock -> Ok(StockChange.ReceiveFirst(record.quantity, record.at.toInstant()))
             is AvroRemoveStock -> Ok(StockChange.Remove(record.quantity, record.at.toInstant()))
             is AvroReturnStock -> Ok(StockChange.Return(record.quantity, RestockId(record.restockId.toUuid()), record.at.toInstant()))
             is AvroHoldStock -> Ok(

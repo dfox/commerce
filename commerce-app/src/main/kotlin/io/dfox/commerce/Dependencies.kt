@@ -195,6 +195,16 @@ open class Dependencies(
         onSweeper { val _ = checkoutService.expireReservations() }
     }
 
+    /** Seeds the shop on a node that has taken over the sweeping since it started, as [seedShop] says */
+    val seeding = PeriodicJob("seeding", jobInterval, serviceLog("jobs"), meters = meters) {
+        seedShop()
+    }
+
+    // Whether this node has seeded since it last became the sweeper, which only seedShop changes,
+    // as it starts and then in the seeding job, one after the other
+    @Volatile
+    private var seededAsSweeper = false
+
     /** Runs [sweep] if this node is the one that sweeps, as [Sweeper] explains */
     private suspend fun onSweeper(sweep: suspend () -> Unit) {
         if (topics.sweeper.sweepsHere()) {
@@ -231,20 +241,38 @@ open class Dependencies(
     }
 
     /**
-     * Seeds the shop the first time it starts, if this node is the one that sweeps, and builds the
-     * search if it's new. Everything else is saved in its topic, so a later start finds the seed
-     * data already there: a product whose SKU or ID is taken was seeded before, and is passed
-     * over. Its stock is received only if it has never had any, which also finishes a seed that
-     * stopped between saving a product and receiving its stock. Only one node seeds, since two
-     * receiving a product's first stock at once would both find it had none. The others read what
-     * it saved, from their own copy of every aggregate. The subscriptions start once it's done,
-     * since the search is built before its subscription runs.
+     * Seeds the shop, if this node is the one that sweeps and hasn't seeded since it became it, and
+     * builds the search if it hasn't been. Each node calls it as it starts, and then the seeding
+     * job does, so a node that takes over the sweeping finishes a seed that stopped part way, such
+     * as when the node seeding a first start went. Everything is saved in its topic, so a later
+     * seed finds the data already there: a product whose SKU or ID is taken was seeded before, and
+     * is passed over. Its stock is received only if it has never had any, which the product's task
+     * checks as it runs the command, so a seed can be repeated, even by two nodes at once, without
+     * receiving it twice. The others read what's saved, from their own copy of every aggregate.
+     *
+     * A node that stops sweeping part way through stops seeding, and seeds again if it becomes the
+     * sweeper again. The subscriptions start once the first call returns, since the search is
+     * built before its subscription runs.
      */
-    suspend fun seedShop() = onSweeper {
+    suspend fun seedShop() {
+        val sweeper = topics.sweeper
+        if (!sweeper.sweepsHere()) {
+            seededAsSweeper = false
+            return
+        }
+        if (seededAsSweeper) {
+            return
+        }
         // A product needs its attributes, so they're seeded first
         Fixtures.attributes.forEach { attribute -> seedAttribute(attribute) }
-        seed.products.forEach { product -> seedProduct(product) }
+        seed.products.forEach { product ->
+            if (!sweeper.sweepsHere()) {
+                return
+            }
+            seedProduct(product)
+        }
         seedSearch()
+        seededAsSweeper = true
     }
 
     private suspend fun seedSearch() {
@@ -283,9 +311,9 @@ open class Dependencies(
                 id
             }
         }
-        if (seeded != null && inventory.findItem(seeded) == null) {
+        if (seeded != null) {
             seed.stockBySku[product.sku]?.let { quantity ->
-                inventory.receive(seeded, quantity, now()).unwrap()
+                inventory.receiveFirst(seeded, quantity, now()).unwrap()
             }
         }
     }

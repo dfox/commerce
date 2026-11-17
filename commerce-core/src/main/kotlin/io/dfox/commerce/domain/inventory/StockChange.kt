@@ -21,6 +21,10 @@ sealed interface StockChange {
         override fun decide(item: InventoryItem) = item.receive(quantity, at)
     }
 
+    data class ReceiveFirst(val quantity: Int, override val at: Instant) : StockChange {
+        override fun decide(item: InventoryItem) = item.receiveFirst(quantity, at)
+    }
+
     data class Remove(val quantity: Int, override val at: Instant) : StockChange {
         override fun decide(item: InventoryItem) = item.remove(quantity, at)
     }

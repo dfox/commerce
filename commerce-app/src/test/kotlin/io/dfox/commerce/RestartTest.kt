@@ -75,7 +75,7 @@ class RestartTest {
         private var received = 0
 
         override suspend fun change(productId: ProductId, change: StockChange): Result<Unit, InventoryError> {
-            if (change is StockChange.Receive && ++received == 3) {
+            if (change is StockChange.ReceiveFirst && ++received == 3) {
                 throw IllegalStateException("The server stopped")
             }
             return delegate.change(productId, change)

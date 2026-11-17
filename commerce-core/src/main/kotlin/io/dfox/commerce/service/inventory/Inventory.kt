@@ -68,6 +68,13 @@ class Inventory(
     suspend fun receive(productId: ProductId, quantity: Int, at: Instant): Result<Unit, InventoryError> =
         changeItem(productId, StockChange.Receive(quantity, at))
 
+    /**
+     * Receives [quantity] as the product's first stock, and does nothing if it has had stock
+     * before, as a seed does, so that seeding again, or from two nodes at once, never receives it twice
+     */
+    suspend fun receiveFirst(productId: ProductId, quantity: Int, at: Instant): Result<Unit, InventoryError> =
+        changeItem(productId, StockChange.ReceiveFirst(quantity, at))
+
     /** Removes stock that isn't held. Stock held by a hold that has run out can be removed. */
     suspend fun remove(productId: ProductId, quantity: Int, at: Instant): Result<Unit, InventoryError> =
         changeItem(productId, StockChange.Remove(quantity, at))

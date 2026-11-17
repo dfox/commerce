@@ -211,7 +211,23 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testBuildsOnlyAnIndexWithNothingInIt() = runBlocking {
+    fun testBuildsANewIndexEvenIfItsSubscriptionPutAProductInItFirst() = runBlocking {
+        val lamp = create("LAMP-1", "Desk lamp")
+        val _ = indexed(search)
+        // A new index, as after OpenSearch restarts, whose subscription carries on from where the
+        // group got to, so it puts only what changed since in it before the search is built
+        val rebuilt = IndexedProductSearch(log, productRepository, servers.searchIndex(IndexedProductSearch.SORTS), serviceLog)
+        val chair = create("CHAIR-1", "Office chair")
+        val _ = indexed(rebuilt)
+
+        rebuilt.buildIfNew()
+
+        val found = rebuilt.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, after = null, size = 10).items
+        assertEquals(setOf(lamp, chair), found.toSet())
+    }
+
+    @Test
+    fun testBuildsOnlyAnIndexThatHasNotBeenBuilt() = runBlocking {
         val lamp = create("LAMP-1", "Desk lamp")
         search.buildIfNew()
         assertEquals(listOf(lamp), find(""))

@@ -155,4 +155,174 @@
       } ]
     } ]
   } ]
+}, {
+  "type" : "record",
+  "name" : "StockChangeRequest",
+  "namespace" : "io.dfox.commerce.avro.remote",
+  "doc" : "A change to [productId]'s stock, for the node that owns the product",
+  "fields" : [ {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "change",
+    "type" : [ {
+      "type" : "record",
+      "name" : "ReceiveStock",
+      "fields" : [ {
+        "name" : "quantity",
+        "type" : "int"
+      }, {
+        "name" : "at",
+        "type" : {
+          "type" : "long",
+          "logicalType" : "timestamp-nanos"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "RemoveStock",
+      "fields" : [ {
+        "name" : "quantity",
+        "type" : "int"
+      }, {
+        "name" : "at",
+        "type" : {
+          "type" : "long",
+          "logicalType" : "timestamp-nanos"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "ReturnStock",
+      "fields" : [ {
+        "name" : "quantity",
+        "type" : "int"
+      }, {
+        "name" : "restockId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      }, {
+        "name" : "at",
+        "type" : {
+          "type" : "long",
+          "logicalType" : "timestamp-nanos"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "HoldStock",
+      "fields" : [ {
+        "name" : "reservationId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      }, {
+        "name" : "quantity",
+        "type" : "int"
+      }, {
+        "name" : "expiresAt",
+        "type" : {
+          "type" : "long",
+          "logicalType" : "timestamp-nanos"
+        }
+      }, {
+        "name" : "at",
+        "type" : {
+          "type" : "long",
+          "logicalType" : "timestamp-nanos"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "PinStock",
+      "fields" : [ {
+        "name" : "reservationId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      }, {
+        "name" : "at",
+        "type" : {
+          "type" : "long",
+          "logicalType" : "timestamp-nanos"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "UnpinStock",
+      "fields" : [ {
+        "name" : "reservationId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      }, {
+        "name" : "at",
+        "type" : {
+          "type" : "long",
+          "logicalType" : "timestamp-nanos"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "CommitStock",
+      "fields" : [ {
+        "name" : "reservationId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      }, {
+        "name" : "at",
+        "type" : {
+          "type" : "long",
+          "logicalType" : "timestamp-nanos"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "ReleaseStock",
+      "fields" : [ {
+        "name" : "reservationId",
+        "type" : {
+          "type" : "string",
+          "logicalType" : "uuid"
+        }
+      }, {
+        "name" : "reason",
+        "type" : {
+          "type" : "enum",
+          "name" : "ReleaseReason",
+          "namespace" : "io.dfox.commerce.avro.reservations",
+          "symbols" : [ "REQUESTED", "EXPIRED" ]
+        }
+      }, {
+        "name" : "at",
+        "type" : {
+          "type" : "long",
+          "logicalType" : "timestamp-nanos"
+        }
+      } ]
+    }, {
+      "type" : "record",
+      "name" : "ReceiveFirstStock",
+      "fields" : [ {
+        "name" : "quantity",
+        "type" : "int"
+      }, {
+        "name" : "at",
+        "type" : {
+          "type" : "long",
+          "logicalType" : "timestamp-nanos"
+        }
+      } ]
+    } ]
+  } ]
 } ]

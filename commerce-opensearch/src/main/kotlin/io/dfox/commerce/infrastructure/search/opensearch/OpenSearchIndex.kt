@@ -149,9 +149,17 @@ class OpenSearchIndex(
         return (unfiltered + filtered).filterValues { it.isNotEmpty() }
     }
 
-    override suspend fun isEmpty(): Boolean {
+    // Kept in the mapping's _meta, which no query reads, so the mark is never found as a document
+    override suspend fun isBuilt(): Boolean {
         ensureCreated()
-        return send("GET", "/_count", body = null).path("count").asLong() == 0L
+        return send("GET", "/_mapping", body = null).elements().asSequence()
+            .any { index -> index.path("mappings").path("_meta").path(BUILT).asBoolean(false) }
+    }
+
+    override suspend fun markBuilt() {
+        ensureCreated()
+        val meta = json.createObjectNode().set<ObjectNode>("_meta", json.createObjectNode().put(BUILT, true))
+        val _ = send("PUT", "/_mapping", json.writeValueAsString(meta))
     }
 
     override suspend fun refresh() {
@@ -385,6 +393,9 @@ class OpenSearchIndex(
         const val VERSION_CONFLICT = "version_conflict_engine_exception"
 
         const val ALREADY_EXISTS = "resource_already_exists_exception"
+
+        // The mark that the index has been built from everything
+        const val BUILT = "built"
 
         // A cap on how many facets are counted, far more than a shop has attributes
         const val MAX_FACETS = 1000

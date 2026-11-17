@@ -52,9 +52,11 @@ An order has its checkout's ID, so an order, its checkout, its reservation and i
 
 ## Seeding
 
-Fixtures have no IDs of their own. Each product is given an ID with its SKU, and a later start's seed is refused as a duplicate SKU. If a start stopped between saving a product and receiving its stock, the product has never had stock, so the next start finds it by its SKU and gives it its stock.
+Fixtures have no IDs of their own. Each product is given an ID with its SKU, and a later start's seed is refused as a duplicate SKU. If a start stopped between saving a product and receiving its stock, the product has never had stock, so the next seed finds it by its SKU and gives it its stock.
 
-Only one node seeds: the one that sweeps, which the next section explains. Two nodes seeding at once would each find a new product had no stock, and both would receive it, so it would have twice what it should. The others read what it saved from their own copy of every aggregate, and shoppers can reach any node while it seeds, so on a first start the products show up as they're saved. `CommerceNode.start` starts the server, seeds, and only then starts the subscriptions, the logger and the sweeps, since the search is built before its subscription runs.
+The node that sweeps seeds, which the next section explains, and so does a node that takes the sweeping over. Say three nodes start together for the first time, and the one seeding is stopped half way through the catalog. The node that takes over finds it hasn't seeded since it became the sweeper, so it seeds, as a periodic job checks every few seconds, and everything the first saved is passed over. A node that stops sweeping part way stops seeding.
+
+For a moment, two nodes can both be seeding, such as when the old sweeper hasn't yet heard it has lost the sweeping. That's safe, because a product's first stock is the stock command `ReceiveFirst`, which receives it only if the product has never had stock. The product's task runs its commands one at a time, so of two seeds that both send it, the second does nothing. The other nodes read what's seeded from their own copy of every aggregate, and shoppers can reach any node while it seeds, so on a first start the products show up as they're saved. `CommerceNode.start` starts the server, seeds, and only then starts the subscriptions, the logger and the sweeps, since the search is built before its subscription runs.
 
 ## Background work
 

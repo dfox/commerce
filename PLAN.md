@@ -263,16 +263,6 @@ Kafka Streams shares the aggregates' partitions out between the nodes, and each 
 - **The partition count is fixed at 12**, which is also the most nodes that can share the work, since keys would move if it changed.
 - **A node that crashes holds saves up for about 10 seconds.** Its tasks and partitions move once its sessions with the broker run out, and saves to them wait until then. A node that stops cleanly hands them over at once.
 
-#### #61. A node that joins late can leave a product unseeded
-
-**Open** · Cluster
-
-Each node seeds the products whose SKUs it owns, going through them again until its partitions stay the same for a whole pass, and every node tries every attribute (see [Running as a cluster](docs/cluster.md)). That covers nodes that start together. But once a node has finished its seed, it doesn't look again, so if a node joins later and the partitions are shared out again, a SKU can move to a finished node from one that hadn't reached it yet, and nobody seeds that product. It only matters on a first start, since a later one seeds again, and only when nodes start minutes apart *(inferred: not seen)*.
-
-Saving a product doesn't check that its attributes exist, so a product seeded without its attribute, as happened before every node tried every attribute, makes `GET /admin/products` answer 500.
-
-**Direction.** A node could seed a stream's products when it takes the stream over, rather than once as it starts. Saving a product could refuse an attribute that doesn't exist.
-
 #### #57. A load test still shares one laptop
 
 **Open** · Load testing

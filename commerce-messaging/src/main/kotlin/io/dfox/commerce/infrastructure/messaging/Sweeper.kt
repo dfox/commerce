@@ -2,8 +2,8 @@ package io.dfox.commerce.infrastructure.messaging
 
 /**
  * Which node sweeps for what's due and seeds the shop. A sweep reads lists that span every
- * aggregate, so one node sweeping is enough, and two sweeping at once would only do the work
- * twice. Seeding receives each product's first stock, which two nodes doing at once would double.
+ * aggregate, so one node sweeping is enough, and two sweeping at once, as can happen for a moment
+ * while the sweeping moves, would only do the work twice.
  */
 interface Sweeper {
     /** Whether this node is the one that sweeps now. Another takes over if it goes. */
