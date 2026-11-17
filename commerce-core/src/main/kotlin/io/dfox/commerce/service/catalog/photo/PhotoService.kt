@@ -5,7 +5,7 @@ import com.github.michaelbull.result.map
 import com.github.michaelbull.result.mapError
 import com.github.michaelbull.result.onErr
 import io.dfox.commerce.domain.catalog.photo.Photo
-import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.photo.PhotoStore
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.catalog.photo.PhotoServiceError.PhotoRefused

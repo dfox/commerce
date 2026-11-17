@@ -188,7 +188,8 @@ class EntityHistoryServiceTest {
                     sku = sku("SKU"),
                     translations = ProductTranslations.default("Lamp", "A description").unwrap(),
                     quantity = 1,
-                    unitPrice = Money.usd(1000).unwrap()
+                    unitPrice = Money.usd(1000).unwrap(),
+                    photo = null
                 )
             ),
             captureId = "cap_test",

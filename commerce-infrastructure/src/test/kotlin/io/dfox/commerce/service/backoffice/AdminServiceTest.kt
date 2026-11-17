@@ -29,7 +29,7 @@ import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
 import io.dfox.commerce.domain.catalog.product.ProductNotFound
 import io.dfox.commerce.domain.catalog.product.PhotoNotOnProduct
 import io.dfox.commerce.domain.catalog.photo.Photo
-import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.photo.pngBytes
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.domain.catalog.product.DuplicateSku
@@ -159,7 +159,8 @@ class AdminServiceTest {
                     sku = sku("SKU"),
                     translations = ProductTranslations.default("Lamp", "A description").unwrap(),
                     quantity,
-                    unitPrice = Money.usd(1000).unwrap()
+                    unitPrice = Money.usd(1000).unwrap(),
+                    photo = null
                 )
             },
             captureId = "cap_test",

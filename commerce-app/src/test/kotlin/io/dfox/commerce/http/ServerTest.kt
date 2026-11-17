@@ -1271,6 +1271,8 @@ class ServerTest {
 
     @Test
     fun `completing a checkout places an order that keeps what was bought`() = serverTest { dependencies ->
+        val photo = uploadPhoto()
+        val _ = addPhoto(productA, version = 0, photo)
         val checkout = startCheckout()
         dependencies.changePrice(productA, 9999)
         val _ = completeCheckout(checkout.id)
@@ -1279,6 +1281,9 @@ class ServerTest {
             "/admin/products/$productB",
             """{"version":0,"translations":{"en":{"name":"Renamed","description":"A description"}},"attributes":[],"price":"0.01"}"""
         )
+        // Version 2, after the photo was added and the price changed
+        val removed = sendJson(HttpMethod.Post, "/admin/products/$productA/photos/$photo/remove", """{"version":2}""")
+        assertEquals(HttpStatusCode.OK, removed.status)
 
         val order = adminOrders().single()
 
@@ -1294,7 +1299,8 @@ class ServerTest {
                     quantity = 1,
                     unitPrice = ApiMoney("10.00", "USD"),
                     lineTotal = ApiMoney("10.00", "USD"),
-                    returnable = 1
+                    returnable = 1,
+                    photo = ApiPhoto(photo, "/photos/$photo", alt = "Product A")
                 ),
                 ApiOrderLine(
                     productId = productB.value,
@@ -1303,7 +1309,8 @@ class ServerTest {
                     quantity = 2,
                     unitPrice = ApiMoney("10.00", "USD"),
                     lineTotal = ApiMoney("20.00", "USD"),
-                    returnable = 2
+                    returnable = 2,
+                    photo = null
                 )
             ),
             order.lines

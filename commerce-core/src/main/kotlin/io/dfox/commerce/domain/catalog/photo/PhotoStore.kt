@@ -1,5 +1,7 @@
 package io.dfox.commerce.domain.catalog.photo
 
+import io.dfox.commerce.domain.catalog.published.PhotoId
+
 /**
  * Where photos' files are kept. They're too large for a topic, which would keep every one on every
  * node for good, so they go in a store of their own, and a product's events hold only their IDs.

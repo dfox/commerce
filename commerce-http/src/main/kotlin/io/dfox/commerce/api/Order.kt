@@ -6,7 +6,10 @@ import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.sales.order.Order as DomainOrder
 import io.dfox.commerce.domain.sales.order.OrderLine as DomainOrderLine
 
-/** [returnable] is how many can still be returned */
+/**
+ * [returnable] is how many can still be returned. [photo] is the product's main photo when the
+ * order was placed, or null if it had none.
+ */
 data class OrderLine(
     val productId: Uuid,
     val sku: String,
@@ -14,7 +17,8 @@ data class OrderLine(
     val quantity: Int,
     val unitPrice: Money,
     val lineTotal: Money,
-    val returnable: Int
+    val returnable: Int,
+    val photo: Photo?
 )
 
 /** [returns] are in the order they were started. [total] is what was paid, before any refund. */
@@ -27,16 +31,19 @@ data class Order(
     val returns: List<OrderReturn>
 )
 
-fun DomainOrderLine.toApi(languages: List<Locale.LanguageRange>, returnable: Int): OrderLine =
-    OrderLine(
+fun DomainOrderLine.toApi(languages: List<Locale.LanguageRange>, returnable: Int): OrderLine {
+    val name = translations.textFor(languages).name
+    return OrderLine(
         productId = productId.value,
         sku = sku.value,
-        name = translations.textFor(languages).name,
+        name,
         quantity,
         unitPrice = unitPrice.toApi(),
         lineTotal = lineTotal.toApi(),
-        returnable
+        returnable,
+        photo = photo?.toApi(name)
     )
+}
 
 fun DomainOrder.toApi(languages: List<Locale.LanguageRange>): Order =
     Order(

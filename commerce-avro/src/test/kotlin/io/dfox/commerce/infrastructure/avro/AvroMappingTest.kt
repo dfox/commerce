@@ -16,7 +16,7 @@ import io.dfox.commerce.domain.catalog.product.ProductPhotoAdded
 import io.dfox.commerce.domain.catalog.product.ProductPhotoRemoved
 import io.dfox.commerce.domain.catalog.product.ProductPhotosReordered
 import io.dfox.commerce.domain.catalog.product.ProductUpdated
-import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductText
@@ -235,7 +235,7 @@ class AvroMappingTest {
             orderId,
             createdAt = at,
             cartId,
-            lines = listOf(OrderLine(productId, sku("KIT-1"), translations, quantity = 2, unitPrice = twenty)),
+            lines = listOf(OrderLine(productId, sku("KIT-1"), translations, quantity = 2, unitPrice = twenty, photo = PhotoId.random())),
             captureId = "cap_1"
         )
 

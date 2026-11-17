@@ -81,4 +81,94 @@
     "name" : "captureId",
     "type" : "string"
   } ]
+}, {
+  "type" : "record",
+  "name" : "OrderPlaced",
+  "namespace" : "io.dfox.commerce.avro.orders",
+  "doc" : "An order's first event, whose sequence number is always 0",
+  "fields" : [ {
+    "name" : "orderId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "cartId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "lines",
+    "type" : {
+      "type" : "array",
+      "items" : {
+        "type" : "record",
+        "name" : "OrderLine",
+        "doc" : "What was bought, as it was then, with its text keyed by language tag, such as \"es-MX\". photo is\nthe product's main photo then, and lines placed before photos have none.",
+        "fields" : [ {
+          "name" : "productId",
+          "type" : {
+            "type" : "string",
+            "logicalType" : "uuid"
+          }
+        }, {
+          "name" : "sku",
+          "type" : "string"
+        }, {
+          "name" : "translations",
+          "type" : {
+            "type" : "map",
+            "values" : {
+              "type" : "record",
+              "name" : "ProductText",
+              "namespace" : "io.dfox.commerce.avro",
+              "doc" : "A product's name and description in one language",
+              "fields" : [ {
+                "name" : "name",
+                "type" : "string"
+              }, {
+                "name" : "description",
+                "type" : "string"
+              } ]
+            }
+          }
+        }, {
+          "name" : "quantity",
+          "type" : "int"
+        }, {
+          "name" : "unitPrice",
+          "type" : {
+            "type" : "record",
+            "name" : "Money",
+            "namespace" : "io.dfox.commerce.avro",
+            "doc" : "An exact amount as a decimal string, such as \"20.00\", in an ISO 4217 currency, such as \"USD\"",
+            "fields" : [ {
+              "name" : "amount",
+              "type" : "string"
+            }, {
+              "name" : "currency",
+              "type" : "string"
+            } ]
+          }
+        }, {
+          "name" : "photo",
+          "type" : [ "null", {
+            "type" : "string",
+            "logicalType" : "uuid"
+          } ],
+          "default" : null
+        } ]
+      }
+    }
+  }, {
+    "name" : "captureId",
+    "type" : "string"
+  } ]
 } ]

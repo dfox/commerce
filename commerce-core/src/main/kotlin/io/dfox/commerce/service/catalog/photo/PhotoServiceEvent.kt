@@ -1,6 +1,6 @@
 package io.dfox.commerce.service.catalog.photo
 
-import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.photo.PhotoType
 import io.dfox.commerce.service.ServiceEvent
 import kotlin.time.Instant

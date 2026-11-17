@@ -154,7 +154,8 @@ class ReturnServiceTest {
                         sku = sku("LAMP"),
                         translations = ProductTranslations.default("Lamp", "A lamp").unwrap(),
                         quantity = 3,
-                        unitPrice = Money.usd(1000).unwrap()
+                        unitPrice = Money.usd(1000).unwrap(),
+                        photo = null
                     )
                 ),
                 captureId = capture.id,

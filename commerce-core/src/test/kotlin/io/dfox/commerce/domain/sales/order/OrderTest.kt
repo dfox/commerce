@@ -35,7 +35,8 @@ class OrderTest {
             sku = sku("SKU"),
             translations = ProductTranslations.default("Lamp", "A description").unwrap(),
             quantity,
-            unitPrice = Money.usd(price).unwrap()
+            unitPrice = Money.usd(price).unwrap(),
+            photo = null
         )
 
     @Test

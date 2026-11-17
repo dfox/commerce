@@ -96,7 +96,7 @@ Each status code means one kind of failure, so a client can decide what to do fr
 | 402 | The card was declined | `ApiError` with the reason |
 | 404 | Unknown cart, checkout, product, attribute, photo or cart item | Empty |
 | 409 | A valid request that conflicts with current state: the cart, product or attribute changed, insufficient stock, a checkout in progress or closed, products in the cart gone, changes already acknowledged, an order changed by another request, an empty cart, a duplicate SKU, a photo the product already has or doesn't have, a product with as many photos as it can have | `ApiError` |
-| 503 | The payment processor is unavailable, or the server is still starting, with `Retry-After` | `ApiError` for the payment processor, and empty while starting |
+| 503 | The payment processor is unavailable, or the server is still starting, with `Retry-After` | `ApiError` for the payment processor. While starting, a page saying so for a browser, and empty for anything else |
 
 `ApiError` is JSON with a stable `code` and the values a message needs, such as `{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"…","name":"Dutch Oven","available":2}]}`. The client owns the wording, so all the translations live in one place, and the server never has to know how to phrase a message in Spanish.
 
@@ -104,7 +104,7 @@ A product's field problems are each a `FieldProblem` with a dotted path, a code 
 
 ## Photos
 
-Every product the API returns, in the shop's list, a cart or the admin page, has its `photos` in the order they show, each as `{"id":…,"url":"/photos/…","alt":"Ceramic Pour-Over Coffee Dripper"}`. The first is the one a list shows, and a product can have none. The `alt` is the product's name in the request's language, since a photo carries no text of its own.
+Every product the API returns, in the shop's list, a cart or the admin page, has its `photos` in the order they show, each as `{"id":…,"url":"/photos/…","alt":"Ceramic Pour-Over Coffee Dripper"}`. The first is the one a list shows, and a product can have none. The `alt` is the product's name in the request's language, since a photo carries no text of its own. An order's line has the product's main photo from when it was placed, as `photo`, which is null if it had none.
 
 Adding a photo takes two requests. The file goes first, to `POST /admin/photos`, as the request's body, and gets an ID. Then the product adds it with `POST /admin/products/{id}/photos`, which, like any change to a product, sends the version that was read. Keeping the file out of the product's change means a product's events only ever hold IDs, as [Photos](domain.md#photos) explains. The server reads no more of an upload than a photo may be, so a huge one can't fill its memory.
 

@@ -36,7 +36,7 @@ import io.dfox.commerce.api.UpdateCartItemQuantity
 import io.dfox.commerce.api.productCursor
 import io.dfox.commerce.api.toApi
 import io.dfox.commerce.service.sales.cart.CartService
-import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.service.catalog.photo.PhotoService
 import io.dfox.commerce.service.sales.cart.CartServiceError
 import io.dfox.commerce.service.sales.cart.CartView

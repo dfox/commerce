@@ -6,6 +6,8 @@ import { EntityLink } from "./EntityLink";
 import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
 import { pagePath, type Page } from "./paging";
+import type { Photo } from "./photo";
+import { ProductPhoto } from "./ProductPhoto";
 import { ShowMore } from "./ShowMore";
 import { usePagedList } from "./usePagedList";
 
@@ -17,6 +19,8 @@ type OrderLine = {
   unitPrice: Money;
   // How many can still be returned
   returnable: number;
+  // The product's main photo when the order was placed
+  photo: Photo | null;
 };
 
 type ReturnStatus = "STARTED" | "RESTOCKED" | "REFUNDED" | "REFUND_FAILED";
@@ -192,7 +196,8 @@ function OrderRows({
         <td><EntityLink target={{ kind: "orders", id: order.id }} /></td>
         <td>
           {order.lines.map((line) => (
-            <div key={line.productId}>
+            <div key={line.productId} className="order-line">
+              <ProductPhoto photo={line.photo} />
               {t("admin.orderLine", {
                 quantity: line.quantity,
                 name: line.name,

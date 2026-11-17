@@ -83,7 +83,7 @@ class StreamsCheckoutAndOrderRepositoryTest {
         Order.place(
             OrderId.random(),
             cartId = CartId.random(),
-            lines = listOf(OrderLine(productId, sku("KIT-1"), ProductTranslations.default("Lamp", "A lamp").unwrap(), quantity = 2, unitPrice = ten)),
+            lines = listOf(OrderLine(productId, sku("KIT-1"), ProductTranslations.default("Lamp", "A lamp").unwrap(), quantity = 2, unitPrice = ten, photo = null)),
             captureId = "cap_1",
             placedAt = placedAt
         )

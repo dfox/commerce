@@ -530,7 +530,8 @@ class CheckoutService(
                     sku = product.sku,
                     translations = product.translations,
                     quantity = line.quantity,
-                    unitPrice = line.unitPrice
+                    unitPrice = line.unitPrice,
+                    photo = product.photos.firstOrNull()
                 )
             },
             captureId,

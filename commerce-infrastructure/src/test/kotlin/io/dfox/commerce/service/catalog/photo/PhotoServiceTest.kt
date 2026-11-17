@@ -2,7 +2,7 @@ package io.dfox.commerce.service.catalog.photo
 
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
-import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.photo.PhotoType
 import io.dfox.commerce.domain.catalog.photo.UnsupportedPhotoType
 import io.dfox.commerce.domain.catalog.photo.pngBytes

@@ -3,7 +3,7 @@ package io.dfox.commerce.service.backoffice
 import io.dfox.commerce.domain.inventory.InventoryError
 import io.dfox.commerce.domain.catalog.attribute.AttributeError
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
-import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.product.ProductError
 import io.dfox.commerce.validation.ValidationError
 import io.dfox.commerce.service.ProductShortage

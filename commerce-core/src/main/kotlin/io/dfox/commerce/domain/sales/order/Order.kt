@@ -13,19 +13,23 @@ import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import kotlin.uuid.toKotlinUuid
 import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.published.Sku
 
 /**
  * What was bought, as it was at the time, so that later changes to the product don't alter it. It
- * keeps every translation, so that it can be shown in any language afterwards.
+ * keeps every translation, so that it can be shown in any language afterwards. [photo] is the
+ * product's main photo then, or null if it had none, and a photo is never deleted, so it can always
+ * be shown.
  */
 data class OrderLine(
     val productId: ProductId,
     val sku: Sku,
     val translations: ProductTranslations,
     val quantity: Int,
-    val unitPrice: Money
+    val unitPrice: Money,
+    val photo: PhotoId?
 ) {
     init {
         if (quantity < 1) {

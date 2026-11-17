@@ -1,7 +1,7 @@
 package io.dfox.commerce
 
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
-import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import java.util.UUID
 import kotlin.uuid.toKotlinUuid

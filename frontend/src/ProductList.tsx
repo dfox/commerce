@@ -10,7 +10,7 @@ import { pagePath, type Page } from "./paging";
 import { Pager } from "./Pager";
 import type { Photo } from "./photo";
 import { PickedValues } from "./PickedValues";
-import { ProductPhoto } from "./ProductPhoto";
+import { PhotoGallery } from "./PhotoGallery";
 import { SearchBox } from "./SearchBox";
 import { useCollapsed } from "./useCollapsed";
 import { useFacets } from "./useFacets";
@@ -121,7 +121,7 @@ export function ProductList({
                   <tbody>
                     {state.items.map((product) => (
                       <tr key={product.id}>
-                        <td><ProductPhoto photos={product.photos} /></td>
+                        <td><PhotoGallery name={product.name} photos={product.photos} /></td>
                         <td>{product.sku}</td>
                         <td>{product.name}</td>
                         <td>{product.description}</td>

@@ -2,7 +2,7 @@ package io.dfox.commerce.infrastructure.catalog.photo.s3
 
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.photo.Photo
-import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.photo.PhotoType
 import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest

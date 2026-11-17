@@ -1,11 +1,12 @@
 package io.dfox.commerce.api
 
-import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import kotlin.uuid.Uuid
 
 /**
  * One of a product's photos, served at [url]. [alt] says what it shows for someone who can't see
- * it, which is the product's name in the language that the client asked for.
+ * it, which is the product's name in the language that the client asked for. An order's line has
+ * just the main one.
  */
 data class Photo(
     val id: Uuid,
@@ -28,5 +29,8 @@ data class ReorderProductPhotos(val version: Int, val photos: List<Uuid>)
 /** Where [this] photo is served */
 fun PhotoId.url(): String = "/photos/$this"
 
+/** [this] photo, described by [name] */
+fun PhotoId.toApi(name: String): Photo = Photo(value, url(), alt = name)
+
 /** The photos, in their order, each described by [name] */
-fun List<PhotoId>.toApi(name: String): List<Photo> = map { photo -> Photo(photo.value, photo.url(), alt = name) }
+fun List<PhotoId>.toApi(name: String): List<Photo> = map { photo -> photo.toApi(name) }

@@ -49,7 +49,7 @@ import io.dfox.commerce.domain.catalog.product.PhotoLimitReached
 import io.dfox.commerce.domain.catalog.product.PhotoNotOnProduct
 import io.dfox.commerce.domain.catalog.product.PhotoOrderMismatch
 import io.dfox.commerce.domain.catalog.photo.Photo
-import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.photo.PhotoTooLarge
 import io.dfox.commerce.domain.catalog.photo.UnsupportedPhotoType
 import io.dfox.commerce.api.AddProductPhoto

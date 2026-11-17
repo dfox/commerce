@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EntityLink } from "./EntityLink";
 import { formatMoney, type Money } from "./money";
+import type { Photo } from "./photo";
 
 const MAX_EVENTS = 500;
 
@@ -30,6 +31,7 @@ type OrderLine = {
   unitPrice: Money;
   lineTotal: Money;
   returnable: number;
+  photo: Photo | null;
 };
 
 type ReturnLine = { productId: string; quantity: number; unitPrice: Money; lineTotal: Money };

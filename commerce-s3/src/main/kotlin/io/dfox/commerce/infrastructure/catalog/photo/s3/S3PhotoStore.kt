@@ -2,7 +2,7 @@ package io.dfox.commerce.infrastructure.catalog.photo.s3
 
 import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.domain.catalog.photo.Photo
-import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.photo.PhotoStore
 import io.dfox.commerce.service.now
 import kotlinx.coroutines.future.await

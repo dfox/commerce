@@ -25,7 +25,7 @@ import io.dfox.commerce.domain.catalog.product.ProductUpdated
 import io.dfox.commerce.domain.catalog.product.ProductPhotoAdded
 import io.dfox.commerce.domain.catalog.product.ProductPhotoRemoved
 import io.dfox.commerce.domain.catalog.product.ProductPhotosReordered
-import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductText
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
@@ -145,7 +145,7 @@ class FrontendMirrorTest {
         createdAt = at,
         cartId,
         lines = listOf(
-            DomainOrderLine(productId, Sku.of("KIT-1").unwrap(), translations, quantity = 2, unitPrice = twenty)
+            DomainOrderLine(productId, Sku.of("KIT-1").unwrap(), translations, quantity = 2, unitPrice = twenty, photo = photoId)
         ),
         captureId = "cap_1"
     )

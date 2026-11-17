@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#84**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#85**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -338,7 +338,7 @@ Adding a photo is two requests: the file is uploaded, and then a product adds it
 
 **Open** · Frontend
 
-A list shows each product's photo at 4rem across, but loads the file as it was uploaded, which can be up to 5 MB. The placeholders are small, so the seeded shop doesn't notice, but a page of real photos would load slowly. Making a smaller copy of each photo when it's uploaded, and serving it at a URL of its own, would fix it, at the cost of a step that can fail between storing the file and adding it.
+The shop's list, the cart and the admin's product list show each product's photo at 4rem across, and the orders view smaller still, but each loads the file as it was uploaded, which can be up to 5 MB. Only the shop's gallery shows a photo large. The placeholders are small, so the seeded shop doesn't notice, but a page of real photos would load slowly. Making a smaller copy of each photo when it's uploaded, and serving it at a URL of its own, would fix it, at the cost of a step that can fail between storing the file and adding it.
 
 #### #46. A facet lists only its 20 most common values
 

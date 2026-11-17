@@ -4,6 +4,7 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.binding
 import com.github.michaelbull.result.map
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.order.OrderEvent
@@ -128,6 +129,7 @@ internal fun OrderLine.toAvro(): AvroOrderLine =
         .setTranslations(translations.toAvro())
         .setQuantity(quantity)
         .setUnitPrice(unitPrice.toAvro())
+        .setPhoto(photo?.value?.toAvro())
         .build()
 
 internal fun AvroOrderLine.toOrderLine(): Result<OrderLine, EventDecodeFailed> =
@@ -137,7 +139,8 @@ internal fun AvroOrderLine.toOrderLine(): Result<OrderLine, EventDecodeFailed> =
             sku = sku.toSku().bind(),
             translations = translations.toTranslations().bind(),
             quantity = quantity,
-            unitPrice = unitPrice.toMoney().bind()
+            unitPrice = unitPrice.toMoney().bind(),
+            photo = photo?.let { PhotoId(it.toUuid()) }
         )
     }
 

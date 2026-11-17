@@ -1,6 +1,6 @@
 package io.dfox.commerce.infrastructure.avro
 
-import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
@@ -203,7 +203,7 @@ class StoredMappingTest {
             version = 4,
             cartId = cartId,
             placedAt = at,
-            lines = listOf(OrderLine(productId, sku("KIT-1001"), translations, quantity = 4, unitPrice = twenty)),
+            lines = listOf(OrderLine(productId, sku("KIT-1001"), translations, quantity = 4, unitPrice = twenty, photo = PhotoId.random())),
             captureId = "cap_1",
             returns = statuses.mapIndexed { index, status ->
                 OrderReturn(ReturnId.random(), returnLines, startedAt = at + index.minutes, status)

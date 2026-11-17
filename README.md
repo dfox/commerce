@@ -97,7 +97,7 @@ If you want to find the code for carts, you shouldn't have to look through one p
 | Context | Package | `domain` | `service` | `infrastructure` |
 |---|---|---|---|---|
 | Catalog | `catalog.product`, `catalog.attribute` | `Product`, `Attribute` | | `StreamsProductRepository`, `StreamsAttributeRepository`, and `IndexedProductSearch` in `catalog.search` |
-| | `catalog.published` | `ProductId`, `Sku`, `ProductTranslations` | | |
+| | `catalog.published` | `ProductId`, `Sku`, `ProductTranslations`, `PhotoId` | | |
 | Inventory | `inventory` | `InventoryItem`, `Reservation` | `InventoryService`, and `Inventory`, which runs steps across products | `StreamsInventoryRepository`, `StreamsReservationRepository`, `StreamsRestockRepository` |
 | | `inventory.published` | `ReservationId`, `RestockId`, `InventoryIntegrationEvent` | | |
 | Sales | `sales.cart` | `Cart` | `CartService` | `StreamsCartRepository` |

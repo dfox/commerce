@@ -689,6 +689,97 @@ button[aria-disabled="true"] {
   background: color-mix(in srgb, currentColor 8%, transparent);
 }
 
+/* The button around a product's photo that opens its gallery, shaped like the photo */
+.photo-opener {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 0.25rem;
+  background: none;
+  cursor: zoom-in;
+}
+
+.photo-gallery {
+  width: min(48rem, calc(100vw - 2rem));
+  padding: 1rem;
+  border: 0;
+  border-radius: 0.5rem;
+}
+
+.photo-gallery::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+
+.photo-gallery-header,
+.photo-gallery-steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.photo-gallery-header h2,
+.photo-gallery-steps p {
+  margin: 0;
+}
+
+.photo-gallery-header h2 {
+  font-size: 1.25rem;
+}
+
+/* The whole photo, uncropped, however tall the window */
+.photo-gallery-photo {
+  display: block;
+  width: 100%;
+  max-height: 65dvh;
+  margin: 1rem 0;
+  object-fit: contain;
+}
+
+.photo-gallery-thumbnails {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.photo-gallery-thumbnails button {
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 0.25rem;
+  background: none;
+  cursor: pointer;
+}
+
+.photo-gallery-thumbnails button[aria-current="true"] {
+  border-color: currentColor;
+}
+
+.photo-gallery-thumbnails img {
+  display: block;
+  width: 4rem;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+/* Each line of an order with its photo, smaller than a list's, since an order can have several */
+.order-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.order-line + .order-line {
+  margin-top: 0.25rem;
+}
+
+.order-line .product-photo {
+  flex: none;
+  width: 2.5rem;
+}
+
 /* The controls wrap below the details when there isn't room for both side by side */
 .cart-item {
   display: flex;

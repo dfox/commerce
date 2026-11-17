@@ -48,6 +48,13 @@ dependencies {
     testImplementation(libs.konsist)
 }
 
+// A node shows a browser the page that the balancer shows, while it starts, so there's one copy
+tasks.processResources {
+    from(rootProject.layout.projectDirectory.file("cluster/unavailable.html")) {
+        into("pages")
+    }
+}
+
 tasks.named<JavaExec>("run") {
     // Ahead of its jar, so that ./gradlew -t :commerce-http:processResources shows a frontend
     // change without restarting the server

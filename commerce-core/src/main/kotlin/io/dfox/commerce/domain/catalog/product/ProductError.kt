@@ -1,6 +1,6 @@
 package io.dfox.commerce.domain.catalog.product
 
-import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.DomainError

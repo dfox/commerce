@@ -17,6 +17,7 @@ import i18n, { apiFetch, DEFAULT_LANGUAGE, LANGUAGES } from "./i18n";
 import { formatMoney, formatMoneyInput, parseMoneyInput, type Money } from "./money";
 import { OrdersTable } from "./OrdersTable";
 import type { Photo } from "./photo";
+import { ProductPhoto } from "./ProductPhoto";
 import { pagePath, type Page } from "./paging";
 import { PageHeader } from "./PageHeader";
 import { Pager } from "./Pager";
@@ -360,6 +361,7 @@ function ProductTable({
       <table ref={ref}>
         <thead>
           <tr>
+            <th scope="col"><span className="visually-hidden">{t("products.photo")}</span></th>
             <th scope="col">{t("products.sku")}</th>
             <th scope="col">{t("products.name")}</th>
             <th scope="col" className="number">{t("products.price")}</th>
@@ -376,6 +378,7 @@ function ProductTable({
               className={product.id === selectedId ? "selected" : undefined}
               aria-current={product.id === selectedId ? "true" : undefined}
             >
+              <td><ProductPhoto photo={product.photos[0]} /></td>
               <td>{product.sku}</td>
               <td>{product.name}</td>
               <td className="number">{formatMoney(product.price)}</td>

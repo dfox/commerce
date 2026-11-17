@@ -3,13 +3,17 @@
 protocol Orders {
     import idl "common.avdl";
 
-    /** What was bought, as it was then, with its text keyed by language tag, such as "es-MX" */
+    /**
+     * What was bought, as it was then, with its text keyed by language tag, such as "es-MX". photo is
+     * the product's main photo then, and lines placed before photos have none.
+     */
     record OrderLine {
         uuid productId;
         string sku;
         map<io.dfox.commerce.avro.ProductText> translations;
         int quantity;
         io.dfox.commerce.avro.Money unitPrice;
+        union { null, uuid } photo = null;
     }
 
     record ReturnLine {

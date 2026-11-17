@@ -47,7 +47,7 @@ Whatever a context lets the others use goes in its `published` package, and that
 
 Everything else in a context is its own, so it can change without the others noticing. Domain events, such as `OrderPlaced`, stay internal.
 
-`Sku` and `ProductTranslations` are a shared kernel, published by the catalog. An order keeps what was bought exactly as the catalog described it, in every language, so it uses the catalog's types instead of copying them. A copy would mean sales writing its own version of translated text, for very little gain. The cost is that if the catalog changes how it models text, orders change how they store it too, so both contexts have to agree to the change.
+`Sku` and `ProductTranslations` are a shared kernel, published by the catalog, and so is `PhotoId`. An order keeps what was bought exactly as the catalog described it, in every language and with its main photo, so it uses the catalog's types instead of copying them. A copy would mean sales writing its own version of translated text, for very little gain. The cost is that if the catalog changes how it models text, orders change how they store it too, so both contexts have to agree to the change.
 
 Payments is upstream of sales, and sales conforms to it. `PaymentProcessor` speaks the language of card processors' APIs, with authorizations, captures and refunds, and sales simply uses that language as it is.
 

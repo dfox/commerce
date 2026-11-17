@@ -1,4 +1,5 @@
 import type { Money } from "./money";
+import type { Photo } from "./photo";
 
 type OrderLine = {
   productId: string;
@@ -8,6 +9,7 @@ type OrderLine = {
   unitPrice: Money;
   lineTotal: Money;
   returnable: number;
+  photo: Photo | null;
 };
 
 type OrderReturn = {
