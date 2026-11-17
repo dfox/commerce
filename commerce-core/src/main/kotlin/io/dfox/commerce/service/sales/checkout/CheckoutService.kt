@@ -1,5 +1,8 @@
 package io.dfox.commerce.service.sales.checkout
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.published.OrderId
 import com.github.michaelbull.result.*
@@ -414,8 +417,13 @@ class CheckoutService(
         products: Map<ProductId, Product>,
         captureId: String
     ): Checkout {
-        checkOutCart(checkout)
-        placeOrderOnce(checkout, products, captureId)
+        // The cart and the order are aggregates of their own, so they're saved at once, and the
+        // checkout last, since a checkout that's completed is one whose sale is finished
+        coroutineScope {
+            val cart = async { checkOutCart(checkout) }
+            val order = async { placeOrderOnce(checkout, products, captureId) }
+            awaitAll(cart, order)
+        }
         return completeOnce(checkout)
     }
 

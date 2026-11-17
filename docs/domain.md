@@ -225,8 +225,8 @@ A cart can hold several products, and each product is its own aggregate. A save 
 
 | Step | Recorded on the reservation | Then each product |
 |---|---|---|
-| Reserve | `ReservationRequested` (`Holding`), and `ReservationHeld` (`Active`) once every product holds its part | Holds its line, in the same order every time. If one is short, the holds already taken are released and the reservation is `Released` |
-| Pin, before paying | `ReservationPinned` | Pins its hold, so it can't run out while it's bought. If one has run out, the pins are undone and the reservation is released as expired |
+| Reserve | `ReservationRequested` (`Holding`), and `ReservationHeld` (`Active`) once every product holds its part | Holds its line, every product at once. If one is short, the holds taken are released and the reservation is `Released` |
+| Pin, before paying | `ReservationPinned` | Pins its hold, every product at once, so it can't run out while it's bought. If one has run out, the pins are undone and the reservation is released as expired |
 | Unpin, after a payment that failed | `ReservationUnpinned` | Unpins its hold |
 | Commit, once paid | `ReservationCommitted`, last | Sells its pinned hold |
 | Release, or expire | `ReservationReleased` with its reason | Releases its hold |
@@ -234,6 +234,8 @@ A cart can hold several products, and each product is its own aggregate. A save 
 Each step is recorded on the reservation first, so a step that stopped partway can be found and finished. Committing is the exception. It records the reservation last, so it's repeated until it's done.
 
 Every product's part can be repeated. Holding for the same reservation again, or releasing or selling a hold that's already gone, does nothing.
+
+The products are held and pinned at once, since each is its own aggregate and every save waits for a round trip through Kafka Streams, so a checkout of three products waits for one round trip where it would wait for three. There's a price. Two checkouts that both want the last of the same two products can each hold one and come up short on the other, so both are refused, where one after the other, in the same order, one of them would have had both. Each shopper can try again, and the race needs two carts after the last units of the same products at the same moment *(inferred: not seen)*.
 
 A crash partway through doesn't strand stock for long. Each hold runs out at the reservation's time, and the sweep releases reservations that are due, including one that stopped while `Holding`.
 

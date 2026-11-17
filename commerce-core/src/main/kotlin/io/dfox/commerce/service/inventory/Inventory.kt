@@ -15,6 +15,9 @@ import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.service.now
 import kotlin.time.Instant
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 /**
  * Inventory as the other services use it. Each product's stock is its own aggregate, and a
@@ -114,13 +117,14 @@ class Inventory(
             val _ = release(request.id, ReleaseReason.REQUESTED, at)
             return Err(InsufficientStock(shortages))
         }
-        // In the same order every time, so two requests for the same products meet the same way
-        request.lines.sortedBy { it.productId.value }.forEach { line ->
+        // Each product's stock is its own aggregate, so they're held at once, and a refusal is given
+        // as the first product's, in the same order every time, so the error doesn't depend on timing
+        val held = changeEach(request.lines.sortedBy { it.productId.value }) { line ->
             changeItem(line.productId, StockChange.Hold(request.id, line.quantity, request.expiresAt, at))
-                .getOrElse { error ->
-                    val _ = release(request.id, ReleaseReason.REQUESTED, at)
-                    return Err(error)
-                }
+        }
+        held.firstNotNullOfOrNull { it.getError() }?.let { error ->
+            val _ = release(request.id, ReleaseReason.REQUESTED, at)
+            return Err(error)
         }
         return changeReservation(request.id) { reservation -> reservation.held(at) }
     }
@@ -136,8 +140,10 @@ class Inventory(
             val _ = release(id, ReleaseReason.EXPIRED, at)
         }
         val pinned = changeReservation(id) { it.pin(at) }.getOrElse { error -> return Err(error) }
-        pinned.productIds.forEach { productId ->
-            changeItem(productId, StockChange.Pin(id, at)).getError()?.let { error ->
+        val products = pinned.productIds.sortedBy { it.value }
+        val results = changeEach(products) { productId -> changeItem(productId, StockChange.Pin(id, at)) }
+        products.zip(results).firstNotNullOfOrNull { (productId, result) -> result.getError()?.let { productId to it } }
+            ?.let { (productId, error) ->
                 if (error !is ReservationClosed) {
                     throw IllegalStateException("Could not pin $productId for $id: $error")
                 }
@@ -146,7 +152,6 @@ class Inventory(
                 val _ = release(id, ReleaseReason.EXPIRED, at)
                 return Err(error)
             }
-        }
         return Ok(pinned)
     }
 
@@ -258,6 +263,13 @@ class Inventory(
      * the product. A change that makes no event saves nothing. Unpinning, selling and releasing a hold can't
      * be refused, so for those this can't fail, and their callers discard it.
      */
+    /**
+     * [change] for each of [each], all at once, since each product's stock is its own aggregate and
+     * a save waits for a round trip, giving each one's result in the same order
+     */
+    private suspend fun <T> changeEach(each: List<T>, change: suspend (T) -> Result<Unit, InventoryError>): List<Result<Unit, InventoryError>> =
+        coroutineScope { each.map { item -> async { change(item) } }.awaitAll() }
+
     private suspend fun changeItem(productId: ProductId, change: StockChange): Result<Unit, InventoryError> =
         items.change(productId, change)
 
