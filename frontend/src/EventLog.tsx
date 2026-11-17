@@ -120,6 +120,9 @@ export type LogEvent =
       description: string;
       price: Money;
     })
+  | (Common & { type: "ProductPhotoAdded"; productId: string; photoId: string })
+  | (Common & { type: "ProductPhotoRemoved"; productId: string; photoId: string })
+  | (Common & { type: "ProductPhotosReordered"; productId: string; photos: string[] })
   // Attribute and reservation events only appear in an entity's log, not the stream
   | (AttributeEvent & { type: "AttributeCreated"; name: string })
   | (AttributeEvent & { type: "AttributeRenamed"; name: string })
@@ -391,6 +394,11 @@ export function EventDetails({ event }: { event: EventData }) {
           ]}
         />
       );
+    case "ProductPhotoAdded":
+    case "ProductPhotoRemoved":
+      return <EventFields fields={[[t("eventLog.details.photo"), event.photoId.slice(0, 8)]]} />;
+    case "ProductPhotosReordered":
+      return <EventFields fields={[[t("eventLog.details.photos"), event.photos.map((photo) => photo.slice(0, 8)).join(", ")]]} />;
     case "AttributeCreated":
     case "AttributeRenamed":
       return <EventFields fields={[[t("eventLog.details.name"), event.name]]} />;

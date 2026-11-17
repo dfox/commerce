@@ -1,0 +1,27 @@
+[ {
+  "type" : "record",
+  "name" : "ProductPhotoRemoved",
+  "namespace" : "io.dfox.commerce.avro.products",
+  "fields" : [ {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "photoId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  } ]
+} ]

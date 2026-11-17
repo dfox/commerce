@@ -36,6 +36,8 @@ import io.dfox.commerce.api.UpdateCartItemQuantity
 import io.dfox.commerce.api.productCursor
 import io.dfox.commerce.api.toApi
 import io.dfox.commerce.service.sales.cart.CartService
+import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.service.catalog.photo.PhotoService
 import io.dfox.commerce.service.sales.cart.CartServiceError
 import io.dfox.commerce.service.sales.cart.CartView
 import io.dfox.commerce.service.sales.checkout.CheckoutService
@@ -50,8 +52,18 @@ import io.ktor.server.util.*
 /** What a shopper does: browse products, fill a cart and check it out */
 fun Route.shopRoutes(
     cartService: CartService,
-    checkoutService: CheckoutService
+    checkoutService: CheckoutService,
+    photoService: PhotoService
 ) {
+    // A photo never changes, so a browser, or anything between, can keep it for good
+    get("/photos/{id}") {
+        val id = call.pathId("id", ::PhotoId)
+        val photo = photoService.findPhoto(id) ?: return@get call.respond(HttpStatusCode.NotFound)
+
+        call.response.header(HttpHeaders.CacheControl, "public, max-age=31536000, immutable")
+        call.respondBytes(photo.bytes(), ContentType.parse(photo.type.mediaType))
+    }
+
     post("/carts") {
         cartService.createCart().mapBoth(
             success = { cart -> call.respond(HttpStatusCode.Created, cart.toApi(call.languages())) },

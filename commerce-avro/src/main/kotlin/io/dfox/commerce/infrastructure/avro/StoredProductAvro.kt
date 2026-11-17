@@ -19,6 +19,7 @@ object StoredProductAvro : StoredMapping<Product> {
             .setTranslations(value.translations.toAvro())
             .setAttributes(value.attributes.toAvro())
             .setPrice(value.price.toAvro())
+            .setPhotos(value.photos.toAvro())
             .build()
 
     override fun fromAvro(record: Any): Result<Product, EventDecodeFailed> =
@@ -30,7 +31,8 @@ object StoredProductAvro : StoredMapping<Product> {
                     sku = record.sku.toSku().bind(),
                     translations = record.translations.toTranslations().bind(),
                     attributes = record.attributes.toAttributes().bind(),
-                    price = record.price.toMoney().bind()
+                    price = record.price.toMoney().bind(),
+                    photos = record.photos.toPhotoIds()
                 )
             }
             else -> unknown(record)

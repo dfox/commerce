@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain.catalog.product
 
+import io.dfox.commerce.domain.catalog.photo.PhotoId
 import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.DomainError
@@ -20,3 +21,16 @@ data class ProductVersionConflict(
     val currentVersion: Int,
     val sequenceNumber: Int
 ): ProductRepositoryError
+
+data class PhotoAlreadyAdded(val productId: ProductId, val photoId: PhotoId): ProductError
+
+data class PhotoLimitReached(val productId: ProductId, val maxPhotos: Int): ProductError
+
+data class PhotoNotOnProduct(val productId: ProductId, val photoId: PhotoId): ProductError
+
+/** A new order must hold each of the product's [photos] once, and nothing else, as [requested] didn't */
+data class PhotoOrderMismatch(
+    val productId: ProductId,
+    val photos: List<PhotoId>,
+    val requested: List<PhotoId>
+): ProductError

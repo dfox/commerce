@@ -3,6 +3,7 @@ package io.dfox.commerce.service.backoffice
 import io.dfox.commerce.domain.inventory.InventoryError
 import io.dfox.commerce.domain.catalog.attribute.AttributeError
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.photo.PhotoId
 import io.dfox.commerce.domain.catalog.product.ProductError
 import io.dfox.commerce.validation.ValidationError
 import io.dfox.commerce.service.ProductShortage
@@ -30,6 +31,9 @@ sealed interface AdminServiceError : ServiceError {
 
     /** A product was given values for attributes that don't exist, which the product alone can't know */
     data class AttributesNotFound(val attributeIds: Set<AttributeId>): AdminServiceError
+
+    /** A product was given photos that were never uploaded, which the product alone can't know */
+    data class PhotosNotFound(val photoIds: Set<PhotoId>): AdminServiceError
 
     /** Unlike the domain's, this names the product, so that the message can say which it is */
     data class InsufficientStock(val shortages: List<ProductShortage>): AdminServiceError

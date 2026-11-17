@@ -21,6 +21,11 @@ import io.dfox.commerce.domain.catalog.attribute.Attribute
 import io.dfox.commerce.domain.catalog.attribute.AttributeAlreadyExists
 import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
 import io.dfox.commerce.domain.catalog.product.ProductRepository
+import io.dfox.commerce.domain.catalog.photo.Photo
+import io.dfox.commerce.domain.catalog.photo.PhotoStore
+import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.service.catalog.photo.PhotoService
 import io.dfox.commerce.service.now
 import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.service.reporting.ProductSalesReport
@@ -65,6 +70,8 @@ open class Dependencies(
     val topics: Topics,
     // Where the product search keeps products, which it can build again from their topic
     searchIndex: SearchIndex,
+    // Where photos' files are kept, which only their products' events name
+    val photoStore: PhotoStore,
     // What saves every aggregate, and answers the payment processor's calls, through Kafka Streams
     val aggregates: StreamsAggregates,
     // The sales the admin reads, which keeps itself up to date from sales' log
@@ -153,8 +160,11 @@ open class Dependencies(
         orderRepository,
         salesReport,
         messaging,
+        photoStore,
         serviceLog = serviceLog("admin")
     )
+
+    val photoService = PhotoService(photoStore, serviceLog("photo"))
 
     /** Any entity's log, and the entity at each version in it, for the admin page */
     val entityHistoryService = EntityHistoryService(
@@ -246,7 +256,8 @@ open class Dependencies(
      * job does, so a node that takes over the sweeping finishes a seed that stopped part way, such
      * as when the node seeding a first start went. Everything is saved in its topic, so a later
      * seed finds the data already there: a product whose SKU or ID is taken was seeded before, and
-     * is passed over. Its stock is received only if it has never had any, which the product's task
+     * is passed over, and a photo that's stored, or a product that has it, isn't stored or added
+     * again. Its stock is received only if it has never had any, which the product's task
      * checks as it runs the command, so a seed can be repeated, even by two nodes at once, without
      * receiving it twice. The others read what's saved, from their own copy of every aggregate.
      *
@@ -312,9 +323,29 @@ open class Dependencies(
             }
         }
         if (seeded != null) {
+            seedPhoto(seeded, product.photo)
             seed.stockBySku[product.sku]?.let { quantity ->
                 inventory.receiveFirst(seeded, quantity, now()).unwrap()
             }
+        }
+    }
+
+    /**
+     * Stores [photo], unless an earlier seed did, and adds it to the product [id], unless it has it.
+     * It's saved as the same event an admin's change would be. If another node seeding at the same
+     * time added it first, the version conflict that this save meets is that node's, so it's left.
+     */
+    private suspend fun seedPhoto(id: ProductId, photo: FixturePhoto) {
+        if (!photoStore.contains(photo.id)) {
+            photoStore.save(photo.id, Photo.of(photo.bytes()).unwrap())
+        }
+        val product = productRepository.findById(id) ?: throw IllegalStateException("Product $id was seeded but isn't there")
+        if (photo.id in product.photos) {
+            return
+        }
+        val saved = productRepository.save(product.addPhoto(photo.id, now()).unwrap())
+        if (saved.getError() !is ProductVersionConflict) {
+            saved.unwrap()
         }
     }
 }

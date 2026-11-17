@@ -42,6 +42,9 @@ import io.dfox.commerce.domain.payments.PaymentUnavailable
 import io.dfox.commerce.domain.payments.PaymentVoided
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.product.ProductUpdated
+import io.dfox.commerce.domain.catalog.product.ProductPhotoAdded
+import io.dfox.commerce.domain.catalog.product.ProductPhotoRemoved
+import io.dfox.commerce.domain.catalog.product.ProductPhotosReordered
 import io.dfox.commerce.domain.inventory.StockCommitted
 import io.dfox.commerce.domain.inventory.StockReceived
 import io.dfox.commerce.domain.inventory.StockReleased
@@ -343,6 +346,28 @@ sealed class Event(val type: String) {
         val price: Money
     ): Event("ProductUpdated")
 
+    data class ProductPhotoAdded(
+        val productId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val photoId: Uuid
+    ): Event("ProductPhotoAdded")
+
+    data class ProductPhotoRemoved(
+        val productId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val photoId: Uuid
+    ): Event("ProductPhotoRemoved")
+
+    /** [photos] are every one of the product's photos, in their new order */
+    data class ProductPhotosReordered(
+        val productId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val photos: List<Uuid>
+    ): Event("ProductPhotosReordered")
+
     // Attribute and reservation events aren't on the stream, only in an entity's log
     data class AttributeCreated(
         val attributeId: Uuid,
@@ -583,6 +608,12 @@ fun ProductEvent.toApi(): Event =
                     price = price.toApi()
                 )
             }
+        is ProductPhotoAdded ->
+            Event.ProductPhotoAdded(productId = productId.value, sequenceNumber, createdAt, photoId = photoId.value)
+        is ProductPhotoRemoved ->
+            Event.ProductPhotoRemoved(productId = productId.value, sequenceNumber, createdAt, photoId = photoId.value)
+        is ProductPhotosReordered ->
+            Event.ProductPhotosReordered(productId = productId.value, sequenceNumber, createdAt, photos = photos.map { it.value })
     }
 
 fun OrderEvent.toApi(): Event =

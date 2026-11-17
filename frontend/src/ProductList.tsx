@@ -8,7 +8,9 @@ import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
 import { pagePath, type Page } from "./paging";
 import { Pager } from "./Pager";
+import type { Photo } from "./photo";
 import { PickedValues } from "./PickedValues";
+import { ProductPhoto } from "./ProductPhoto";
 import { SearchBox } from "./SearchBox";
 import { useCollapsed } from "./useCollapsed";
 import { useFacets } from "./useFacets";
@@ -23,6 +25,7 @@ type Product = {
   description: string;
   price: Money;
   available: number;
+  photos: Photo[];
 };
 
 async function fetchProducts(
@@ -105,6 +108,7 @@ export function ProductList({
                 <table ref={tableRef}>
                   <thead>
                     <tr>
+                      <th scope="col"><span className="visually-hidden">{t("products.photo")}</span></th>
                       <th scope="col">{t("products.sku")}</th>
                       <th scope="col">{t("products.name")}</th>
                       <th scope="col">{t("products.description")}</th>
@@ -117,6 +121,7 @@ export function ProductList({
                   <tbody>
                     {state.items.map((product) => (
                       <tr key={product.id}>
+                        <td><ProductPhoto photos={product.photos} /></td>
                         <td>{product.sku}</td>
                         <td>{product.name}</td>
                         <td>{product.description}</td>

@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#81**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#84**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -327,6 +327,18 @@ A node now answers 503 until its Kafka Streams and sales report run, so nothing 
 **Direction.** Ports owned by sales, such as "what's available", with adapters in infrastructure, would close this, at the cost of a translation layer for every cross-context call.
 
 ### Frontend and API
+
+#### #82. A photo that's uploaded but never added stays in the store
+
+**Open** · Catalog
+
+Adding a photo is two requests: the file is uploaded, and then a product adds its ID. An admin who uploads a file and then closes the page, or whose add is refused, leaves a file that no product names, and nothing ever removes it. Photos are never deleted, since an earlier version of a product can name one, so a sweep could only remove a file that no version of any product has ever named, and only once it's old enough that an add can't still be on its way. The products topic holds every version, so a sweep could read it, as the search does when it's built again, and compare it with the bucket.
+
+#### #83. Lists load each photo at full size
+
+**Open** · Frontend
+
+A list shows each product's photo at 4rem across, but loads the file as it was uploaded, which can be up to 5 MB. The placeholders are small, so the seeded shop doesn't notice, but a page of real photos would load slowly. Making a smaller copy of each photo when it's uploaded, and serving it at a URL of its own, would fix it, at the cost of a step that can fail between storing the file and adding it.
 
 #### #46. A facet lists only its 20 most common values
 

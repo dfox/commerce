@@ -44,6 +44,7 @@ include(
     "commerce-kafka",
     "commerce-search",
     "commerce-opensearch",
+    "commerce-s3",
     "commerce-infrastructure",
     "commerce-http",
     "commerce-shoppers",

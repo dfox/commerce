@@ -8,24 +8,24 @@ This page gives you the design in brief. The [`docs/`](docs) folder goes through
 
 ## Quick start
 
-The shop runs on Kafka and OpenSearch, which Docker starts for you, so you need Java and Docker.
+The shop runs on Kafka, OpenSearch and SeaweedFS, which Docker starts for you, so you need Java and Docker.
 
 | To | You need |
 |---|---|
 | Build | A JDK, version 17 or later, which Gradle needs to run. Gradle downloads JDK 21 for the build if it can't find one, and Node for the frontend, so you needn't install either |
-| Run `./gradlew check` | Docker, running, since the tests start Kafka and OpenSearch in containers. On Linux, your user must be able to use Docker without `sudo`, such as by being in the `docker` group |
-| Run the server, one or as a cluster | Docker with Compose, either as Docker's plugin (`docker compose`) or as a command of its own (`docker-compose`), as Homebrew installs it on a Mac, and bash for the scripts, where the bash 3.2 that comes with macOS will do. Compose starts Kafka, OpenSearch and the cluster's balancer, so they needn't be installed |
+| Run `./gradlew check` | Docker, running, since the tests start Kafka, OpenSearch and SeaweedFS in containers. On Linux, your user must be able to use Docker without `sudo`, such as by being in the `docker` group |
+| Run the server, one or as a cluster | Docker with Compose, either as Docker's plugin (`docker compose`) or as a command of its own (`docker-compose`), as Homebrew installs it on a Mac, and bash for the scripts, where the bash 3.2 that comes with macOS will do. Compose starts Kafka, OpenSearch, SeaweedFS and the cluster's balancer, so they needn't be installed |
 
 The first build downloads Gradle, the dependencies, Node and perhaps a JDK, so it needs an internet connection and takes a few minutes.
 
 | Task | Description |
 |---|---|
-| `./start.sh` | Run the server. The shop is at http://localhost:8080/ and the admin page at http://localhost:8080/admin. It starts the broker and OpenSearch with `docker compose up -d`, waits for them, and runs `KAFKA_BOOTSTRAP_SERVERS=localhost:9092 OPENSEARCH_URL=http://localhost:9200 ./gradlew run`. The server refuses to start without both. Everything is saved in the topics, which are kept between starts, and Kafka Streams rebuilds its stores from them when a server starts again. OpenSearch keeps the product search, which has no volume, since it's built again from the products topic whenever it's empty. `./reset.sh` starts afresh, and `docker compose down -v` deletes Kafka's data. `COMMERCE_PORT` sets the port, 8080 unless it's set, and the server's metrics are on the port 1000 above it. `--telemetry` also starts Prometheus and Grafana, with a dashboard on http://localhost:3000, as [Telemetry](docs/telemetry.md) explains. See [Running as a cluster](docs/cluster.md). With `COMMERCE_DEBUG_PROBES` set, `kill -5` makes the server write where its coroutines wait, as [Shoppers](docs/shoppers.md#seeing-what-requests-wait-on) explains |
-| `./start-cluster.sh` | Run three servers on Kafka and OpenSearch, as a cluster, on ports 8081 to 8083 with a balancer in front of them on port 8080, so the shop and admin page are where they always are. Their logs are in `build/cluster`, and Ctrl-C stops them. `--telemetry` starts Prometheus and Grafana too. See [Running as a cluster](docs/cluster.md) |
+| `./start.sh` | Run the server. The shop is at http://localhost:8080/ and the admin page at http://localhost:8080/admin. It starts the broker, OpenSearch and SeaweedFS with `docker compose up -d`, waits for them, and runs `./gradlew run` with `KAFKA_BOOTSTRAP_SERVERS`, `OPENSEARCH_URL`, and `S3_URL`, `S3_ACCESS_KEY` and `S3_SECRET_KEY` saying where they are. The server refuses to start without them. Everything is saved in the topics, which are kept between starts, and Kafka Streams rebuilds its stores from them when a server starts again. OpenSearch keeps the product search, which has no volume, since it's built again from the products topic whenever it's empty. SeaweedFS keeps the photos' files, in a volume, since nothing else has them. `./reset.sh` starts afresh, and `docker compose down -v` deletes Kafka's data. `COMMERCE_PORT` sets the port, 8080 unless it's set, and the server's metrics are on the port 1000 above it. `--telemetry` also starts Prometheus and Grafana, with a dashboard on http://localhost:3000, as [Telemetry](docs/telemetry.md) explains. See [Running as a cluster](docs/cluster.md). With `COMMERCE_DEBUG_PROBES` set, `kill -5` makes the server write where its coroutines wait, as [Shoppers](docs/shoppers.md#seeing-what-requests-wait-on) explains |
+| `./start-cluster.sh` | Run three servers on Kafka, OpenSearch and SeaweedFS, as a cluster, on ports 8081 to 8083 with a balancer in front of them on port 8080, so the shop and admin page are where they always are. Their logs are in `build/cluster`, and Ctrl-C stops them. `--telemetry` starts Prometheus and Grafana too. See [Running as a cluster](docs/cluster.md) |
 | `./reset.sh` | Clear the application's topics, consumer groups and search index, and Prometheus' data, for a fresh start. A server never clears them itself, since with several nodes one would delete them from under the others. It refuses while a server is running on port 8080. Kafka's container and volume are kept |
 | `./shoppers.sh --target http://localhost:8080` | Send simulated shoppers, and an admin who edits products, to a shop that's running, to watch it at work. `--profile heavy` or `--ramp` turns the traffic up for a stress test, and a report shows how each route kept up. See [Shoppers](docs/shoppers.md) |
 | `./bench.sh before=HEAD~1 after=HEAD` | Compare builds or JVM options under the same load: each run starts a fresh cluster, warms it up and sends the same shoppers, and the settings take turns over several rounds, so a difference that every round agrees on can be believed. It deletes the shop's data on each run. See [Shoppers](docs/shoppers.md#comparing-settings) |
-| `./gradlew check` | Run every module's tests, the architecture rules and the frontend's tests and type check. The tests start Kafka and OpenSearch in Docker, so Docker must be running |
+| `./gradlew check` | Run every module's tests, the architecture rules and the frontend's tests and type check. The tests start Kafka, OpenSearch and SeaweedFS in Docker, so Docker must be running |
 | `./gradlew build` | Build the project |
 
 Gradle builds the frontend itself. If you're working on the frontend, [Build and test](docs/build-and-test.md) explains how.
@@ -72,6 +72,7 @@ Layering rules tend to erode when the only thing holding them up is convention. 
 | `commerce-kafka` | `infrastructure.messaging.kafka`: `KafkaTopics`, a `KafkaEventLog` for each topic, `StreamsAggregates`, which saves the aggregates that have moved to Kafka Streams as commands, so far every aggregate, `StreamsPaymentProcessor`, the fake payment processor answering its calls through Streams, and `StreamsProductSalesReport`, the sales report on Kafka Streams | `commerce-messaging`, `commerce-avro`, `commerce-fakepayments`, Kafka, Kafka Streams |
 | `commerce-search` | `infrastructure.search`: the `SearchIndex` port, where read models keep documents to be searched, and `SearchText`, which every index reads text with. Its test fixtures hold `SearchIndexContract`, which every index must pass | coroutines |
 | `commerce-opensearch` | `infrastructure.search.opensearch`: `OpenSearchIndex`, the search index on OpenSearch, spoken to over its REST API, which `OPENSEARCH_URL` locates. Its test fixtures hold `OpenSearchTestServer` | `commerce-search`, Jackson |
+| `commerce-s3` | `infrastructure.catalog.photo.s3`: `S3PhotoStore`, where photos' files are kept, on SeaweedFS or any store that speaks S3, signing its own requests, which `S3_URL` locates. Its test fixtures hold `S3TestServer` | `commerce-core` |
 | `commerce-http` | `http`: routes and serialization<br>`api`: wire types and domain-to-wire mapping<br>the React frontend's build | `commerce-core`, Ktor, Jackson |
 | `commerce-infrastructure` | `infrastructure`: periodic jobs, the subscriptions, and `IndexedProductSearch`, which keeps products in a search index. Its test fixtures hold `TestServers`, which gives a test its own topics, search index and aggregates, and the helpers for reading topics | `commerce-messaging`, `commerce-search`, Jackson |
 | `commerce-shoppers` | `shoppers`: simulated shoppers and an admin who use the shop over HTTP, for a demo or a stress test, and the report of how it kept up | `commerce-http`, for its wire types, Ktor's client |
@@ -85,7 +86,7 @@ The most important module is `commerce-core`, because it holds the business logi
 
 `commerce-infrastructure` holds the subscriptions and everything else that runs the services on topics. It doesn't know about Kafka or OpenSearch, only the ports. Its tests run on the real servers, each test with topics, a search index and the aggregates' topology of its own from `TestServers`.
 
-`commerce-app` puts it all together, and it's the only module that chooses Kafka and OpenSearch. `Dependencies` is a plain class that builds the repositories and services. It takes the repositories as default arguments, so a test can swap one out. Its `seedShop` seeds the data it's given, which a node does once its server has started, using the same events as anything else: the 12 products in `Fixtures` for tests, and a running server adds the few hundred in `catalog.json`, read by `Catalog`, so that search has something to find.
+`commerce-app` puts it all together, and it's the only module that chooses Kafka, OpenSearch and the photo store. `Dependencies` is a plain class that builds the repositories and services. It takes the repositories as default arguments, so a test can swap one out. Its `seedShop` seeds the data it's given, which a node does once its server has started, using the same events as anything else: the 12 products in `Fixtures` for tests, and a running server adds the few hundred in `catalog.json`, read by `Catalog`, so that search has something to find.
 
 There are some rules the compiler can't check, such as no `var` in the domain and no `unwrap` in main code. `SourceRulesTest` checks those, as [Build and test](docs/build-and-test.md#architecture-rules) explains.
 
@@ -162,7 +163,7 @@ Each part of the design has its own document. If you're new to the code, the dom
 
 | Document | Covers |
 |---|---|
-| [Domain model](docs/domain.md) | Aggregates, commands and events, always-valid objects, validation, money, products and languages, stock |
+| [Domain model](docs/domain.md) | Aggregates, commands and events, always-valid objects, validation, money, products and languages, photos, stock |
 | [Bounded contexts](docs/contexts.md) | The contexts, the map between them, the shared kernel and the rule that checks it |
 | [Processes across contexts](docs/processes.md) | Orchestration and choreography, topics as the store, subscriptions, what reacts to what, how a save works on Kafka Streams, and moving to Pulsar |
 | [Checkout](docs/checkout.md) | The checkout and its reservation, starting and completing, payment, idempotency, expiry |

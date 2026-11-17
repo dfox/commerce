@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain.catalog.product
 
+import io.dfox.commerce.domain.catalog.photo.PhotoId
 import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
@@ -428,5 +429,85 @@ class ProductTest {
                 )
             )
         )
+    }
+
+    /** [product] with [photos] added in order */
+    private fun withPhotos(photos: List<PhotoId>): Product =
+        photos.fold(product()) { product, photo -> product.applyEvent(product.addPhoto(photo, at).unwrap()) }
+
+    @Test
+    fun testAPhotoIsAddedAfterTheOthersSoTheFirstStaysTheMainOne() {
+        val first = PhotoId.random()
+        val second = PhotoId.random()
+
+        val product = withPhotos(listOf(first, second))
+
+        assertEquals(listOf(first, second), product.photos)
+        assertEquals(2, product.version)
+    }
+
+    @Test
+    fun testAPhotoCannotBeAddedTwice() {
+        val photo = PhotoId.random()
+
+        assertEquals(PhotoAlreadyAdded(id, photo), withPhotos(listOf(photo)).addPhoto(photo, at).getError())
+    }
+
+    @Test
+    fun testAProductHoldsAtMostItsLimitOfPhotos() {
+        val full = withPhotos(List(Product.MAX_PHOTOS) { PhotoId.random() })
+
+        assertEquals(PhotoLimitReached(id, Product.MAX_PHOTOS), full.addPhoto(PhotoId.random(), at).getError())
+    }
+
+    @Test
+    fun testRemovingAPhotoKeepsTheOthersInOrder() {
+        val first = PhotoId.random()
+        val second = PhotoId.random()
+        val third = PhotoId.random()
+        val product = withPhotos(listOf(first, second, third))
+
+        val removed = product.removePhoto(second, at).unwrap()
+
+        assertEquals(ProductPhotoRemoved(id, sequenceNumber = 4, createdAt = at, second), removed)
+        assertEquals(listOf(first, third), product.applyEvent(removed).photos)
+    }
+
+    @Test
+    fun testOnlyAPhotoTheProductHasCanBeRemoved() {
+        val photo = PhotoId.random()
+
+        assertEquals(PhotoNotOnProduct(id, photo), product().removePhoto(photo, at).getError())
+    }
+
+    @Test
+    fun testReorderingShowsThePhotosInTheNewOrder() {
+        val first = PhotoId.random()
+        val second = PhotoId.random()
+        val product = withPhotos(listOf(first, second))
+
+        val reordered = assertNotNull(product.reorderPhotos(listOf(second, first), at).unwrap())
+
+        assertEquals(listOf(second, first), product.applyEvent(reordered).photos)
+    }
+
+    @Test
+    fun testReorderingIntoTheSameOrderDecidesNothing() {
+        val first = PhotoId.random()
+        val second = PhotoId.random()
+
+        assertNull(withPhotos(listOf(first, second)).reorderPhotos(listOf(first, second), at).unwrap())
+    }
+
+    @Test
+    fun testANewOrderMustHoldEachPhotoOnceAndNothingElse() {
+        val first = PhotoId.random()
+        val second = PhotoId.random()
+        val other = PhotoId.random()
+        val product = withPhotos(listOf(first, second))
+
+        listOf(listOf(first), listOf(first, first), listOf(first, other), listOf(first, second, other)).forEach { order ->
+            assertEquals(PhotoOrderMismatch(id, listOf(first, second), order), product.reorderPhotos(order, at).getError())
+        }
     }
 }

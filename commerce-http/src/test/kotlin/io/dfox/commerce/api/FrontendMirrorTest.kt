@@ -22,6 +22,10 @@ import io.dfox.commerce.service.backoffice.EntityVersionView
 import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.product.ProductUpdated
+import io.dfox.commerce.domain.catalog.product.ProductPhotoAdded
+import io.dfox.commerce.domain.catalog.product.ProductPhotoRemoved
+import io.dfox.commerce.domain.catalog.product.ProductPhotosReordered
+import io.dfox.commerce.domain.catalog.photo.PhotoId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductText
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
@@ -104,6 +108,7 @@ class FrontendMirrorTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val productId = ProductId.random()
+    private val photoId = PhotoId.random()
     private val cartId = CartId.random()
     private val checkoutId = CheckoutId.random()
     private val orderId = OrderId.random()
@@ -167,6 +172,13 @@ class FrontendMirrorTest {
             ApiError.InvalidAttribute(listOf(FieldProblem.MissingKey("names", expected = "en"))),
             ApiError.AttributeChanged,
             ApiError.AttributesNotFound(listOf(Uuid.random())),
+            ApiError.UnsupportedPhotoType,
+            ApiError.PhotoTooLarge(maxSize = 5242880),
+            ApiError.PhotosNotFound(listOf(Uuid.random())),
+            ApiError.PhotoAlreadyAdded,
+            ApiError.PhotoLimitReached(maxPhotos = 8),
+            ApiError.PhotoNotOnProduct,
+            ApiError.InvalidPhotoOrder,
             ApiError.OrderChanged,
             ApiError.NothingToReturn,
             ApiError.ReturnRequestReused,
@@ -254,7 +266,10 @@ class FrontendMirrorTest {
                 translations,
                 attributes = ProductAttributes.NONE,
                 price = twenty
-            )
+            ),
+            ProductPhotoAdded(productId, sequenceNumber = 2, createdAt = at, photoId),
+            ProductPhotoRemoved(productId, sequenceNumber = 3, createdAt = at, photoId),
+            ProductPhotosReordered(productId, sequenceNumber = 4, createdAt = at, listOf(PhotoId.random(), photoId))
         ).map { it.toApi() }
 
     private fun orderEvents() =

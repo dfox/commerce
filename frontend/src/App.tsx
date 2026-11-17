@@ -7,6 +7,8 @@ import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
 import { PageHeader } from "./PageHeader";
 import { describeChange, type ProductChange } from "./productChange";
+import type { Photo } from "./photo";
+import { ProductPhoto } from "./ProductPhoto";
 import { ProductList, useProducts } from "./ProductList";
 import type { Picked } from "./facets";
 import { useCollapsed } from "./useCollapsed";
@@ -48,6 +50,7 @@ type CartItem = {
   updatedAt: string;
   // What's different about the product since it was added or last acknowledged
   changes: ProductChange[];
+  photos: Photo[];
 };
 
 type Cart = {
@@ -614,6 +617,7 @@ function CartItems({
     <ul ref={listRef} className="cart-items">
       {newestFirst.map((item, index) => (
         <li key={item.productId} className="cart-item">
+          <ProductPhoto photos={item.photos} />
           <div className="cart-item-details">
             <h3 id={`item-${item.productId}`} className="cart-item-name" tabIndex={-1}>
               {item.name}

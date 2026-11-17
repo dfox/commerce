@@ -110,4 +110,76 @@
       } ]
     }
   } ]
+}, {
+  "type" : "record",
+  "name" : "Product",
+  "namespace" : "io.dfox.commerce.avro.stored",
+  "doc" : "With its text keyed by language tag, such as \"es-MX\", and its attributes' values by attribute ID",
+  "fields" : [ {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "version",
+    "type" : "int"
+  }, {
+    "name" : "sku",
+    "type" : "string"
+  }, {
+    "name" : "translations",
+    "type" : {
+      "type" : "map",
+      "values" : {
+        "type" : "record",
+        "name" : "ProductText",
+        "namespace" : "io.dfox.commerce.avro",
+        "doc" : "A product's name and description in one language",
+        "fields" : [ {
+          "name" : "name",
+          "type" : "string"
+        }, {
+          "name" : "description",
+          "type" : "string"
+        } ]
+      }
+    }
+  }, {
+    "name" : "attributes",
+    "type" : {
+      "type" : "map",
+      "values" : {
+        "type" : "array",
+        "items" : "string"
+      }
+    },
+    "default" : { }
+  }, {
+    "name" : "price",
+    "type" : {
+      "type" : "record",
+      "name" : "Money",
+      "namespace" : "io.dfox.commerce.avro",
+      "doc" : "An exact amount as a decimal string, such as \"20.00\", in an ISO 4217 currency, such as \"USD\"",
+      "fields" : [ {
+        "name" : "amount",
+        "type" : "string"
+      }, {
+        "name" : "currency",
+        "type" : "string"
+      } ]
+    }
+  }, {
+    "name" : "photos",
+    "type" : {
+      "type" : "array",
+      "items" : {
+        "type" : "string",
+        "logicalType" : "uuid"
+      }
+    },
+    "doc" : "In the order they show. Products kept before photos have none.",
+    "default" : [ ]
+  } ]
 } ]

@@ -4,14 +4,18 @@ import io.dfox.commerce.service.sales.cart.ProductView
 import java.util.Locale
 import kotlin.uuid.Uuid
 
-/** [name] and [description] are in the language that the client asked for, if the product has it. */
+/**
+ * [name] and [description] are in the language that the client asked for, if the product has it.
+ * [photos] are in their order, so the first is the one to show in a list.
+ */
 data class Product(
     val id: Uuid,
     val sku: String,
     val name: String,
     val description: String,
     val price: Money,
-    val available: Int
+    val available: Int,
+    val photos: List<Photo>
 )
 
 fun ProductView.toApi(languages: List<Locale.LanguageRange>): Product {
@@ -22,6 +26,7 @@ fun ProductView.toApi(languages: List<Locale.LanguageRange>): Product {
         name = text.name,
         description = text.description,
         price = product.price.toApi(),
-        available
+        available,
+        photos = product.photos.toApi(text.name)
     )
 }

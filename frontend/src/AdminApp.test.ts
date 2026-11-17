@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { editableTexts, filledInTexts, languagesWithProblems } from "./AdminApp";
+import { editableTexts, filledInTexts, languagesWithProblems, movedPhotos } from "./AdminApp";
 
 describe("editableTexts", () => {
   test("offers every language as well as any the product already has", () => {
@@ -43,5 +43,21 @@ describe("languagesWithProblems", () => {
       ]),
       [],
     );
+  });
+});
+
+describe("movedPhotos", () => {
+  test("moves a photo one place earlier, keeping the others in order", () => {
+    assert.deepEqual(movedPhotos(["a", "b", "c"], 2, -1), ["a", "c", "b"]);
+  });
+
+  test("moves a photo one place later, so the first can stop being the main one", () => {
+    assert.deepEqual(movedPhotos(["a", "b", "c"], 0, 1), ["b", "a", "c"]);
+  });
+
+  test("leaves the photos it was given as they were", () => {
+    const photos = ["a", "b"];
+    movedPhotos(photos, 0, 1);
+    assert.deepEqual(photos, ["a", "b"]);
   });
 });

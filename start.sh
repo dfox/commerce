@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs the application with its topics on Kafka and the product search on OpenSearch: starts them
+# Runs the application with its topics on Kafka, the product search on OpenSearch and the photos on
+# SeaweedFS: starts them
 # from compose.yaml, waits until they answer, and then runs the server. The topics are where
 # everything is saved, so a restart carries on from where the last run left off, with Kafka Streams
 # rebuilding its stores from their changelogs. Run ./reset.sh first to start afresh, or
@@ -32,6 +33,9 @@ wait_for() {
 
 wait_for "Kafka on localhost:9092" kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
 wait_for "OpenSearch on localhost:9200" opensearch curl -sf localhost:9200/_cluster/health
+# Inside the container localhost is IPv6 first, and SeaweedFS listens only on IPv4
+wait_for "SeaweedFS on localhost:8333" seaweedfs nc -z 127.0.0.1 8333
 
 exec env KAFKA_BOOTSTRAP_SERVERS=localhost:9092 OPENSEARCH_URL=http://localhost:9200 \
+  S3_URL=http://localhost:8333 S3_ACCESS_KEY=commerce S3_SECRET_KEY=commerce-secret \
   ./gradlew run

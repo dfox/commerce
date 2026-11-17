@@ -16,6 +16,7 @@ import { ErrorBands, useErrorBands } from "./ErrorBands";
 import i18n, { apiFetch, DEFAULT_LANGUAGE, LANGUAGES } from "./i18n";
 import { formatMoney, formatMoneyInput, parseMoneyInput, type Money } from "./money";
 import { OrdersTable } from "./OrdersTable";
+import type { Photo } from "./photo";
 import { pagePath, type Page } from "./paging";
 import { PageHeader } from "./PageHeader";
 import { Pager } from "./Pager";
@@ -44,6 +45,7 @@ type AdminProduct = {
   attributes: ProductAttribute[];
   price: Money;
   stock: { onHand: number; reserved: number; available: number };
+  photos: Photo[];
 };
 
 type Selection = { kind: "edit"; id: string } | { kind: "new" } | null;
@@ -115,6 +117,45 @@ function updateProduct(id: string, version: number, fields: ProductFields): Prom
     { version, ...fields },
     i18n.t("errors.updateProduct"),
   );
+}
+
+// The file goes as it is, and the server judges its type from its bytes
+async function uploadPhoto(file: File): Promise<string> {
+  const response = await apiFetch("/admin/photos", {
+    method: "POST",
+    headers: { "Content-Type": file.type || "application/octet-stream" },
+    body: file,
+  });
+  if (!response.ok) {
+    throw await responseError(response, i18n.t("errors.uploadPhoto"));
+  }
+  const uploaded: { id: string } = await response.json();
+  return uploaded.id;
+}
+
+function addPhoto(id: string, version: number, photoId: string): Promise<AdminProduct> {
+  return sendProduct("POST", `/admin/products/${id}/photos`, { version, photoId }, i18n.t("errors.addPhoto"));
+}
+
+function removePhoto(id: string, version: number, photoId: string): Promise<AdminProduct> {
+  return sendProduct(
+    "POST",
+    `/admin/products/${id}/photos/${photoId}/remove`,
+    { version },
+    i18n.t("errors.removePhoto"),
+  );
+}
+
+function reorderPhotos(id: string, version: number, photos: string[]): Promise<AdminProduct> {
+  return sendProduct("PUT", `/admin/products/${id}/photos`, { version, photos }, i18n.t("errors.reorderPhotos"));
+}
+
+/** [photos] with the one at [index] moved [by] places, which the caller keeps within the list */
+export function movedPhotos(photos: string[], index: number, by: number): string[] {
+  const order = [...photos];
+  const [moved] = order.splice(index, 1);
+  order.splice(index + by, 0, moved);
+  return order;
 }
 
 function changeStock(id: string, change: "receive" | "remove", quantity: number): Promise<AdminProduct> {
@@ -384,6 +425,7 @@ function ProductPanel({
       <h2 ref={headingRef} tabIndex={-1}>{product?.name ?? t("admin.newProduct")}</h2>
       <div className="scrollable">
         <ProductForm product={product} disabled={disabled} run={run} onError={onError} onCreated={onCreated} />
+        {product && <PhotoControls product={product} disabled={disabled} run={run} />}
         {product && <StockControls product={product} disabled={disabled} run={run} />}
         {product && <ProductHistory productId={product.id} version={product.version} onError={onError} />}
       </div>
@@ -637,6 +679,105 @@ function ProductForm({
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * The product's photos in the order they show, which can be moved, removed and added to. Each
+ * change is made from the version showing, so one made from out of date photos is refused.
+ */
+function PhotoControls({
+  product,
+  disabled,
+  run,
+}: {
+  product: AdminProduct;
+  disabled: boolean;
+  run: RunAction;
+}) {
+  const { t } = useTranslation();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const ids = product.photos.map((photo) => photo.id);
+
+  function add(file: File) {
+    void run(async () => {
+      try {
+        await addPhoto(product.id, product.version, await uploadPhoto(file));
+      } finally {
+        // So choosing the same file again still adds it
+        if (fileRef.current) {
+          fileRef.current.value = "";
+        }
+      }
+    });
+  }
+
+  async function remove(photoId: string) {
+    await run(() => removePhoto(product.id, product.version, photoId).then(() => undefined));
+    // The button that was pressed has gone with its photo
+    headingRef.current?.focus();
+  }
+
+  function move(index: number, by: number) {
+    void run(() => reorderPhotos(product.id, product.version, movedPhotos(ids, index, by)).then(() => undefined));
+  }
+
+  return (
+    <div className="admin-form">
+      <h3 ref={headingRef} tabIndex={-1}>{t("admin.photos")}</h3>
+      {product.photos.length === 0 && <p>{t("admin.noPhotos")}</p>}
+      {product.photos.length > 0 && (
+        <ol className="admin-photos">
+          {product.photos.map((photo, index) => {
+            const number = index + 1;
+            return (
+              <li key={photo.id}>
+                <img src={photo.url} alt={t("admin.photoNumber", { name: photo.alt, number })} />
+                <div className="admin-actions">
+                  <ActionButton
+                    disabled={disabled || index === 0}
+                    aria-label={t("admin.movePhotoEarlier", { number })}
+                    onClick={() => move(index, -1)}
+                  >
+                    {t("admin.earlier")}
+                  </ActionButton>
+                  <ActionButton
+                    disabled={disabled || index === product.photos.length - 1}
+                    aria-label={t("admin.movePhotoLater", { number })}
+                    onClick={() => move(index, 1)}
+                  >
+                    {t("admin.later")}
+                  </ActionButton>
+                  <ActionButton
+                    disabled={disabled}
+                    aria-label={t("admin.removePhoto", { number })}
+                    onClick={() => void remove(photo.id)}
+                  >
+                    {t("admin.remove")}
+                  </ActionButton>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <label>
+        {t("admin.addPhoto")}
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          aria-disabled={disabled}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file && !disabled) {
+              add(file);
+            }
+          }}
+        />
+      </label>
+    </div>
   );
 }
 

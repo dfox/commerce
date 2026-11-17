@@ -8,6 +8,8 @@ import io.dfox.commerce.service.reporting.ProductSalesReport
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import io.dfox.commerce.infrastructure.search.SearchIndex
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchTestServer
+import io.dfox.commerce.domain.catalog.photo.PhotoStore
+import io.dfox.commerce.infrastructure.catalog.photo.s3.S3TestServer
 import io.dfox.commerce.service.now
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createTempDirectory
@@ -21,7 +23,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 /**
- * A test's own topics and search index, on the Kafka and OpenSearch that every test shares, so
+ * A test's own topics, search index and photo store, on the Kafka, OpenSearch and S3 store that every test shares, so
  * that a test uses them as the application does. Each is made when it's first asked for. Logs
  * have [partitions] partitions, and try a failed record again after [retryDelay], up to
  * [maxAttempts] times, by [clock]. Close it once the test is done.
@@ -42,6 +44,7 @@ class TestServers(
     // here keeps that minute out of a test's own time limit, as `runTest`'s is.
     init {
         val _ = OpenSearchTestServer.url
+        val _ = S3TestServer.url
     }
 
     /**
@@ -61,6 +64,9 @@ class TestServers(
 
     /** A search index of its own, sorting by [sorts] */
     fun searchIndex(sorts: Set<String>): SearchIndex = OpenSearchTestServer.index(sorts).also { opened.add(it) }
+
+    /** A photo store with a bucket of its own. Asking again gives the same one. */
+    val photoStore: PhotoStore by lazy { S3TestServer.store().also { opened.add(it) } }
 
     // Where aggregates on Kafka Streams read their replies, which stops when the servers close
     private val streams = CoroutineScope(SupervisorJob() + Dispatchers.IO)

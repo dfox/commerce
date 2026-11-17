@@ -1,6 +1,7 @@
 package io.dfox.commerce
 
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.photo.PhotoId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import java.util.UUID
 import kotlin.uuid.toKotlinUuid
@@ -21,7 +22,8 @@ class FixtureAttribute(val key: String, val name: String, val spanishName: Strin
 /**
  * A product to seed. It has no ID of its own, since the catalog chooses one when it's seeded, to
  * keep it with any other product with the same SKU. [attributes] are its values by each
- * attribute's key, and every product is in the department its SKU starts with as well.
+ * attribute's key, and every product is in the department its SKU starts with as well. Its photo
+ * is a placeholder for [photo], which products that share one, such as a mug's glazes, share.
  */
 class FixtureProduct(
     val sku: String,
@@ -30,7 +32,8 @@ class FixtureProduct(
     val spanishName: String,
     val spanishDescription: String,
     val priceMinorUnits: Long,
-    private val attributes: Map<String, List<String>> = emptyMap()
+    private val attributes: Map<String, List<String>> = emptyMap(),
+    val photo: FixturePhoto = FixturePhoto(sku, name)
 ) {
     val texts: Map<String, ProductTextInput>
         get() = mapOf(
@@ -45,6 +48,17 @@ class FixtureProduct(
             val byKey = attributes + listOfNotNull(department?.let { Fixtures.DEPARTMENT to listOf(it) })
             return byKey.mapKeys { (key, _) -> Fixtures.attribute(key).id }
         }
+}
+
+/**
+ * A placeholder photo, drawn for [key] with [title]'s initials. Its ID comes from [key], so the
+ * products that share it, and a later start seeding it again, find the same photo.
+ */
+class FixturePhoto(val key: String, val title: String) {
+    val id: PhotoId
+        get() = PhotoId(UUID.nameUUIDFromBytes("photo:$key".toByteArray()).toKotlinUuid())
+
+    fun bytes(): ByteArray = PlaceholderPhotos.of(key, title)
 }
 
 /** Products to seed, and the stock each starts with. A product with no stock listed has none. */

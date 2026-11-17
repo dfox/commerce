@@ -14,6 +14,8 @@ import kotlinx.coroutines.runBlocking
 import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import io.dfox.commerce.domain.catalog.product.sku
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import com.github.michaelbull.result.unwrap
@@ -86,6 +88,7 @@ class CatalogTest {
         val dependencies = Dependencies(
             topics = servers.topics(),
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
+            photoStore = servers.photoStore,
             aggregates = servers.aggregates,
             salesReport = servers.salesReport,
             seed = Fixtures.seed + catalog
@@ -114,6 +117,7 @@ class CatalogTest {
         val dependencies = Dependencies(
             topics = servers.topics(),
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
+            photoStore = servers.photoStore,
             aggregates = servers.aggregates,
             salesReport = servers.salesReport,
             seed = Fixtures.seed + catalog
@@ -127,5 +131,31 @@ class CatalogTest {
         assertEquals(Fixtures.products.size + catalog.products.size, listed.size)
         assertEquals(6, mugs.size)
         assertEquals(catalog.stockBySku["KIT-1101-SAG"] ?: 0, listed.single { it.product.sku.value == "KIT-1101-SAG" }.stock.onHand)
+    }
+
+    @Test
+    fun testEverySeededProductHasOnePhotoWhichAVariantSharesWithTheOthersOfItsProduct() = runBlocking {
+        val dependencies = servers.dependencies().seeded()
+        val seed = Fixtures.seed + catalog
+        val again = Dependencies(
+            topics = servers.topics(),
+            searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
+            photoStore = servers.photoStore,
+            aggregates = servers.aggregates,
+            salesReport = servers.salesReport,
+            seed = seed
+        )
+
+        // Seeding again, with the catalog, adds no second photo to the fixtures' products
+        val _ = again.seeded()
+
+        val products = seed.products.associate { fixture ->
+            fixture.sku to assertNotNull(dependencies.productRepository.findBySku(sku(fixture.sku)))
+        }
+        products.forEach { (sku, product) -> assertEquals(1, product.photos.size, sku) }
+        val mugs = products.filterKeys { it.startsWith("KIT-1101-") }.values.map { it.photos.single() }.toSet()
+        assertEquals(1, mugs.size)
+        assertTrue(again.photoStore.contains(mugs.single()))
+        assertEquals(seed.products.map { it.photo.key }.toSet().size, products.values.map { it.photos.single() }.toSet().size)
     }
 }

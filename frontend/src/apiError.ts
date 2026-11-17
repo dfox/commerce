@@ -51,6 +51,13 @@ export type ApiError =
   | { code: "INVALID_ATTRIBUTE"; problems: ServerFieldProblem[] }
   | { code: "ATTRIBUTE_CHANGED" }
   | { code: "ATTRIBUTES_NOT_FOUND"; attributeIds: string[] }
+  | { code: "UNSUPPORTED_PHOTO_TYPE" }
+  | { code: "PHOTO_TOO_LARGE"; maxSize: number }
+  | { code: "PHOTOS_NOT_FOUND"; photoIds: string[] }
+  | { code: "PHOTO_ALREADY_ADDED" }
+  | { code: "PHOTO_LIMIT_REACHED"; maxPhotos: number }
+  | { code: "PHOTO_NOT_ON_PRODUCT" }
+  | { code: "INVALID_PHOTO_ORDER" }
   | { code: "ORDER_CHANGED" }
   | { code: "NOTHING_TO_RETURN" }
   | { code: "RETURN_REQUEST_REUSED" }
@@ -170,6 +177,20 @@ function apiErrorMessage(error: Exclude<ApiError, { code: "INVALID_PRODUCT" }>):
       return i18n.t("errors.attributeChanged");
     case "ATTRIBUTES_NOT_FOUND":
       return i18n.t("errors.attributesNotFound", { count: error.attributeIds.length });
+    case "UNSUPPORTED_PHOTO_TYPE":
+      return i18n.t("errors.unsupportedPhotoType");
+    case "PHOTO_TOO_LARGE":
+      return i18n.t("errors.photoTooLarge", { megabytes: Math.floor(error.maxSize / (1024 * 1024)) });
+    case "PHOTOS_NOT_FOUND":
+      return i18n.t("errors.photosNotFound", { count: error.photoIds.length });
+    case "PHOTO_ALREADY_ADDED":
+      return i18n.t("errors.photoAlreadyAdded");
+    case "PHOTO_LIMIT_REACHED":
+      return i18n.t("errors.photoLimitReached", { maxPhotos: error.maxPhotos });
+    case "PHOTO_NOT_ON_PRODUCT":
+      return i18n.t("errors.photoNotOnProduct");
+    case "INVALID_PHOTO_ORDER":
+      return i18n.t("errors.invalidPhotoOrder");
     case "ORDER_CHANGED":
       return i18n.t("errors.orderChanged");
     case "NOTHING_TO_RETURN":

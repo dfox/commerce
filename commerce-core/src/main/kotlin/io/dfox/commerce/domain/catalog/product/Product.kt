@@ -1,10 +1,13 @@
 package io.dfox.commerce.domain.catalog.product
 
+import io.dfox.commerce.domain.catalog.photo.PhotoId
 import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import io.dfox.commerce.domain.Money.Companion.USD
 import io.dfox.commerce.validation.*
@@ -13,7 +16,10 @@ import kotlin.time.Instant
 import io.dfox.commerce.domain.Money
 import kotlin.reflect.KProperty1
 
-/** A product's current state. [version] is the sequence number of its latest event. */
+/**
+ * A product's current state. [version] is the sequence number of its latest event. [photos] are in
+ * the order they show, the first being its main photo.
+ */
 @ConsistentCopyVisibility
 data class Product private constructor(
     val id: ProductId,
@@ -21,8 +27,15 @@ data class Product private constructor(
     val sku: Sku,
     val translations: ProductTranslations,
     val attributes: ProductAttributes,
-    val price: Money
+    val price: Money,
+    val photos: List<PhotoId>
 ) {
+    init {
+        if (photos.size > MAX_PHOTOS || photos.toSet().size != photos.size) {
+            throw IllegalArgumentException("Invalid photos: $photos")
+        }
+    }
+
     /** In the default language, for whatever isn't showing it to someone */
     val name: String
         get() = translations.defaultText().name
@@ -34,6 +47,7 @@ data class Product private constructor(
     companion object {
         const val MAX_NAME_LENGTH = 200
         const val MAX_DESCRIPTION_LENGTH = 2000
+        const val MAX_PHOTOS = 8
 
         fun create(
             id: ProductId,
@@ -66,7 +80,8 @@ data class Product private constructor(
                 sku = event.sku,
                 translations = event.translations,
                 attributes = event.attributes,
-                price = event.price
+                price = event.price,
+                photos = emptyList()
             )
 
         /**
@@ -79,7 +94,8 @@ data class Product private constructor(
             sku: Sku,
             translations: ProductTranslations,
             attributes: ProductAttributes,
-            price: Money
+            price: Money,
+            photos: List<PhotoId>
         ): Product {
             if (version < 0) {
                 throw IllegalArgumentException("Invalid version: $version")
@@ -90,7 +106,8 @@ data class Product private constructor(
                 sku,
                 translations,
                 attributes,
-                price
+                price,
+                photos
             )
         }
 
@@ -120,8 +137,9 @@ data class Product private constructor(
     /**
      * What's different about this version from [earlier]. Values are compared rather than events,
      * so an edit that changed nothing isn't reported. [price] is what the product costs now, which
-     * a checkout can have fixed at something other than [Product.price]. Attributes aren't
-     * compared, since they're how a product is found rather than what a shopper is buying.
+     * a checkout can have fixed at something other than [Product.price]. Attributes and photos
+     * aren't compared, since they're how a product is found and shown rather than what a shopper is
+     * buying.
      */
     fun changesSince(earlier: Product, price: Money = this.price): List<ProductChange> {
         if (earlier.id != id) {
@@ -168,6 +186,34 @@ data class Product private constructor(
             }
         }
 
+    /** Adds [photoId] after the product's other photos, unless it has it already or has [MAX_PHOTOS] */
+    fun addPhoto(photoId: PhotoId, addedAt: Instant): Result<ProductPhotoAdded, ProductError> =
+        when {
+            photoId in photos -> Err(PhotoAlreadyAdded(id, photoId))
+            photos.size >= MAX_PHOTOS -> Err(PhotoLimitReached(id, MAX_PHOTOS))
+            else -> Ok(ProductPhotoAdded(id, sequenceNumber = version + 1, createdAt = addedAt, photoId))
+        }
+
+    /** Stops showing [photoId] with the product */
+    fun removePhoto(photoId: PhotoId, removedAt: Instant): Result<ProductPhotoRemoved, ProductError> =
+        if (photoId in photos) {
+            Ok(ProductPhotoRemoved(id, sequenceNumber = version + 1, createdAt = removedAt, photoId))
+        }
+        else {
+            Err(PhotoNotOnProduct(id, photoId))
+        }
+
+    /**
+     * Shows the product's photos in the order of [order], which must hold each of them once, or
+     * gives no event, as null, if that's the order they're in already
+     */
+    fun reorderPhotos(order: List<PhotoId>, reorderedAt: Instant): Result<ProductPhotosReordered?, ProductError> =
+        when {
+            order.size != photos.size || order.toSet() != photos.toSet() -> Err(PhotoOrderMismatch(id, photos, order))
+            order == photos -> Ok(null)
+            else -> Ok(ProductPhotosReordered(id, sequenceNumber = version + 1, createdAt = reorderedAt, order))
+        }
+
     fun applyEvent(event: ProductEvent): Product =
         if (event.productId != id) {
             throw IllegalStateException(
@@ -191,6 +237,9 @@ data class Product private constructor(
                     attributes = event.attributes,
                     price = event.price
                 )
+                is ProductPhotoAdded -> copy(version = version + 1, photos = photos + event.photoId)
+                is ProductPhotoRemoved -> copy(version = version + 1, photos = photos - event.photoId)
+                is ProductPhotosReordered -> copy(version = version + 1, photos = event.photos)
                 is ProductCreated ->
                     throw IllegalStateException("Cannot apply ProductCreated to existing product")
             }

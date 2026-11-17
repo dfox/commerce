@@ -4,7 +4,7 @@
 
 One server is easy to reason about. Every save goes through one process, so a lock in memory is enough to keep two requests from clashing. The moment you run a second copy, that's no longer true, and most of what follows is about how the application gets that guarantee back without a lock: by leaving it to Kafka.
 
-Several copies of the server can run against one Kafka and one OpenSearch, and `./start-cluster.sh` runs three of them behind a balancer. A single server works exactly the same way, as a cluster of one. [#30 in the plan](../PLAN.md#30-several-servers-can-run-with-some-limits) lists what's still open.
+Several copies of the server can run against one Kafka, one OpenSearch and one SeaweedFS, and `./start-cluster.sh` runs three of them behind a balancer. A single server works exactly the same way, as a cluster of one. [#30 in the plan](../PLAN.md#30-several-servers-can-run-with-some-limits) lists what's still open.
 
 ## What a partition is
 

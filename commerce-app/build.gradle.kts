@@ -7,6 +7,9 @@ plugins {
 
 application {
     mainClass = "io.dfox.commerce.MainKt"
+    // Seeding draws placeholder photos with AWT, which needs no screen, and on a Mac would
+    // otherwise show the server in the Dock
+    applicationDefaultJvmArgs = listOf("-Djava.awt.headless=true")
 }
 
 dependencies {
@@ -16,6 +19,7 @@ dependencies {
     implementation(project(":commerce-kafka"))
     implementation(project(":commerce-search"))
     implementation(project(":commerce-opensearch"))
+    implementation(project(":commerce-s3"))
     implementation(project(":commerce-http"))
     implementation(ktorLibs.server.netty)
     implementation(ktorLibs.server.autoHeadResponse)
@@ -36,6 +40,7 @@ dependencies {
     // And several nodes on a real broker, as a cluster, sharing a real search
     testImplementation(testFixtures(project(":commerce-kafka")))
     testImplementation(testFixtures(project(":commerce-opensearch")))
+    testImplementation(testFixtures(project(":commerce-s3")))
     testImplementation(ktorLibs.server.testHost)
     // The shoppers are run against the whole application, as a check that they and it agree
     testImplementation(project(":commerce-shoppers"))
@@ -52,6 +57,8 @@ tasks.named<JavaExec>("run") {
 tasks.test {
     // SourceRulesTest checks every module's code
     systemProperty("commerce.rootDir", rootDir.path)
+    // As the application runs, since seeding draws placeholder photos
+    systemProperty("java.awt.headless", "true")
     // CoroutineDumpTest swaps the stdlib's coroutine probes for the coroutines library's, which the
     // JVM refuses when JaCoCo has instrumented only one of the two, and neither is ours to cover
     configure<JacocoTaskExtension> {

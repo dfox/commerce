@@ -73,6 +73,7 @@ import kotlinx.coroutines.flow.toList
 import java.util.Locale
 import java.math.BigDecimal
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -98,6 +99,9 @@ import io.dfox.commerce.api.CheckoutItem as ApiCheckoutItem
 import io.dfox.commerce.api.Event as ApiEvent
 import io.dfox.commerce.api.Money as ApiMoney
 import io.dfox.commerce.api.Product as ApiProduct
+import io.dfox.commerce.api.Photo as ApiPhoto
+import io.dfox.commerce.domain.catalog.photo.Photo as DomainPhoto
+import io.dfox.commerce.domain.catalog.photo.pngBytes
 import io.dfox.commerce.api.Page as ApiPage
 import io.dfox.commerce.api.DeadLetter as ApiDeadLetter
 import io.dfox.commerce.api.Order as ApiOrder
@@ -170,6 +174,7 @@ class ServerTest {
         val dependencies = Dependencies(
             topics = topics,
             searchIndex = searchIndex,
+            photoStore = servers.photoStore,
             aggregates = servers.aggregates,
             salesReport = servers.salesReport,
             cartRepository = repository ?: servers.cartRepository(),
@@ -189,6 +194,7 @@ class ServerTest {
                 returnService = dependencies.returnService,
                 deadLetterService = dependencies.deadLetterService,
                 entityHistoryService = dependencies.entityHistoryService,
+                photoService = dependencies.photoService,
                 eventFeed = dependencies.eventFeed
             )
         }
@@ -221,7 +227,7 @@ class ServerTest {
     /** The app as it starts for real, with only the seeded data */
     private fun seededServerTest(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         val searchIndex = CaughtUpSearchIndex(servers.searchIndex(IndexedProductSearch.SORTS))
-        val dependencies = Dependencies(servers.topics(), searchIndex, servers.aggregates, servers.salesReport).seeded()
+        val dependencies = Dependencies(servers.topics(), searchIndex, servers.photoStore, servers.aggregates, servers.salesReport).seeded()
         searchIndex.search = dependencies.productSearch
 
         application {
@@ -235,6 +241,7 @@ class ServerTest {
                 returnService = dependencies.returnService,
                 deadLetterService = dependencies.deadLetterService,
                 entityHistoryService = dependencies.entityHistoryService,
+                photoService = dependencies.photoService,
                 eventFeed = dependencies.eventFeed
             )
         }
@@ -779,7 +786,8 @@ class ServerTest {
                 name = "Gadget",
                 description = "A handy gadget",
                 price = ApiMoney("10.00", "USD"),
-                available = 0
+                available = 0,
+                photos = emptyList()
             ),
             products.single { it.id == product.value }
         )
@@ -1016,11 +1024,12 @@ class ServerTest {
         val types = setOf("CartCreated", "CartItemAdded", "StockReceived", "ProductCreated")
 
         // The replay holds the cart's events, and the newest stock and product events in each
-        // partition, which arrive in no particular order
+        // partition, which arrive in no particular order, and can include others, such as a seeded
+        // product's photo
         createClient { install(SSE) }.sse("/events") {
             val _ = incoming.filter { it.data != null }.first { event ->
                 received.add(event)
-                received.map { it.eventType }.toSet() == types
+                received.map { it.eventType }.containsAll(types)
             }
         }
 
@@ -1063,6 +1072,81 @@ class ServerTest {
 
     private suspend fun ApplicationTestBuilder.adminProduct(id: ProductId): ApiAdminProduct =
         client.get("/admin/products").toPage<ApiAdminProduct>().items.single { it.id == id.value }
+
+    /** Uploads [bytes] and gives the photo's ID */
+    private suspend fun ApplicationTestBuilder.uploadPhoto(bytes: ByteArray = pngBytes()): Uuid {
+        val response = client.post("/admin/photos") {
+            contentType(ContentType.Image.PNG)
+            setBody(bytes)
+        }
+        assertEquals(HttpStatusCode.Created, response.status)
+        return commerceObjectMapper.readTree(response.bodyAsText())["id"].asText().let(Uuid::parse)
+    }
+
+    private suspend fun ApplicationTestBuilder.addPhoto(product: ProductId, version: Int, photo: Uuid): HttpResponse =
+        sendJson(HttpMethod.Post, "/admin/products/$product/photos", """{"version":$version,"photoId":"$photo"}""")
+
+    @Test
+    fun `an uploaded photo added to a product is served and shown with it in the shop, the admin page and the cart`() = serverTest {
+        val bytes = pngBytes(fill = 7)
+        val photo = uploadPhoto(bytes)
+
+        val added = addPhoto(productA, version = 0, photo)
+
+        assertEquals(HttpStatusCode.OK, added.status)
+        val expected = listOf(ApiPhoto(photo, "/photos/$photo", alt = "Product A"))
+        assertEquals(expected, added.toAdminProduct().photos)
+        assertEquals(expected, client.get("/products").toProducts().single { it.id == productA.value }.photos)
+        assertEquals(expected, client.get("/cart/$cartId").toCart().items.single { it.productId == productA.value }.photos)
+        val served = client.get("/photos/$photo")
+        assertEquals(HttpStatusCode.OK, served.status)
+        assertEquals(ContentType.Image.PNG, served.contentType())
+        assertEquals("public, max-age=31536000, immutable", served.headers[HttpHeaders.CacheControl])
+        assertContentEquals(bytes, served.bodyAsBytes())
+    }
+
+    @Test
+    fun `photos can be reordered and removed, and a stale version is a conflict`() = serverTest {
+        val first = uploadPhoto()
+        val second = uploadPhoto()
+        val _ = addPhoto(productA, version = 0, first)
+        val _ = addPhoto(productA, version = 1, second)
+
+        val reordered = sendJson(HttpMethod.Put, "/admin/products/$productA/photos", """{"version":2,"photos":["$second","$first"]}""")
+        val removed = sendJson(HttpMethod.Post, "/admin/products/$productA/photos/$second/remove", """{"version":3}""")
+        val stale = sendJson(HttpMethod.Post, "/admin/products/$productA/photos/$first/remove", """{"version":3}""")
+
+        assertEquals(listOf(second, first), reordered.toAdminProduct().photos.map { it.id })
+        assertEquals(listOf(first), removed.toAdminProduct().photos.map { it.id })
+        assertEquals(HttpStatusCode.Conflict, stale.status)
+        assertErrorBody("""{"code":"PRODUCT_CHANGED"}""", stale)
+    }
+
+    @Test
+    fun `photo requests that can't be done say why`() = serverTest {
+        val photo = uploadPhoto()
+        val _ = addPhoto(productA, version = 0, photo)
+        val unknown = Uuid.random()
+
+        val notAPhoto = client.post("/admin/photos") { setBody("GIF89a".toByteArray()) }
+        val tooLarge = client.post("/admin/photos") { setBody(pngBytes(size = DomainPhoto.MAX_SIZE)) }
+        val neverUploaded = addPhoto(productA, version = 1, unknown)
+        val twice = addPhoto(productA, version = 1, photo)
+        val badOrder = sendJson(HttpMethod.Put, "/admin/products/$productA/photos", """{"version":1,"photos":["$unknown"]}""")
+        val notOnProduct = sendJson(HttpMethod.Post, "/admin/products/$productA/photos/$unknown/remove", """{"version":1}""")
+
+        assertErrorBody("""{"code":"UNSUPPORTED_PHOTO_TYPE"}""", notAPhoto)
+        assertErrorBody("""{"code":"PHOTO_TOO_LARGE","maxSize":${DomainPhoto.MAX_SIZE}}""", tooLarge)
+        assertErrorBody("""{"code":"PHOTOS_NOT_FOUND","photoIds":["$unknown"]}""", neverUploaded)
+        assertErrorBody("""{"code":"PHOTO_ALREADY_ADDED"}""", twice)
+        assertErrorBody("""{"code":"INVALID_PHOTO_ORDER"}""", badOrder)
+        assertErrorBody("""{"code":"PHOTO_NOT_ON_PRODUCT"}""", notOnProduct)
+        assertEquals(
+            listOf(HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.Conflict, HttpStatusCode.BadRequest, HttpStatusCode.Conflict),
+            listOf(notAPhoto, tooLarge, neverUploaded, twice, badOrder, notOnProduct).map { it.status }
+        )
+        assertEquals(HttpStatusCode.NotFound, client.get("/photos/$unknown").status)
+    }
 
     @Test
     fun `failed requests reach the operations topic`() = serverTest { dependencies ->

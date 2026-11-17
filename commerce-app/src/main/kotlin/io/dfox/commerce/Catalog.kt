@@ -7,8 +7,8 @@ import com.fasterxml.jackson.module.kotlin.readValue
  * The catalog a running server seeds as well as the small shop, so that search has a few hundred
  * products to look through. It's read from `catalog.json`, which lists base products, many in a
  * few variants, such as a mug in six glazes. Each variant is seeded as a product of its own, with
- * the base's SKU, name and price followed by its own, as a shop lists them. Tests don't seed it,
- * so they start quickly.
+ * the base's SKU, name and price followed by its own, as a shop lists them, and the base's photo.
+ * Tests don't seed it, so they start quickly.
  */
 object Catalog {
     internal data class CatalogFile(val products: List<CatalogProduct>)
@@ -81,7 +81,8 @@ object Catalog {
                     spanishName = "${base.spanishName}, ${variant.spanishName}",
                     spanishDescription = base.spanishDescription,
                     priceMinorUnits = variant.priceMinorUnits ?: base.priceMinorUnits,
-                    attributes = attributesOf(base, variant)
+                    attributes = attributesOf(base, variant),
+                    photo = FixturePhoto(base.sku, base.name)
                 ) to variant.stock
             }
         }

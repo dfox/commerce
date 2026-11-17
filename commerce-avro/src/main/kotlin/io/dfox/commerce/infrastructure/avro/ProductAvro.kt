@@ -1,14 +1,22 @@
 package io.dfox.commerce.infrastructure.avro
 
+import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.binding
 import io.dfox.commerce.domain.catalog.product.ProductCreated
+import io.dfox.commerce.domain.catalog.photo.PhotoId
 import io.dfox.commerce.domain.catalog.product.ProductEvent
+import io.dfox.commerce.domain.catalog.product.ProductPhotoAdded
+import io.dfox.commerce.domain.catalog.product.ProductPhotoRemoved
+import io.dfox.commerce.domain.catalog.product.ProductPhotosReordered
 import io.dfox.commerce.domain.catalog.product.ProductUpdated
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.products.ProductCreated as AvroProductCreated
+import io.dfox.commerce.avro.products.ProductPhotoAdded as AvroProductPhotoAdded
+import io.dfox.commerce.avro.products.ProductPhotoRemoved as AvroProductPhotoRemoved
+import io.dfox.commerce.avro.products.ProductPhotosReordered as AvroProductPhotosReordered
 import io.dfox.commerce.avro.products.ProductUpdated as AvroProductUpdated
 
 /** A product's events */
@@ -31,6 +39,24 @@ object ProductAvro : AvroMapping<ProductEvent> {
                 .setTranslations(event.translations.toAvro())
                 .setAttributes(event.attributes.toAvro())
                 .setPrice(event.price.toAvro())
+                .build()
+            is ProductPhotoAdded -> AvroProductPhotoAdded.newBuilder()
+                .setProductId(event.productId.value.toAvro())
+                .setSequenceNumber(event.sequenceNumber)
+                .setCreatedAt(event.createdAt.toAvro())
+                .setPhotoId(event.photoId.value.toAvro())
+                .build()
+            is ProductPhotoRemoved -> AvroProductPhotoRemoved.newBuilder()
+                .setProductId(event.productId.value.toAvro())
+                .setSequenceNumber(event.sequenceNumber)
+                .setCreatedAt(event.createdAt.toAvro())
+                .setPhotoId(event.photoId.value.toAvro())
+                .build()
+            is ProductPhotosReordered -> AvroProductPhotosReordered.newBuilder()
+                .setProductId(event.productId.value.toAvro())
+                .setSequenceNumber(event.sequenceNumber)
+                .setCreatedAt(event.createdAt.toAvro())
+                .setPhotos(event.photos.toAvro())
                 .build()
         }
 
@@ -56,6 +82,34 @@ object ProductAvro : AvroMapping<ProductEvent> {
                     price = record.price.toMoney().bind()
                 )
             }
+            is AvroProductPhotoAdded -> Ok(
+                ProductPhotoAdded(
+                    productId = ProductId(record.productId.toUuid()),
+                    sequenceNumber = record.sequenceNumber,
+                    createdAt = record.createdAt.toInstant(),
+                    photoId = PhotoId(record.photoId.toUuid())
+                )
+            )
+            is AvroProductPhotoRemoved -> Ok(
+                ProductPhotoRemoved(
+                    productId = ProductId(record.productId.toUuid()),
+                    sequenceNumber = record.sequenceNumber,
+                    createdAt = record.createdAt.toInstant(),
+                    photoId = PhotoId(record.photoId.toUuid())
+                )
+            )
+            is AvroProductPhotosReordered -> Ok(
+                ProductPhotosReordered(
+                    productId = ProductId(record.productId.toUuid()),
+                    sequenceNumber = record.sequenceNumber,
+                    createdAt = record.createdAt.toInstant(),
+                    photos = record.photos.toPhotoIds()
+                )
+            )
             else -> unknown(record)
         }
 }
+
+internal fun List<PhotoId>.toAvro(): List<java.util.UUID> = map { photo -> photo.value.toAvro() }
+
+internal fun List<java.util.UUID>.toPhotoIds(): List<PhotoId> = map { photo -> PhotoId(photo.toUuid()) }

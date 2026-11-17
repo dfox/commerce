@@ -18,7 +18,7 @@ dependencies {
     // Each periodic job's runs are timed on a registry the node hands in
     api(libs.micrometer.core)
 
-    // Tests run on Kafka and OpenSearch, as the application does, through TestServers. Only
+    // Tests run on Kafka, OpenSearch and an S3 store, as the application does, through TestServers. Only
     // the test fixtures see them, so the main code still sees only the ports.
     testFixturesApi(testFixtures(project(":commerce-messaging")))
     testFixturesImplementation(testFixtures(project(":commerce-kafka")))
@@ -26,6 +26,8 @@ dependencies {
     testFixturesApi(project(":commerce-kafka"))
     testFixturesImplementation(project(":commerce-opensearch"))
     testFixturesImplementation(testFixtures(project(":commerce-opensearch")))
+    testFixturesImplementation(project(":commerce-s3"))
+    testFixturesImplementation(testFixtures(project(":commerce-s3")))
 
     testImplementation(testFixtures(project(":commerce-core")))
     // The fake payment processor's test cards, by name

@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain.catalog.product
 
+import io.dfox.commerce.domain.catalog.photo.PhotoId
 import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -50,4 +51,28 @@ data class ProductUpdated(
     val translations: ProductTranslations,
     val attributes: ProductAttributes,
     val price: Money
+): ProductEvent
+
+/** [photoId] was added after the product's other photos */
+data class ProductPhotoAdded(
+    override val productId: ProductId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val photoId: PhotoId
+): ProductEvent
+
+/** [photoId] no longer shows with the product, though its file is kept, for earlier versions */
+data class ProductPhotoRemoved(
+    override val productId: ProductId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val photoId: PhotoId
+): ProductEvent
+
+/** The product's photos are now in the order of [photos], which holds every one of them */
+data class ProductPhotosReordered(
+    override val productId: ProductId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val photos: List<PhotoId>
 ): ProductEvent

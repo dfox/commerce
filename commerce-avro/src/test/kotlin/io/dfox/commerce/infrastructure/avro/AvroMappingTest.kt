@@ -12,7 +12,11 @@ import io.dfox.commerce.domain.catalog.attribute.AttributeRenamed
 import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.product.ProductEvent
+import io.dfox.commerce.domain.catalog.product.ProductPhotoAdded
+import io.dfox.commerce.domain.catalog.product.ProductPhotoRemoved
+import io.dfox.commerce.domain.catalog.product.ProductPhotosReordered
 import io.dfox.commerce.domain.catalog.product.ProductUpdated
+import io.dfox.commerce.domain.catalog.photo.PhotoId
 import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductText
@@ -121,6 +125,8 @@ class AvroMappingTest {
     // Nanoseconds, which a time must keep to be read back equal
     private val at = Instant.parse("2026-01-01T12:00:00.123456789Z")
     private val productId = ProductId.random()
+    private val photoA = PhotoId.random()
+    private val photoB = PhotoId.random()
     private val cartId = CartId.random()
     private val checkoutId = CheckoutId.random()
     private val orderId = OrderId.random()
@@ -274,7 +280,10 @@ class AvroMappingTest {
                     translations,
                     attributes = ProductAttributes.NONE,
                     price = twenty
-                )
+                ),
+                ProductPhotoAdded(productId, sequenceNumber = 2, createdAt = at, photoA),
+                ProductPhotoRemoved(productId, sequenceNumber = 3, createdAt = at, photoA),
+                ProductPhotosReordered(productId, sequenceNumber = 4, createdAt = at, listOf(photoB, photoA))
             )
         )
     }

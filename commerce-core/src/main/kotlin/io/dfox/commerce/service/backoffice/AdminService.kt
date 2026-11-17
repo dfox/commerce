@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.Flow
 import com.github.michaelbull.result.*
 import io.dfox.commerce.domain.catalog.attribute.*
 import io.dfox.commerce.domain.catalog.product.*
+import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.photo.PhotoStore
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.inventory.InventoryError
@@ -36,6 +38,7 @@ class AdminService(
     private val orderRepository: OrderRepository,
     private val productSales: ProductSalesReport,
     private val subscriptions: SubscriptionMonitor,
+    private val photoStore: PhotoStore,
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
@@ -214,12 +217,8 @@ class AdminService(
         attributes: Map<AttributeId, List<String>>,
         price: BigDecimal
     ): Result<AdminProductView, AdminServiceError> =
-        loadProduct(id)
-            // Checked first, so that fixing a stale form's mistakes doesn't then find it out of date.
-            // It's the conflict that saving would find, since the change was made from [version].
-            .toErrorIf({ product -> product.version != version }) { product ->
-                ProductRefused(ProductVersionConflict(id, product.version, version + 1))
-            }
+        // Checked first, so that fixing a stale form's mistakes doesn't then find it out of date
+        loadProductAt(id, version)
             .andThen { product ->
                 product.update(
                     texts,
@@ -236,6 +235,46 @@ class AdminService(
         checkAttributesExist(event.attributes)
             .andThen { productRepository.save(event).mapError(::ProductRefused) }
             .map { withStock(product.applyEvent(event)) }
+
+    /**
+     * Adds [photoId], which must have been uploaded, after the product's other photos. [version]
+     * is the one that the caller read, as for [updateProduct].
+     */
+    suspend fun addPhoto(id: ProductId, version: Int, photoId: PhotoId): Result<AdminProductView, AdminServiceError> =
+        checkPhotoExists(photoId)
+            .andThen { changePhotos(id, version) { product -> product.addPhoto(photoId, clock()) } }
+            .publishError()
+
+    /** Stops showing [photoId] with the product. [version] is the one that the caller read. */
+    suspend fun removePhoto(id: ProductId, version: Int, photoId: PhotoId): Result<AdminProductView, AdminServiceError> =
+        changePhotos(id, version) { product -> product.removePhoto(photoId, clock()) }.publishError()
+
+    /** Shows the product's photos in the order of [order]. [version] is the one that the caller read. */
+    suspend fun reorderPhotos(id: ProductId, version: Int, order: List<PhotoId>): Result<AdminProductView, AdminServiceError> =
+        changePhotos(id, version) { product -> product.reorderPhotos(order, clock()) }.publishError()
+
+    /** Saves the event that [change] decides on for the product at [version], if it decides on one */
+    private suspend fun changePhotos(
+        id: ProductId,
+        version: Int,
+        change: (Product) -> Result<ProductEvent?, ProductError>
+    ): Result<AdminProductView, AdminServiceError> =
+        loadProductAt(id, version).andThen { product ->
+            change(product)
+                .mapError(::ProductRefused)
+                .andThen { event ->
+                    if (event == null) {
+                        Ok(withStock(product))
+                    }
+                    else {
+                        productRepository.save(event).mapError(::ProductRefused).map { withStock(product.applyEvent(event)) }
+                    }
+                }
+        }
+
+    /** That [photoId] was uploaded. Photos are never removed, so one that exists now still will when it's saved. */
+    private suspend fun checkPhotoExists(photoId: PhotoId): Result<Unit, AdminServiceError> =
+        if (photoStore.contains(photoId)) Ok(Unit) else Err(PhotosNotFound(setOf(photoId)))
 
     suspend fun receiveStock(id: ProductId, quantity: Int): Result<AdminProductView, AdminServiceError> =
         changeStock(id) { inventory.receive(id, quantity, clock()) }
@@ -301,6 +340,15 @@ class AdminService(
 
     private suspend fun loadProduct(id: ProductId): Result<Product, AdminServiceError> =
         productRepository.findById(id).toResultOr { ProductRefused(ProductNotFound(id)) }
+
+    /**
+     * The product, if it's still at [version], which a change was made from. Otherwise the
+     * conflict that saving the change would find.
+     */
+    private suspend fun loadProductAt(id: ProductId, version: Int): Result<Product, AdminServiceError> =
+        loadProduct(id).toErrorIf({ product -> product.version != version }) { product ->
+            ProductRefused(ProductVersionConflict(id, product.version, version + 1))
+        }
 
     private suspend fun withStock(product: Product): AdminProductView {
         val stock = inventory.findStock(setOf(product.id), clock())

@@ -17,6 +17,8 @@ protocol Stored {
         map<io.dfox.commerce.avro.ProductText> translations;
         map<array<string>> attributes = {};
         io.dfox.commerce.avro.Money price;
+        /** In the order they show. Products kept before photos have none. */
+        array<uuid> photos = [];
     }
 
     /** With its names keyed by language tag */

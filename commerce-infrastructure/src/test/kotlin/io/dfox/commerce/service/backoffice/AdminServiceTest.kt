@@ -27,6 +27,11 @@ import io.dfox.commerce.domain.inventory.StockLimitExceeded
 import io.dfox.commerce.domain.inventory.InvalidStockQuantity
 import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
 import io.dfox.commerce.domain.catalog.product.ProductNotFound
+import io.dfox.commerce.domain.catalog.product.PhotoNotOnProduct
+import io.dfox.commerce.domain.catalog.photo.Photo
+import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.photo.pngBytes
+import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.domain.catalog.product.DuplicateSku
 import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.sales.cart.CartId
@@ -139,6 +144,7 @@ class AdminServiceTest {
         orderRepository,
         productSales = servers.salesReport,
         subscriptions = Messaging(subscriptions = emptyList(), deadLetters = servers.deadLetterRepository()),
+        photoStore = servers.photoStore,
         serviceLog
     ) { time }
 
@@ -238,6 +244,75 @@ class AdminServiceTest {
         val _ = service.createProduct(sku = "SKU-1", texts = ProductTranslations.default("Lamp", "A description").unwrap().toInput(), attributes = emptyMap(), price = cents(1)).unwrap()
 
         assertEquals(ProductRefused(DuplicateSku(sku("SKU-1"))), service.createProduct(sku = "SKU-1", texts = ProductTranslations.default("Other", "A description").unwrap().toInput(), attributes = emptyMap(), price = cents(1)).getError())
+    }
+
+    /** Stores a photo, as an upload does, and gives its ID */
+    private suspend fun uploaded(): PhotoId =
+        PhotoId.random().also { photoId -> servers.photoStore.save(photoId, Photo.of(pngBytes()).unwrap()) }
+
+    @Test
+    fun testAddingAnUploadedPhotoSavesItAfterTheOthers() = runBlocking {
+        saveProduct()
+        val first = uploaded()
+        val second = uploaded()
+
+        val _ = service.addPhoto(id, version = 0, first).unwrap()
+        val added = service.addPhoto(id, version = 1, second).unwrap()
+
+        assertEquals(listOf(first, second), added.product.photos)
+        assertEquals(StockLevel(10, 0), added.stock)
+        assertEquals(added.product, productRepository.findById(id))
+    }
+
+    @Test
+    fun testAPhotoThatWasNeverUploadedCannotBeAdded() = runBlocking {
+        saveProduct()
+        val missing = PhotoId.random()
+
+        assertEquals(PhotosNotFound(setOf(missing)), service.addPhoto(id, version = 0, missing).getError())
+        assertEquals(listOf<ServiceError>(PhotosNotFound(setOf(missing))), serviceLog.errors)
+    }
+
+    @Test
+    fun testAPhotoChangeFromAStaleVersionIsRefused() = runBlocking {
+        saveProduct()
+        val photo = uploaded()
+        val _ = service.addPhoto(id, version = 0, photo).unwrap()
+
+        assertEquals(ProductRefused(ProductVersionConflict(id, 1, 1)), service.removePhoto(id, version = 0, photo).getError())
+    }
+
+    @Test
+    fun testRemovingAndReorderingPhotosSavesTheChange() = runBlocking {
+        saveProduct()
+        val first = uploaded()
+        val second = uploaded()
+        val third = uploaded()
+        listOf(first, second, third).forEachIndexed { version, photo -> val _ = service.addPhoto(id, version, photo).unwrap() }
+
+        val _ = service.removePhoto(id, version = 3, second).unwrap()
+        val reordered = service.reorderPhotos(id, version = 4, listOf(third, first)).unwrap()
+
+        assertEquals(listOf(third, first), reordered.product.photos)
+        assertEquals(reordered.product, productRepository.findById(id))
+    }
+
+    @Test
+    fun testReorderingIntoTheSameOrderSavesNothing() = runBlocking {
+        saveProduct()
+        val photo = uploaded()
+        val added = service.addPhoto(id, version = 0, photo).unwrap()
+
+        assertEquals(added.product, service.reorderPhotos(id, version = 1, listOf(photo)).unwrap().product)
+        assertEquals(1, productRepository.findById(id)?.version)
+    }
+
+    @Test
+    fun testAPhotoChangeTheProductRefusesIsPassedOn() = runBlocking {
+        saveProduct()
+        val missing = PhotoId.random()
+
+        assertEquals(ProductRefused(PhotoNotOnProduct(id, missing)), service.removePhoto(id, version = 0, missing).getError())
     }
 
     @Test
@@ -516,6 +591,7 @@ class AdminServiceTest {
             orderRepository,
             productSales = servers.salesReport,
             subscriptions = Messaging(subscriptions = emptyList(), deadLetters = servers.deadLetterRepository()),
+            photoStore = servers.photoStore,
             serviceLog
         )
 

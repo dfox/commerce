@@ -3,6 +3,8 @@ package io.dfox.commerce
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchIndex
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchConfig
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
+import io.dfox.commerce.infrastructure.catalog.photo.s3.S3Config
+import io.dfox.commerce.infrastructure.catalog.photo.s3.S3PhotoStore
 import io.dfox.commerce.http.configureRouting
 import io.dfox.commerce.http.configureSerialization
 import io.dfox.commerce.infrastructure.messaging.Topics
@@ -35,6 +37,7 @@ fun main(args: Array<String>) {
     // Every node's metrics are kept here, and served on a port of their own
     val meters = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
     val openSearch = OpenSearchIndex(OpenSearchConfig(setting("OPENSEARCH_URL")), IndexedProductSearch.SORTS)
+    val photos = S3PhotoStore(S3Config(setting("S3_URL"), setting("S3_ACCESS_KEY"), setting("S3_SECRET_KEY")))
     // The topics are the store, so they're kept. Only reset.sh clears them, since a node that
     // cleared them as it started would delete them from under the others.
     val kafkaConfig = KafkaConfig(bootstrapServers = setting("KAFKA_BOOTSTRAP_SERVERS"))
@@ -44,6 +47,7 @@ fun main(args: Array<String>) {
     val node = commerceNode(
         kafka,
         openSearch,
+        photos,
         port,
         aggregates = StreamsAggregates(kafkaConfig, meters = meters),
         salesReport = StreamsProductSalesReport(kafkaConfig, meters = meters),
@@ -109,9 +113,9 @@ class CommerceNode(
 }
 
 /**
- * A node on [kafka] and [openSearch], serving on [port]. Nodes share the topics and the search.
- * Stopping the server closes [kafka] and [openSearch], which hands this node's partitions to the
- * others. [seed] is what the
+ * A node on [kafka], [openSearch] and [photos], serving on [port]. Nodes share the topics, the
+ * search and the photos. Stopping the server closes all three, which hands this node's partitions
+ * to the others. [seed] is what the
  * shop starts with the first time. [aggregates] save everything through Kafka Streams, and
  * [salesReport] counts the sales there. The node starts and closes both with its server. Each
  * request is timed on [meters], with the JVM's own metrics.
@@ -119,6 +123,7 @@ class CommerceNode(
 fun commerceNode(
     kafka: KafkaTopics,
     openSearch: OpenSearchIndex,
+    photos: S3PhotoStore,
     port: Int,
     aggregates: StreamsAggregates,
     salesReport: StreamsProductSalesReport,
@@ -130,6 +135,7 @@ fun commerceNode(
     val dependencies = Dependencies(
         topics,
         openSearch,
+        photos,
         aggregates,
         salesReport,
         seed = seed,
@@ -152,6 +158,7 @@ fun commerceNode(
             aggregates.close()
             kafka.close()
             openSearch.close()
+            photos.close()
         }
 
         configureRouting(
@@ -161,6 +168,7 @@ fun commerceNode(
             returnService = dependencies.returnService,
             deadLetterService = dependencies.deadLetterService,
             entityHistoryService = dependencies.entityHistoryService,
+            photoService = dependencies.photoService,
             eventFeed = dependencies.eventFeed
         )
     }
@@ -174,7 +182,7 @@ fun commerceNode(
  * @throws IllegalStateException if it isn't set, since the application can't run without them
  */
 private fun setting(name: String): String =
-    System.getenv(name) ?: throw IllegalStateException("$name isn't set. ./start.sh starts Kafka and OpenSearch and sets it.")
+    System.getenv(name) ?: throw IllegalStateException("$name isn't set. ./start.sh starts Kafka, OpenSearch and SeaweedFS and sets it.")
 
 private const val DEFAULT_PORT = 8080
 

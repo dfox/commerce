@@ -8,7 +8,7 @@ import kotlin.uuid.Uuid
 /**
  * [changes] are what's different about the product since it was added or last acknowledged, which
  * is empty if nothing is. [productVersion] is the product's current version, which the client
- * sends back to acknowledge the changes it showed.
+ * sends back to acknowledge the changes it showed. [photos] are the product's as it is now.
  */
 data class CartItem (
     val productId: Uuid,
@@ -20,7 +20,8 @@ data class CartItem (
     val unitPrice: Money,
     val lineTotal: Money,
     val updatedAt: Instant,
-    val changes: List<ProductChange>
+    val changes: List<ProductChange>,
+    val photos: List<Photo>
 )
 
 fun CartItemView.toApi(languages: List<Locale.LanguageRange>): CartItem {
@@ -35,6 +36,7 @@ fun CartItemView.toApi(languages: List<Locale.LanguageRange>): CartItem {
         unitPrice = product.price.toApi(),
         lineTotal = lineTotal.toApi(),
         updatedAt = item.updatedAt,
-        changes = changes.flatMap { it.toApi(languages) }
+        changes = changes.flatMap { it.toApi(languages) },
+        photos = product.photos.toApi(text.name)
     )
 }

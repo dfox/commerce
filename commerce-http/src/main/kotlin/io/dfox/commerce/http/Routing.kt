@@ -1,5 +1,6 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.service.catalog.photo.PhotoService
 import io.ktor.server.response.respond
 import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.validation.FieldInvalid
@@ -90,6 +91,7 @@ fun Application.configureRouting(
     returnService: ReturnService,
     deadLetterService: DeadLetterService,
     entityHistoryService: EntityHistoryService,
+    photoService: PhotoService,
     eventFeed: DomainEventFeed
 ) {
     install(SSE)
@@ -100,8 +102,8 @@ fun Application.configureRouting(
         staticResources("/admin/log", "static", index = "log.html")
         staticResources("/admin/events", "static", index = "events.html")
 
-        shopRoutes(cartService, checkoutService)
-        adminRoutes(adminService, returnService, deadLetterService, entityHistoryService)
+        shopRoutes(cartService, checkoutService, photoService)
+        adminRoutes(adminService, photoService, returnService, deadLetterService, entityHistoryService)
         eventRoutes(eventFeed)
     }
 }

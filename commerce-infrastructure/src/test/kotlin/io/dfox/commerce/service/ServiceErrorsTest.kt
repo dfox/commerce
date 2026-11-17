@@ -80,6 +80,7 @@ class ServiceErrorsTest {
         orderRepository,
         productSales = servers.salesReport,
         subscriptions = Messaging(subscriptions = emptyList(), deadLetters = servers.deadLetterRepository()),
+        photoStore = servers.photoStore,
         serviceLog = adminLog
     )
 

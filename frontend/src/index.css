@@ -134,6 +134,28 @@ tr.selected {
   gap: 0.25rem;
 }
 
+/* Each photo with its controls beside it, in the order the shop shows them */
+.admin-photos {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-photos li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.admin-photos img {
+  width: 8rem;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
 .admin-form-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
@@ -649,6 +671,22 @@ button[aria-disabled="true"] {
   padding: 0;
   list-style: none;
   border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+
+/*
+ * A product's main photo, cropped to the same shape whatever its own, so a list's rows line up.
+ * One with no photo is an empty frame of the same size.
+ */
+.product-photo {
+  display: block;
+  width: 4rem;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 0.25rem;
+}
+
+.product-photo.none {
+  background: color-mix(in srgb, currentColor 8%, transparent);
 }
 
 /* The controls wrap below the details when there isn't room for both side by side */

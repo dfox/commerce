@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the application as a cluster of three servers on Kafka and OpenSearch: starts them from
+# Runs the application as a cluster of three servers on Kafka, OpenSearch and SeaweedFS: starts them from
 # compose.yaml, builds the application, starts a server on each of ports 8081 to 8083, and puts a
 # balancer in front of them on port 8080. Kafka shares the topics' partitions out between the
 # servers, for Kafka Streams and for each consumer group (see docs/cluster.md). Their logs are in
@@ -16,7 +16,7 @@ source scripts/telemetry.sh "$@"
 
 NODES=(8081 8082 8083)
 
-compose up -d kafka opensearch
+compose up -d kafka opensearch seaweedfs
 start_telemetry
 
 # A container is up before the server inside it can take connections
@@ -37,6 +37,8 @@ wait_for() {
 
 wait_for "Kafka on localhost:9092" kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
 wait_for "OpenSearch on localhost:9200" opensearch curl -sf localhost:9200/_cluster/health
+# Inside the container localhost is IPv6 first, and SeaweedFS listens only on IPv4
+wait_for "SeaweedFS on localhost:8333" seaweedfs nc -z 127.0.0.1 8333
 
 # One build that every server runs, rather than three Gradle runs at once
 if [ -z "${COMMERCE_INSTALL:-}" ]; then
@@ -60,6 +62,7 @@ for port in "${NODES[@]}"; do
   # The JVM gives each server a GC thread for every core, so three on one machine would have three
   # times as many as it has cores, all wanting one at once when they collect
   KAFKA_BOOTSTRAP_SERVERS=localhost:9092 OPENSEARCH_URL=http://localhost:9200 \
+    S3_URL=http://localhost:8333 S3_ACCESS_KEY=commerce S3_SECRET_KEY=commerce-secret \
     COMMERCE_PORT=$port COMMERCE_APP_OPTS="-XX:ParallelGCThreads=2 -XX:ConcGCThreads=1 ${COMMERCE_NODE_OPTS:-}" \
     "$install/bin/commerce-app" > "build/cluster/node-$port.log" 2>&1 &
   pids+=($!)

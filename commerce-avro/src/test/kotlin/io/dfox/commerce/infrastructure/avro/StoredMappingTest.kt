@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.avro
 
+import io.dfox.commerce.domain.catalog.photo.PhotoId
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
@@ -92,7 +93,7 @@ class StoredMappingTest {
         )
 
     @Test
-    fun testAProductIsReadBackWithEveryTranslationAndAttribute() {
+    fun testAProductIsReadBackWithEveryTranslationAttributeAndPhotoInOrder() {
         val attributes = ProductAttributes.parse(
             mapOf(AttributeId.random() to listOf("Blue", "Red"), AttributeId.random() to listOf("Cotton"))
         ).unwrap()
@@ -102,7 +103,8 @@ class StoredMappingTest {
             sku("KIT-1001"),
             translations,
             attributes,
-            twenty
+            twenty,
+            photos = listOf(PhotoId.random(), PhotoId.random())
         )
 
         assertEquals(product, StoredProductAvro.read(product))

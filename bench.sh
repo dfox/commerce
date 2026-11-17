@@ -5,7 +5,7 @@
 #
 # A setting is a name, a git ref, and any JVM options for its servers. Each ref is built once, in a
 # worktree of its own under build/bench, and "." builds this checkout as it is, uncommitted changes
-# and all. Then, in rounds, each setting resets Kafka and OpenSearch, starts the cluster, waits
+# and all. Then, in rounds, each setting resets Kafka, OpenSearch and the photos, starts the cluster, waits
 # for it to settle, warms it up with a run that isn't counted, and sends the shoppers with one seed.
 # The cluster runs with Prometheus, which is asked afterwards for what the servers saw during the
 # run. Every run's report, CPU and server-side figures go in build/bench/<time>, and a table at the
@@ -17,7 +17,7 @@
 # Anything after -- goes to the shoppers for the run that counts (default: --profile heavy --duration 2m --seed 2).
 #
 # It runs its own cluster, so ports 8080 to 8083 must be free, and it deletes what the application
-# keeps on Kafka and OpenSearch, and Prometheus' data, as ./reset.sh does.
+# keeps on Kafka, OpenSearch and SeaweedFS, and Prometheus' data, as ./reset.sh does.
 set -euo pipefail
 
 cd "$(dirname "$0")"

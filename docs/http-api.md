@@ -8,10 +8,11 @@ The API serves two audiences: the shop, used by shoppers, and the admin page. He
 
 | Method and path | Purpose |
 |---|---|
-| `GET /products` | A page of products in order of their names in the request's language, with availability. `?q=…` finds only those it matches, and `?attribute=…` only those with the values picked. See [Long lists come in pages](#long-lists-come-in-pages) and [Finding products](#finding-products). |
+| `GET /products` | A page of products in order of their names in the request's language, with availability and photos. `?q=…` finds only those it matches, and `?attribute=…` only those with the values picked. See [Long lists come in pages](#long-lists-come-in-pages) and [Finding products](#finding-products). |
 | `GET /products/facets` | The attributes the products that `q` matches have, each with its name in the request's language and how many products have each value, taking the same `q` and `attribute` as `GET /products`. See [Narrowing by attributes](#narrowing-by-attributes). |
 | `POST /carts` | Make an empty cart for a new shopper, and return it with 201. See [Guest carts](domain.md#guest-carts-and-how-they-expire). |
-| `GET /cart/{id}` | The cart with product details, or 404 for an unknown or expired cart |
+| `GET /cart/{id}` | The cart with product details and photos, or 404 for an unknown or expired cart |
+| `GET /photos/{id}` | A photo's file, with its type, or 404. A photo never changes, so it's sent with `Cache-Control: public, max-age=31536000, immutable`. See [Photos](#photos). |
 | `POST /cart/{id}/items` | Add a product, summing with any existing quantity |
 | `PATCH /cart/{id}/items/{productId}` | Set an absolute quantity |
 | `POST /cart/{id}/items/{productId}/acknowledge` | Stop showing the product's changes up to the `productVersion` in the body |
@@ -43,6 +44,10 @@ The API serves two audiences: the shop, used by shoppers, and the admin page. He
 | `GET /admin/products/{id}/history` | A page of the product's versions, latest first, each with what changed from the one before, in the request's language |
 | `GET /admin/entities/{kind}/{id}/events` | A page of an entity's events, newest first, as they're written on `/events`. The kind is `products`, `attributes`, `carts`, `checkouts`, `orders` or `reservations`, and any other is a 400. 404 for an entity that has no events. It's read from the topics rather than the store, so it can be slow, and an expired cart's events are still there |
 | `GET /admin/entities/{kind}/{id}/versions/{version}` | The entity as it was straight after its event with that sequence number, with a `type` saying its kind and any text in the request's language. 404 for a version it never had, or one with nothing left of it, such as a cart's expiry |
+| `POST /admin/photos` | Upload a photo, with the file as the body, and return 201 with its ID, as `{"id":…}`. It shows nowhere until a product adds it. 400 `UNSUPPORTED_PHOTO_TYPE` for a file that isn't a JPEG, PNG or WebP, and `PHOTO_TOO_LARGE` for one over 5 MB. |
+| `POST /admin/products/{id}/photos` | Add an uploaded photo after the product's others, as `{"version":…,"photoId":…}`. 400 `PHOTOS_NOT_FOUND` for one that was never uploaded, and 409 `PHOTO_ALREADY_ADDED`, `PHOTO_LIMIT_REACHED` or `PRODUCT_CHANGED`. |
+| `PUT /admin/products/{id}/photos` | Put the product's photos in a new order, as `{"version":…,"photos":[…]}`. 400 `INVALID_PHOTO_ORDER` unless it holds each of them once. |
+| `POST /admin/products/{id}/photos/{photoId}/remove` | Stop showing a photo with the product, as `{"version":…}`. Its file is kept. 409 `PHOTO_NOT_ON_PRODUCT` if the product doesn't have it. |
 | `POST /admin/products/{id}/stock/receive` | Add stock |
 | `POST /admin/products/{id}/stock/remove` | Remove stock that isn't reserved |
 | `GET /`, `GET /admin`, `GET /admin/events`, `GET /admin/log` | The shop, the admin page, the event log and the entity log, from static resources |
@@ -87,15 +92,21 @@ Each status code means one kind of failure, so a client can decide what to do fr
 
 | Status | Meaning | Body |
 |---|---|---|
-| 400 | Invalid input: a quantity or stock over the limit, an invalid product or attribute, a product with values for an attribute that doesn't exist, a search that's too long or an attribute filter that can't be read, a product version that doesn't exist, a return of nothing or of more than can come back, an unknown payment method, a malformed ID or body | `ApiError`, except for a malformed ID or body |
+| 400 | Invalid input: a quantity or stock over the limit, an invalid product or attribute, a product with values for an attribute that doesn't exist, a search that's too long or an attribute filter that can't be read, a product version that doesn't exist, a return of nothing or of more than can come back, an unknown payment method, a file that isn't a photo or is too large, a photo that was never uploaded, a photo order that doesn't hold each photo once, a malformed ID or body | `ApiError`, except for a malformed ID or body |
 | 402 | The card was declined | `ApiError` with the reason |
-| 404 | Unknown cart, checkout, product, attribute or cart item | Empty |
-| 409 | A valid request that conflicts with current state: the cart, product or attribute changed, insufficient stock, a checkout in progress or closed, products in the cart gone, changes already acknowledged, an order changed by another request, an empty cart, a duplicate SKU | `ApiError` |
+| 404 | Unknown cart, checkout, product, attribute, photo or cart item | Empty |
+| 409 | A valid request that conflicts with current state: the cart, product or attribute changed, insufficient stock, a checkout in progress or closed, products in the cart gone, changes already acknowledged, an order changed by another request, an empty cart, a duplicate SKU, a photo the product already has or doesn't have, a product with as many photos as it can have | `ApiError` |
 | 503 | The payment processor is unavailable, or the server is still starting, with `Retry-After` | `ApiError` for the payment processor, and empty while starting |
 
 `ApiError` is JSON with a stable `code` and the values a message needs, such as `{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"…","name":"Dutch Oven","available":2}]}`. The client owns the wording, so all the translations live in one place, and the server never has to know how to phrase a message in Spanish.
 
 A product's field problems are each a `FieldProblem` with a dotted path, a code and its values, such as `{"field":"translations.es.name","error":"MAX_LENGTH_EXCEEDED","expected":200,"actual":201}`. Every problem comes back in one response, so a form can mark every wrong field at once. Nobody likes fixing one field only to be told about the next.
+
+## Photos
+
+Every product the API returns, in the shop's list, a cart or the admin page, has its `photos` in the order they show, each as `{"id":…,"url":"/photos/…","alt":"Ceramic Pour-Over Coffee Dripper"}`. The first is the one a list shows, and a product can have none. The `alt` is the product's name in the request's language, since a photo carries no text of its own.
+
+Adding a photo takes two requests. The file goes first, to `POST /admin/photos`, as the request's body, and gets an ID. Then the product adds it with `POST /admin/products/{id}/photos`, which, like any change to a product, sends the version that was read. Keeping the file out of the product's change means a product's events only ever hold IDs, as [Photos](domain.md#photos) explains. The server reads no more of an upload than a photo may be, so a huge one can't fill its memory.
 
 ## Correlation IDs
 

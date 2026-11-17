@@ -44,6 +44,22 @@ import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
 import io.dfox.commerce.domain.catalog.product.ProductError
 import io.dfox.commerce.domain.catalog.product.ProductNotFound
 import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
+import io.dfox.commerce.domain.catalog.product.PhotoAlreadyAdded
+import io.dfox.commerce.domain.catalog.product.PhotoLimitReached
+import io.dfox.commerce.domain.catalog.product.PhotoNotOnProduct
+import io.dfox.commerce.domain.catalog.product.PhotoOrderMismatch
+import io.dfox.commerce.domain.catalog.photo.Photo
+import io.dfox.commerce.domain.catalog.photo.PhotoId
+import io.dfox.commerce.domain.catalog.photo.PhotoTooLarge
+import io.dfox.commerce.domain.catalog.photo.UnsupportedPhotoType
+import io.dfox.commerce.api.AddProductPhoto
+import io.dfox.commerce.api.RemoveProductPhoto
+import io.dfox.commerce.api.ReorderProductPhotos
+import io.dfox.commerce.api.UploadedPhoto
+import io.dfox.commerce.service.catalog.photo.PhotoService
+import io.dfox.commerce.service.catalog.photo.PhotoServiceError
+import io.ktor.utils.io.readBuffer
+import kotlinx.io.readByteArray
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterAlreadyExists
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterClosed
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterCursor
@@ -101,6 +117,7 @@ import kotlin.time.Duration.Companion.seconds
 /** Every route that changes the catalog or stock, in one place for when authentication is added */
 fun Route.adminRoutes(
     adminService: AdminService,
+    photoService: PhotoService,
     returnService: ReturnService,
     deadLetterService: DeadLetterService,
     entityHistoryService: EntityHistoryService
@@ -204,6 +221,16 @@ fun Route.adminRoutes(
         }
     }
 
+    post("/admin/photos") {
+        // No further than a photo can be, so a huge upload can't fill the server's memory
+        val bytes = call.receiveChannel().readBuffer(Photo.MAX_SIZE + 1L).readByteArray()
+
+        photoService.upload(bytes).mapBoth(
+            success = { id -> call.respond(HttpStatusCode.Created, UploadedPhoto(id.value)) },
+            failure = { error -> call.respondPhotoServiceError(error) }
+        )
+    }
+
     route("/admin/products") {
         get {
             val languages = call.languages()
@@ -257,6 +284,28 @@ fun Route.adminRoutes(
                     price = product.price
                 )
             )
+        }
+
+        post("/{id}/photos") {
+            val photo = call.receive<AddProductPhoto>()
+            val id = call.pathId("id", ::ProductId)
+
+            call.respondProduct(adminService.addPhoto(id, photo.version, PhotoId(photo.photoId)))
+        }
+
+        put("/{id}/photos") {
+            val order = call.receive<ReorderProductPhotos>()
+            val id = call.pathId("id", ::ProductId)
+
+            call.respondProduct(adminService.reorderPhotos(id, order.version, order.photos.map(::PhotoId)))
+        }
+
+        post("/{id}/photos/{photoId}/remove") {
+            val version = call.receive<RemoveProductPhoto>().version
+            val id = call.pathId("id", ::ProductId)
+            val photoId = call.pathId("photoId", ::PhotoId)
+
+            call.respondProduct(adminService.removePhoto(id, version, photoId))
         }
 
         post("/{id}/stock/receive") {
@@ -351,6 +400,19 @@ private suspend fun RoutingCall.respondAdminServiceError(error: AdminServiceErro
             respond(HttpStatusCode.BadRequest, ApiError.InvalidProduct(error.errors.toApi()))
         is AdminServiceError.InsufficientStock ->
             respond(HttpStatusCode.Conflict, error.shortages.toApiError(languages()))
+        // Photos are never removed, so one that isn't found was never uploaded
+        is AdminServiceError.PhotosNotFound ->
+            respond(HttpStatusCode.BadRequest, ApiError.PhotosNotFound(error.photoIds.map { it.value }))
+    }
+}
+
+private suspend fun RoutingCall.respondPhotoServiceError(error: PhotoServiceError) {
+    when (error) {
+        is PhotoServiceError.PhotoRefused ->
+            when (val refused = error.error) {
+                is UnsupportedPhotoType -> respond(HttpStatusCode.BadRequest, ApiError.UnsupportedPhotoType)
+                is PhotoTooLarge -> respond(HttpStatusCode.BadRequest, ApiError.PhotoTooLarge(refused.maxSize))
+            }
     }
 }
 
@@ -369,6 +431,15 @@ private suspend fun RoutingCall.respondProductError(error: ProductError) {
             respond(HttpStatusCode.Conflict, ApiError.DuplicateSku(error.sku.value))
         is ProductVersionConflict ->
             respond(HttpStatusCode.Conflict, ApiError.ProductChanged)
+        is PhotoAlreadyAdded ->
+            respond(HttpStatusCode.Conflict, ApiError.PhotoAlreadyAdded)
+        is PhotoLimitReached ->
+            respond(HttpStatusCode.Conflict, ApiError.PhotoLimitReached(error.maxPhotos))
+        is PhotoNotOnProduct ->
+            respond(HttpStatusCode.Conflict, ApiError.PhotoNotOnProduct)
+        // The version was checked first, so an order that doesn't match the photos was never one
+        is PhotoOrderMismatch ->
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidPhotoOrder)
         // A new product gets a new random ID, so it can't already exist
         is ProductAlreadyExists ->
             throw IllegalStateException("A product can't be created twice: $error")

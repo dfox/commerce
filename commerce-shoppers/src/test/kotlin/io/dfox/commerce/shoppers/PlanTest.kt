@@ -24,7 +24,8 @@ class PlanTest {
             translations = mapOf("en" to ProductText(name, ""), "es" to ProductText("$name es", "")),
             attributes = emptyList(),
             price = Money("10.00", "USD"),
-            stock = Stock(onHand = available, reserved = 0, available = available)
+            stock = Stock(onHand = available, reserved = 0, available = available),
+            photos = emptyList()
         )
 
     // Ten products to choose from, and one sold out

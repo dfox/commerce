@@ -13,6 +13,7 @@ import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchConfig
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchIndex
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchTestServer
+import io.dfox.commerce.infrastructure.catalog.photo.s3.S3TestServer
 import io.dfox.commerce.service.now
 import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
@@ -48,6 +49,7 @@ class MetricsTest {
     private val node = commerceNode(
         KafkaTopics.open(kafka, reset = false, meters),
         OpenSearchIndex(OpenSearchConfig(OpenSearchTestServer.url, index = "test-${Uuid.random()}"), IndexedProductSearch.SORTS),
+        S3TestServer.store(),
         port = freePort(),
         aggregates = StreamsAggregates(kafka, createTempDirectory("aggregates"), meters = meters),
         salesReport = StreamsProductSalesReport(kafka, createTempDirectory("product-sales"), meters = meters),

@@ -15,6 +15,7 @@
 # so they're kept in a volume, which outlives `docker compose down`. `docker compose down -v`
 # deletes it.
 # OpenSearch has no volume: the search is built again from the products topic whenever it's empty.
+# The photos' files are only in SeaweedFS, so they're kept in a volume too.
 services:
   kafka:
     image: apache/kafka:4.4.0
@@ -51,6 +52,19 @@ services:
       DISABLE_SECURITY_PLUGIN: "true"
       DISABLE_INSTALL_DEMO_CONFIG: "true"
       OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+
+  # Keeps photos' files, as an S3 store on localhost:8333. Only requests signed with these keys are
+  # let in, which start.sh gives the application.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.51
+    ports:
+      - "8333:8333"
+    command: server -dir=/data -s3 -master.volumeSizeLimitMB=1024
+    environment:
+      AWS_ACCESS_KEY_ID: commerce
+      AWS_SECRET_ACCESS_KEY: commerce-secret
+    volumes:
+      - photo-data:/data
 
   # Spreads requests across the three servers that start-cluster.sh runs on this machine, on ports
   # 8081 to 8083, so the shop is on localhost:8080 just as with one server
@@ -101,4 +115,5 @@ services:
 
 volumes:
   kafka-data:
+  photo-data:
   prometheus-data:

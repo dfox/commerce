@@ -37,6 +37,7 @@ class ShoppersTest {
                 returnService = dependencies.returnService,
                 deadLetterService = dependencies.deadLetterService,
                 entityHistoryService = dependencies.entityHistoryService,
+                photoService = dependencies.photoService,
                 eventFeed = dependencies.eventFeed
             )
         }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Clears what the application keeps on Kafka and OpenSearch, for a fresh start: every topic and
-# consumer group named "commerce.", which includes Kafka Streams' own, and the product search's
-# index, and Prometheus' data. A server never does this itself, since a node that did as it started would delete the
+# Clears what the application keeps on Kafka, OpenSearch and SeaweedFS, for a fresh start: every
+# topic and consumer group named "commerce.", which includes Kafka Streams' own, the product
+# search's index, the photos' bucket, and Prometheus' data. A server never does this itself, since a node that did as it started would delete the
 # topics from under the others. Other topics, groups and indexes are left alone. The search
 # goes too, since a rebuild only writes products, so one kept would still find those from before. The containers and their volumes are kept, so the
 # next ./start.sh makes the topics again and seeds the fixtures. Run `docker compose down -v`
@@ -38,6 +38,8 @@ wait_for() {
 
 wait_for "Kafka on localhost:9092" kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
 wait_for "OpenSearch on localhost:9200" opensearch curl -sf localhost:9200/_cluster/health
+# Inside the container localhost is IPv6 first, and SeaweedFS listens only on IPv4
+wait_for "SeaweedFS on localhost:8333" seaweedfs nc -z 127.0.0.1 8333
 
 kafka() {
   local tool=$1
@@ -60,6 +62,11 @@ done
 
 echo "Deleting the OpenSearch index commerce-products"
 compose exec -T opensearch curl -s -o /dev/null -X DELETE localhost:9200/commerce-products
+
+# The photos belong to products that are being cleared, and seeding makes new ones
+echo "Deleting the photos' bucket commerce-photos"
+# There's no bucket until the first photo is saved, which weed shell reports as a failure
+echo "s3.bucket.delete -name commerce-photos" | compose exec -T seaweedfs weed shell > /dev/null 2>&1 || echo "There was no bucket"
 
 # Prometheus' history is of the shop that's been cleared, so its volume goes too. A volume in use
 # can't be deleted, so its container goes first, and comes back if it was running. Compose names

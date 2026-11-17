@@ -124,6 +124,7 @@ class EventsTest {
         val dependencies = Dependencies(
             topics = servers.topics(),
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
+            photoStore = servers.photoStore,
             aggregates = servers.aggregates,
             salesReport = servers.salesReport,
             cartExpiryInterval = 1.milliseconds
@@ -145,6 +146,7 @@ class EventsTest {
         val dependencies = Dependencies(
             topics = servers.topics(),
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
+            photoStore = servers.photoStore,
             aggregates = servers.aggregates,
             salesReport = servers.salesReport,
             cartRepository = cartRepository,
@@ -170,6 +172,7 @@ class EventsTest {
         val dependencies = Dependencies(
             topics = servers.topics(),
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
+            photoStore = servers.photoStore,
             aggregates = servers.aggregates,
             salesReport = servers.salesReport,
             cartRepository = cartRepository

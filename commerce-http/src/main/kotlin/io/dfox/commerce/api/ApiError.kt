@@ -57,6 +57,24 @@ sealed class ApiError(val code: String) {
     /** A product was given values for attributes that don't exist */
     data class AttributesNotFound(val attributeIds: List<Uuid>): ApiError("ATTRIBUTES_NOT_FOUND")
 
+    /** The file isn't a JPEG, PNG or WebP */
+    data object UnsupportedPhotoType: ApiError("UNSUPPORTED_PHOTO_TYPE")
+
+    /** The file is over [maxSize] bytes */
+    data class PhotoTooLarge(val maxSize: Int): ApiError("PHOTO_TOO_LARGE")
+
+    /** A product was given photos that were never uploaded */
+    data class PhotosNotFound(val photoIds: List<Uuid>): ApiError("PHOTOS_NOT_FOUND")
+
+    data object PhotoAlreadyAdded: ApiError("PHOTO_ALREADY_ADDED")
+
+    data class PhotoLimitReached(val maxPhotos: Int): ApiError("PHOTO_LIMIT_REACHED")
+
+    data object PhotoNotOnProduct: ApiError("PHOTO_NOT_ON_PRODUCT")
+
+    /** A new order didn't hold each of the product's photos once */
+    data object InvalidPhotoOrder: ApiError("INVALID_PHOTO_ORDER")
+
     data object OrderChanged: ApiError("ORDER_CHANGED")
 
     data object NothingToReturn: ApiError("NOTHING_TO_RETURN")

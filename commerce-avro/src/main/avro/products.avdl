@@ -24,4 +24,26 @@ protocol Products {
         map<array<string>> attributes = {};
         io.dfox.commerce.avro.Money price;
     }
+
+    record ProductPhotoAdded {
+        uuid productId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid photoId;
+    }
+
+    record ProductPhotoRemoved {
+        uuid productId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid photoId;
+    }
+
+    /** Holds every one of the product's photos, in their new order */
+    record ProductPhotosReordered {
+        uuid productId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        array<uuid> photos;
+    }
 }
