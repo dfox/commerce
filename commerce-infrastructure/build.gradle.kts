@@ -1,5 +1,5 @@
-// The infrastructure that runs around the repositories: the subscriptions, the product search and
-// periodic jobs
+// The infrastructure that runs around the repositories: the product search and periodic jobs. Its
+// tests are the services' and the repositories', on the servers the application runs on
 plugins {
     id("commerce.kotlin")
     `java-test-fixtures`
@@ -7,14 +7,10 @@ plugins {
 
 dependencies {
     api(project(":commerce-core"))
-    // Subscriptions read the topics
+    // The product search is kept up by a subscription
     api(project(":commerce-messaging"))
     // The product search takes the index it keeps products in
     api(project(":commerce-search"))
-    // JsonMessages writes operations and log lines as JSON
-    implementation(libs.jackson.module.kotlin)
-    // TopicServiceLog says when it can't record something, since the operations topic is where it would go
-    implementation(libs.slf4j.api)
     // Each periodic job's runs are timed on a registry the node hands in
     api(libs.micrometer.core)
 

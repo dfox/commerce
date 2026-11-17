@@ -1,8 +1,9 @@
 package io.dfox.commerce.http
 
 import io.dfox.commerce.service.catalog.photo.PhotoService
-import io.ktor.server.response.respond
-import com.github.michaelbull.result.getOrElse
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.mapError
 import io.dfox.commerce.validation.FieldInvalid
 import io.dfox.commerce.service.catalog.search.ProductQuery
 import io.dfox.commerce.service.catalog.search.ProductFilter
@@ -54,33 +55,30 @@ internal fun <C> RoutingCall.after(cursor: (String) -> C?): C? =
 
 /**
  * What the `q` query parameter asks to find, or every product if there's none. One that can't be
- * a query is answered with 400 and its problems, and gives null, so the route stops there.
+ * a query gives its problems, which the route answers with 400.
  */
-internal suspend fun RoutingCall.productQuery(): ProductQuery? =
-    ProductQuery.of(request.queryParameters["q"].orEmpty()).getOrElse { error ->
-        respond(HttpStatusCode.BadRequest, ApiError.InvalidQuery(listOf(FieldInvalid("q", error)).toApi()))
-        null
+internal fun RoutingCall.productQuery(): Result<ProductQuery, ApiError.InvalidQuery> =
+    ProductQuery.of(request.queryParameters["q"].orEmpty()).mapError { error ->
+        ApiError.InvalidQuery(listOf(FieldInvalid("q", error)).toApi())
     }
 
 /**
  * The attribute values the `attribute` query parameters pick, each given as the attribute's ID, a
  * colon and the value, such as `attribute=<id>:Blue`, or nothing picked if there are none. One that
- * can't be read is answered with 400 and its problems, and gives null, so the route stops there.
+ * can't be read gives its problems, which the route answers with 400.
  */
-internal suspend fun RoutingCall.productFilter(): ProductFilter? {
+internal fun RoutingCall.productFilter(): Result<ProductFilter, ApiError.InvalidQuery> {
     val picked = request.queryParameters.getAll("attribute").orEmpty().map { parameter ->
         val (id, value) = parameter.split(':', limit = 2).let { it.first() to it.getOrElse(1) { "" } }
         AttributeId.of(id).map { attributeId -> attributeId to value }
     }
     val problems = picked.mapNotNull { it.getError() }.map { error -> FieldInvalid("attribute", error) }
     if (problems.isNotEmpty()) {
-        respond(HttpStatusCode.BadRequest, ApiError.InvalidQuery(problems.toApi()))
-        return null
+        return Err(ApiError.InvalidQuery(problems.toApi()))
     }
     val values = picked.mapNotNull { it.get() }.groupBy({ it.first }, { it.second })
-    return ProductFilter.of(values).getOrElse { errors ->
-        respond(HttpStatusCode.BadRequest, ApiError.InvalidQuery(listOf(FieldInvalid("attribute", ValidationErrors(errors))).toApi()))
-        null
+    return ProductFilter.of(values).mapError { errors ->
+        ApiError.InvalidQuery(listOf(FieldInvalid("attribute", ValidationErrors(errors))).toApi())
     }
 }
 

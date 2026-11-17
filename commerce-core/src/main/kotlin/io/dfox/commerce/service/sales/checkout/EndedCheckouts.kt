@@ -47,7 +47,9 @@ internal suspend fun releaseEndedCheckout(
             throw IllegalStateException("Could not expire checkout ${checkout.id}, which is due: $error")
         }
         // Another request changed the checkout first, such as by beginning to pay for it
-        checkoutRepository.save(expired).getOrElse { return Err(CheckoutInProgress(checkout.id)) }
+        if (checkoutRepository.save(expired).isErr) {
+            return Err(CheckoutInProgress(checkout.id))
+        }
     }
     // Releasing again does nothing, so this is also right for stock that the sweep released. An
     // ended checkout never pinned or committed its stock, so nothing else can refuse.

@@ -17,6 +17,8 @@ dependencies {
     implementation(ktorLibs.client.java)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlin.result)
+    // Lets a run stop at the first refusal while its steps suspend, which plain binding can't
+    implementation(libs.kotlin.result.coroutines)
     implementation(libs.jackson.module.kotlin)
     // Ktor's client logs through SLF4J, and the script reports what matters itself
     runtimeOnly(libs.slf4j.nop)

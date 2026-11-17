@@ -3,8 +3,12 @@ package io.dfox.commerce.shoppers
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.andThen
+import com.github.michaelbull.result.coroutines.coroutineBinding
 import com.github.michaelbull.result.getError
-import com.github.michaelbull.result.getOrElse
+import com.github.michaelbull.result.mapBoth
+import com.github.michaelbull.result.mapError
+import com.github.michaelbull.result.orElse
 import io.dfox.commerce.api.Cart
 import io.dfox.commerce.api.Checkout
 import kotlinx.coroutines.async
@@ -66,12 +70,17 @@ data class Visit(val outcome: Outcome, val paid: BigDecimal? = null, val failure
  */
 class Shopper(private val shop: Shop, private val plan: Plan, private val random: Random, private val pause: Double) {
 
-    suspend fun visit(): Visit {
-        browse()?.let { return failed(it) }
-        if (plan.items.isEmpty()) {
-            return Visit(Outcome.FOUND_NOTHING)
-        }
-        val cart = fill().getOrElse { return it }
+    suspend fun visit(): Visit =
+        browse()
+            .mapError(::failed)
+            .andThen { if (plan.items.isEmpty()) Err(Visit(Outcome.FOUND_NOTHING)) else fill() }
+            .mapBoth(
+                success = { cart -> checkOut(cart) },
+                failure = { ended -> ended }
+            )
+
+    /** Checks out [cart], if there's anything in it and the plan doesn't leave it, and ends the visit as the plan says */
+    private suspend fun checkOut(cart: Cart): Visit {
         if (cart.items.isEmpty()) {
             return Visit(Outcome.FOUND_NOTHING)
         }
@@ -79,41 +88,43 @@ class Shopper(private val shop: Shop, private val plan: Plan, private val random
             return Visit(Outcome.LEFT_CART)
         }
         read(CHECKOUT_READ)
-        val checkout = shop.startCheckout(cart.id).getOrElse { refusal ->
-            return if (refusal.status == CONFLICT) Visit(Outcome.CHECKOUT_REFUSED) else failed(refusal)
-        }
-        return when (val ending = plan.ending) {
+        return shop.startCheckout(cart.id).mapBoth(
+            success = { checkout -> end(checkout) },
+            failure = { refusal -> if (refusal.status == CONFLICT) Visit(Outcome.CHECKOUT_REFUSED) else failed(refusal) }
+        )
+    }
+
+    private suspend fun end(checkout: Checkout): Visit =
+        when (val ending = plan.ending) {
             Plan.Ending.Cancel -> shop.cancel(checkout.id).getError()?.let(::failed) ?: Visit(Outcome.CANCELLED)
             Plan.Ending.LeaveCheckout -> Visit(Outcome.LEFT_AT_CHECKOUT)
             is Plan.Ending.Pay -> pay(checkout, ending)
         }
-    }
 
     /**
      * Reads the first page of products, and then searches or narrows the list as the plan says,
-     * and perhaps reads the page after. Returns what the shop refused, or null.
+     * and perhaps reads the page after. Gives what the shop refused, if it refused anything.
      */
-    private suspend fun browse(): Refusal? {
-        var page = shop.findProducts().getOrElse { return it }
+    private suspend fun browse(): Result<Unit, Refusal> = coroutineBinding {
+        var page = shop.findProducts().bind()
         read(PAGE_READ)
         when (val browse = plan.browse) {
             Plan.Browse.FirstPage -> Unit
             is Plan.Browse.Search -> {
-                page = shop.findProducts(query = browse.word).getOrElse { return it }
+                page = shop.findProducts(query = browse.word).bind()
                 read(PAGE_READ)
             }
             is Plan.Browse.Narrow -> {
-                val _ = shop.findFacets().getOrElse { return it }
-                page = shop.findProducts(attributes = listOf(browse.attribute)).getOrElse { return it }
+                val _ = shop.findFacets().bind()
+                page = shop.findProducts(attributes = listOf(browse.attribute)).bind()
                 read(PAGE_READ)
             }
         }
         val next = page.next
         if (next != null && plan.nextPage) {
-            val _ = shop.findProducts(after = next).getOrElse { return it }
+            val _ = shop.findProducts(after = next).bind()
             read(PAGE_READ)
         }
-        return null
     }
 
     /**
@@ -122,33 +133,31 @@ class Shopper(private val shop: Shop, private val plan: Plan, private val random
      * changed since it was added is acknowledged, as a shopper reading the notice would. What it
      * returns as an error is how the visit ended.
      */
-    private suspend fun fill(): Result<Cart, Visit> {
-        var cart = shop.createCart().getOrElse { return Err(failed(it)) }
+    private suspend fun fill(): Result<Cart, Visit> = coroutineBinding {
+        var cart = shop.createCart().mapError(::failed).bind()
         for (item in plan.items) {
             // Refused only if stocking up fell short, which the report shows as a 409
-            cart = shop.addItem(cart.id, item.productId, item.quantity).getOrElse { refusal ->
-                if (refusal.status != CONFLICT) return Err(failed(refusal))
-                cart
-            }
-            cart = shop.findCart(cart.id).getOrElse { return Err(failed(it)) }
+            cart = shop.addItem(cart.id, item.productId, item.quantity).orUnchanged(cart).bind()
+            cart = shop.findCart(cart.id).mapError(::failed).bind()
             read(ITEM_READ)
         }
         plan.changeQuantity?.let { index -> cart.items.firstOrNull { it.productId == plan.items[index].productId } }?.let { item ->
-            cart = shop.changeQuantity(cart.id, item.productId, item.quantity + 1).getOrElse { refusal ->
-                if (refusal.status != CONFLICT) return Err(failed(refusal))
-                cart
-            }
+            cart = shop.changeQuantity(cart.id, item.productId, item.quantity + 1).orUnchanged(cart).bind()
             read(ITEM_READ)
         }
         plan.remove?.let { index -> cart.items.firstOrNull { it.productId == plan.items[index].productId } }?.let { item ->
-            cart = shop.removeItem(cart.id, item.productId).getOrElse { return Err(failed(it)) }
+            cart = shop.removeItem(cart.id, item.productId).mapError(::failed).bind()
             read(ITEM_READ)
         }
         cart.items.filter { it.changes.isNotEmpty() }.forEach { item ->
-            cart = shop.acknowledgeChanges(cart.id, item.productId, item.productVersion).getOrElse { return Err(failed(it)) }
+            cart = shop.acknowledgeChanges(cart.id, item.productId, item.productVersion).mapError(::failed).bind()
         }
-        return Ok(cart)
+        cart
     }
+
+    /** The cart this gives, or [cart] as it was if the shop refused the change as a conflict. Any other refusal ends the visit. */
+    private fun Result<Cart, Refusal>.orUnchanged(cart: Cart): Result<Cart, Visit> =
+        orElse { refusal -> if (refusal.status == CONFLICT) Ok(cart) else Err(failed(refusal)) }
 
     /**
      * Pays for [checkout] with each card [pay] has in turn, until one goes through, or gives up.
@@ -156,26 +165,38 @@ class Shopper(private val shop: Shop, private val plan: Plan, private val random
      * both of which the shop promises to treat as one payment.
      */
     private suspend fun pay(checkout: Checkout, pay: Plan.Ending.Pay): Visit {
-        pay.payments.forEachIndexed { attempt, payment ->
+        for ((attempt, payment) in pay.payments.withIndex()) {
             read(PAY_READ)
             val paid = if (payment.doubleClick) payTwiceAtOnce(checkout, payment.card) else completing(checkout, payment.card)
-            val completed = paid.getOrElse { refusal ->
-                if (refusal.status != PAYMENT_REQUIRED && refusal.status != BAD_REQUEST) {
-                    return failed(refusal)
-                }
-                return@forEachIndexed
+            val visit = paid.mapBoth(
+                success = { completed -> paidFor(checkout, payment.card, completed, pay.resend, attempt) },
+                // A declined or unknown card leaves the shopper to try the next
+                failure = { refusal -> if (refusal.status == PAYMENT_REQUIRED || refusal.status == BAD_REQUEST) null else failed(refusal) }
+            )
+            if (visit != null) {
+                return visit
             }
-            if (pay.resend) {
-                // The checkout is paid for already, so sending it again changes nothing
-                val total = completed.total.amount.toBigDecimal()
-                val again = completing(checkout, payment.card).getOrElse { return failed(it, paid = total) }
-                if (again.status != COMMITTED) {
-                    return failed(Refusal(status = OK, code = again.status), paid = total)
-                }
-            }
-            return Visit(if (attempt > 0) Outcome.PAID_AFTER_DECLINE else Outcome.PAID, completed.total.amount.toBigDecimal())
         }
         return Visit(Outcome.GAVE_UP)
+    }
+
+    /**
+     * The visit that paid for [completed] on its [attempt], counting from 0, after sending [card]
+     * again if the plan says to [resend] it
+     */
+    private suspend fun paidFor(checkout: Checkout, card: String, completed: Checkout, resend: Boolean, attempt: Int): Visit {
+        val total = completed.total.amount.toBigDecimal()
+        if (resend) {
+            // The checkout is paid for already, so sending it again changes nothing
+            val refusal = completing(checkout, card).mapBoth(
+                success = { again -> if (again.status == COMMITTED) null else Refusal(status = OK, code = again.status) },
+                failure = { refusal -> refusal }
+            )
+            if (refusal != null) {
+                return failed(refusal, paid = total)
+            }
+        }
+        return Visit(if (attempt > 0) Outcome.PAID_AFTER_DECLINE else Outcome.PAID, total)
     }
 
     /** Both clicks of a double click, which should end in one payment, whichever answers first */

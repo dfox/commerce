@@ -66,7 +66,7 @@ Layering rules tend to erode when the only thing holding them up is convention. 
 |---|---|---|
 | `commerce-validation` | `validation`: validation functions and their errors | `kotlin-result` |
 | `commerce-core` | `domain`: aggregates, events, errors, and repository and payment interfaces<br>`service`: `CartService`, `CheckoutService`, `AdminService` | `commerce-validation`, `kotlin-result`, coroutines |
-| `commerce-messaging` | `infrastructure.messaging`: the broker-neutral port, `EventLog` and `EventConsumer`. Its test fixtures hold `EventLogContract`, which every log must pass | `commerce-core` |
+| `commerce-messaging` | `infrastructure.messaging`: the broker-neutral port, `EventLog` and `EventConsumer`, and what runs on it: `Topics`, the subscriptions, dead letters and `TopicServiceLog`. Its test fixtures hold `EventLogContract`, which every log must pass | `commerce-core`, Jackson |
 | `commerce-avro` | `infrastructure.avro`: events and stored state as Avro, from the IDL in `src/main/avro`, with each schema's history and `AvroCodec` | `commerce-messaging`, Avro |
 | `commerce-fakepayments` | `infrastructure.payments.fake`: `FakeProcessorRules`, how the fake payment processor answers each call, from the `PaymentRecords` its processor keeps | `commerce-core`, `commerce-avro` |
 | `commerce-kafka` | `infrastructure.messaging.kafka`: `KafkaTopics`, a `KafkaEventLog` for each topic, `StreamsAggregates`, which saves the aggregates that have moved to Kafka Streams as commands, so far every aggregate, `StreamsPaymentProcessor`, the fake payment processor answering its calls through Streams, and `StreamsProductSalesReport`, the sales report on Kafka Streams | `commerce-messaging`, `commerce-avro`, `commerce-fakepayments`, Kafka, Kafka Streams |
@@ -74,7 +74,7 @@ Layering rules tend to erode when the only thing holding them up is convention. 
 | `commerce-opensearch` | `infrastructure.search.opensearch`: `OpenSearchIndex`, the search index on OpenSearch, spoken to over its REST API, which `OPENSEARCH_URL` locates. Its test fixtures hold `OpenSearchTestServer` | `commerce-search`, Jackson |
 | `commerce-s3` | `infrastructure.catalog.photo.s3`: `S3PhotoStore`, where photos' files are kept, on SeaweedFS or any store that speaks S3, signing its own requests, which `S3_URL` locates. Its test fixtures hold `S3TestServer` | `commerce-core` |
 | `commerce-http` | `http`: routes and serialization<br>`api`: wire types and domain-to-wire mapping<br>the React frontend's build | `commerce-core`, Ktor, Jackson |
-| `commerce-infrastructure` | `infrastructure`: periodic jobs, the subscriptions, and `IndexedProductSearch`, which keeps products in a search index. Its test fixtures hold `TestServers`, which gives a test its own topics, search index and aggregates, and the helpers for reading topics | `commerce-messaging`, `commerce-search`, Jackson |
+| `commerce-infrastructure` | `infrastructure`: periodic jobs, and `IndexedProductSearch`, which keeps products in a search index. Its test fixtures hold `TestServers`, which gives a test its own topics, search index and aggregates, and the helpers for reading topics | `commerce-messaging`, `commerce-search` |
 | `commerce-shoppers` | `shoppers`: simulated shoppers and an admin who use the shop over HTTP, for a demo or a stress test, and the report of how it kept up | `commerce-http`, for its wire types, Ktor's client |
 | `commerce-app` | `Dependencies`, `Fixtures` and `Catalog`, `EventLogger`, `main` | All of the above, Netty, logback, Jackson |
 
@@ -82,9 +82,9 @@ The most important module is `commerce-core`, because it holds the business logi
 
 `commerce-http` never sees infrastructure either. Each route makes one service call and converts the result to wire types with `toApi`. When a response needs several aggregates, the service puts them together in a view, such as `CartView`, so lookups and money arithmetic stay out of the HTTP layer. The wire types are separate from the domain types, so the API is free to differ from the model.
 
-`commerce-messaging` is where a broker plugs in. Logs carry events as objects, and how they get written down is up to each log, so the services and handlers never see a broker's format. A broker's log has to pass `EventLogContract`, as Kafka's does.
+`commerce-messaging` is where a broker plugs in. Logs carry events as objects, and how they get written down is up to each log, so the services and handlers never see a broker's format. A broker's log has to pass `EventLogContract`, as Kafka's does. What runs on the logs is here too, beside the port: `Topics`, the subscriptions and their dead letters, and `TopicServiceLog`. So everything that reads and writes the topics is in one place, and none of it sees a broker.
 
-`commerce-infrastructure` holds the subscriptions and everything else that runs the services on topics. It doesn't know about Kafka or OpenSearch, only the ports. Its tests run on the real servers, each test with topics, a search index and the aggregates' topology of its own from `TestServers`.
+`commerce-infrastructure` holds the product search and the periodic jobs. It doesn't know about Kafka or OpenSearch either, only the ports. It's also where the services and repositories are tested, and the subscriptions too, since `commerce-messaging` can't test on Kafka when Kafka's module depends on it. Its tests run on the real servers, each test with topics, a search index and the aggregates' topology of its own from `TestServers`.
 
 `commerce-app` puts it all together, and it's the only module that chooses Kafka, OpenSearch and the photo store. `Dependencies` is a plain class that builds the repositories and services. It takes the repositories as default arguments, so a test can swap one out. Its `seedShop` seeds the data it's given, which a node does once its server has started, using the same events as anything else: the 12 products in `Fixtures` for tests, and a running server adds the few hundred in `catalog.json`, read by `Catalog`, so that search has something to find.
 
@@ -109,7 +109,7 @@ If you want to find the code for carts, you shouldn't have to look through one p
 | Reporting | `reporting` | | `ProductSales`, `ProductSalesReport` | `StreamsProductSalesReport` |
 | Operations | `operations.deadletter` | `DeadLetter` | | `StreamsDeadLetterRepository` |
 | Back office | `backoffice` | | `AdminService`, `DeadLetterService` | |
-| Every context | the root | `IntegrationEvent` | `ServiceLog`, `DomainEventFeed`, `SubscriptionMonitor`, `MessagingStatus` | `messaging`: `Topics`, `TopicSpecs`, `Subscription`, `TopicServiceLog`, `TopicDomainEventFeed`, and in `commerce-messaging`, `EventLog` |
+| Every context | the root | `IntegrationEvent` | `ServiceLog`, `DomainEventFeed`, `SubscriptionMonitor`, `MessagingStatus` | `messaging`, in `commerce-messaging`: `Topics`, `TopicSpecs`, `EventLog`, `Subscription`, `TopicServiceLog`, `TopicDomainEventFeed` |
 
 ### How a change travels
 

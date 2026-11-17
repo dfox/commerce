@@ -70,6 +70,7 @@ import io.dfox.commerce.domain.operations.deadletter.DeadLetterVersionConflict
 import io.dfox.commerce.domain.operations.deadletter.EarlierDeadLetterWaiting
 import io.dfox.commerce.domain.operations.deadletter.DeadLetter
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.map
 import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.api.ApiError
 import io.dfox.commerce.api.ChangeStock
@@ -234,11 +235,13 @@ fun Route.adminRoutes(
     route("/admin/products") {
         get {
             val languages = call.languages()
-            val query = call.productQuery() ?: return@get
 
-            val products = adminService.findProducts(SortLanguage.of(languages), query, call.after(::productCursor))
-
-            call.respond(products.toApi(ProductCursor::toApi) { it.toApi(languages) })
+            call.productQuery().map { query ->
+                adminService.findProducts(SortLanguage.of(languages), query, call.after(::productCursor))
+            }.mapBoth(
+                success = { products -> call.respond(products.toApi(ProductCursor::toApi) { it.toApi(languages) }) },
+                failure = { error -> call.respond(HttpStatusCode.BadRequest, error) }
+            )
         }
 
         post {

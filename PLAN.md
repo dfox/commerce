@@ -154,7 +154,7 @@ There's no inspection step.
 `EventLog` and `SearchIndex` are ports with one implementation each, on Kafka and OpenSearch, in modules of their own. Another broker is unlikely, so the ports look like a layer of indirection that buys little. They're kept for what else they give:
 
 - Test doubles wrap a real log by delegation to simulate what a real server won't do on demand: `UnreadableRecordLog` can't decode a record, and others fail a poll. They test retries and dead letters.
-- `commerce-infrastructure`, which holds the subscriptions and the product search, sees only the ports, so the compiler keeps the broker out of the code that runs the services.
+- The subscriptions, in `commerce-messaging`, and the product search, in `commerce-infrastructure`, see only the ports, so the compiler keeps the broker out of the code that runs the services.
 - They're small.
 
 The repositories aren't written against a port. They're in `commerce-kafka`, since they save through Kafka Streams topologies, which are Kafka's own, so a broker without Streams would need repositories of its own.

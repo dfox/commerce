@@ -715,16 +715,19 @@ class CheckoutService(
      * Voids every authorization the processor still holds for [checkout], saying whether it could.
      * Each is voided under a key of its own, so a void that's repeated after a lost answer is safe.
      */
-    private suspend fun voidHolds(checkout: Checkout): Boolean {
-        val held = paymentProcessor.findAuthorizations(checkout.id.toString()).getOrElse { return false }
-        return held.all { authorization ->
-            paymentProcessor.void(authorization.id, idempotencyKey = "${authorization.id}:void").mapBoth(
-                success = { true },
-                // Captured or voided since it was found, so it holds nothing more
-                failure = { error -> error is AuthorizationClosed }
-            )
-        }
-    }
+    private suspend fun voidHolds(checkout: Checkout): Boolean =
+        paymentProcessor.findAuthorizations(checkout.id.toString()).mapBoth(
+            success = { held ->
+                held.all { authorization ->
+                    paymentProcessor.void(authorization.id, idempotencyKey = "${authorization.id}:void").mapBoth(
+                        success = { true },
+                        // Captured or voided since it was found, so it holds nothing more
+                        failure = { error -> error is AuthorizationClosed }
+                    )
+                }
+            },
+            failure = { false }
+        )
 
     /**
      * Records that a due checkout expired and returns its stock, rather than leaving both for the

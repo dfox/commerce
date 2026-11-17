@@ -27,6 +27,7 @@ import io.dfox.commerce.domain.payments.PaymentError
 import io.dfox.commerce.domain.payments.PaymentUnavailable
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.mapBoth
+import com.github.michaelbull.result.zip
 import io.dfox.commerce.api.AcknowledgeCartItemChanges
 import io.dfox.commerce.api.AddCartItem
 import io.dfox.commerce.api.ApiError
@@ -58,10 +59,15 @@ fun Route.shopRoutes(
     // A photo never changes, so a browser, or anything between, can keep it for good
     get("/photos/{id}") {
         val id = call.pathId("id", ::PhotoId)
-        val photo = photoService.findPhoto(id) ?: return@get call.respond(HttpStatusCode.NotFound)
+        val photo = photoService.findPhoto(id)
 
-        call.response.header(HttpHeaders.CacheControl, "public, max-age=31536000, immutable")
-        call.respondBytes(photo.bytes(), ContentType.parse(photo.type.mediaType))
+        if (photo == null) {
+            call.respond(HttpStatusCode.NotFound)
+        }
+        else {
+            call.response.header(HttpHeaders.CacheControl, "public, max-age=31536000, immutable")
+            call.respondBytes(photo.bytes(), ContentType.parse(photo.type.mediaType))
+        }
     }
 
     post("/carts") {
@@ -79,27 +85,27 @@ fun Route.shopRoutes(
 
     get("/products") {
         val languages = call.languages()
-        val query = call.productQuery() ?: return@get
-        val filter = call.productFilter() ?: return@get
 
-        val products = cartService.findProducts(
-            SortLanguage.of(languages),
-            query,
-            filter,
-            after = call.after(::productCursor)
+        zip({ call.productQuery() }, { call.productFilter() }) { query, filter ->
+            cartService.findProducts(
+                SortLanguage.of(languages),
+                query,
+                filter,
+                after = call.after(::productCursor)
+            )
+        }.mapBoth(
+            success = { products -> call.respond(products.toApi(ProductCursor::toApi) { it.toApi(languages) }) },
+            failure = { error -> call.respond(HttpStatusCode.BadRequest, error) }
         )
-
-        call.respond(products.toApi(ProductCursor::toApi) { it.toApi(languages) })
     }
 
     get("/products/facets") {
         val languages = call.languages()
-        val query = call.productQuery() ?: return@get
-        val filter = call.productFilter() ?: return@get
 
-        val facets = cartService.findFacets(query, filter)
-
-        call.respond(facets.toApi(languages))
+        zip({ call.productQuery() }, { call.productFilter() }) { query, filter -> cartService.findFacets(query, filter) }.mapBoth(
+            success = { facets -> call.respond(facets.toApi(languages)) },
+            failure = { error -> call.respond(HttpStatusCode.BadRequest, error) }
+        )
     }
 
     post("/cart/{id}/items") {

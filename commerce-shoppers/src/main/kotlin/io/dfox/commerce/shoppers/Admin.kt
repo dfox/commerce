@@ -1,5 +1,6 @@
 package io.dfox.commerce.shoppers
 
+import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.api.AdminProduct
@@ -10,6 +11,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
+import kotlin.uuid.Uuid
 
 /**
  * An admin looking after the shop while shoppers buy from it, through [shop]. Each round, they
@@ -40,26 +42,30 @@ class Admin(private val shop: Shop, private val random: Random) {
      * since, it reads it again and makes the edit on top of that, as a person would.
      */
     private suspend fun edit() {
-        val chosen = shop.findAdminProducts().getOrElse {
+        val page = shop.findAdminProducts().getOrElse {
             failures.incrementAndGet()
-            return
-        }.items.randomOrNull(random) ?: return
-        val change = if (random.nextDouble() < PRICE) ::repriced else ::renamed
-        repeat(MAX_TRIES) {
-            val product = shop.findAdminProduct(chosen.id).getOrElse {
-                failures.incrementAndGet()
-                return
+            null
+        }
+        val chosen = page?.items?.randomOrNull(random)
+        if (chosen != null) {
+            edit(chosen.id, if (random.nextDouble() < PRICE) ::repriced else ::renamed, tries = MAX_TRIES)
+        }
+    }
+
+    /** Reads the product [id] and makes [change] to it, reading it again for each conflict while it has [tries] left */
+    private tailrec suspend fun edit(id: Uuid, change: (AdminProduct) -> UpdateProduct, tries: Int) {
+        val read = shop.findAdminProduct(id)
+        val refusal = read.andThen { product -> shop.updateProduct(product.id, change(product)) }.getError()
+        when {
+            refusal == null -> edited.incrementAndGet()
+            // Only the update can conflict, so a refused read is a failure
+            read.isErr || refusal.status != CONFLICT -> failures.incrementAndGet()
+            else -> {
+                conflicts.incrementAndGet()
+                if (tries > 1) {
+                    edit(id, change, tries - 1)
+                }
             }
-            val refusal = shop.updateProduct(product.id, change(product)).getError()
-            if (refusal == null) {
-                edited.incrementAndGet()
-                return
-            }
-            if (refusal.status != CONFLICT) {
-                failures.incrementAndGet()
-                return
-            }
-            conflicts.incrementAndGet()
         }
     }
 

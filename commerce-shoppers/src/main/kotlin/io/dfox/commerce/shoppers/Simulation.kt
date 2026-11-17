@@ -1,8 +1,7 @@
 package io.dfox.commerce.shoppers
 
-import com.github.michaelbull.result.Err
-import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.coroutines.coroutineBinding
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.getOrElse
 import io.dfox.commerce.api.AdminProduct
@@ -73,11 +72,11 @@ class Simulation(
      * Runs the shoppers, prints what happened, and returns it, or the refusal if the shop can't
      * be reached at all, or refuses to be stocked up
      */
-    suspend fun run(): Result<RunSummary, Refusal> {
-        val before = awaitSales().getOrElse { return Err(it) }
-        val catalog = readCatalog().getOrElse { return Err(it) }
+    suspend fun run(): Result<RunSummary, Refusal> = coroutineBinding {
+        val before = awaitSales().bind()
+        val catalog = readCatalog().bind()
         val arrivals = arrivals(catalog)
-        val stockedUp = stockUp(arrivals).getOrElse { return Err(it) }
+        val stockedUp = stockUp(arrivals).bind()
         out("Stocked up $stockedUp products for ${arrivals.sumOf { it.size }} shoppers")
         out("Sending shoppers to ${settings.target} for ${settings.duration}, at ${settings.rates.joinToString(", ") { "${it}/s" }}, with seed ${settings.seed}")
         coroutineScope {
@@ -98,7 +97,7 @@ class Simulation(
         }
         val summary = summarize(before, stockedUp)
         print(summary)
-        return Ok(summary)
+        summary
     }
 
     /**
@@ -106,20 +105,20 @@ class Simulation(
      * put in an order of their own, since the shop lists products by name, which the admin's edits
      * change, and the same seed should choose the same products on the next run.
      */
-    private suspend fun readCatalog(): Result<Catalog, Refusal> {
+    private suspend fun readCatalog(): Result<Catalog, Refusal> = coroutineBinding {
         val products = mutableListOf<AdminProduct>()
         var after: String? = null
         do {
-            val page = observer.findAdminProducts(after).getOrElse { return Err(it) }
+            val page = observer.findAdminProducts(after).bind()
             products += page.items
             after = page.next
         } while (after != null)
         val facets = LANGUAGES.associateWith { language ->
-            Shop(client, Stats(), language).findFacets().getOrElse { return Err(it) }
+            Shop(client, Stats(), language).findFacets().bind()
                 .sortedBy { it.attributeId.toString() }
                 .map { facet -> facet.copy(values = facet.values.sortedBy { it.value }) }
         }
-        return Ok(Catalog(products.sortedBy { it.sku }, facets))
+        Catalog(products.sortedBy { it.sku }, facets)
     }
 
     /**
@@ -153,15 +152,15 @@ class Simulation(
      * nothing sells out during the run, and returns how many products it stocked. A product's
      * stock ends the run at least where it started, which leaves one sold out on purpose sold out.
      */
-    private suspend fun stockUp(arrivals: List<List<Arrival>>): Result<Int, Refusal> {
+    private suspend fun stockUp(arrivals: List<List<Arrival>>): Result<Int, Refusal> = coroutineBinding {
         val demand = arrivals.flatten()
             .flatMap { it.plan.demand.entries }
             .groupingBy { it.key }
             .fold(0) { total, entry -> total + entry.value }
         demand.forEach { (productId, quantity) ->
-            val _ = observer.receiveStock(productId, quantity).getOrElse { return Err(it) }
+            val _ = observer.receiveStock(productId, quantity).bind()
         }
-        return Ok(demand.size)
+        demand.size
     }
 
     /** Lets in each of [step]'s shoppers when they're due, in [scope], and returns when the step ends */
