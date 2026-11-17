@@ -99,10 +99,15 @@ internal object AggregatesTopology {
         )
     }
 
-    /** [value] under [key], going to [topic], or deleting [key] there if it's null, at the time of the command it follows from */
+    /**
+     * [value] under [key], going to [topic], or deleting [key] there if it's null, at the time of
+     * the command it follows from, and with the same correlation ID, so that everything a request
+     * caused can be found by it
+     */
     fun written(command: Record<String, ByteArray>, topic: String, key: String, value: ByteArray?, vararg headers: Pair<String, String>): Record<String, ByteArray> {
         val written = RecordHeaders().add(TARGET_HEADER, topic.toByteArray())
         headers.forEach { (name, header) -> val _ = written.add(name, header.toByteArray()) }
+        command.headers().lastHeader(CORRELATION_ID_HEADER)?.let { correlationId -> val _ = written.add(correlationId) }
         return Record(key, value, command.timestamp(), written)
     }
 

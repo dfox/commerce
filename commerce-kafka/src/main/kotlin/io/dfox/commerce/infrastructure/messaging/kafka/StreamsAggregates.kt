@@ -17,6 +17,7 @@ import io.dfox.commerce.infrastructure.avro.AvroCodec
 import io.dfox.commerce.infrastructure.avro.ProcessorAnswer
 import io.dfox.commerce.infrastructure.avro.ProcessorCall
 import io.dfox.commerce.infrastructure.avro.RemoteAvro
+import io.dfox.commerce.infrastructure.messaging.CorrelationId
 import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import io.dfox.commerce.service.now
 import io.micrometer.core.instrument.Gauge
@@ -38,6 +39,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -213,9 +215,14 @@ class StreamsAggregates internal constructor(
             webhooks.asSequence().map { webhook -> PaymentCallsTopology.decode(webhook.value) }.toList()
         }
 
-    /** Sends [value] to the commands of what's [name]d, in [key]'s partition, and waits for its reply */
-    private suspend fun send(name: String, key: String, value: ByteArray, vararg headers: Pair<String, String>): CommandReply =
-        runner.send(name, key, value, headers.toList())
+    /**
+     * Sends [value] to the commands of what's [name]d, in [key]'s partition, with the [CorrelationId]
+     * in the caller's context, if any, which everything it writes carries, and waits for its reply
+     */
+    private suspend fun send(name: String, key: String, value: ByteArray, vararg headers: Pair<String, String>): CommandReply {
+        val correlationId = currentCoroutineContext()[CorrelationId]?.let { CORRELATION_ID_HEADER to it.toString() }
+        return runner.send(name, key, value, headers.toList() + listOfNotNull(correlationId))
+    }
 
     /** Waits until this node's copy of [key]'s aggregate is at [version] or later */
     private suspend fun <S : Any> awaitVersion(spec: AggregateSpec<*, S>, key: String, version: Int) =

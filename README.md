@@ -124,6 +124,8 @@ App.tsx ──HTTP──▶ ShopRouting.kt ──▶ CartService / CheckoutServi
                                                                             └──▶ EventLogger (logback)
 ```
 
+Every record the change leads to carries the request's correlation ID in a header, including what other contexts do because of it, and the response sends it back as `X-Correlation-ID`, so one request can be followed through every topic. See [Following a request](docs/processes.md#following-a-request).
+
 ### How far CQRS goes
 
 CQRS can mean anything from separate method names to separate databases. Here it's kept light.

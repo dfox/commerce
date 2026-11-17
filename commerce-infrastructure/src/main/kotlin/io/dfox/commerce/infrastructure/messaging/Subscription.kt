@@ -19,6 +19,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -55,7 +56,9 @@ data class DeadLetterRecordFailed(
  * to set one that keeps failing aside as a dead letter, which goes to [deadLetters] for a person to
  * look at. Every event can arrive more than once, or be replayed long after, so [handle] must be
  * safe to run twice and must check the current state. A handler that throws, and a record that
- * becomes a dead letter, are reported to [serviceLog].
+ * becomes a dead letter, are reported to [serviceLog]. Each record is handled with the
+ * [CorrelationId] it was published with, so what the handler causes carries it too, or with a new
+ * one if it has none.
  */
 class Subscription<E : Any> private constructor(
     val name: String,
@@ -156,21 +159,26 @@ class Subscription<E : Any> private constructor(
         }
     }
 
-    /** Why handling [record] failed, or null if it succeeded. A record that can't be read fails too. */
+    /**
+     * Why handling [record] failed, or null if it succeeded. A record that can't be read fails too.
+     * A handler that throws is reported with the record's correlation ID as well.
+     */
     private suspend fun attempt(record: LogRecord<E>): String? =
-        try {
-            record.event.andThen { event -> handle(record, event) }.getError()?.toString()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            val failure = SubscriptionHandlerFailed(
-                createdAt = clock(),
-                subscription = name,
-                record,
-                cause = e
-            )
-            serviceLog.recordEvent(failure)
-            e.toString()
+        withContext(record.correlationId ?: CorrelationId.random()) {
+            try {
+                record.event.andThen { event -> handle(record, event) }.getError()?.toString()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val failure = SubscriptionHandlerFailed(
+                    createdAt = clock(),
+                    subscription = name,
+                    record,
+                    cause = e
+                )
+                serviceLog.recordEvent(failure)
+                e.toString()
+            }
         }
 
     companion object {

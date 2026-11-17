@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -323,5 +324,21 @@ abstract class EventLogContract {
         log.publish(message)
 
         assertEquals(message, log.readAll().toList().single().event.unwrap())
+    }
+
+    @Test
+    fun testARecordCarriesTheCorrelationIdItWasPublishedWithHoweverItIsRead() = runBlocking {
+        val correlationId = CorrelationId.random()
+        val position = withContext(correlationId) { log.publish(TestMessage("a", "a1")) }
+        publish("a2")
+
+        val read = listOf(
+            log.consumer("test").ready(2).single(),
+            log.readAll().toList(),
+            listOfNotNull(log.read(position))
+        )
+
+        read.forEach { records -> assertEquals(correlationId, records.first().correlationId) }
+        assertEquals(null, log.readAll().toList().last().correlationId)
     }
 }

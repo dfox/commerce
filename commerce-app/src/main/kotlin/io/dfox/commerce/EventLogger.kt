@@ -21,9 +21,9 @@ private val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger")
 /**
  * Logs every record in [logs], as the consumer group "logger". This is the only logging in the
  * application's own code, because its state and actions all go to a topic. Each record is logged
- * as JSON in its envelope, with its log and position, at the level the envelope gives, and a
- * failure's stack trace follows the JSON. Being a group, it carries on where it left off, as it
- * would after a restart with a broker. Every node's logger is a member of the group, which shares
+ * as JSON in its envelope, with its log, its position and its correlation ID, if it has one, at
+ * the level the envelope gives, and a failure's stack trace follows the JSON. Being a group, it
+ * carries on where it left off, as it would after a restart with a broker. Every node's logger is a member of the group, which shares
  * the streams out between them, so that every record is logged by one node.
  */
 class EventLogger(
@@ -99,6 +99,7 @@ private fun log(record: LogRecord<*>, envelope: ObjectNode) {
         .set<ObjectNode>("type", envelope["type"])
         .put("log", record.log)
         .put("position", record.position.toString())
+        .apply { record.correlationId?.let { put("correlationId", it.toString()) } }
         .setAll<ObjectNode>(envelope)
         .toString()
     val message = if (stackTrace == null) json else "$json\n$stackTrace"

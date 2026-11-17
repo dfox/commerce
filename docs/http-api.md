@@ -97,6 +97,10 @@ Each status code means one kind of failure, so a client can decide what to do fr
 
 A product's field problems are each a `FieldProblem` with a dotted path, a code and its values, such as `{"field":"translations.es.name","error":"MAX_LENGTH_EXCEEDED","expected":200,"actual":201}`. Every problem comes back in one response, so a form can mark every wrong field at once. Nobody likes fixing one field only to be told about the next.
 
+## Correlation IDs
+
+Every response has an `X-Correlation-ID` header. It's the ID that the events and errors the request caused carry, so someone reporting a problem can quote it and we can find all of them. A client may send its own as a UUID, which is kept, so it knows the ID even if no answer comes back. Anything else is replaced with a new one. [Following a request](processes.md#following-a-request) explains how the ID travels.
+
 ## Language
 
 Product text in a response follows the request's `Accept-Language`, read with its weights. `es-MX` falls back to `es`, and then to the default language, `en`. A header that can't be read gets the default language. It isn't worth failing a request over. The routes resolve the language and pass it to the mapping, so services and the domain never see a current language. The one exception is the product lists' order, which depends on the language, so the route passes a `SortLanguage` to the service. The service only hands it to the search, and never reads text in it. [Product search](search.md#matching-and-order) explains why.

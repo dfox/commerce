@@ -49,7 +49,7 @@ The operations topic keeps its records for 7 days, because every refused request
 
 A caller's error is only a warning. The caller caused it and has already been told, so there's nothing for an operator to do. A background failure has no caller, so the log is the only place it shows up, and it's an error.
 
-An operation's level is decided when it's reported, and an event's when it's logged. Each line is the envelope with the record's topic and position, such as `{"type":"StockReceived","log":"stock","position":"p0@12","key":"…","payload":{…}}`. Since the logger is a consumer group, it carries on from where it got to. With a broker, that means it picks up where it left off after a restart. It also means topics are logged side by side, not in one global order.
+An operation's level is decided when it's reported, and an event's when it's logged. Each line is the envelope with the record's topic and position, and its correlation ID if it has one, such as `{"type":"StockReceived","log":"stock","position":"p0@12","correlationId":"…","key":"…","payload":{…}}`. Searching for a `correlationId` finds everything one request caused, as [Following a request](processes.md#following-a-request) explains. Since the logger is a consumer group, it carries on from where it got to. With a broker, that means it picks up where it left off after a restart. It also means topics are logged side by side, not in one global order.
 
 ## The event stream over SSE
 

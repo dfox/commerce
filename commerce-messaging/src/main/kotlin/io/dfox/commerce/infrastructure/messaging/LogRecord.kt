@@ -29,11 +29,14 @@ interface LogPosition {
 /**
  * One record in [log], under [key]. Its [event] is an error if the log couldn't read it, such as
  * one of a type this reader doesn't know, so that the consumer can retry it and then set it aside as a dead letter like
- * any other failure, rather than the log dropping it.
+ * any other failure, rather than the log dropping it. [correlationId] ties it to the work it was
+ * published for, such as a request, or is null if it was published outside any, such as before the
+ * log kept them.
  */
 data class LogRecord<out E : Any>(
     val log: String,
     val position: LogPosition,
     val key: String,
-    val event: Result<E, EventDecodeFailed>
+    val event: Result<E, EventDecodeFailed>,
+    val correlationId: CorrelationId?
 )

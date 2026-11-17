@@ -13,6 +13,7 @@ import io.dfox.commerce.infrastructure.search.SearchCursor
 import io.dfox.commerce.infrastructure.search.SearchIndex
 import io.dfox.commerce.infrastructure.search.SearchPage
 import kotlin.time.Duration.Companion.milliseconds
+import io.dfox.commerce.infrastructure.messaging.CorrelationId
 import io.dfox.commerce.infrastructure.messaging.types
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.checkout.CheckoutEnded
@@ -39,6 +40,7 @@ import com.fasterxml.jackson.module.kotlin.jacksonTypeRef
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.Dependencies
+import io.dfox.commerce.correlateRequests
 import io.dfox.commerce.seeded
 import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.product.Product
@@ -67,6 +69,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import java.util.Locale
 import java.math.BigDecimal
 import kotlin.test.Test
@@ -176,6 +179,7 @@ class ServerTest {
         searchIndex.search = dependencies.productSearch
 
         application {
+            correlateRequests()
             configureSerialization()
             val _ = dependencies.messaging.launchIn(this)
             configureRouting(
@@ -221,6 +225,7 @@ class ServerTest {
         searchIndex.search = dependencies.productSearch
 
         application {
+            correlateRequests()
             configureSerialization()
             val _ = dependencies.messaging.launchIn(this)
             configureRouting(
@@ -1069,6 +1074,45 @@ class ServerTest {
 
         val errors = dependencies.topics.operations.types()
         assertEquals(listOf("CartRefused", "CheckoutRefused", "ProductRefused"), errors.sorted())
+    }
+
+    @Test
+    fun `a request's correlation ID comes back with it and is on the events and errors it caused`() = serverTest { dependencies ->
+        val correlationId = CorrelationId.random()
+
+        val added = client.post("/cart/$cartId/items") {
+            header(HttpHeaders.XCorrelationId, correlationId.toString())
+            contentType(ContentType.Application.Json)
+            setBody("""{"productId":"$productA","quantity":1}""")
+        }
+        val refused = client.get("/cart/${Uuid.random()}")
+
+        assertEquals(correlationId.toString(), added.headers[HttpHeaders.XCorrelationId])
+        val refusedId = assertNotNull(refused.headers[HttpHeaders.XCorrelationId]?.let(CorrelationId::parse))
+        assertEquals(1, dependencies.topics.carts.readAll().toList().count { it.correlationId == correlationId })
+        assertEquals(
+            listOf("CartRefused"),
+            dependencies.topics.operations.readAll().toList().filter { it.correlationId == refusedId }.map { it.event.unwrap().type }
+        )
+    }
+
+    @Test
+    fun `a checkout's correlation ID reaches what other contexts do because of it`() = serverTest { dependencies ->
+        val checkout = startCheckout()
+        val correlationId = CorrelationId.random()
+
+        val _ = client.post("/checkout/${checkout.id}/complete") {
+            header(HttpHeaders.XCorrelationId, correlationId.toString())
+            contentType(ContentType.Application.Json)
+            setBody(succeedingCardBody)
+        }
+
+        // Inventory commits the stock when it hears of the sale, a moment after the request
+        withTimeout(10.seconds) {
+            while (dependencies.topics.stock.readAll().toList().none { it.correlationId == correlationId }) {
+                delay(50)
+            }
+        }
     }
 
     private fun revenueOf(event: ServerSentEvent): ApiRevenue =

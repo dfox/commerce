@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure
 
+import io.dfox.commerce.infrastructure.messaging.CorrelationId
 import io.dfox.commerce.service.ServiceFailure
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.now
@@ -13,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import kotlin.time.Instant
 
@@ -25,7 +27,8 @@ data class PeriodicJobFailed(
 
 /**
  * Runs [run] every [interval], as [name], reporting a run that throws to [serviceLog]. Each run is
- * timed on [meters], labelled by the job and whether it `ran` or `failed`.
+ * timed on [meters], labelled by the job and whether it `ran` or `failed`. No request starts a
+ * run, so each is given a [CorrelationId] of its own, which ties together what it does.
  */
 class PeriodicJob(
     private val name: String,
@@ -46,7 +49,7 @@ class PeriodicJob(
                 delay(interval)
                 val started = System.nanoTime()
                 try {
-                    run()
+                    withContext(CorrelationId.random()) { run() }
                     record("ran", started)
                 } catch (e: Exception) {
                     if (e !is CancellationException) {

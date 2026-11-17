@@ -14,10 +14,12 @@ import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
 import io.dfox.commerce.domain.sales.checkout.CheckoutVersionConflict
 import io.dfox.commerce.domain.sales.published.CheckoutPaid
+import io.dfox.commerce.infrastructure.messaging.CorrelationId
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -78,5 +80,34 @@ class DrivenAggregatesTest {
         assertEquals(capture, processor.findCapture("checkout-1").unwrap())
         assertEquals(2, logs.log(TopicSpecs.stock).readAll().toList().size)
         assertEquals(2, logs.log(TopicSpecs.paymentWebhooks).readAll().toList().size)
+    }
+
+    @Test
+    fun testWhatASaveAndAPaymentCallWriteCarriesTheCorrelationIdTheyWereMadeWith() = runBlocking {
+        val correlationId = CorrelationId.random()
+        val checkouts = aggregates.checkoutRepository
+        val cartId = CartId.random()
+        val started = Checkout.create(
+            checkouts.newId(cartId),
+            cartId,
+            cartVersion = 1,
+            reservationId = ReservationId.random(),
+            lines = listOf(CheckoutLine(productId, quantity = 1, unitPrice = Money.usd(1000).unwrap())),
+            expiresAt = at + 10.minutes,
+            at = at
+        )
+        val begin = Checkout.applyStarted(started).beginCompletion(at).unwrap()
+        val complete = checkNotNull(Checkout.applyStarted(started).applyEvent(begin).completing).complete(at)
+
+        withContext(correlationId) {
+            checkouts.save(started).unwrap()
+            checkouts.save(begin).unwrap()
+            checkouts.save(complete).unwrap()
+            val _ = aggregates.paymentProcessor.authorize(Money.usd(1000).unwrap(), PaymentMethod(FakeProcessorRules.SUCCEEDS), "checkout-1", "authorize").unwrap()
+        }
+
+        val written = listOf(TopicSpecs.checkouts, TopicSpecs.sales, TopicSpecs.paymentWebhooks).flatMap { spec -> logs.log(spec).readAll().toList() }
+        assertEquals(5, written.size)
+        written.forEach { record -> assertEquals(correlationId, record.correlationId) }
     }
 }

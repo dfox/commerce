@@ -13,6 +13,7 @@ import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.LogRecord
 import io.dfox.commerce.infrastructure.messaging.EventDeadLettered
 import io.dfox.commerce.infrastructure.messaging.JsonMessages
+import io.dfox.commerce.infrastructure.messaging.CorrelationId
 import io.dfox.commerce.infrastructure.messaging.UnreadableRecordLog
 import io.dfox.commerce.domain.sales.checkout.CheckoutClosed
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
@@ -54,6 +55,7 @@ import io.dfox.commerce.validation.FieldInvalid
 import io.dfox.commerce.validation.MissingKey
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.toList
 import org.slf4j.LoggerFactory
@@ -391,6 +393,19 @@ class EventLoggerTest {
         assertEquals("inventory", json["log"].asText())
         assertEquals("p0@0", json["position"].asText())
         assertEquals(restockId.toString(), json["payload"]["restockId"].asText())
+    }
+
+    @Test
+    fun testLogsTheCorrelationIdARecordWasPublishedWithAndLeavesItOutWhenThereIsNone() {
+        val correlationId = CorrelationId.random()
+
+        val logged = loggedFrom(listOf(topics.inventory), count = 2) {
+            withContext(correlationId) { topics.inventory.publish(StockRestocked(RestockId.random())) }
+            topics.inventory.publish(StockRestocked(RestockId.random()))
+        }
+
+        assertEquals(correlationId.toString(), logged.first().json()["correlationId"].asText())
+        assertFalse(logged.last().json().has("correlationId"))
     }
 
     /** Simulates a log the broker can't serve, whose every poll throws */

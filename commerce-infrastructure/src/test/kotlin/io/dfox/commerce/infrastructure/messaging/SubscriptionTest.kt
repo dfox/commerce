@@ -12,12 +12,16 @@ import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.backoffice.ReplayFailure
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -111,6 +115,23 @@ class SubscriptionTest {
         assertEquals(listOf<InventoryIntegrationEvent>(first, second), handled)
         assertEquals(0, subscription.progress().backlog)
         assertEquals(2, subscription.progress().partitions.sumOf { it.handled })
+    }
+
+    @Test
+    fun testHandlesEachEventWithTheCorrelationIdItWasPublishedWithOrANewOneIfItHasNone() = runBlocking {
+        val requested = restocked()
+        val unrequested = restocked()
+        val correlationId = CorrelationId.random()
+        val handledFor = mutableMapOf<InventoryIntegrationEvent, CorrelationId?>()
+        before = { event -> handledFor[event] = currentCoroutineContext()[CorrelationId] }
+        withContext(correlationId) { publish(requested, key = "same") }
+        publish(unrequested, key = "same")
+
+        subscription().runUntilSettled()
+
+        assertEquals(correlationId, handledFor[requested])
+        assertNotNull(handledFor[unrequested])
+        assertNotEquals(correlationId, handledFor[unrequested])
     }
 
     @Test

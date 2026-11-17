@@ -12,7 +12,10 @@ interface EventLog<E : Any> {
     /** The topic's name, such as "sales" or "carts" */
     val name: String
 
-    /** Adds [event] under its key, and returns once the log has it, saying where it went */
+    /**
+     * Adds [event] under its key, with the [CorrelationId] in the caller's context, if any, and
+     * returns once the log has it, saying where it went
+     */
     @IgnorableReturnValue
     suspend fun publish(event: E): LogPosition
 

@@ -138,6 +138,7 @@ fun commerceNode(
 
     val started = AtomicBoolean()
     val server = embeddedServer(Netty, port = port) {
+        correlateRequests()
         refuseUntilStarted { started.get() }
         configureSerialization()
         install(AutoHeadResponse)

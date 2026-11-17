@@ -13,6 +13,7 @@ import io.dfox.commerce.infrastructure.messaging.EventDeadLettered
 import io.dfox.commerce.infrastructure.messaging.LogPosition
 import io.dfox.commerce.infrastructure.messaging.LogRecord
 import io.dfox.commerce.infrastructure.messaging.PartitionOffset
+import io.dfox.commerce.infrastructure.messaging.CorrelationId
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
 import io.dfox.commerce.service.PartitionProgress
 import io.dfox.commerce.service.now
@@ -60,6 +61,9 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal const val TYPE_HEADER = "commerce.type"
 
+/** The header naming the [CorrelationId] a record was written for */
+internal const val CORRELATION_ID_HEADER = "commerce.correlation-id"
+
 /**
  * [spec]'s topic on Kafka, with each event written as Avro by [mapping] and [AvroCodec]. The topic
  * must already exist.
@@ -103,7 +107,7 @@ internal class KafkaEventLog<E : Any>(
 
     @IgnorableReturnValue
     override suspend fun publish(event: E): LogPosition {
-        val sent = connection.send(recordOf(event))
+        val sent = connection.send(recordOf(event, currentCoroutineContext()[CorrelationId]))
         return PartitionOffset(sent.partition(), sent.offset())
     }
 
@@ -122,11 +126,12 @@ internal class KafkaEventLog<E : Any>(
      */
     private fun partitionOf(key: String): Int = Utils.toPositive(Utils.murmur2(key.toByteArray())) % partitions.size
 
-    /** [event] as a record for this topic, written as Avro */
-    private fun recordOf(event: E): ProducerRecord<String, ByteArray> {
+    /** [event] as a record for this topic, written as Avro, for [correlationId] if there is one */
+    private fun recordOf(event: E, correlationId: CorrelationId?): ProducerRecord<String, ByteArray> {
         val headers = RecordHeaders()
         val record = mapping.toAvro(event)
         val _ = headers.add(TYPE_HEADER, AvroCodec.typeOf(record).toByteArray())
+        correlationId?.let { val _ = headers.add(CORRELATION_ID_HEADER, it.toString().toByteArray()) }
         val value = AvroCodec.encode(record)
         val key = spec.key(event)
         return ProducerRecord(topic, partitionOf(key), key, value, headers)
@@ -296,7 +301,8 @@ internal class KafkaEventLog<E : Any>(
             log = name,
             position = PartitionOffset(record.partition(), record.offset()),
             key = record.key(),
-            event = decode(record)
+            event = decode(record),
+            correlationId = correlationIdIn(record.headers())
         )
 
     private fun decode(record: ConsumerRecord<String, ByteArray>): Result<E, EventDecodeFailed> =

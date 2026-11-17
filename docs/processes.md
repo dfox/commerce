@@ -84,6 +84,28 @@ Inventory and payments publish the same way, since a finished restock and a refu
 
 Choreography is eventually consistent, and it's much easier to believe that when you can watch it happen. Start the shop with `--telemetry`, and Grafana's dashboard shows each subscription's lag, the most records it has still to handle in any one partition, beside the sales report's and the aggregates'. Start a return, or pay for a checkout, and you'll see them rise and then settle. [Telemetry](telemetry.md) explains where the figures come from. The admin page's Dead letters view shows what each subscription gave up on.
 
+## Following a request
+
+Say a shopper writes in to say they paid and their order never showed up. Each aggregate's events share its ID, so we can follow their checkout through the `checkouts` topic. But paying for a checkout does far more than change the checkout. Sales tells inventory, inventory sells the stock, the processor sends its webhooks, and anything refused along the way goes to the operations topic, which no aggregate's ID ties to. What we want is everything one request caused, wherever it ended up.
+
+So every request is handled with a `CorrelationId`, and every record it leads to carries it, in the `commerce.correlation-id` header. We call it a correlation ID rather than a request ID because not all work starts with a request. A periodic job's run, or a subscription handling a record that has no ID, gets one of its own, and it ties together what that work did in the same way. It's not a field in the events. An event says what changed, and many have no request behind them at all, such as those a periodic job makes. The ID rides in the coroutine context instead, so the domain and the services never see it, and infrastructure picks it up wherever it writes:
+
+| Where | What it does with the ID |
+|---|---|
+| `correlateRequests` in `commerce-app` | Takes the request's `X-Correlation-ID` if it's a UUID, or makes one, handles the request with it, and sends it back |
+| `StreamsAggregates` | Sends it with each command and payment call |
+| `AggregatesTopology.written` | Copies it from the command onto everything the command writes: the event, the state, the `Publication`, the webhook and the reply |
+| `KafkaEventLog.publish` | Writes it on every record published in it, such as a service's error on the operations topic, and reads it back into `LogRecord.correlationId` |
+| `Subscription` | Handles each record in its record's ID, so what a handler saves carries it too, or in a new one if the record has none |
+| `PeriodicJob` | Gives each run an ID of its own |
+| `EventLogger` | Puts it in each line's JSON as `correlationId` |
+
+The subscriptions are what make it reach across contexts. When the shopper pays, `CheckoutPaid` goes to `sales` with their request's correlation ID, and `inventory-from-sales` handles it with that ID, so the `StockCommitted` it saves carries it as well. A replayed dead letter is handled with its record's ID too, so its outcome joins the request that first caused it, not the admin's replay.
+
+The client can choose the ID, as long as it's a UUID, since the case where it's most needed is the request that never got an answer, like a shopper who clicks "Pay" and loses their connection. A client that makes the ID before it sends knows it either way. Anything else in the header is replaced, so every ID in the topics is one we can read back.
+
+There's no way yet to look one up other than searching the logs, since Kafka can't find records by a header. The plan's [#79](../PLAN.md) has what's still open, and [#80](../PLAN.md) records who acted in the same way.
+
 ## Dead letters
 
 A record that a subscription fails to handle 10 times is set aside, so the records behind it can go on. It's never replayed automatically. Something failed ten times in a row, so a person should look at why first. The admin page's Dead letters view lists every dead letter that's waiting, oldest first, with its subscription, the event's type, where the record is, and why it failed.
