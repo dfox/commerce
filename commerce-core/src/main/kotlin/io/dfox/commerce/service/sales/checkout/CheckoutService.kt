@@ -758,22 +758,26 @@ class CheckoutService(
      * changed the checkout first, it handles the command again on the latest and saves that, which
      * may refuse, such as once it's being paid for, or may go ahead, such as when paying began and
      * was abandoned in between. Each save checks the version, so only one request makes each change.
+     * It's handled at most [attempts] times.
      */
     private suspend fun change(
         checkout: Checkout,
+        attempts: Int = MAX_ATTEMPTS,
         decide: (Checkout) -> Result<CheckoutEvent, CheckoutError>
     ): Result<Checkout, CheckoutServiceError> {
-        var current = checkout
-        repeat(MAX_ATTEMPTS) {
-            val event = decide(current).getOrElse { error -> return Err(CheckoutRefused(error)) }
-            val error = checkoutRepository.save(event).getError() ?: return Ok(current.applyEvent(event))
-            if (error !is CheckoutVersionConflict) {
-                return Err(CheckoutRefused(error))
+        check(attempts > 0) { "Checkout ${checkout.id} kept changing while it was being changed" }
+        return decide(checkout)
+            .andThen { event -> checkoutRepository.save(event).map { checkout.applyEvent(event) } }
+            .orElse { error ->
+                if (error is CheckoutVersionConflict) {
+                    val latest = checkoutRepository.findById(checkout.id)
+                        ?: throw IllegalStateException("Checkout ${checkout.id} is missing after a version conflict")
+                    change(latest, attempts - 1, decide)
+                }
+                else {
+                    Err(CheckoutRefused(error))
+                }
             }
-            current = checkoutRepository.findById(checkout.id)
-                ?: throw IllegalStateException("Checkout ${checkout.id} is missing after a version conflict")
-        }
-        throw IllegalStateException("Checkout ${checkout.id} kept changing while it was being changed")
     }
 
     /** Saves a change that only this request can make, so a refusal is a bug */

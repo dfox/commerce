@@ -1,7 +1,8 @@
 package io.dfox.commerce.infrastructure.avro
 
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.binding
+import com.github.michaelbull.result.combine
+import com.github.michaelbull.result.map
 import io.dfox.commerce.domain.inventory.ReleaseReason
 import io.dfox.commerce.domain.inventory.Reservation
 import io.dfox.commerce.domain.inventory.ReservationStatus
@@ -43,12 +44,12 @@ object StoredReservationAvro : StoredMapping<Reservation> {
 
     override fun fromAvro(record: Any): Result<Reservation, EventDecodeFailed> =
         when (record) {
-            is AvroReservation -> binding {
+            is AvroReservation -> record.lines.map { it.toReservationLine() }.combine().map { lines ->
                 Reservation.restore(
                     id = ReservationId(record.reservationId.toUuid()),
                     version = record.version,
                     holder = record.holder,
-                    lines = record.lines.map { it.toReservationLine().bind() },
+                    lines,
                     expiresAt = record.expiresAt.toInstant(),
                     status = record.toStatus(),
                     requestedAt = record.requestedAt.toInstant()

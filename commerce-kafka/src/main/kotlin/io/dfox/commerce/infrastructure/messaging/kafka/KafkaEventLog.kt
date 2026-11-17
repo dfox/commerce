@@ -146,20 +146,22 @@ internal class KafkaEventLog<E : Any>(
                 val start = consumer.beginningOffsets(listOf(partition)).getValue(partition)
                 val end = consumer.endOffsets(listOf(partition)).getValue(partition)
                 if (offset !in start..<end) {
-                    return@use null
+                    null
                 }
-                consumer.seek(partition, offset)
-                // A transaction's marker or an aborted record is never returned, so the first
-                // record that comes back may be past the one asked for
-                val deadline = TimeSource.Monotonic.markNow() + READ_WAIT
-                var records = consumer.poll(READ_POLL.toJavaDuration()).records(partition)
-                while (records.isEmpty() && consumer.position(partition) <= offset) {
-                    if (deadline.hasPassedNow()) {
-                        throw IllegalStateException("$name didn't return $position within $READ_WAIT")
+                else {
+                    consumer.seek(partition, offset)
+                    // A transaction's marker or an aborted record is never returned, so the first
+                    // record that comes back may be past the one asked for
+                    val deadline = TimeSource.Monotonic.markNow() + READ_WAIT
+                    var records = consumer.poll(READ_POLL.toJavaDuration()).records(partition)
+                    while (records.isEmpty() && consumer.position(partition) <= offset) {
+                        if (deadline.hasPassedNow()) {
+                            throw IllegalStateException("$name didn't return $position within $READ_WAIT")
+                        }
+                        records = consumer.poll(READ_POLL.toJavaDuration()).records(partition)
                     }
-                    records = consumer.poll(READ_POLL.toJavaDuration()).records(partition)
+                    records.firstOrNull()?.takeIf { it.offset() == offset }?.let(::read)
                 }
-                records.firstOrNull()?.takeIf { it.offset() == offset }?.let(::read)
             }
         }
 
@@ -475,15 +477,14 @@ internal class KafkaEventLog<E : Any>(
         override suspend fun acknowledge(record: LogRecord<E>) {
             withContext(dispatcher) {
                 val (partition, offset) = positionOf(record)
-                if (partition !in assigned) {
-                    return@withContext
+                if (partition in assigned) {
+                    // A transaction's markers between the group's place and this record were never delivered
+                    val skipped = gaps[partition].orEmpty()
+                    if (offset < next.getValue(partition) || (next.getValue(partition) until offset).any { it !in skipped }) {
+                        throw IllegalStateException("$group acknowledged ${record.position} out of order")
+                    }
+                    moveFrom(partition, offset)
                 }
-                // A transaction's markers between the group's place and this record were never delivered
-                val skipped = gaps[partition].orEmpty()
-                if (offset < next.getValue(partition) || (next.getValue(partition) until offset).any { it !in skipped }) {
-                    throw IllegalStateException("$group acknowledged ${record.position} out of order")
-                }
-                moveFrom(partition, offset)
             }
         }
 
@@ -491,24 +492,26 @@ internal class KafkaEventLog<E : Any>(
             withContext(dispatcher) {
                 val (partition, offset) = positionOf(record)
                 if (partition !in assigned) {
-                    return@withContext null
-                }
-                val tries = (attempts[partition] ?: 0) + 1
-                lastError = reason
-                if (tries >= maxAttempts) {
-                    moveFrom(partition, offset)
-                    EventDeadLettered(
-                        createdAt = clock(),
-                        group,
-                        record,
-                        attempts = tries,
-                        lastError = reason
-                    )
+                    null
                 }
                 else {
-                    attempts[partition] = tries
-                    retryAt[partition] = clock() + backoff(tries)
-                    null
+                    val tries = (attempts[partition] ?: 0) + 1
+                    lastError = reason
+                    if (tries >= maxAttempts) {
+                        moveFrom(partition, offset)
+                        EventDeadLettered(
+                            createdAt = clock(),
+                            group,
+                            record,
+                            attempts = tries,
+                            lastError = reason
+                        )
+                    }
+                    else {
+                        attempts[partition] = tries
+                        retryAt[partition] = clock() + backoff(tries)
+                        null
+                    }
                 }
             }
 

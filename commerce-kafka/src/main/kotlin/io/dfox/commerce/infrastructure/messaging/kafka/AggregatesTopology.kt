@@ -207,7 +207,10 @@ internal object AggregatesTopology {
          * with it.
          */
         protected fun applied(record: Record<String, ByteArray>, key: String, event: E, current: S?, saved: CommandReply): CommandReply {
-            spec.refusalOf(event, held)?.let { error -> return CommandReply.Rejected(error) }
+            val refusal = spec.refusalOf(event, held)
+            if (refusal != null) {
+                return CommandReply.Rejected(refusal)
+            }
             val after = try {
                 spec.apply(current, event)
             } catch (e: IllegalStateException) {

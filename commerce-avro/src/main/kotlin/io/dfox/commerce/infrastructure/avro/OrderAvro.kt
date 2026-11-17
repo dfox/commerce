@@ -2,8 +2,9 @@ package io.dfox.commerce.infrastructure.avro
 
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.binding
+import com.github.michaelbull.result.combine
 import com.github.michaelbull.result.map
+import com.github.michaelbull.result.zip
 import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.sales.cart.CartId
@@ -72,22 +73,22 @@ object OrderAvro : AvroMapping<OrderEvent> {
 
     override fun fromAvro(record: Any): Result<OrderEvent, EventDecodeFailed> =
         when (record) {
-            is AvroOrderPlaced -> binding {
+            is AvroOrderPlaced -> record.lines.map { it.toOrderLine() }.combine().map { lines ->
                 OrderPlaced(
                     orderId = OrderId(record.orderId.toUuid()),
                     createdAt = record.createdAt.toInstant(),
                     cartId = CartId(record.cartId.toUuid()),
-                    lines = record.lines.map { it.toOrderLine().bind() },
+                    lines,
                     captureId = record.captureId
                 )
             }
-            is AvroReturnStarted -> binding {
+            is AvroReturnStarted -> record.lines.map { it.toReturnLine() }.combine().map { lines ->
                 ReturnStarted(
                     orderId = OrderId(record.orderId.toUuid()),
                     sequenceNumber = record.sequenceNumber,
                     createdAt = record.createdAt.toInstant(),
                     returnId = ReturnId(record.returnId.toUuid()),
-                    lines = record.lines.map { it.toReturnLine().bind() }
+                    lines
                 )
             }
             is AvroReturnRestocked -> record.amount.toMoney().map { amount ->
@@ -100,14 +101,14 @@ object OrderAvro : AvroMapping<OrderEvent> {
                     amount
                 )
             }
-            is AvroReturnRefunded -> binding {
+            is AvroReturnRefunded -> record.lines.map { it.toReturnLine() }.combine().map { lines ->
                 ReturnRefunded(
                     orderId = OrderId(record.orderId.toUuid()),
                     sequenceNumber = record.sequenceNumber,
                     createdAt = record.createdAt.toInstant(),
                     returnId = ReturnId(record.returnId.toUuid()),
                     refundId = record.refundId,
-                    lines = record.lines.map { it.toReturnLine().bind() }
+                    lines
                 )
             }
             is AvroReturnRefundFailed -> Ok(
@@ -133,13 +134,13 @@ internal fun OrderLine.toAvro(): AvroOrderLine =
         .build()
 
 internal fun AvroOrderLine.toOrderLine(): Result<OrderLine, EventDecodeFailed> =
-    binding {
+    zip({ sku.toSku() }, { translations.toTranslations() }, { unitPrice.toMoney() }) { sku, translations, unitPrice ->
         OrderLine(
             productId = ProductId(productId.toUuid()),
-            sku = sku.toSku().bind(),
-            translations = translations.toTranslations().bind(),
+            sku,
+            translations,
             quantity = quantity,
-            unitPrice = unitPrice.toMoney().bind(),
+            unitPrice,
             photo = photo?.let { PhotoId(it.toUuid()) }
         )
     }

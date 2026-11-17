@@ -2,8 +2,9 @@ package io.dfox.commerce.infrastructure.avro
 
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.binding
+import com.github.michaelbull.result.combine
 import com.github.michaelbull.result.map
+import com.github.michaelbull.result.zip
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.domain.inventory.published.RestockId
@@ -62,37 +63,33 @@ object SalesAvro : AvroMapping<SalesIntegrationEvent> {
 
     override fun fromAvro(record: Any): Result<SalesIntegrationEvent, EventDecodeFailed> =
         when (record) {
-            is AvroSaleRecorded -> binding {
-                SaleRecorded(
-                    OrderId(record.orderId.toUuid()),
-                    lines = record.lines.map { it.toSalesLine().bind() },
-                    total = record.total.toMoney().bind()
-                )
+            is AvroSaleRecorded -> zip({ record.lines.map { it.toSalesLine() }.combine() }, { record.total.toMoney() }) { lines, total ->
+                SaleRecorded(OrderId(record.orderId.toUuid()), lines, total)
             }
             is AvroCheckoutPaid ->
                 Ok(CheckoutPaid(CheckoutId(record.checkoutId.toUuid()), ReservationId(record.reservationId.toUuid())))
-            is AvroReturnAccepted -> binding {
+            is AvroReturnAccepted -> record.lines.map { it.toSalesLine() }.combine().map { lines ->
                 ReturnAccepted(
                     orderId = OrderId(record.orderId.toUuid()),
                     returnId = ReturnId(record.returnId.toUuid()),
                     restockId = RestockId(record.restockId.toUuid()),
-                    lines = record.lines.map { it.toSalesLine().bind() }
+                    lines
                 )
             }
-            is AvroRefundRequested -> binding {
+            is AvroRefundRequested -> record.amount.toMoney().map { amount ->
                 RefundRequested(
                     orderId = OrderId(record.orderId.toUuid()),
                     returnId = ReturnId(record.returnId.toUuid()),
                     captureId = record.captureId,
-                    amount = record.amount.toMoney().bind()
+                    amount
                 )
             }
-            is AvroRefundIssued -> binding {
+            is AvroRefundIssued -> zip({ record.lines.map { it.toSalesLine() }.combine() }, { record.amount.toMoney() }) { lines, amount ->
                 RefundIssued(
                     orderId = OrderId(record.orderId.toUuid()),
                     returnId = ReturnId(record.returnId.toUuid()),
-                    lines = record.lines.map { it.toSalesLine().bind() },
-                    amount = record.amount.toMoney().bind()
+                    lines,
+                    amount
                 )
             }
             else -> unknown(record)

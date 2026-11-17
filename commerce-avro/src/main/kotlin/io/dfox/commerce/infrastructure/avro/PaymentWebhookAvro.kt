@@ -2,8 +2,8 @@ package io.dfox.commerce.infrastructure.avro
 
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.binding
 import com.github.michaelbull.result.map
+import com.github.michaelbull.result.zip
 import io.dfox.commerce.domain.payments.AuthorizationClosed
 import io.dfox.commerce.domain.payments.AuthorizationNotFound
 import io.dfox.commerce.domain.payments.CaptureNotFound
@@ -169,8 +169,8 @@ object PaymentWebhookAvro : AvroMapping<PaymentEvent> {
             is AvroAuthorizationNotFound -> Ok(AuthorizationNotFound(authorizationId))
             is AvroAuthorizationClosed -> Ok(AuthorizationClosed(authorizationId))
             is AvroCaptureNotFound -> Ok(CaptureNotFound(captureId))
-            is AvroRefundExceedsCapture -> binding {
-                RefundExceedsCapture(captureId, refundable.toMoney().bind(), requested.toMoney().bind())
+            is AvroRefundExceedsCapture -> zip({ refundable.toMoney() }, { requested.toMoney() }) { refundable, requested ->
+                RefundExceedsCapture(captureId, refundable, requested)
             }
             is AvroRefundRefused -> Ok(RefundRefused(captureId))
             else -> unknown(this)

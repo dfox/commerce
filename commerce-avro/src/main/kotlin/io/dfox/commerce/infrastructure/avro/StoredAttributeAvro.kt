@@ -1,7 +1,7 @@
 package io.dfox.commerce.infrastructure.avro
 
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.binding
+import com.github.michaelbull.result.map
 import io.dfox.commerce.domain.catalog.attribute.Attribute
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
@@ -21,12 +21,12 @@ object StoredAttributeAvro : StoredMapping<Attribute> {
 
     override fun fromAvro(record: Any): Result<Attribute, EventDecodeFailed> =
         when (record) {
-            is AvroAttribute -> binding {
+            is AvroAttribute -> record.names.toAttributeNames().map { names ->
                 Attribute.restore(
                     id = AttributeId(record.attributeId.toUuid()),
                     version = record.version,
                     createdAt = record.createdAt.toInstant(),
-                    names = record.names.toAttributeNames().bind()
+                    names
                 )
             }
             else -> unknown(record)

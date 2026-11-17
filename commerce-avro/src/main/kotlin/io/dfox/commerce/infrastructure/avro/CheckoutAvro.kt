@@ -2,7 +2,7 @@ package io.dfox.commerce.infrastructure.avro
 
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.binding
+import com.github.michaelbull.result.combine
 import com.github.michaelbull.result.map
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.published.ReservationId
@@ -66,14 +66,14 @@ object CheckoutAvro : AvroMapping<CheckoutEvent> {
 
     override fun fromAvro(record: Any): Result<CheckoutEvent, EventDecodeFailed> =
         when (record) {
-            is AvroCheckoutStarted -> binding {
+            is AvroCheckoutStarted -> record.lines.map { it.toCheckoutLine() }.combine().map { lines ->
                 CheckoutStarted(
                     checkoutId = CheckoutId(record.checkoutId.toUuid()),
                     createdAt = record.createdAt.toInstant(),
                     cartId = CartId(record.cartId.toUuid()),
                     cartVersion = record.cartVersion,
                     reservationId = ReservationId(record.reservationId.toUuid()),
-                    lines = record.lines.map { it.toCheckoutLine().bind() },
+                    lines,
                     expiresAt = record.expiresAt.toInstant()
                 )
             }

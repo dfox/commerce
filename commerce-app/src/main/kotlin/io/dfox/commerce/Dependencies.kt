@@ -276,7 +276,7 @@ open class Dependencies(
         }
         // A product needs its attributes, so they're seeded first
         Fixtures.attributes.forEach { attribute -> seedAttribute(attribute) }
-        seed.products.forEach { product ->
+        for (product in seed.products) {
             if (!sweeper.sweepsHere()) {
                 return
             }

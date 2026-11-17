@@ -1,7 +1,9 @@
 package io.dfox.commerce.infrastructure.avro
 
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.binding
+import com.github.michaelbull.result.combine
+import com.github.michaelbull.result.map
+import com.github.michaelbull.result.zip
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.order.Order
 import io.dfox.commerce.domain.sales.order.OrderReturn
@@ -30,15 +32,18 @@ object StoredOrderAvro : StoredMapping<Order> {
 
     override fun fromAvro(record: Any): Result<Order, EventDecodeFailed> =
         when (record) {
-            is AvroOrder -> binding {
+            is AvroOrder -> zip(
+                { record.lines.map { it.toOrderLine() }.combine() },
+                { record.returns.map { it.toOrderReturn() }.combine() }
+            ) { lines, returns ->
                 Order.restore(
                     id = OrderId(record.orderId.toUuid()),
                     version = record.version,
                     cartId = CartId(record.cartId.toUuid()),
                     placedAt = record.placedAt.toInstant(),
-                    lines = record.lines.map { it.toOrderLine().bind() },
+                    lines,
                     captureId = record.captureId,
-                    returns = record.returns.map { it.toOrderReturn().bind() }
+                    returns
                 )
             }
             else -> unknown(record)
@@ -61,10 +66,10 @@ object StoredOrderAvro : StoredMapping<Order> {
             .build()
 
     private fun AvroOrderReturn.toOrderReturn(): Result<OrderReturn, EventDecodeFailed> =
-        binding {
+        lines.map { it.toReturnLine() }.combine().map { lines ->
             OrderReturn(
                 id = ReturnId(returnId.toUuid()),
-                lines = lines.map { it.toReturnLine().bind() },
+                lines,
                 startedAt = startedAt.toInstant(),
                 status = when (status) {
                     AvroReturnStatus.STARTED -> ReturnStatus.Started

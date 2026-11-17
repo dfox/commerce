@@ -3,6 +3,8 @@ package io.dfox.commerce.shoppers
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.binding
+import com.github.michaelbull.result.toResultOr
 import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -77,25 +79,17 @@ data class Settings(
                 index += 1
             }
             val target = options["--target"] ?: return Err(InvalidSettings("--target is required"))
-            val profile = options["--profile"]?.let { name ->
-                Profile.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
-                    ?: return Err(InvalidSettings("Unknown profile: $name"))
-            } ?: Profile.LIGHT
-            val ramp = options["--ramp"]?.let { text ->
-                text.split(",").map { it.trim().toDoubleOrNull()?.takeIf { rate -> rate > 0 } ?: return Err(InvalidSettings("Not a list of rates: $text")) }
-            }
-            val rate = options["--rate"]?.let { it.toDoubleOrNull()?.takeIf { rate -> rate > 0 } ?: return Err(InvalidSettings("Not a rate: $it")) }
-            if (ramp != null && (rate != null || "--duration" in options)) {
-                return Err(InvalidSettings("A ramp sets its own rates and length, with --step"))
-            }
-            if (ramp == null && "--step" in options) {
-                return Err(InvalidSettings("--step is how long each rate of a --ramp lasts"))
-            }
-            val duration = options["--duration"]?.let { durationOf(it) ?: return Err(InvalidSettings("Not a duration: $it")) }
-            val step = options["--step"]?.let { durationOf(it) ?: return Err(InvalidSettings("Not a duration: $it")) }
-            val pause = options["--pause"]?.let { it.toDoubleOrNull()?.takeIf { pause -> pause >= 0 } ?: return Err(InvalidSettings("Not a pause: $it")) }
-            val seed = options["--seed"]?.let { it.toLongOrNull() ?: return Err(InvalidSettings("Not a seed: $it")) }
-            return Ok(
+            return binding {
+                val profile = options.optionOf("--profile", "Unknown profile") { name ->
+                    Profile.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                }.bind() ?: Profile.LIGHT
+                val ramp = options.optionOf("--ramp", "Not a list of rates", ::ratesOf).bind()
+                val rate = options.optionOf("--rate", "Not a rate", ::rateOf).bind()
+                combinationOf(options).bind()
+                val duration = options.optionOf("--duration", "Not a duration", ::durationOf).bind()
+                val step = options.optionOf("--step", "Not a duration", ::durationOf).bind()
+                val pause = options.optionOf("--pause", "Not a pause") { it.toDoubleOrNull()?.takeIf { pause -> pause >= 0 } }.bind()
+                val seed = options.optionOf("--seed", "Not a seed", String::toLongOrNull).bind()
                 Settings(
                     target = target.trimEnd('/'),
                     rates = ramp ?: listOf(rate ?: profile.rate),
@@ -104,8 +98,33 @@ data class Settings(
                     seed = seed ?: random.nextLong(),
                     admin = admin
                 )
-            )
+            }
         }
+
+        /**
+         * What [read] makes of the option [name], or null if it wasn't given. One it can't read is
+         * refused as [problem], followed by what was given.
+         */
+        private fun <T : Any> Map<String, String>.optionOf(name: String, problem: String, read: (String) -> T?): Result<T?, InvalidSettings> =
+            this[name]?.let { text -> read(text).toResultOr { InvalidSettings("$problem: $text") } } ?: Ok(null)
+
+        /** Refuses [options] that can't be given together, each of which has been read already */
+        private fun combinationOf(options: Map<String, String>): Result<Unit, InvalidSettings> =
+            when {
+                "--ramp" in options && ("--rate" in options || "--duration" in options) ->
+                    Err(InvalidSettings("A ramp sets its own rates and length, with --step"))
+                "--ramp" !in options && "--step" in options ->
+                    Err(InvalidSettings("--step is how long each rate of a --ramp lasts"))
+                else -> Ok(Unit)
+            }
+
+        /** The rates in [text], separated by commas, or null if any isn't a rate */
+        private fun ratesOf(text: String): List<Double>? {
+            val parts = text.split(",").map { it.trim() }
+            return parts.mapNotNull(::rateOf).takeIf { it.size == parts.size }
+        }
+
+        private fun rateOf(text: String): Double? = text.toDoubleOrNull()?.takeIf { it > 0 }
 
         private val VALUED = setOf("--target", "--profile", "--rate", "--duration", "--ramp", "--step", "--pause", "--seed")
 

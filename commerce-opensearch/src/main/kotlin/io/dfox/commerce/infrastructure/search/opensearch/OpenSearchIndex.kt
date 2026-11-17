@@ -328,34 +328,38 @@ class OpenSearchIndex(
     /** Makes the index if it doesn't exist yet, and adds any order its mapping doesn't have */
     private suspend fun ensureCreated() {
         creating.withLock {
-            if (created) {
-                return
+            if (!created) {
+                create()
+                created = true
             }
-            val keyword = json.createObjectNode().put("type", "keyword")
-            val sortFields = json.createObjectNode().apply { sorts.forEach { sort -> set<JsonNode>(sort, keyword) } }
-            val properties = json.createObjectNode()
-                .set<ObjectNode>("id", keyword)
-                .set<ObjectNode>("keywords", keyword)
-                .set<ObjectNode>("words", keyword)
-                .set<ObjectNode>("body", keyword)
-                .set<ObjectNode>("sorts", json.createObjectNode().set("properties", sortFields))
-                .set<ObjectNode>(
-                    "facets",
-                    json.createObjectNode()
-                        .put("type", "nested")
-                        .set("properties", json.createObjectNode().set<ObjectNode>("field", keyword).set("value", keyword))
-                )
-            val index = json.createObjectNode()
-                // One copy is enough, since the index can be built again from the topic
-                .set<ObjectNode>("settings", json.createObjectNode().put("number_of_shards", 1).put("number_of_replicas", 0))
-                .set<ObjectNode>("mappings", json.createObjectNode().put("dynamic", "strict").set("properties", properties))
-            val response = request("PUT", "", json.writeValueAsString(index))
-            if (response.statusCode() !in 200..299 && errorType(response) != ALREADY_EXISTS) {
-                throw IllegalStateException("OpenSearch couldn't make $base: ${response.body()}")
-            }
-            val _ = send("PUT", "/_mapping", json.writeValueAsString(json.createObjectNode().set<ObjectNode>("properties", properties)))
-            created = true
         }
+    }
+
+    /** Makes the index, or adds any order its mapping doesn't have if it's there already */
+    private suspend fun create() {
+        val keyword = json.createObjectNode().put("type", "keyword")
+        val sortFields = json.createObjectNode().apply { sorts.forEach { sort -> set<JsonNode>(sort, keyword) } }
+        val properties = json.createObjectNode()
+            .set<ObjectNode>("id", keyword)
+            .set<ObjectNode>("keywords", keyword)
+            .set<ObjectNode>("words", keyword)
+            .set<ObjectNode>("body", keyword)
+            .set<ObjectNode>("sorts", json.createObjectNode().set("properties", sortFields))
+            .set<ObjectNode>(
+                "facets",
+                json.createObjectNode()
+                    .put("type", "nested")
+                    .set("properties", json.createObjectNode().set<ObjectNode>("field", keyword).set("value", keyword))
+            )
+        val index = json.createObjectNode()
+            // One copy is enough, since the index can be built again from the topic
+            .set<ObjectNode>("settings", json.createObjectNode().put("number_of_shards", 1).put("number_of_replicas", 0))
+            .set<ObjectNode>("mappings", json.createObjectNode().put("dynamic", "strict").set("properties", properties))
+        val response = request("PUT", "", json.writeValueAsString(index))
+        if (response.statusCode() !in 200..299 && errorType(response) != ALREADY_EXISTS) {
+            throw IllegalStateException("OpenSearch couldn't make $base: ${response.body()}")
+        }
+        val _ = send("PUT", "/_mapping", json.writeValueAsString(json.createObjectNode().set<ObjectNode>("properties", properties)))
     }
 
     /** [path]'s answer as JSON, or an exception saying what OpenSearch said if it refused */

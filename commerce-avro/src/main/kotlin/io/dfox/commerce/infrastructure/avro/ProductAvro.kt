@@ -3,6 +3,7 @@ package io.dfox.commerce.infrastructure.avro
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.binding
+import com.github.michaelbull.result.zip
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.product.ProductEvent
@@ -72,14 +73,18 @@ object ProductAvro : AvroMapping<ProductEvent> {
                     price = record.price.toMoney().bind()
                 )
             }
-            is AvroProductUpdated -> binding {
+            is AvroProductUpdated -> zip(
+                { record.translations.toTranslations() },
+                { record.attributes.toAttributes() },
+                { record.price.toMoney() }
+            ) { translations, attributes, price ->
                 ProductUpdated(
                     productId = ProductId(record.productId.toUuid()),
                     sequenceNumber = record.sequenceNumber,
                     createdAt = record.createdAt.toInstant(),
-                    translations = record.translations.toTranslations().bind(),
-                    attributes = record.attributes.toAttributes().bind(),
-                    price = record.price.toMoney().bind()
+                    translations,
+                    attributes,
+                    price
                 )
             }
             is AvroProductPhotoAdded -> Ok(

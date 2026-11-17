@@ -1,7 +1,7 @@
 package io.dfox.commerce.infrastructure.avro
 
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.binding
+import com.github.michaelbull.result.map
 import io.dfox.commerce.domain.catalog.attribute.AttributeCreated
 import io.dfox.commerce.domain.catalog.attribute.AttributeEvent
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
@@ -31,19 +31,19 @@ object AttributeAvro : AvroMapping<AttributeEvent> {
 
     override fun fromAvro(record: Any): Result<AttributeEvent, EventDecodeFailed> =
         when (record) {
-            is AvroAttributeCreated -> binding {
+            is AvroAttributeCreated -> record.names.toAttributeNames().map { names ->
                 AttributeCreated(
                     attributeId = AttributeId(record.attributeId.toUuid()),
                     createdAt = record.createdAt.toInstant(),
-                    names = record.names.toAttributeNames().bind()
+                    names
                 )
             }
-            is AvroAttributeRenamed -> binding {
+            is AvroAttributeRenamed -> record.names.toAttributeNames().map { names ->
                 AttributeRenamed(
                     attributeId = AttributeId(record.attributeId.toUuid()),
                     sequenceNumber = record.sequenceNumber,
                     createdAt = record.createdAt.toInstant(),
-                    names = record.names.toAttributeNames().bind()
+                    names
                 )
             }
             else -> unknown(record)
