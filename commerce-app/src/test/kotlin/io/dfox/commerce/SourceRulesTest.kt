@@ -20,14 +20,13 @@ class SourceRulesTest {
     /**
      * Calling unwrap means that the caller knows a result can't be an error, which is knowledge
      * that belongs with the type. The other accessors that throw for an error are the same thing,
-     * and a wildcard import would hide any of them. Seeding in Dependencies is allowed for now.
-     * getOrThrow is allowed, since no error in main code is a Throwable, so the only form it can
-     * call is the one given the exception to throw, which says the error would be a bug.
+     * and a wildcard import would hide any of them. getOrThrow is allowed, since no error in main
+     * code is a Throwable, so the only form it can call is the one given the exception to throw,
+     * which says the error would be a bug.
      */
     @Test
     fun testMainCodeDoesNotUnwrapResults() {
         production.files
-            .filter { it.nameWithExtension != "Dependencies.kt" }
             .flatMap { it.imports }
             .assertFalse(additionalMessage = "Return the error, or make a factory that can't fail") {
                 it.name in UNWRAPS || (it.isWildcard && it.name.startsWith("$RESULT_PACKAGE."))

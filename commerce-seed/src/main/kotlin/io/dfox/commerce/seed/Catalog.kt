@@ -1,4 +1,4 @@
-package io.dfox.commerce
+package io.dfox.commerce.seed
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue

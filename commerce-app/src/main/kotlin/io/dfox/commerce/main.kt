@@ -7,11 +7,17 @@ import io.dfox.commerce.infrastructure.catalog.photo.s3.S3Config
 import io.dfox.commerce.infrastructure.catalog.photo.s3.S3PhotoStore
 import io.dfox.commerce.http.configureRouting
 import io.dfox.commerce.http.configureSerialization
+import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.infrastructure.messaging.Topics
+import io.dfox.commerce.infrastructure.messaging.TopicServiceLog
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaConfig
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductSalesReport
+import io.dfox.commerce.seed.Catalog
+import io.dfox.commerce.seed.Fixtures
+import io.dfox.commerce.seed.Seed
+import io.dfox.commerce.seed.Seeder
 import io.ktor.server.application.*
 import io.ktor.server.metrics.micrometer.*
 import io.micrometer.core.instrument.MeterRegistry
@@ -27,6 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import sun.misc.Signal
+import kotlin.time.Duration.Companion.seconds
 
 fun main(args: Array<String>) {
     // First, so that it sees every coroutine
@@ -78,6 +85,9 @@ fun main(args: Array<String>) {
 class CommerceNode(
     val server: EmbeddedServer<*, *>,
     val dependencies: Dependencies,
+    private val seeder: Seeder,
+    // Seeds on a node that has taken over the sweeping since it started, as Seeder.seedShop says
+    private val seeding: PeriodicJob,
     private val aggregates: StreamsAggregates,
     private val salesReport: StreamsProductSalesReport,
     private val started: AtomicBoolean
@@ -97,7 +107,7 @@ class CommerceNode(
         val _ = salesReport.start(server.application)
         started.set(true)
         try {
-            dependencies.seedShop()
+            seeder.seedShop()
         } catch (e: Exception) {
             server.stopSuspend()
             throw e
@@ -107,7 +117,7 @@ class CommerceNode(
         val _ = dependencies.cartExpiry.launchIn(application)
         val _ = dependencies.reservationExpiry.launchIn(application)
         val _ = dependencies.completionRecovery.launchIn(application)
-        val _ = dependencies.seeding.launchIn(application)
+        val _ = seeding.launchIn(application)
         val _ = dependencies.messaging.launchIn(application)
     }
 }
@@ -138,9 +148,12 @@ fun commerceNode(
         photos,
         aggregates,
         salesReport,
-        seed = seed,
         meters = meters
     )
+    val seeder = dependencies.seeder(seed)
+    val seeding = PeriodicJob("seeding", SEEDING_INTERVAL, TopicServiceLog("jobs", topics.operations), meters = meters) {
+        seeder.seedShop()
+    }
 
     val started = AtomicBoolean()
     val server = embeddedServer(Netty, port = port) {
@@ -172,7 +185,15 @@ fun commerceNode(
             eventFeed = dependencies.eventFeed
         )
     }
-    return CommerceNode(server, dependencies, aggregates, salesReport, started)
+    return CommerceNode(
+        server,
+        dependencies,
+        seeder,
+        seeding,
+        aggregates,
+        salesReport,
+        started
+    )
 }
 
 /**
@@ -187,6 +208,9 @@ private fun setting(name: String): String =
 private const val DEFAULT_PORT = 8080
 
 private const val METRICS_PORT_OFFSET = 1000
+
+// How soon a node that takes over the sweeping finishes a seed that stopped part way
+private val SEEDING_INTERVAL = 5.seconds
 
 private fun topicsOn(kafka: KafkaTopics): Topics =
     Topics(

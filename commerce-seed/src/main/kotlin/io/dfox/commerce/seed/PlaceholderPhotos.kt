@@ -1,4 +1,4 @@
-package io.dfox.commerce
+package io.dfox.commerce.seed
 
 import java.awt.Color
 import java.awt.Font

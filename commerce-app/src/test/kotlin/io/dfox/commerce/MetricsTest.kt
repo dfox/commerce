@@ -1,5 +1,6 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.seed.Fixtures
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.sales.cart.Cart

@@ -21,13 +21,14 @@ dependencies {
     implementation(project(":commerce-opensearch"))
     implementation(project(":commerce-s3"))
     implementation(project(":commerce-http"))
+    implementation(project(":commerce-seed"))
     implementation(ktorLibs.server.netty)
     implementation(ktorLibs.server.autoHeadResponse)
     implementation(libs.logback.classic)
     // Each node's metrics, for Prometheus to scrape, with Ktor's own for its requests
     implementation(libs.micrometer.registry.prometheus)
     implementation(ktorLibs.server.metrics.micrometer)
-    // The catalog to seed is a JSON resource
+    // The logger writes each record as a JSON envelope
     implementation(libs.jackson.module.kotlin)
     // COMMERCE_DEBUG_PROBES lets `kill -5` show where every coroutine is waiting, for load tests
     implementation(libs.kotlinx.coroutines.debug)

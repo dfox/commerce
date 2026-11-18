@@ -18,7 +18,7 @@ Results use `kotlin-result`, and the build makes them hard to misuse in two ways
 
 First, a `Result` can't be dropped. `-Xreturn-value-checker=full` reports ignored return values, and every warning fails the build. If you really do mean to throw one away, you write `val _ = …`.
 
-Second, `unwrap` is only for tests. When code unwraps a result, it's claiming to know the result can't be an error, and that knowledge belongs in the type. So a value that's always valid comes from a factory that can't fail, such as `Money.zero`. A failure that only a bug could cause throws an `IllegalStateException` that says why, with `getOrThrow { error -> IllegalStateException(…) }`. That form of `getOrThrow` is given the exception to throw, so it says the error is a bug rather than claiming there can't be one. `SourceRulesTest` fails the build if main code uses `unwrap` or `expect`. The one exception is the seed data in `Dependencies`.
+Second, `unwrap` is only for tests. When code unwraps a result, it's claiming to know the result can't be an error, and that knowledge belongs in the type. So a value that's always valid comes from a factory that can't fail, such as `Money.zero`. A failure that only a bug could cause throws an `IllegalStateException` that says why, with `getOrThrow { error -> IllegalStateException(…) }`. That form of `getOrThrow` is given the exception to throw, so it says the error is a bug rather than claiming there can't be one. `SourceRulesTest` fails the build if main code uses `unwrap` or `expect`. Even seed data, which is part of the build, throws with `getOrThrow` if the domain refuses it.
 
 ## Each layer has its own error types
 

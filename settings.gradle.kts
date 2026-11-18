@@ -48,6 +48,7 @@ include(
     "commerce-infrastructure",
     "commerce-http",
     "commerce-shoppers",
+    "commerce-seed",
     "commerce-app"
 )
 

@@ -1,5 +1,6 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.seed.Fixtures
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import kotlin.test.AfterTest

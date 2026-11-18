@@ -1,4 +1,4 @@
-package io.dfox.commerce
+package io.dfox.commerce.seed
 
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.photo.Photo

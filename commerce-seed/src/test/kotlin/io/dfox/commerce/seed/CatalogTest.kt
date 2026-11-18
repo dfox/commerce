@@ -1,0 +1,79 @@
+package io.dfox.commerce.seed
+
+import com.github.michaelbull.result.getError
+import io.dfox.commerce.domain.catalog.product.Product
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.service.now
+import java.math.BigDecimal
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class CatalogTest {
+
+    private val catalog = Catalog.load()
+
+    @Test
+    fun testTheCatalogHasEnoughProductsToMakeSearchingWorthIt() {
+        assertTrue(catalog.products.size in 500..1000, "${catalog.products.size} products")
+    }
+
+    @Test
+    fun testEveryProductIsOneTheCatalogWouldAccept() {
+        catalog.products.forEach { product ->
+            val created = Product.create(
+                id = ProductId.random(),
+                sku = product.sku,
+                texts = product.texts,
+                attributes = product.attributeValues,
+                price = BigDecimal.valueOf(product.priceMinorUnits, 2),
+                createdAt = now()
+            )
+            assertNull(created.getError(), product.sku)
+        }
+    }
+
+    @Test
+    fun testEverySkuIsUniqueIncludingAgainstTheSmallShop() {
+        val skus = (Fixtures.products + catalog.products).map { it.sku }
+
+        assertEquals(skus.distinct(), skus)
+    }
+
+    @Test
+    fun testAVariantIsNamedAfterItsBaseAndCostsWhatItDoesUnlessItsOwnPriceIsGiven() {
+        val products = catalog.products.associateBy { it.sku }
+
+        val mug = products.getValue("KIT-1101-SAG")
+        assertEquals("Speckled Stoneware Mug, Sage Green", mug.name)
+        assertEquals("Taza de gres moteado, verde salvia", mug.spanishName)
+        assertEquals(1600, mug.priceMinorUnits)
+        assertEquals(3900, products.getValue("KIT-1103-20").priceMinorUnits)
+        // A product with no variants keeps its own SKU
+        assertEquals("Chef's Knife", products.getValue("KIT-1106").name)
+    }
+
+    @Test
+    fun testAVariantHasTheValuesItsNameGivesAndEveryProductHasItsDepartment() {
+        val products = catalog.products.associateBy { it.sku }
+        fun valuesOf(sku: String, key: String) = products.getValue(sku).attributeValues[Fixtures.attribute(key).id]
+
+        assertEquals(listOf("Sage Green"), valuesOf("KIT-1101-SAG", "color"))
+        assertEquals(listOf("Kitchen"), valuesOf("KIT-1101-SAG", Fixtures.DEPARTMENT))
+        assertEquals(listOf("White"), valuesOf("APP-1501-WHT-S", "color"))
+        assertEquals(listOf("Size S"), valuesOf("APP-1501-WHT-S", "size"))
+        // A jigsaw's pictures aren't values of any attribute
+        assertEquals(setOf(Fixtures.attribute(Fixtures.DEPARTMENT).id), products.values.first { it.sku.startsWith("TOY-9101") }.attributeValues.keys)
+    }
+
+    @Test
+    fun testStockIsOnlyForProductsInTheCatalogAndSomeAreLowOrSoldOut() {
+        val skus = catalog.products.map { it.sku }.toSet()
+
+        assertTrue(skus.containsAll(catalog.stockBySku.keys))
+        assertTrue(catalog.stockBySku.values.all { it > 0 })
+        assertTrue(skus.any { it !in catalog.stockBySku }, "Nothing is sold out")
+        assertTrue(catalog.stockBySku.values.any { it < 5 }, "Nothing is low")
+    }
+}

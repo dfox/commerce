@@ -1,4 +1,4 @@
-package io.dfox.commerce
+package io.dfox.commerce.seed
 
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.published.PhotoId

@@ -1,5 +1,6 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.seed.Fixtures
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchTestServer
 import io.dfox.commerce.infrastructure.catalog.photo.s3.S3PhotoStore
 import io.dfox.commerce.infrastructure.catalog.photo.s3.S3TestServer
