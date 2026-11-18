@@ -115,6 +115,9 @@ class AdminRoutingTest {
 
     private val productJson = """{"sku":"LAMP-1","translations":{"en":{"name":"Lamp","description":"A lamp"}},"attributes":[],"price":"10.00"}"""
 
+    // The texts that productJson, and the updates like it, hold
+    private val lampTexts = mapOf("en" to ProductTextInput("Lamp", "A lamp"))
+
     private fun routeTest(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         routesOn(services)
         block()
@@ -156,7 +159,7 @@ class AdminRoutingTest {
         val dear = Product.applyCreate(
             Product.create(lamp.id, "LAMP-1", mapOf("en" to ProductTextInput("Lamp", "A lamp")), emptyMap(), price, at).unwrap()
         )
-        coEvery { services.adminService.createProduct("LAMP-1", any(), emptyMap(), price) } returns
+        coEvery { services.adminService.createProduct("LAMP-1", lampTexts, emptyMap(), price) } returns
             Ok(AdminProductView(dear, StockLevel(0, 0), attributes = emptyMap()))
 
         val response = sendJson("/admin/products", productJson.replace("\"10.00\"", "\"123456789012345678.99\""))
@@ -222,7 +225,7 @@ class AdminRoutingTest {
                 (HttpStatusCode.BadRequest to """{"code":"PHOTOS_NOT_FOUND","photoIds":["$photo"]}""")
         )
         for ((error, answer) in refusals) {
-            coEvery { services.adminService.updateProduct(lamp.id, any(), any(), any(), any()) } returns Err(error)
+            coEvery { services.adminService.updateProduct(lamp.id, 0, lampTexts, emptyMap(), BigDecimal("10.00")) } returns Err(error)
 
             val (status, body) = answer
             val update = """{"version":0,"translations":{"en":{"name":"Lamp","description":"A lamp"}},"attributes":[],"price":"10.00"}"""
@@ -273,7 +276,7 @@ class AdminRoutingTest {
                 (HttpStatusCode.Conflict to """{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"${lamp.id}","name":"Lamp","available":10}]}""")
         )
         for ((error, answer) in refusals) {
-            coEvery { services.adminService.removeStock(lamp.id, any()) } returns Err(error)
+            coEvery { services.adminService.removeStock(lamp.id, 12) } returns Err(error)
 
             val (status, body) = answer
             assertErrorBody(status, body, sendJson("/admin/products/${lamp.id}/stock/remove", """{"quantity":12}"""))
@@ -313,7 +316,7 @@ class AdminRoutingTest {
 
     @Test
     fun testAPhotoThatsTooLargeIsABadRequestSayingHowLargeOneCanBe() = routeTest {
-        coEvery { services.photoService.upload(any()) } returns Err(PhotoServiceError.PhotoRefused(PhotoTooLarge(size = 6_000_000, maxSize = 5_000_000)))
+        coEvery { services.photoService.upload(match { bytes -> bytes.contentEquals("GIF89a".toByteArray()) }) } returns Err(PhotoServiceError.PhotoRefused(PhotoTooLarge(size = 6_000_000, maxSize = 5_000_000)))
 
         assertErrorBody(HttpStatusCode.BadRequest, """{"code":"PHOTO_TOO_LARGE","maxSize":5000000}""", client.post("/admin/photos") { setBody("GIF89a") })
     }
@@ -361,7 +364,7 @@ class AdminRoutingTest {
                 (HttpStatusCode.BadRequest to """{"code":"INVALID_ATTRIBUTE","problems":[{"error":"REQUIRED","field":"names"}]}""")
         )
         for ((error, answer) in refusals) {
-            coEvery { services.adminService.renameAttribute(id, any(), any()) } returns Err(error)
+            coEvery { services.adminService.renameAttribute(id, 0, emptyMap()) } returns Err(error)
 
             val (status, body) = answer
             assertErrorBody(status, body, sendJson("/admin/attributes/$id", """{"version":0,"names":{}}""", HttpMethod.Put))
@@ -401,11 +404,12 @@ class AdminRoutingTest {
             OrderVersionConflict(order.id, 1, 1) to (HttpStatusCode.Conflict to """{"code":"ORDER_CHANGED"}"""),
             ReturnRequestReused(order.returnIdFor(Uuid.random())) to (HttpStatusCode.Conflict to """{"code":"RETURN_REQUEST_REUSED"}""")
         )
+        val requestId = Uuid.random()
         for ((error, answer) in refusals) {
-            coEvery { services.returnService.startReturn(order.id, any(), any()) } returns Err(ReturnServiceError.OrderRefused(error))
+            coEvery { services.returnService.startReturn(order.id, requestId, mapOf(lamp.id to 2)) } returns Err(ReturnServiceError.OrderRefused(error))
 
             val (status, body) = answer
-            val request = """{"requestId":"${Uuid.random()}","lines":[{"productId":"${lamp.id}","quantity":2}]}"""
+            val request = """{"requestId":"$requestId","lines":[{"productId":"${lamp.id}","quantity":2}]}"""
             assertErrorBody(status, body, sendJson("/admin/orders/${order.id}/returns", request))
         }
     }

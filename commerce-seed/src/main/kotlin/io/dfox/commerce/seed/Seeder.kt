@@ -21,6 +21,7 @@ import io.dfox.commerce.infrastructure.messaging.Sweeper
 import io.dfox.commerce.service.inventory.Inventory
 import io.dfox.commerce.service.now
 import java.math.BigDecimal
+import kotlin.time.Instant
 
 /**
  * Seeds the shop with [seed], through the repositories, using the same events as anything else.
@@ -36,7 +37,8 @@ class Seeder(
     private val productSearch: IndexedProductSearch,
     private val sweeper: Sweeper,
     // What the shop starts with, which is only the small shop unless the caller asks for more
-    private val seed: Seed = Fixtures.seed
+    private val seed: Seed = Fixtures.seed,
+    private val clock: () -> Instant = ::now
 ) {
     // Whether this node has seeded since it last became the sweeper, which only seedShop changes,
     // as it starts and then in the seeding job, one after the other
@@ -87,7 +89,7 @@ class Seeder(
 
     /** Saves [attribute], unless an earlier seed did */
     private suspend fun seedAttribute(attribute: FixtureAttribute) {
-        val created = Attribute.create(attribute.id, attribute.names, now()).getOrThrow { error ->
+        val created = Attribute.create(attribute.id, attribute.names, clock()).getOrThrow { error ->
             IllegalStateException("Seed attribute ${attribute.key} isn't valid: $error")
         }
         val _ = attributeRepository.save(created).onErr { error ->
@@ -109,7 +111,7 @@ class Seeder(
             texts = product.texts,
             attributes = product.attributeValues,
             price = BigDecimal.valueOf(product.priceMinorUnits, 2),
-            createdAt = now()
+            createdAt = clock()
         ).getOrThrow { error -> IllegalStateException("Seed product ${product.sku} isn't valid: $error") }
         val seeded = productRepository.save(created).map { id }.getOrElse { error ->
             when (error) {
@@ -122,7 +124,7 @@ class Seeder(
         if (seeded != null) {
             seedPhoto(seeded, product.photo)
             seed.stockBySku[product.sku]?.let { quantity ->
-                inventory.receiveFirst(seeded, quantity, now()).getOrThrow { error ->
+                inventory.receiveFirst(seeded, quantity, clock()).getOrThrow { error ->
                     IllegalStateException("Seed stock for ${product.sku} couldn't be received: $error")
                 }
             }
@@ -145,7 +147,7 @@ class Seeder(
         if (photo.id in product.photos) {
             return
         }
-        val added = product.addPhoto(photo.id, now()).getOrThrow { error ->
+        val added = product.addPhoto(photo.id, clock()).getOrThrow { error ->
             IllegalStateException("Seed photo ${photo.key} couldn't be added to ${product.sku}: $error")
         }
         val _ = productRepository.save(added).onErr { error ->

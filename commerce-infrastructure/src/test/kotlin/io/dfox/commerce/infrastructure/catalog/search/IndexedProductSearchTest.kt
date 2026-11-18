@@ -14,6 +14,7 @@ import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.infrastructure.messaging.EventConsumer
 import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.infrastructure.messaging.LogPosition
 import io.dfox.commerce.infrastructure.messaging.LogRecord
 import io.dfox.commerce.infrastructure.search.FacetCount
 import io.dfox.commerce.infrastructure.search.SearchCursor
@@ -52,6 +53,8 @@ class IndexedProductSearchTest {
     private val index = mockk<SearchIndex>(relaxed = true)
     private val serviceLog = mockk<ServiceLog>(relaxed = true)
     private val color = AttributeId.random()
+    // Where each record is in the topic, which no test here reads
+    private val position = mockk<LogPosition>()
 
     init {
         every { products.name } returns "products"
@@ -84,11 +87,15 @@ class IndexedProductSearchTest {
         return event to product.applyEvent(event)
     }
 
+    /** [event] as the products topic hands it over */
+    private fun recordOf(event: ProductEvent) =
+        LogRecord("products", position, event.productId.toString(), Ok(event), correlationId = null)
+
     /** Hands [events] to the search's subscription, as the products topic would, and says what it wrote to the index */
     private suspend fun indexed(vararg events: ProductEvent): List<SearchDocument> {
         val written = mutableListOf<SearchDocument>()
         coEvery { index.put(capture(written)) } returns Unit
-        val records = events.map { event -> LogRecord("products", mockk(), event.productId.toString(), Ok(event), correlationId = null) }
+        val records = events.map(::recordOf)
         coEvery { consumer.poll(any(), any()) } returns listOf(records)
         val _ = search.subscription.runOnce()
         return written
@@ -158,7 +165,7 @@ class IndexedProductSearchTest {
 
         assertEquals(emptyList(), indexed(rename))
         coVerifyCalled { serviceLog.recordError(ProductCopyBehind(lamp.id, 1)) }
-        coVerifyCalled { consumer.retryLater(any(), ProductCopyBehind(lamp.id, 1).toString()) }
+        coVerifyCalled { consumer.retryLater(recordOf(rename), ProductCopyBehind(lamp.id, 1).toString()) }
     }
 
     @Test
@@ -167,8 +174,15 @@ class IndexedProductSearchTest {
         val chair = ProductId.random()
         val after = ProductCursor(rank = 2, key = "desk lamp", productId = ProductId.random())
         val filter = ProductFilter.of(mapOf(color to listOf("Blue"))).unwrap()
-        coEvery { index.find(any(), any(), any(), any(), any()) } returns
-            SearchPage(listOf(lamp.toString(), chair.toString()), next = SearchCursor(2, "office chair", chair.toString()))
+        coEvery {
+            index.find(
+                text = "lamp",
+                sort = SortLanguage.SPANISH.locale.toLanguageTag(),
+                after = SearchCursor(2, "desk lamp", after.productId.toString()),
+                limit = 2,
+                filters = mapOf(color.toString() to setOf("Blue"))
+            )
+        } returns SearchPage(listOf(lamp.toString(), chair.toString()), next = SearchCursor(2, "office chair", chair.toString()))
 
         val page = search.search(ProductQuery.of("lamp").unwrap(), filter, SortLanguage.SPANISH, after, size = 2)
 
@@ -186,7 +200,7 @@ class IndexedProductSearchTest {
 
     @Test
     fun testCountingValuesNamesEachFacetsAttribute() = runBlocking {
-        coEvery { index.countFacets(any(), any(), any()) } returns mapOf(color.toString() to listOf(FacetCount("Red", 2), FacetCount("Blue", 1)))
+        coEvery { index.countFacets(ProductQuery.EVERY.text, emptyMap(), limit = 10) } returns mapOf(color.toString() to listOf(FacetCount("Red", 2), FacetCount("Blue", 1)))
 
         val counts = search.countValues(ProductQuery.EVERY, ProductFilter.NONE, limit = 10)
 
@@ -201,8 +215,7 @@ class IndexedProductSearchTest {
         val (lampCreated, lamp) = product("LAMP-1", "Desk lamp")
         val (chairCreated, chair) = product("CHAIR-1", "Office chair")
         val (rename, armchair) = renamed(chair, "Armchair")
-        every { products.readAll(any(), any()) } returns
-            listOf(lampCreated, chairCreated, rename).map { LogRecord("products", mockk(), it.productId.toString(), Ok(it), null) }.asFlow()
+        every { products.readAll(emptyList(), any()) } returns listOf(lampCreated, chairCreated, rename).map(::recordOf).asFlow()
         coEvery { productRepository.findByIds(setOf(lamp.id, chair.id)) } returns mapOf(lamp.id to lamp, chair.id to armchair)
         val written = slot<Collection<SearchDocument>>()
         coEvery { index.putAll(capture(written)) } returns Unit
@@ -217,8 +230,7 @@ class IndexedProductSearchTest {
     @Test
     fun testARebuildWritesABatchAtATime() = runBlocking {
         val created = (1..150).map { product("SKU-%03d".format(it), "Product %03d".format(it)) }
-        every { products.readAll(any(), any()) } returns
-            created.map { (event, _) -> LogRecord("products", mockk(), event.productId.toString(), Ok(event), null) }.asFlow()
+        every { products.readAll(emptyList(), any()) } returns created.map { (event, _) -> recordOf(event) }.asFlow()
         coEvery { productRepository.findByIds(any()) } answers {
             val ids = firstArg<Set<ProductId>>()
             created.map { it.second }.filter { it.id in ids }.associateBy { it.id }
@@ -234,8 +246,8 @@ class IndexedProductSearchTest {
     @Test
     fun testARebuildOfAProductWithNoCopyIsABug() = runBlocking {
         val (created, _) = product("LAMP-1", "Desk lamp")
-        every { products.readAll(any(), any()) } returns listOf(LogRecord("products", mockk(), "lamp", Ok(created), null)).asFlow()
-        coEvery { productRepository.findByIds(any()) } returns emptyMap()
+        every { products.readAll(emptyList(), any()) } returns listOf(recordOf(created)).asFlow()
+        coEvery { productRepository.findByIds(setOf(created.productId)) } returns emptyMap()
 
         val _ = assertFailsWith<IllegalStateException> { search.rebuild() }
     }
@@ -249,7 +261,7 @@ class IndexedProductSearchTest {
         coVerifyCalled(times = 0) { index.markBuilt() }
 
         coEvery { index.isBuilt() } returns false
-        every { products.readAll(any(), any()) } returns emptyList<LogRecord<ProductEvent>>().asFlow()
+        every { products.readAll(emptyList(), any()) } returns emptyList<LogRecord<ProductEvent>>().asFlow()
 
         search.buildIfNew()
 

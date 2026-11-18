@@ -62,7 +62,7 @@ class TopicEntityEventsTest {
         val other = CartId.random()
         val readsStream = slot<(String) -> Boolean>()
         every { carts.streamOfKey(cartId.toString()) } returns "carts-1"
-        every { carts.readAll(any(), capture(readsStream)) } returns flowOf(
+        every { carts.readAll(emptyList(), capture(readsStream)) } returns flowOf(
             record(cartId.toString(), cartEvents[0]),
             record(other.toString(), Cart.create(other, at)),
             record(cartId.toString(), cartEvents[1]),
@@ -77,8 +77,8 @@ class TopicEntityEventsTest {
     @Test
     fun testARecordThatCantBeReadIsLeftOutAndReported() = runBlocking {
         val product = newProduct(ProductId.random())
-        every { products.streamOfKey(any()) } returns "products-0"
-        every { products.readAll(any(), any()) } returns flowOf(
+        every { products.streamOfKey(product.id.toString()) } returns "products-0"
+        every { products.readAll(emptyList(), any()) } returns flowOf(
             LogRecord(log = "products", position = mockk(), product.id.toString(), Err(EventDecodeFailed("Unknown event")), correlationId = null)
         )
 
@@ -88,9 +88,10 @@ class TopicEntityEventsTest {
 
     @Test
     fun testAnEntityWithNoEventsHasNone() = runBlocking {
-        every { carts.streamOfKey(any()) } returns "carts-0"
-        every { carts.readAll(any(), any()) } returns flowOf()
+        val unknown = CartId.random()
+        every { carts.streamOfKey(unknown.toString()) } returns "carts-0"
+        every { carts.readAll(emptyList(), any()) } returns flowOf()
 
-        assertEquals(emptyList(), entityEvents.findCartEvents(CartId.random()))
+        assertEquals(emptyList(), entityEvents.findCartEvents(unknown))
     }
 }

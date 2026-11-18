@@ -398,7 +398,7 @@ class ShopRoutingTest {
                 (HttpStatusCode.Conflict to """{"code":"PRODUCTS_NOT_FOUND","productIds":["${lamp.id}"]}""")
         )
         for ((error, answer) in refusals) {
-            coEvery { services.checkoutService.complete(checkout.id, any()) } returns Err(error)
+            coEvery { services.checkoutService.complete(checkout.id, PaymentMethod("pm_card_visa")) } returns Err(error)
 
             val (status, body) = answer
             assertErrorBody(status, body, sendJson("/checkout/${checkout.id}/complete", """{"paymentMethod":"pm_card_visa"}"""))
