@@ -7,6 +7,7 @@ import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.catalog.attribute.Attribute
+import io.dfox.commerce.domain.catalog.attribute.AttributeEvent
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
 import io.dfox.commerce.domain.catalog.attribute.AttributeValue
@@ -92,20 +93,25 @@ class AdminServiceTest {
     private val id = lamp.id
     private val color = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Color"), at).unwrap())
 
+    // Every event each repository saved, in order
+    private val productSaves = mutableListOf<ProductEvent>()
+    private val attributeSaves = mutableListOf<AttributeEvent>()
+
     init {
         coEvery { productRepository.findById(any()) } returns null
         coEvery { productRepository.findById(id) } returns lamp
-        coEvery { productRepository.save(any()) } returns Ok(Unit)
+        coEvery { productRepository.save(capture(productSaves)) } returns Ok(Unit)
+        coEvery { attributeRepository.save(capture(attributeSaves)) } returns Ok(Unit)
         coEvery { attributeRepository.findByIds(any()) } answers {
             firstArg<Set<AttributeId>>().filter { it == color.id }.associateWith { color }
         }
         stock(id to StockLevel(10, 3))
     }
 
-    /** Inventory has [levels] of each product, and none of any other */
+    /** Inventory has [levels] of each product at [at], and none of any other */
     private fun stock(vararg levels: Pair<ProductId, StockLevel>) {
         val byProduct = levels.toMap()
-        coEvery { inventory.findStock(any(), any()) } answers {
+        coEvery { inventory.findStock(any(), at) } answers {
             firstArg<Set<ProductId>>().associateWith { productId -> byProduct[productId] ?: StockLevel(0, 0) }
         }
     }
@@ -119,6 +125,17 @@ class AdminServiceTest {
 
     private fun texts(name: String) = ProductTranslations.default(name, "A product").unwrap().toInput()
 
+    /** The event that creates a product as SKU-1, with [attributes], at $19.99 */
+    private fun creating(newId: ProductId, attributes: Map<AttributeId, List<String>> = emptyMap()) =
+        Product.create(
+            newId,
+            sku = "SKU-1",
+            texts = texts("Lamp"),
+            attributes = attributes,
+            price = cents(1999),
+            createdAt = at
+        ).unwrap()
+
     @Test
     fun testFindProductFindsOneWithItsStockAndReportsAnUnknownOne() = runBlocking {
         val unknown = ProductId.random()
@@ -131,8 +148,9 @@ class AdminServiceTest {
     @Test
     fun testFindProductsGivesWhatTheSearchFoundWithStockAndZeroForNoStock() = runBlocking {
         val unstocked = newProduct(ProductId.random(), "Unstocked")
-        coEvery { productRepository.findByIds(any()) } returns mapOf(id to lamp, unstocked.id to unstocked)
-        coEvery { productSearch.search(any(), any(), any(), any(), any()) } returns Page(listOf(id, unstocked.id), next = null)
+        coEvery { productRepository.findByIds(setOf(id, unstocked.id)) } returns mapOf(id to lamp, unstocked.id to unstocked)
+        coEvery { productSearch.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, null, Page.SIZE) } returns
+            Page(listOf(id, unstocked.id), next = null)
 
         val products = service.findProducts(SortLanguage.ENGLISH).items
 
@@ -143,8 +161,8 @@ class AdminServiceTest {
     @Test
     fun testFindProductsAsksTheSearchInTheReadersLanguageWithoutNarrowing() = runBlocking {
         val query = ProductQuery.of("lamp").unwrap()
-        coEvery { productRepository.findByIds(any()) } returns emptyMap()
-        coEvery { productSearch.search(any(), any(), any(), any(), any()) } returns Page(emptyList(), next = null)
+        coEvery { productRepository.findByIds(emptySet()) } returns emptyMap()
+        coEvery { productSearch.search(query, ProductFilter.NONE, SortLanguage.SPANISH, null, Page.SIZE) } returns Page(emptyList(), next = null)
 
         val _ = service.findProducts(SortLanguage.SPANISH, query)
 
@@ -153,8 +171,10 @@ class AdminServiceTest {
 
     @Test
     fun testFindProductsLeavesOutAProductTheSearchHasButTheCatalogDoesNot() = runBlocking {
-        coEvery { productRepository.findByIds(any()) } returns mapOf(id to lamp)
-        coEvery { productSearch.search(any(), any(), any(), any(), any()) } returns Page(listOf(ProductId.random(), id), next = null)
+        val gone = ProductId.random()
+        coEvery { productRepository.findByIds(setOf(gone, id)) } returns mapOf(id to lamp)
+        coEvery { productSearch.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, null, Page.SIZE) } returns
+            Page(listOf(gone, id), next = null)
 
         assertEquals(listOf(id), service.findProducts(SortLanguage.ENGLISH).items.map { it.product.id })
     }
@@ -170,7 +190,7 @@ class AdminServiceTest {
         assertEquals(0, created.product.version)
         assertEquals(Money.usd(1999).unwrap(), created.product.price)
         assertEquals(StockLevel(0, 0), created.stock)
-        coVerifyCalled { productRepository.save(match { it.productId == newId }) }
+        assertEquals(listOf<ProductEvent>(creating(newId)), productSaves)
         coVerifyCalled(times = 0) { serviceLog.recordError(any()) }
     }
 
@@ -185,18 +205,20 @@ class AdminServiceTest {
 
     @Test
     fun testCreateProductReportsDuplicateSku() = runBlocking {
-        every { productRepository.newId(any()) } returns ProductId.random()
-        coEvery { productRepository.save(any()) } returns Err(DuplicateSku(sku("SKU-1")))
+        val newId = ProductId.random()
+        every { productRepository.newId(sku("SKU-1")) } returns newId
+        coEvery { productRepository.save(creating(newId)) } returns Err(DuplicateSku(sku("SKU-1")))
 
         assertEquals(
             ProductRefused(DuplicateSku(sku("SKU-1"))),
-            service.createProduct(sku = "SKU-1", texts = texts("Other"), attributes = emptyMap(), price = cents(1)).getError()
+            service.createProduct(sku = "SKU-1", texts = texts("Lamp"), attributes = emptyMap(), price = cents(1999)).getError()
         )
     }
 
     @Test
     fun testCreateProductNamesTheAttributesItHasValuesFor() = runBlocking {
-        every { productRepository.newId(any()) } returns ProductId.random()
+        val newId = ProductId.random()
+        every { productRepository.newId(sku("SKU-1")) } returns newId
 
         val created = service.createProduct(
             sku = "SKU-1",
@@ -207,11 +229,12 @@ class AdminServiceTest {
 
         assertEquals(setOf(AttributeValue.of("Blue").unwrap()), created.product.attributes.byAttribute[color.id])
         assertEquals(mapOf(color.id to color), created.attributes)
+        assertEquals(listOf<ProductEvent>(creating(newId, attributes = mapOf(color.id to listOf("Blue")))), productSaves)
     }
 
     @Test
     fun testCreateProductRefusesAnAttributeThatDoesNotExistAndSavesNothing() = runBlocking {
-        every { productRepository.newId(any()) } returns ProductId.random()
+        every { productRepository.newId(sku("SKU-1")) } returns ProductId.random()
         val unknown = AttributeId.random()
 
         assertEquals(
@@ -232,7 +255,7 @@ class AdminServiceTest {
 
         assertEquals(listOf(first, second), added.product.photos)
         assertEquals(StockLevel(10, 3), added.stock)
-        coVerifyCalled { productRepository.save(withFirst.addPhoto(second, at).unwrap()) }
+        assertEquals(listOf<ProductEvent>(withFirst.addPhoto(second, at).unwrap()), productSaves)
     }
 
     @Test
@@ -263,10 +286,14 @@ class AdminServiceTest {
 
         val removed = service.removePhoto(id, version = 2, first).unwrap()
         assertEquals(listOf(second), removed.product.photos)
-        coVerifyCalled { productRepository.save(withBoth.removePhoto(first, at).unwrap()) }
 
         val reordered = service.reorderPhotos(id, version = 2, listOf(second, first)).unwrap()
         assertEquals(listOf(second, first), reordered.product.photos)
+
+        assertEquals(
+            listOf<ProductEvent>(withBoth.removePhoto(first, at).unwrap(), checkNotNull(withBoth.reorderPhotos(listOf(second, first), at).unwrap())),
+            productSaves
+        )
     }
 
     @Test
@@ -292,7 +319,7 @@ class AdminServiceTest {
         assertEquals(1, updated.product.version)
         assertEquals("Desk Lamp", updated.product.name)
         assertEquals(StockLevel(10, 3), updated.stock)
-        coVerifyCalled { productRepository.save(checkNotNull(lamp.update(texts("Desk Lamp"), emptyMap(), cents(2500), at).unwrap())) }
+        assertEquals(listOf<ProductEvent>(checkNotNull(lamp.update(texts("Desk Lamp"), emptyMap(), cents(2500), at).unwrap())), productSaves)
     }
 
     @Test
@@ -327,7 +354,7 @@ class AdminServiceTest {
     @Test
     fun testUpdateProductReportsAChangeSavedAfterItsCheck() = runBlocking {
         val conflict = ProductVersionConflict(id, 1, 1)
-        coEvery { productRepository.save(any()) } returns Err(conflict)
+        coEvery { productRepository.save(checkNotNull(lamp.update(texts("Stale"), emptyMap(), cents(2), at).unwrap())) } returns Err(conflict)
 
         assertEquals(
             ProductRefused(conflict),
@@ -491,11 +518,9 @@ class AdminServiceTest {
 
     @Test
     fun testCreateAttributeSavesIt() = runBlocking {
-        coEvery { attributeRepository.save(any()) } returns Ok(Unit)
-
         val created = service.createAttribute(mapOf("en" to "Color", "es" to "Color")).unwrap()
 
-        coVerifyCalled { attributeRepository.save(Attribute.create(created.id, mapOf("en" to "Color", "es" to "Color"), at).unwrap()) }
+        assertEquals(listOf<AttributeEvent>(Attribute.create(created.id, mapOf("en" to "Color", "es" to "Color"), at).unwrap()), attributeSaves)
     }
 
     @Test
