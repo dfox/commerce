@@ -55,7 +55,7 @@ Many tests stub and check their mocks with `any()`, so a service that saves the 
 - [x] `CheckoutServiceTest`
 - [x] `CartServiceTest`
 - [x] `AdminServiceTest`
-- [ ] The other service tests in `commerce-core`: `ReturnServiceTest`, `RefundServiceTest`, `DeadLetterServiceTest`, `InventoryServiceTest`, `PhotoServiceTest`, `EntityHistoryServiceTest`
+- [x] The other service tests in `commerce-core`: `ReturnServiceTest`, `RefundServiceTest`, `DeadLetterServiceTest`, `InventoryServiceTest`, `PhotoServiceTest`, `EntityHistoryServiceTest`
 - [ ] The tests outside `commerce-core`: `SeederTest`, `IndexedProductSearchTest`, `SubscriptionTest`, `TopicEntityEventsTest`, `AdminRoutingTest`, `ShopRoutingTest`, `EventLoggerTest`
 - [ ] Add the rule to the tests prompt in `CLAUDE.md` and to `docs/build-and-test.md#against-mocks`, then delete this item
 

@@ -7,6 +7,7 @@ import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.operations.deadletter.DeadLetter
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterClosed
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterEvent
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterId
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterNotFound
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterRepository
@@ -40,13 +41,15 @@ class DeadLetterServiceTest {
     private val serviceLog = mockk<ServiceLog>(relaxed = true)
     private val service = DeadLetterService(repository, replayer, serviceLog) { at }
 
+    // Every event the repository saved, in order
+    private val saves = mutableListOf<DeadLetterEvent>()
+
     init {
-        coEvery { repository.save(any()) } returns Ok(Unit)
+        coEvery { repository.save(capture(saves)) } returns Ok(Unit)
         coEvery { repository.findOldestWaiting(any(), any()) } returns null
-        coEvery { replayer.replay(any()) } returns Ok(Unit)
     }
 
-    /** A waiting dead letter from [subscription] at [position], as the repository has it */
+    /** A waiting dead letter from [subscription] at [position], as the repository has it, which replays if asked */
     private fun waiting(position: String, key: String = position, subscription: String = "inventory-from-sales"): DeadLetter {
         val deadLetter = DeadLetter.applyCreate(
             DeadLetter.create(
@@ -61,6 +64,7 @@ class DeadLetterServiceTest {
                 at = at
             )
         )
+        coEvery { replayer.replay(deadLetter) } returns Ok(Unit)
         return stored(deadLetter)
     }
 
@@ -85,21 +89,18 @@ class DeadLetterServiceTest {
         ).unwrap()
 
         assertEquals(DeadLetterStatus.Waiting, deadLetter.status)
-        coVerifyCalled {
-            repository.save(
-                DeadLetter.create(
-                    id,
-                    subscription = "inventory-from-sales",
-                    source = "sales",
-                    position = "0@1",
-                    key = "order-1",
-                    eventType = "ReturnAccepted",
-                    reason = "InventoryRefused",
-                    attempts = 10,
-                    at = at
-                )
-            )
-        }
+        val created = DeadLetter.create(
+            id,
+            subscription = "inventory-from-sales",
+            source = "sales",
+            position = "0@1",
+            key = "order-1",
+            eventType = "ReturnAccepted",
+            reason = "InventoryRefused",
+            attempts = 10,
+            at = at
+        )
+        assertEquals(listOf<DeadLetterEvent>(created), saves)
     }
 
     @Test
@@ -108,7 +109,7 @@ class DeadLetterServiceTest {
 
         assertEquals(DeadLetterStatus.Replayed(at), service.replay(deadLetter.id).unwrap().status)
         coVerifyCalled { replayer.replay(deadLetter) }
-        coVerifyCalled { repository.save(deadLetter.replayed(at).unwrap()) }
+        assertEquals(listOf<DeadLetterEvent>(deadLetter.replayed(at).unwrap()), saves)
     }
 
     @Test
@@ -122,6 +123,7 @@ class DeadLetterServiceTest {
         assertEquals(ReplayFailed(stillWaiting, "Can't be read: unknown type"), error)
         assertEquals(1, stillWaiting.failedReplays)
         assertEquals(DeadLetterStatus.Waiting, stillWaiting.status)
+        assertEquals(listOf<DeadLetterEvent>(deadLetter.replayFailed("Can't be read: unknown type", at).unwrap()), saves)
         coVerifyCalled { serviceLog.recordError(ReplayFailed(stillWaiting, "Can't be read: unknown type")) }
     }
 
@@ -160,7 +162,7 @@ class DeadLetterServiceTest {
 
         assertEquals(InvalidDismissalReason(FieldInvalid("reason", Required)), service.dismiss(deadLetter.id, " ").getError())
         assertEquals(DeadLetterStatus.Dismissed(reason, at), service.dismiss(deadLetter.id, "Refunded by hand").unwrap().status)
-        coVerifyCalled { repository.save(deadLetter.dismiss(reason, at).unwrap()) }
+        assertEquals(listOf<DeadLetterEvent>(deadLetter.dismiss(reason, at).unwrap()), saves)
         coVerifyCalled(times = 0) { replayer.replay(any()) }
     }
 
@@ -180,6 +182,7 @@ class DeadLetterServiceTest {
         coVerifyCalled { replayer.replay(first) }
         coVerifyCalled { replayer.replay(second) }
         coVerifyCalled(times = 0) { replayer.replay(third) }
+        assertEquals(listOf<DeadLetterEvent>(first.replayFailed("InventoryRefused", at).unwrap(), second.replayed(at).unwrap()), saves)
         coVerifyCalled { serviceLog.recordEvent(DeadLettersReplayed(at, "inventory-from-sales", run)) }
     }
 }

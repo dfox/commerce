@@ -14,6 +14,7 @@ import io.dfox.commerce.domain.payments.published.RefundRejected
 import io.dfox.commerce.domain.payments.published.RefundSucceeded
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.order.Order
+import io.dfox.commerce.domain.sales.order.OrderEvent
 import io.dfox.commerce.domain.sales.order.OrderLine
 import io.dfox.commerce.domain.sales.order.OrderNotFound
 import io.dfox.commerce.domain.sales.order.OrderRepository
@@ -69,9 +70,12 @@ class ReturnServiceTest {
     private val requestId = Uuid.random()
     private val returnId = placed.returnIdFor(requestId)
 
+    // Every event the order repository saved, in order
+    private val saves = mutableListOf<OrderEvent>()
+
     init {
         coEvery { orderRepository.findById(placed.id) } returns placed
-        coEvery { orderRepository.save(any()) } returns Ok(Unit)
+        coEvery { orderRepository.save(capture(saves)) } returns Ok(Unit)
     }
 
     /** [order] with a return of [quantity] lamps started by [requestId] */
@@ -89,7 +93,7 @@ class ReturnServiceTest {
         val order = service.startReturn(placed.id, requestId, mapOf(lamp to 2)).unwrap()
 
         assertEquals(ReturnStatus.Started, order.returns.single().status)
-        coVerifyCalled { orderRepository.save(placed.startReturn(returnId, mapOf(lamp to 2), at).unwrap()) }
+        assertEquals(listOf<OrderEvent>(placed.startReturn(returnId, mapOf(lamp to 2), at).unwrap()), saves)
     }
 
     @Test
@@ -117,7 +121,7 @@ class ReturnServiceTest {
         // The twin saves the return just before this request does, so this one's save conflicts
         val started = withReturn()
         coEvery { orderRepository.findById(placed.id) } returnsMany listOf(placed, started)
-        coEvery { orderRepository.save(any()) } returns
+        coEvery { orderRepository.save(placed.startReturn(returnId, mapOf(lamp to 1), at).unwrap()) } returns
             Err(OrderVersionConflict(placed.id, currentVersion = 1, sequenceNumber = 1))
 
         assertEquals(started, service.startReturn(placed.id, requestId, mapOf(lamp to 1)).unwrap())
@@ -152,7 +156,7 @@ class ReturnServiceTest {
 
         service.handle(StockRestocked(RestockId(returnId.value))).unwrap()
 
-        coVerifyCalled { orderRepository.save(started.recordRestocked(returnId, at).unwrap()) }
+        assertEquals(listOf<OrderEvent>(started.recordRestocked(returnId, at).unwrap()), saves)
     }
 
     @Test
@@ -162,7 +166,7 @@ class ReturnServiceTest {
 
         service.handle(RefundSucceeded(returnId.toString(), "re_1", Money.usd(1000).unwrap())).unwrap()
 
-        coVerifyCalled { orderRepository.save(restocked.recordRefunded(returnId, "re_1", at).unwrap()) }
+        assertEquals(listOf<OrderEvent>(restocked.recordRefunded(returnId, "re_1", at).unwrap()), saves)
     }
 
     @Test
@@ -172,7 +176,7 @@ class ReturnServiceTest {
 
         service.handle(RefundRejected(returnId.toString())).unwrap()
 
-        coVerifyCalled { orderRepository.save(restocked.recordRefundFailed(returnId, at).unwrap()) }
+        assertEquals(listOf<OrderEvent>(restocked.recordRefundFailed(returnId, at).unwrap()), saves)
     }
 
     @Test
@@ -213,9 +217,10 @@ class ReturnServiceTest {
 
     @Test
     fun testAStepThatMeetsAVersionConflictIsAnErrorSoTheEventIsHandledAgain() = runBlocking {
-        coEvery { orderRepository.findByReturn(returnId) } returns withReturn()
+        val started = withReturn()
+        coEvery { orderRepository.findByReturn(returnId) } returns started
         val conflict = OrderVersionConflict(placed.id, currentVersion = 2, sequenceNumber = 2)
-        coEvery { orderRepository.save(any()) } returns Err(conflict)
+        coEvery { orderRepository.save(started.recordRestocked(returnId, at).unwrap()) } returns Err(conflict)
 
         assertEquals(OrderRefused(conflict), service.handle(StockRestocked(RestockId(returnId.value))).getError())
         coVerifyCalled { serviceLog.recordError(OrderRefused(conflict)) }

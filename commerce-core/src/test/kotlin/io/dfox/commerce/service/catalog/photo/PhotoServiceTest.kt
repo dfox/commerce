@@ -37,6 +37,7 @@ class PhotoServiceTest {
         val id = service.upload(bytes).unwrap()
 
         coVerifyCalled { photoStore.save(id, any()) }
+        assertEquals(PhotoType.PNG, stored.captured.type)
         assertContentEquals(bytes, stored.captured.bytes())
         coVerifyCalled { serviceLog.recordEvent(PhotoUploaded(at, id, PhotoType.PNG, bytes.size)) }
     }

@@ -74,14 +74,14 @@ class InventoryServiceTest {
 
     @Test
     fun testAReturnTakenBackAlreadyIsDoneSoHearingOfItAgainIsNoError() = runBlocking {
-        coEvery { inventory.returnStock(any(), any(), any()) } returns Err(StockAlreadyReturned(accepted.restockId))
+        coEvery { inventory.returnStock(accepted.restockId, mapOf(lamp to 2), at) } returns Err(StockAlreadyReturned(accepted.restockId))
 
         service.handle(accepted).unwrap()
     }
 
     @Test
     fun testAReturnThatInventoryRefusesIsAnErrorAndReported() = runBlocking {
-        coEvery { inventory.returnStock(any(), any(), any()) } returns Err(InvalidStockQuantity(0))
+        coEvery { inventory.returnStock(accepted.restockId, mapOf(lamp to 2), at) } returns Err(InvalidStockQuantity(0))
 
         assertEquals(InventoryRefused(InvalidStockQuantity(0)), service.handle(accepted).getError())
         coVerifyCalled { serviceLog.recordError(InventoryRefused(InvalidStockQuantity(0))) }
@@ -98,7 +98,7 @@ class InventoryServiceTest {
 
     @Test
     fun testACommitThatInventoryRefusesIsAnErrorAndReported() = runBlocking {
-        coEvery { inventory.commit(any(), any()) } returns Err(ReservationNotFound(reservation.id))
+        coEvery { inventory.commit(reservation.id, at) } returns Err(ReservationNotFound(reservation.id))
 
         assertEquals(InventoryRefused(ReservationNotFound(reservation.id)), service.handle(paid).getError())
         coVerifyCalled { serviceLog.recordError(InventoryRefused(ReservationNotFound(reservation.id))) }

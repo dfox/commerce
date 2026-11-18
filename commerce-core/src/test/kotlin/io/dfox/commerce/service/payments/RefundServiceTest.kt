@@ -11,6 +11,7 @@ import io.dfox.commerce.domain.payments.Refund
 import io.dfox.commerce.domain.payments.RefundAlreadyRecorded
 import io.dfox.commerce.domain.payments.RefundRefused
 import io.dfox.commerce.domain.payments.RefundRepository
+import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
 import io.dfox.commerce.domain.payments.published.RefundRejected
 import io.dfox.commerce.domain.payments.published.RefundSucceeded
 import io.dfox.commerce.domain.sales.published.OrderId
@@ -20,6 +21,7 @@ import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.payments.RefundServiceError.PaymentRefused
 import io.dfox.commerce.service.coVerifyCalled
 import io.mockk.coEvery
+import io.mockk.MockKMatcherScope
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -36,20 +38,26 @@ class RefundServiceTest {
     private val request = RefundRequested(OrderId.random(), ReturnId.random(), captureId = "capture-1", amount)
     private val reference = request.returnId.toString()
 
+    // Every outcome the refund repository saved, in order
+    private val saves = mutableListOf<PaymentsIntegrationEvent>()
+
     init {
         // A request with no outcome yet, whose outcome is recorded once it has one
         coEvery { refundRepository.findByReference(reference) } returns null
-        coEvery { refundRepository.save(any()) } returns Ok(Unit)
+        coEvery { refundRepository.save(capture(saves)) } returns Ok(Unit)
     }
+
+    /** Refunding what [request] asks for, once, however many times it's handled */
+    private suspend fun MockKMatcherScope.refunding() =
+        paymentProcessor.refund("capture-1", amount, reference, idempotencyKey = "$reference:refund")
 
     @Test
     fun testRefundsWhatSalesAsksForOnceAndRecordsThatItSucceeded() = runBlocking {
-        coEvery { paymentProcessor.refund("capture-1", amount, reference, "$reference:refund") } returns
-            Ok(Refund(id = "refund-1", captureId = "capture-1", amount))
+        coEvery { refunding() } returns Ok(Refund(id = "refund-1", captureId = "capture-1", amount))
 
         service.handle(request).unwrap()
 
-        coVerifyCalled { refundRepository.save(RefundSucceeded(reference, refundId = "refund-1", amount)) }
+        assertEquals(listOf<PaymentsIntegrationEvent>(RefundSucceeded(reference, refundId = "refund-1", amount)), saves)
     }
 
     @Test
@@ -64,24 +72,24 @@ class RefundServiceTest {
 
     @Test
     fun testARefusalIsRecordedForSalesToDealWith() = runBlocking {
-        coEvery { paymentProcessor.refund(any(), any(), any(), any()) } returns Err(RefundRefused("capture-1"))
+        coEvery { refunding() } returns Err(RefundRefused("capture-1"))
 
         service.handle(request).unwrap()
 
-        coVerifyCalled { refundRepository.save(RefundRejected(reference)) }
+        assertEquals(listOf<PaymentsIntegrationEvent>(RefundRejected(reference)), saves)
     }
 
     @Test
     fun testAnOutcomeAnotherRunRecordedFirstLeavesItRecorded() = runBlocking {
-        coEvery { paymentProcessor.refund(any(), any(), any(), any()) } returns Err(RefundRefused("capture-1"))
-        coEvery { refundRepository.save(any()) } returns Err(RefundAlreadyRecorded(reference))
+        coEvery { refunding() } returns Err(RefundRefused("capture-1"))
+        coEvery { refundRepository.save(RefundRejected(reference)) } returns Err(RefundAlreadyRecorded(reference))
 
         service.handle(request).unwrap()
     }
 
     @Test
     fun testAnUnavailableProcessorIsAnErrorSoTheRequestIsHandledAgain() = runBlocking {
-        coEvery { paymentProcessor.refund(any(), any(), any(), any()) } returns Err(PaymentUnavailable)
+        coEvery { refunding() } returns Err(PaymentUnavailable)
 
         assertEquals(PaymentRefused(PaymentUnavailable), service.handle(request).getError())
         coVerifyCalled { serviceLog.recordError(PaymentRefused(PaymentUnavailable)) }
