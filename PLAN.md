@@ -48,12 +48,12 @@ Many tests stub and check their mocks with `any()`, so a service that saves the 
 - *2026-11-17:* A test that checks a call was made names every argument. Where an argument can't be known, such as an idempotency key with a random part, it's matched by what can be, such as its prefix.
 - *2026-11-17:* Saves are recorded into a list with `capture`, and a test compares the whole list, which checks the events, their order and that nothing else was saved.
 - *2026-11-17:* Stubs name their arguments, so a call with the wrong ones finds no answer. The exceptions are the defaults that model a port, such as a `findX(any())` that answers null for an unknown ID, or a fake catalog answering `findByIds` from what it holds.
-- *2026-11-17:* A check that something wasn't called, `coVerifyCalled(times = 0)`, keeps `any()`, since naming an argument would let a call with a different one pass.
+- *2026-11-17:* A check that something wasn't called, `coVerifyCalled(times = 0)`, keeps `any()`, since naming an argument would let a call with a different one pass. Where the test expects other calls, it matches as widely as it can, such as any event for one cart.
 
 **Steps**
 
 - [x] `CheckoutServiceTest`
-- [ ] `CartServiceTest`
+- [x] `CartServiceTest`
 - [ ] `AdminServiceTest`
 - [ ] The other service tests in `commerce-core`: `ReturnServiceTest`, `RefundServiceTest`, `DeadLetterServiceTest`, `InventoryServiceTest`, `PhotoServiceTest`, `EntityHistoryServiceTest`
 - [ ] The tests outside `commerce-core`: `SeederTest`, `IndexedProductSearchTest`, `SubscriptionTest`, `TopicEntityEventsTest`, `AdminRoutingTest`, `ShopRoutingTest`, `EventLoggerTest`
