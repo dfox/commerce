@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#89**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#90**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -37,7 +37,27 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
-Nothing is in progress.
+### #89. Service tests check the exact arguments they expect
+
+**In progress** · Build
+
+Many tests stub and check their mocks with `any()`, so a service that saves the wrong event, or authorizes the wrong amount, still passes. A stub such as `checkoutRepository.save(any()) returns Ok(Unit)` answers every event, and a check such as `coVerifyCalled { orderRepository.save(any()) }` only says that some order was saved. In a service built on events, what it saves is its result, and the tests can build every expected event exactly, since the clock is fixed and new IDs are stubbed.
+
+**Decisions**
+
+- *2026-11-17:* A test that checks a call was made names every argument. Where an argument can't be known, such as an idempotency key with a random part, it's matched by what can be, such as its prefix.
+- *2026-11-17:* Saves are recorded into a list with `capture`, and a test compares the whole list, which checks the events, their order and that nothing else was saved.
+- *2026-11-17:* Stubs name their arguments, so a call with the wrong ones finds no answer. The exceptions are the defaults that model a port, such as a `findX(any())` that answers null for an unknown ID, or a fake catalog answering `findByIds` from what it holds.
+- *2026-11-17:* A check that something wasn't called, `coVerifyCalled(times = 0)`, keeps `any()`, since naming an argument would let a call with a different one pass.
+
+**Steps**
+
+- [x] `CheckoutServiceTest`
+- [ ] `CartServiceTest`
+- [ ] `AdminServiceTest`
+- [ ] The other service tests in `commerce-core`: `ReturnServiceTest`, `RefundServiceTest`, `DeadLetterServiceTest`, `InventoryServiceTest`, `PhotoServiceTest`, `EntityHistoryServiceTest`
+- [ ] The tests outside `commerce-core`: `SeederTest`, `IndexedProductSearchTest`, `SubscriptionTest`, `TopicEntityEventsTest`, `AdminRoutingTest`, `ShopRoutingTest`, `EventLoggerTest`
+- [ ] Add the rule to the tests prompt in `CLAUDE.md` and to `docs/build-and-test.md#against-mocks`, then delete this item
 
 ## Planned and proposed
 
