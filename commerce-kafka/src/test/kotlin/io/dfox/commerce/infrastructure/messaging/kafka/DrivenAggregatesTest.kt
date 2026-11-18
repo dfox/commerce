@@ -39,7 +39,7 @@ class DrivenAggregatesTest {
 
     @Test
     fun testASaveIsCheckedAsOnTheBrokerAndWhatItPublishesReachesTheTestsTopics() = runBlocking {
-        val checkouts = aggregates.checkoutRepository
+        val checkouts = StreamsCheckoutRepository(aggregates)
         val cartId = CartId.random()
         val started = Checkout.create(
             checkouts.newId(cartId),
@@ -64,7 +64,7 @@ class DrivenAggregatesTest {
 
     @Test
     fun testStockIsChangedByCommandsAndThePaymentProcessorAnswersCalls() = runBlocking {
-        val inventory = aggregates.inventoryRepository
+        val inventory = StreamsInventoryRepository(aggregates)
         inventory.change(productId, StockChange.Receive(quantity = 1, at)).unwrap()
         inventory.change(productId, StockChange.Hold(ReservationId.random(), 1, at + 10.minutes, at)).unwrap()
 
@@ -73,7 +73,7 @@ class DrivenAggregatesTest {
             inventory.change(productId, StockChange.Hold(ReservationId.random(), 1, at + 10.minutes, at)).getError()
         )
 
-        val processor = aggregates.paymentProcessor
+        val processor = StreamsPaymentProcessor(aggregates)
         val authorization = processor.authorize(Money.usd(1000).unwrap(), PaymentMethod(FakeProcessorRules.SUCCEEDS), "checkout-1", "authorize").unwrap()
         val capture = processor.capture(authorization.id, "capture").unwrap()
 
@@ -85,7 +85,7 @@ class DrivenAggregatesTest {
     @Test
     fun testWhatASaveAndAPaymentCallWriteCarriesTheCorrelationIdTheyWereMadeWith() = runBlocking {
         val correlationId = CorrelationId.random()
-        val checkouts = aggregates.checkoutRepository
+        val checkouts = StreamsCheckoutRepository(aggregates)
         val cartId = CartId.random()
         val started = Checkout.create(
             checkouts.newId(cartId),
@@ -103,7 +103,7 @@ class DrivenAggregatesTest {
             checkouts.save(started).unwrap()
             checkouts.save(begin).unwrap()
             checkouts.save(complete).unwrap()
-            val _ = aggregates.paymentProcessor.authorize(Money.usd(1000).unwrap(), PaymentMethod(FakeProcessorRules.SUCCEEDS), "checkout-1", "authorize").unwrap()
+            val _ = StreamsPaymentProcessor(aggregates).authorize(Money.usd(1000).unwrap(), PaymentMethod(FakeProcessorRules.SUCCEEDS), "checkout-1", "authorize").unwrap()
         }
 
         val written = listOf(TopicSpecs.checkouts, TopicSpecs.sales, TopicSpecs.paymentWebhooks).flatMap { spec -> logs.log(spec).readAll().toList() }

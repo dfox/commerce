@@ -3,6 +3,17 @@ package io.dfox.commerce
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.composite.CompositeMeterRegistry
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAttributeRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsCartRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsCheckoutRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsDeadLetterRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsInventoryRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsOrderRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsPaymentProcessor
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsRefundRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsReservationRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsRestockRepository
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.inventory.ReservationRepository
 import io.dfox.commerce.domain.inventory.RestockRepository
@@ -59,21 +70,22 @@ class Dependencies(
     searchIndex: SearchIndex,
     // Where photos' files are kept, which only their products' events name
     val photoStore: PhotoStore,
-    // What saves every aggregate, and answers the payment processor's calls, through Kafka Streams
+    // What runs every aggregate, and the payment processor's calls, through Kafka Streams, which
+    // each repository below is built on
     val aggregates: StreamsAggregates,
     // The sales the admin reads, which keeps itself up to date from sales' log
     val salesReport: ProductSalesReport,
-    val cartRepository: CartRepository = aggregates.cartRepository,
-    val productRepository: ProductRepository = aggregates.productRepository,
-    val attributeRepository: AttributeRepository = aggregates.attributeRepository,
-    val inventoryRepository: InventoryRepository = aggregates.inventoryRepository,
-    val reservationRepository: ReservationRepository = aggregates.reservationRepository,
-    val restockRepository: RestockRepository = aggregates.restockRepository,
-    val checkoutRepository: CheckoutRepository = aggregates.checkoutRepository,
-    val orderRepository: OrderRepository = aggregates.orderRepository,
-    val refundRepository: RefundRepository = aggregates.refundRepository,
-    val paymentProcessor: PaymentProcessor = aggregates.paymentProcessor,
-    val deadLetterRepository: DeadLetterRepository = aggregates.deadLetterRepository,
+    val cartRepository: CartRepository = StreamsCartRepository(aggregates),
+    val productRepository: ProductRepository = StreamsProductRepository(aggregates),
+    val attributeRepository: AttributeRepository = StreamsAttributeRepository(aggregates),
+    val inventoryRepository: InventoryRepository = StreamsInventoryRepository(aggregates),
+    val reservationRepository: ReservationRepository = StreamsReservationRepository(aggregates),
+    val restockRepository: RestockRepository = StreamsRestockRepository(aggregates),
+    val checkoutRepository: CheckoutRepository = StreamsCheckoutRepository(aggregates),
+    val orderRepository: OrderRepository = StreamsOrderRepository(aggregates),
+    val refundRepository: RefundRepository = StreamsRefundRepository(aggregates),
+    val paymentProcessor: PaymentProcessor = StreamsPaymentProcessor(aggregates),
+    val deadLetterRepository: DeadLetterRepository = StreamsDeadLetterRepository(aggregates),
     jobInterval: Duration = 5.seconds,
     // A cart only expires after 30 days, so an hour late makes no difference
     cartExpiryInterval: Duration = 1.hours,

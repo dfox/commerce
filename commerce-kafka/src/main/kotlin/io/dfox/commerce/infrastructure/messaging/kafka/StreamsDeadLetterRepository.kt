@@ -18,7 +18,7 @@ import io.dfox.commerce.domain.operations.deadletter.DeadLetterVersionConflict
  * Dead letters saved through Kafka Streams. A subscription's dead letters share a partition, so
  * the one task that saves them also counts those waiting. Reads come from this node's copy.
  */
-internal class StreamsDeadLetterRepository(private val aggregates: StreamsAggregates) : DeadLetterRepository {
+class StreamsDeadLetterRepository(private val aggregates: StreamsAggregates) : DeadLetterRepository {
 
     private val spec = DeadLetterSpec.spec
 

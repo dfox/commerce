@@ -16,7 +16,7 @@ import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.ReturnId
 
 /** Orders saved through Kafka Streams, read from this node's copy of every order */
-internal class StreamsOrderRepository(private val aggregates: StreamsAggregates) : OrderRepository {
+class StreamsOrderRepository(private val aggregates: StreamsAggregates) : OrderRepository {
 
     private val spec = OrderSpec.spec
 

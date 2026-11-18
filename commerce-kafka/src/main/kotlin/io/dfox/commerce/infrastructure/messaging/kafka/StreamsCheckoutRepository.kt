@@ -21,7 +21,7 @@ import kotlin.time.Instant
  * version, which is still what lets only one request begin paying for it. Reads come from this
  * node's copy of every checkout.
  */
-internal class StreamsCheckoutRepository(private val aggregates: StreamsAggregates) : CheckoutRepository {
+class StreamsCheckoutRepository(private val aggregates: StreamsAggregates) : CheckoutRepository {
 
     private val spec = CheckoutSpec.spec
 

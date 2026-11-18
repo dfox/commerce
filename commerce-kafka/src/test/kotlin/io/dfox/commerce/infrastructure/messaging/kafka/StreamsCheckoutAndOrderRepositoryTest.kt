@@ -70,7 +70,7 @@ class StreamsCheckoutAndOrderRepositoryTest {
 
     private fun started(aggregates: StreamsAggregates, cartId: CartId = CartId.random(), expiresAt: Instant = at + 10.minutes): CheckoutStarted =
         Checkout.create(
-            aggregates.checkoutRepository.newId(cartId),
+            StreamsCheckoutRepository(aggregates).newId(cartId),
             cartId,
             cartVersion = 1,
             reservationId = ReservationId.random(),
@@ -91,7 +91,7 @@ class StreamsCheckoutAndOrderRepositoryTest {
     @Test
     fun testAPaidCheckoutIsNoLongerItsCartsOpenOneAndSalesToldOfItOnce() = runBlocking {
         val node = node()
-        val checkouts = node.checkoutRepository
+        val checkouts = StreamsCheckoutRepository(node)
         val started = started(node)
         checkouts.save(started).unwrap()
         assertEquals(started.checkoutId, checkouts.findOpen(started.cartId)?.id)
@@ -112,8 +112,8 @@ class StreamsCheckoutAndOrderRepositoryTest {
     @Test
     fun testOnlyOneOfTwoRequestsCanBeginPayingForACheckout() = runBlocking {
         val firstNode = node()
-        val first = firstNode.checkoutRepository
-        val second = node().checkoutRepository
+        val first = StreamsCheckoutRepository(firstNode)
+        val second = StreamsCheckoutRepository(node())
         val started = started(firstNode)
         first.save(started).unwrap()
         val begin = Checkout.applyStarted(started).beginCompletion(at).unwrap()
@@ -131,7 +131,7 @@ class StreamsCheckoutAndOrderRepositoryTest {
     @Test
     fun testActiveCheckoutsComeDueSoonestFirst() = runBlocking {
         val node = node()
-        val checkouts = node.checkoutRepository
+        val checkouts = StreamsCheckoutRepository(node)
         val later = started(node, expiresAt = at + 20.minutes)
         val sooner = started(node, expiresAt = at + 10.minutes)
         checkouts.save(later).unwrap()
@@ -143,7 +143,7 @@ class StreamsCheckoutAndOrderRepositoryTest {
 
     @Test
     fun testOrdersComeNewestFirstAndAReturnFindsItsOrderAndSalesToldOfEach() = runBlocking {
-        val orders = node().orderRepository
+        val orders = StreamsOrderRepository(node())
         val older = placed(placedAt = at)
         val newer = placed(placedAt = at + 1.minutes)
         orders.save(older).unwrap()

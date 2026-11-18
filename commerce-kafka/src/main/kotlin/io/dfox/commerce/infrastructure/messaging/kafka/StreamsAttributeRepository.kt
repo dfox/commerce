@@ -18,7 +18,7 @@ import io.dfox.commerce.domain.catalog.attribute.AttributeVersionConflict
  * Attributes saved through Kafka Streams: a save is a command, which the task that owns the
  * attribute's partition checks and saves, and reads come from this node's copy of every attribute
  */
-internal class StreamsAttributeRepository(private val aggregates: StreamsAggregates) : AttributeRepository {
+class StreamsAttributeRepository(private val aggregates: StreamsAggregates) : AttributeRepository {
 
     private val spec = AttributeSpec.spec
 

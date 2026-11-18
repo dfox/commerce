@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.payments
 
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsRefundRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import kotlin.test.AfterTest
 import com.github.michaelbull.result.getError
@@ -21,7 +22,7 @@ class RefundRepositoryTest {
     fun closeLogs() = logs.close()
 
     private val payments = logs.log(TopicSpecs.payments)
-    private val repository = aggregates.refundRepository
+    private val repository = StreamsRefundRepository(aggregates)
 
     @Test
     fun testRecordsAndPublishesAnOutcomeOnlyOnce() = runBlocking {

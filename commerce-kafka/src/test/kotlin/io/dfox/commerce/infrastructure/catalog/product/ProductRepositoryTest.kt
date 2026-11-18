@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.catalog.product
 
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import kotlin.test.AfterTest
 import io.dfox.commerce.domain.catalog.product.sku
@@ -31,7 +32,7 @@ class ProductRepositoryTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val id = ProductId.random()
     private val products = logs.log(TopicSpecs.products)
-    private val repository = aggregates.productRepository
+    private val repository = StreamsProductRepository(aggregates)
 
     private fun created(id: ProductId = this.id, sku: String = "SKU-1", name: String = "Lamp") =
         Product.create(

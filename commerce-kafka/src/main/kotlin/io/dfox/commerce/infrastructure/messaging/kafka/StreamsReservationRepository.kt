@@ -20,7 +20,7 @@ import kotlin.time.Instant
  * its version, and since a holder's reservations share a partition, that one task also checks
  * that the holder has no other open. Reads come from this node's copy of every reservation.
  */
-internal class StreamsReservationRepository(private val aggregates: StreamsAggregates) : ReservationRepository {
+class StreamsReservationRepository(private val aggregates: StreamsAggregates) : ReservationRepository {
 
     private val spec = ReservationSpec.spec
 

@@ -1,5 +1,8 @@
 package io.dfox.commerce.infrastructure.inventory
 
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsInventoryRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsReservationRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsRestockRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import io.dfox.commerce.service.inventory.Inventory
 
@@ -43,8 +46,8 @@ class InventoryTest {
 
     private val stock = logs.log(TopicSpecs.stock)
     private val inventoryLog = logs.log(TopicSpecs.inventory)
-    private val items = aggregates.inventoryRepository
-    private val repository = Inventory(items, aggregates.reservationRepository, aggregates.restockRepository) { at }
+    private val items = StreamsInventoryRepository(aggregates)
+    private val repository = Inventory(items, StreamsReservationRepository(aggregates), StreamsRestockRepository(aggregates)) { at }
 
     private fun reservationOf(
         vararg lines: Pair<ProductId, Int>,

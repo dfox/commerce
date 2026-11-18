@@ -54,7 +54,7 @@ class StreamsPaymentProcessorTest {
                 nodes.add(aggregates)
                 aggregates.start(scope)
             }
-            .paymentProcessor
+            .let(::StreamsPaymentProcessor)
 
     @Test
     fun testARepeatedCallIsAnsweredAsTheFirstWasAndACaptureClosesItsAuthorization() = runBlocking {

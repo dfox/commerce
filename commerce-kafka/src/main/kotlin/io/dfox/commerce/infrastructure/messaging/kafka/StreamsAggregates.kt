@@ -2,17 +2,7 @@ package io.dfox.commerce.infrastructure.messaging.kafka
 
 import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.getOrThrow
-import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
-import io.dfox.commerce.domain.catalog.product.ProductRepository
-import io.dfox.commerce.domain.inventory.InventoryRepository
-import io.dfox.commerce.domain.inventory.ReservationRepository
-import io.dfox.commerce.domain.inventory.RestockRepository
-import io.dfox.commerce.domain.operations.deadletter.DeadLetterRepository
 import io.dfox.commerce.domain.payments.PaymentEvent
-import io.dfox.commerce.domain.payments.RefundRepository
-import io.dfox.commerce.domain.sales.cart.CartRepository
-import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
-import io.dfox.commerce.domain.sales.order.OrderRepository
 import io.dfox.commerce.infrastructure.avro.AvroCodec
 import io.dfox.commerce.infrastructure.avro.ProcessorAnswer
 import io.dfox.commerce.infrastructure.avro.ProcessorCall
@@ -44,7 +34,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * The aggregates whose saves go through Kafka Streams as commands, as each node runs them. Every
+ * The aggregates whose saves go through Kafka Streams as commands, as each node runs them, which
+ * each Streams repository, and the fake payment processor, is built on. Every
  * node runs the same topology, [AggregatesTopology], on Kafka Streams. A save on any node sends
  * its command to the partition its aggregate's key goes to, and waits for the reply. It then waits
  * until this node's copy of the aggregate shows it, so a read straight after it sees the change,
@@ -78,41 +69,8 @@ class StreamsAggregates internal constructor(
 
     private val commands: List<CommandSpec<*, *, *>> = listOf(StockSpec.commands)
 
-    /** The attributes, saved through Streams */
-    val attributeRepository: AttributeRepository = StreamsAttributeRepository(this)
-
-    /** The products, saved through Streams */
-    val productRepository: ProductRepository = StreamsProductRepository(this)
-
-    /** The carts, saved through Streams */
-    val cartRepository: CartRepository = StreamsCartRepository(this)
-
-    /** The checkouts, saved through Streams, with what sales tells the other contexts of them */
-    val checkoutRepository: CheckoutRepository = StreamsCheckoutRepository(this)
-
-    /** The orders, saved through Streams, with what sales tells the other contexts of them */
-    val orderRepository: OrderRepository = StreamsOrderRepository(this)
-
-    /** Each product's stock, changed by commands through Streams */
-    val inventoryRepository: InventoryRepository = StreamsInventoryRepository(this)
-
-    /** The reservations, saved through Streams */
-    val reservationRepository: ReservationRepository = StreamsReservationRepository(this)
-
-    /** The finished restocks, saved through Streams, which publishes them */
-    val restockRepository: RestockRepository = StreamsRestockRepository(this)
-
-    /** The refunds' outcomes, saved through Streams, which publishes them */
-    val refundRepository: RefundRepository = StreamsRefundRepository(this)
-
-    /** The dead letters, saved through Streams */
-    val deadLetterRepository: DeadLetterRepository = StreamsDeadLetterRepository(this)
-
     // A payment's IDs go to its partition, so its calls are all answered by one task
     private val rules = FakeProcessorRules { key, random -> idWith(key, random) }
-
-    /** The fake payment processor, whose calls are answered through Streams */
-    val paymentProcessor: StreamsPaymentProcessor = StreamsPaymentProcessor(this)
 
     // The topology needs the rules, which need this, so it's built once this is
     private val runner: CommandRunner by lazy {

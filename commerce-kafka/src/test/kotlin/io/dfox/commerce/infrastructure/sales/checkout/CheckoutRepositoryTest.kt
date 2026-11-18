@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.sales.checkout
 
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsCheckoutRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import kotlin.test.AfterTest
 import com.github.michaelbull.result.unwrap
@@ -30,7 +31,7 @@ class CheckoutRepositoryTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val checkouts = logs.log(TopicSpecs.checkouts)
-    private val repository = aggregates.checkoutRepository
+    private val repository = StreamsCheckoutRepository(aggregates)
 
     /** A new checkout, started at [at], that expires at [expiresAt] */
     private suspend fun start(expiresAt: Instant): CheckoutId {

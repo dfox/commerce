@@ -1,5 +1,12 @@
 package io.dfox.commerce.service.sales.order
 
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsDeadLetterRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsInventoryRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsOrderRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsPaymentProcessor
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsRefundRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsReservationRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsRestockRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import io.dfox.commerce.service.inventory.Inventory
 import kotlin.test.AfterTest
@@ -54,7 +61,7 @@ class ReturnChoreographyTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val lamp = ProductId.random()
     private val webhooks = logs.log(TopicSpecs.paymentWebhooks)
-    private val processor = aggregates.paymentProcessor
+    private val processor = StreamsPaymentProcessor(aggregates)
     private val serviceLog = RecordingServiceLog()
     private val unreachable = UnreachablePaymentProcessor(processor, down = false)
 
@@ -63,14 +70,14 @@ class ReturnChoreographyTest {
     private val inventoryLog = logs.log(TopicSpecs.inventory)
     private val paymentsLog = logs.log(TopicSpecs.payments)
     private val ordersLog = logs.log(TopicSpecs.orders)
-    private val orderRepository = aggregates.orderRepository
+    private val orderRepository = StreamsOrderRepository(aggregates)
 
-    private val items = aggregates.inventoryRepository
-    private val inventory = Inventory(aggregates.inventoryRepository, aggregates.reservationRepository, aggregates.restockRepository)
+    private val items = StreamsInventoryRepository(aggregates)
+    private val inventory = Inventory(StreamsInventoryRepository(aggregates), StreamsReservationRepository(aggregates), StreamsRestockRepository(aggregates))
 
     private val service = ReturnService(orderRepository, serviceLog) { at }
     private val inventoryService = InventoryService(inventory, serviceLog) { at }
-    private val refundService = RefundService(unreachable, aggregates.refundRepository, serviceLog)
+    private val refundService = RefundService(unreachable, StreamsRefundRepository(aggregates), serviceLog)
 
     /**
      * Every subscription that takes part in a return. A new [generation] makes new consumer groups,
@@ -84,7 +91,7 @@ class ReturnChoreographyTest {
                 Subscription("sales-from-inventory$generation", inventoryLog, serviceLog) { service.handle(it) },
                 Subscription("sales-from-payments$generation", paymentsLog, serviceLog) { service.handle(it) }
             ),
-            deadLetters = aggregates.deadLetterRepository
+            deadLetters = StreamsDeadLetterRepository(aggregates)
         )
 
     private val running = messaging()

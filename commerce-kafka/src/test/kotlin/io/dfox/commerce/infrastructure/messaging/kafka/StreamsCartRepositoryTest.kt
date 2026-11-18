@@ -53,7 +53,7 @@ class StreamsCartRepositoryTest {
                 nodes.add(aggregates)
                 aggregates.start(scope)
             }
-            .cartRepository
+            .let(::StreamsCartRepository)
 
     /** Saves a new cart, last changed [createdAt], holding 1 of productA, so it's at version 1 */
     private suspend fun CartRepository.saveCart(id: CartId = CartId.random(), createdAt: Instant = at): Cart {

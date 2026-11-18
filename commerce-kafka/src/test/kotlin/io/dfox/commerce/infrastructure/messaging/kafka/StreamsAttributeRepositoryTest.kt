@@ -54,7 +54,7 @@ class StreamsAttributeRepositoryTest {
                 nodes.add(aggregates)
                 aggregates.start(scope)
             }
-            .attributeRepository
+            .let(::StreamsAttributeRepository)
 
     private fun created(id: AttributeId = AttributeId.random(), name: String = "Color", createdAt: Instant = at): AttributeCreated =
         Attribute.create(id, mapOf("en" to name), createdAt).unwrap()

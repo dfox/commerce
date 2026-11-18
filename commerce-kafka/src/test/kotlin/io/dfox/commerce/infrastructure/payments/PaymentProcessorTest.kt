@@ -41,7 +41,7 @@ class PaymentProcessorTest {
     @AfterTest
     fun closeLogs() = logs.close()
     private val webhooks = logs.log(TopicSpecs.paymentWebhooks)
-    private val processor = aggregates.paymentProcessor
+    private val processor = StreamsPaymentProcessor(aggregates)
     private val amount = Money.usd(1999).unwrap()
 
     private companion object {
@@ -306,7 +306,7 @@ class PaymentProcessorTest {
         // Enough partitions that a payment's webhooks would spread across them if they weren't kept together
         TestLogs(partitions = 8).use { eight ->
             val partitioned = eight.log(TopicSpecs.paymentWebhooks)
-            val processor = eight.aggregates().paymentProcessor
+            val processor = StreamsPaymentProcessor(eight.aggregates())
             val authorization = processor.authorize(amount, succeedingCard, REFERENCE, idempotencyKey = "authorize").unwrap()
             val capture = processor.capture(authorization.id, "capture").unwrap()
             val _ = processor.void(authorization.id, "void").getError()

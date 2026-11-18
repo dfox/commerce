@@ -9,7 +9,7 @@ import io.dfox.commerce.domain.payments.RefundRepository
 import io.dfox.commerce.domain.payments.RefundRepositoryError
 
 /** Each refund's outcome, saved through Kafka Streams to payments' topic, which is publishing it */
-internal class StreamsRefundRepository(private val aggregates: StreamsAggregates) : RefundRepository {
+class StreamsRefundRepository(private val aggregates: StreamsAggregates) : RefundRepository {
 
     private val spec = RefundSpec.spec
 

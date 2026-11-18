@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.sales.cart
 
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsCartRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import kotlin.test.AfterTest
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -38,14 +39,14 @@ class CartRepositoryTest {
 
     @Test
     fun testFindCartReturnsNullForUnknownCart() = runBlocking {
-        val repository = aggregates.cartRepository
+        val repository = StreamsCartRepository(aggregates)
 
         assertNull(repository.findCart(CartId.random()))
     }
 
     @Test
     fun testFindCartReflectsAllSavedEvents() = runBlocking {
-        val repository = aggregates.cartRepository
+        val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
         val productA = ProductId.random()
         val productB = ProductId.random()
@@ -99,7 +100,7 @@ class CartRepositoryTest {
 
     @Test
     fun testRejectedEventIsNotStored() = runBlocking {
-        val repository = aggregates.cartRepository
+        val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
         val productId = ProductId.random()
         val invalidEvent = CartItemAdded(
@@ -140,7 +141,7 @@ class CartRepositoryTest {
 
     @Test
     fun testSaveRejectsCartCreatedForExistingCart() = runBlocking {
-        val repository = aggregates.cartRepository
+        val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
 
         repository.save(Cart.create(cartId, now())).unwrap()
@@ -164,7 +165,7 @@ class CartRepositoryTest {
 
     @Test
     fun testSaveRejectsEventForUnknownCart() = runBlocking {
-        val repository = aggregates.cartRepository
+        val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
 
         val result = repository.save(
@@ -184,7 +185,7 @@ class CartRepositoryTest {
 
     @Test
     fun testSaveRejectsEventWithUnexpectedSequenceNumber() = runBlocking {
-        val repository = aggregates.cartRepository
+        val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
 
         repository.save(Cart.create(cartId, now())).unwrap()
@@ -221,7 +222,7 @@ class CartRepositoryTest {
     @Test
     fun testConcurrentSavesWithSameSequenceNumberStoreOnlyOne() = runBlocking {
         repeat(200) {
-            val repository = aggregates.cartRepository
+            val repository = StreamsCartRepository(aggregates)
             val cartId = CartId.random()
             repository.save(Cart.create(cartId, now())).unwrap()
 
@@ -249,7 +250,7 @@ class CartRepositoryTest {
     @Test
     fun testFindCartDuringCreateReturnsNullOrNewCart() = runBlocking {
         repeat(200) {
-            val repository = aggregates.cartRepository
+            val repository = StreamsCartRepository(aggregates)
             val cartId = CartId.random()
 
             val reader = async(Dispatchers.Default) {
@@ -268,7 +269,7 @@ class CartRepositoryTest {
 
     @Test
     fun testFindCartDuringConcurrentSavesReturnsConsistentCart() = runBlocking {
-        val repository = aggregates.cartRepository
+        val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
         val writing = AtomicBoolean(true)
         val created = Cart.create(cartId, now())
@@ -306,7 +307,7 @@ class CartRepositoryTest {
 
     @Test
     fun testFindEventsReturnsEventsFromSequenceNumber() = runBlocking {
-        val repository = aggregates.cartRepository
+        val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
         val created = Cart.create(cartId, now())
         val added = CartItemAdded(
@@ -337,7 +338,7 @@ class CartRepositoryTest {
 
     @Test
     fun testFindEventsOnlyReturnsEventsForThatCart() = runBlocking {
-        val repository = aggregates.cartRepository
+        val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
         val created = Cart.create(cartId, now())
 
@@ -349,7 +350,7 @@ class CartRepositoryTest {
 
     @Test
     fun testFindEventsReturnsEmptyForUnknownCart() = runBlocking {
-        val repository = aggregates.cartRepository
+        val repository = StreamsCartRepository(aggregates)
 
         assertEquals(emptyList(), repository.findEvents(CartId.random(), 0))
     }
@@ -357,7 +358,7 @@ class CartRepositoryTest {
     @Test
     fun testRecordsOnlySavedEventsInItsTopicInOrder() = runBlocking {
         val carts = logs.log(TopicSpecs.carts)
-        val repository = aggregates.cartRepository
+        val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
         val created = Cart.create(cartId, now())
         val added = CartItemAdded(
@@ -403,7 +404,7 @@ class CartRepositoryTest {
 
     @Test
     fun testFindDueReturnsCartsLeftLongEnoughLongestUnchangedFirst() = runBlocking {
-        val repository = aggregates.cartRepository
+        val repository = StreamsCartRepository(aggregates)
         val older = CartId.random()
         val newer = CartId.random()
         val recent = CartId.random()
@@ -420,7 +421,7 @@ class CartRepositoryTest {
 
     @Test
     fun testFindDuePagesThroughTheDueCarts() = runBlocking {
-        val repository = aggregates.cartRepository
+        val repository = StreamsCartRepository(aggregates)
         val ids = (1..3).map { hour -> CartId.random().also { repository.saveCart(it, addedAt = createdAt + hour.hours) } }
         val at = createdAt + 3.hours + Cart.EXPIRES_AFTER
 
@@ -434,7 +435,7 @@ class CartRepositoryTest {
 
     @Test
     fun testAnExpiredCartIsGoneAndItsIdCannotBeUsedAgain() = runBlocking {
-        val repository = aggregates.cartRepository
+        val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
         repository.saveCart(cartId, addedAt = createdAt)
         val at = createdAt + Cart.EXPIRES_AFTER

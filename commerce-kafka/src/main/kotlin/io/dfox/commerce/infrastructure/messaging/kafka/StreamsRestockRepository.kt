@@ -10,7 +10,7 @@ import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
 
 /** Each finished restock, saved through Kafka Streams to inventory's topic, which is publishing it */
-internal class StreamsRestockRepository(private val aggregates: StreamsAggregates) : RestockRepository {
+class StreamsRestockRepository(private val aggregates: StreamsAggregates) : RestockRepository {
 
     private val spec = RestockSpec.spec
 

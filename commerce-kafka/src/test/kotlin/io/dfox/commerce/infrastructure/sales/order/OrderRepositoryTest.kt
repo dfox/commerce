@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.sales.order
 
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsOrderRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import kotlin.test.AfterTest
 import io.dfox.commerce.domain.sales.published.ReturnId
@@ -35,7 +36,7 @@ class OrderRepositoryTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val orders = logs.log(TopicSpecs.orders)
-    private val repository = aggregates.orderRepository
+    private val repository = StreamsOrderRepository(aggregates)
 
     private fun placed(id: OrderId = OrderId.random(), placedAt: Instant = at) =
         Order.place(

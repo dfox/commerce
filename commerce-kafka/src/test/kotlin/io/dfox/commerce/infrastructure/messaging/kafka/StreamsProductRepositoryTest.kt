@@ -55,7 +55,7 @@ class StreamsProductRepositoryTest {
                 nodes.add(aggregates)
                 aggregates.start(scope)
             }
-            .productRepository
+            .let(::StreamsProductRepository)
 
     /** A new product with [skuValue], with an ID in its SKU's partition, as the catalog makes one */
     private fun created(products: ProductRepository, skuValue: String): ProductCreated =

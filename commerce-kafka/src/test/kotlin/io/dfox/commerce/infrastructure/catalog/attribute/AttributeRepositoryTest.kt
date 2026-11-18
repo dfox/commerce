@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.catalog.attribute
 
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAttributeRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import kotlin.test.AfterTest
 import com.github.michaelbull.result.getError
@@ -24,7 +25,7 @@ class AttributeRepositoryTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val attributes = logs.log(TopicSpecs.attributes)
-    private val repository = aggregates.attributeRepository
+    private val repository = StreamsAttributeRepository(aggregates)
 
     private fun created(id: AttributeId = AttributeId.random(), name: String = "Color", createdAt: Instant = at) =
         Attribute.create(id, mapOf("en" to name), createdAt).unwrap()

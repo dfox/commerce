@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.backoffice
 
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsDeadLetterRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -34,7 +35,7 @@ class DeadLetterReplayTest {
         // A log of its own, which gives up on a record after one attempt
         TestLogs(retryDelay = Duration.ZERO, maxAttempts = 1, clock = { at }).use { logs ->
             val inventory = logs.log(TopicSpecs.inventory)
-            val repository = logs.aggregates().deadLetterRepository
+            val repository = StreamsDeadLetterRepository(logs.aggregates())
             val handled = mutableListOf<InventoryIntegrationEvent>()
             var refusing = true
             // The service replays through the subscriptions, which record what they give up on through the service

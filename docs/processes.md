@@ -174,7 +174,7 @@ The cost is the wait. A save goes through a topic, a task and a transaction befo
 
 ## On Kafka
 
-The messaging is shaped so that a broker plugs in without changing the domain, the services or the handlers. `commerce-kafka` does that for Kafka. `KafkaTopics` opens a `KafkaEventLog` for each topic, and `main` hands them to `Dependencies`, along with `StreamsAggregates`, which saves every aggregate, `StreamsProductSalesReport`, an `OpenSearchIndex` that the product search keeps products in, and an `S3PhotoStore` that keeps photos' files, since nodes share both. `main` finds the servers from `KAFKA_BOOTSTRAP_SERVERS`, `OPENSEARCH_URL` and `S3_URL`, with `S3_ACCESS_KEY` and `S3_SECRET_KEY`, and refuses to start without them.
+The messaging is shaped so that a broker plugs in without changing the domain, the services or the handlers. `commerce-kafka` does that for Kafka. `KafkaTopics` opens a `KafkaEventLog` for each topic, and `main` hands them to `Dependencies`, along with `StreamsAggregates`, which runs every aggregate, and which `Dependencies` builds each Streams repository and the payment processor on, as in `StreamsCartRepository(aggregates)`, `StreamsProductSalesReport`, an `OpenSearchIndex` that the product search keeps products in, and an `S3PhotoStore` that keeps photos' files, since nodes share both. `main` finds the servers from `KAFKA_BOOTSTRAP_SERVERS`, `OPENSEARCH_URL` and `S3_URL`, with `S3_ACCESS_KEY` and `S3_SECRET_KEY`, and refuses to start without them.
 
 The table compares what the port asks for with how Kafka gives it, and with what Pulsar would use if someone built it:
 

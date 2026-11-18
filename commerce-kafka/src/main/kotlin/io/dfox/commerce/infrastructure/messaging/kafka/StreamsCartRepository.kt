@@ -20,7 +20,7 @@ import kotlin.time.Instant
  * partition checks and saves, and reads come from this node's copy of every cart in use. The copy
  * is each cart as it is, so a read replays nothing, and there are no snapshots to bring up to date.
  */
-internal class StreamsCartRepository(private val aggregates: StreamsAggregates) : CartRepository {
+class StreamsCartRepository(private val aggregates: StreamsAggregates) : CartRepository {
 
     private val spec = CartSpec.spec
 

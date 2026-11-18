@@ -20,7 +20,7 @@ import io.dfox.commerce.domain.catalog.published.Sku
  * product's partition checks and saves, and reads come from this node's copy of every product,
  * with every version and event each has had
  */
-internal class StreamsProductRepository(private val aggregates: StreamsAggregates) : ProductRepository {
+class StreamsProductRepository(private val aggregates: StreamsAggregates) : ProductRepository {
 
     private val spec = ProductSpec.spec
 

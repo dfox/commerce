@@ -15,7 +15,7 @@ import io.dfox.commerce.domain.inventory.StockChange
  * runs each change on it in turn, so changes from many checkouts never conflict, and only that
  * product's changes wait for each other. Reads come from this node's copy of every product's stock.
  */
-internal class StreamsInventoryRepository(private val aggregates: StreamsAggregates) : InventoryRepository {
+class StreamsInventoryRepository(private val aggregates: StreamsAggregates) : InventoryRepository {
 
     private val spec = StockSpec.spec
 

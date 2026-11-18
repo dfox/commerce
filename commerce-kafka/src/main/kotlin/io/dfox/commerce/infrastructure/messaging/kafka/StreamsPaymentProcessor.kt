@@ -22,7 +22,7 @@ import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
  * Streams. Each call is answered by the task that owns its payment's partition, and its webhook
  * is its record, as the processor on the store keeps them. Reads come from this node's copy.
  */
-class StreamsPaymentProcessor internal constructor(private val aggregates: StreamsAggregates) : PaymentProcessor {
+class StreamsPaymentProcessor(private val aggregates: StreamsAggregates) : PaymentProcessor {
 
     /** What has happened to an authorization, as a vendor's dashboard would show it */
     enum class Status {
