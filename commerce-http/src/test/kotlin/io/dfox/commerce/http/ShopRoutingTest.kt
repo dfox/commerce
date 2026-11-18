@@ -1,0 +1,390 @@
+package io.dfox.commerce.http
+
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
+import com.fasterxml.jackson.module.kotlin.jacksonTypeRef
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.Page
+import io.dfox.commerce.domain.catalog.photo.Photo
+import io.dfox.commerce.domain.catalog.photo.pngBytes
+import io.dfox.commerce.domain.catalog.product.Product
+import io.dfox.commerce.domain.catalog.product.cents
+import io.dfox.commerce.domain.catalog.published.PhotoId
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductTextInput
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import io.dfox.commerce.domain.payments.DeclineReason
+import io.dfox.commerce.domain.payments.InvalidPaymentMethod
+import io.dfox.commerce.domain.payments.PaymentDeclined
+import io.dfox.commerce.domain.payments.PaymentMethod
+import io.dfox.commerce.domain.payments.PaymentUnavailable
+import io.dfox.commerce.domain.sales.cart.Cart
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.cart.CartNotFound
+import io.dfox.commerce.domain.sales.cart.CartVersionConflict
+import io.dfox.commerce.domain.sales.cart.CheckoutInProgress
+import io.dfox.commerce.domain.sales.cart.InvalidQuantity
+import io.dfox.commerce.domain.sales.cart.ItemNotInCart
+import io.dfox.commerce.domain.sales.cart.ProductVersionNotNewer
+import io.dfox.commerce.domain.sales.cart.QuantityLimitExceeded
+import io.dfox.commerce.domain.sales.checkout.Checkout
+import io.dfox.commerce.domain.sales.checkout.CheckoutClosed
+import io.dfox.commerce.domain.sales.checkout.CheckoutCompleting
+import io.dfox.commerce.domain.sales.checkout.CheckoutLine
+import io.dfox.commerce.domain.sales.checkout.CheckoutNotFound
+import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
+import io.dfox.commerce.domain.sales.checkout.EndReason
+import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.service.ProductShortage
+import io.dfox.commerce.service.catalog.search.ProductFilter
+import io.dfox.commerce.service.catalog.search.ProductQuery
+import io.dfox.commerce.service.catalog.search.SortLanguage
+import io.dfox.commerce.service.coVerifyCalled
+import io.dfox.commerce.service.sales.cart.CartItemView
+import io.dfox.commerce.service.sales.cart.CartServiceError
+import io.dfox.commerce.service.sales.cart.CartView
+import io.dfox.commerce.service.sales.cart.ProductView
+import io.dfox.commerce.service.sales.checkout.CheckoutServiceError
+import io.dfox.commerce.service.sales.checkout.CheckoutView
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import io.mockk.coEvery
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import io.dfox.commerce.api.Cart as ApiCart
+import io.dfox.commerce.api.Checkout as ApiCheckout
+import io.dfox.commerce.api.Money as ApiMoney
+import io.dfox.commerce.api.Page as ApiPage
+import io.dfox.commerce.api.Product as ApiProduct
+
+/** What each of the shop's routes asks of the services, and how it answers, with the services mocked */
+class ShopRoutingTest {
+
+    private val services = MockedServices()
+    private val at = Instant.parse("2026-01-01T12:00:00Z")
+
+    // A lamp at $10.00, named in English and Spanish
+    private val lamp = Product.applyCreate(
+        Product.create(
+            ProductId.random(),
+            sku = "LAMP-1",
+            texts = mapOf("en" to ProductTextInput("Lamp", "A lamp"), "es" to ProductTextInput("Lámpara", "Una lámpara")),
+            attributes = emptyMap(),
+            price = cents(1000),
+            createdAt = at
+        ).unwrap()
+    )
+
+    // Holding 2 lamps
+    private val cart = Cart.applyCreate(CartId.random(), at).let { cart -> cart.applyEvent(cart.addItem(lamp.id, 0, 2, at).unwrap()) }
+
+    private val cartView = CartView(
+        cart,
+        items = cart.items.map { item -> CartItemView(item, lamp, lineTotal = Money.usd(2000).unwrap(), changes = emptyList()) },
+        total = Money.usd(2000).unwrap()
+    )
+
+    // A checkout of the cart's 2 lamps
+    private val checkout = Checkout.applyStarted(
+        Checkout.create(
+            CheckoutId.random(),
+            cartId = cart.id,
+            cartVersion = 1,
+            reservationId = ReservationId.random(),
+            lines = listOf(CheckoutLine(lamp.id, 2, Money.usd(1000).unwrap())),
+            expiresAt = at + 10.minutes,
+            at = at
+        )
+    )
+    private val checkoutView = CheckoutView(checkout, mapOf(lamp.id to lamp))
+
+    private fun routeTest(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
+        routesOn(services)
+        block()
+    }
+
+    private suspend fun ApplicationTestBuilder.sendJson(path: String, body: String, method: HttpMethod = HttpMethod.Post): HttpResponse =
+        client.request(path) {
+            this.method = method
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+
+    /** Compares the JSON values, so the order of the properties doesn't matter */
+    private suspend fun assertErrorBody(status: HttpStatusCode, expected: String, response: HttpResponse) {
+        assertEquals(status, response.status)
+        assertEquals(commerceObjectMapper.readTree(expected), commerceObjectMapper.readTree(response.bodyAsText()))
+    }
+
+    private suspend fun HttpResponse.toCart(): ApiCart = commerceObjectMapper.readValue(bodyAsText(), ApiCart::class.java)
+
+    private suspend fun HttpResponse.toCheckout(): ApiCheckout = commerceObjectMapper.readValue(bodyAsText(), ApiCheckout::class.java)
+
+    @Test
+    fun testAPhotoIsServedAsItsTypeToBeKeptForGood() = routeTest {
+        val id = PhotoId.random()
+        val bytes = pngBytes()
+        coEvery { services.photoService.findPhoto(id) } returns Photo.of(bytes).unwrap()
+
+        val response = client.get("/photos/$id")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(ContentType.Image.PNG, response.contentType())
+        assertEquals("public, max-age=31536000, immutable", response.headers[HttpHeaders.CacheControl])
+        assertContentEquals(bytes, response.bodyAsBytes())
+    }
+
+    @Test
+    fun testAnUnknownPhotoIsNotFound() = routeTest {
+        val id = PhotoId.random()
+        coEvery { services.photoService.findPhoto(id) } returns null
+
+        assertEquals(HttpStatusCode.NotFound, client.get("/photos/$id").status)
+    }
+
+    @Test
+    fun testCreatingACartAnswersCreatedWithIt() = routeTest {
+        coEvery { services.cartService.createCart() } returns Ok(cartView)
+
+        val response = client.post("/carts")
+
+        assertEquals(HttpStatusCode.Created, response.status)
+        assertEquals(cart.id.value, response.toCart().id)
+    }
+
+    @Test
+    fun testACartIsGivenWithItsItemsNamedInTheReadersLanguage() = routeTest {
+        coEvery { services.cartService.findCart(cart.id) } returns Ok(cartView)
+
+        val response = client.get("/cart/${cart.id}") { header(HttpHeaders.AcceptLanguage, "es") }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val read = response.toCart()
+        assertEquals(cart.id.value, read.id)
+        assertEquals(listOf("Lámpara"), read.items.map { it.name })
+        assertEquals(ApiMoney("20.00", "USD"), read.total)
+    }
+
+    @Test
+    fun testAnUnknownCartIsNotFoundWithNoBody() = routeTest {
+        coEvery { services.cartService.findCart(cart.id) } returns Err(CartServiceError.CartRefused(CartNotFound(cart.id)))
+
+        val response = client.get("/cart/${cart.id}")
+
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        assertEquals("", response.bodyAsText())
+    }
+
+    @Test
+    fun testAnIdThatIsntOneIsABadRequest() = routeTest {
+        assertEquals(HttpStatusCode.BadRequest, client.get("/cart/not-a-uuid").status)
+    }
+
+    @Test
+    fun testProductsAreFoundInTheReadersOrderWithWhatTheyAskedFor() = routeTest {
+        val query = ProductQuery.of("lamp").unwrap()
+        coEvery { services.cartService.findProducts(SortLanguage.SPANISH, query, ProductFilter.NONE, null) } returns
+            Page(listOf(ProductView(lamp, available = 3)), next = null)
+
+        val response = client.get("/products?q=lamp") { header(HttpHeaders.AcceptLanguage, "es") }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val products = commerceObjectMapper.readValue(response.bodyAsText(), jacksonTypeRef<ApiPage<ApiProduct>>())
+        assertEquals(listOf("Lámpara" to 3), products.items.map { it.name to it.available })
+    }
+
+    @Test
+    fun testAQueryThatCantBeSearchedForIsABadRequestSayingWhy() = routeTest {
+        val response = client.get("/products?q=${"x".repeat(ProductQuery.MAX_LENGTH + 1)}")
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals("INVALID_QUERY", commerceObjectMapper.readTree(response.bodyAsText())["code"].asText())
+    }
+
+    @Test
+    fun testAddingAnItemAsksForItAndGivesTheCart() = routeTest {
+        coEvery { services.cartService.addItem(cart.id, lamp.id, 2) } returns Ok(cartView)
+
+        val response = sendJson("/cart/${cart.id}/items", """{"productId":"${lamp.id}","quantity":2}""")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(cart.id.value, response.toCart().id)
+    }
+
+    @Test
+    fun testAQuantityThatIsntAWholeNumberIsABadRequest() = routeTest {
+        val response = sendJson("/cart/${cart.id}/items", """{"productId":"${lamp.id}","quantity":1.5}""")
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun testCartRefusalsAreAnsweredWithTheirStatusAndError() = routeTest {
+        val refusals = listOf(
+            CartServiceError.CartRefused(InvalidQuantity(0)) to (HttpStatusCode.BadRequest to """{"code":"INVALID_QUANTITY","quantity":0}"""),
+            CartServiceError.CartRefused(QuantityLimitExceeded(lamp.id, 2, 99)) to
+                (HttpStatusCode.BadRequest to """{"code":"QUANTITY_LIMIT_EXCEEDED","existingQuantity":2,"requestedQuantity":99}"""),
+            CartServiceError.CartRefused(CartVersionConflict(cart.id, 2, 2)) to (HttpStatusCode.Conflict to """{"code":"CART_CHANGED"}"""),
+            CartServiceError.CartRefused(CheckoutInProgress(checkout.id)) to (HttpStatusCode.Conflict to """{"code":"CHECKOUT_IN_PROGRESS"}"""),
+            CartServiceError.CartRefused(ProductVersionNotNewer(lamp.id, 1, 1)) to
+                (HttpStatusCode.Conflict to """{"code":"CHANGES_ALREADY_ACKNOWLEDGED"}"""),
+            CartServiceError.ProductVersionNotFound(lamp.id, 3) to (HttpStatusCode.BadRequest to """{"code":"INVALID_PRODUCT_VERSION"}"""),
+            CartServiceError.ProductsNotFound(cart.id, setOf(lamp.id)) to
+                (HttpStatusCode.Conflict to """{"code":"PRODUCTS_NOT_FOUND","productIds":["${lamp.id}"]}""")
+        )
+        for ((error, answer) in refusals) {
+            coEvery { services.cartService.addItem(cart.id, lamp.id, 2) } returns Err(error)
+
+            val (status, body) = answer
+            assertErrorBody(status, body, sendJson("/cart/${cart.id}/items", """{"productId":"${lamp.id}","quantity":2}"""))
+        }
+    }
+
+    @Test
+    fun testAnUnknownProductOrItemIsNotFound() = routeTest {
+        coEvery { services.cartService.addItem(cart.id, lamp.id, 2) } returns Err(CartServiceError.ProductNotFound(lamp.id))
+        coEvery { services.cartService.removeItem(cart.id, lamp.id) } returns Err(CartServiceError.CartRefused(ItemNotInCart(lamp.id)))
+
+        assertEquals(HttpStatusCode.NotFound, sendJson("/cart/${cart.id}/items", """{"productId":"${lamp.id}","quantity":2}""").status)
+        assertEquals(HttpStatusCode.NotFound, client.delete("/cart/${cart.id}/items/${lamp.id}").status)
+    }
+
+    @Test
+    fun testAShortageNamesEachProductInTheReadersLanguage() = routeTest {
+        val shortage = ProductShortage(lamp.id, lamp.translations, requested = 5, available = 1)
+        coEvery { services.cartService.changeItemQuantity(cart.id, lamp.id, 5) } returns
+            Err(CartServiceError.InsufficientStock(listOf(shortage)))
+
+        val response = client.request("/cart/${cart.id}/items/${lamp.id}") {
+            method = HttpMethod.Patch
+            header(HttpHeaders.AcceptLanguage, "es")
+            contentType(ContentType.Application.Json)
+            setBody("""{"quantity":5}""")
+        }
+
+        assertErrorBody(
+            HttpStatusCode.Conflict,
+            """{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"${lamp.id}","name":"Lámpara","available":1}]}""",
+            response
+        )
+    }
+
+    @Test
+    fun testChangingAQuantityAcknowledgingChangesAndRemovingAnItemEachAskForTheirChange() = routeTest {
+        coEvery { services.cartService.changeItemQuantity(cart.id, lamp.id, 3) } returns Ok(cartView)
+        coEvery { services.cartService.acknowledgeChanges(cart.id, lamp.id, 1) } returns Ok(cartView)
+        coEvery { services.cartService.removeItem(cart.id, lamp.id) } returns Ok(cartView)
+
+        assertEquals(HttpStatusCode.OK, sendJson("/cart/${cart.id}/items/${lamp.id}", """{"quantity":3}""", method = HttpMethod.Patch).status)
+        assertEquals(HttpStatusCode.OK, sendJson("/cart/${cart.id}/items/${lamp.id}/acknowledge", """{"productVersion":1}""").status)
+        assertEquals(HttpStatusCode.OK, client.delete("/cart/${cart.id}/items/${lamp.id}").status)
+        coVerifyCalled { services.cartService.changeItemQuantity(cart.id, lamp.id, 3) }
+        coVerifyCalled { services.cartService.acknowledgeChanges(cart.id, lamp.id, 1) }
+        coVerifyCalled { services.cartService.removeItem(cart.id, lamp.id) }
+    }
+
+    @Test
+    fun testStartingACheckoutGivesIt() = routeTest {
+        coEvery { services.checkoutService.start(cart.id) } returns Ok(checkoutView)
+
+        val response = client.post("/cart/${cart.id}/checkout")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(checkout.id.value, response.toCheckout().id)
+    }
+
+    @Test
+    fun testACartsCheckoutIsGivenOrNoContentIfItHasNone() = routeTest {
+        coEvery { services.checkoutService.findActive(cart.id) } returns Ok(checkoutView) andThen Ok(null)
+
+        assertEquals(checkout.id.value, client.get("/cart/${cart.id}/checkout").toCheckout().id)
+        assertEquals(HttpStatusCode.NoContent, client.get("/cart/${cart.id}/checkout").status)
+    }
+
+    @Test
+    fun testCompletingPaysWithTheMethodGiven() = routeTest {
+        coEvery { services.checkoutService.complete(checkout.id, PaymentMethod("pm_card_visa")) } returns Ok(checkoutView)
+
+        val response = sendJson("/checkout/${checkout.id}/complete", """{"paymentMethod":"pm_card_visa"}""")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun testCheckoutRefusalsAreAnsweredWithTheirStatusAndError() = routeTest {
+        val refusals = listOf(
+            CheckoutServiceError.PaymentRefused(PaymentDeclined(DeclineReason.INSUFFICIENT_FUNDS)) to
+                (HttpStatusCode.PaymentRequired to """{"code":"PAYMENT_DECLINED","reason":"INSUFFICIENT_FUNDS"}"""),
+            CheckoutServiceError.PaymentRefused(InvalidPaymentMethod("pm_card_unknown")) to
+                (HttpStatusCode.BadRequest to """{"code":"INVALID_PAYMENT_METHOD"}"""),
+            CheckoutServiceError.PaymentRefused(PaymentUnavailable) to
+                (HttpStatusCode.ServiceUnavailable to """{"code":"PAYMENT_UNAVAILABLE"}"""),
+            CheckoutServiceError.CheckoutRefused(CheckoutCompleting(checkout.id)) to
+                (HttpStatusCode.Conflict to """{"code":"CHECKOUT_IN_PROGRESS"}"""),
+            CheckoutServiceError.CheckoutRefused(CheckoutClosed(CheckoutStatus.Completed)) to
+                (HttpStatusCode.Conflict to """{"code":"CHECKOUT_COMPLETED"}"""),
+            CheckoutServiceError.CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.CANCELLED))) to
+                (HttpStatusCode.Conflict to """{"code":"CHECKOUT_CANCELLED"}"""),
+            CheckoutServiceError.CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.EXPIRED))) to
+                (HttpStatusCode.Conflict to """{"code":"CHECKOUT_EXPIRED"}"""),
+            CheckoutServiceError.CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.CART_CHANGED))) to
+                (HttpStatusCode.Conflict to """{"code":"CART_CHANGED"}"""),
+            CheckoutServiceError.ProductsNotFound(cart.id, setOf(lamp.id)) to
+                (HttpStatusCode.Conflict to """{"code":"PRODUCTS_NOT_FOUND","productIds":["${lamp.id}"]}""")
+        )
+        for ((error, answer) in refusals) {
+            coEvery { services.checkoutService.complete(checkout.id, any()) } returns Err(error)
+
+            val (status, body) = answer
+            assertErrorBody(status, body, sendJson("/checkout/${checkout.id}/complete", """{"paymentMethod":"pm_card_visa"}"""))
+        }
+    }
+
+    @Test
+    fun testStartingRefusalsAreAnsweredWithTheirStatusAndError() = routeTest {
+        val refusals = listOf(
+            CheckoutServiceError.CartEmpty(cart.id) to (HttpStatusCode.Conflict to """{"code":"CART_EMPTY"}"""),
+            CheckoutServiceError.CheckoutStarting(cart.id) to (HttpStatusCode.Conflict to """{"code":"CHECKOUT_IN_PROGRESS"}"""),
+            CheckoutServiceError.CartRefused(CartVersionConflict(cart.id, 2, 2)) to (HttpStatusCode.Conflict to """{"code":"CART_CHANGED"}""")
+        )
+        for ((error, answer) in refusals) {
+            coEvery { services.checkoutService.start(cart.id) } returns Err(error)
+
+            val (status, body) = answer
+            assertErrorBody(status, body, client.post("/cart/${cart.id}/checkout"))
+        }
+    }
+
+    @Test
+    fun testAnUnknownCheckoutIsNotFound() = routeTest {
+        coEvery { services.checkoutService.cancel(checkout.id) } returns Err(CheckoutServiceError.CheckoutRefused(CheckoutNotFound(checkout.id)))
+
+        assertEquals(HttpStatusCode.NotFound, client.post("/checkout/${checkout.id}/cancel").status)
+    }
+
+    @Test
+    fun testCancellingGivesTheEndedCheckout() = routeTest {
+        val cancelled = checkout.applyEvent(checkout.cancel(at).unwrap())
+        coEvery { services.checkoutService.cancel(checkout.id) } returns Ok(CheckoutView(cancelled, mapOf(lamp.id to lamp)))
+
+        assertEquals(checkout.id.value, client.post("/checkout/${checkout.id}/cancel").toCheckout().id)
+    }
+}

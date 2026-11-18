@@ -12,4 +12,7 @@ dependencies {
     api(libs.kotlinx.coroutines.core)
 
     testFixturesImplementation(kotlin("test"))
+
+    // Services are tested against mocks of the ports they take, so their tests need no servers
+    testFixturesApi(libs.mockk)
 }

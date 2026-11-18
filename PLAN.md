@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#87**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#88**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -46,20 +46,6 @@ Nothing is in progress.
 **Proposed** · Operations
 
 Nothing records who or what acted, which we'll want once there are users. The actor would go beside the correlation ID, in each record's headers, as [Following a request](docs/processes.md#following-a-request) describes, in steps. Before there are users, we can already record what kind of thing acted: a shopper holding a cart, the admin page, a periodic job, the processor's webhook or a subscription. Without authentication, "the admin page" says which routes were used, not who used them. When users come (#3), the edge fills in who, and nothing after it changes. An actor the business cares about, such as who approved a refund, would be a field on that event instead, since then it describes the change. Topics are kept for good, so an actor would be an opaque user ID, never an email or a name.
-
-### #86. Service tests with mocks
-
-**Planned** · Build and test
-
-Every service test runs on Kafka, OpenSearch and SeaweedFS, as [Build and test](docs/build-and-test.md#tests) explains, and so lives in `commerce-infrastructure` rather than beside the services in `commerce-core`. That's about 200 tests that need Docker and that make up much of the time `check` takes. Most of them check what a service does with an answer, such as a version conflict or a missing product, which doesn't need a real repository to give it.
-
-Services' tests would move into `commerce-core` and use MockK for the ports a service takes: the repositories, `PaymentProcessor`, `ProductSearch`, `PhotoStore` and `ServiceLog`. `Inventory` is a class, so it would be tested itself against mocked repositories, and services given a real one on mocked repositories, unless an interface reads better. A mock returns whatever the test tells it to, so each repository error a service handles must be shown to really happen by that repository's own test on Kafka, which already exist and stay.
-
-Tests stay on the real servers where the behaviour is in the implementation: the repositories, the subscriptions, the choreographed returns in `ReturnServiceTest`, `ServerTest` and the restart and cluster tests. So does any service test whose point is concurrency, such as a checkout's version check letting only one request pay, or many checkouts holding the same product's stock under its lock.
-
-The docs and `CLAUDE.md` say tests run on the real servers and fakes delegate to real repositories, so both change with this: [Build and test](docs/build-and-test.md#tests), the README's module table and the tests prompt.
-
-**Decisions.** *2026-11-17:* MockK for mocks, with assertions staying on `kotlin.test`. *2026-11-17:* service tests that need the implementations for concurrency stay on the real servers.
 
 ## Out of scope
 

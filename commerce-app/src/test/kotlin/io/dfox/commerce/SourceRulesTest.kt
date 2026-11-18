@@ -187,6 +187,25 @@ class SourceRulesTest {
             ?.substringBefore('.')
             ?.takeIf { it.first().isLowerCase() }
 
+    /**
+     * Only the module that implements a server tests on it, so a module's tests can only fail for
+     * its own code, and most of the build runs without Docker. Every other module tests against
+     * mocks of the ports. The whole application is tested on every server by commerce-app's
+     * integrated suite, which this leaves out.
+     */
+    @Test
+    fun testOnlyTheModuleThatImplementsAServerTestsOnIt() {
+        Konsist.scopeFromProject().files
+            .filter { file -> file.sourceSetName != "main" && file.sourceSetName != "integrationTest" }
+            .assertFalse(additionalMessage = "Mock the port, or move the test to the module that implements it or to the integrated suite") { file ->
+                file.imports.any { import ->
+                    // The modules whose servers this import is part of, such as all three for Testcontainers
+                    val servers = SERVERS.filterValues { packages -> packages.any { import.name.startsWith(it) } }.keys
+                    servers.isNotEmpty() && file.moduleName !in servers
+                }
+            }
+    }
+
     /** Packages follow the domain, so a file's package must say where it is */
     @Test
     fun testPackagesMatchDirectories() {
@@ -216,6 +235,13 @@ class SourceRulesTest {
             Family("io.dfox.commerce.domain..", "Error", "DomainError"),
             Family("io.dfox.commerce.service..", "ServiceEvent", "ServiceEvent"),
             Family("io.dfox.commerce.service..", "ServiceError", "ServiceError")
+        )
+
+        /** Each module that implements a server, with what only its tests may use: the server's client, containers and code */
+        val SERVERS = mapOf(
+            "commerce-kafka" to listOf("org.apache.kafka.", "org.testcontainers.", "$MESSAGING_PACKAGE.kafka."),
+            "commerce-opensearch" to listOf("org.testcontainers.", "io.dfox.commerce.infrastructure.search.opensearch."),
+            "commerce-s3" to listOf("org.testcontainers.", "io.dfox.commerce.infrastructure.catalog.photo.s3.")
         )
 
         const val RESULT_PACKAGE = "com.github.michaelbull.result"

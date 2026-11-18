@@ -1,0 +1,185 @@
+package io.dfox.commerce.service.backoffice
+
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.Page
+import io.dfox.commerce.domain.operations.deadletter.DeadLetter
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterClosed
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterId
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterNotFound
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterRepository
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterStatus
+import io.dfox.commerce.domain.operations.deadletter.DismissalReason
+import io.dfox.commerce.domain.operations.deadletter.EarlierDeadLetterWaiting
+import io.dfox.commerce.service.ServiceLog
+import io.dfox.commerce.service.backoffice.DeadLetterServiceError.DeadLetterRefused
+import io.dfox.commerce.service.backoffice.DeadLetterServiceError.InvalidDismissalReason
+import io.dfox.commerce.service.backoffice.DeadLetterServiceError.ReplayFailed
+import io.dfox.commerce.service.coVerifyCalled
+import io.dfox.commerce.validation.FieldInvalid
+import io.dfox.commerce.validation.Required
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Instant
+
+/**
+ * What a person does with the dead letters. A subscription giving up on a record, and handling it
+ * once it's replayed, is tested in commerce-app's integrated suite, as DeadLetterReplayTest.
+ */
+class DeadLetterServiceTest {
+
+    private val at = Instant.parse("2026-01-01T12:00:00Z")
+    private val repository = mockk<DeadLetterRepository>()
+    private val replayer = mockk<DeadLetterReplayer>()
+    private val serviceLog = mockk<ServiceLog>(relaxed = true)
+    private val service = DeadLetterService(repository, replayer, serviceLog) { at }
+
+    init {
+        coEvery { repository.save(any()) } returns Ok(Unit)
+        coEvery { repository.findOldestWaiting(any(), any()) } returns null
+        coEvery { replayer.replay(any()) } returns Ok(Unit)
+    }
+
+    /** A waiting dead letter from [subscription] at [position], as the repository has it */
+    private fun waiting(position: String, key: String = position, subscription: String = "inventory-from-sales"): DeadLetter {
+        val deadLetter = DeadLetter.applyCreate(
+            DeadLetter.create(
+                DeadLetterId.random(),
+                subscription,
+                source = "sales",
+                position,
+                key,
+                eventType = "ReturnAccepted",
+                reason = "InventoryRefused",
+                attempts = 10,
+                at = at
+            )
+        )
+        return stored(deadLetter)
+    }
+
+    private fun stored(deadLetter: DeadLetter): DeadLetter {
+        coEvery { repository.findDeadLetter(deadLetter.id) } returns deadLetter
+        return deadLetter
+    }
+
+    @Test
+    fun testRecordingSavesWhatTheSubscriptionGaveUpOn() = runBlocking {
+        val id = DeadLetterId.random()
+        every { repository.newId("inventory-from-sales") } returns id
+
+        val deadLetter = service.record(
+            subscription = "inventory-from-sales",
+            source = "sales",
+            position = "0@1",
+            key = "order-1",
+            eventType = "ReturnAccepted",
+            reason = "InventoryRefused",
+            attempts = 10
+        ).unwrap()
+
+        assertEquals(DeadLetterStatus.Waiting, deadLetter.status)
+        coVerifyCalled {
+            repository.save(
+                DeadLetter.create(
+                    id,
+                    subscription = "inventory-from-sales",
+                    source = "sales",
+                    position = "0@1",
+                    key = "order-1",
+                    eventType = "ReturnAccepted",
+                    reason = "InventoryRefused",
+                    attempts = 10,
+                    at = at
+                )
+            )
+        }
+    }
+
+    @Test
+    fun testAReplayThatWorksIsRecorded() = runBlocking {
+        val deadLetter = waiting("0@1")
+
+        assertEquals(DeadLetterStatus.Replayed(at), service.replay(deadLetter.id).unwrap().status)
+        coVerifyCalled { replayer.replay(deadLetter) }
+        coVerifyCalled { repository.save(deadLetter.replayed(at).unwrap()) }
+    }
+
+    @Test
+    fun testAReplayThatFailsIsRecordedAndReportedAndTheDeadLetterKeepsWaiting() = runBlocking {
+        val deadLetter = waiting("0@1")
+        coEvery { replayer.replay(deadLetter) } returns Err(ReplayFailure("Can't be read: unknown type"))
+
+        val error = service.replay(deadLetter.id).getError()
+
+        val stillWaiting = deadLetter.applyEvent(deadLetter.replayFailed("Can't be read: unknown type", at).unwrap())
+        assertEquals(ReplayFailed(stillWaiting, "Can't be read: unknown type"), error)
+        assertEquals(1, stillWaiting.failedReplays)
+        assertEquals(DeadLetterStatus.Waiting, stillWaiting.status)
+        coVerifyCalled { serviceLog.recordError(ReplayFailed(stillWaiting, "Can't be read: unknown type")) }
+    }
+
+    @Test
+    fun testALaterDeadLetterWithTheSameKeyWaitsForTheEarlierOne() = runBlocking {
+        val earlier = waiting("0@1", key = "order-1")
+        val later = waiting("0@5", key = "order-1")
+        coEvery { repository.findOldestWaiting("inventory-from-sales", "order-1") } returns earlier
+
+        assertEquals(DeadLetterRefused(EarlierDeadLetterWaiting(earlier.id)), service.replay(later.id).getError())
+        coVerifyCalled(times = 0) { replayer.replay(any()) }
+    }
+
+    @Test
+    fun testAClosedDeadLetterIsNeitherReplayedNorDismissedAgain() = runBlocking {
+        val waiting = waiting("0@1")
+        val replayed = stored(waiting.applyEvent(waiting.replayed(at).unwrap()))
+
+        assertEquals(DeadLetterRefused(DeadLetterClosed(replayed.status)), service.replay(replayed.id).getError())
+        assertEquals(DeadLetterRefused(DeadLetterClosed(replayed.status)), service.dismiss(replayed.id, "Done").getError())
+        coVerifyCalled(times = 0) { replayer.replay(any()) }
+    }
+
+    @Test
+    fun testAnUnknownDeadLetterIsRefused() = runBlocking {
+        val unknown = DeadLetterId.random()
+        coEvery { repository.findDeadLetter(unknown) } returns null
+
+        assertEquals(DeadLetterRefused(DeadLetterNotFound(unknown)), service.replay(unknown).getError())
+    }
+
+    @Test
+    fun testDismissingNeedsAReasonAndSetsTheDeadLetterAsideWithoutReplayingIt() = runBlocking {
+        val deadLetter = waiting("0@1")
+        val reason = DismissalReason.of("Refunded by hand").unwrap()
+
+        assertEquals(InvalidDismissalReason(FieldInvalid("reason", Required)), service.dismiss(deadLetter.id, " ").getError())
+        assertEquals(DeadLetterStatus.Dismissed(reason, at), service.dismiss(deadLetter.id, "Refunded by hand").unwrap().status)
+        coVerifyCalled { repository.save(deadLetter.dismiss(reason, at).unwrap()) }
+        coVerifyCalled(times = 0) { replayer.replay(any()) }
+    }
+
+    @Test
+    fun testReplayingASubscriptionsDeadLettersGoesOldestFirstAndHoldsBackAKeyThatFailsAgain() = runBlocking {
+        val first = waiting("0@1", key = "order-1")
+        val second = waiting("0@2", key = "order-2")
+        val third = waiting("0@3", key = "order-1")
+        coEvery { repository.findWaiting("inventory-from-sales", null, Page.SIZE) } returns Page(listOf(first, second, third), next = null)
+        // The first fails, so it's still the oldest waiting with its key
+        coEvery { replayer.replay(first) } returns Err(ReplayFailure("InventoryRefused"))
+        coEvery { repository.findOldestWaiting("inventory-from-sales", "order-1") } returns first
+
+        val run = service.replayWaiting("inventory-from-sales")
+
+        assertEquals(ReplayRunView(replayed = 1, failed = 1, skipped = 1), run)
+        coVerifyCalled { replayer.replay(first) }
+        coVerifyCalled { replayer.replay(second) }
+        coVerifyCalled(times = 0) { replayer.replay(third) }
+        coVerifyCalled { serviceLog.recordEvent(DeadLettersReplayed(at, "inventory-from-sales", run)) }
+    }
+}

@@ -32,4 +32,6 @@ dependencies {
     testFixturesImplementation(libs.kafka.clients)
     testFixturesImplementation(libs.kafka.streams)
     testFixturesImplementation(libs.kafka.streams.test.utils)
+    // Other modules' tests pay with the fake processor's test cards, by name
+    testFixturesImplementation(project(":commerce-fakepayments"))
 }

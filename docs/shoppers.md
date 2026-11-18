@@ -150,6 +150,6 @@ It runs a cluster of its own, so ports 8080 to 8083 have to be free, and it dele
 
 ## Tests
 
-`SettingsTest`, `StatsTest` and `PlanTest` in `commerce-shoppers` check the options, the percentiles and that a seed draws the same plans. `CoroutineDumpTest` in `commerce-app` checks that coroutines waiting in the same place are counted together. `ShoppersTest` in `commerce-app` runs the shoppers against the whole application in Ktor's test host, at 30 a second for 2 seconds, and checks that no visit failed, that some cards were declined, that stocking up left no shopper refused for stock, that the admin edited products, that a ramp reports each step, and that the shop adds up. It's in `commerce-app` because that's where `Dependencies` is.
+`SettingsTest`, `StatsTest` and `PlanTest` in `commerce-shoppers` check the options, the percentiles and that a seed draws the same plans. `CoroutineDumpTest` in `commerce-app` checks that coroutines waiting in the same place are counted together. `ShoppersTest`, in `commerce-app`'s integrated suite, runs the shoppers against the whole application in Ktor's test host, at 30 a second for 2 seconds, and checks that no visit failed, that some cards were declined, that stocking up left no shopper refused for stock, that the admin edited products, that a ramp reports each step, and that the shop adds up. It's in the integrated suite because it needs the whole application, on every server, which `./gradlew integrationTest` runs.
 
 [Build and test](build-and-test.md) has more on how the tests are laid out.

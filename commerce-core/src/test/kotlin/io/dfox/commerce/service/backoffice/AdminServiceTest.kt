@@ -1,0 +1,511 @@
+package io.dfox.commerce.service.backoffice
+
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.Money
+import io.dfox.commerce.domain.Page
+import io.dfox.commerce.domain.catalog.attribute.Attribute
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
+import io.dfox.commerce.domain.catalog.attribute.AttributeValue
+import io.dfox.commerce.domain.catalog.attribute.AttributeVersionConflict
+import io.dfox.commerce.domain.catalog.photo.PhotoStore
+import io.dfox.commerce.domain.catalog.product.DuplicateSku
+import io.dfox.commerce.domain.catalog.product.PhotoNotOnProduct
+import io.dfox.commerce.domain.catalog.product.Product
+import io.dfox.commerce.domain.catalog.product.ProductChange.PriceChanged
+import io.dfox.commerce.domain.catalog.product.ProductEvent
+import io.dfox.commerce.domain.catalog.product.ProductNotFound
+import io.dfox.commerce.domain.catalog.product.ProductRepository
+import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
+import io.dfox.commerce.domain.catalog.product.cents
+import io.dfox.commerce.domain.catalog.product.newProduct
+import io.dfox.commerce.domain.catalog.product.sku
+import io.dfox.commerce.domain.catalog.product.toInput
+import io.dfox.commerce.domain.catalog.published.PhotoId
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductTranslations
+import io.dfox.commerce.domain.inventory.InvalidStockQuantity
+import io.dfox.commerce.domain.inventory.StockLevel
+import io.dfox.commerce.domain.inventory.StockShortage
+import io.dfox.commerce.domain.sales.order.OrderRepository
+import io.dfox.commerce.service.ProductShortage
+import io.dfox.commerce.service.ServiceLog
+import io.dfox.commerce.service.SubscriptionMonitor
+import io.dfox.commerce.service.backoffice.AdminServiceError.AttributeRefused
+import io.dfox.commerce.service.backoffice.AdminServiceError.AttributesNotFound
+import io.dfox.commerce.service.backoffice.AdminServiceError.InsufficientStock
+import io.dfox.commerce.service.backoffice.AdminServiceError.InvalidProduct
+import io.dfox.commerce.service.backoffice.AdminServiceError.InventoryRefused
+import io.dfox.commerce.service.backoffice.AdminServiceError.PhotosNotFound
+import io.dfox.commerce.service.backoffice.AdminServiceError.ProductRefused
+import io.dfox.commerce.service.catalog.search.ProductFilter
+import io.dfox.commerce.service.catalog.search.ProductQuery
+import io.dfox.commerce.service.catalog.search.ProductSearch
+import io.dfox.commerce.service.catalog.search.SortLanguage
+import io.dfox.commerce.service.coVerifyCalled
+import io.dfox.commerce.service.inventory.Inventory
+import io.dfox.commerce.service.reporting.ProductSalesReport
+import io.dfox.commerce.service.reporting.SalesSummary
+import io.dfox.commerce.service.reporting.SoldProduct
+import io.dfox.commerce.validation.FieldInvalid
+import io.dfox.commerce.validation.Negative
+import io.dfox.commerce.validation.PatternMismatch
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.runBlocking
+import java.math.BigDecimal
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Instant
+import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsufficientStock
+
+class AdminServiceTest {
+
+    private val at = Instant.parse("2026-01-01T12:00:00Z")
+    private val productRepository = mockk<ProductRepository>()
+    private val attributeRepository = mockk<AttributeRepository>()
+    private val productSearch = mockk<ProductSearch>()
+    private val inventory = mockk<Inventory>()
+    private val orderRepository = mockk<OrderRepository>()
+    private val productSales = mockk<ProductSalesReport>()
+    private val subscriptions = mockk<SubscriptionMonitor>()
+    private val photoStore = mockk<PhotoStore>()
+    private val serviceLog = mockk<ServiceLog>(relaxed = true)
+    private val service = AdminService(
+        productRepository,
+        attributeRepository,
+        productSearch,
+        inventory,
+        orderRepository,
+        productSales,
+        subscriptions,
+        photoStore,
+        serviceLog
+    ) { at }
+
+    // Version 0, at $10.00, with 10 on hand and 3 of them held
+    private val lamp = newProduct(ProductId.random(), "Lamp")
+    private val id = lamp.id
+    private val color = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Color"), at).unwrap())
+
+    init {
+        coEvery { productRepository.findById(any()) } returns null
+        coEvery { productRepository.findById(id) } returns lamp
+        coEvery { productRepository.save(any()) } returns Ok(Unit)
+        coEvery { attributeRepository.findByIds(any()) } answers {
+            firstArg<Set<AttributeId>>().filter { it == color.id }.associateWith { color }
+        }
+        stock(id to StockLevel(10, 3))
+    }
+
+    /** Inventory has [levels] of each product, and none of any other */
+    private fun stock(vararg levels: Pair<ProductId, StockLevel>) {
+        val byProduct = levels.toMap()
+        coEvery { inventory.findStock(any(), any()) } answers {
+            firstArg<Set<ProductId>>().associateWith { productId -> byProduct[productId] ?: StockLevel(0, 0) }
+        }
+    }
+
+    /** The product at the next version, as the repository then has it */
+    private fun stored(product: Product, event: ProductEvent?): Product {
+        val changed = product.applyEvent(checkNotNull(event))
+        coEvery { productRepository.findById(product.id) } returns changed
+        return changed
+    }
+
+    private fun texts(name: String) = ProductTranslations.default(name, "A product").unwrap().toInput()
+
+    @Test
+    fun testFindProductFindsOneWithItsStockAndReportsAnUnknownOne() = runBlocking {
+        val unknown = ProductId.random()
+
+        assertEquals(AdminProductView(lamp, StockLevel(10, 3), emptyMap()), service.findProduct(id).unwrap())
+        assertEquals(ProductRefused(ProductNotFound(unknown)), service.findProduct(unknown).getError())
+        coVerifyCalled { serviceLog.recordError(ProductRefused(ProductNotFound(unknown))) }
+    }
+
+    @Test
+    fun testFindProductsGivesWhatTheSearchFoundWithStockAndZeroForNoStock() = runBlocking {
+        val unstocked = newProduct(ProductId.random(), "Unstocked")
+        coEvery { productRepository.findByIds(any()) } returns mapOf(id to lamp, unstocked.id to unstocked)
+        coEvery { productSearch.search(any(), any(), any(), any(), any()) } returns Page(listOf(id, unstocked.id), next = null)
+
+        val products = service.findProducts(SortLanguage.ENGLISH).items
+
+        assertEquals(listOf(id, unstocked.id), products.map { it.product.id })
+        assertEquals(listOf(StockLevel(10, 3), StockLevel(0, 0)), products.map { it.stock })
+    }
+
+    @Test
+    fun testFindProductsAsksTheSearchInTheReadersLanguageWithoutNarrowing() = runBlocking {
+        val query = ProductQuery.of("lamp").unwrap()
+        coEvery { productRepository.findByIds(any()) } returns emptyMap()
+        coEvery { productSearch.search(any(), any(), any(), any(), any()) } returns Page(emptyList(), next = null)
+
+        val _ = service.findProducts(SortLanguage.SPANISH, query)
+
+        coVerifyCalled { productSearch.search(query, ProductFilter.NONE, SortLanguage.SPANISH, null, Page.SIZE) }
+    }
+
+    @Test
+    fun testFindProductsLeavesOutAProductTheSearchHasButTheCatalogDoesNot() = runBlocking {
+        coEvery { productRepository.findByIds(any()) } returns mapOf(id to lamp)
+        coEvery { productSearch.search(any(), any(), any(), any(), any()) } returns Page(listOf(ProductId.random(), id), next = null)
+
+        assertEquals(listOf(id), service.findProducts(SortLanguage.ENGLISH).items.map { it.product.id })
+    }
+
+    @Test
+    fun testCreateProductSavesItWithTheIdTheCatalogGives() = runBlocking {
+        val newId = ProductId.random()
+        every { productRepository.newId(sku("SKU-1")) } returns newId
+
+        val created = service.createProduct(sku = "SKU-1", texts = texts("Lamp"), attributes = emptyMap(), price = cents(1999)).unwrap()
+
+        assertEquals(newId, created.product.id)
+        assertEquals(0, created.product.version)
+        assertEquals(Money.usd(1999).unwrap(), created.product.price)
+        assertEquals(StockLevel(0, 0), created.stock)
+        coVerifyCalled { productRepository.save(match { it.productId == newId }) }
+        coVerifyCalled(times = 0) { serviceLog.recordError(any()) }
+    }
+
+    @Test
+    fun testCreateProductReportsEveryProblemAndSavesNothing() = runBlocking {
+        val error = InvalidProduct(listOf(FieldInvalid("sku", PatternMismatch("\\S+", "")), FieldInvalid("price", Negative(BigDecimal("-0.01")))))
+
+        assertEquals(error, service.createProduct(sku = "", texts = texts("Lamp"), attributes = emptyMap(), price = cents(-1)).getError())
+        coVerifyCalled { serviceLog.recordError(error) }
+        coVerifyCalled(times = 0) { productRepository.save(any()) }
+    }
+
+    @Test
+    fun testCreateProductReportsDuplicateSku() = runBlocking {
+        every { productRepository.newId(any()) } returns ProductId.random()
+        coEvery { productRepository.save(any()) } returns Err(DuplicateSku(sku("SKU-1")))
+
+        assertEquals(
+            ProductRefused(DuplicateSku(sku("SKU-1"))),
+            service.createProduct(sku = "SKU-1", texts = texts("Other"), attributes = emptyMap(), price = cents(1)).getError()
+        )
+    }
+
+    @Test
+    fun testCreateProductNamesTheAttributesItHasValuesFor() = runBlocking {
+        every { productRepository.newId(any()) } returns ProductId.random()
+
+        val created = service.createProduct(
+            sku = "SKU-1",
+            texts = texts("Lamp"),
+            attributes = mapOf(color.id to listOf("Blue")),
+            price = cents(1999)
+        ).unwrap()
+
+        assertEquals(setOf(AttributeValue.of("Blue").unwrap()), created.product.attributes.byAttribute[color.id])
+        assertEquals(mapOf(color.id to color), created.attributes)
+    }
+
+    @Test
+    fun testCreateProductRefusesAnAttributeThatDoesNotExistAndSavesNothing() = runBlocking {
+        every { productRepository.newId(any()) } returns ProductId.random()
+        val unknown = AttributeId.random()
+
+        assertEquals(
+            AttributesNotFound(setOf(unknown)),
+            service.createProduct(sku = "SKU-1", texts = texts("Lamp"), attributes = mapOf(unknown to listOf("Blue")), price = cents(1999)).getError()
+        )
+        coVerifyCalled(times = 0) { productRepository.save(any()) }
+    }
+
+    @Test
+    fun testAddingAnUploadedPhotoSavesItAfterTheOthers() = runBlocking {
+        val first = PhotoId.random()
+        val second = PhotoId.random()
+        val withFirst = stored(lamp, lamp.addPhoto(first, at).unwrap())
+        coEvery { photoStore.contains(second) } returns true
+
+        val added = service.addPhoto(id, version = 1, second).unwrap()
+
+        assertEquals(listOf(first, second), added.product.photos)
+        assertEquals(StockLevel(10, 3), added.stock)
+        coVerifyCalled { productRepository.save(withFirst.addPhoto(second, at).unwrap()) }
+    }
+
+    @Test
+    fun testAPhotoThatWasNeverUploadedCannotBeAdded() = runBlocking {
+        val missing = PhotoId.random()
+        coEvery { photoStore.contains(missing) } returns false
+
+        assertEquals(PhotosNotFound(setOf(missing)), service.addPhoto(id, version = 0, missing).getError())
+        coVerifyCalled { serviceLog.recordError(PhotosNotFound(setOf(missing))) }
+        coVerifyCalled(times = 0) { productRepository.save(any()) }
+    }
+
+    @Test
+    fun testAPhotoChangeFromAStaleVersionIsRefused() = runBlocking {
+        val photo = PhotoId.random()
+        val _ = stored(lamp, lamp.addPhoto(photo, at).unwrap())
+
+        assertEquals(ProductRefused(ProductVersionConflict(id, 1, 1)), service.removePhoto(id, version = 0, photo).getError())
+        coVerifyCalled(times = 0) { productRepository.save(any()) }
+    }
+
+    @Test
+    fun testRemovingAndReorderingPhotosSavesTheChange() = runBlocking {
+        val first = PhotoId.random()
+        val second = PhotoId.random()
+        val withFirst = lamp.applyEvent(lamp.addPhoto(first, at).unwrap())
+        val withBoth = stored(withFirst, withFirst.addPhoto(second, at).unwrap())
+
+        val removed = service.removePhoto(id, version = 2, first).unwrap()
+        assertEquals(listOf(second), removed.product.photos)
+        coVerifyCalled { productRepository.save(withBoth.removePhoto(first, at).unwrap()) }
+
+        val reordered = service.reorderPhotos(id, version = 2, listOf(second, first)).unwrap()
+        assertEquals(listOf(second, first), reordered.product.photos)
+    }
+
+    @Test
+    fun testReorderingIntoTheSameOrderSavesNothing() = runBlocking {
+        val photo = PhotoId.random()
+        val withPhoto = stored(lamp, lamp.addPhoto(photo, at).unwrap())
+
+        assertEquals(withPhoto, service.reorderPhotos(id, version = 1, listOf(photo)).unwrap().product)
+        coVerifyCalled(times = 0) { productRepository.save(any()) }
+    }
+
+    @Test
+    fun testAPhotoChangeTheProductRefusesIsPassedOn() = runBlocking {
+        val missing = PhotoId.random()
+
+        assertEquals(ProductRefused(PhotoNotOnProduct(id, missing)), service.removePhoto(id, version = 0, missing).getError())
+    }
+
+    @Test
+    fun testUpdateProductSavesTheChange() = runBlocking {
+        val updated = service.updateProduct(id, version = 0, texts = texts("Desk Lamp"), attributes = emptyMap(), price = cents(2500)).unwrap()
+
+        assertEquals(1, updated.product.version)
+        assertEquals("Desk Lamp", updated.product.name)
+        assertEquals(StockLevel(10, 3), updated.stock)
+        coVerifyCalled { productRepository.save(checkNotNull(lamp.update(texts("Desk Lamp"), emptyMap(), cents(2500), at).unwrap())) }
+    }
+
+    @Test
+    fun testUpdateProductThatChangesNothingSavesNothing() = runBlocking {
+        val updated = service.updateProduct(id, version = 0, texts = lamp.translations.toInput(), attributes = emptyMap(), price = cents(1000)).unwrap()
+
+        assertEquals(lamp, updated.product)
+        coVerifyCalled(times = 0) { productRepository.save(any()) }
+    }
+
+    @Test
+    fun testUpdateProductReportsUnknownProduct() = runBlocking {
+        val unknown = ProductId.random()
+
+        assertEquals(
+            ProductRefused(ProductNotFound(unknown)),
+            service.updateProduct(unknown, version = 0, texts = texts("Lamp"), attributes = emptyMap(), price = cents(1)).getError()
+        )
+    }
+
+    @Test
+    fun testUpdateProductRejectsAStaleVersionBeforeInvalidValues() = runBlocking {
+        val _ = stored(lamp, lamp.update(texts("Newer"), emptyMap(), cents(1), at).unwrap())
+
+        assertEquals(
+            ProductRefused(ProductVersionConflict(id, 1, 1)),
+            service.updateProduct(id, version = 0, texts = texts("Stale"), attributes = emptyMap(), price = cents(-1)).getError()
+        )
+        coVerifyCalled(times = 0) { productRepository.save(any()) }
+    }
+
+    @Test
+    fun testUpdateProductReportsAChangeSavedAfterItsCheck() = runBlocking {
+        val conflict = ProductVersionConflict(id, 1, 1)
+        coEvery { productRepository.save(any()) } returns Err(conflict)
+
+        assertEquals(
+            ProductRefused(conflict),
+            service.updateProduct(id, version = 0, texts = texts("Stale"), attributes = emptyMap(), price = cents(2)).getError()
+        )
+        coVerifyCalled { serviceLog.recordError(ProductRefused(conflict)) }
+    }
+
+    @Test
+    fun testUpdateProductRefusesAnAttributeThatDoesNotExist() = runBlocking {
+        val unknown = AttributeId.random()
+
+        assertEquals(
+            AttributesNotFound(setOf(unknown)),
+            service.updateProduct(id, version = 0, texts = lamp.translations.toInput(), attributes = mapOf(unknown to listOf("Blue")), price = cents(1000)).getError()
+        )
+        coVerifyCalled(times = 0) { productRepository.save(any()) }
+    }
+
+    @Test
+    fun testReceiveStockGivesTheStockAfterwards() = runBlocking {
+        coEvery { inventory.receive(id, 5, at) } returns Ok(Unit)
+        stock(id to StockLevel(15, 3))
+
+        assertEquals(StockLevel(15, 3), service.receiveStock(id, 5).unwrap().stock)
+        coVerifyCalled { inventory.receive(id, 5, at) }
+        coVerifyCalled(times = 0) { serviceLog.recordError(any()) }
+    }
+
+    @Test
+    fun testRemoveStockGivesTheStockAfterwards() = runBlocking {
+        coEvery { inventory.remove(id, 3, at) } returns Ok(Unit)
+        stock(id to StockLevel(7, 3))
+
+        assertEquals(StockLevel(7, 3), service.removeStock(id, 3).unwrap().stock)
+    }
+
+    @Test
+    fun testStockChangesReportUnknownProductAndChangeNothing() = runBlocking {
+        val unknown = ProductId.random()
+
+        assertEquals(ProductRefused(ProductNotFound(unknown)), service.receiveStock(unknown, 5).getError())
+        assertEquals(ProductRefused(ProductNotFound(unknown)), service.removeStock(unknown, 5).getError())
+        coVerifyCalled(times = 0) { inventory.receive(any(), any(), any()) }
+        coVerifyCalled(times = 0) { inventory.remove(any(), any(), any()) }
+    }
+
+    @Test
+    fun testAStockChangeInventoryRefusesIsPassedOnAndReported() = runBlocking {
+        coEvery { inventory.receive(id, 0, at) } returns Err(InvalidStockQuantity(0))
+
+        assertEquals(InventoryRefused(InvalidStockQuantity(0)), service.receiveStock(id, 0).getError())
+        coVerifyCalled { serviceLog.recordError(InventoryRefused(InvalidStockQuantity(0))) }
+    }
+
+    @Test
+    fun testRemovingMoreThanIsAvailableNamesTheProduct() = runBlocking {
+        coEvery { inventory.remove(id, 8, at) } returns
+            Err(RepositoryInsufficientStock(listOf(StockShortage(id, requested = 8, available = 7))))
+
+        assertEquals(
+            InsufficientStock(listOf(ProductShortage(id, lamp.translations, requested = 8, available = 7))),
+            service.removeStock(id, 8).getError()
+        )
+    }
+
+    /** The product's events from its creation, each version costing a dollar more than the one before, from $10.00 */
+    private fun historyOf(versions: Int): List<Product> {
+        val created = Product.create(
+            id,
+            sku = "LAMP-1",
+            texts = texts("Lamp"),
+            attributes = emptyMap(),
+            price = cents(1000),
+            createdAt = at
+        ).unwrap()
+        val events = mutableListOf<ProductEvent>(created)
+        var product = Product.applyCreate(created)
+        for (version in 1 until versions) {
+            val repriced = checkNotNull(product.update(product.translations.toInput(), emptyMap(), cents(1000L + version * 100), at).unwrap())
+            events += repriced
+            product = product.applyEvent(repriced)
+        }
+        val products = Product.versions(events)
+        coEvery { productRepository.findById(id) } returns products.last()
+        coEvery { productRepository.findEvents(id, any(), any()) } answers {
+            events.filter { it.sequenceNumber in secondArg<Int>()..thirdArg<Int>() }
+        }
+        products.forEach { product -> coEvery { productRepository.findVersion(id, product.version) } returns product }
+        return products
+    }
+
+    @Test
+    fun testFindProductHistoryGivesEachVersionWithWhatChanged() = runBlocking {
+        val _ = historyOf(versions = 2)
+
+        val history = service.findProductHistory(id).unwrap()
+
+        assertEquals(listOf(1, 0), history.items.map { it.product.version })
+        assertEquals(listOf(PriceChanged(Money.usd(1000).unwrap(), Money.usd(1100).unwrap())), history.items[0].changes)
+        assertEquals(emptyList(), history.items[1].changes)
+        assertEquals(null, history.next)
+    }
+
+    @Test
+    fun testFindProductHistoryGivesAPageAtATimeLatestFirstWithTheChangeAtEachPagesEdge() = runBlocking {
+        val _ = historyOf(versions = 5)
+
+        val first = service.findProductHistory(id, size = 2).unwrap()
+        val second = service.findProductHistory(id, first.next, size = 2).unwrap()
+        val last = service.findProductHistory(id, second.next, size = 2).unwrap()
+
+        assertEquals(
+            listOf(listOf(4, 3), listOf(2, 1), listOf(0)),
+            listOf(first, second, last).map { page -> page.items.map { it.product.version } }
+        )
+        assertEquals(null, last.next)
+        // Version 1 is the oldest on its page, and its change is still from version 0, on the next
+        assertEquals(listOf(PriceChanged(Money.usd(1000).unwrap(), Money.usd(1100).unwrap())), second.items[1].changes)
+        assertEquals(emptyList(), last.items.single().changes)
+    }
+
+    @Test
+    fun testFindProductHistoryReportsAnUnknownProduct() = runBlocking {
+        val unknown = ProductId.random()
+
+        assertEquals(ProductRefused(ProductNotFound(unknown)), service.findProductHistory(unknown).getError())
+    }
+
+    @Test
+    fun testFindSalesGivesEachProductThatSoldInTheReportsOrder() = runBlocking {
+        val desk = newProduct(ProductId.random(), "Desk")
+        coEvery { productSales.findPage(null, Page.SIZE) } returns Page(
+            listOf(SoldProduct(desk.id, 3, Money.usd(3000).unwrap()), SoldProduct(id, 1, Money.usd(1000).unwrap())),
+            next = null
+        )
+        coEvery { productRepository.findByIds(setOf(desk.id, id)) } returns mapOf(desk.id to desk, id to lamp)
+
+        val sales = service.findSales()
+
+        assertEquals(listOf(desk, lamp), sales.items.map { it.product })
+        assertEquals(listOf(3, 1), sales.items.map { it.unitsSold })
+    }
+
+    @Test
+    fun testRebuildSalesReportsThatItRebuilt() = runBlocking {
+        val summary = SalesSummary(orders = 2, revenue = Money.usd(4000).unwrap())
+        coEvery { productSales.rebuild() } returns summary
+
+        assertEquals(summary, service.rebuildSales())
+        coVerifyCalled { serviceLog.recordEvent(SalesRebuilt(at, 2)) }
+    }
+
+    @Test
+    fun testRebuildSearchReportsHowManyProductsItWrote() = runBlocking {
+        coEvery { productSearch.rebuild() } returns 2
+
+        assertEquals(2, service.rebuildSearch())
+        coVerifyCalled { serviceLog.recordEvent(SearchRebuilt(at, 2)) }
+    }
+
+    @Test
+    fun testCreateAttributeSavesIt() = runBlocking {
+        coEvery { attributeRepository.save(any()) } returns Ok(Unit)
+
+        val created = service.createAttribute(mapOf("en" to "Color", "es" to "Color")).unwrap()
+
+        coVerifyCalled { attributeRepository.save(Attribute.create(created.id, mapOf("en" to "Color", "es" to "Color"), at).unwrap()) }
+    }
+
+    @Test
+    fun testRenameAttributeRefusesAStaleVersionAndReportsIt() = runBlocking {
+        val renamed = color.applyEvent(checkNotNull(color.rename(mapOf("en" to "Shade"), at).unwrap()))
+        coEvery { attributeRepository.findById(color.id) } returns renamed
+
+        val refused = AttributeRefused(AttributeVersionConflict(color.id, currentVersion = 1, sequenceNumber = 1))
+        assertEquals(refused, service.renameAttribute(color.id, version = 0, names = mapOf("en" to "Hue")).getError())
+        coVerifyCalled { serviceLog.recordError(refused) }
+        coVerifyCalled(times = 0) { attributeRepository.save(any()) }
+    }
+}

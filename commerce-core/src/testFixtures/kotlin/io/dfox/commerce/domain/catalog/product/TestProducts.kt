@@ -22,26 +22,70 @@ suspend fun ProductRepository.saveNew(
     attributes: Map<AttributeId, List<String>> = emptyMap()
 ) {
     save(
-        Product.create(
+        productCreated(
             id,
+            name,
             sku,
-            texts = ProductTranslations.default(name, description).unwrap().toInput(),
-            attributes,
-            price = cents(priceMinorUnits),
-            createdAt = savedAt
-        ).unwrap()
+            description,
+            priceMinorUnits,
+            attributes
+        )
     ).unwrap()
 }
 
-suspend fun ProductRepository.changePrice(id: ProductId, priceMinorUnits: Long) {
-    val product = assertNotNull(findById(id))
-    val updated = product.update(
+/** A new product at $10.00, unless the test cares about something else, as [saveNew] would save it */
+fun newProduct(
+    id: ProductId,
+    name: String = "Product $id",
+    sku: String = "sku-$id",
+    description: String = "A product",
+    priceMinorUnits: Long = 1000,
+    attributes: Map<AttributeId, List<String>> = emptyMap()
+): Product =
+    Product.applyCreate(
+        productCreated(
+            id,
+            name,
+            sku,
+            description,
+            priceMinorUnits,
+            attributes
+        )
+    )
+
+/** The product at its next version, which only changes its price */
+fun Product.withPrice(priceMinorUnits: Long): Product =
+    applyEvent(assertNotNull(updatePrice(this, priceMinorUnits)))
+
+private fun productCreated(
+    id: ProductId,
+    name: String,
+    sku: String,
+    description: String,
+    priceMinorUnits: Long,
+    attributes: Map<AttributeId, List<String>>
+): ProductCreated =
+    Product.create(
+        id,
+        sku,
+        texts = ProductTranslations.default(name, description).unwrap().toInput(),
+        attributes,
+        price = cents(priceMinorUnits),
+        createdAt = savedAt
+    ).unwrap()
+
+/** The event that changes only [product]'s price, or null if it's that price already */
+private fun updatePrice(product: Product, priceMinorUnits: Long): ProductEvent? =
+    product.update(
         texts = product.translations.toInput(),
         attributes = product.attributes.toInput(),
         price = cents(priceMinorUnits),
         updatedAt = savedAt
     ).unwrap()
-    save(assertNotNull(updated)).unwrap()
+
+suspend fun ProductRepository.changePrice(id: ProductId, priceMinorUnits: Long) {
+    val product = assertNotNull(findById(id))
+    save(assertNotNull(updatePrice(product, priceMinorUnits))).unwrap()
 }
 
 /** The text as a client would give it, for a product to check again */

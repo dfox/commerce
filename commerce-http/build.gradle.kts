@@ -14,6 +14,10 @@ dependencies {
     api(ktorLibs.serialization.jackson)
     implementation(ktorLibs.server.contentNegotiation)
     implementation(ktorLibs.server.sse)
+
+    // The routes are tested on Ktor's test host, against mocks of the services
+    testImplementation(testFixtures(project(":commerce-core")))
+    testImplementation(ktorLibs.server.testHost)
 }
 
 val frontend: Directory = rootProject.layout.projectDirectory.dir("frontend")

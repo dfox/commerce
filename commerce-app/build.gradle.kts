@@ -33,20 +33,56 @@ dependencies {
     // COMMERCE_DEBUG_PROBES lets `kill -5` show where every coroutine is waiting, for load tests
     implementation(libs.kotlinx.coroutines.debug)
 
-    testImplementation(testFixtures(project(":commerce-core")))
-    // The fake payment processor's test cards, by name
-    testImplementation(project(":commerce-fakepayments"))
-    testImplementation(testFixtures(project(":commerce-messaging")))
-    testImplementation(testFixtures(project(":commerce-infrastructure")))
-    // And several nodes on a real broker, as a cluster, sharing a real search
-    testImplementation(testFixtures(project(":commerce-kafka")))
-    testImplementation(testFixtures(project(":commerce-opensearch")))
-    testImplementation(testFixtures(project(":commerce-s3")))
     testImplementation(ktorLibs.server.testHost)
-    // The shoppers are run against the whole application, as a check that they and it agree
-    testImplementation(project(":commerce-shoppers"))
     // SourceRulesTest reads every module's code as Kotlin declarations
     testImplementation(libs.konsist)
+}
+
+// The whole application on Kafka, OpenSearch and SeaweedFS. Only the modules that implement them
+// test on them otherwise, so this suite is where the parts are tested together, and check doesn't
+// run it: ./gradlew integrationTest does
+testing {
+    suites {
+        register<JvmTestSuite>("integrationTest") {
+            dependencies {
+                implementation(project())
+                implementation(project(":commerce-core"))
+                implementation(project(":commerce-messaging"))
+                implementation(project(":commerce-infrastructure"))
+                implementation(project(":commerce-kafka"))
+                implementation(project(":commerce-search"))
+                implementation(project(":commerce-opensearch"))
+                implementation(project(":commerce-s3"))
+                implementation(project(":commerce-http"))
+                implementation(project(":commerce-seed"))
+                // The Kotlin plugin only picks kotlin-test's JUnit 5 annotations for the test source set
+                implementation("org.jetbrains.kotlin:kotlin-test-junit5")
+                implementation(testFixtures(project(":commerce-core")))
+                // The fake payment processor's test cards, by name
+                implementation(project(":commerce-fakepayments"))
+                implementation(testFixtures(project(":commerce-messaging")))
+                // And several nodes on a real broker, as a cluster, sharing a real search
+                implementation(testFixtures(project(":commerce-kafka")))
+                implementation(testFixtures(project(":commerce-opensearch")))
+                implementation(testFixtures(project(":commerce-s3")))
+                implementation(ktorLibs.server.testHost)
+                implementation(ktorLibs.server.netty)
+                implementation(libs.micrometer.registry.prometheus)
+                // EventLoggerTest reads what the logger wrote
+                implementation(libs.logback.classic)
+                // The shoppers are run against the whole application, as a check that they and it agree
+                implementation(project(":commerce-shoppers"))
+            }
+            targets.all {
+                testTask.configure {
+                    // As the application runs, since seeding draws placeholder photos
+                    systemProperty("java.awt.headless", "true")
+                    // MetricsTest reads the dashboard and bench.sh from the project
+                    systemProperty("commerce.rootDir", rootDir.path)
+                }
+            }
+        }
+    }
 }
 
 // A node shows a browser the page that the balancer shows, while it starts, so there's one copy
@@ -63,10 +99,12 @@ tasks.named<JavaExec>("run") {
 }
 
 tasks.test {
-    // SourceRulesTest checks every module's code
+    // SourceRulesTest checks every module's code, most of which isn't on its classpath, so a change
+    // to any of it, such as another module's tests, must run the rules again
     systemProperty("commerce.rootDir", rootDir.path)
-    // As the application runs, since seeding draws placeholder photos
-    systemProperty("java.awt.headless", "true")
+    inputs.files(fileTree(rootDir) { include("*/src/**/*.kt") })
+        .withPropertyName("sources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     // CoroutineDumpTest swaps the stdlib's coroutine probes for the coroutines library's, which the
     // JVM refuses when JaCoCo has instrumented only one of the two, and neither is ours to cover
     configure<JacocoTaskExtension> {
@@ -74,9 +112,10 @@ tasks.test {
     }
 }
 
-// One report across every module, since the services are tested with the infrastructure, and the
-// routes through the whole application
+// One report across every module, since the repositories are tested where they're implemented, and
+// the routes through the whole application, whose suite's coverage is included once it has run
 tasks.named<JacocoReport>("testCodeCoverageReport") {
+    executionData(fileTree(layout.buildDirectory.dir("jacoco")).include("integrationTest.exec"))
     val classes = classDirectories.from.toList()
     // The collect overloads only pass their results on to the list version, which has the tests
     classDirectories.setFrom(

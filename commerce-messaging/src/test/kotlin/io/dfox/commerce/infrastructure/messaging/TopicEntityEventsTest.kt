@@ -1,0 +1,96 @@
+package io.dfox.commerce.infrastructure.messaging
+
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.catalog.attribute.AttributeEvent
+import io.dfox.commerce.domain.catalog.product.ProductEvent
+import io.dfox.commerce.domain.catalog.product.newProduct
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.inventory.ReservationEvent
+import io.dfox.commerce.domain.sales.cart.Cart
+import io.dfox.commerce.domain.sales.cart.CartEvent
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
+import io.dfox.commerce.domain.sales.order.OrderEvent
+import io.dfox.commerce.service.ServiceLog
+import io.dfox.commerce.service.coVerifyCalled
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+
+/** Each entity's events, as its topic's log hands them over. How a log reads one stream is held to EventLogContract. */
+class TopicEntityEventsTest {
+
+    private val at = Instant.parse("2026-01-01T12:00:00Z")
+    private val products = mockk<EventLog<ProductEvent>>()
+    private val carts = mockk<EventLog<CartEvent>>()
+    private val serviceLog = mockk<ServiceLog>(relaxed = true)
+    private val entityEvents = TopicEntityEvents(
+        products,
+        attributes = mockk<EventLog<AttributeEvent>>(),
+        carts,
+        checkouts = mockk<EventLog<CheckoutEvent>>(),
+        orders = mockk<EventLog<OrderEvent>>(),
+        reservations = mockk<EventLog<ReservationEvent>>(),
+        serviceLog
+    )
+
+    // Version 2, holding 1 of a product and then 3
+    private val cartId = CartId.random()
+    private val cartEvents: List<CartEvent> = run {
+        val productId = ProductId.random()
+        val created = Cart.create(cartId, at)
+        val added = Cart.applyCreate(created).addItem(productId, productVersion = 0, quantity = 1, at).unwrap()
+        val updated = Cart.applyCreate(created).applyEvent(added).updateQuantity(productId, quantity = 3, at).unwrap()
+        listOf(created, added, updated)
+    }
+
+    /** A record of [event] under [key], as a log hands it over */
+    private fun <E : Any> record(key: String, event: E) =
+        LogRecord(log = "carts", position = mockk(), key, Ok(event), correlationId = null)
+
+    @Test
+    fun testReadsOnlyTheStreamTheEntitysEventsAreInAndOnlyItsOwnFromThere() = runBlocking {
+        val other = CartId.random()
+        val readsStream = slot<(String) -> Boolean>()
+        every { carts.streamOfKey(cartId.toString()) } returns "carts-1"
+        every { carts.readAll(any(), capture(readsStream)) } returns flowOf(
+            record(cartId.toString(), cartEvents[0]),
+            record(other.toString(), Cart.create(other, at)),
+            record(cartId.toString(), cartEvents[1]),
+            record(cartId.toString(), cartEvents[2])
+        )
+
+        assertEquals(cartEvents, entityEvents.findCartEvents(cartId))
+        assertTrue(readsStream.captured("carts-1"))
+        assertFalse(readsStream.captured("carts-0"))
+    }
+
+    @Test
+    fun testARecordThatCantBeReadIsLeftOutAndReported() = runBlocking {
+        val product = newProduct(ProductId.random())
+        every { products.streamOfKey(any()) } returns "products-0"
+        every { products.readAll(any(), any()) } returns flowOf(
+            LogRecord(log = "products", position = mockk(), product.id.toString(), Err(EventDecodeFailed("Unknown event")), correlationId = null)
+        )
+
+        assertEquals(emptyList(), entityEvents.findProductEvents(product.id))
+        coVerifyCalled { serviceLog.recordError(EventDecodeFailed("Unknown event")) }
+    }
+
+    @Test
+    fun testAnEntityWithNoEventsHasNone() = runBlocking {
+        every { carts.streamOfKey(any()) } returns "carts-0"
+        every { carts.readAll(any(), any()) } returns flowOf()
+
+        assertEquals(emptyList(), entityEvents.findCartEvents(CartId.random()))
+    }
+}

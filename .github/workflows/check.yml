@@ -1,4 +1,5 @@
-# Runs every check, including the architecture rules and the frontend's tests, on each change
+# Runs every check, including the architecture rules and the frontend's tests, and then the whole
+# application's integrated suite, on each change
 name: Check
 
 on:
@@ -25,3 +26,5 @@ jobs:
           key: node-${{ hashFiles('commerce-http/build.gradle.kts', 'frontend/package-lock.json') }}
       # Gradle downloads Node and builds the frontend itself
       - run: ./gradlew check
+      # The whole application on Kafka, OpenSearch and SeaweedFS, which check leaves out
+      - run: ./gradlew integrationTest
