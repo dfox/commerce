@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka
+package io.dfox.commerce.infrastructure.messaging.kafka.catalog.attribute
 
 import io.dfox.commerce.domain.catalog.attribute.Attribute
 import io.dfox.commerce.domain.catalog.attribute.AttributeCreated
@@ -6,6 +6,8 @@ import io.dfox.commerce.domain.catalog.attribute.AttributeEvent
 import io.dfox.commerce.infrastructure.avro.AttributeAvro
 import io.dfox.commerce.infrastructure.avro.StoredAttributeAvro
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.kafka.AggregateSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.StateKeys
 
 /** Attributes as commands, kept in a list oldest first, for the admin's page of them */
 internal object AttributeSpec {
@@ -21,12 +23,19 @@ internal object AttributeSpec {
         versionOf = Attribute::version,
         apply = { current, event ->
             if (event is AttributeCreated) {
-                Attribute.applyCreate(event)
-            }
-            else {
+                Attribute.Companion.applyCreate(event)
+            } else {
                 checkNotNull(current) { "${event.attributeId} was changed before it was created" }.applyEvent(event)
             }
         },
-        indexesOf = { attribute -> listOf(StateKeys.soonestFirst(OLDEST_FIRST, attribute.createdAt, attribute.id.toString())) }
+        indexesOf = { attribute ->
+            listOf(
+                StateKeys.soonestFirst(
+                    OLDEST_FIRST,
+                    attribute.createdAt,
+                    attribute.id.toString()
+                )
+            )
+        }
     )
 }

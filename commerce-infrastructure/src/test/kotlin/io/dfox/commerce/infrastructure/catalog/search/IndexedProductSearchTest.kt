@@ -9,7 +9,6 @@ import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.catalog.product.cents
-import io.dfox.commerce.domain.catalog.product.toInput
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.infrastructure.messaging.EventConsumer
@@ -73,16 +72,38 @@ class IndexedProductSearchTest {
         spanish: String? = null,
         attributes: Map<AttributeId, List<String>> = emptyMap()
     ): Pair<ProductEvent, Product> {
-        val texts = mapOf("en" to ProductTextInput(english, "A product")) +
-            listOfNotNull(spanish?.let { "es" to ProductTextInput(it, "Un producto") })
-        val created = Product.create(ProductId.random(), sku, texts, attributes, price = cents(1000), createdAt = at).unwrap()
+        val texts = mapOf(
+            "en" to ProductTextInput(english, "A product")
+        ) + listOfNotNull(
+            spanish?.let { "es" to ProductTextInput(it, "Un producto") }
+        )
+
+        val created = Product.create(
+            id = ProductId.random(),
+            sku,
+            texts,
+            attributes,
+            price = cents(1000),
+            createdAt = at
+        ).unwrap()
+
         return created to Product.applyCreate(created)
     }
 
     /** [product] given [english] as its only name, at its next version */
-    private fun renamed(product: Product, english: String): Pair<ProductEvent, Product> {
+    private fun renamed(
+        product: Product,
+        english: String
+    ): Pair<ProductEvent, Product> {
         val event = checkNotNull(
-            product.update(mapOf("en" to ProductTextInput(english, "A product")), product.attributes.toInput(), cents(1000), at).unwrap()
+            product.update(
+                translations = mapOf(
+                    "en" to ProductTextInput(english, "A product")
+                ),
+                attributes = product.attributes.toInput(),
+                price = cents(1000),
+                updatedAt = at
+            ).unwrap()
         )
         return event to product.applyEvent(event)
     }
@@ -103,7 +124,13 @@ class IndexedProductSearchTest {
 
     @Test
     fun testAProductIsWrittenAsADocumentFoundByItsSkuNamesAndDescriptionsWithItsValuesAsFacets() = runBlocking {
-        val (created, lamp) = product("LAMP-1", "Desk lamp", spanish = "Lámpara", attributes = mapOf(color to listOf("Blue")))
+        val (created, lamp) = product(
+            sku = "LAMP-1",
+            english = "Desk lamp",
+            spanish = "Lámpara",
+            attributes = mapOf(color to listOf("Blue"))
+        )
+
         coEvery { productRepository.findById(lamp.id) } returns lamp
 
         val document = indexed(created).single()
@@ -125,12 +152,20 @@ class IndexedProductSearchTest {
             product("L-1", "Lamp"),
             product("L-0", "Lamp")
         )
-        products.forEach { (_, product) -> coEvery { productRepository.findById(product.id) } returns product }
+        products.forEach { (_, product) ->
+            coEvery { productRepository.findById(product.id) } returns product
+        }
 
         val documents = indexed(*products.map { it.first }.toTypedArray())
 
         val english = SortLanguage.ENGLISH.locale.toLanguageTag()
-        assertEquals(listOf("L-0", "L-1", "S-1", "L-2"), documents.sortedBy { it.sortKeys.getValue(english) }.map { it.keywords.single() })
+
+        assertEquals(
+            listOf("L-0", "L-1", "S-1", "L-2"),
+            documents
+                .sortedBy { it.sortKeys.getValue(english) }
+                .map { it.keywords.single() }
+        )
     }
 
     @Test
@@ -172,8 +207,17 @@ class IndexedProductSearchTest {
     fun testSearchingAsksTheIndexInTheLanguagesOrderWithThePickedValuesAndGivesItsPageAsProducts() = runBlocking {
         val lamp = ProductId.random()
         val chair = ProductId.random()
-        val after = ProductCursor(rank = 2, key = "desk lamp", productId = ProductId.random())
-        val filter = ProductFilter.of(mapOf(color to listOf("Blue"))).unwrap()
+
+        val after = ProductCursor(
+            rank = 2,
+            key = "desk lamp",
+            productId = ProductId.random()
+        )
+
+        val filter = ProductFilter.of(mapOf(
+            color to listOf("Blue")
+        )).unwrap()
+
         coEvery {
             index.find(
                 text = "lamp",
@@ -182,11 +226,21 @@ class IndexedProductSearchTest {
                 limit = 2,
                 filters = mapOf(color.toString() to setOf("Blue"))
             )
-        } returns SearchPage(listOf(lamp.toString(), chair.toString()), next = SearchCursor(2, "office chair", chair.toString()))
+        } returns SearchPage(
+            ids = listOf(lamp.toString(), chair.toString()),
+            next = SearchCursor(2, "office chair", chair.toString())
+        )
 
-        val page = search.search(ProductQuery.of("lamp").unwrap(), filter, SortLanguage.SPANISH, after, size = 2)
+        val page = search.search(
+            query = ProductQuery.of("lamp").unwrap(),
+            filter,
+            language = SortLanguage.SPANISH,
+            after,
+            size = 2
+        )
 
         assertEquals(Page(listOf(lamp, chair), ProductCursor(2, "office chair", chair)), page)
+
         coVerifyCalled {
             index.find(
                 text = "lamp",

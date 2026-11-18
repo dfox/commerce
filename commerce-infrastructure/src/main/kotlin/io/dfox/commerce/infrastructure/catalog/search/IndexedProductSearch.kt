@@ -69,7 +69,7 @@ class IndexedProductSearch(
     ): Page<ProductId, ProductCursor> {
         val found = index.find(
             text = query.text,
-            sort = sortOf(language),
+            sort = sortKey(language),
             after = after?.let { SearchCursor(it.rank, it.key, it.productId.toString()) },
             limit = size,
             filters = facetsOf(filter.byAttribute)
@@ -85,8 +85,13 @@ class IndexedProductSearch(
         filter: ProductFilter,
         limit: Int
     ): Map<AttributeId, List<AttributeValueCount>> =
-        index.countFacets(query.text, facetsOf(filter.byAttribute), limit).entries.associate { (facet, counts) ->
-            attributeIdOf(facet) to counts.map { AttributeValueCount(valueOf(it.value), it.count) }
+        index.countFacets(
+            text = query.text,
+            filters = facetsOf(filter.byAttribute),
+            limit
+        ).entries.associate { (facet, counts) ->
+            attributeIdOf(facet) to counts
+                .map { AttributeValueCount(valueOf(it.value), it.count) }
         }
 
     override suspend fun rebuild(): Int {
@@ -151,8 +156,8 @@ class IndexedProductSearch(
      * placed in each order by its name in that language, with its SKU after it so that products
      * with the same name keep a fixed order
      */
-    private fun documentOf(product: Product) =
-        SearchDocument(
+    private fun documentOf(product: Product): SearchDocument {
+        return SearchDocument(
             id = product.id.toString(),
             version = product.version.toLong(),
             keywords = listOf(product.sku.value),
@@ -160,9 +165,10 @@ class IndexedProductSearch(
             body = product.translations.byLocale.values.map { it.description },
             facets = facetsOf(product.attributes.byAttribute),
             sortKeys = SortLanguage.entries.associate { language ->
-                sortOf(language) to SearchText.normalize(language.nameIn(product.translations)) + SKU_SEPARATOR + product.sku
+                sortKey(language) to sortValue(product, language)
             }
         )
+    }
 
     /** Every reader knows products' events, so a record that can't be read means the log is corrupt */
     private fun eventOf(record: LogRecord<ProductEvent>): ProductEvent =
@@ -174,19 +180,35 @@ class IndexedProductSearch(
 
     /** Each attribute is a facet named by its ID, so renaming one changes nothing in the index */
     private fun facetsOf(values: Map<AttributeId, Set<AttributeValue>>): Map<String, Set<String>> =
-        values.entries.associate { (id, attributeValues) -> id.toString() to attributeValues.map { it.value }.toSet() }
+        values.entries.associate { (id, attributeValues) ->
+            id.toString() to attributeValues
+                .map { it.value }
+                .toSet()
+        }
 
     private fun attributeIdOf(facet: String) = AttributeId(Uuid.parse(facet))
 
     /** Only products' values are indexed, so one that isn't a value means the index is corrupt */
     private fun valueOf(value: String): AttributeValue =
-        AttributeValue.of(value).getOrThrow { error -> IllegalStateException("The index has an attribute value a product can't have: $value, $error") }
+        AttributeValue.of(value)
+            .getOrThrow { error ->
+                IllegalStateException("The index has an attribute value a product can't have: $value, $error")
+            }
 
     companion object {
         /** The orders an index must keep for products, one for each language */
-        val SORTS: Set<String> = SortLanguage.entries.map(::sortOf).toSet()
+        val SORTS: Set<String> = SortLanguage.entries.map(::sortKey).toSet()
 
-        private fun sortOf(language: SortLanguage): String = language.locale.toLanguageTag()
+        private fun sortKey(language: SortLanguage): String = language.locale.toLanguageTag()
+
+        private fun sortValue(
+            product: Product,
+            sortLanguage: SortLanguage
+        ): String {
+            val nameInLanguage = sortLanguage.nameIn(product.translations)
+            return SearchText
+                .normalize(nameInLanguage) + SKU_SEPARATOR + product.sku
+        }
 
         // Sorts before any character a name has, so "Lamp" comes before "Lamp shade"
         private const val SKU_SEPARATOR = "\u0001"

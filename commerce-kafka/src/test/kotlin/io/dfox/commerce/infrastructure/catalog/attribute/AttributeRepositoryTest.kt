@@ -1,6 +1,6 @@
 package io.dfox.commerce.infrastructure.catalog.attribute
 
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAttributeRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.attribute.StreamsAttributeRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import kotlin.test.AfterTest
 import com.github.michaelbull.result.getError

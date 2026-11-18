@@ -1,6 +1,6 @@
 package io.dfox.commerce.infrastructure.payments
 
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsRefundRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsRefundRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import kotlin.test.AfterTest
 import com.github.michaelbull.result.getError

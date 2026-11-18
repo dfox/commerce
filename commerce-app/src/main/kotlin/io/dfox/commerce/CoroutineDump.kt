@@ -30,18 +30,31 @@ object CoroutineDump {
      */
     fun summary(): String {
         val coroutines = DebugProbes.dumpCoroutinesInfo()
-        val states = State.entries.joinToString { state -> "${coroutines.count { it.state == state }} ${state.name.lowercase()}" }
+        val states = State.entries.joinToString { state ->
+            "${coroutines.count { it.state == state }} ${state.name.lowercase()}"
+        }
         val places = coroutines
             .filter { it.state == State.SUSPENDED }
             .groupingBy(::placeOf)
             .eachCount()
             .entries
             .sortedByDescending { it.value }
+
         return buildString {
             appendLine("Coroutines: $states")
             places.forEach { (place, count) ->
-                appendLine("%6d waiting in %s".format(count, place.firstOrNull() ?: "an unknown place"))
-                place.drop(1).forEach { frame -> appendLine("         from $frame") }
+                appendLine(
+                    "%6d waiting in %s"
+                        .format(
+                            count,
+                            place.firstOrNull() ?: "an unknown place"
+                        )
+                )
+                place
+                    .drop(1)
+                    .forEach { frame ->
+                        appendLine("         from $frame")
+                    }
             }
         }
     }
@@ -50,7 +63,9 @@ object CoroutineDump {
     private fun placeOf(coroutine: CoroutineInfo): List<StackTraceElement> {
         val frames = coroutine.lastObservedStackTrace()
         val top = frames.take(1)
-        return top + frames.drop(1).filter { it.className.startsWith(APPLICATION_PACKAGE) }
+        return top + frames
+            .drop(1)
+            .filter { it.className.startsWith(APPLICATION_PACKAGE) }
     }
 
     private const val APPLICATION_PACKAGE = "io.dfox.commerce."

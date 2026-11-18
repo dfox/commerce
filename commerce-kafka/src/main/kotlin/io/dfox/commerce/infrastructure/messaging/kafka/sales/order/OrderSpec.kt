@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka
+package io.dfox.commerce.infrastructure.messaging.kafka.sales.order
 
 import io.dfox.commerce.domain.sales.order.Order
 import io.dfox.commerce.domain.sales.order.OrderCursor
@@ -8,6 +8,9 @@ import io.dfox.commerce.domain.sales.published.ReturnId
 import io.dfox.commerce.infrastructure.avro.OrderAvro
 import io.dfox.commerce.infrastructure.avro.StoredOrderAvro
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.kafka.AggregateSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.StateKeys
+import io.dfox.commerce.infrastructure.messaging.kafka.salesPublication
 
 /**
  * Orders as commands, listed newest first, with each return naming its order, so finding an order
@@ -36,8 +39,7 @@ internal object OrderSpec {
         apply = { current, event ->
             if (event is OrderPlaced) {
                 Order.applyPlaced(event)
-            }
-            else {
+            } else {
                 checkNotNull(current) { "${event.orderId} was changed before it was placed" }.applyEvent(event)
             }
         },

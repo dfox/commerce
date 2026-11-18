@@ -21,6 +21,16 @@ import kotlin.uuid.Uuid
  */
 class Admin(private val shop: Shop, private val random: Random) {
 
+    private companion object {
+        const val EDIT = 0.5
+        const val PRICE = 0.7
+        const val MAX_TRIES = 3
+        const val ENGLISH = "en"
+        const val NEW = " (new)"
+        const val CONFLICT = 409
+        val MIN_PRICE: BigDecimal = BigDecimal("0.50")
+    }
+
     /** What the admin has done so far, which the report reads while they work */
     val edited = AtomicInteger()
 
@@ -93,14 +103,4 @@ class Admin(private val shop: Shop, private val random: Random) {
             attributes = attributes.map { ProductAttributeInput(it.attributeId, it.values) },
             price
         )
-
-    private companion object {
-        const val EDIT = 0.5
-        const val PRICE = 0.7
-        const val MAX_TRIES = 3
-        const val ENGLISH = "en"
-        const val NEW = " (new)"
-        const val CONFLICT = 409
-        val MIN_PRICE: BigDecimal = BigDecimal("0.50")
-    }
 }

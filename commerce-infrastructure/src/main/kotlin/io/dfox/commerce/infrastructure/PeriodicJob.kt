@@ -35,7 +35,6 @@ class PeriodicJob(
     private val interval: Duration,
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now,
-    // Records nothing unless the node hands in a registry, as tests needn't
     private val meters: MeterRegistry = CompositeMeterRegistry(),
     private val run: suspend () -> Unit
 ) {

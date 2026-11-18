@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka
+package io.dfox.commerce.infrastructure.messaging.kafka.payments
 
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -15,10 +15,12 @@ import io.dfox.commerce.domain.payments.PaymentVoided
 import io.dfox.commerce.domain.payments.Refund
 import io.dfox.commerce.infrastructure.avro.ProcessorAnswer
 import io.dfox.commerce.infrastructure.avro.ProcessorCall
+import io.dfox.commerce.infrastructure.messaging.kafka.payments.PaymentCallsTopology
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 
 /**
- * Stands in for a card processor, answering each call as [FakeProcessorRules] says, through Kafka
+ * Stands in for a card processor, answering each call as [io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules] says, through Kafka
  * Streams. Each call is answered by the task that owns its payment's partition, and its webhook
  * is its record, as the processor on the store keeps them. Reads come from this node's copy.
  */
@@ -70,7 +72,11 @@ class StreamsPaymentProcessor(private val aggregates: StreamsAggregates) : Payme
         }
 
     override suspend fun findCapture(reference: String): Result<Capture?, PaymentError> =
-        Ok((aggregates.findWebhook(PaymentCallsTopology.captureFor(reference)) as PaymentCaptured?)?.let(FakeProcessorRules::captureOf))
+        Ok(
+            (aggregates.findWebhook(PaymentCallsTopology.captureFor(reference)) as PaymentCaptured?)?.let(
+                FakeProcessorRules.Companion::captureOf
+            )
+        )
 
     // Only a few are ever held for one payment, so one read finds them all
     override suspend fun findAuthorizations(reference: String): Result<List<Authorization>, PaymentError> {
@@ -78,7 +84,13 @@ class StreamsPaymentProcessor(private val aggregates: StreamsAggregates) : Payme
         return Ok(
             aggregates.findWebhooks(from, to)
                 .filterIsInstance<PaymentAuthorized>()
-                .map { authorized -> Authorization(authorized.authorizationId, authorized.amount, authorized.reference) }
+                .map { authorized ->
+                    Authorization(
+                        authorized.authorizationId,
+                        authorized.amount,
+                        authorized.reference
+                    )
+                }
         )
     }
 

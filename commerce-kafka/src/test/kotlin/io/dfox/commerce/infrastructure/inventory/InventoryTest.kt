@@ -1,8 +1,8 @@
 package io.dfox.commerce.infrastructure.inventory
 
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsInventoryRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsReservationRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsRestockRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsInventoryRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsReservationRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsRestockRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import io.dfox.commerce.service.inventory.Inventory
 
@@ -11,7 +11,6 @@ import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.events
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.catalog.published.ProductId
-import io.dfox.commerce.domain.*
 import io.dfox.commerce.domain.inventory.*
 import io.dfox.commerce.domain.inventory.published.*
 import com.github.michaelbull.result.Result

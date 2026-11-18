@@ -20,6 +20,7 @@ import io.ktor.server.response.*
 fun Application.refuseUntilStarted(started: () -> Boolean) {
     val page = Application::class.java.getResourceAsStream(STARTING_PAGE)?.use { it.readBytes() }
         ?: throw IllegalStateException("$STARTING_PAGE isn't on the classpath")
+
     val _ = install(
         createApplicationPlugin("RefuseUntilStarted") {
             onCall { call ->

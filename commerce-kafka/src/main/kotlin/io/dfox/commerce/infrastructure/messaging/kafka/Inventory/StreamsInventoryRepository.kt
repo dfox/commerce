@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka
+package io.dfox.commerce.infrastructure.messaging.kafka.Inventory
 
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -9,6 +9,9 @@ import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.inventory.InventoryItem
 import io.dfox.commerce.domain.inventory.InventoryRepository
 import io.dfox.commerce.domain.inventory.StockChange
+import io.dfox.commerce.infrastructure.messaging.kafka.CommandReply
+import io.dfox.commerce.infrastructure.messaging.kafka.StockSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 
 /**
  * Each product's stock, changed through Kafka Streams. The task that owns a product's partition
@@ -34,7 +37,10 @@ class StreamsInventoryRepository(private val aggregates: StreamsAggregates) : In
         when (val reply = aggregates.handle(StockSpec.commands, productId to change)) {
             is CommandReply.Handled -> Ok(Unit)
             is CommandReply.Rejected ->
-                Err(reply.error as? InventoryError ?: throw IllegalStateException("A stock change was refused with ${reply.error}"))
+                Err(
+                    reply.error as? InventoryError
+                        ?: throw IllegalStateException("A stock change was refused with ${reply.error}")
+                )
             is CommandReply.Refused -> throw IllegalStateException("A product's stock refused its own event: ${reply.reason}")
             // Only a save that proposes an event gets these
             CommandReply.Accepted, CommandReply.AlreadyExists, CommandReply.NotFound, is CommandReply.Conflict, is CommandReply.Duplicate,

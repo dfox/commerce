@@ -1,6 +1,6 @@
 package io.dfox.commerce.infrastructure.sales.cart
 
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsCartRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.cart.StreamsCartRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import kotlin.test.AfterTest
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -11,7 +11,6 @@ import com.github.michaelbull.result.unwrap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test

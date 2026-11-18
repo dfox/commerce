@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#91**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#92**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -37,7 +37,29 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
-Nothing is in progress.
+### #91. Test coverage close to 100%
+
+**In progress** · Build, tests
+
+On 2026-11-17, `./gradlew integrationTest testCodeCoverageReport` measured 95.8% of lines and 79.3% of branches across every module. About 200 of the 397 lines missed are bug guards, the throws for states that should be impossible, and most of the missed branches are their conditions. 27 are the Avro mappings' `else -> unknown(record)`, 33 are `main.kt`, and about 140 are behaviour with no test, such as reading the dead letters' and sales report's cursors, some error mappings in the routes, the `Seeder`'s recovery and some of `KafkaEventLog`'s retries.
+
+**Decisions**
+
+- *2026-11-17:* Bug guards are tested. A test builds the impossible state and checks that it throws, using a small fake where a server would never give the answer.
+- *2026-11-17:* `main.kt` is left out of the report. It only reads the environment and starts the servers, which the integrated suite does through `TestServers`.
+- *2026-11-17:* Coverage is held by a verification task that CI runs after `integrationTest`, failing below the thresholds reached. `check` doesn't run it, since the report needs the integrated suite's results.
+- *2026-11-17:* Each test goes in the lowest module that has what it needs, as for any other test. A branch that no test can reach, such as one the Kotlin compiler adds, is recorded here with why, rather than tested.
+
+**Steps**
+
+- [ ] `commerce-core`: the domain's guards and gaps, then the services'
+- [ ] `commerce-avro`: unknown types and the stored mappings' guards
+- [ ] `commerce-http`: cursors, error mappings and the routes' gaps
+- [ ] `commerce-messaging`, `commerce-infrastructure`, `commerce-search`, `commerce-opensearch`, `commerce-s3`
+- [ ] `commerce-kafka`: the repositories' guards, `KafkaEventLog`, the topologies, the sales report
+- [ ] `commerce-seed` and `commerce-app`, leaving out `main.kt`
+- [ ] Review what's left, and record each branch that can't be reached
+- [ ] Add the verification task and run it in CI, and describe it in `docs/build-and-test.md#coverage`, then delete this item
 
 ## Planned and proposed
 

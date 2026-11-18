@@ -95,6 +95,7 @@ private fun envelopeOf(event: Any, key: String): ObjectNode =
 private fun log(record: LogRecord<*>, envelope: ObjectNode) {
     val level = envelope.remove("level")?.asText()
     val stackTrace = envelope.remove("stackTrace")?.asText()
+
     val json = JsonMessages.mapper.createObjectNode()
         .set<ObjectNode>("type", envelope["type"])
         .put("log", record.log)
@@ -102,7 +103,9 @@ private fun log(record: LogRecord<*>, envelope: ObjectNode) {
         .apply { record.correlationId?.let { put("correlationId", it.toString()) } }
         .setAll<ObjectNode>(envelope)
         .toString()
+
     val message = if (stackTrace == null) json else "$json\n$stackTrace"
+
     when (level) {
         "ERROR" -> logger.error(message)
         "WARN" -> logger.warn(message)

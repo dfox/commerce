@@ -1,8 +1,10 @@
-package io.dfox.commerce.infrastructure.messaging.kafka
+package io.dfox.commerce.infrastructure.messaging.kafka.Inventory
 
 import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
 import io.dfox.commerce.infrastructure.avro.InventoryAvro
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.kafka.AggregateSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.StoredEvent
 
 /**
  * Each finished restock, which is what inventory tells the other contexts, so its topic is where

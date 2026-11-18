@@ -1,6 +1,6 @@
 package io.dfox.commerce.infrastructure.sales.order
 
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsOrderRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.order.StreamsOrderRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import kotlin.test.AfterTest
 import io.dfox.commerce.domain.sales.published.ReturnId
@@ -11,7 +11,6 @@ import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.*
 import io.dfox.commerce.domain.sales.order.*
-import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async

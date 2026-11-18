@@ -14,6 +14,8 @@ import io.dfox.commerce.domain.sales.published.SalesLine
 import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.infrastructure.avro.AvroCodec
 import io.dfox.commerce.infrastructure.avro.SalesAvro
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.ProductSalesTopology
+import io.dfox.commerce.infrastructure.messaging.kafka.reporting.ReportKeys
 import io.dfox.commerce.service.reporting.ProductSalesLine
 import org.apache.kafka.common.header.internals.RecordHeaders
 import org.apache.kafka.common.serialization.Serdes
@@ -67,7 +69,8 @@ class ProductSalesTopologyTest {
         return report
     }
 
-    private fun lineOf(productId: ProductId): ProductSalesLine? = report()[ReportKeys.lineOf(productId)]?.let(ProductSalesTopology::lineOf)
+    private fun lineOf(productId: ProductId): ProductSalesLine? = report()[ReportKeys.lineOf(productId)]?.let(
+        ProductSalesTopology::lineOf)
 
     private fun orders(): Int? = report()[ReportKeys.ORDERS]?.let { String(it).toInt() }
 

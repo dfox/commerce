@@ -16,6 +16,7 @@ import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.product.toInput
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.StreamsProductRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -101,7 +102,7 @@ class StreamsProductRepositoryTest {
         products.changePrice(created.productId, 1200)
 
         val stale = Product.applyCreate(created).update(
-            texts = created.translations.toInput(),
+            translations = created.translations.toInput(),
             attributes = emptyMap(),
             price = BigDecimal("13.00"),
             updatedAt = Instant.parse("2026-01-01T12:00:00Z")

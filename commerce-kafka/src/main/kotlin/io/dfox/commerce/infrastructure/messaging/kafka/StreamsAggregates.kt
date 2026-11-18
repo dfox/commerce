@@ -8,6 +8,15 @@ import io.dfox.commerce.infrastructure.avro.ProcessorAnswer
 import io.dfox.commerce.infrastructure.avro.ProcessorCall
 import io.dfox.commerce.infrastructure.avro.RemoteAvro
 import io.dfox.commerce.infrastructure.messaging.CorrelationId
+import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.ReservationSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.RestockSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.attribute.AttributeSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.ProductSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.payments.PaymentCallsTopology
+import io.dfox.commerce.infrastructure.messaging.kafka.payments.RefundSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.cart.CartSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.checkout.CheckoutSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.order.OrderSpec
 import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import io.dfox.commerce.service.now
 import io.micrometer.core.instrument.Gauge
@@ -165,7 +174,8 @@ class StreamsAggregates internal constructor(
             .register(meters)
 
     /** The payment processor's record under [key], as this node's copy has it, or null if there's none */
-    internal fun findWebhook(key: String): PaymentEvent? = stateOf(PaymentCallsTopology.name).get(key)?.let(PaymentCallsTopology::decode)
+    internal fun findWebhook(key: String): PaymentEvent? = stateOf(PaymentCallsTopology.name).get(key)?.let(
+        PaymentCallsTopology::decode)
 
     /** The payment processor's records under the keys from [from] to [to], in order */
     internal fun findWebhooks(from: String, to: String): List<PaymentEvent> =

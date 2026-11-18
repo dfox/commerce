@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka
+package io.dfox.commerce.infrastructure.messaging.kafka.sales.checkout
 
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -14,6 +14,9 @@ import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
 import io.dfox.commerce.domain.sales.checkout.CheckoutRepositoryError
 import io.dfox.commerce.domain.sales.checkout.CheckoutVersionConflict
 import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.infrastructure.messaging.kafka.CommandReply
+import io.dfox.commerce.infrastructure.messaging.kafka.StateKeys
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import kotlin.time.Instant
 
 /**

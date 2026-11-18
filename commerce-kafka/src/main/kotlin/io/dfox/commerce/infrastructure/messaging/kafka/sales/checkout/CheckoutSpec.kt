@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka
+package io.dfox.commerce.infrastructure.messaging.kafka.sales.checkout
 
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.checkout.CheckoutCursor
@@ -8,6 +8,9 @@ import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
 import io.dfox.commerce.infrastructure.avro.CheckoutAvro
 import io.dfox.commerce.infrastructure.avro.StoredCheckoutAvro
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.kafka.AggregateSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.StateKeys
+import io.dfox.commerce.infrastructure.messaging.kafka.salesPublication
 
 /**
  * Checkouts as commands. A checkout is listed under its cart while it's open, by when it expires
@@ -43,15 +46,22 @@ internal object CheckoutSpec {
         apply = { current, event ->
             if (event is CheckoutStarted) {
                 Checkout.applyStarted(event)
-            }
-            else {
+            } else {
                 checkNotNull(current) { "${event.checkoutId} was changed before it was started" }.applyEvent(event)
             }
         },
         indexesOf = { checkout ->
             when (checkout.status) {
-                CheckoutStatus.Active -> listOf("$OPEN_BY_CART/${checkout.cartId}/${checkout.id}", activePlaceOf(CheckoutCursor.of(checkout)))
-                CheckoutStatus.Completing -> listOf("$OPEN_BY_CART/${checkout.cartId}/${checkout.id}", "$COMPLETING/${checkout.id}")
+                CheckoutStatus.Active -> listOf(
+                    "$OPEN_BY_CART/${checkout.cartId}/${checkout.id}",
+                    activePlaceOf(CheckoutCursor.of(checkout))
+                )
+
+                CheckoutStatus.Completing -> listOf(
+                    "$OPEN_BY_CART/${checkout.cartId}/${checkout.id}",
+                    "$COMPLETING/${checkout.id}"
+                )
+
                 CheckoutStatus.Completed, is CheckoutStatus.Ended -> emptyList()
             }
         },

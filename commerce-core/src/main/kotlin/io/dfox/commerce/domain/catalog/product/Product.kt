@@ -14,7 +14,6 @@ import io.dfox.commerce.validation.*
 import java.math.BigDecimal
 import kotlin.time.Instant
 import io.dfox.commerce.domain.Money
-import kotlin.reflect.KProperty1
 
 /**
  * A product's current state. [version] is the sequence number of its latest event. [photos] are in
@@ -161,17 +160,21 @@ data class Product private constructor(
      * it has already, so saving a form unchanged records nothing
      */
     fun update(
-        texts: Map<String, ProductTextInput>,
+        translations: Map<String, ProductTextInput>,
         attributes: Map<AttributeId, List<String>>,
         price: BigDecimal,
         updatedAt: Instant
     ): Result<ProductUpdated?, List<ValidationError>> =
         collect(
-            field(Product::translations, ProductTranslations.parse(texts).asOneError()),
+            field(Product::translations, ProductTranslations.parse(translations).asOneError()),
             field(Product::attributes, ProductAttributes.parse(attributes).asOneError()),
             field(Product::price, Money.of(price, USD))
-        ) { translations, validAttributes, money ->
-            if (translations == this.translations && validAttributes == this.attributes && money == this.price) {
+        ) { validTranslations, validAttributes, validPrice ->
+
+            if (validTranslations == this.translations
+                && validAttributes == this.attributes
+                && validPrice == this.price
+            ) {
                 null
             }
             else {
@@ -179,9 +182,9 @@ data class Product private constructor(
                     productId = id,
                     sequenceNumber = version + 1,
                     createdAt = updatedAt,
-                    translations,
+                    translations = validTranslations,
                     attributes = validAttributes,
-                    price = money
+                    price = validPrice
                 )
             }
         }

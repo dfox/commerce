@@ -11,6 +11,7 @@ import io.dfox.commerce.domain.catalog.attribute.AttributeRenamed
 import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
 import io.dfox.commerce.domain.catalog.attribute.AttributeVersionConflict
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.attribute.StreamsAttributeRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

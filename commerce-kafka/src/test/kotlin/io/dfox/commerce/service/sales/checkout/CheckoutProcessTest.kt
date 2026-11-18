@@ -1,15 +1,15 @@
 package io.dfox.commerce.service.sales.checkout
 
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAttributeRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsCartRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsCheckoutRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.attribute.StreamsAttributeRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.cart.StreamsCartRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.checkout.StreamsCheckoutRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsDeadLetterRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsInventoryRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsOrderRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsPaymentProcessor
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsReservationRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsRestockRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsInventoryRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.order.StreamsOrderRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsPaymentProcessor
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.StreamsProductRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsReservationRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsRestockRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import io.dfox.commerce.service.inventory.Inventory
 import io.dfox.commerce.service.catalog.search.ProductSearch
@@ -42,7 +42,6 @@ import io.dfox.commerce.domain.sales.cart.CartItemAdded
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.sales.cart.CartRepositoryError
 import io.dfox.commerce.domain.Money
-import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.inventory.ReleaseReason
 import io.dfox.commerce.domain.inventory.Reservation
 import io.dfox.commerce.domain.inventory.ReservationRequest

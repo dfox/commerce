@@ -16,6 +16,9 @@ import io.dfox.commerce.domain.sales.checkout.CheckoutVersionConflict
 import io.dfox.commerce.domain.sales.published.CheckoutPaid
 import io.dfox.commerce.infrastructure.messaging.CorrelationId
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsInventoryRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsPaymentProcessor
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.checkout.StreamsCheckoutRepository
 import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking

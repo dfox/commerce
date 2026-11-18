@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka
+package io.dfox.commerce.infrastructure.messaging.kafka.payments
 
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -7,6 +7,8 @@ import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
 import io.dfox.commerce.domain.payments.RefundAlreadyRecorded
 import io.dfox.commerce.domain.payments.RefundRepository
 import io.dfox.commerce.domain.payments.RefundRepositoryError
+import io.dfox.commerce.infrastructure.messaging.kafka.CommandReply
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 
 /** Each refund's outcome, saved through Kafka Streams to payments' topic, which is publishing it */
 class StreamsRefundRepository(private val aggregates: StreamsAggregates) : RefundRepository {

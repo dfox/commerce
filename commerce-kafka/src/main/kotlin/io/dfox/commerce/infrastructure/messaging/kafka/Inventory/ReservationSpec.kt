@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka
+package io.dfox.commerce.infrastructure.messaging.kafka.Inventory
 
 import io.dfox.commerce.domain.inventory.ActiveReservationExists
 import io.dfox.commerce.domain.inventory.Reservation
@@ -9,6 +9,8 @@ import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.infrastructure.avro.ReservationAvro
 import io.dfox.commerce.infrastructure.avro.StoredReservationAvro
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.kafka.AggregateSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.StateKeys
 
 /**
  * Reservations as commands, listed by when they expire while they're holding or held, so the sweep
@@ -37,15 +39,21 @@ internal object ReservationSpec {
         versionOf = Reservation::version,
         apply = { current, event ->
             if (event is ReservationRequested) {
-                Reservation.applyRequested(event)
-            }
-            else {
+                Reservation.Companion.applyRequested(event)
+            } else {
                 checkNotNull(current) { "${event.reservationId} was changed before it was requested" }.applyEvent(event)
             }
         },
         indexesOf = { reservation ->
             when (reservation.status) {
-                ReservationStatus.Holding, ReservationStatus.Active -> listOf(unboughtPlaceOf(ReservationCursor.of(reservation)))
+                ReservationStatus.Holding, ReservationStatus.Active -> listOf(
+                    unboughtPlaceOf(
+                        ReservationCursor.Companion.of(
+                            reservation
+                        )
+                    )
+                )
+
                 else -> emptyList()
             }
         },
@@ -55,8 +63,7 @@ internal object ReservationSpec {
                     ?.let(held::aggregate)
                     ?.takeIf { it.isOpenAt(event.createdAt) }
                     ?.let(::ActiveReservationExists)
-            }
-            else {
+            } else {
                 null
             }
         },

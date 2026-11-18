@@ -23,6 +23,8 @@ import io.dfox.commerce.domain.sales.published.ReturnAccepted
 import io.dfox.commerce.domain.sales.published.ReturnId
 import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.checkout.StreamsCheckoutRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.order.StreamsOrderRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

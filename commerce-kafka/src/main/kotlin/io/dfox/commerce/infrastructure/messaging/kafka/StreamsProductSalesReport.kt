@@ -3,6 +3,9 @@ package io.dfox.commerce.infrastructure.messaging.kafka
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.ProductSalesTopology
+import io.dfox.commerce.infrastructure.messaging.kafka.reporting.ReportKeys
+import io.dfox.commerce.infrastructure.messaging.kafka.reporting.ReportReads
 import io.dfox.commerce.service.reporting.ProductSalesCursor
 import io.dfox.commerce.service.reporting.ProductSalesReport
 import io.dfox.commerce.service.reporting.SalesSummary
@@ -56,7 +59,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * The sales report on Kafka Streams. [ProductSalesTopology] does the counting. This runs it, and answers reads from the report it
+ * The sales report on Kafka Streams. [io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.ProductSalesTopology] does the counting. This runs it, and answers reads from the report it
  * writes, which every node keeps a copy of.
  *
  * A rebuild runs the topology again under a new application ID, a generation, which reads sales'

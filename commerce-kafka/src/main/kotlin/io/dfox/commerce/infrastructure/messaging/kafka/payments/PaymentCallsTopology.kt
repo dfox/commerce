@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka
+package io.dfox.commerce.infrastructure.messaging.kafka.payments
 
 import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.getOrThrow
@@ -14,6 +14,9 @@ import io.dfox.commerce.infrastructure.avro.PaymentWebhookAvro
 import io.dfox.commerce.infrastructure.avro.RemoteAvro
 import io.dfox.commerce.infrastructure.avro.StoredMoneyAvro
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.kafka.AggregatesTopology
+import io.dfox.commerce.infrastructure.messaging.kafka.CommandReply
+import io.dfox.commerce.infrastructure.messaging.kafka.TYPE_HEADER
 import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import io.dfox.commerce.infrastructure.payments.fake.PaymentRecords
 import kotlinx.coroutines.runBlocking
@@ -27,7 +30,7 @@ import kotlin.time.Instant
 
 /**
  * The fake payment processor's calls, on Kafka Streams. A call goes to the partition of what it's
- * about, keyed as its webhook will be, and the task that owns it answers it as [FakeProcessorRules]
+ * about, keyed as its webhook will be, and the task that owns it answers it as [io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules]
  * says, from the records in its store, one call at a time, so calls about the same payment take
  * turns. A new webhook goes to its topic, which is the processor's record, in the same transaction
  * as the records it changes and the answer, so a call is answered and recorded once.
@@ -104,7 +107,7 @@ internal object PaymentCallsTopology {
             if (webhook.isNew) {
                 save(record, webhook.event)
             }
-            val reply = CommandReply.Answered(FakeProcessorRules.answerOf(webhook.event))
+            val reply = CommandReply.Answered(FakeProcessorRules.Companion.answerOf(webhook.event))
             write(record, AggregatesTopology.repliesTopic(prefix), AggregatesTopology.requestOf(record, name), reply.encoded().toByteArray())
         }
 

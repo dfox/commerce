@@ -13,6 +13,7 @@ import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.payments.RefundExceedsCapture
 import io.dfox.commerce.domain.payments.RefundRefused
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsPaymentProcessor
 import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

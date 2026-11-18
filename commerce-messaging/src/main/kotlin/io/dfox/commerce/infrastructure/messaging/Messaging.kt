@@ -2,6 +2,8 @@ package io.dfox.commerce.infrastructure.messaging
 
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.andThen
+import com.github.michaelbull.result.toResultOr
 import io.dfox.commerce.domain.operations.deadletter.DeadLetter
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterRepository
 import io.dfox.commerce.service.MessagingStatus
@@ -24,6 +26,12 @@ class Messaging(
     private val deadLetters: DeadLetterRepository
 ) : SubscriptionMonitor, DeadLetterReplayer {
 
+    private companion object {
+        // Longer than a record takes to reach a reader, and far shorter than a retry waits by default
+        val SETTLED_AFTER = 150.milliseconds
+        val SETTLE_POLL = 5.milliseconds
+    }
+
     override suspend fun findStatus(): MessagingStatus {
         val waiting = deadLetters.countWaiting()
         return MessagingStatus(
@@ -44,8 +52,8 @@ class Messaging(
     // A subscription can be renamed or removed by a later version, leaving its dead letters behind
     override suspend fun replay(deadLetter: DeadLetter): Result<Unit, ReplayFailure> =
         subscriptions.firstOrNull { it.name == deadLetter.subscription }
-            ?.replay(deadLetter.position)
-            ?: Err(ReplayFailure("No subscription is named ${deadLetter.subscription}"))
+            .toResultOr { ReplayFailure("No subscription is named ${deadLetter.subscription}") }
+            .andThen { it.replay(deadLetter.position) }
 
     fun launchIn(scope: CoroutineScope): List<Job> = subscriptions.map { it.launchIn(scope) }
 
@@ -75,12 +83,5 @@ class Messaging(
                 delay(SETTLE_POLL)
             }
         }
-    }
-
-    private companion object {
-        // Longer than a record takes to reach a reader, and far shorter than a retry waits by default
-        val SETTLED_AFTER = 150.milliseconds
-
-        val SETTLE_POLL = 5.milliseconds
     }
 }

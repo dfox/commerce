@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka
+package io.dfox.commerce.infrastructure.messaging.kafka.Inventory
 
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -8,6 +8,8 @@ import io.dfox.commerce.domain.inventory.RestockRepositoryError
 import io.dfox.commerce.domain.inventory.StockAlreadyReturned
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
+import io.dfox.commerce.infrastructure.messaging.kafka.CommandReply
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 
 /** Each finished restock, saved through Kafka Streams to inventory's topic, which is publishing it */
 class StreamsRestockRepository(private val aggregates: StreamsAggregates) : RestockRepository {

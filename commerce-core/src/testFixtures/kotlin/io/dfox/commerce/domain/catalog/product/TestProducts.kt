@@ -77,7 +77,7 @@ private fun productCreated(
 /** The event that changes only [product]'s price, or null if it's that price already */
 private fun updatePrice(product: Product, priceMinorUnits: Long): ProductEvent? =
     product.update(
-        texts = product.translations.toInput(),
+        translations = product.translations.toInput(),
         attributes = product.attributes.toInput(),
         price = cents(priceMinorUnits),
         updatedAt = savedAt

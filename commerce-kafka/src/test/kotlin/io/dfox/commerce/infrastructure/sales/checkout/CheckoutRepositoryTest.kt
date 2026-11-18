@@ -1,6 +1,6 @@
 package io.dfox.commerce.infrastructure.sales.checkout
 
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsCheckoutRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.checkout.StreamsCheckoutRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import kotlin.test.AfterTest
 import com.github.michaelbull.result.unwrap

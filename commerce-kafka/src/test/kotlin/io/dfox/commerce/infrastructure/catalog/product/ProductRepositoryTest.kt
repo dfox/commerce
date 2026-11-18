@@ -1,6 +1,6 @@
 package io.dfox.commerce.infrastructure.catalog.product
 
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.StreamsProductRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import kotlin.test.AfterTest
 import io.dfox.commerce.domain.catalog.product.sku

@@ -117,6 +117,8 @@ tasks.test {
 // One report across every module, since the repositories are tested where they're implemented, and
 // the routes through the whole application, whose suite's coverage is included once it has run
 tasks.named<JacocoReport>("testCodeCoverageReport") {
+    // Run after the suite when both are asked for, without making every report wait for it
+    mustRunAfter(tasks.named("integrationTest"))
     executionData(fileTree(layout.buildDirectory.dir("jacoco")).include("integrationTest.exec"))
     val classes = classDirectories.from.toList()
     // The collect overloads only pass their results on to the list version, which has the tests

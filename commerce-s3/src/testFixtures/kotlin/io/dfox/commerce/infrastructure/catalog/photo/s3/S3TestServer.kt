@@ -6,13 +6,15 @@ import org.testcontainers.utility.DockerImageName
 import java.time.Duration
 import kotlin.uuid.Uuid
 
+
 /** One SeaweedFS, in a container, shared by every test in the run. Testcontainers removes it when the run ends. */
 object S3TestServer {
     private const val PORT = 8333
     const val ACCESS_KEY = "commerce"
     const val SECRET_KEY = "commerce-secret"
+    const val DOCKER_IMAGE_NAME = "chrislusf/seaweedfs:4.51"
 
-    private val seaweed = GenericContainer(DockerImageName.parse("chrislusf/seaweedfs:4.51"))
+    private val seaweed = GenericContainer(DockerImageName.parse(DOCKER_IMAGE_NAME))
         .withExposedPorts(PORT)
         .withCommand("server", "-dir=/data", "-s3", "-master.volumeSizeLimitMB=64")
         // Only requests signed with these keys are let in, so the tests check the signing too

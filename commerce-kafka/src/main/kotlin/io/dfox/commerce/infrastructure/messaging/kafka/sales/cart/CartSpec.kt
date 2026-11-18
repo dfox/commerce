@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka
+package io.dfox.commerce.infrastructure.messaging.kafka.sales.cart
 
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartCreated
@@ -7,6 +7,8 @@ import io.dfox.commerce.domain.sales.cart.CartExpired
 import io.dfox.commerce.infrastructure.avro.CartAvro
 import io.dfox.commerce.infrastructure.avro.StoredCartAvro
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.kafka.AggregateSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.StateKeys
 import kotlin.time.Instant
 
 /**

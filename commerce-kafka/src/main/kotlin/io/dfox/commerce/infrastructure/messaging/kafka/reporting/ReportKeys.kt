@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka
+package io.dfox.commerce.infrastructure.messaging.kafka.reporting
 
 import io.dfox.commerce.domain.catalog.published.ProductId
 import kotlin.uuid.Uuid

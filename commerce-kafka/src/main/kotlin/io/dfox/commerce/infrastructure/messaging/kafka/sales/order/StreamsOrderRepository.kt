@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka
+package io.dfox.commerce.infrastructure.messaging.kafka.sales.order
 
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -14,6 +14,9 @@ import io.dfox.commerce.domain.sales.order.OrderRepositoryError
 import io.dfox.commerce.domain.sales.order.OrderVersionConflict
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.ReturnId
+import io.dfox.commerce.infrastructure.messaging.kafka.CommandReply
+import io.dfox.commerce.infrastructure.messaging.kafka.StateKeys
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 
 /** Orders saved through Kafka Streams, read from this node's copy of every order */
 class StreamsOrderRepository(private val aggregates: StreamsAggregates) : OrderRepository {

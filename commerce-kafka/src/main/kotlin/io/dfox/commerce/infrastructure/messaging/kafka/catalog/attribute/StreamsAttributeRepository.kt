@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka
+package io.dfox.commerce.infrastructure.messaging.kafka.catalog.attribute
 
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -13,6 +13,9 @@ import io.dfox.commerce.domain.catalog.attribute.AttributeNotFound
 import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
 import io.dfox.commerce.domain.catalog.attribute.AttributeRepositoryError
 import io.dfox.commerce.domain.catalog.attribute.AttributeVersionConflict
+import io.dfox.commerce.infrastructure.messaging.kafka.CommandReply
+import io.dfox.commerce.infrastructure.messaging.kafka.StateKeys
+import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 
 /**
  * Attributes saved through Kafka Streams: a save is a command, which the task that owns the
@@ -33,7 +36,7 @@ class StreamsAttributeRepository(private val aggregates: StreamsAggregates) : At
             StateKeys.indexOf(StateKeys.soonestFirst(AttributeSpec.OLDEST_FIRST, cursor.createdAt, cursor.attributeId.toString())) + "\u0000"
         } ?: StateKeys.firstOf(AttributeSpec.OLDEST_FIRST)
         val attributes = aggregates.findBetween(spec, from, StateKeys.lastOf(AttributeSpec.OLDEST_FIRST), size + 1)
-        return Page.of(attributes.asSequence(), size, AttributeCursor::of)
+        return Page.Companion.of(attributes.asSequence(), size, AttributeCursor.Companion::of)
     }
 
     override suspend fun save(event: AttributeEvent): Result<Unit, AttributeRepositoryError> =
@@ -41,7 +44,13 @@ class StreamsAttributeRepository(private val aggregates: StreamsAggregates) : At
             CommandReply.Accepted -> Ok(Unit)
             CommandReply.AlreadyExists -> Err(AttributeAlreadyExists(event.attributeId))
             CommandReply.NotFound -> Err(AttributeNotFound(event.attributeId))
-            is CommandReply.Conflict -> Err(AttributeVersionConflict(event.attributeId, reply.current, event.sequenceNumber))
+            is CommandReply.Conflict -> Err(
+                AttributeVersionConflict(
+                    event.attributeId,
+                    reply.current,
+                    event.sequenceNumber
+                )
+            )
             is CommandReply.Duplicate -> throw IllegalStateException("An attribute claims no unique keys, but ${reply.key} was taken")
             is CommandReply.Refused -> throw IllegalStateException("An attribute refused its own event: ${reply.reason}")
             // Only other kinds of save get these

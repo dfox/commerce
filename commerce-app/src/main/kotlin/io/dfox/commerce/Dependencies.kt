@@ -3,17 +3,17 @@ package io.dfox.commerce
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.composite.CompositeMeterRegistry
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAttributeRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsCartRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsCheckoutRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.attribute.StreamsAttributeRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.cart.StreamsCartRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.checkout.StreamsCheckoutRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsDeadLetterRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsInventoryRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsOrderRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsPaymentProcessor
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsRefundRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsReservationRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsRestockRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsInventoryRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.order.StreamsOrderRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsPaymentProcessor
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.StreamsProductRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsRefundRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsReservationRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsRestockRepository
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.inventory.ReservationRepository
 import io.dfox.commerce.domain.inventory.RestockRepository
@@ -190,15 +190,30 @@ class Dependencies(
 
     val eventLogger = EventLogger(topics.all)
 
-    val cartExpiry = PeriodicJob("cart-expiry", cartExpiryInterval, serviceLog("jobs"), meters = meters) {
+    val cartExpiry = PeriodicJob(
+        name = "cart-expiry",
+        interval = cartExpiryInterval,
+        serviceLog = serviceLog("jobs"),
+        meters = meters
+    ) {
         onSweeper { val _ = cartService.expireCarts() }
     }
 
-    val completionRecovery = PeriodicJob("completion-recovery", jobInterval, serviceLog("jobs"), meters = meters) {
+    val completionRecovery = PeriodicJob(
+        name = "completion-recovery",
+        interval = jobInterval,
+        serviceLog = serviceLog("jobs"),
+        meters = meters
+    ) {
         onSweeper { val _ = checkoutService.recoverCompletions() }
     }
 
-    val reservationExpiry = PeriodicJob("reservation-expiry", jobInterval, serviceLog("jobs"), meters = meters) {
+    val reservationExpiry = PeriodicJob(
+        name = "reservation-expiry",
+        interval = jobInterval,
+        serviceLog = serviceLog("jobs"),
+        meters = meters
+    ) {
         onSweeper { val _ = checkoutService.expireReservations() }
     }
 

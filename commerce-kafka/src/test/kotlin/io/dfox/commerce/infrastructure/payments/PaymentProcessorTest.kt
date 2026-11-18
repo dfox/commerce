@@ -1,7 +1,7 @@
 package io.dfox.commerce.infrastructure.payments
 
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsPaymentProcessor
+import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsPaymentProcessor
 import kotlin.test.AfterTest
 import io.dfox.commerce.domain.payments.CaptureNotFound
 import io.dfox.commerce.domain.payments.RefundRefused

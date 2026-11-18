@@ -24,7 +24,8 @@ class S3PhotoStoreTest {
     @AfterTest
     fun closeStores() = stores.forEach { it.close() }
 
-    private fun store(config: S3Config = S3TestServer.config(bucket = "test-${Uuid.random()}")) = S3PhotoStore(config).also { stores.add(it) }
+    private fun store(config: S3Config = S3TestServer.config(bucket = "test-${Uuid.random()}")) =
+        S3PhotoStore(config).also { stores.add(it) }
 
     // The smallest file a PNG can start with, and some bytes after it
     private val png = Photo.of(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) + ByteArray(1000) { it.toByte() }).unwrap()
@@ -54,7 +55,7 @@ class S3PhotoStoreTest {
     }
 
     @Test
-    fun testAStoreMadeAgainOnTheSameBucketFindsWhatWasSaved() = runBlocking {
+    fun testAStoreMadeAgainOnTheSameBucketFindsWhatWasSaved(): Unit = runBlocking {
         val config = S3TestServer.config(bucket = "test-${Uuid.random()}")
         val id = PhotoId.random()
         store(config).save(id, png)

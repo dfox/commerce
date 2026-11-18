@@ -8,6 +8,8 @@ import io.dfox.commerce.infrastructure.avro.AvroCodec
 import io.dfox.commerce.infrastructure.avro.SalesAvro
 import io.dfox.commerce.infrastructure.messaging.EventConsumer
 import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.ProductSalesTopology
+import io.dfox.commerce.infrastructure.messaging.kafka.reporting.ReportReads
 import io.dfox.commerce.service.reporting.ProductSalesCursor
 import io.dfox.commerce.service.reporting.ProductSalesReport
 import io.dfox.commerce.service.reporting.SalesSummary
@@ -65,7 +67,8 @@ internal class DrivenProductSalesReport(private val sales: EventLog<SalesIntegra
     override suspend fun findPage(after: ProductSalesCursor?, size: Int): Page<SoldProduct, ProductSalesCursor> =
         caughtUp { ReportReads.findPage(driver.getKeyValueStore(ProductSalesTopology.REPORT_STORE), after, size) }
 
-    override suspend fun findSummary(): SalesSummary = caughtUp { ReportReads.summaryOf(driver.getKeyValueStore(ProductSalesTopology.REPORT_STORE)) }
+    override suspend fun findSummary(): SalesSummary = caughtUp { ReportReads.summaryOf(driver.getKeyValueStore(
+        ProductSalesTopology.REPORT_STORE)) }
 
     override suspend fun rebuild(): SalesSummary {
         reading.withLock {

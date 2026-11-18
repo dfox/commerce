@@ -105,6 +105,7 @@ class Seeder(
             IllegalStateException("Seed SKU ${product.sku} isn't valid: $error")
         }
         val id = productRepository.newId(sku)
+
         val created = Product.create(
             id = id,
             sku = product.sku,
@@ -113,6 +114,7 @@ class Seeder(
             price = BigDecimal.valueOf(product.priceMinorUnits, 2),
             createdAt = clock()
         ).getOrThrow { error -> IllegalStateException("Seed product ${product.sku} isn't valid: $error") }
+
         val seeded = productRepository.save(created).map { id }.getOrElse { error ->
             when (error) {
                 // Seeded by an earlier start
@@ -121,6 +123,7 @@ class Seeder(
                 else -> throw IllegalStateException("Seed product ${product.sku} couldn't be saved: $error")
             }
         }
+
         if (seeded != null) {
             seedPhoto(seeded, product.photo)
             seed.stockBySku[product.sku]?.let { quantity ->
@@ -143,13 +146,17 @@ class Seeder(
             }
             photoStore.save(photo.id, bytes)
         }
+
         val product = productRepository.findById(id) ?: throw IllegalStateException("Product $id was seeded but isn't there")
+
         if (photo.id in product.photos) {
             return
         }
+
         val added = product.addPhoto(photo.id, clock()).getOrThrow { error ->
             IllegalStateException("Seed photo ${photo.key} couldn't be added to ${product.sku}: $error")
         }
+
         val _ = productRepository.save(added).onErr { error ->
             if (error !is ProductVersionConflict) {
                 throw IllegalStateException("Seed photo ${photo.key} couldn't be saved on ${product.sku}: $error")

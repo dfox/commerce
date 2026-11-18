@@ -54,7 +54,9 @@ class TopicEntityEvents(
         val stream = log.streamOfKey(key)
         return log.readAll(streams = { it == stream })
             .filter { record -> record.key == key }
-            .mapNotNull { record -> record.event.onErr { error -> serviceLog.recordError(error) }.get() }
+            .mapNotNull { record ->
+                record.event.onErr { error -> serviceLog.recordError(error) }.get()
+            }
             .toList()
     }
 }

@@ -1,12 +1,12 @@
 package io.dfox.commerce.service.sales.order
 
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsDeadLetterRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsInventoryRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsOrderRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsPaymentProcessor
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsRefundRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsReservationRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.StreamsRestockRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsInventoryRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.order.StreamsOrderRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsPaymentProcessor
+import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsRefundRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsReservationRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsRestockRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import io.dfox.commerce.service.inventory.Inventory
 import kotlin.test.AfterTest

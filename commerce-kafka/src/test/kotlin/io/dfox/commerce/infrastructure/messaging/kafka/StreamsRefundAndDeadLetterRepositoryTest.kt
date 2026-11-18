@@ -9,6 +9,7 @@ import io.dfox.commerce.domain.operations.deadletter.DismissalReason
 import io.dfox.commerce.domain.payments.RefundAlreadyRecorded
 import io.dfox.commerce.domain.payments.published.RefundRejected
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsRefundRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
