@@ -30,7 +30,7 @@ import kotlin.time.Instant
 
 /**
  * What a person does with the dead letters. A subscription giving up on a record, and handling it
- * once it's replayed, is tested in commerce-app's integrated suite, as DeadLetterReplayTest.
+ * once it's replayed, is tested on a real log in commerce-kafka, as DeadLetterReplayTest.
  */
 class DeadLetterServiceTest {
 

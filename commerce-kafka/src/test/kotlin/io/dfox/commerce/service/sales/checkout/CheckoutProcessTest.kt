@@ -1,22 +1,12 @@
 package io.dfox.commerce.service.sales.checkout
 
-import io.dfox.commerce.infrastructure.paymentProcessor
-import io.dfox.commerce.infrastructure.productRepository
-import io.dfox.commerce.infrastructure.orderRepository
-import io.dfox.commerce.infrastructure.checkoutRepository
-import io.dfox.commerce.infrastructure.messaging.runUntilSettled
-import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
-import io.dfox.commerce.infrastructure.deadLetterRepository
-import io.dfox.commerce.infrastructure.reservationRepository
-import io.dfox.commerce.infrastructure.inventoryRepository
-import io.dfox.commerce.infrastructure.cartRepository
-import io.dfox.commerce.infrastructure.attributeRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
+import io.dfox.commerce.service.inventory.Inventory
+import io.dfox.commerce.service.catalog.search.ProductSearch
+import io.mockk.mockk
 import kotlin.test.AfterTest
-import io.dfox.commerce.infrastructure.TestServers
-import io.dfox.commerce.infrastructure.catalog.search.CaughtUpProductSearch
 import io.dfox.commerce.domain.payments.PaymentFailed
 import io.dfox.commerce.infrastructure.payments.sent
-import io.dfox.commerce.infrastructure.payments.webhooks
 import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.Subscription
@@ -41,7 +31,6 @@ import io.dfox.commerce.domain.sales.cart.CartEvent
 import io.dfox.commerce.domain.sales.cart.CartItemAdded
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.sales.cart.CartRepositoryError
-import io.dfox.commerce.infrastructure.inventory.testInventory
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.inventory.ReleaseReason
@@ -84,10 +73,11 @@ import io.dfox.commerce.service.ServiceEvent
  */
 class CheckoutProcessTest {
 
-    private val servers = TestServers(partitions = 1)
+    private val logs = TestLogs(partitions = 1)
+    private val aggregates = logs.aggregates()
 
     @AfterTest
-    fun closeServers() = servers.close()
+    fun closeLogs() = logs.close()
 
     private val cartId = CartId.random()
     private val productA = ProductId.random()
@@ -97,14 +87,14 @@ class CheckoutProcessTest {
     private val afterExpiry = startedAt + holdDuration + 1.minutes
     private var time = startedAt
 
-    private val productsLog = servers.log(TopicSpecs.products)
-    private val productRepository = servers.productRepository()
-    private val productSearch = CaughtUpProductSearch(productsLog, productRepository, servers.searchIndex(IndexedProductSearch.SORTS))
-    private val items = servers.inventoryRepository()
-    private val reservations = servers.reservationRepository()
-    private val inventory = servers.testInventory(items, reservations) { time }
-    private val salesLog = servers.log(TopicSpecs.sales)
-    private val checkoutRepository = servers.checkoutRepository()
+    private val productRepository = aggregates.productRepository
+    // Changing a cart never searches, so the cart service only needs a stand-in for the search
+    private val productSearch = mockk<ProductSearch>()
+    private val items = aggregates.inventoryRepository
+    private val reservations = aggregates.reservationRepository
+    private val inventory = Inventory(items, reservations, aggregates.restockRepository) { time }
+    private val salesLog = logs.log(TopicSpecs.sales)
+    private val checkoutRepository = aggregates.checkoutRepository
     private val serviceLog = RecordingServiceLog()
 
     /** How inventory sells paid-for stock: it hears of each paid checkout through sales' log */
@@ -114,12 +104,12 @@ class CheckoutProcessTest {
                 InventoryService(inventory, serviceLog) { time }.handle(event)
             }
         ),
-        deadLetters = servers.deadLetterRepository()
+        deadLetters = aggregates.deadLetterRepository
     )
-    private val orderRepository = servers.orderRepository()
-    private val webhooks = servers.webhooks()
-    private val paymentProcessor = servers.paymentProcessor()
-    private val cartRepository = InterleavingCartRepository(servers.cartRepository())
+    private val orderRepository = aggregates.orderRepository
+    private val webhooks = logs.log(TopicSpecs.paymentWebhooks)
+    private val paymentProcessor = aggregates.paymentProcessor
+    private val cartRepository = InterleavingCartRepository(aggregates.cartRepository)
     private val service = CheckoutService(
         cartRepository,
         productRepository,
@@ -354,7 +344,7 @@ class CheckoutProcessTest {
         return CheckoutService(
             cartRepository,
             productRepository,
-            inventory = servers.testInventory(items, racing) { time },
+            inventory = Inventory(items, racing, aggregates.restockRepository) { time },
             checkoutRepository,
             orderRepository,
             paymentProcessor,
@@ -425,7 +415,7 @@ class CheckoutProcessTest {
 
     /** Changes the cart as another request would, with its own clock */
     private fun cartService(checkouts: CheckoutRepository = checkoutRepository, at: Instant) =
-        CartService(cartRepository, productRepository, servers.attributeRepository(), productSearch, inventory, checkouts, serviceLog) { at }
+        CartService(cartRepository, productRepository, aggregates.attributeRepository, productSearch, inventory, checkouts, serviceLog) { at }
 
     @Test
     fun testCompleteFailsAfterACartChangeLetGoOfTheExpiredCheckout() = runBlocking {

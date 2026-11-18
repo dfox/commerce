@@ -3,30 +3,20 @@ package io.dfox.commerce
 import kotlin.time.Duration.Companion.days
 import io.dfox.commerce.infrastructure.messaging.topics
 import io.dfox.commerce.infrastructure.cartRepository
-import io.dfox.commerce.infrastructure.reservationRepository
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.TestServers
-import io.dfox.commerce.domain.sales.published.CheckoutId
-import io.dfox.commerce.domain.sales.checkout.CheckoutNotFound
-import io.dfox.commerce.domain.catalog.product.ProductNotFound as DomainProductNotFound
-import io.dfox.commerce.domain.sales.cart.CartNotFound as DomainCartNotFound
 import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.sales.published.OrderId
-import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.sales.cart.CartCreated
-import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.sales.order.Order
 import io.dfox.commerce.domain.sales.order.OrderLine
 import io.dfox.commerce.service.now
-import io.dfox.commerce.service.sales.cart.CartServiceError.CartRefused
-import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutRefused
-import io.dfox.commerce.service.backoffice.AdminServiceError.ProductRefused
 import kotlinx.coroutines.flow.first
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.types
@@ -40,11 +30,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
-import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.sales.cart.Cart
-import io.dfox.commerce.domain.sales.cart.CartCursor
-import io.dfox.commerce.infrastructure.inventory.failingSweeps
 
 /** What reaches the topics once [Dependencies] has wired everything together */
 class EventsTest {
@@ -102,25 +88,6 @@ class EventsTest {
     }
 
     @Test
-    fun testEveryServicesErrorsReachTheOperationsTopicUnderItsName() = runBlocking {
-        val dependencies = servers.dependencies().seeded()
-        val unknownCart = CartId.random()
-        val unknownCheckout = CheckoutId.random()
-        val unknownProduct = ProductId.random()
-
-        val cartError = dependencies.cartService.findCart(unknownCart).getError()
-        val checkoutError = dependencies.checkoutService.cancel(unknownCheckout).getError()
-        val adminError = dependencies.adminService.receiveStock(unknownProduct, 1).getError()
-
-        assertEquals(CartRefused(DomainCartNotFound(unknownCart)), cartError)
-        assertEquals(CheckoutRefused(CheckoutNotFound(unknownCheckout)), checkoutError)
-        assertEquals(ProductRefused(DomainProductNotFound(unknownProduct)), adminError)
-        val records = dependencies.topics.operations.readAll().toList()
-        assertEquals(setOf("cart", "checkout", "admin"), records.map { it.key }.toSet())
-        assertEquals(listOf("CartRefused", "CheckoutRefused", "ProductRefused"), dependencies.topics.operations.types().sorted())
-    }
-
-    @Test
     fun testEventsFromBackgroundJobsReachTheOperationsTopic() = runBlocking {
         val dependencies = Dependencies(
             topics = servers.topics(),
@@ -136,52 +103,6 @@ class EventsTest {
         val job = dependencies.cartExpiry.launchIn(this)
         dependencies.topics.operations.await("CartsExpired")
         job.cancel()
-    }
-
-    @Test
-    fun testErrorsFromBackgroundJobsReachTheOperationsTopic() = runBlocking {
-        val cartRepository = object : CartRepository by servers.cartRepository() {
-            override suspend fun findDue(at: Instant, after: CartCursor?, size: Int): Page<Cart, CartCursor> =
-                throw IllegalStateException("Sweep failed")
-        }
-        val dependencies = Dependencies(
-            topics = servers.topics(),
-            searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
-            photoStore = servers.photoStore,
-            aggregates = servers.aggregates,
-            salesReport = servers.salesReport,
-            cartRepository = cartRepository,
-            reservationRepository = failingSweeps(IllegalStateException("Sweep failed"), servers.reservationRepository()),
-            jobInterval = 1.milliseconds,
-            cartExpiryInterval = 1.milliseconds
-        ).seeded()
-
-        val cartExpiry = dependencies.cartExpiry.launchIn(this)
-        val expiry = dependencies.reservationExpiry.launchIn(this)
-        dependencies.topics.operations.await("CartExpiryFailed")
-        dependencies.topics.operations.await("CheckoutExpiryFailed")
-        cartExpiry.cancel()
-        expiry.cancel()
-    }
-
-    @Test
-    fun testABackgroundFailureIsReportedOnce() = runBlocking {
-        val cartRepository = object : CartRepository by servers.cartRepository() {
-            override suspend fun findDue(at: Instant, after: CartCursor?, size: Int): Page<Cart, CartCursor> =
-                throw IllegalStateException("Sweep failed")
-        }
-        val dependencies = Dependencies(
-            topics = servers.topics(),
-            searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
-            photoStore = servers.photoStore,
-            aggregates = servers.aggregates,
-            salesReport = servers.salesReport,
-            cartRepository = cartRepository
-        ).seeded()
-
-        val _ = dependencies.cartService.expireCarts()
-
-        assertEquals(listOf("CartExpiryFailed"), dependencies.topics.operations.types())
     }
 
     @Test

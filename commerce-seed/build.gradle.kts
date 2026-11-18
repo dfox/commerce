@@ -8,6 +8,9 @@ dependencies {
     api(project(":commerce-infrastructure"))
     // The catalog to seed is a JSON resource
     implementation(libs.jackson.module.kotlin)
+
+    // The seeder is tested against mocks of the repositories and stores it saves through
+    testImplementation(testFixtures(project(":commerce-core")))
 }
 
 tasks.test {

@@ -87,6 +87,7 @@ import io.ktor.server.testing.testApplication
 import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.slot
+import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -147,6 +148,44 @@ class AdminRoutingTest {
 
         assertEquals(HttpStatusCode.Created, response.status)
         assertEquals(lamp.id.toString(), commerceObjectMapper.readTree(response.bodyAsText())["id"].asText())
+    }
+
+    @Test
+    fun testAPriceIsReadAndSentExactlyFarBeyondWhatAJavaScriptNumberHolds() = routeTest {
+        val price = BigDecimal("123456789012345678.99")
+        val dear = Product.applyCreate(
+            Product.create(lamp.id, "LAMP-1", mapOf("en" to ProductTextInput("Lamp", "A lamp")), emptyMap(), price, at).unwrap()
+        )
+        coEvery { services.adminService.createProduct("LAMP-1", any(), emptyMap(), price) } returns
+            Ok(AdminProductView(dear, StockLevel(0, 0), attributes = emptyMap()))
+
+        val response = sendJson("/admin/products", productJson.replace("\"10.00\"", "\"123456789012345678.99\""))
+
+        assertEquals(HttpStatusCode.Created, response.status)
+        assertEquals("123456789012345678.99", commerceObjectMapper.readTree(response.bodyAsText())["price"]["amount"].asText())
+    }
+
+    @Test
+    fun testAPriceThatIsntANumberIsABadRequest() = routeTest {
+        assertEquals(HttpStatusCode.BadRequest, sendJson("/admin/products", productJson.replace("\"10.00\"", "\"lots\"")).status)
+    }
+
+    @Test
+    fun testAProductForEditingHasEveryTranslationAsWellAsTheReadersName() = routeTest {
+        coEvery { services.adminService.findProduct(lamp.id) } returns Ok(lampView)
+
+        val product = commerceObjectMapper.readTree(client.get("/admin/products/${lamp.id}") { header(HttpHeaders.AcceptLanguage, "es") }.bodyAsText())
+
+        assertEquals("Lámpara", product["name"].asText())
+        assertEquals(setOf("en", "es"), product["translations"].fieldNames().asSequence().toSet())
+        assertEquals("Lamp", product["translations"]["en"]["name"].asText())
+    }
+
+    @Test
+    fun testACursorThatCantBeReadIsABadRequest() = routeTest {
+        assertEquals(HttpStatusCode.BadRequest, client.get("/admin/products?after=not%20a%20cursor!").status)
+        assertEquals(HttpStatusCode.BadRequest, client.get("/admin/orders?after=not%20a%20cursor!").status)
+        assertEquals(HttpStatusCode.BadRequest, client.get("/admin/sales?after=not%20a%20cursor!").status)
     }
 
     @Test

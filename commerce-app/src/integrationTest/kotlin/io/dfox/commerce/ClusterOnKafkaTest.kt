@@ -7,9 +7,7 @@ import io.dfox.commerce.infrastructure.catalog.photo.s3.S3TestServer
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchIndex
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchConfig
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
-import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
-import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartId
@@ -20,23 +18,13 @@ import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductSalesReport
 import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 import io.dfox.commerce.service.now
-import io.dfox.commerce.service.sales.checkout.CheckoutServiceError
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import java.math.BigDecimal
 import java.net.ServerSocket
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -103,19 +91,6 @@ class ClusterOnKafkaTest {
 
     private val paying = PaymentMethod(FakeProcessorRules.SUCCEEDS)
 
-    private val client = HttpClient.newHttpClient()
-
-    private suspend fun CommerceNode.address() = "http://localhost:${server.engine.resolvedConnectors().first().port}"
-
-    /** A POST of [body], as JSON, to [path] on this node, as the balancer would send it */
-    private suspend fun CommerceNode.post(path: String, body: String = ""): HttpResponse<String> {
-        val request = HttpRequest.newBuilder(URI.create("${address()}$path"))
-            .POST(HttpRequest.BodyPublishers.ofString(body))
-            .header("Content-Type", "application/json")
-            .build()
-        return client.send(request, HttpResponse.BodyHandlers.ofString())
-    }
-
     @Test
     fun testAPurchaseThroughOneNodeOfACartAndStockOnBothIsPaidForAndItsStockSold() = runBlocking {
         val (first, second) = twoNodes()
@@ -168,29 +143,5 @@ class ClusterOnKafkaTest {
         val checkout = first.dependencies.checkoutService.start(cartId).unwrap().checkout
         val completed = first.dependencies.checkoutService.complete(checkout.id, paying).unwrap()
         assertEquals(2, completed.checkout.lines.size)
-    }
-
-    @Test
-    fun testTwoNodesSellingTheLastUnitAtOnceSellItOnce() = runBlocking(Dispatchers.Default) {
-        val (first, second) = twoNodes()
-        val product = first.dependencies.adminService
-            .createProduct(
-                sku = "LAST-1",
-                texts = mapOf("en" to ProductTextInput("Lamp", "The last lamp")),
-                attributes = emptyMap(),
-                price = BigDecimal("10.00")
-            )
-            .unwrap().product.id
-        val _ = first.dependencies.adminService.receiveStock(product, 1).unwrap()
-        val carts = listOf(newCart(through = first), newCart(through = second))
-        carts.forEach { cartId -> val _ = first.dependencies.cartService.addItem(cartId, product, 1).unwrap() }
-
-        val started = listOf(first to carts[0], second to carts[1])
-            .map { (node, cartId) -> async { node.dependencies.checkoutService.start(cartId) } }
-            .awaitAll()
-
-        assertEquals(1, started.count { it.isOk })
-        val _ = assertIs<CheckoutServiceError.InsufficientStock>(started.firstNotNullOf { it.getError() })
-        assertEquals(1, second.dependencies.inventoryRepository.findItem(product)?.reserved)
     }
 }

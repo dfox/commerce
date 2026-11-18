@@ -1,13 +1,8 @@
 package io.dfox.commerce.service.sales.order
 
-import io.dfox.commerce.infrastructure.inventoryRepository
-import io.dfox.commerce.infrastructure.paymentProcessor
-import io.dfox.commerce.infrastructure.refundRepository
-import io.dfox.commerce.infrastructure.restockRepository
-import io.dfox.commerce.infrastructure.orderRepository
-import io.dfox.commerce.infrastructure.deadLetterRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
+import io.dfox.commerce.service.inventory.Inventory
 import kotlin.test.AfterTest
-import io.dfox.commerce.infrastructure.TestServers
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.unwrap
@@ -29,12 +24,10 @@ import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.Messaging
 import io.dfox.commerce.infrastructure.messaging.Subscription
-import io.dfox.commerce.infrastructure.inventory.testInventory
 import io.dfox.commerce.infrastructure.payments.paid
 import io.dfox.commerce.infrastructure.payments.refundFailingCard
 import io.dfox.commerce.infrastructure.payments.sent
 import io.dfox.commerce.infrastructure.payments.succeedingCard
-import io.dfox.commerce.infrastructure.payments.webhooks
 import io.dfox.commerce.service.RecordingServiceLog
 import io.dfox.commerce.service.inventory.InventoryService
 import io.dfox.commerce.service.payments.RefundService
@@ -52,31 +45,32 @@ import kotlin.time.Instant
  */
 class ReturnChoreographyTest {
 
-    private val servers = TestServers(partitions = 1, retryDelay = Duration.ZERO)
+    private val logs = TestLogs(partitions = 1, retryDelay = Duration.ZERO)
+    private val aggregates = logs.aggregates()
 
     @AfterTest
-    fun closeServers() = servers.close()
+    fun closeLogs() = logs.close()
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val lamp = ProductId.random()
-    private val webhooks = servers.webhooks()
-    private val processor = servers.paymentProcessor()
+    private val webhooks = logs.log(TopicSpecs.paymentWebhooks)
+    private val processor = aggregates.paymentProcessor
     private val serviceLog = RecordingServiceLog()
     private val unreachable = UnreachablePaymentProcessor(processor, down = false)
 
     // A failed event can be tried again straight away, so runUntilSettled doesn't have to wait
-    private val salesLog = servers.log(TopicSpecs.sales)
-    private val inventoryLog = servers.log(TopicSpecs.inventory)
-    private val paymentsLog = servers.log(TopicSpecs.payments)
-    private val ordersLog = servers.log(TopicSpecs.orders)
-    private val orderRepository = servers.orderRepository()
+    private val salesLog = logs.log(TopicSpecs.sales)
+    private val inventoryLog = logs.log(TopicSpecs.inventory)
+    private val paymentsLog = logs.log(TopicSpecs.payments)
+    private val ordersLog = logs.log(TopicSpecs.orders)
+    private val orderRepository = aggregates.orderRepository
 
-    private val items = servers.inventoryRepository()
-    private val inventory = servers.testInventory(restocks = servers.restockRepository())
+    private val items = aggregates.inventoryRepository
+    private val inventory = Inventory(aggregates.inventoryRepository, aggregates.reservationRepository, aggregates.restockRepository)
 
     private val service = ReturnService(orderRepository, serviceLog) { at }
     private val inventoryService = InventoryService(inventory, serviceLog) { at }
-    private val refundService = RefundService(unreachable, servers.refundRepository(), serviceLog)
+    private val refundService = RefundService(unreachable, aggregates.refundRepository, serviceLog)
 
     /**
      * Every subscription that takes part in a return. A new [generation] makes new consumer groups,
@@ -90,7 +84,7 @@ class ReturnChoreographyTest {
                 Subscription("sales-from-inventory$generation", inventoryLog, serviceLog) { service.handle(it) },
                 Subscription("sales-from-payments$generation", paymentsLog, serviceLog) { service.handle(it) }
             ),
-            deadLetters = servers.deadLetterRepository()
+            deadLetters = aggregates.deadLetterRepository
         )
 
     private val running = messaging()

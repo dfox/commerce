@@ -133,6 +133,16 @@ class ProductTranslationsTest {
     }
 
     @Test
+    fun testATagThatIsOnlyPartlyWellFormedIsRefusedRatherThanCutShort() {
+        assertEquals(
+            listOf(FieldInvalid("es-MX-!!", MalformedLanguageTag("es-MX-!!"))),
+            ProductTranslations.parse(
+                mapOf("en" to ProductTextInput("Lamp", "A description"), "es-MX-!!" to ProductTextInput("Lámpara", "A description"))
+            ).getError()
+        )
+    }
+
+    @Test
     fun testParseReportsEveryTagForTheSameLocale() {
         val mexico = Locale.forLanguageTag("es-MX")
 

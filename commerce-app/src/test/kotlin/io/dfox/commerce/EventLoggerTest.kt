@@ -1,11 +1,16 @@
 package io.dfox.commerce
 
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
+import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
 import io.dfox.commerce.domain.payments.PaymentEvent
+import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
+import io.dfox.commerce.infrastructure.messaging.LogPosition
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
 import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.catalog.product.ProductEvent
-import kotlin.test.AfterTest
-import io.dfox.commerce.infrastructure.messaging.topics
-import io.dfox.commerce.infrastructure.TestServers
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.infrastructure.messaging.EventConsumer
@@ -14,7 +19,6 @@ import io.dfox.commerce.infrastructure.messaging.LogRecord
 import io.dfox.commerce.infrastructure.messaging.EventDeadLettered
 import io.dfox.commerce.infrastructure.messaging.JsonMessages
 import io.dfox.commerce.infrastructure.messaging.CorrelationId
-import io.dfox.commerce.infrastructure.messaging.UnreadableRecordLog
 import io.dfox.commerce.domain.sales.checkout.CheckoutClosed
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
 import io.dfox.commerce.domain.sales.checkout.EndReason
@@ -53,11 +57,10 @@ import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutExpi
 import io.dfox.commerce.validation.Required
 import io.dfox.commerce.validation.FieldInvalid
 import io.dfox.commerce.validation.MissingKey
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.flow.toList
 import org.slf4j.LoggerFactory
 import java.util.Locale
 import java.math.BigDecimal
@@ -67,7 +70,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -76,51 +78,63 @@ import kotlin.time.Instant
 @Isolated
 class EventLoggerTest {
 
-    // One partition, so a topic's records are logged in the order they were published, the first at p0@0
-    private val servers = TestServers(partitions = 1)
-
-    @AfterTest
-    fun closeServers() = servers.close()
-
-    private val topics = servers.topics()
-
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
-    /** Logs [messages] as the application puts them on its topics: a service's as an operation, and an event on its family's */
-    private fun logged(vararg messages: Any): List<ILoggingEvent> {
-        val logs = mutableSetOf<EventLog<*>>()
-        return loggedFrom(logs, count = messages.size) {
-            messages.forEach { message -> logs.add(publish(message)) }
-        }
-    }
+    /** The position of the [offset]th record in partition 0, named as the log on Kafka names it */
+    private fun position(offset: Int): LogPosition =
+        mockk<LogPosition> { every { this@mockk.toString() } returns "p0@$offset" }
 
-    /** Puts [message] on the topic the application would, and returns it */
-    private suspend fun publish(message: Any): EventLog<*> =
+    /** A record of [event] at [offset] in [log], published for [correlationId] if it's given */
+    private fun record(log: String, event: Any, offset: Int = 0, correlationId: CorrelationId? = null): LogRecord<Any> =
+        LogRecord(log, position(offset), key = "key-$offset", Ok(event), correlationId)
+
+    /** [message] as the application puts it on its topics: a service's as an operation, and an event on its family's */
+    private fun recordOf(message: Any, offset: Int): LogRecord<Any> =
         when (message) {
-            is ServiceEvent, is ServiceError -> topics.operations.also { it.publish(JsonMessages.operation(message, source = "test")) }
-            is ProductEvent -> topics.products.also { it.publish(message) }
-            is InventoryEvent -> topics.stock.also { it.publish(message) }
-            is PaymentEvent -> topics.paymentWebhooks.also { it.publish(message) }
+            is ServiceEvent, is ServiceError -> record("operations", JsonMessages.operation(message, source = "test"), offset)
+            is ProductEvent -> record("products", message, offset)
+            is InventoryEvent -> record("stock", message, offset)
+            is InventoryIntegrationEvent -> record("inventory", message, offset)
+            is PaymentEvent -> record("paymentWebhooks", message, offset)
             else -> throw IllegalArgumentException("No topic for $message")
         }
 
-    /** What the logger logs from [logs], once [publish] has put [count] records in them */
-    private fun loggedFrom(logs: Collection<EventLog<*>>, count: Int, publish: suspend () -> Unit): List<ILoggingEvent> = runBlocking {
+    /** Logs [messages], each in turn on the topic the application would put it on */
+    private fun logged(vararg messages: Any): List<ILoggingEvent> =
+        loggedFrom(messages.mapIndexed { offset, message -> recordOf(message, offset) })
+
+    /** A log of [records], each list one poll, which the logger reads as its group */
+    private fun logOf(name: String, vararg polls: List<LogRecord<Any>>): EventLog<Any> {
+        val consumer = mockk<EventConsumer<Any>>()
+        val waiting = polls.map { listOf(it) }.toMutableList()
+        // A poll with nothing to hand over waits, as a real one does, rather than letting a running logger spin
+        coEvery { consumer.poll(any(), any()) } coAnswers {
+            waiting.removeFirstOrNull() ?: emptyList<List<LogRecord<Any>>>().also { delay(10) }
+        }
+        coEvery { consumer.acknowledge(any()) } returns Unit
+        val log = mockk<EventLog<Any>>()
+        every { log.name } returns name
+        every { log.consumer("logger") } returns consumer
+        return log
+    }
+
+    /** What the logger logs from [records], each log's read in one poll */
+    private fun loggedFrom(records: List<LogRecord<Any>>): List<ILoggingEvent> =
+        withLogged { _ ->
+            val logs = records.groupBy { it.log }.map { (name, inLog) -> logOf(name, inLog) }
+            val _ = EventLogger(logs).runOnce()
+        }
+
+    /** What the logger logs while [run] runs, which is given what it has logged so far */
+    private fun withLogged(run: suspend (soFar: () -> List<ILoggingEvent>) -> Unit): List<ILoggingEvent> = runBlocking {
         val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger") as Logger
         val appender = ListAppender<ILoggingEvent>().apply { start() }
+        // Appending holds the appender's lock, so a copy taken under it is whole
+        val soFar = { synchronized(appender) { appender.list.toList() } }
         logger.addAppender(appender)
         try {
-            publish()
-            val eventLogger = EventLogger(logs.toList())
-            // A poll can come back empty while records are still on their way
-            withTimeout(10.seconds) {
-                var logged = 0
-                while (logged < count) {
-                    logged += eventLogger.runOnce()
-                    delay(5)
-                }
-            }
-            appender.list.toList()
+            run(soFar)
+            soFar()
         } finally {
             logger.detachAppender(appender)
         }
@@ -341,11 +355,8 @@ class EventLoggerTest {
 
     @Test
     fun testARecordThatCantBeReadIsLoggedAsAWarningAndLoggingContinues() {
-        val log = UnreadableRecordLog(topics.operations, key = "broken", reason = "Unknown event")
-        val logged = loggedFrom(listOf(log), count = 2) {
-            log.publish(JsonMessages.operation(CartsExpired(at, 1), source = "broken"))
-            log.publish(JsonMessages.operation(CartsExpired(at, 2), source = "test"))
-        }
+        val unreadable = LogRecord<Any>("operations", position(0), key = "broken", Err(EventDecodeFailed("Unknown event")), correlationId = null)
+        val logged = loggedFrom(listOf(unreadable, recordOf(CartsExpired(at, 2), offset = 1)))
 
         assertEquals(Level.WARN, logged[0].level)
         assertEquals("operations p0@0 can't be read: Unknown event", logged[0].formattedMessage)
@@ -353,10 +364,9 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsWhereADeadLetterIsAndWhatItHeld() = runBlocking {
+    fun testLogsWhereADeadLetterIsAndWhatItHeld() {
         val event = StockRestocked(RestockId.random())
-        topics.inventory.publish(event)
-        val record = topics.inventory.readAll().toList().single()
+        val record = LogRecord("inventory", position(0), event.key, Ok(event), correlationId = null)
 
         val json = logged(EventDeadLettered(at, group = "test", record, attempts = 10, lastError = "Down")).single().json()
 
@@ -381,11 +391,8 @@ class EventLoggerTest {
     @Test
     fun testLogsAnIntegrationEventAsInfoWithWhereItIsInItsLog() {
         val restockId = RestockId.random()
-        val event = StockRestocked(restockId)
 
-        val logged = loggedFrom(listOf(topics.inventory), count = 1) {
-            topics.inventory.publish(event)
-        }.single()
+        val logged = logged(StockRestocked(restockId)).single()
 
         assertEquals(Level.INFO, logged.level)
         val json = logged.json()
@@ -399,46 +406,39 @@ class EventLoggerTest {
     fun testLogsTheCorrelationIdARecordWasPublishedWithAndLeavesItOutWhenThereIsNone() {
         val correlationId = CorrelationId.random()
 
-        val logged = loggedFrom(listOf(topics.inventory), count = 2) {
-            withContext(correlationId) { topics.inventory.publish(StockRestocked(RestockId.random())) }
-            topics.inventory.publish(StockRestocked(RestockId.random()))
-        }
+        val logged = loggedFrom(
+            listOf(
+                record("inventory", StockRestocked(RestockId.random()), offset = 0, correlationId),
+                record("inventory", StockRestocked(RestockId.random()), offset = 1)
+            )
+        )
 
         assertEquals(correlationId.toString(), logged.first().json()["correlationId"].asText())
         assertFalse(logged.last().json().has("correlationId"))
     }
 
-    /** Simulates a log the broker can't serve, whose every poll throws */
-    private class UnreachableLog<E : Any>(private val delegate: EventLog<E>) : EventLog<E> by delegate {
-        override fun consumer(group: String): EventConsumer<E> =
-            object : EventConsumer<E> by delegate.consumer(group) {
-                override suspend fun poll(max: Int, wait: Duration): List<List<LogRecord<E>>> =
-                    throw IllegalStateException("The broker is unreachable")
-            }
-    }
-
     @Test
     fun testWhenRunningALogThatCantBeReadIsLoggedAsAnErrorAndTheOthersCarryOn() = runBlocking {
-        val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger") as Logger
-        val appender = ListAppender<ILoggingEvent>().apply { start() }
-        logger.addAppender(appender)
-        val unreachable = UnreachableLog(topics.operations)
-        val working = topics.inventory
-        val job = EventLogger(listOf(unreachable, working), pollInterval = 10.milliseconds).launchIn(this)
-        try {
-            working.publish(StockRestocked(RestockId.random()))
+        val unreachable = mockk<EventLog<Any>>()
+        val failing = mockk<EventConsumer<Any>>()
+        every { unreachable.name } returns "operations"
+        every { unreachable.consumer("logger") } returns failing
+        coEvery { failing.poll(any(), any()) } throws IllegalStateException("The broker is unreachable")
+        val working = logOf("inventory", listOf(record("inventory", StockRestocked(RestockId.random()))))
 
-            // Appending holds the appender's lock, so a copy taken under it is whole
-            fun logged() = synchronized(appender) { appender.list.toList() }
-            withTimeout(5.seconds) {
-                while (logged().none { it.level == Level.INFO } || logged().count { it.level == Level.ERROR } < 2) {
-                    delay(5)
+        val logged = withLogged { loggedSoFar ->
+            coroutineScope {
+                val job = EventLogger(listOf(unreachable, working), pollInterval = 10.milliseconds).launchIn(this)
+                withTimeout(5.seconds) {
+                    // Logging is under way once the working log's record is logged and the other has failed twice
+                    while (loggedSoFar().none { it.level == Level.INFO } || loggedSoFar().count { it.level == Level.ERROR } < 2) {
+                        delay(5)
+                    }
                 }
+                job.cancel()
             }
-            assertEquals("Logging operations failed, and will be tried again", logged().first { it.level == Level.ERROR }.formattedMessage)
-        } finally {
-            job.cancel()
-            logger.detachAppender(appender)
         }
+
+        assertEquals("Logging operations failed, and will be tried again", logged.first { it.level == Level.ERROR }.formattedMessage)
     }
 }

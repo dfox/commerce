@@ -9,6 +9,8 @@ import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.ktor.client.plugins.sse.SSE
 import io.ktor.client.plugins.sse.sse
+import io.ktor.client.request.header
+import io.ktor.http.HttpHeaders
 import io.ktor.server.testing.testApplication
 import io.mockk.every
 import kotlinx.coroutines.flow.emptyFlow
@@ -55,5 +57,33 @@ class EventRoutingTest {
         }
 
         assertEquals(setOf("$cartId:0" to "CartCreated", "product:$productId:0" to "ProductCreated"), received.toSet())
+    }
+
+    @Test
+    fun testProductsAreNamedInTheDefaultLanguageWhateverTheReaderAsks() = testApplication {
+        val created = Product.create(
+            ProductId.random(),
+            sku = "LAMP-1",
+            texts = mapOf("en" to ProductTextInput("Lamp", "A lamp"), "es" to ProductTextInput("Lámpara", "Una lámpara")),
+            attributes = emptyMap(),
+            price = cents(1000),
+            createdAt = at
+        ).unwrap()
+        every { services.eventFeed.products() } returns flowOf(created)
+        every { services.eventFeed.carts() } returns emptyFlow()
+        every { services.eventFeed.stock() } returns emptyFlow()
+        every { services.eventFeed.checkouts() } returns emptyFlow()
+        every { services.eventFeed.orders() } returns emptyFlow()
+        every { services.eventFeed.payments() } returns emptyFlow()
+        routesOn(services)
+
+        val names = mutableListOf<String>()
+        createClient { install(SSE) }.sse("/events", { header(HttpHeaders.AcceptLanguage, "es") }) {
+            incoming.filter { it.data != null }.take(1).toList().forEach { event ->
+                names.add(commerceObjectMapper.readTree(event.data)["name"].asText())
+            }
+        }
+
+        assertEquals(listOf("Lamp"), names)
     }
 }

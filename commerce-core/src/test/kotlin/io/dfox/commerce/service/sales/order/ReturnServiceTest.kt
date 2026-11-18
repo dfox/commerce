@@ -37,7 +37,7 @@ import kotlin.time.Instant
 
 /**
  * Sales' part in a return, one step at a time. The other contexts' parts, and the events that
- * carry a return between them, are tested together in commerce-app's integrated suite, as ReturnChoreographyTest.
+ * carry a return between them, are tested together on the real repositories in commerce-kafka, as ReturnChoreographyTest.
  */
 class ReturnServiceTest {
 

@@ -67,6 +67,7 @@ import io.mockk.coEvery
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import io.dfox.commerce.api.Cart as ApiCart
@@ -217,6 +218,52 @@ class ShopRoutingTest {
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
         assertEquals("INVALID_QUERY", commerceObjectMapper.readTree(response.bodyAsText())["code"].asText())
+    }
+
+    @Test
+    fun testTimestampsAreSentInUtc() = routeTest {
+        coEvery { services.cartService.findCart(cart.id) } returns Ok(cartView)
+
+        assertTrue(client.get("/cart/${cart.id}").bodyAsText().contains("\"updatedAt\":\"2026-01-01T12:00:00Z\""))
+    }
+
+    @Test
+    fun testAMalformedAcceptLanguageHeaderFallsBackToTheDefaultRatherThanFailing() = routeTest {
+        coEvery { services.cartService.findProducts(SortLanguage.ENGLISH, ProductQuery.EVERY, ProductFilter.NONE, null) } returns
+            Page(listOf(ProductView(lamp, available = 3)), next = null)
+
+        val response = client.get("/products") { header(HttpHeaders.AcceptLanguage, "not a range!!") }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("Lamp", commerceObjectMapper.readTree(response.bodyAsText())["items"][0]["name"].asText())
+    }
+
+    @Test
+    fun testAnAttributeFilterThatIsntAnIdAndAValueIsABadRequestNamingIt() = routeTest {
+        assertErrorBody(
+            HttpStatusCode.BadRequest,
+            """{"code":"INVALID_QUERY","problems":[{"field":"attribute","error":"INVALID_UUID","actual":"color"}]}""",
+            client.get("/products?attribute=color:Blue")
+        )
+    }
+
+    @Test
+    fun testACursorThatCantBeReadIsABadRequest() = routeTest {
+        assertEquals(HttpStatusCode.BadRequest, client.get("/products?after=not%20a%20cursor!").status)
+    }
+
+    @Test
+    fun testABodyThatCantBeReadIsABadRequest() = routeTest {
+        listOf(
+            "{}",
+            "not json",
+            """{"quantity":1}""",
+            """{"productId":"not-a-uuid","quantity":1}""",
+            """{"productId":"${lamp.id}","quantity":"lots"}"""
+        ).forEach { body ->
+            assertEquals(HttpStatusCode.BadRequest, sendJson("/cart/${cart.id}/items", body).status, body)
+        }
+        assertEquals(HttpStatusCode.BadRequest, sendJson("/checkout/${checkout.id}/complete", "{}").status)
     }
 
     @Test

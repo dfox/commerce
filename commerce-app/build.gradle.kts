@@ -34,6 +34,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.debug)
 
     testImplementation(ktorLibs.server.testHost)
+    // EventLogger is tested against mocks of the logs it reads
+    testImplementation(testFixtures(project(":commerce-core")))
     // SourceRulesTest reads every module's code as Kotlin declarations
     testImplementation(libs.konsist)
 }

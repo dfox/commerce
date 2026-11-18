@@ -585,7 +585,7 @@ class CartServiceTest {
         coEvery { cartRepository.findDue(any(), any(), any()) } throws cause
 
         assertEquals(listOf<ServiceEvent>(CartExpiryFailed(at, cause)), service.expireCarts())
-        coVerifyCalled { serviceLog.recordError(CartExpiryFailed(at, cause)) }
+        coVerifyCalled(times = 1) { serviceLog.recordError(CartExpiryFailed(at, cause)) }
     }
 
     @Test

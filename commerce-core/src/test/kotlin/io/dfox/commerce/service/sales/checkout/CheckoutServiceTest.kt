@@ -77,7 +77,7 @@ import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsuffic
 /**
  * What one request does with what each port tells it. Races between requests, and finishing what
  * a request that stopped part way left, depend on the real repositories, inventory and processor,
- * so they're tested in commerce-app's integrated suite, as CheckoutProcessTest.
+ * so they're tested on them in commerce-kafka, as CheckoutProcessTest.
  */
 class CheckoutServiceTest {
 
