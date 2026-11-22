@@ -241,6 +241,7 @@ data class InventoryItem private constructor(
                 "Event product: ${event.productId}"
             )
         }
+
         if (event.sequenceNumber != version + 1) {
             throw IllegalStateException(
                 "Invalid sequence number: " +
@@ -248,9 +249,11 @@ data class InventoryItem private constructor(
                 "SequenceNumber: ${event.sequenceNumber}"
             )
         }
+
         if (event.quantity < 1) {
             throw IllegalStateException("Invalid quantity: ${event.quantity}")
         }
+
         val next = when (event) {
             is StockReceived -> applyReceived(event)
             is StockReturned -> applyReturned(event)

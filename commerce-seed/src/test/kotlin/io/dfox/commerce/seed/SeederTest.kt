@@ -14,6 +14,7 @@ import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.product.sku
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.messaging.Sweeper
@@ -24,9 +25,16 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
+import java.nio.file.Path
+import java.util.UUID
+import kotlin.io.path.createDirectories
+import kotlin.io.path.createTempDirectory
+import kotlin.io.path.readText
+import kotlin.io.path.writeBytes
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
+import kotlin.uuid.toKotlinUuid
 
 /** What the seeder saves, and what it passes over because an earlier seed saved it */
 class SeederTest {
@@ -68,7 +76,11 @@ class SeederTest {
         price = cents(lamp.priceMinorUnits),
         createdAt = at
     ).unwrap()
-    private val photoAdded = Product.applyCreate(lampCreated).addPhoto(lamp.photo.id, at).unwrap()
+
+    // The lamp's placeholder photo, which is what it gets with no generated image
+    private val placeholderId = PhotoId(UUID.nameUUIDFromBytes("photo:LAMP-1".toByteArray()).toKotlinUuid())
+    private val placeholderBytes = PlaceholderPhotos.of("LAMP-1", "Lamp")
+    private val photoAdded = Product.applyCreate(lampCreated).addPhoto(placeholderId, at).unwrap()
 
     // The events that seeding every attribute saves
     private val attributesCreated = Fixtures.attributes.map { attribute -> Attribute.create(attribute.id, attribute.names, at).unwrap() }
@@ -85,7 +97,7 @@ class SeederTest {
 
     /** Storing the lamp's photo, which is checked by its bytes, since a photo has no equality of its own */
     private suspend fun MockKMatcherScope.storingTheLampsPhoto() =
-        photoStore.save(lamp.photo.id, match { photo -> photo.bytes().contentEquals(lamp.photo.bytes()) })
+        photoStore.save(placeholderId, match { photo -> photo.bytes().contentEquals(placeholderBytes) })
 
     init {
         every { sweeper.sweepsHere() } returns true
@@ -93,7 +105,7 @@ class SeederTest {
         every { productRepository.newId(sku("LAMP-1")) } returns lampId
         coEvery { productRepository.save(capture(productSaves)) } returns Ok(Unit)
         coEvery { productRepository.findById(lampId) } returns savedLamp(withPhoto = false)
-        coEvery { photoStore.contains(lamp.photo.id) } returns false
+        coEvery { photoStore.contains(placeholderId) } returns false
         coEvery { storingTheLampsPhoto() } returns Unit
         coEvery { inventory.receiveFirst(lampId, 5, at) } returns Ok(Unit)
     }
@@ -139,7 +151,7 @@ class SeederTest {
 
     @Test
     fun testAPhotoThatsStoredAndOnTheProductAlreadyIsLeftAlone() = runBlocking {
-        coEvery { photoStore.contains(lamp.photo.id) } returns true
+        coEvery { photoStore.contains(placeholderId) } returns true
         coEvery { productRepository.findById(lampId) } returns savedLamp(withPhoto = true)
 
         seeder.seedShop()
@@ -173,4 +185,63 @@ class SeederTest {
 
         coVerifyCalled(times = 1) { productSearch.buildIfNew() }
     }
+
+    @Test
+    fun testAGeneratedImageTakesThePlaceholdersPlaceAndEachProductsPromptIsWritten() = runBlocking {
+        val generated = generatedImagesWithTheLamps()
+        val (imageId, imageAdded) = theLampsImage()
+        // An earlier seed, before the image was drawn, gave the lamp its placeholder
+        coEvery { productRepository.findById(lampId) } returns savedLamp(withPhoto = true)
+        coEvery { photoStore.contains(imageId) } returns false
+        coEvery { photoStore.save(imageId, match { photo -> photo.bytes().contentEquals(imageBytes) }) } returns Unit
+        val withImage = savedLamp(withPhoto = true).applyEvent(imageAdded)
+
+        seederWith(generated).seedShop()
+
+        val placeholderRemoved = withImage.removePhoto(placeholderId, at).unwrap()
+        assertEquals(listOf(lampCreated, imageAdded, placeholderRemoved), productSaves)
+        assertEquals("Lamp - A lamp", generated.resolve("prompts/LAMP-1").readText())
+    }
+
+    @Test
+    fun testAPlaceholderThatAnEarlierSeedLeftBesideTheGeneratedImageIsRemoved() = runBlocking {
+        val generated = generatedImagesWithTheLamps()
+        val (imageId, imageAdded) = theLampsImage()
+        // An earlier seed added the image, and stopped before removing the placeholder
+        val withImage = savedLamp(withPhoto = true).applyEvent(imageAdded)
+        coEvery { productRepository.findById(lampId) } returns withImage
+        coEvery { photoStore.contains(imageId) } returns true
+
+        seederWith(generated).seedShop()
+
+        val placeholderRemoved = withImage.removePhoto(placeholderId, at).unwrap()
+        assertEquals(listOf(lampCreated, placeholderRemoved), productSaves)
+    }
+
+    // A generated image for the lamp, which is any PNG that isn't its placeholder
+    private val imageBytes = PlaceholderPhotos.of("LAMP-1-GENERATED", "Generated Lamp")
+
+    /** A directory holding the lamp's generated image, and no prompts yet */
+    private fun generatedImagesWithTheLamps(): Path {
+        val directory = createTempDirectory("generated-images")
+        directory.resolve("images").createDirectories().resolve("LAMP-1.png").writeBytes(imageBytes)
+        return directory
+    }
+
+    /** The generated image's ID, which comes from the SKU and its bytes, and the event adding it to the lamp with its placeholder */
+    private fun theLampsImage(): Pair<PhotoId, ProductEvent> {
+        val imageId = PhotoId(UUID.nameUUIDFromBytes("photo:LAMP-1:".toByteArray() + imageBytes).toKotlinUuid())
+        return imageId to savedLamp(withPhoto = true).addPhoto(imageId, at).unwrap()
+    }
+
+    private fun seederWith(generated: Path) = Seeder(
+        attributeRepository,
+        productRepository,
+        inventory,
+        photoStore,
+        productSearch,
+        sweeper,
+        seed = Seed(listOf(lamp), stockBySku = mapOf("LAMP-1" to 5)),
+        generatedImages = GeneratedImages(generated)
+    ) { at }
 }

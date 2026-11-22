@@ -54,21 +54,24 @@ data class Product private constructor(
             texts: Map<String, ProductTextInput>,
             attributes: Map<AttributeId, List<String>>,
             price: BigDecimal,
-            createdAt: Instant
+            createdAt: Instant,
+            photos: List<PhotoId> = emptyList()
         ): Result<ProductCreated, List<ValidationError>> =
             collect(
                 field(Product::sku, Sku.of(sku)),
                 field(Product::translations, ProductTranslations.parse(texts).asOneError()),
                 field(Product::attributes, ProductAttributes.parse(attributes).asOneError()),
-                field(Product::price, Money.of(price, USD))
-            ) { validSku, translations, validAttributes, money ->
+                field(Product::price, Money.of(price, USD)),
+                Ok(photos)
+            ) { validSku, translations, validAttributes, money, photos  ->
                 ProductCreated(
                     productId = id,
                     createdAt,
                     sku = validSku,
                     translations,
                     attributes = validAttributes,
-                    price = money
+                    price = money,
+                    photos
                 )
             }
 

@@ -15,7 +15,11 @@ class PlaceholderPhotosTest {
 
     @Test
     fun testAPlaceholderIsAPhotoThatCanBeRead() {
-        val bytes = PlaceholderPhotos.of("KIT-1001", "Ceramic Pour-Over Coffee Dripper")
+        val bytes = PlaceholderPhotos.of(
+            "KIT-1001",
+            "Ceramic Pour-Over Coffee Dripper"
+        )
+
 
         assertEquals(PhotoType.PNG, Photo.of(bytes).unwrap().type)
         val image = assertNotNull(ImageIO.read(ByteArrayInputStream(bytes)))

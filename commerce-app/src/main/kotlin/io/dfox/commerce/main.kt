@@ -16,6 +16,7 @@ import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsProductSalesReport
 import io.dfox.commerce.seed.Catalog
 import io.dfox.commerce.seed.Fixtures
+import io.dfox.commerce.seed.GeneratedImages
 import io.dfox.commerce.seed.Seed
 import io.dfox.commerce.seed.Seeder
 import io.ktor.server.application.*
@@ -33,6 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import sun.misc.Signal
+import kotlin.io.path.Path
 import kotlin.time.Duration.Companion.seconds
 
 fun main(args: Array<String>) {
@@ -59,6 +61,8 @@ fun main(args: Array<String>) {
         aggregates = StreamsAggregates(kafkaConfig, meters = meters),
         salesReport = StreamsProductSalesReport(kafkaConfig, meters = meters),
         seed = Fixtures.seed + Catalog.load(),
+        // Only a server started from the project has them, which ./start.sh says
+        generatedImages = System.getenv("COMMERCE_GENERATED_IMAGES")?.let { directory -> GeneratedImages(Path(directory)) },
         meters = meters
     )
     // Beside the shop's port, so each node in a cluster has its own without being told
@@ -125,8 +129,8 @@ class CommerceNode(
 /**
  * A node on [kafka], [openSearch] and [photos], serving on [port]. Nodes share the topics, the
  * search and the photos. Stopping the server closes all three, which hands this node's partitions
- * to the others. [seed] is what the
- * shop starts with the first time. [aggregates] save everything through Kafka Streams, and
+ * to the others. [seed] is what the shop starts with the first time, with its photos from
+ * [generatedImages] where there are any. [aggregates] save everything through Kafka Streams, and
  * [salesReport] counts the sales there. The node starts and closes both with its server. Each
  * request is timed on [meters], with the JVM's own metrics.
  */
@@ -138,6 +142,7 @@ fun commerceNode(
     aggregates: StreamsAggregates,
     salesReport: StreamsProductSalesReport,
     seed: Seed = Fixtures.seed,
+    generatedImages: GeneratedImages? = null,
     // Records nothing unless main hands in a registry, as tests needn't
     meters: MeterRegistry = CompositeMeterRegistry()
 ): CommerceNode {
@@ -150,7 +155,7 @@ fun commerceNode(
         salesReport,
         meters = meters
     )
-    val seeder = dependencies.seeder(seed)
+    val seeder = dependencies.seeder(seed, generatedImages)
     val seeding = PeriodicJob("seeding", SEEDING_INTERVAL, TopicServiceLog("jobs", topics.operations), meters = meters) {
         seeder.seedShop()
     }

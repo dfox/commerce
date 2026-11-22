@@ -63,6 +63,7 @@ for port in "${NODES[@]}"; do
   # times as many as it has cores, all wanting one at once when they collect
   KAFKA_BOOTSTRAP_SERVERS=localhost:9092 OPENSEARCH_URL=http://localhost:9200 \
     S3_URL=http://localhost:8333 S3_ACCESS_KEY=commerce S3_SECRET_KEY=commerce-secret \
+    COMMERCE_GENERATED_IMAGES="$PWD/generated-images" \
     COMMERCE_PORT=$port COMMERCE_APP_OPTS="-XX:ParallelGCThreads=2 -XX:ConcGCThreads=1 ${COMMERCE_NODE_OPTS:-}" \
     "$install/bin/commerce-app" > "build/cluster/node-$port.log" 2>&1 &
   pids+=($!)

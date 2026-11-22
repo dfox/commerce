@@ -23,7 +23,8 @@ data class ProductCreated private constructor(
     val sku: Sku,
     val translations: ProductTranslations,
     val attributes: ProductAttributes,
-    val price: Money
+    val price: Money,
+    val photos: List<PhotoId>
 ): ProductEvent {
     constructor(
         productId: ProductId,
@@ -31,7 +32,8 @@ data class ProductCreated private constructor(
         sku: Sku,
         translations: ProductTranslations,
         attributes: ProductAttributes,
-        price: Money
+        price: Money,
+        photos: List<PhotoId> = emptyList()
     ): this(
         productId,
         sequenceNumber = 0,
@@ -39,7 +41,8 @@ data class ProductCreated private constructor(
         sku,
         translations,
         attributes,
-        price
+        price,
+        photos
     )
 }
 

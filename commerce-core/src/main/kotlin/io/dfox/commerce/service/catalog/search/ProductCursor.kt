@@ -8,4 +8,8 @@ import io.dfox.commerce.domain.catalog.published.ProductId
  * cursor from a list in one [SortLanguage] still reads in another, but starts at a place that
  * means little there.
  */
-data class ProductCursor(val rank: Int, val key: String, val productId: ProductId)
+data class ProductCursor(
+    val rank: Int,
+    val key: String,
+    val productId: ProductId
+)

@@ -33,6 +33,8 @@ interface SearchIndex {
     /** Returns once a [find] sees everything written before it was called, for a rebuild and tests */
     suspend fun refresh()
 
+    suspend fun findAll(limit: Int): SearchPage
+
     /**
      * Up to [limit] documents that [text] and [filters] match, those of [TEXT_RANK] first, then
      * those of [BODY_RANK], each in the order of [sort], after [after], or from the first if it's

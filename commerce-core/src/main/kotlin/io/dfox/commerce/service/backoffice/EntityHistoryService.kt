@@ -40,13 +40,22 @@ class EntityHistoryService(
             .publishError()
 
     /** Up to [size] of [events] before [before], or from the latest, newest first */
-    private fun pageOf(events: List<EntityEvent>, before: EntityHistoryCursor?, size: Int): Page<EntityEvent, EntityHistoryCursor> {
+    private fun pageOf(
+        events: List<EntityEvent>,
+        before: EntityHistoryCursor?,
+        size: Int
+    ): Page<EntityEvent, EntityHistoryCursor> {
         if (size < 1) {
             throw IllegalArgumentException("A page must hold at least one event, not $size")
         }
         val newer = events.filter { event -> before == null || event.sequenceNumber < before.sequenceNumber }
         val page = newer.takeLast(size).reversed()
-        val next = if (newer.size > size) EntityHistoryCursor(page.last().sequenceNumber) else null
+
+        val next = if (newer.size > size) {
+            EntityHistoryCursor(page.last().sequenceNumber)
+        } else {
+            null
+        }
         return Page(page, next)
     }
 

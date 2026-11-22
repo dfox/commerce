@@ -3,6 +3,7 @@ package io.dfox.commerce.domain.catalog.product
 import io.dfox.commerce.domain.catalog.published.ProductId
 import com.github.michaelbull.result.Result
 import io.dfox.commerce.domain.catalog.published.Sku
+import kotlinx.coroutines.flow.Flow
 
 interface ProductRepository {
     /**

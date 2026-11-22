@@ -65,7 +65,10 @@ class ReturnService(
     suspend fun handle(event: InventoryIntegrationEvent): Result<Unit, ReturnServiceError> =
         when (event) {
             is StockRestocked ->
-                advance(ReturnId(event.restockId.value), from = ReturnStatus.Started) { order, returnId ->
+                advance(
+                    returnId = ReturnId(event.restockId.value),
+                    from = ReturnStatus.Started
+                ) { order, returnId ->
                     order.recordRestocked(returnId, clock())
                 }
         }.publishError()

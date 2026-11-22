@@ -11,4 +11,7 @@
     <logger name="io.netty" level="INFO"/>
     <!-- Kafka's clients describe every connection at INFO, which buries the events -->
     <logger name="org.apache.kafka" level="WARN"/>
+
+    <logger name="io.dfox.commerce.seed" level="INFO"/>
+
 </configuration>

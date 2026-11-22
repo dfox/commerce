@@ -93,7 +93,11 @@ class CheckoutService(
                 findOpen(cartId, at)
                     ?.let { open ->
                         holdIfStranded(open, at).andThen { checkout ->
-                            if (checkout.status is CheckoutStatus.Ended) startNew(cart, at) else Ok(checkout)
+                            if (checkout.status is CheckoutStatus.Ended) {
+                                startNew(cart, at)
+                            } else {
+                                Ok(checkout)
+                            }
                         }
                     }
                     ?: startNew(cart, at)
@@ -111,16 +115,21 @@ class CheckoutService(
         if (checkout.status != CheckoutStatus.Active || checkout.isExpiredAt(at)) {
             return Ok(checkout)
         }
+
         val cart = cartRepository.findCart(checkout.cartId)
             ?: throw IllegalStateException("Cart ${checkout.cartId} of checkout ${checkout.id} is missing")
+
         if (cart.heldBy(checkout.id) != null) {
             return Ok(checkout)
         }
+
         val reservation = inventory.findReservation(checkout.reservationId)
             ?: throw IllegalStateException("Reservation ${checkout.reservationId} of checkout ${checkout.id} is missing")
+
         if (reservation.requestedAt > at - STRANDED_AFTER) {
             return Err(CheckoutStarting(cart.id))
         }
+
         return if (cart.version == checkout.cartVersion && holdCart(cart, checkout, at)) {
             Ok(checkout)
         }
@@ -139,10 +148,15 @@ class CheckoutService(
      * Ends a checkout whose cart changed while a stopped request left it unheld, and gives its
      * stock back. Another request may have changed it first, which is why it can't end.
      */
-    private suspend fun endStranded(checkout: Checkout, at: Instant): Result<Checkout, CheckoutServiceError> =
+    private suspend fun endStranded(
+        checkout: Checkout,
+        at: Instant
+    ): Result<Checkout, CheckoutServiceError> =
         change(checkout) { it.endForCartChange(at) }.onOk { ended ->
             inventory.release(ended.reservationId, at).onErr { error ->
-                throw IllegalStateException("Could not release ${ended.reservationId} for checkout ${ended.id}, which ended: $error")
+                throw IllegalStateException(
+                    "Could not release ${ended.reservationId} for checkout ${ended.id}, which ended: $error"
+                )
             }
         }
 
@@ -196,7 +210,8 @@ class CheckoutService(
             // Another request reserved first, and has recorded its checkout unless it's part way,
             // or stopped part way
             is ActiveReservationExists ->
-                checkoutRepository.findOpen(cart.id)?.let { Ok(it) } ?: replaceIfStranded(cart, error.existing, products, at)
+                checkoutRepository.findOpen(cart.id)?.let { Ok(it) }
+                    ?: replaceIfStranded(cart, error.existing, products, at)
             is RepositoryInsufficientStock -> Err(error.toServiceError(products))
             // Reserving only refuses for those two reasons
             is ReservationNotFound, is ReservationClosed, is ReservationBeingBought, is InvalidStockQuantity,
@@ -243,7 +258,11 @@ class CheckoutService(
             cartVersion = cart.version,
             reservationId = reservation.id,
             lines = cart.items.map { item ->
-                CheckoutLine(item.productId, item.quantity, unitPrice = products.getValue(item.productId).price)
+                CheckoutLine(
+                    productId = item.productId,
+                    quantity = item.quantity,
+                    unitPrice = products.getValue(item.productId).price
+                )
             },
             expiresAt = reservation.expiresAt,
             at
@@ -252,6 +271,7 @@ class CheckoutService(
             throw IllegalStateException("Could not save new checkout ${started.checkoutId}: $error")
         }
         val checkout = Checkout.applyStarted(started)
+
         return cart.startCheckout(checkout.id, at)
             .andThen { held -> cartRepository.save(held) }
             .map { checkout }
@@ -321,7 +341,9 @@ class CheckoutService(
             success = { Ok(completing) },
             failure = { error ->
                 if (error !is ReservationClosed) {
-                    throw IllegalStateException("Could not pin ${completing.reservationId} for checkout ${completing.id}: $error")
+                    throw IllegalStateException(
+                        "Could not pin ${completing.reservationId} for checkout ${completing.id}: $error"
+                    )
                 }
                 val _ = abandonCompletion(completing)
                 Err(CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.EXPIRED))))
@@ -346,7 +368,8 @@ class CheckoutService(
         cartId: CartId,
         ids: Set<ProductId>
     ): Result<Map<ProductId, Product>, CheckoutServiceError> =
-        productRepository.findEvery(ids).mapError { missing -> ProductsNotFound(cartId, missing) }
+        productRepository.findEvery(ids)
+            .mapError { missing -> ProductsNotFound(cartId, missing) }
 
     /**
      * Takes the money before anything else changes. The checkout holds the cart, so nothing after
@@ -384,7 +407,10 @@ class CheckoutService(
      * checkout carries on. If the processor can't say, the checkout stays completing, still
      * holding its stock and cart, until recovery settles it, so no money is forgotten.
      */
-    private suspend fun settle(checkout: Checkout, error: CheckoutServiceError): Result<Checkout, CheckoutServiceError> =
+    private suspend fun settle(
+        checkout: Checkout,
+        error: CheckoutServiceError
+    ): Result<Checkout, CheckoutServiceError> =
         when (recover(checkout, clock())) {
             Recovered.COMPLETED ->
                 Ok(checkoutRepository.findById(checkout.id) ?: throw IllegalStateException("Completed checkout ${checkout.id} is missing"))
@@ -438,7 +464,9 @@ class CheckoutService(
         val held = cart.heldBy(checkout.id) ?: return
         cartRepository.save(held.checkOut(clock())).onErr { error ->
             if (cartRepository.findCart(checkout.cartId)?.heldBy(checkout.id) != null) {
-                throw IllegalStateException("Could not check out cart ${cart.id}, which only its checkout can change: $error")
+                throw IllegalStateException(
+                    "Could not check out cart ${cart.id}, which only its checkout can change: $error"
+                )
             }
         }
     }
@@ -454,7 +482,9 @@ class CheckoutService(
         }
         orderRepository.save(placeOrder(checkout, products, captureId)).onErr { error ->
             if (error !is OrderAlreadyExists) {
-                throw IllegalStateException("Could not place order ${checkout.id}, whose ID only this checkout uses: $error")
+                throw IllegalStateException(
+                    "Could not place order ${checkout.id}, whose ID only this checkout uses: $error"
+                )
             }
         }
     }
@@ -470,7 +500,9 @@ class CheckoutService(
             success = { checkout.applyEvent(completed) },
             failure = { error ->
                 checkoutRepository.findById(checkout.id)?.takeIf { it.status == CheckoutStatus.Completed }
-                    ?: throw IllegalStateException("Could not complete checkout ${checkout.id}, which only completing can change: $error")
+                    ?: throw IllegalStateException(
+                        "Could not complete checkout ${checkout.id}, which only completing can change: $error"
+                    )
             }
         )
     }
@@ -563,7 +595,9 @@ class CheckoutService(
     private suspend fun releaseStockAndCart(checkout: Checkout, at: Instant) {
         // Releasing again does nothing, and an ended checkout never pinned or sold its stock
         inventory.release(checkout.reservationId, at).onErr { error ->
-            throw IllegalStateException("Could not release ${checkout.reservationId} for ended checkout ${checkout.id}: $error")
+            throw IllegalStateException(
+                "Could not release ${checkout.reservationId} for ended checkout ${checkout.id}: $error"
+            )
         }
         val held = cartRepository.findCart(checkout.cartId)?.heldBy(checkout.id) ?: return
         // Only another ending can change a held cart, so a conflict means that it has already ended
@@ -627,7 +661,10 @@ class CheckoutService(
     suspend fun recoverCompletions(): List<ServiceEvent> {
         val at = clock()
         return try {
-            val recovered = checkoutRepository.findCompleting(since = at - RECOVERY_AFTER).mapNotNull { recover(it, at) }
+            val recovered = checkoutRepository
+                .findCompleting(since = at - RECOVERY_AFTER)
+                .mapNotNull { recover(it, at) }
+
             if (recovered.isEmpty()) {
                 emptyList()
             }
@@ -678,7 +715,9 @@ class CheckoutService(
      */
     private suspend fun finishPaid(checkout: Checkout, captureId: String, at: Instant) {
         inventory.finishStep(checkout.reservationId, at).onErr { error ->
-            throw IllegalStateException("Could not finish pinning ${checkout.reservationId} for paid checkout ${checkout.id}: $error")
+            throw IllegalStateException(
+                "Could not finish pinning ${checkout.reservationId} for paid checkout ${checkout.id}: $error"
+            )
         }
         // Products can't be deleted, so a checkout's products are always there
         val products = findProducts(checkout.cartId, checkout.productIds).getOrThrow { error ->
@@ -704,7 +743,9 @@ class CheckoutService(
             inventory.finishStep(checkout.reservationId, at)
         }
         unpinned.onErr { error ->
-            throw IllegalStateException("Could not unpin ${checkout.reservationId} for unpaid checkout ${checkout.id}: $error")
+            throw IllegalStateException(
+                "Could not unpin ${checkout.reservationId} for unpaid checkout ${checkout.id}: $error"
+            )
         }
         // A conflict means the request finished after all, which leaves the checkout as it said
         val _ = checkoutRepository.save(paying(checkout).abandon(clock()))
@@ -716,18 +757,22 @@ class CheckoutService(
      * Each is voided under a key of its own, so a void that's repeated after a lost answer is safe.
      */
     private suspend fun voidHolds(checkout: Checkout): Boolean =
-        paymentProcessor.findAuthorizations(checkout.id.toString()).mapBoth(
-            success = { held ->
-                held.all { authorization ->
-                    paymentProcessor.void(authorization.id, idempotencyKey = "${authorization.id}:void").mapBoth(
-                        success = { true },
-                        // Captured or voided since it was found, so it holds nothing more
-                        failure = { error -> error is AuthorizationClosed }
-                    )
-                }
-            },
-            failure = { false }
-        )
+        paymentProcessor.findAuthorizations(checkout.id.toString())
+            .mapBoth(
+                success = { held ->
+                    held.all { authorization ->
+                        paymentProcessor.void(
+                            authorizationId = authorization.id,
+                            idempotencyKey = "${authorization.id}:void"
+                        ).mapBoth(
+                            success = { true },
+                            // Captured or voided since it was found, so it holds nothing more
+                            failure = { error -> error is AuthorizationClosed }
+                        )
+                    }
+                },
+                failure = { false }
+            )
 
     /**
      * Records that a due checkout expired and returns its stock, rather than leaving both for the
@@ -736,7 +781,9 @@ class CheckoutService(
     private suspend fun expireAndRelease(checkout: Checkout, at: Instant) {
         if (expire(checkout, at)) {
             inventory.release(checkout.reservationId, at).onErr { error ->
-                throw IllegalStateException("Could not release ${checkout.reservationId} for expired checkout ${checkout.id}: $error")
+                throw IllegalStateException(
+                    "Could not release ${checkout.reservationId} for expired checkout ${checkout.id}: $error"
+                )
             }
         }
     }

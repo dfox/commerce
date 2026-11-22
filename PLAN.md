@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#92**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#93**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -110,6 +110,14 @@ The cart shows what changed about each product since it was added, worked out wh
 A checkout's total is its unit prices times its quantities, in USD.
 
 ## Known gaps
+
+### Seeding
+
+#### #92. A product drawn again keeps its earlier generated image
+
+**To confirm** · Seed
+
+Seeding removes a product's placeholder once its generated image is added, since the placeholder's ID comes from the SKU alone. An earlier generated image's ID comes from bytes that are gone once the image is drawn again, so the seed can't tell it from a photo an admin added, and the product keeps both. Removing it would need the seed to remember which photos it added, such as in a note on the product or a file beside the images. See [Domain](docs/domain.md).
 
 ### Payment and checkout
 

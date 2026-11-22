@@ -81,8 +81,7 @@ object Catalog {
                     spanishName = "${base.spanishName}, ${variant.spanishName}",
                     spanishDescription = base.spanishDescription,
                     priceMinorUnits = variant.priceMinorUnits ?: base.priceMinorUnits,
-                    attributes = attributesOf(base, variant),
-                    photo = FixturePhoto(base.sku, base.name)
+                    attributes = attributesOf(base, variant)
                 ) to variant.stock
             }
         }

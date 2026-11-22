@@ -6,13 +6,19 @@ import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getOrThrow
 import com.github.michaelbull.result.map
 import com.github.michaelbull.result.onErr
+import io.dfox.commerce.domain.inventory.InventoryError
+import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartError
+import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.sales.cart.CheckoutInProgress
+import io.dfox.commerce.domain.sales.checkout.CheckoutError
 import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
+import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.service.inventory.Inventory
+import kotlin.jvm.Throws
 import kotlin.time.Instant
 
 /**
@@ -31,32 +37,58 @@ internal suspend fun releaseEndedCheckout(
     inventory: Inventory,
     at: Instant
 ): Result<Cart, CartError> {
+
     val held = cart.heldCheckout ?: return Ok(cart)
     val checkout = checkoutRepository.findById(held.checkoutId)
-        ?: throw IllegalStateException("Cart ${cart.id} is held by checkout ${held.checkoutId}, which doesn't exist")
+        ?: throw CartIsHeldByNonExistantCheckout(cart.id, held.checkoutId)
+
     when (checkout.statusAt(at)) {
         // Still open, so the cart refuses to change while it's held
         CheckoutStatus.Active, CheckoutStatus.Completing -> return Ok(cart)
-        // A checkout checks its cart out before it completes, so it can't have completed and still hold it
-        CheckoutStatus.Completed ->
-            throw IllegalStateException("Checkout ${checkout.id} completed but still holds cart ${cart.id}")
+        CheckoutStatus.Completed -> throw CheckoutCompletedButStillHoldsCart(checkout.id,cart.id)
         is CheckoutStatus.Ended -> Unit
     }
+
     if (checkout.isExpiredAt(at)) {
-        val expired = checkout.expire(at).getOrThrow { error ->
-            IllegalStateException("Could not expire checkout ${checkout.id}, which is due: $error")
-        }
+        val expired = checkout.expire(at).getOrThrow { error -> CannotExpireDueCheckout(checkout.id, error) }
+
         // Another request changed the checkout first, such as by beginning to pay for it
         if (checkoutRepository.save(expired).isErr) {
             return Err(CheckoutInProgress(checkout.id))
         }
     }
+
     // Releasing again does nothing, so this is also right for stock that the sweep released. An
     // ended checkout never pinned or committed its stock, so nothing else can refuse.
     inventory.release(checkout.reservationId, at).onErr { error ->
-        throw IllegalStateException("Could not release ${checkout.reservationId} for ended checkout ${checkout.id}: $error")
+        throw CannotReleaseReservationForEndedCheckout(checkout.reservationId, checkout.id, error)
     }
 
     val ended = held.endCheckout(at)
+
     return cartRepository.save(ended).map { cart.applyEvent(ended) }
 }
+
+
+data class CartIsHeldByNonExistantCheckout(
+    val cartId: CartId,
+    val checkoutId: CheckoutId
+): IllegalStateException("Cart $cartId is held by checkout $checkoutId, which doesn't exist")
+
+
+/* Checkout checks its cart out before it completes, so it can't have completed and still hold it */
+data class CheckoutCompletedButStillHoldsCart(
+    val checkoutId: CheckoutId,
+    val cartId: CartId,
+): IllegalStateException("Checkout $checkoutId completed but still holds cart $cartId")
+
+data class CannotExpireDueCheckout(
+    val checkoutId: CheckoutId,
+    val error: CheckoutError
+): IllegalStateException("Could not expire checkout $checkoutId}, which is due: $error")
+
+data class CannotReleaseReservationForEndedCheckout(
+    val reservationId: ReservationId,
+    val checkoutId: CheckoutId,
+    val error: InventoryError
+): IllegalStateException("Could not release $reservationId for ended checkout $checkoutId: $error")

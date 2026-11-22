@@ -42,6 +42,12 @@ class CartService(
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
+
+    private companion object {
+        // Enough values of one attribute for a shopper to pick from, while a list of every one could grow without end
+        const val VALUES_PER_FACET = 20
+    }
+
     /**
      * A page of the products that [query] and [filter] match, in order of their names in
      * [language], after [after] or from the first, with how many of each are available. The search
@@ -61,7 +67,10 @@ class CartService(
             after
         )
         val availability = findAvailability(products.items.map { it.id }.toSet())
-        return products.map { product -> ProductView(product, availability.getValue(product.id)) }
+
+        return products.map { product ->
+            ProductView(product, availability.getValue(product.id))
+        }
     }
 
     /**
@@ -189,7 +198,9 @@ class CartService(
         var after: CartCursor? = null
         do {
             val due = cartRepository.findDue(at, after, Page.SIZE)
-            expired += due.items.count { cart -> cart.expire(at).andThen { event -> cartRepository.save(event) }.isOk }
+            expired += due.items.count { cart ->
+                cart.expire(at).andThen { event -> cartRepository.save(event) }.isOk
+            }
             after = due.next
         } while (after != null)
         return expired
@@ -219,8 +230,7 @@ class CartService(
                     checkoutRepository,
                     inventory,
                     at = clock()
-                )
-                    .mapError(::CartRefused)
+                ).mapError(::CartRefused)
             }
             .andThen { cart ->
                 change(cart)
@@ -233,11 +243,18 @@ class CartService(
             }
 
     /** Whether the product has reached [productVersion], which it can't have if there's no such product */
-    private suspend fun checkVersionExists(productId: ProductId, productVersion: Int): Result<Unit, CartServiceError> =
+    private suspend fun checkVersionExists(
+        productId: ProductId,
+        productVersion: Int
+    ): Result<Unit, CartServiceError> =
         productRepository.findById(productId)
             .toResultOr { ProductNotFound(productId) }
             .andThen { product ->
-                if (productVersion > product.version) Err(ProductVersionNotFound(productId, productVersion)) else Ok(Unit)
+                if (productVersion > product.version) {
+                    Err(ProductVersionNotFound(productId, productVersion))
+                } else {
+                    Ok(Unit)
+                }
             }
 
     private suspend fun findAvailability(ids: Set<ProductId>): Map<ProductId, Int> =
@@ -310,20 +327,19 @@ class CartService(
             .andThen { product ->
                 val available = findAvailability(setOf(productId)).getValue(productId)
                 if (quantity > available) {
-                    Err(InsufficientStock(listOf(ProductShortage(
-                        productId,
-                        translations = product.translations,
-                        requested = quantity,
-                        available
-                    ))))
+                    Err(
+                        InsufficientStock(
+                            ProductShortage(
+                                productId,
+                                translations = product.translations,
+                                requested = quantity,
+                                available
+                            )
+                        )
+                    )
                 }
                 else {
                     Ok(Unit)
                 }
             }
-
-    private companion object {
-        // Enough values of one attribute for a shopper to pick from, while a list of every one could grow without end
-        const val VALUES_PER_FACET = 20
-    }
 }

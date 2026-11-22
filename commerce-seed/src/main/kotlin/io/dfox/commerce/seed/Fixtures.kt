@@ -3,7 +3,7 @@ package io.dfox.commerce.seed
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
-import java.util.UUID
+import java.util.*
 import kotlin.uuid.toKotlinUuid
 
 /**
@@ -32,8 +32,7 @@ class FixtureProduct(
     val spanishName: String,
     val spanishDescription: String,
     val priceMinorUnits: Long,
-    private val attributes: Map<String, List<String>> = emptyMap(),
-    val photo: FixturePhoto = FixturePhoto(sku, name)
+    private val attributes: Map<String, List<String>> = emptyMap()
 ) {
     val texts: Map<String, ProductTextInput>
         get() = mapOf(
@@ -48,17 +47,6 @@ class FixtureProduct(
             val byKey = attributes + listOfNotNull(department?.let { Fixtures.DEPARTMENT to listOf(it) })
             return byKey.mapKeys { (key, _) -> Fixtures.attribute(key).id }
         }
-}
-
-/**
- * A placeholder photo, drawn for [key] with [title]'s initials. Its ID comes from [key], so the
- * products that share it, and a later start seeding it again, find the same photo.
- */
-class FixturePhoto(val key: String, val title: String) {
-    val id: PhotoId
-        get() = PhotoId(UUID.nameUUIDFromBytes("photo:$key".toByteArray()).toKotlinUuid())
-
-    fun bytes(): ByteArray = PlaceholderPhotos.of(key, title)
 }
 
 /** Products to seed, and the stock each starts with. A product with no stock listed has none. */

@@ -21,7 +21,9 @@ sealed interface CartServiceError : ServiceError {
     /** The product has no [productVersion] yet, so the shopper can't have seen it */
     data class ProductVersionNotFound(val productId: ProductId, val productVersion: Int): CartServiceError
 
-    data class InsufficientStock(val shortages: List<ProductShortage>): CartServiceError
+    data class InsufficientStock(val shortages: List<ProductShortage>): CartServiceError {
+        constructor(vararg shortages: ProductShortage): this(shortages.toList())
+    }
 
     /** Products that the cart holds are gone, unlike [ProductNotFound], which is one being added */
     data class ProductsNotFound(val cartId: CartId, val productIds: Set<ProductId>): CartServiceError

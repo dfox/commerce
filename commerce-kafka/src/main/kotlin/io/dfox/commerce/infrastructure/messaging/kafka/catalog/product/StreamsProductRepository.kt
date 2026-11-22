@@ -16,6 +16,7 @@ import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.infrastructure.messaging.kafka.CommandReply
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Products saved through Kafka Streams: a save is a command, which the task that owns the

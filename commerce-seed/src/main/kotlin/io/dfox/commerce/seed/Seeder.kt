@@ -12,16 +12,19 @@ import io.dfox.commerce.domain.catalog.photo.PhotoStore
 import io.dfox.commerce.domain.catalog.product.DuplicateSku
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
+import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
-import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.messaging.Sweeper
 import io.dfox.commerce.service.inventory.Inventory
 import io.dfox.commerce.service.now
 import java.math.BigDecimal
+import java.util.UUID
 import kotlin.time.Instant
+import kotlin.uuid.toKotlinUuid
 
 /**
  * Seeds the shop with [seed], through the repositories, using the same events as anything else.
@@ -38,6 +41,8 @@ class Seeder(
     private val sweeper: Sweeper,
     // What the shop starts with, which is only the small shop unless the caller asks for more
     private val seed: Seed = Fixtures.seed,
+    // Where the products' generated images are, if there are any, or else every photo is a placeholder
+    private val generatedImages: GeneratedImages? = null,
     private val clock: () -> Instant = ::now
 ) {
     // Whether this node has seeded since it last became the sweeper, which only seedShop changes,
@@ -75,6 +80,7 @@ class Seeder(
                 return
             }
             seedProduct(product)
+            generatedImages?.writePrompt(product)
         }
         seedSearch()
         seededAsSweeper = true
@@ -125,7 +131,8 @@ class Seeder(
         }
 
         if (seeded != null) {
-            seedPhoto(seeded, product.photo)
+            val saved = productRepository.findById(seeded) ?: throw IllegalStateException("Product $seeded was seeded but isn't there")
+            seedPhoto(saved)
             seed.stockBySku[product.sku]?.let { quantity ->
                 inventory.receiveFirst(seeded, quantity, clock()).getOrThrow { error ->
                     IllegalStateException("Seed stock for ${product.sku} couldn't be received: $error")
@@ -135,32 +142,69 @@ class Seeder(
     }
 
     /**
-     * Stores [photo], unless an earlier seed did, and adds it to the product [id], unless it has it.
-     * It's saved as the same event an admin's change would be. If another node seeding at the same
-     * time added it first, the version conflict that this save meets is that node's, so it's left.
+     * The photo to seed for [product]: its generated image if there is one, or else a placeholder.
+     * A placeholder's ID comes from the SKU, and a generated image's from its bytes as well, so a
+     * new image gets a new ID. A photo never changes once it's served, since browsers keep it for
+     * good, so a new image has to be a new photo rather than new bytes under an old ID.
      */
-    private suspend fun seedPhoto(id: ProductId, photo: FixturePhoto) {
-        if (!photoStore.contains(photo.id)) {
-            val bytes = Photo.of(photo.bytes()).getOrThrow { error ->
-                IllegalStateException("Seed photo ${photo.key} isn't valid: $error")
+    private fun seedPhotoFor(product: Product): Pair<PhotoId, Photo> {
+        val image = generatedImages?.imageFor(product.sku.value)
+        val (id, bytes) = if (image != null) {
+            photoIdOf("photo:${product.sku}:".toByteArray() + image) to image
+        }
+        else {
+            placeholderIdOf(product) to PlaceholderPhotos.of(product.sku.value, product.name)
+        }
+        val photo = Photo.of(bytes).getOrThrow { error ->
+            IllegalStateException("Seed photo for ${product.sku} isn't valid: $error")
+        }
+        return id to photo
+    }
+
+    /**
+     * Stores [product]'s seed photo, unless an earlier seed did, and adds it to the product, unless
+     * it has it. A generated image takes the placeholder's place, which is removed once the image
+     * is on the product, so the product always shows a photo. Each change is saved as the same
+     * event an admin's would be. If another node seeding at the same time changed the product
+     * first, the version conflict that a save meets is that node's, so the rest is left to it.
+     */
+    private suspend fun seedPhoto(product: Product) {
+        val (photoId, photo) = seedPhotoFor(product)
+        if (!photoStore.contains(photoId)) {
+            photoStore.save(photoId, photo)
+        }
+
+        val withPhoto = if (photoId in product.photos) {
+            product
+        }
+        else {
+            val added = product.addPhoto(photoId, clock()).getOrThrow { error ->
+                IllegalStateException("Seed photo $photoId couldn't be added to ${product.sku}: $error")
             }
-            photoStore.save(photo.id, bytes)
+            savePhotoChange(product, added) ?: return
         }
 
-        val product = productRepository.findById(id) ?: throw IllegalStateException("Product $id was seeded but isn't there")
-
-        if (photo.id in product.photos) {
-            return
-        }
-
-        val added = product.addPhoto(photo.id, clock()).getOrThrow { error ->
-            IllegalStateException("Seed photo ${photo.key} couldn't be added to ${product.sku}: $error")
-        }
-
-        val _ = productRepository.save(added).onErr { error ->
-            if (error !is ProductVersionConflict) {
-                throw IllegalStateException("Seed photo ${photo.key} couldn't be saved on ${product.sku}: $error")
+        // Checked even when the image was already there, in case an earlier seed stopped before removing it
+        val placeholderId = placeholderIdOf(product)
+        if (placeholderId != photoId && placeholderId in withPhoto.photos) {
+            val removed = withPhoto.removePhoto(placeholderId, clock()).getOrThrow { error ->
+                IllegalStateException("Seed placeholder $placeholderId couldn't be removed from ${product.sku}: $error")
             }
+            val _ = savePhotoChange(withPhoto, removed)
         }
     }
+
+    /** Saves [event], a change to [product]'s photos, and returns the product it makes, or null if it met a version conflict */
+    private suspend fun savePhotoChange(product: Product, event: ProductEvent): Product? =
+        productRepository.save(event).map { product.applyEvent(event) }.getOrElse { error ->
+            if (error !is ProductVersionConflict) {
+                throw IllegalStateException("Seed photos couldn't be saved on ${product.sku}: $error")
+            }
+            null
+        }
+
+    private fun placeholderIdOf(product: Product) = photoIdOf("photo:${product.sku}".toByteArray())
+
+    // A seed photo's ID comes from what it is, so a later seed, or another node's, finds the same one
+    private fun photoIdOf(key: ByteArray) = PhotoId(UUID.nameUUIDFromBytes(key).toKotlinUuid())
 }

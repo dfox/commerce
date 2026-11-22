@@ -40,6 +40,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.withContext
 
 /**
@@ -210,6 +212,15 @@ class StreamsAggregates internal constructor(
     internal fun <S : Any> findVersion(spec: AggregateSpec<*, S>, key: String, version: Int): S? =
         stateOf(spec.name).get(StateKeys.versionOf(key, version))?.let { bytes ->
             spec.state.decode(bytes).getOrThrow { error -> IllegalStateException("$key at $version can't be read: ${error.reason}") }
+        }
+
+    internal fun <E : Any> findAll(spec: AggregateSpec<E, *>): Flow<E> =
+        stateOf(spec.name).all().use { events ->
+            events.asSequence().map { event ->
+                AvroCodec.decodeValue(event.value)
+                    .andThen(spec.events::fromAvro)
+                    .getOrThrow { error -> IllegalStateException("${event.key} can't be read: ${error.reason}") }
+            }.asFlow()
         }
 
     /** [key]'s events from [from] to [to], in order, for one that keeps its history. Empty if it has none. */

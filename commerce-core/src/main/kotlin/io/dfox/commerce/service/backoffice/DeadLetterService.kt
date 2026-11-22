@@ -91,6 +91,7 @@ class DeadLetterService(
     suspend fun replayWaiting(subscription: String): ReplayRunView {
         var run = ReplayRunView(replayed = 0, failed = 0, skipped = 0)
         var after: DeadLetterCursor? = null
+
         do {
             // Those replayed leave the list, but a place is still after the ones before it
             val page = deadLetterRepository.findWaiting(subscription, after, Page.SIZE)
@@ -103,7 +104,9 @@ class DeadLetterService(
             }
             after = page.next
         } while (after != null)
+
         serviceLog.recordEvent(DeadLettersReplayed(clock(), subscription, run))
+
         return run
     }
 
@@ -135,18 +138,27 @@ class DeadLetterService(
      */
     private suspend fun isFirstWaiting(deadLetter: DeadLetter): Result<Unit, DeadLetterError> {
         val oldest = deadLetterRepository.findOldestWaiting(deadLetter.subscription, deadLetter.key)
-        return if (oldest == null || oldest.id == deadLetter.id) Ok(Unit) else Err(EarlierDeadLetterWaiting(oldest.id))
+        return if (oldest == null || oldest.id == deadLetter.id) {
+            Ok(Unit)
+        } else {
+            Err(EarlierDeadLetterWaiting(oldest.id))
+        }
     }
 
     /** Hands the record over, and records what came of it */
-    private suspend fun replay(deadLetter: DeadLetter, replayed: DeadLetterReplayed): Result<DeadLetter, DeadLetterServiceError> =
+    private suspend fun replay(
+        deadLetter: DeadLetter,
+        replayed: DeadLetterReplayed
+    ): Result<DeadLetter, DeadLetterServiceError> =
         replayer.replay(deadLetter).mapBoth(
             success = { save(deadLetter, replayed) },
             failure = { failure ->
                 deadLetter.replayFailed(failure.reason, clock())
                     .mapError(::DeadLetterRefused)
                     .andThen { event -> save(deadLetter, event) }
-                    .andThen { stillWaiting -> Err(ReplayFailed(stillWaiting, failure.reason)) }
+                    .andThen { stillWaiting ->
+                        Err(ReplayFailed(stillWaiting, failure.reason))
+                    }
             }
         )
 
@@ -154,7 +166,10 @@ class DeadLetterService(
         deadLetterRepository.findDeadLetter(id).toResultOr { DeadLetterRefused(DeadLetterNotFound(id)) }
 
     /** Saves [event], unless something else changed the dead letter since it was read */
-    private suspend fun save(deadLetter: DeadLetter, event: DeadLetterEvent): Result<DeadLetter, DeadLetterServiceError> =
+    private suspend fun save(
+        deadLetter: DeadLetter,
+        event: DeadLetterEvent
+    ): Result<DeadLetter, DeadLetterServiceError> =
         deadLetterRepository.save(event)
             .map { deadLetter.applyEvent(event) }
             .mapError(::DeadLetterRefused)

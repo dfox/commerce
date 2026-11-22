@@ -82,6 +82,28 @@ class OpenSearchIndex(
         }
     }
 
+    override suspend fun findAll(limit: Int): SearchPage {
+        ensureCreated()
+
+        val search = json.createObjectNode()
+            .set<ObjectNode>(
+                "query", json.createObjectNode().set<ObjectNode>("match_all", json.createObjectNode())
+            )
+
+        val hits = send("POST", "/_search", json.writeValueAsString(search)).path("hits").path("hits")
+            .map { hit ->
+                val (score, key, id) = hit.path("sort").toList()
+                SearchCursor(rank = score.asDouble().toInt(), sortKey = key.asText(), id = id.asText())
+            }
+
+        return if (hits.size > limit) {
+            SearchPage(hits.take(limit).map { it.id }, hits[limit - 1])
+        }
+        else {
+            SearchPage(hits.map { it.id }, null)
+        }
+    }
+
     override suspend fun find(
         text: String,
         sort: String,
@@ -102,9 +124,17 @@ class OpenSearchIndex(
             .set<ObjectNode>("query", filtered(queryOf(text), filters))
             .set<ObjectNode>(
                 "sort",
-                json.createArrayNode().add(json.createObjectNode().put("_score", "desc")).add(ascending("sorts.$sort")).add(ascending("id"))
+                json.createArrayNode().add(
+                    json.createObjectNode().put("_score", "desc")
+                ).add(ascending("sorts.$sort")).add(ascending("id"))
             )
-        after?.let { search.set<ObjectNode>("search_after", json.createArrayNode().add(it.rank).add(it.sortKey).add(it.id)) }
+        after?.let { search.set<ObjectNode>(
+            "search_after", json.createArrayNode()
+                .add(it.rank)
+                .add(it.sortKey)
+                .add(it.id)
+        )}
+
         val hits = send("POST", "/_search", json.writeValueAsString(search)).path("hits").path("hits")
             .map { hit ->
                 val (score, key, id) = hit.path("sort").toList()
