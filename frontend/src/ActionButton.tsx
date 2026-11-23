@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 
-export type ButtonVariant = "primary" | "secondary" | "quiet";
+export type ButtonVariant = "primary" | "secondary" | "small" | "quiet";
 
 // Each sets its own border, background and font, since a browser's own button styles show through
 // until Tailwind's reset is on (#93). They're in the variants rather than here, since two classes
@@ -11,6 +11,7 @@ const BASE =
 const VARIANTS: Record<ButtonVariant, string> = {
   primary: "border-ink bg-ink px-6 py-3 text-canvas not-aria-disabled:hover:border-accent not-aria-disabled:hover:bg-accent not-aria-disabled:hover:text-on-accent",
   secondary: "border-ink bg-transparent px-6 py-3 text-ink not-aria-disabled:hover:bg-ink not-aria-disabled:hover:text-canvas",
+  small: "border-line bg-transparent px-3 py-1.5 text-ink not-aria-disabled:hover:border-ink",
   quiet: "border-transparent bg-transparent p-0 text-ink underline-offset-4 not-aria-disabled:hover:underline",
 };
 

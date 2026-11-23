@@ -2,21 +2,22 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 import { httpError } from "./apiError";
-import { addCartItem, fetchCart, type Cart } from "./cart";
+import { addCartItem } from "./carts";
+import { startCheckout } from "./checkout";
 import { ErrorBands, useErrorBands } from "./ErrorBands";
 import i18n, { apiFetch } from "./i18n";
 import { formatMoney } from "./money";
 import type { Photo } from "./photo";
 import type { ProductDetails } from "./products";
+import { CART_PAGE } from "./MiniCart";
 import { ShopHeader } from "./ShopHeader";
+import { useShopperCart } from "./useShopperCart";
 
 type ProductState =
   | { status: "loading" }
   | { status: "error"; message: string }
   | { status: "notFound" }
   | { status: "loaded"; product: ProductDetails };
-
-type CartState = { status: "loading" } | { status: "error" } | { status: "loaded"; cart: Cart };
 
 /** The product, or null if there's none with that ID, which a link can still name */
 async function fetchProductDetails(id: string, signal?: AbortSignal): Promise<ProductDetails | null> {
@@ -39,11 +40,12 @@ export function ProductPage() {
   const { t } = useTranslation();
   const id = new URLSearchParams(window.location.search).get("id") ?? "";
   const [state, setState] = useState<ProductState>({ status: "loading" });
-  const [cart, setCart] = useState<CartState>({ status: "loading" });
   const [quantity, setQuantity] = useState("1");
   const [updating, setUpdating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const { errors, showError, dismissError } = useErrorBands();
+  const shopper = useShopperCart(showError);
+  const cart = shopper.state;
 
   useEffect(() => {
     document.title = state.status === "loaded" ? state.product.name : t("pageTitle");
@@ -59,37 +61,23 @@ export function ProductPage() {
           setState({ status: "error", message: error.message });
         }
       });
-    fetchCart(controller.signal)
-      .then((loaded) => setCart({ status: "loaded", cart: loaded }))
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) {
-          setCart({ status: "error" });
-          showError(error.message);
-        }
-      });
 
     return () => controller.abort();
   }, [id, i18n.language]);
 
-  async function add(product: ProductDetails, cartId: string) {
+  // Reloads the product and the cart whether or not the action worked, since a failure usually
+  // means that the page was out of date
+  async function runAction(action: () => Promise<void>) {
     setUpdating(true);
     setNotice(null);
     try {
-      const count = Number(quantity);
-      if (!Number.isInteger(count)) {
-        throw new Error(i18n.t("errors.invalidQuantity", { quantity }));
-      }
-      await addCartItem(cartId, product.id, count);
-      setNotice(t("productPage.added", { count, name: product.name }));
-      setQuantity("1");
+      await action();
     } catch (error) {
       showError((error as Error).message);
     }
-    // Whether or not it worked, since a failure usually means that the page was out of date
     try {
-      const [reloaded, reloadedCart] = await Promise.all([fetchProductDetails(product.id), fetchCart()]);
+      const [reloaded] = await Promise.all([fetchProductDetails(id), shopper.reload()]);
       setState(reloaded === null ? { status: "notFound" } : { status: "loaded", product: reloaded });
-      setCart({ status: "loaded", cart: reloadedCart });
     } catch (error) {
       showError((error as Error).message);
     } finally {
@@ -106,7 +94,19 @@ export function ProductPage() {
     <>
       <ErrorBands errors={errors} onDismiss={dismissError} />
       <ShopHeader
-        cartCount={cart.status === "loaded" ? cart.cart.items.reduce((count, item) => count + item.quantity, 0) : null}
+        cart={cart}
+        checkout={shopper.checkout}
+        canCheckout={!updating && cart.status === "loaded" && shopper.checkout === null}
+        // The checkout's timer and payment are on the cart's page, which it opens once it starts
+        onCheckout={() => {
+          if (cart.status === "loaded") {
+            const cartId = cart.cart.id;
+            void runAction(async () => {
+              await startCheckout(cartId);
+              window.location.assign(CART_PAGE);
+            });
+          }
+        }}
       />
       <main className="mx-auto block h-auto max-w-7xl px-4 py-8 sm:px-6">
         <nav aria-label={t("productPage.breadcrumb")} className="mb-8 text-xs font-medium uppercase tracking-widest text-muted">
@@ -158,10 +158,20 @@ export function ProductPage() {
                   <ActionButton
                     variant="primary"
                     // The server would reject more than is available, and it still decides
-                    disabled={updating || cart.status !== "loaded" || inCart >= state.product.available}
+                    disabled={updating || cart.status !== "loaded" || shopper.checkout !== null || inCart >= state.product.available}
                     onClick={() => {
                       if (cart.status === "loaded" && state.status === "loaded") {
-                        void add(state.product, cart.cart.id);
+                        const cartId = cart.cart.id;
+                        const product = state.product;
+                        void runAction(async () => {
+                          const count = Number(quantity);
+                          if (!Number.isInteger(count)) {
+                            throw new Error(i18n.t("errors.invalidQuantity", { quantity }));
+                          }
+                          await addCartItem(cartId, product.id, count);
+                          setNotice(t("productPage.added", { count, name: product.name }));
+                          setQuantity("1");
+                        });
                       }
                     }}
                   >
@@ -172,7 +182,7 @@ export function ProductPage() {
               <p role="status" className="m-0 min-h-6">
                 {notice && (
                   <>
-                    {notice} <a href="/#cart" className="text-ink">{t("productPage.viewCart")}</a>
+                    {notice} <a href={CART_PAGE} className="text-ink">{t("productPage.viewCart")}</a>
                   </>
                 )}
               </p>

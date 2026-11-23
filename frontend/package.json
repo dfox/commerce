@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && esbuild src/main.tsx src/admin.tsx src/log.tsx src/events.tsx src/product.tsx index.html admin.html log.html events.html product.html --bundle --log-override:import-is-undefined=error --minify --target=es2022 --format=esm --splitting --chunk-names=chunks/[name]-[hash] --loader:.html=copy --loader:.woff2=file --asset-names=fonts/[name]-[hash] --entry-names=[name] --outdir=../commerce-http/build/frontend && tailwindcss --input src/app.css --output ../commerce-http/build/frontend/app.css --minify",
+    "build": "tsc --noEmit && esbuild src/main.tsx src/admin.tsx src/log.tsx src/events.tsx src/product.tsx src/cart.tsx index.html admin.html log.html events.html product.html cart.html --bundle --log-override:import-is-undefined=error --minify --target=es2022 --format=esm --splitting --chunk-names=chunks/[name]-[hash] --loader:.html=copy --loader:.woff2=file --asset-names=fonts/[name]-[hash] --entry-names=[name] --outdir=../commerce-http/build/frontend && tailwindcss --input src/app.css --output ../commerce-http/build/frontend/app.css --minify",
     "test": "esbuild src/*.test.ts --bundle --platform=node --format=esm --out-extension:.js=.mjs --outdir=../commerce-http/build/frontend-test && node --no-experimental-webstorage --test \"../commerce-http/build/frontend-test/*.test.mjs\"",
     "check-mirrors": "tsc -p tsconfig.mirror.json"
   },

@@ -45,6 +45,7 @@ val buildFrontend = tasks.register<NpmTask>("buildFrontend") {
         frontend.file("log.html"),
         frontend.file("events.html"),
         frontend.file("product.html"),
+        frontend.file("cart.html"),
         frontend.file("package.json"),
         frontend.file("package-lock.json"),
         frontend.file("tsconfig.json")

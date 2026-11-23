@@ -12,8 +12,6 @@
     "increaseQuantity": "Aumentar la cantidad de {{name}}",
     "remove": "Eliminar",
     "removeItem": "Eliminar {{name}} del carrito",
-    "hide": "Ocultar carrito",
-    "show": "Mostrar carrito",
     "summaryQuantity": "× {{quantity}}",
     "summaryChanges": "Algunos artículos han cambiado",
     "changes": {
@@ -509,5 +507,17 @@
     "added_many": "Se añadieron {{count}} {{name}} a tu carrito.",
     "added_other": "Se añadieron {{count}} {{name}} a tu carrito.",
     "viewCart": "Ver carrito"
+  },
+  "miniCart": {
+    "count_one": "Tu carrito tiene {{count}} artículo",
+    "count_many": "Tu carrito tiene {{count}} artículos",
+    "count_other": "Tu carrito tiene {{count}} artículos",
+    "checkoutOpen": "Estás pagando, así que tu carrito no puede cambiar hasta que pagues o canceles.",
+    "continueToPayment": "Continuar al pago",
+    "viewCart": "Ver carrito"
+  },
+  "cartPage": {
+    "summary": "Resumen del pedido",
+    "continueShopping": "Seguir comprando"
   }
 }

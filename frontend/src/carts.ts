@@ -87,3 +87,39 @@ export async function addCartItem(id: string, productId: string, quantity = 1): 
     throw await responseError(response, i18n.t("errors.addItem"));
   }
 }
+
+export async function setCartItemQuantity(
+  id: string,
+  productId: string,
+  quantity: number,
+): Promise<void> {
+  const response = await apiFetch(`/cart/${id}/items/${productId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ quantity }),
+  });
+  if (!response.ok) {
+    throw await responseError(response, i18n.t("errors.updateQuantity"));
+  }
+}
+
+export async function removeCartItem(id: string, productId: string): Promise<void> {
+  const response = await apiFetch(`/cart/${id}/items/${productId}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) {
+    throw await responseError(response, i18n.t("errors.removeItem"));
+  }
+}
+
+// Sends the version that was shown, so a change made since then is still shown afterwards
+export async function acknowledgeCartItemChanges(id: string, item: CartItem): Promise<void> {
+  const response = await apiFetch(`/cart/${id}/items/${item.productId}/acknowledge`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ productVersion: item.productVersion }),
+  });
+  if (!response.ok) {
+    throw await responseError(response, i18n.t("errors.acknowledgeChanges"));
+  }
+}

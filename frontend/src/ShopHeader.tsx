@@ -1,27 +1,32 @@
 import { useTranslation } from "react-i18next";
+import type { Checkout } from "./checkout";
 import { LanguageSwitcher } from "./LanguageSwitcher";
+import { MiniCart } from "./MiniCart";
 import { SEARCH_INPUT, SearchBox } from "./SearchBox";
+import type { CartState } from "./useShopperCart";
 
 const LINK = "text-ink no-underline hover:text-accent";
 
 /**
  * The shop's header, which stays at the top as the page scrolls: its name, the search, and the
- * cart's count. On the home page, the list follows what's typed, through `onSearch`, and the cart
- * link opens the cart beside it, through `onOpenCart`. Any other page has no list or cart to
- * show, so its search goes to the home page's list, and its cart link to the home page's cart.
+ * mini cart. On the home page, the list follows what's typed, through `onSearch`. Any other page
+ * has no list to show, so its search opens the home page's list of what matches.
  */
 export function ShopHeader({
   onSearch,
   initialQuery = "",
-  cartCount,
-  onOpenCart,
+  cart,
+  checkout,
+  canCheckout,
+  onCheckout,
 }: {
   onSearch?: (query: string) => void;
   // What the home page's list was searched for when it opened
   initialQuery?: string;
-  // How many items the cart holds, or null until it has loaded
-  cartCount: number | null;
-  onOpenCart?: () => void;
+  cart: CartState;
+  checkout: Checkout | null;
+  canCheckout: boolean;
+  onCheckout: () => void;
 }) {
   const { t } = useTranslation();
   // The home page's main heading is the shop's name, and any other page's is its own
@@ -49,18 +54,7 @@ export function ShopHeader({
         <nav aria-label={t("header.nav")} className="ml-auto flex items-center gap-6 text-xs font-medium uppercase tracking-widest">
           <a href="/admin" className={LINK}>{t("admin.title")}</a>
           <LanguageSwitcher compact />
-          <a
-            href={onOpenCart ? "#cart" : "/#cart"}
-            className={LINK}
-            onClick={(event) => {
-              if (onOpenCart) {
-                event.preventDefault();
-                onOpenCart();
-              }
-            }}
-          >
-            {cartCount === null ? t("header.cartLoading") : t("header.cart", { count: cartCount })}
-          </a>
+          <MiniCart cart={cart} checkout={checkout} canCheckout={canCheckout} onCheckout={onCheckout} />
         </nav>
       </div>
     </header>
