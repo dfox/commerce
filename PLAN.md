@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#97**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#98**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -62,6 +62,49 @@ On 2026-11-17, `./gradlew integrationTest testCodeCoverageReport` measured 95.8%
 - [ ] Add the verification task and run it in CI, and describe it in `docs/build-and-test.md#coverage`, then delete this item
 
 ## Planned and proposed
+
+### #97. Product families: one product shown with its variants
+
+**Planned** · Catalog, search, frontend
+
+The catalog sells many things in a few versions, such as a dog lead in four colours or a hoodie in three colours and four sizes. `catalog.json` already says so, as a base product with variants and the attributes they differ by, but the `Seeder` flattens it, and the domain never hears of it. Each variant is a `Product` of its own, named "Braided Rope Dog Lead, Black", with nothing linking it to its siblings. So the shop lists four leads where a shopper expects one, and can't offer the colours side by side.
+
+**Direction**
+
+A `Product` stays what's sold, with its own SKU, price, stock and photos, since carts, checkouts, orders, inventory and the sales report are all keyed by `ProductId`, and a variant really does have its own stock. What's new is a family above it, in the catalog context.
+
+- `domain.catalog.family.ProductFamily` is an aggregate of its own, with its name and description in each language, which the shop shows for the family, and the attributes its products differ by, such as Color, or Color and Size. A product names its family, if it has one, with an optional `familyId`, set by an event of the product's.
+- No two products in a family may have the same values for the attributes it differs by. That's a rule across aggregates, so stage 1 decides where it's kept. The direction is that the family lists its products with their values, so it can refuse a second Black lead itself, as a showcase refuses a product twice, while each product keeps the same values among its attributes, which the service keeps in step.
+- A variant keeps its own name and description, since a cart line and an order name exactly what was bought, such as "Braided Rope Dog Lead, Black", and they're shown wherever one variant is: the cart, the mini cart, orders and the admin's product list. The family's text is shown where the family is: its card and its page.
+- The shop's grid shows one card per family, with the family's name, "From $24.70" when its prices differ, and how many options it comes in, such as "4 colours". Its photo is its first product's, or the one matching a picked value, so picking Black shows the black lead. The search collapses a family's products into one hit, with OpenSearch's collapse on the family, so pages and counts stay on the server, and a facet counts families rather than products, so a count matches the cards it gives. A product with no family is a card of its own, as now.
+- A product's page shows its family, with a choice for each attribute that varies, such as buttons for sizes and colours. Choosing switches the price, stock, photos and "Add to cart" to that product. The address keeps the product's ID, `product.html?id=…`, so a cart line, an order or an old link opens on exactly what it names. A combination that doesn't exist, or is sold out, shows as one that can't be chosen, rather than going.
+- In the admin, a product's panel has "Make variants of this product". It makes a family from the product, which takes the product's name and description, asks which attributes vary, and adds the product as the first member. Then each variant is added with its values, which makes a new product with a SKU from the first's and the values, its price and text copied, and a name with its values added, all of which can be edited.
+- The `Seeder` makes a family for each base product in `catalog.json` that has variants, with the base's name and description, and its `variantAttributes` as what varies.
+- Like every aggregate, a family needs its topic, Avro IDL and schema history, stored record, `AggregateSpec`, events in `api.Event` and `LogEvent`, and the entity log. The product's new event, or field, needs the same.
+
+**Steps**
+
+The work is large, so it's done in stages, each leaving the shop working.
+
+- [ ] The domain and its storage: `ProductFamily`, a product's family, where the rule about values is kept, Avro, Kafka and the entity log
+- [ ] The search and the grid: a family indexed with its products, collapsed into one hit, facets counting families, and a card per family
+- [ ] A product's page: the family's text, a choice for each attribute that varies, and the address following what's chosen
+- [ ] The admin: "Make variants of this product", adding variants to a family, and a family's text and attributes
+- [ ] The seed: a family for each base product with variants in `catalog.json`; then the docs, and delete this item
+
+**Decisions**
+
+- *2026-11-23:* A family is an aggregate of its own, `ProductFamily`, rather than products grouped only in the display, such as by their SKUs.
+- *2026-11-23:* `Product` keeps its name and stays what's sold, rather than becoming a "variant".
+- *2026-11-23:* The family's name and description are what the shop shows for it, on its card and its page.
+- *2026-11-23:* Variants are made from a product's panel, with "Make variants of this product".
+- *2026-11-23:* Built in stages.
+
+**Still to decide**
+
+- Where the rule that no two products in a family have the same values is kept, which stage 1 settles.
+- Whether a variant's name should follow its family's, so that renaming the family renames its products, or stay its own once it's made, as the direction has it.
+
 
 ### #80. Who acted
 
