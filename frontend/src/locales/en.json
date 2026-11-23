@@ -396,7 +396,8 @@
     "earlierDeadLetterWaiting": "Dead letter {{id}} has the same key and is older, so deal with it first",
     "replayFailed": "The replay failed: {{reason}}",
     "loadEntityLog": "Could not load the log",
-    "loadEntityVersion": "Could not load that version"
+    "loadEntityVersion": "Could not load that version",
+    "loadProduct": "Could not load the product"
   },
   "entityLog": {
     "title": "Entity log",
@@ -486,5 +487,15 @@
     "position": "{{number}} of {{count}}",
     "previous": "Previous",
     "next": "Next"
+  },
+  "productPage": {
+    "breadcrumb": "Breadcrumb",
+    "shop": "Shop",
+    "notFound": "This product isn't in the shop",
+    "backToShop": "Back to the shop",
+    "quantity": "Quantity",
+    "added_one": "Added {{count}} {{name}} to your cart.",
+    "added_other": "Added {{count}} {{name}} to your cart.",
+    "viewCart": "View cart"
   }
 }

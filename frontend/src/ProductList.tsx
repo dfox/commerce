@@ -9,8 +9,7 @@ import { formatMoney } from "./money";
 import { pagePath, type Page } from "./paging";
 import { Pager } from "./Pager";
 import { PickedValues } from "./PickedValues";
-import { PhotoGallery } from "./PhotoGallery";
-import type { Product } from "./product";
+import { productPath, type Product } from "./products";
 import { useCollapsed } from "./useCollapsed";
 import { useFacets } from "./useFacets";
 import { usePages, type Pages } from "./usePages";
@@ -112,7 +111,7 @@ export function ProductList({
   );
 }
 
-/** One product in the grid, with its photos, price, what's left and a button that adds it */
+/** One product in the grid, whose photo and name open its page, with its price, what's left and a button that adds it */
 function ProductCard({
   product,
   inCart,
@@ -128,9 +127,23 @@ function ProductCard({
 
   return (
     <li className="flex flex-col gap-3">
-      <PhotoGallery name={product.name} photos={product.photos} large />
+      {/* The name's link says where it goes, so this one is left out of the tab order and reading order */}
+      <a href={productPath(product.id)} tabIndex={-1} aria-hidden="true" className="block overflow-hidden bg-surface">
+        {product.photos.length > 0 ? (
+          <img
+            className="block aspect-square w-full object-cover transition-transform duration-500 hover:scale-105"
+            src={product.photos[0].url}
+            alt=""
+            loading="lazy"
+          />
+        ) : (
+          <span className="block aspect-square w-full" />
+        )}
+      </a>
       <div className="flex items-baseline justify-between gap-4">
-        <h3 className="m-0 text-base font-medium">{product.name}</h3>
+        <h3 className="m-0 text-base font-medium">
+          <a href={productPath(product.id)} className="text-ink no-underline hover:text-accent">{product.name}</a>
+        </h3>
         <p className="m-0 whitespace-nowrap">{formatMoney(product.price)}</p>
       </div>
       <p className="m-0 text-sm text-muted">

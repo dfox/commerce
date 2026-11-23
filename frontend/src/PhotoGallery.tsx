@@ -5,20 +5,20 @@ import type { Photo } from "./photo";
 import { ProductPhoto } from "./ProductPhoto";
 
 /**
- * A product's main photo, which opens all of its photos in a dialog, since the shop has no page
- * for each product. A product with no photos shows the empty frame, with nothing to open. A
- * `large` one fills its width, square, as a product card shows it.
+ * A product's main photo, which opens all of its photos in a dialog, for a list such as the cart's
+ * that has no room to show them. A product with no photos shows the empty frame, with nothing to
+ * open.
  *
  * The dialog is only in the page while it's open. A browser loads an image even when it's hidden,
  * so a list with a closed dialog on every row would load every photo of every product.
  */
-export function PhotoGallery({ name, photos, large = false }: { name: string; photos: Photo[]; large?: boolean }) {
+export function PhotoGallery({ name, photos }: { name: string; photos: Photo[] }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const openerRef = useRef<HTMLButtonElement>(null);
 
   if (photos.length === 0) {
-    return large ? <span className="block aspect-square w-full bg-surface" aria-hidden="true" /> : <ProductPhoto />;
+    return <ProductPhoto />;
   }
 
   return (
@@ -26,21 +26,12 @@ export function PhotoGallery({ name, photos, large = false }: { name: string; ph
       <button
         ref={openerRef}
         type="button"
-        className={large ? "photo-opener block w-full overflow-hidden rounded-none bg-surface" : "photo-opener"}
+        className="photo-opener"
         aria-haspopup="dialog"
         aria-label={t("products.showPhotos", { name, count: photos.length })}
         onClick={() => setOpen(true)}
       >
-        {large ? (
-          <img
-            className="aspect-square w-full object-cover transition-transform duration-500 hover:scale-105"
-            src={photos[0].url}
-            alt={photos[0].alt}
-            loading="lazy"
-          />
-        ) : (
-          <ProductPhoto photo={photos[0]} />
-        )}
+        <ProductPhoto photo={photos[0]} />
       </button>
       {open && (
         <PhotoDialog

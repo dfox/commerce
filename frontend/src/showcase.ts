@@ -1,6 +1,6 @@
 import { httpError, responseError } from "./apiError";
 import i18n, { apiFetch } from "./i18n";
-import type { Product } from "./product";
+import type { Product } from "./products";
 
 /** The showcase the shop's home page shows, which is the only one there is for now */
 export const HOME_SHOWCASE = "home";

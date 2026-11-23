@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#95**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#96**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -91,7 +91,7 @@ The work is large, so it's done in stages, each leaving every page working.
 - [x] Tailwind in the build, the theme's tokens with their dark values, and Jost, bundled. The old stylesheet is imported into the `base` layer, so Tailwind's utilities win over it, and Tailwind's reset waits for the last stage. `ActionButton` has variants, and pages that pass none keep the old look. Other components, such as inputs, badges and cards, are made in the stage that first needs them.
 - [x] The showcase (#94), so the carousel has something to show. It's described in [Showcases](docs/domain.md#showcases).
 - [x] The shop's header, with the shop's name, search, the language switcher and the cart's count, and its home: a carousel of the `home` showcase above a grid of product cards, with the facets beside it and the pager below. The facets and the cart column keep the old stylesheet's look for now: the cart moves out in the stage after next, and the facets can be restyled with it, once the products have the column's full width.
-- [ ] A page for each product, a bundle of its own at `product.html?id=…`, so there's still no router. It needs `GET /products/{id}` in the shop's routes, returning what the list returns for one product. It shows the photos, price, availability, description, attributes and a quantity with "Add to cart".
+- [x] A page for each product, a bundle of its own at `product.html?id=…`, so there's still no router. It needs `GET /products/{id}` in the shop's routes, returning what the list returns for one product. It shows the photos, price, availability, description, attributes and a quantity with "Add to cart".
 - [ ] The cart and checkout, moved out of the column beside the list. The header's cart link opens a mini cart, which lists each item's name, quantity and line total, the total and a Checkout button, as the cart's collapsed strip does now. The full cart is a page of its own, `cart.html`, with the product changes and their Dismiss buttons, the checkout's timer and payment, and the notices such as "Order placed".
 - [ ] The admin page: the product list, the product form with its attributes, photos and history, the attributes view, orders and returns, sales and revenue.
 - [ ] The event log and the entity log, then delete `index.css`, turn on Tailwind's reset, and take the old look out of `ActionButton`. Then delete this item, and describe the result in `docs/frontend.md`, which describes the move while it's under way.
@@ -418,6 +418,12 @@ The shop's list, the cart and the admin's product list show each product's photo
 The cart and availability only refresh after the user's own actions or on page load, although the SSE stream carries what's needed. Notices pushed to shoppers are out of scope (#5). Whether reloading what's on the page, when an event about it arrives, counts as one is for the user to say.
 
 ### Build
+
+#### #95. `./start.sh` can stop before the server starts
+
+**Open** · Build
+
+`start.sh` ends with `./gradlew run`, which runs every module's `run` task, including `commerce-shoppers:run`. Without `--target`, the shoppers print their usage and fail at once. When the server's code needs compiling first, that failure stops the build before `commerce-app:run` starts, so the script exits and nothing is served. When nothing needs compiling, the server starts first and the failure goes unnoticed in the output. Running `./gradlew :commerce-app:run` instead would fix it. `start-cluster.sh` already builds only `:commerce-app`.
 
 #### #38. Gradle warns that the Kotlin Gradle plugin was loaded multiple times
 

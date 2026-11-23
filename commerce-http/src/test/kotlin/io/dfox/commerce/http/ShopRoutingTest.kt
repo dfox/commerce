@@ -1,5 +1,10 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.api.ProductAttribute as ApiProductAttribute
+import io.dfox.commerce.api.ProductDetails as ApiProductDetails
+import io.dfox.commerce.service.sales.cart.ProductDetailsView
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.attribute.Attribute
 import io.dfox.commerce.domain.catalog.showcase.Showcase
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseName
@@ -216,6 +221,37 @@ class ShopRoutingTest {
         assertEquals(HttpStatusCode.OK, response.status)
         val products = commerceObjectMapper.readValue(response.bodyAsText(), jacksonTypeRef<ApiPage<ApiProduct>>())
         assertEquals(listOf("Lámpara" to 3), products.items.map { it.name to it.available })
+    }
+
+    @Test
+    fun testAProductIsFoundWithItsAttributesNamedInTheReadersLanguage() = routeTest {
+        val color = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Color", "es" to "Color"), at).unwrap())
+        val blueLamp = Product.applyCreate(
+            Product.create(
+                lamp.id,
+                sku = "LAMP-1",
+                texts = mapOf("en" to ProductTextInput("Lamp", "A lamp"), "es" to ProductTextInput("Lámpara", "Una lámpara")),
+                attributes = mapOf(color.id to listOf("Blue")),
+                price = cents(1000),
+                createdAt = at
+            ).unwrap()
+        )
+        coEvery { services.cartService.findProduct(lamp.id) } returns Ok(ProductDetailsView(blueLamp, available = 3, mapOf(color.id to color)))
+
+        val response = client.get("/products/${lamp.id}") { header(HttpHeaders.AcceptLanguage, "es") }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val found = commerceObjectMapper.readValue(response.bodyAsText(), ApiProductDetails::class.java)
+        assertEquals("Lámpara" to 3, found.name to found.available)
+        assertEquals(listOf(ApiProductAttribute(color.id.value, "Color", listOf("Blue"))), found.attributes)
+    }
+
+    @Test
+    fun testAProductThatDoesNotExistIsNotFound() = routeTest {
+        val unknown = ProductId.random()
+        coEvery { services.cartService.findProduct(unknown) } returns Err(CartServiceError.ProductNotFound(unknown))
+
+        assertEquals(HttpStatusCode.NotFound, client.get("/products/$unknown").status)
     }
 
     @Test

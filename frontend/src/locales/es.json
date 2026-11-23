@@ -406,7 +406,8 @@
     "earlierDeadLetterWaiting": "La carta muerta {{id}} tiene la misma clave y es anterior, así que ocúpate de ella primero",
     "replayFailed": "El reenvío falló: {{reason}}",
     "loadEntityLog": "No se pudo cargar el registro",
-    "loadEntityVersion": "No se pudo cargar esa versión"
+    "loadEntityVersion": "No se pudo cargar esa versión",
+    "loadProduct": "No se pudo cargar el producto"
   },
   "entityLog": {
     "title": "Registro de entidades",
@@ -497,5 +498,16 @@
     "position": "{{number}} de {{count}}",
     "previous": "Anterior",
     "next": "Siguiente"
+  },
+  "productPage": {
+    "breadcrumb": "Ruta de navegación",
+    "shop": "Tienda",
+    "notFound": "Este producto no está en la tienda",
+    "backToShop": "Volver a la tienda",
+    "quantity": "Cantidad",
+    "added_one": "Se añadió {{count}} {{name}} a tu carrito.",
+    "added_many": "Se añadieron {{count}} {{name}} a tu carrito.",
+    "added_other": "Se añadieron {{count}} {{name}} a tu carrito.",
+    "viewCart": "Ver carrito"
   }
 }

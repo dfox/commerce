@@ -74,6 +74,7 @@ import io.dfox.commerce.api.CheckoutItem as ApiCheckoutItem
 import io.dfox.commerce.api.Event as ApiEvent
 import io.dfox.commerce.api.Money as ApiMoney
 import io.dfox.commerce.api.Product as ApiProduct
+import io.dfox.commerce.api.ProductDetails as ApiProductDetails
 import io.dfox.commerce.api.Photo as ApiPhoto
 import io.dfox.commerce.domain.catalog.photo.pngBytes
 import io.dfox.commerce.api.Page as ApiPage
@@ -444,6 +445,16 @@ class ServerTest {
 
     private suspend fun HttpResponse.toShowcase(): ApiShowcase =
         commerceObjectMapper.readValue(bodyAsText(), ApiShowcase::class.java)
+
+    @Test
+    fun `a product's own page reads it with what's available and its attributes`() = serverTest {
+        val response = client.get("/products/$productA")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val product = commerceObjectMapper.readValue(response.bodyAsText(), ApiProductDetails::class.java)
+        assertEquals("Product A" to Cart.MAX_QUANTITY, product.name to product.available)
+        assertEquals(emptyList(), product.attributes)
+    }
 
     @Test
     fun `the home page's showcase shows the seeded featured products, and an admin can feature, move and remove one`() = serverTest {

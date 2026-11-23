@@ -614,6 +614,25 @@ class CartServiceTest {
     }
 
     @Test
+    fun testFindProductGivesItWithHowManyAreAvailableAndTheAttributesItHas() = runBlocking {
+        val color = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Color"), at).unwrap())
+        val lamp = newProduct(ProductId.random(), "Lamp", attributes = mapOf(color.id to listOf("Blue")))
+        catalogHas(lamp)
+        available(lamp.id to 4)
+        coEvery { attributeRepository.findByIds(setOf(color.id)) } returns mapOf(color.id to color)
+
+        assertEquals(ProductDetailsView(lamp, available = 4, attributes = mapOf(color.id to color)), service.findProduct(lamp.id).unwrap())
+    }
+
+    @Test
+    fun testFindProductOfOneThatDoesNotExistIsNotFound() = runBlocking {
+        val unknown = ProductId.random()
+
+        assertEquals(ProductNotFound(unknown), service.findProduct(unknown).getError())
+        coVerifyCalled { serviceLog.recordError(ProductNotFound(unknown)) }
+    }
+
+    @Test
     fun testFindFacetsNamesEachAttributeAndKeepsAPickedValueNoProductHas() = runBlocking {
         val color = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Color"), at).unwrap())
         val filter = ProductFilter.of(mapOf(color.id to listOf("Red", "Purple"))).unwrap()

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
+import { addCartItem, fetchCart, type Cart, type CartItem } from "./cart";
 import { httpError, responseError } from "./apiError";
 import { ErrorBands, useErrorBands } from "./ErrorBands";
 import i18n, { apiFetch } from "./i18n";
@@ -9,58 +10,14 @@ import { FeaturedCarousel } from "./FeaturedCarousel";
 import { HOME_SHOWCASE } from "./showcase";
 import { ShopHeader } from "./ShopHeader";
 import { useShowcase } from "./useShowcase";
-import { describeChange, type ProductChange } from "./productChange";
-import type { Photo } from "./photo";
+import { describeChange } from "./productChange";
 import { PhotoGallery } from "./PhotoGallery";
 import { ProductList, useProducts } from "./ProductList";
 import type { Picked } from "./facets";
 import { useCollapsed } from "./useCollapsed";
 
-const CART_ID_KEY = "cartId";
 const CART_COLLAPSED_KEY = "cartCollapsed";
 
-// The shopper's cart, kept in memory as well, since storage can be unavailable, for example in a
-// private window. Then the cart lasts only as long as the page.
-let shopperCartId: string | null = savedCartId();
-
-function savedCartId(): string | null {
-  try {
-    return localStorage.getItem(CART_ID_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function saveCartId(id: string) {
-  shopperCartId = id;
-  try {
-    localStorage.setItem(CART_ID_KEY, id);
-  } catch {
-    // The cart just won't outlast this page
-  }
-}
-
-type CartItem = {
-  productId: string;
-  // The product's current version, sent back to acknowledge the changes shown with it
-  productVersion: number;
-  sku: string;
-  name: string;
-  description: string;
-  quantity: number;
-  unitPrice: Money;
-  lineTotal: Money;
-  updatedAt: string;
-  // What's different about the product since it was added or last acknowledged
-  changes: ProductChange[];
-  photos: Photo[];
-};
-
-type Cart = {
-  id: string;
-  items: CartItem[];
-  total: Money;
-};
 
 type CartState =
   | { status: "loading" }
@@ -82,44 +39,6 @@ function withCheckoutPrices(items: CartItem[], checkout: Checkout | null): CartI
     const line = checkout?.items.find(({ productId }) => productId === item.productId);
     return line ? { ...item, unitPrice: line.unitPrice, lineTotal: line.lineTotal } : item;
   });
-}
-
-/**
- * The shopper's cart. A shopper who has none yet, or whose cart is gone because it was left long
- * enough to expire, gets a new one.
- */
-async function fetchCart(signal?: AbortSignal): Promise<Cart> {
-  if (shopperCartId !== null) {
-    const response = await apiFetch(`/cart/${shopperCartId}`, { signal });
-    if (response.ok) {
-      return response.json();
-    }
-    if (response.status !== 404) {
-      throw await responseError(response, i18n.t("errors.loadCart"));
-    }
-  }
-  const cart = await createCart(signal);
-  saveCartId(cart.id);
-  return cart;
-}
-
-async function createCart(signal?: AbortSignal): Promise<Cart> {
-  const response = await apiFetch("/carts", { method: "POST", signal });
-  if (!response.ok) {
-    throw await responseError(response, i18n.t("errors.createCart"));
-  }
-  return response.json();
-}
-
-async function addCartItem(id: string, productId: string): Promise<void> {
-  const response = await apiFetch(`/cart/${id}/items`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ productId, quantity: 1 }),
-  });
-  if (!response.ok) {
-    throw await responseError(response, i18n.t("errors.addItem"));
-  }
 }
 
 async function setCartItemQuantity(
@@ -224,7 +143,9 @@ export function App() {
   const { errors, showError, dismissError } = useErrorBands();
   const [notice, setNotice] = useState<string | null>(null);
   const [productsVersion, setProductsVersion] = useState(0);
-  const [query, setQuery] = useState("");
+  // A search from another page's header opens this one with what it asked for
+  const [initialQuery] = useState(() => new URLSearchParams(window.location.search).get("q") ?? "");
+  const [query, setQuery] = useState(initialQuery);
   const [picked, setPicked] = useState<Picked>([]);
   const products = useProducts(productsVersion, query, picked, showError);
   const [cartCollapsed, setCartCollapsed] = useCollapsed(CART_COLLAPSED_KEY);
@@ -242,6 +163,11 @@ export function App() {
       .then(([cart, checkout]) => {
         setState({ status: "loaded", cart });
         setCheckout(checkout);
+        // Another page's cart link opens this one at the cart
+        if (window.location.hash === "#cart") {
+          setCartCollapsed(false);
+          cartHeadingRef.current?.focus();
+        }
       })
       .catch((error: Error) => {
         if (!controller.signal.aborted) {
@@ -331,6 +257,7 @@ export function App() {
       <ErrorBands errors={errors} onDismiss={dismissError} />
       <ShopHeader
         onSearch={setQuery}
+        initialQuery={initialQuery}
         cartCount={state.status === "loaded" ? state.cart.items.reduce((count, item) => count + item.quantity, 0) : null}
         onOpenCart={() => {
           setCartCollapsed(false);

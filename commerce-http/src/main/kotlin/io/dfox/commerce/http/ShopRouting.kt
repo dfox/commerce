@@ -101,6 +101,15 @@ fun Route.shopRoutes(
         )
     }
 
+    get("/products/{id}") {
+        val id = call.pathId("id", ::ProductId)
+
+        cartService.findProduct(id).mapBoth(
+            success = { product -> call.respond(product.toApi(call.languages())) },
+            failure = { error -> call.respondCartServiceError(error) }
+        )
+    }
+
     get("/showcases/{name}") {
         call.withShowcaseName { name -> call.respondShowcase(showcaseService.findShowcase(name)) }
     }

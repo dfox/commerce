@@ -10,6 +10,7 @@ The API serves two audiences: the shop, used by shoppers, and the admin page. He
 |---|---|
 | `GET /products` | A page of products in order of their names in the request's language, with availability and photos. `?q=…` finds only those it matches, and `?attribute=…` only those with the values picked. See [Long lists come in pages](#long-lists-come-in-pages) and [Finding products](#finding-products). |
 | `GET /products/facets` | The attributes the products that `q` matches have, each with its name in the request's language and how many products have each value, taking the same `q` and `attribute` as `GET /products`. See [Narrowing by attributes](#narrowing-by-attributes). |
+| `GET /products/{id}` | One product as its own page shows it: what `GET /products` gives for it, and its values for each attribute, with the attribute's name in the request's language. 404 for a product that doesn't exist. |
 | `GET /showcases/{name}` | A showcase's products in the order they show, each as `GET /products` gives it, with the showcase's version. The home page's is `home`. 404 for a name no showcase has. See [Showcases](domain.md#showcases). |
 | `POST /carts` | Make an empty cart for a new shopper, and return it with 201. See [Guest carts](domain.md#guest-carts-and-how-they-expire). |
 | `GET /cart/{id}` | The cart with product details and photos, or 404 for an unknown or expired cart |

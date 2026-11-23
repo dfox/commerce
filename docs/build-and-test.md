@@ -10,6 +10,8 @@ Every module applies `commerce.kotlin`, a convention plugin in `build-logic`. It
 
 The frontend belongs to `commerce-http`, since its routes are what serve it. The `node-gradle` plugin downloads a pinned version of Node. `buildFrontend` runs `tsc --noEmit`, esbuild and Tailwind's CLI, which builds the stylesheet every page shares, and `processResources` copies the output to `static`, where Ktor serves it from the classpath.
 
+esbuild resolves an import a little differently from TypeScript: it tries `.tsx` before `.ts`, so a module named like a page's entry point, such as `product.ts` beside `product.tsx`, type checks but bundles as the entry point, and its imports are `undefined`. The build makes esbuild's warning about an import that's always `undefined` an error, so that fails the build rather than the page.
+
 No dependency is allowed to run an install script. npm blocks them unless `allowScripts` in `package.json` approves them. esbuild's is denied there, which also stops npm warning about it. Its native binary already comes from an `@esbuild/<platform>` package in the lockfile, so its `postinstall` would only check that binary again. The same goes for `@parcel/watcher`, which Tailwind's CLI uses to watch files: its `install` script would only build a binary that an `@parcel/watcher-<platform>` package already has.
 
 The build is also cached. Parallel builds, the build cache and the configuration cache are turned on, and the npm tasks declare their inputs and outputs. So when nothing has changed, `./gradlew check` takes a second or two.

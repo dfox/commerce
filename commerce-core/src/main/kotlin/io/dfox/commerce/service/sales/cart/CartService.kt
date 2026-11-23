@@ -94,6 +94,19 @@ class CartService(
         }
     }
 
+    /** One product as its own page shows it, with how many are available and its attributes */
+    suspend fun findProduct(id: ProductId): Result<ProductDetailsView, CartServiceError> =
+        productRepository.findById(id)
+            .toResultOr { ProductNotFound(id) }
+            .map { product ->
+                ProductDetailsView(
+                    product,
+                    available = findAvailability(setOf(id)).getValue(id),
+                    attributes = attributeRepository.findByIds(product.attributes.ids)
+                )
+            }
+            .publishError()
+
     /**
      * Makes an empty cart for a new shopper. Its ID is random, so only whoever is given it can
      * find the cart again.

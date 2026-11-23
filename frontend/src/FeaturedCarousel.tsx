@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 import { formatMoney } from "./money";
-import type { Product } from "./product";
+import { productPath, type Product } from "./products";
 import type { ShowcaseState } from "./useShowcase";
 
 /**
@@ -45,7 +45,9 @@ export function FeaturedCarousel({
         <FeaturedPhoto product={product} />
         <div className="flex flex-col justify-center gap-5 p-8 md:p-14">
           <p className="m-0 text-xs font-medium uppercase tracking-widest text-accent">{t("featured.title")}</p>
-          <h2 className="m-0 text-3xl font-semibold leading-tight md:text-5xl">{product.name}</h2>
+          <h2 className="m-0 text-3xl font-semibold leading-tight md:text-5xl">
+            <a href={productPath(product.id)} className="text-ink no-underline hover:text-accent">{product.name}</a>
+          </h2>
           <p className="m-0 max-w-prose text-muted">{product.description}</p>
           <p className="m-0 text-2xl">{formatMoney(product.price)}</p>
           <div>
@@ -85,9 +87,14 @@ export function FeaturedCarousel({
 function FeaturedPhoto({ product }: { product: Product }) {
   const photo = product.photos[0];
 
-  return photo ? (
-    <img className="aspect-square h-full w-full object-cover md:row-span-2" src={photo.url} alt={photo.alt} />
-  ) : (
-    <span className="block aspect-square w-full md:row-span-2" aria-hidden="true" />
+  // The name's link says where it goes, so this one is left out of the tab order and reading order
+  return (
+    <a href={productPath(product.id)} tabIndex={-1} aria-hidden="true" className="block md:row-span-2">
+      {photo ? (
+        <img className="block aspect-square h-full w-full object-cover" src={photo.url} alt="" />
+      ) : (
+        <span className="block aspect-square w-full" />
+      )}
+    </a>
   );
 }
