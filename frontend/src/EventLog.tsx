@@ -21,6 +21,7 @@ type StockEvent = Common & { productId: string; quantity: number };
 type ReturnEvent = Common & { orderId: string; returnId: string };
 type CheckoutEvent = Common & { checkoutId: string };
 type AttributeEvent = Common & { attributeId: string };
+type ShowcaseEvent = Common & { showcaseId: string };
 type ReservationEvent = Common & { reservationId: string };
 
 type OrderLine = {
@@ -125,9 +126,13 @@ export type LogEvent =
   | (Common & { type: "ProductPhotoAdded"; productId: string; photoId: string })
   | (Common & { type: "ProductPhotoRemoved"; productId: string; photoId: string })
   | (Common & { type: "ProductPhotosReordered"; productId: string; photos: string[] })
-  // Attribute and reservation events only appear in an entity's log, not the stream
+  // Attribute, showcase and reservation events only appear in an entity's log, not the stream
   | (AttributeEvent & { type: "AttributeCreated"; name: string })
   | (AttributeEvent & { type: "AttributeRenamed"; name: string })
+  | (ShowcaseEvent & { type: "ShowcaseCreated"; name: string; products: string[] })
+  | (ShowcaseEvent & { type: "ShowcaseProductAdded"; productId: string })
+  | (ShowcaseEvent & { type: "ShowcaseProductRemoved"; productId: string })
+  | (ShowcaseEvent & { type: "ShowcaseProductsReordered"; products: string[] })
   | (ReservationEvent & {
       type: "ReservationRequested";
       holder: string;
@@ -404,6 +409,20 @@ export function EventDetails({ event }: { event: EventData }) {
     case "AttributeCreated":
     case "AttributeRenamed":
       return <EventFields fields={[[t("eventLog.details.name"), event.name]]} />;
+    case "ShowcaseCreated":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.name"), event.name],
+            [t("eventLog.details.products"), event.products.map((product) => product.slice(0, 8)).join(", ")],
+          ]}
+        />
+      );
+    case "ShowcaseProductAdded":
+    case "ShowcaseProductRemoved":
+      return <EventFields fields={[[t("eventLog.details.product"), event.productId.slice(0, 8)]]} />;
+    case "ShowcaseProductsReordered":
+      return <EventFields fields={[[t("eventLog.details.products"), event.products.map((product) => product.slice(0, 8)).join(", ")]]} />;
     case "ReservationRequested":
       return (
         <EventFields

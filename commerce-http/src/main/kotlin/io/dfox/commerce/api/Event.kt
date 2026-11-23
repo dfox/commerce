@@ -1,5 +1,10 @@
 package io.dfox.commerce.api
 
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseCreated
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseEvent
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseProductAdded
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseProductRemoved
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseProductsReordered
 import io.dfox.commerce.domain.payments.PaymentEvent
 import io.dfox.commerce.domain.sales.order.OrderEvent
 import io.dfox.commerce.domain.catalog.product.ProductEvent
@@ -383,6 +388,38 @@ sealed class Event(val type: String) {
         val name: String
     ): Event("AttributeRenamed")
 
+    // Like an attribute's, a showcase's events are only in its entity's log
+    /** [products] are the ones it starts with, in the order they show */
+    data class ShowcaseCreated(
+        val showcaseId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val name: String,
+        val products: List<Uuid>
+    ): Event("ShowcaseCreated")
+
+    data class ShowcaseProductAdded(
+        val showcaseId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val productId: Uuid
+    ): Event("ShowcaseProductAdded")
+
+    data class ShowcaseProductRemoved(
+        val showcaseId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val productId: Uuid
+    ): Event("ShowcaseProductRemoved")
+
+    /** [products] are every one of the showcase's products, in their new order */
+    data class ShowcaseProductsReordered(
+        val showcaseId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val products: List<Uuid>
+    ): Event("ShowcaseProductsReordered")
+
     /** [holder] is whatever the caller chose, such as a cart's ID */
     data class ReservationRequested(
         val reservationId: Uuid,
@@ -728,6 +765,18 @@ fun AttributeEvent.toApi(): Event =
             Event.AttributeRenamed(attributeId = attributeId.value, sequenceNumber, createdAt, name = names.defaultName())
     }
 
+fun ShowcaseEvent.toApi(): Event =
+    when (this) {
+        is ShowcaseCreated ->
+            Event.ShowcaseCreated(showcaseId = showcaseId.value, sequenceNumber, createdAt, name = name.value, products = products.map { it.value })
+        is ShowcaseProductAdded ->
+            Event.ShowcaseProductAdded(showcaseId = showcaseId.value, sequenceNumber, createdAt, productId = productId.value)
+        is ShowcaseProductRemoved ->
+            Event.ShowcaseProductRemoved(showcaseId = showcaseId.value, sequenceNumber, createdAt, productId = productId.value)
+        is ShowcaseProductsReordered ->
+            Event.ShowcaseProductsReordered(showcaseId = showcaseId.value, sequenceNumber, createdAt, products = products.map { it.value })
+    }
+
 fun ReservationEvent.toApi(): Event =
     when (this) {
         is ReservationRequested ->
@@ -751,6 +800,7 @@ fun EntityEvent.toApi(): Event =
     when (this) {
         is EntityEvent.Product -> event.toApi()
         is EntityEvent.Attribute -> event.toApi()
+        is EntityEvent.Showcase -> event.toApi()
         is EntityEvent.Cart -> event.toApi()
         is EntityEvent.Checkout -> event.toApi()
         is EntityEvent.Order -> event.toApi()

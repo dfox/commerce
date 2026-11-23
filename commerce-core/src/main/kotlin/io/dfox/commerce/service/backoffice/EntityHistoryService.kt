@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.backoffice
 
+import io.dfox.commerce.domain.catalog.showcase.Showcase
 import com.github.michaelbull.result.*
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.catalog.attribute.Attribute
@@ -69,6 +70,10 @@ class EntityHistoryService(
             is EntityRef.Attribute ->
                 historyOf(entityEvents.findAttributeEvents(entity.id), EntityEvent::Attribute) { events ->
                     Attribute.replay(events)?.let(EntityVersionView::Attribute)
+                }
+            is EntityRef.Showcase ->
+                historyOf(entityEvents.findShowcaseEvents(entity.id), EntityEvent::Showcase) { events ->
+                    Showcase.replay(events)?.let(EntityVersionView::Showcase)
                 }
             is EntityRef.Cart ->
                 historyOf(entityEvents.findCartEvents(entity.id), EntityEvent::Cart) { events ->

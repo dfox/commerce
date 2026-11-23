@@ -29,6 +29,15 @@ protocol Stored {
         map<string> names;
     }
 
+    /** With its products in the order they show */
+    record Showcase {
+        uuid showcaseId;
+        int version;
+        @logicalType("timestamp-nanos") long createdAt;
+        string name;
+        array<uuid> products;
+    }
+
     record CartItem {
         uuid productId;
         int productVersion;

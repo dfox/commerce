@@ -240,6 +240,25 @@ function VersionDetails({ entity }: { entity: EntityVersion }) {
           ]}
         />
       );
+    case "Showcase":
+      return (
+        <Fields
+          fields={[
+            [t("entityLog.fields.name"), entity.name],
+            [
+              t("entityLog.fields.products"),
+              entity.products.length === 0
+                ? none
+                : entity.products.map((productId) => (
+                    <div key={productId}>
+                      <EntityLink target={{ kind: "products", id: productId }} />
+                    </div>
+                  )),
+            ],
+            [t("entityLog.fields.createdAt"), time(entity.createdAt)],
+          ]}
+        />
+      );
     case "Cart":
       return (
         <Fields

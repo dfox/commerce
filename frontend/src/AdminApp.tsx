@@ -27,6 +27,10 @@ import { SearchBox } from "./SearchBox";
 import { RevenuePanel } from "./RevenuePanel";
 import { SalesTable } from "./SalesTable";
 import { DeadLettersView } from "./DeadLettersView";
+import { FeatureControls, FeaturedProducts } from "./FeaturedProducts";
+import { moved } from "./moved";
+import { HOME_SHOWCASE } from "./showcase";
+import { useShowcase, type ShowcaseState } from "./useShowcase";
 import { usePages } from "./usePages";
 
 // What prices are typed in, because the server sets the currency of a new price
@@ -151,14 +155,6 @@ function reorderPhotos(id: string, version: number, photos: string[]): Promise<A
   return sendProduct("PUT", `/admin/products/${id}/photos`, { version, photos }, i18n.t("errors.reorderPhotos"));
 }
 
-/** [photos] with the one at [index] moved [by] places, which the caller keeps within the list */
-export function movedPhotos(photos: string[], index: number, by: number): string[] {
-  const order = [...photos];
-  const [moved] = order.splice(index, 1);
-  order.splice(index + by, 0, moved);
-  return order;
-}
-
 function changeStock(id: string, change: "receive" | "remove", quantity: number): Promise<AdminProduct> {
   return sendProduct(
     "POST",
@@ -184,6 +180,7 @@ export function AdminApp() {
   const products = usePages((after, signal) => fetchProducts(after, query, signal), 0, showError, query);
   const { state } = products;
   const productTableRef = useRef<HTMLTableElement>(null);
+  const showcase = useShowcase(HOME_SHOWCASE);
   const selectedId = selection?.kind === "edit" ? selection.id : null;
 
   useEffect(() => {
@@ -218,6 +215,7 @@ export function AdminApp() {
       await Promise.all([
         products.reload(),
         selectedId === null ? null : fetchProduct(selectedId).then(setSelected),
+        showcase.reload(),
       ]);
     } catch (error) {
       showError((error as Error).message);
@@ -259,6 +257,9 @@ export function AdminApp() {
                 <ActionButton aria-pressed={view === "products"} onClick={() => setView("products")}>
                   {t("products.title")}
                 </ActionButton>
+                <ActionButton aria-pressed={view === "featured"} onClick={() => setView("featured")}>
+                  {t("admin.featured")}
+                </ActionButton>
                 <ActionButton aria-pressed={view === "attributes"} onClick={() => setView("attributes")}>
                   {t("admin.attributes")}
                 </ActionButton>
@@ -273,6 +274,7 @@ export function AdminApp() {
                 </ActionButton>
               </div>
             </div>
+            {view === "featured" && <FeaturedProducts state={showcase.state} disabled={updating} run={runAction} />}
             {view === "attributes" && <AttributesTable onError={showError} />}
             {view === "orders" && <OrdersTable version={ordersVersion} onError={showError} />}
             {view === "sales" && <SalesTable version={ordersVersion} onError={showError} />}
@@ -314,6 +316,7 @@ export function AdminApp() {
               <ProductPanel
                 key={editing.id}
                 product={editing}
+                showcase={showcase.state}
                 disabled={updating}
                 run={runAction}
                 onError={showError}
@@ -326,12 +329,14 @@ export function AdminApp() {
   );
 }
 
-type View = "products" | "attributes" | "orders" | "sales" | "deadLetters";
+type View = "products" | "featured" | "attributes" | "orders" | "sales" | "deadLetters";
 
 function viewTitle(view: View): string {
   switch (view) {
     case "products":
       return i18n.t("products.title");
+    case "featured":
+      return i18n.t("admin.featured");
     case "attributes":
       return i18n.t("admin.attributes");
     case "orders":
@@ -404,12 +409,15 @@ function ProductTable({
 /** Creates a product if there's no [product] to edit, and only an existing one can have stock */
 function ProductPanel({
   product,
+  showcase,
   disabled,
   run,
   onError,
   onCreated,
 }: {
   product?: AdminProduct;
+  // The home page's showcase, which the product can be featured on once it exists
+  showcase?: ShowcaseState;
   disabled: boolean;
   run: RunAction;
   onError: (message: string) => void;
@@ -430,6 +438,7 @@ function ProductPanel({
         <ProductForm product={product} disabled={disabled} run={run} onError={onError} onCreated={onCreated} />
         {product && <PhotoControls product={product} disabled={disabled} run={run} />}
         {product && <StockControls product={product} disabled={disabled} run={run} />}
+        {product && showcase && <FeatureControls productId={product.id} state={showcase} disabled={disabled} run={run} />}
         {product && <ProductHistory productId={product.id} version={product.version} onError={onError} />}
       </div>
     </>
@@ -723,7 +732,7 @@ function PhotoControls({
   }
 
   function move(index: number, by: number) {
-    void run(() => reorderPhotos(product.id, product.version, movedPhotos(ids, index, by)).then(() => undefined));
+    void run(() => reorderPhotos(product.id, product.version, moved(ids, index, by)).then(() => undefined));
   }
 
   return (

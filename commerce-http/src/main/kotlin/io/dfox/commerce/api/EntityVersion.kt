@@ -8,6 +8,7 @@ import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.catalog.attribute.Attribute as DomainAttribute
 import io.dfox.commerce.domain.catalog.product.Product as DomainProduct
+import io.dfox.commerce.domain.catalog.showcase.Showcase as DomainShowcase
 import io.dfox.commerce.domain.inventory.Reservation as DomainReservation
 import io.dfox.commerce.domain.sales.cart.Cart as DomainCart
 import io.dfox.commerce.domain.sales.checkout.Checkout as DomainCheckout
@@ -41,6 +42,15 @@ sealed class EntityVersion(val type: String) {
         val name: String,
         val names: Map<String, String>
     ): EntityVersion("Attribute")
+
+    /** [products] are in the order they show */
+    data class Showcase(
+        override val id: Uuid,
+        override val version: Int,
+        val createdAt: Instant,
+        val name: String,
+        val products: List<Uuid>
+    ): EntityVersion("Showcase")
 
     /** [checkoutId] is the checkout holding the cart, or null if none is */
     data class Cart(
@@ -114,6 +124,7 @@ fun EntityVersionView.toApi(languages: List<Locale.LanguageRange>): EntityVersio
     when (this) {
         is EntityVersionView.Product -> product.toEntityVersion(languages)
         is EntityVersionView.Attribute -> attribute.toEntityVersion(languages)
+        is EntityVersionView.Showcase -> showcase.toEntityVersion()
         is EntityVersionView.Cart -> cart.toEntityVersion()
         is EntityVersionView.Checkout -> checkout.toEntityVersion()
         is EntityVersionView.Order -> order.toEntityVersion(languages)
@@ -140,6 +151,15 @@ private fun DomainAttribute.toEntityVersion(languages: List<Locale.LanguageRange
         createdAt,
         name = names.nameFor(languages),
         names = names.byLocale.entries.associate { (locale, name) -> locale.toLanguageTag() to name }
+    )
+
+private fun DomainShowcase.toEntityVersion(): EntityVersion =
+    EntityVersion.Showcase(
+        id = id.value,
+        version,
+        createdAt,
+        name = name.value,
+        products = products.map { it.value }
     )
 
 private fun DomainCart.toEntityVersion(): EntityVersion =

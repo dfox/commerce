@@ -13,6 +13,9 @@ import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductText
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
+import io.dfox.commerce.domain.catalog.showcase.Showcase
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseName
 import io.dfox.commerce.domain.inventory.Hold
 import io.dfox.commerce.domain.inventory.InventoryItem
 import io.dfox.commerce.domain.inventory.ReleaseReason
@@ -121,6 +124,19 @@ class StoredMappingTest {
         )
 
         assertEquals(attribute, StoredAttributeAvro.read(attribute))
+    }
+
+    @Test
+    fun testAShowcaseIsReadBackWithItsProductsInOrder() {
+        val showcase = Showcase.restore(
+            ShowcaseId.random(),
+            version = 2,
+            createdAt = at,
+            ShowcaseName.HOME,
+            products = listOf(otherProductId, productId)
+        )
+
+        assertEquals(showcase, StoredShowcaseAvro.read(showcase))
     }
 
     @Test

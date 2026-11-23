@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.backoffice
 
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseEvent
 import io.dfox.commerce.domain.catalog.attribute.AttributeEvent
 import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.inventory.ReservationEvent
@@ -19,6 +20,10 @@ sealed interface EntityEvent {
     }
 
     data class Attribute(val event: AttributeEvent) : EntityEvent {
+        override val sequenceNumber get() = event.sequenceNumber
+    }
+
+    data class Showcase(val event: ShowcaseEvent) : EntityEvent {
         override val sequenceNumber get() = event.sequenceNumber
     }
 

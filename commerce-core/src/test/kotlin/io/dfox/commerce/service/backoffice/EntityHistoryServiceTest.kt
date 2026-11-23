@@ -1,5 +1,8 @@
 package io.dfox.commerce.service.backoffice
 
+import io.dfox.commerce.domain.catalog.showcase.Showcase
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseName
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
@@ -120,6 +123,9 @@ class EntityHistoryServiceTest {
     fun testEachKindOfEntityIsRebuiltAsItsOwnAggregate() = runBlocking {
         val attribute = Attribute.create(AttributeId.random(), mapOf("en" to "Colour"), at).unwrap()
         coEvery { entityEvents.findAttributeEvents(attribute.attributeId) } returns listOf(attribute)
+        val showcaseCreated = Showcase.create(ShowcaseId.random(), ShowcaseName.HOME, emptyList(), at).unwrap()
+        val featured = Showcase.applyCreate(showcaseCreated).addProduct(productId, at).unwrap()
+        coEvery { entityEvents.findShowcaseEvents(showcaseCreated.showcaseId) } returns listOf(showcaseCreated, featured)
         val started = Checkout.create(
             CheckoutId.random(),
             cartId = cartId,
@@ -139,10 +145,12 @@ class EntityHistoryServiceTest {
             listOf(requested, checkNotNull(Reservation.applyRequested(requested).release(ReleaseReason.REQUESTED, at).unwrap()))
 
         val colour = assertIs<EntityVersionView.Attribute>(service.findVersion(EntityRef.Attribute(attribute.attributeId), 0).unwrap())
+        val showcase = assertIs<EntityVersionView.Showcase>(service.findVersion(EntityRef.Showcase(showcaseCreated.showcaseId), 1).unwrap())
         val checkout = assertIs<EntityVersionView.Checkout>(service.findVersion(EntityRef.Checkout(started.checkoutId), 1).unwrap())
         val reservation = assertIs<EntityVersionView.Reservation>(service.findVersion(EntityRef.Reservation(requested.reservationId), 1).unwrap())
 
         assertEquals("Colour", colour.attribute.names.nameFor(emptyList()))
+        assertEquals(listOf(productId), showcase.showcase.products)
         assertEquals(CheckoutStatus.Ended(EndReason.CANCELLED), checkout.checkout.status)
         assertEquals(ReservationStatus.Released(ReleaseReason.REQUESTED), reservation.reservation.status)
     }

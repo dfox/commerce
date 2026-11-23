@@ -1,0 +1,31 @@
+[ {
+  "type" : "record",
+  "name" : "ShowcaseProductsReordered",
+  "namespace" : "io.dfox.commerce.avro.showcases",
+  "doc" : "Holds every one of the showcase's products, in their new order",
+  "fields" : [ {
+    "name" : "showcaseId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "products",
+    "type" : {
+      "type" : "array",
+      "items" : {
+        "type" : "string",
+        "logicalType" : "uuid"
+      }
+    }
+  } ]
+} ]

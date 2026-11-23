@@ -1,0 +1,34 @@
+[ {
+  "type" : "record",
+  "name" : "Showcase",
+  "namespace" : "io.dfox.commerce.avro.stored",
+  "doc" : "With its products in the order they show",
+  "fields" : [ {
+    "name" : "showcaseId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "version",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "name",
+    "type" : "string"
+  }, {
+    "name" : "products",
+    "type" : {
+      "type" : "array",
+      "items" : {
+        "type" : "string",
+        "logicalType" : "uuid"
+      }
+    }
+  } ]
+} ]

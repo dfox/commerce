@@ -1,5 +1,7 @@
 package io.dfox.commerce.infrastructure.messaging
 
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseEvent
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
 import com.github.michaelbull.result.get
 import com.github.michaelbull.result.onErr
 import io.dfox.commerce.domain.catalog.attribute.AttributeEvent
@@ -30,6 +32,7 @@ import kotlinx.coroutines.flow.toList
 class TopicEntityEvents(
     private val products: EventLog<ProductEvent>,
     private val attributes: EventLog<AttributeEvent>,
+    private val showcases: EventLog<ShowcaseEvent>,
     private val carts: EventLog<CartEvent>,
     private val checkouts: EventLog<CheckoutEvent>,
     private val orders: EventLog<OrderEvent>,
@@ -40,6 +43,8 @@ class TopicEntityEvents(
     override suspend fun findProductEvents(id: ProductId): List<ProductEvent> = eventsOf(products, id.toString())
 
     override suspend fun findAttributeEvents(id: AttributeId): List<AttributeEvent> = eventsOf(attributes, id.toString())
+
+    override suspend fun findShowcaseEvents(id: ShowcaseId): List<ShowcaseEvent> = eventsOf(showcases, id.toString())
 
     override suspend fun findCartEvents(id: CartId): List<CartEvent> = eventsOf(carts, id.toString())
 

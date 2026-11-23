@@ -96,30 +96,22 @@ The work is large, so it's done in stages, each leaving every page working.
 - [ ] The admin page: the product list, the product form with its attributes, photos and history, the attributes view, orders and returns, sales and revenue.
 - [ ] The event log and the entity log, then delete `index.css`, turn on Tailwind's reset, and take the old look out of `ActionButton`. Then delete this item, and describe the result in `docs/frontend.md`, which describes the move while it's under way.
 
-## Planned and proposed
-
-### #80. Who acted
-
-**Proposed** · Operations
-
-Nothing records who or what acted, which we'll want once there are users. The actor would go beside the correlation ID, in each record's headers, as [Following a request](docs/processes.md#following-a-request) describes, in steps. Before there are users, we can already record what kind of thing acted: a shopper holding a cart, the admin page, a periodic job, the processor's webhook or a subscription. Without authentication, "the admin page" says which routes were used, not who used them. When users come (#3), the edge fills in who, and nothing after it changes. An actor the business cares about, such as who approved a refund, would be a field on that event instead, since then it describes the change. Topics are kept for good, so an actor would be an opaque user ID, never an email or a name.
-
 ### #94. A showcase of featured products
 
-**Planned** · Catalog
+**In progress** · Catalog
 
 A real shop's home page opens with a few products it wants you to see. The new look (#93) puts them in a carousel above the grid, and an admin should choose them, in order, without a deploy. A flag on each product could say which are featured, but it couldn't say in what order, and a limit on how many would be a rule across every product, which this project doesn't make. So the featured products are an aggregate of their own, a `Showcase`: a named, ordered list of product IDs, in the catalog context.
 
 **Direction**
 
 - `domain.catalog.showcase.Showcase`, holding its name and `products: List<ProductId>`. Its commands are `addProduct`, `removeProduct` and `reorder`, as a product's photos are reordered, and its errors are conditions such as `ProductAlreadyShown`, `ProductNotShown` and `ShowcaseFull`. The limit is `MAX_PRODUCTS = 8`, a constant in its companion. Its events are `ShowcaseCreated`, `ShowcaseProductAdded`, `ShowcaseProductRemoved` and `ShowcaseProductsReordered`.
-- A showcase is found by its name, a `ShowcaseName` value class with an `of` factory, as a product is by its SKU. The repository makes its ID from the name with `newId(name)`, so a second create with the same name is refused by `uniqueKeysOf`, as a duplicate SKU is. Only `home` exists for now. The `Seeder` creates it with 8 of the catalog's products, named by SKU in `catalog.json` so every seed picks the same ones, and adding to a shop that has none creates it, so a test or an empty shop needn't seed it first.
+- A showcase is found by its name, a `ShowcaseName` value class with an `of` factory, as a product is by its SKU. The repository makes its ID from the name with `newId(name)`, so a second create with the same name is refused by `uniqueKeysOf`, as a duplicate SKU is. Only `home` exists for now. The `Seeder` creates it with 8 of the catalog's products, named by SKU in `catalog.json` so every seed picks the same ones, and the tests' `Fixtures` create it too. A change to a showcase that doesn't exist is refused as `ShowcaseNotFound`, rather than creating it, since an edit then always has a version to check.
 - Edits are optimistic: each carries the version the admin saw, so two admins editing at once can't overwrite each other, as with the product form.
 - `ShowcaseService` checks that a product exists before adding it, since that check spans aggregates, as the cart's does. Reading returns a `ShowcaseView` holding the products as they are now. Products are never deleted (#4), so a showcase can't name one that's gone.
-- Everything an aggregate needs: its topic, its Avro IDL and schema history, a stored record and an `AggregateSpec` in `StreamsAggregates`, its events in `/events` and in the frontend's `LogEvent`, and the entity log.
+- Everything an aggregate needs: its topic, its Avro IDL and schema history, a stored record and an `AggregateSpec` in `StreamsAggregates`, its events in `api.Event` and the frontend's `LogEvent`, and the entity log. Like an attribute's, its events show only in its entity log, not on the live stream.
 - `GET /showcases/home` for the shop, and admin routes to add, remove and reorder.
 - On the admin page, a "Featured" panel lists the showcase with Earlier, Later and Remove buttons, as the photos panel does, and each product has a button that features it.
-- In the shop, a carousel shows the products in order, the first one first. It moves only when the shopper asks, with Previous and Next buttons and a `role="status"` region saying which product is showing, since one that moves by itself is hard to read and to use with a keyboard.
+- In the shop, a carousel shows the products in order, the first one first. It moves only when the shopper asks, with Previous and Next buttons and a `role="status"` region saying which product is showing, since one that moves by itself is hard to read and to use with a keyboard. It's built with the shop's new home, in #93.
 
 Docs to update when it's done: `docs/domain.md`, `docs/contexts.md`, `docs/events.md`, `docs/http-api.md` and `docs/frontend.md`.
 
@@ -131,6 +123,25 @@ Docs to update when it's done: `docs/domain.md`, `docs/contexts.md`, `docs/event
 - *2026-11-23:* A showcase holds at most 8 products.
 - *2026-11-23:* The carousel moves only with its Previous and Next buttons, never by itself.
 - *2026-11-23:* Seeding fills `home` with 8 products, so nothing is hardcoded in the frontend.
+
+**Steps**
+
+- [x] The domain: `Showcase`, `ShowcaseId`, `ShowcaseName`, its events, errors and repository, with tests
+- [x] Avro: the topic's IDL, the stored record and their mappings, with examples, and the schemas recorded
+- [x] Kafka: the topic's spec, `ShowcaseSpec` in `StreamsAggregates`, `StreamsShowcaseRepository`, with tests
+- [x] `ShowcaseService` and `ShowcaseView`, with tests, wired in `Dependencies`
+- [x] HTTP: `GET /showcases/home` and the admin's routes, their errors, the events in `api.Event` and the entity log, and the frontend's mirrors, with tests
+- [x] The `Seeder` fills `home` with 8 SKUs from `catalog.json`
+- [x] The admin's Featured panel and each product's Feature button
+- [ ] A green path in `ServerTest`, the docs, and `./gradlew check` and `integrationTest`; then delete this item and tick #93's step
+
+## Planned and proposed
+
+### #80. Who acted
+
+**Proposed** · Operations
+
+Nothing records who or what acted, which we'll want once there are users. The actor would go beside the correlation ID, in each record's headers, as [Following a request](docs/processes.md#following-a-request) describes, in steps. Before there are users, we can already record what kind of thing acted: a shopper holding a cart, the admin page, a periodic job, the processor's webhook or a subscription. Without authentication, "the admin page" says which routes were used, not who used them. When users come (#3), the edge fills in who, and nothing after it changes. An actor the business cares about, such as who approved a refund, would be a field on that event instead, since then it describes the change. Topics are kept for good, so an actor would be an opaque user ID, never an email or a name.
 
 ## Out of scope
 

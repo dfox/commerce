@@ -1,5 +1,12 @@
 package io.dfox.commerce.api
 
+import io.dfox.commerce.domain.catalog.showcase.Showcase
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseCreated
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseName
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseProductAdded
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseProductRemoved
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseProductsReordered
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.attribute.Attribute
 import io.dfox.commerce.domain.catalog.attribute.AttributeCreated
@@ -121,6 +128,7 @@ class FrontendMirrorTest {
     ).unwrap()
     private val returnLines = listOf(DomainReturnLine(productId, quantity = 1, unitPrice = twenty))
     private val attributeId = AttributeId.random()
+    private val showcaseId = ShowcaseId.random()
     private val names = AttributeNames.parse(mapOf("en" to "Color")).unwrap()
     private val reservationLines = listOf(ReservationLine(productId, quantity = 2))
     private val productCreated = ProductCreated(
@@ -179,6 +187,12 @@ class FrontendMirrorTest {
             ApiError.PhotoLimitReached(maxPhotos = 8),
             ApiError.PhotoNotOnProduct,
             ApiError.InvalidPhotoOrder,
+            ApiError.ProductNotFound(Uuid.random()),
+            ApiError.ShowcaseChanged,
+            ApiError.ProductAlreadyShown,
+            ApiError.ShowcaseFull(maxProducts = 8),
+            ApiError.ProductNotShown,
+            ApiError.InvalidShowcaseOrder,
             ApiError.OrderChanged,
             ApiError.NothingToReturn,
             ApiError.ReturnRequestReused,
@@ -214,7 +228,7 @@ class FrontendMirrorTest {
 
     /** Mapped from domain events, so that every reason and error code is one the server really sends */
     private val events: List<Event> = cartEvents() + stockEvents() + checkoutEvents() + productEvents() +
-        orderEvents() + paymentEvents() + attributeEvents() + reservationEvents()
+        orderEvents() + paymentEvents() + attributeEvents() + showcaseEvents() + reservationEvents()
 
     private fun cartEvents() =
         listOf(
@@ -321,6 +335,14 @@ class FrontendMirrorTest {
             AttributeRenamed(attributeId, sequenceNumber = 1, createdAt = at, names)
         ).map { it.toApi() }
 
+    private fun showcaseEvents() =
+        listOf(
+            ShowcaseCreated(showcaseId, createdAt = at, ShowcaseName.HOME, listOf(productId)),
+            ShowcaseProductAdded(showcaseId, sequenceNumber = 1, createdAt = at, productId),
+            ShowcaseProductRemoved(showcaseId, sequenceNumber = 2, createdAt = at, productId),
+            ShowcaseProductsReordered(showcaseId, sequenceNumber = 3, createdAt = at, listOf(ProductId.random(), productId))
+        ).map { it.toApi() }
+
     private fun reservationEvents() =
         (
             listOf(
@@ -338,6 +360,8 @@ class FrontendMirrorTest {
     private fun entityVersions(): List<EntityVersion> {
         val product = Product.applyCreate(productCreated)
         val attribute = Attribute.applyCreate(AttributeCreated(attributeId, createdAt = at, names))
+        val showcase = Showcase.applyCreate(ShowcaseCreated(showcaseId, createdAt = at, ShowcaseName.HOME, emptyList()))
+            .let { created -> created.applyEvent(ShowcaseProductAdded(showcaseId, sequenceNumber = 1, createdAt = at, productId)) }
         val cartCreated = CartCreated(cartId, at)
         val cart = Cart.applyCreate(cartCreated)
             .applyEvent(CartItemAdded(cartId, sequenceNumber = 1, createdAt = at, productId, productVersion = 2, quantity = 3))
@@ -370,6 +394,7 @@ class FrontendMirrorTest {
             listOf(
                 EntityVersionView.Product(product),
                 EntityVersionView.Attribute(attribute),
+                EntityVersionView.Showcase(showcase),
                 EntityVersionView.Cart(Cart.applyCreate(cartCreated)),
                 EntityVersionView.Cart(cart),
                 EntityVersionView.Order(order)

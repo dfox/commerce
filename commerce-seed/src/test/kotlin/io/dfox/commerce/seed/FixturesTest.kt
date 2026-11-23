@@ -18,6 +18,11 @@ class FixturesTest {
     }
 
     @Test
+    fun testTheFeaturedProductsAreInStockSoATestCanBuyOne() {
+        assertEquals(emptyList(), Fixtures.featuredSkus.filterNot { (Fixtures.stockBySku[it] ?: 0) > 0 })
+    }
+
+    @Test
     fun testEveryProductIsTranslatedIntoSpanish() {
         Fixtures.products.forEach { product ->
             assertNotEquals(product.name, product.spanishName, product.sku)

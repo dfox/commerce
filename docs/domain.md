@@ -13,6 +13,7 @@ The domain is where the business rules live, and it's the part of the code you'd
 | `Order` | A completed purchase: what was bought, how many, and at what price, as it was at the time. |
 | `Product` | Something the store sells: its SKU, its name and description in each language, its values for each attribute, and its price. |
 | `Attribute` | Something products are described by and a shopper can narrow the list by, such as Color or Material, with its name in each language. |
+| `Showcase` | Products the shop puts in front of shoppers, in order, such as the ones its home page features. |
 
 ## Handling a command is separate from applying its event
 
@@ -37,6 +38,7 @@ Every aggregate is saved as its events in its topic, and the topic is the record
 | `Order` | Its current state, listed newest first, with each return naming its order, with a copy on every node. A save is a command, as [Processes](processes.md#how-a-save-works) explains |
 | `Checkout` | Its current state, listed under its cart while it's open, by when it expires while it's active, and among those being paid for, with a copy on every node. A save is a command |
 | `Attribute` | Its current state, with a copy of every attribute on every node, listed by when it was created. Its events are in the `attributes` topic, which a save writes through a command, as [Processes](processes.md#how-a-save-works) explains |
+| `Showcase` | Its current state, with a copy on every node, found by its name. A save is a command, and its events are in the `showcases` topic |
 
 A cart is read on every request, so it's kept as it is. The task that saves a cart's commands applies each event as it's saved, and every node's copy has the cart after it, so a read replays nothing. The cart's events are kept beside it, for `findEvents`.
 
@@ -59,7 +61,7 @@ Lists are read a page at a time. `OrderRepository.findPage` returns a `Page` tha
 
 Every aggregate is its events, and the clearest way to see that is to look at them. Say a shopper tells you their order came to the wrong total. You can open the order, see `OrderPlaced` and each return after it, and then click any of them to see the order exactly as it was straight after that event. Follow the order's cart from there, and you can watch the cart fill up, item by item.
 
-`EntityHistoryService` gives this for products, attributes, carts, checkouts, orders and reservations. An `EntityRef` names one, as its kind with its own typed ID, and every `when` over the kinds is exhaustive. `findEvents` gives a page of its events, newest first, and `findVersion` gives the entity at one version as an `EntityVersionView`, rebuilt with the aggregate's `replay`. That runs the same `applyEvent` as a live change, so what you see at a version is what the application saw.
+`EntityHistoryService` gives this for products, attributes, showcases, carts, checkouts, orders and reservations. An `EntityRef` names one, as its kind with its own typed ID, and every `when` over the kinds is exhaustive. `findEvents` gives a page of its events, newest first, and `findVersion` gives the entity at one version as an `EntityVersionView`, rebuilt with the aggregate's `replay`. That runs the same `applyEvent` as a live change, so what you see at a version is what the application saw.
 
 The events come from the topics, through `EntityEvents`, rather than from the repositories' copies. This is a tool for looking into one entity when something seems wrong, so it can afford to be slow, and keeping a copy of every checkout's and order's events just for it would make every node's copy grow with the business for nothing. `TopicEntityEvents` reads the stream the entity's ID goes to, from the start, and keeps the records with its key, since a topic can't be read by key. Every request reads it again, so a long-lived shop's partitions make it slower, and that's the price.
 
@@ -195,6 +197,18 @@ The store is SeaweedFS, which speaks S3. `S3PhotoStore`, in `commerce-s3`, talks
 The seeded products need pictures, and the shop has no real photos it may use, so seeding draws them. `PlaceholderPhotos` makes a PNG in one colour, which comes from the product's SKU, with the first letters of its name. Each picture's ID comes from that SKU too, so a later seed finds it already in the store and on the product. It's added with the same `ProductPhotoAdded` an admin's change makes.
 
 A placeholder only says which product it is, so you can give the seeded products generated images instead. When `COMMERCE_GENERATED_IMAGES` names a directory, which `./start.sh` and `./start-cluster.sh` set to the project's `generated-images`, the seed writes a prompt for each product to `prompts/<sku>`, from its name and description, and `generate-images.sh` draws each prompt it has no image for into `images/<sku>.png`, with an image model served on your own machine. The next seed adds the image to its product and then removes the placeholder, so the product shows a photo all the way through. A browser keeps a photo for good once it's seen it, so a new image can't go under an old ID. An image's ID comes from its bytes as well as the SKU, so drawing a product again gives it a new photo. A server started any other way, such as in the tests, has no directory and seeds placeholders only.
+
+## Showcases
+
+A real shop's home page opens with a few products it wants you to see, and an admin picks which, and in what order. You could put a "featured" flag on each product. But a flag can't say which comes first, and a limit on how many are featured would be a rule across every product, which is the kind of check this project avoids. So the featured products are an aggregate of their own.
+
+A `Showcase`, in `domain.catalog.showcase`, is a named, ordered list of product IDs, at most eight, `MAX_PRODUCTS`, with no product twice. Its commands mirror a product's photos. `addProduct` puts one after the others with `ShowcaseProductAdded`, `removeProduct` takes one out with `ShowcaseProductRemoved`, and `reorder` gives a new order with `ShowcaseProductsReordered`, which must hold each of them once. Reordering into the order they're in already gives no event. Every change is versioned, so two admins rearranging the home page can't undo each other.
+
+`Showcase.create` takes the products it starts with, and `ShowcaseCreated` carries them. Seeding is why. The seed creates the home page's showcase with its featured products, and a seed that stops part way is finished by the next one, as [Seed data](http-api.md#seed-data) explains. If the products were added one at a time after it was created, a seed that stopped in between would leave a showcase holding some of them, and the next seed couldn't tell that from one an admin had changed. In one event, it's either whole or not there.
+
+A showcase is found by its name, a `ShowcaseName`, which goes in its URL, so it's lowercase words joined by hyphens. There's one for now, `ShowcaseName.HOME`, but names leave room for more, such as one for a season. Each name is unique, as each SKU is: `ShowcaseRepository.newId` makes a showcase's ID go to its name's partition, so the one task that sees every showcase with that name refuses a second as `DuplicateShowcaseName`.
+
+`ShowcaseService` checks that a product exists before adding it, since a showcase can't, and refuses one that doesn't with `ProductNotFound`. Products are never deleted, so one that's there when it's checked is still there when the showcase is saved, and a showcase never names a product that's gone. `findShowcase` returns a `ShowcaseView`, with each product as the shop shows it and how many are available, in the showcase's order. A change to a showcase that doesn't exist is refused as `ShowcaseNotFound`, rather than creating it, so every change has a version to check.
 
 ## What changed since it was added
 

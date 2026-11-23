@@ -1,4 +1,14 @@
 {
+  "featured": [
+    "HOM-2109-SAG",
+    "KIT-1106",
+    "HOM-2115",
+    "OUT-4110",
+    "KIT-1108-BRS",
+    "HOM-2110-120",
+    "OFF-3102-F",
+    "GAR-6102"
+  ],
   "products": [
     {
       "sku": "KIT-1101",

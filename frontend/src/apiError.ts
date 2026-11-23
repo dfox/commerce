@@ -58,6 +58,12 @@ export type ApiError =
   | { code: "PHOTO_LIMIT_REACHED"; maxPhotos: number }
   | { code: "PHOTO_NOT_ON_PRODUCT" }
   | { code: "INVALID_PHOTO_ORDER" }
+  | { code: "PRODUCT_NOT_FOUND"; productId: string }
+  | { code: "SHOWCASE_CHANGED" }
+  | { code: "PRODUCT_ALREADY_SHOWN" }
+  | { code: "SHOWCASE_FULL"; maxProducts: number }
+  | { code: "PRODUCT_NOT_SHOWN" }
+  | { code: "INVALID_SHOWCASE_ORDER" }
   | { code: "ORDER_CHANGED" }
   | { code: "NOTHING_TO_RETURN" }
   | { code: "RETURN_REQUEST_REUSED" }
@@ -191,6 +197,18 @@ function apiErrorMessage(error: Exclude<ApiError, { code: "INVALID_PRODUCT" }>):
       return i18n.t("errors.photoNotOnProduct");
     case "INVALID_PHOTO_ORDER":
       return i18n.t("errors.invalidPhotoOrder");
+    case "PRODUCT_NOT_FOUND":
+      return i18n.t("errors.productNotFound");
+    case "SHOWCASE_CHANGED":
+      return i18n.t("errors.showcaseChanged");
+    case "PRODUCT_ALREADY_SHOWN":
+      return i18n.t("errors.productAlreadyShown");
+    case "SHOWCASE_FULL":
+      return i18n.t("errors.showcaseFull", { maxProducts: error.maxProducts });
+    case "PRODUCT_NOT_SHOWN":
+      return i18n.t("errors.productNotShown");
+    case "INVALID_SHOWCASE_ORDER":
+      return i18n.t("errors.invalidShowcaseOrder");
     case "ORDER_CHANGED":
       return i18n.t("errors.orderChanged");
     case "NOTHING_TO_RETURN":

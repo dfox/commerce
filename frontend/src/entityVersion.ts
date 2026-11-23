@@ -35,6 +35,8 @@ export type EntityVersion =
       attributes: Record<string, string[]>;
     })
   | (Common & { type: "Attribute"; createdAt: string; name: string; names: Record<string, string> })
+  // Its products are in the order they show
+  | (Common & { type: "Showcase"; createdAt: string; name: string; products: string[] })
   | (Common & {
       type: "Cart";
       updatedAt: string;

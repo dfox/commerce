@@ -1,6 +1,7 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
 import io.dfox.commerce.domain.catalog.attribute.AttributeEvent
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseEvent
 import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.inventory.ReservationEvent
@@ -22,6 +23,7 @@ import io.dfox.commerce.infrastructure.avro.OrderAvro
 import io.dfox.commerce.infrastructure.avro.PaymentWebhookAvro
 import io.dfox.commerce.infrastructure.avro.PaymentsAvro
 import io.dfox.commerce.infrastructure.avro.AttributeAvro
+import io.dfox.commerce.infrastructure.avro.ShowcaseAvro
 import io.dfox.commerce.infrastructure.avro.ProductAvro
 import io.dfox.commerce.infrastructure.avro.ReservationAvro
 import io.dfox.commerce.infrastructure.avro.SalesAvro
@@ -53,6 +55,7 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
     val orders: EventLog<OrderEvent> = log(TopicSpecs.orders)
     val products: EventLog<ProductEvent> = log(TopicSpecs.products)
     val attributes: EventLog<AttributeEvent> = log(TopicSpecs.attributes)
+    val showcases: EventLog<ShowcaseEvent> = log(TopicSpecs.showcases)
     val stock: EventLog<InventoryEvent> = log(TopicSpecs.stock)
     val reservations: EventLog<ReservationEvent> = log(TopicSpecs.reservations)
     val paymentWebhooks: EventLog<PaymentEvent> = log(TopicSpecs.paymentWebhooks)
@@ -85,6 +88,7 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
             TopicSpecs.orders.name to OrderAvro,
             TopicSpecs.products.name to ProductAvro,
             TopicSpecs.attributes.name to AttributeAvro,
+            TopicSpecs.showcases.name to ShowcaseAvro,
             TopicSpecs.stock.name to StockAvro,
             TopicSpecs.reservations.name to ReservationAvro,
             TopicSpecs.paymentWebhooks.name to PaymentWebhookAvro,
@@ -154,6 +158,7 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
             TopicSpecs.orders,
             TopicSpecs.products,
             TopicSpecs.attributes,
+            TopicSpecs.showcases,
             TopicSpecs.stock,
             TopicSpecs.reservations,
             TopicSpecs.paymentWebhooks,

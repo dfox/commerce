@@ -13,6 +13,7 @@ fun Dependencies.seeder(seed: Seed = Fixtures.seed, generatedImages: GeneratedIm
     Seeder(
         attributeRepository,
         productRepository,
+        showcaseRepository,
         inventory,
         photoStore,
         productSearch,

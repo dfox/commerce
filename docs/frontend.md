@@ -58,6 +58,8 @@ Prices accept either decimal separator and no group separators, because `1,000` 
 
 A product's attributes are edited in the same form. `AttributeFields` shows each attribute the product has, with its values, and an attribute can be added from a list of every one. A value is typed and added with Enter or the Add button, and one typed but not added is added when the field loses focus, so it isn't lost by pressing Save straight away. The field suggests the values other products already have, from the facet counts, since the server tells "Blue" and "blue" apart and the shop would show both. Removing a value removes its button, so focus moves to the field. An attribute whose values are all removed is one the product no longer has.
 
+The featured view lists the home page's showcase, in the order the shop shows it, with Earlier, Later and Remove buttons for each product, as the photos have. A product is featured from its own panel, where a button features it, or stops featuring it, and says where it is in the list. That button stays where it is when it changes, so focus stays on it, and removing a product from the list moves focus to the list's heading, since its buttons have gone. `useShowcase` loads the showcase once for both, and an action reloads it with everything else.
+
 The attributes view lists every attribute, oldest first, with its name in each language, and a form above it that creates one, or renames the one being edited. The form takes focus when it changes, since it can be a long way above the button that opened it. Attributes can't be deleted, because products name them.
 
 The product panel shows the product's history, newest first, a page at a time with `usePagedList` and `ShowMore`, using `describeChange` as the cart does. It reloads when the product's version changes, so a save appears straight away. If a version shows no changes, it changed only the text in another language.
@@ -94,7 +96,7 @@ The entity is in the address, as `/admin/log?kind=orders&id=…`, so every ID is
 
 `EntityLog` reads the events newest first, a page at a time with `usePagedList` and `ShowMore`, and formats each with the event log's own `EventDetails`, so a new event type is still one case. Each event has a "Show" button, which loads the entity as it was straight after it, and until one is chosen the latest is shown. The heading above it, "As it was at version 3" for instance, is a `role="status"` region, so choosing a version is announced. IDs in that version link to their own logs, so you can go from an order to its cart, and from the cart to its checkout. "Reload" reads the events and the version again, since the page doesn't follow the stream.
 
-`EntityVersion` in `entityVersion.ts` mirrors the server's wire type, and `VersionDetails` switches over it exhaustively, as the event log does over `LogEvent`. Attribute and reservation events are in `LogEvent` too, though only an entity's log shows them, since `/events` doesn't carry them.
+`EntityVersion` in `entityVersion.ts` mirrors the server's wire type, and `VersionDetails` switches over it exhaustively, as the event log does over `LogEvent`. Attribute, showcase and reservation events are in `LogEvent` too, though only an entity's log shows them, since `/events` doesn't carry them.
 
 ## Internationalization
 

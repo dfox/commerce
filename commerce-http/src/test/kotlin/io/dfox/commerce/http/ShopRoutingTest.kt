@@ -1,5 +1,11 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.domain.catalog.showcase.Showcase
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseName
+import io.dfox.commerce.service.catalog.showcase.ShowcaseServiceError
+import io.dfox.commerce.service.catalog.showcase.ShowcaseView
+import io.dfox.commerce.api.Showcase as ApiShowcase
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.fasterxml.jackson.module.kotlin.jacksonTypeRef
@@ -210,6 +216,32 @@ class ShopRoutingTest {
         assertEquals(HttpStatusCode.OK, response.status)
         val products = commerceObjectMapper.readValue(response.bodyAsText(), jacksonTypeRef<ApiPage<ApiProduct>>())
         assertEquals(listOf("Lámpara" to 3), products.items.map { it.name to it.available })
+    }
+
+    @Test
+    fun testAShowcaseIsFoundWithItsProductsInTheReadersLanguage() = routeTest {
+        val showcase = Showcase.applyCreate(Showcase.create(ShowcaseId.random(), ShowcaseName.HOME, emptyList(), at).unwrap())
+            .let { created -> created.applyEvent(created.addProduct(lamp.id, at).unwrap()) }
+        coEvery { services.showcaseService.findShowcase(ShowcaseName.HOME) } returns
+            Ok(ShowcaseView(showcase, listOf(ProductView(lamp, available = 3))))
+
+        val response = client.get("/showcases/home") { header(HttpHeaders.AcceptLanguage, "es") }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val found = commerceObjectMapper.readValue(response.bodyAsText(), ApiShowcase::class.java)
+        assertEquals("home", found.name)
+        assertEquals(1, found.version)
+        assertEquals(listOf("Lámpara" to 3), found.products.map { it.name to it.available })
+    }
+
+    @Test
+    fun testAShowcaseThatDoesNotExistOrCouldNotIsNotFound() = routeTest {
+        val summer = ShowcaseName.of("summer").unwrap()
+        coEvery { services.showcaseService.findShowcase(summer) } returns Err(ShowcaseServiceError.ShowcaseNotFound(summer))
+
+        assertEquals(HttpStatusCode.NotFound, client.get("/showcases/summer").status)
+        assertEquals(HttpStatusCode.NotFound, client.get("/showcases/Not%20A%20Name").status)
+        coVerifyCalled(times = 0) { services.showcaseService.findShowcase(ShowcaseName.HOME) }
     }
 
     @Test

@@ -17,6 +17,10 @@ import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
 import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.published.Sku
+import io.dfox.commerce.domain.catalog.showcase.DuplicateShowcaseName
+import io.dfox.commerce.domain.catalog.showcase.Showcase
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseName
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseRepository
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.messaging.Sweeper
 import io.dfox.commerce.service.inventory.Inventory
@@ -33,6 +37,7 @@ import kotlin.uuid.toKotlinUuid
 class Seeder(
     private val attributeRepository: AttributeRepository,
     private val productRepository: ProductRepository,
+    private val showcaseRepository: ShowcaseRepository,
     private val inventory: Inventory,
     // Where photos' files are kept, which only their products' events name
     private val photoStore: PhotoStore,
@@ -82,6 +87,7 @@ class Seeder(
             seedProduct(product)
             generatedImages?.writePrompt(product)
         }
+        seedShowcase()
         seedSearch()
         seededAsSweeper = true
     }
@@ -91,6 +97,30 @@ class Seeder(
         // to, so it's built from every product before it starts, by one node, which also takes
         // in what was seeded before the subscription ran
         productSearch.buildIfNew()
+    }
+
+    /**
+     * Creates the home page's showcase with the seed's featured products, unless an earlier seed
+     * did. It's created with them in one event, so a seed that stops part way leaves it whole or
+     * not there at all, and one that's there is left as it is, since an admin may have changed it.
+     */
+    private suspend fun seedShowcase() {
+        if (showcaseRepository.findByName(ShowcaseName.HOME) != null) {
+            return
+        }
+        val products = seed.featuredSkus.map { featured ->
+            val sku = Sku.of(featured).getOrThrow { error -> IllegalStateException("Featured SKU $featured isn't valid: $error") }
+            productRepository.findBySku(sku)?.id ?: throw IllegalStateException("Featured product $featured isn't in the seed")
+        }
+        val created = Showcase.create(showcaseRepository.newId(ShowcaseName.HOME), ShowcaseName.HOME, products, clock()).getOrThrow { error ->
+            IllegalStateException("The seed's featured products can't all be shown: $error")
+        }
+        // Another node seeding at the same time created it first
+        val _ = showcaseRepository.save(created).onErr { error ->
+            if (error !is DuplicateShowcaseName) {
+                throw IllegalStateException("The home showcase couldn't be saved: $error")
+            }
+        }
     }
 
     /** Saves [attribute], unless an earlier seed did */

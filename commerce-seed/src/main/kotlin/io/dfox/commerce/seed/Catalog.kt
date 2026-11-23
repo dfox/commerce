@@ -11,7 +11,8 @@ import com.fasterxml.jackson.module.kotlin.readValue
  * Tests don't seed it, so they start quickly.
  */
 object Catalog {
-    internal data class CatalogFile(val products: List<CatalogProduct>)
+    /** [featured] are the SKUs the home page's showcase starts with, in order */
+    internal data class CatalogFile(val products: List<CatalogProduct>, val featured: List<String> = emptyList())
 
     /**
      * [stock] is for a product with no variants, and null means it has none. [variantAttributes]
@@ -54,7 +55,8 @@ object Catalog {
         val products = file.products.flatMap { base -> productsOf(base) }
         return Seed(
             products = products.map { (product, _) -> product },
-            stockBySku = products.mapNotNull { (product, stock) -> stock?.let { product.sku to it } }.toMap()
+            stockBySku = products.mapNotNull { (product, stock) -> stock?.let { product.sku to it } }.toMap(),
+            featuredSkus = file.featured
         )
     }
 

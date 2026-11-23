@@ -2,6 +2,7 @@ package io.dfox.commerce.service.backoffice
 
 import io.dfox.commerce.domain.catalog.attribute.Attribute as DomainAttribute
 import io.dfox.commerce.domain.catalog.product.Product as DomainProduct
+import io.dfox.commerce.domain.catalog.showcase.Showcase as DomainShowcase
 import io.dfox.commerce.domain.inventory.Reservation as DomainReservation
 import io.dfox.commerce.domain.sales.cart.Cart as DomainCart
 import io.dfox.commerce.domain.sales.checkout.Checkout as DomainCheckout
@@ -12,6 +13,8 @@ sealed interface EntityVersionView {
     data class Product(val product: DomainProduct) : EntityVersionView
 
     data class Attribute(val attribute: DomainAttribute) : EntityVersionView
+
+    data class Showcase(val showcase: DomainShowcase) : EntityVersionView
 
     data class Cart(val cart: DomainCart) : EntityVersionView
 

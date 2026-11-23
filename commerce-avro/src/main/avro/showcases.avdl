@@ -1,0 +1,33 @@
+/** A showcase's events, on the showcases topic */
+@namespace("io.dfox.commerce.avro.showcases")
+protocol Showcases {
+    /** A showcase's first event, whose sequence number is always 0, with its products in the order they show */
+    record ShowcaseCreated {
+        uuid showcaseId;
+        @logicalType("timestamp-nanos") long createdAt;
+        string name;
+        array<uuid> products;
+    }
+
+    record ShowcaseProductAdded {
+        uuid showcaseId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid productId;
+    }
+
+    record ShowcaseProductRemoved {
+        uuid showcaseId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid productId;
+    }
+
+    /** Holds every one of the showcase's products, in their new order */
+    record ShowcaseProductsReordered {
+        uuid showcaseId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        array<uuid> products;
+    }
+}

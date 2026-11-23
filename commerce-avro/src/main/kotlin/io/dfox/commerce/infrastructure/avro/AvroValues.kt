@@ -10,6 +10,7 @@ import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.catalog.published.ProductText
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.published.Sku
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseName
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import java.math.BigDecimal
 import java.util.Currency
@@ -48,6 +49,9 @@ internal fun AvroMoney.toMoney(): Result<Money, EventDecodeFailed> =
 
 internal fun String.toSku(): Result<Sku, EventDecodeFailed> =
     Sku.of(this).mapError { error -> EventDecodeFailed("Invalid SKU $this: $error") }
+
+internal fun String.toShowcaseName(): Result<ShowcaseName, EventDecodeFailed> =
+    ShowcaseName.of(this).mapError { error -> EventDecodeFailed("Invalid showcase name $this: $error") }
 
 /** Each language's text, keyed by its tag, such as "es-MX" */
 internal fun ProductTranslations.toAvro(): Map<String, AvroProductText> =

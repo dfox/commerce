@@ -49,9 +49,18 @@ class FixtureProduct(
         }
 }
 
-/** Products to seed, and the stock each starts with. A product with no stock listed has none. */
-class Seed(val products: List<FixtureProduct>, val stockBySku: Map<String, Int>) {
-    operator fun plus(other: Seed) = Seed(products + other.products, stockBySku + other.stockBySku)
+/**
+ * Products to seed, and the stock each starts with. A product with no stock listed has none.
+ * [featuredSkus] are the products the home page's showcase starts with, in order.
+ */
+class Seed(
+    val products: List<FixtureProduct>,
+    val stockBySku: Map<String, Int>,
+    val featuredSkus: List<String> = emptyList()
+) {
+    // The other seed's featured products take this one's place, since together they could be more than a showcase holds
+    operator fun plus(other: Seed) =
+        Seed(products + other.products, stockBySku + other.stockBySku, other.featuredSkus.ifEmpty { featuredSkus })
 }
 
 /**
@@ -174,8 +183,11 @@ object Fixtures {
         )
     )
 
+    /** Products in stock, so a test can add the one it finds first to a cart */
+    val featuredSkus = listOf("KIT-1001", "HOM-2001", "OFF-3001")
+
     val seed: Seed
-        get() = Seed(products, stockBySku)
+        get() = Seed(products, stockBySku, featuredSkus)
 
     const val DEPARTMENT = "department"
 

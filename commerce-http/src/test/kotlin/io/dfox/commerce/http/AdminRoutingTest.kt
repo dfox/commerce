@@ -1,5 +1,20 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.domain.catalog.showcase.DuplicateShowcaseName
+import io.dfox.commerce.domain.catalog.showcase.ProductAlreadyShown
+import io.dfox.commerce.domain.catalog.showcase.ProductNotShown
+import io.dfox.commerce.domain.catalog.showcase.Showcase
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseAlreadyExists
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseFull
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseName
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseOrderMismatch
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseVersionConflict
+import io.dfox.commerce.service.catalog.showcase.ShowcaseServiceError
+import io.dfox.commerce.service.catalog.showcase.ShowcaseServiceError.ShowcaseRefused
+import io.dfox.commerce.service.catalog.showcase.ShowcaseView
+import io.dfox.commerce.service.sales.cart.ProductView
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseNotFound as RepositoryShowcaseNotFound
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.unwrap
@@ -334,6 +349,61 @@ class AdminRoutingTest {
         assertEquals(HttpStatusCode.OK, sendJson("/admin/products/${lamp.id}/photos/$first/remove", """{"version":2}""").status)
     }
 
+    // Version 1, showing the lamp
+    private val showcase = Showcase.applyCreate(Showcase.create(ShowcaseId.random(), ShowcaseName.HOME, emptyList(), at).unwrap())
+        .let { created -> created.applyEvent(created.addProduct(lamp.id, at).unwrap()) }
+    private val showcaseView = ShowcaseView(showcase, listOf(ProductView(lamp, available = 10)))
+
+    @Test
+    fun testShowcaseChangesPassOnTheProductsAndTheVersionThatWasRead() = routeTest {
+        val vase = ProductId.random()
+        coEvery { services.showcaseService.addProduct(ShowcaseName.HOME, 1, vase) } returns Ok(showcaseView)
+        coEvery { services.showcaseService.reorder(ShowcaseName.HOME, 2, listOf(vase, lamp.id)) } returns Ok(showcaseView)
+        coEvery { services.showcaseService.removeProduct(ShowcaseName.HOME, 3, vase) } returns Ok(showcaseView)
+
+        assertEquals(HttpStatusCode.OK, sendJson("/admin/showcases/home/products", """{"version":1,"productId":"$vase"}""").status)
+        assertEquals(HttpStatusCode.OK, sendJson("/admin/showcases/home/products", """{"version":2,"products":["$vase","${lamp.id}"]}""", HttpMethod.Put).status)
+        assertEquals(HttpStatusCode.OK, sendJson("/admin/showcases/home/products/$vase/remove", """{"version":3}""").status)
+    }
+
+    @Test
+    fun testShowcaseRefusalsAreAnsweredWithTheirStatusAndError() = routeTest {
+        val productId = ProductId.random()
+        val refusals = listOf(
+            ShowcaseServiceError.ShowcaseNotFound(ShowcaseName.HOME) to (HttpStatusCode.NotFound to null),
+            ShowcaseServiceError.ProductNotFound(productId) to (HttpStatusCode.BadRequest to """{"code":"PRODUCT_NOT_FOUND","productId":"$productId"}"""),
+            ShowcaseRefused(ShowcaseVersionConflict(showcase.id, 2, 2)) to (HttpStatusCode.Conflict to """{"code":"SHOWCASE_CHANGED"}"""),
+            ShowcaseRefused(ProductAlreadyShown(showcase.id, productId)) to (HttpStatusCode.Conflict to """{"code":"PRODUCT_ALREADY_SHOWN"}"""),
+            ShowcaseRefused(ShowcaseFull(showcase.id, 8)) to (HttpStatusCode.Conflict to """{"code":"SHOWCASE_FULL","maxProducts":8}"""),
+            ShowcaseRefused(ProductNotShown(showcase.id, productId)) to (HttpStatusCode.Conflict to """{"code":"PRODUCT_NOT_SHOWN"}"""),
+            ShowcaseRefused(ShowcaseOrderMismatch(showcase.id, listOf(lamp.id), listOf(productId))) to
+                (HttpStatusCode.BadRequest to """{"code":"INVALID_SHOWCASE_ORDER"}""")
+        )
+        for ((error, answer) in refusals) {
+            coEvery { services.showcaseService.addProduct(ShowcaseName.HOME, 1, productId) } returns Err(error)
+
+            val (status, body) = answer
+            assertErrorBody(status, body, sendJson("/admin/showcases/home/products", """{"version":1,"productId":"$productId"}"""))
+        }
+    }
+
+    @Test
+    fun testARefusalOnlyCreatingAShowcaseCouldGetIsABugAnsweredAsAServerError() = routeTest {
+        val productId = ProductId.random()
+        val bugs = listOf(ShowcaseAlreadyExists(showcase.id), RepositoryShowcaseNotFound(showcase.id), DuplicateShowcaseName(ShowcaseName.HOME))
+        for (error in bugs) {
+            coEvery { services.showcaseService.addProduct(ShowcaseName.HOME, 1, productId) } returns Err(ShowcaseRefused(error))
+
+            val response = sendJson("/admin/showcases/home/products", """{"version":1,"productId":"$productId"}""")
+            assertEquals(HttpStatusCode.InternalServerError, response.status, error.toString())
+        }
+    }
+
+    @Test
+    fun testAShowcaseChangeToANameNoShowcaseCouldHaveIsNotFound() = routeTest {
+        assertEquals(HttpStatusCode.NotFound, sendJson("/admin/showcases/Home/products", """{"version":1,"productId":"${lamp.id}"}""").status)
+    }
+
     @Test
     fun testAProductsHistoryIsGivenOrItIsNotFound() = routeTest {
         val unknown = ProductId.random()
@@ -509,6 +579,7 @@ class AdminRoutingTest {
         val kinds = mapOf(
             "products" to EntityRef.Product(ProductId(id)),
             "attributes" to EntityRef.Attribute(AttributeId(id)),
+            "showcases" to EntityRef.Showcase(ShowcaseId(id)),
             "carts" to EntityRef.Cart(CartId(id)),
             "orders" to EntityRef.Order(OrderId(id))
         )

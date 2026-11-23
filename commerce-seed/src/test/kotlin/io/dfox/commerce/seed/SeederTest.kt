@@ -1,5 +1,11 @@
 package io.dfox.commerce.seed
 
+import io.dfox.commerce.domain.catalog.showcase.DuplicateShowcaseName
+import io.dfox.commerce.domain.catalog.showcase.Showcase
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseEvent
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseName
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseRepository
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.unwrap
@@ -42,6 +48,7 @@ class SeederTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val attributeRepository = mockk<AttributeRepository>()
     private val productRepository = mockk<ProductRepository>()
+    private val showcaseRepository = mockk<ShowcaseRepository>()
     private val inventory = mockk<Inventory>()
     private val photoStore = mockk<PhotoStore>()
     private val productSearch = mockk<IndexedProductSearch>(relaxed = true)
@@ -57,14 +64,16 @@ class SeederTest {
         priceMinorUnits = 1000
     )
     private val lampId = ProductId.random()
+    private val showcaseId = ShowcaseId.random()
     private val seeder = Seeder(
         attributeRepository,
         productRepository,
+        showcaseRepository,
         inventory,
         photoStore,
         productSearch,
         sweeper,
-        seed = Seed(listOf(lamp), stockBySku = mapOf("LAMP-1" to 5))
+        seed = Seed(listOf(lamp), stockBySku = mapOf("LAMP-1" to 5), featuredSkus = listOf("LAMP-1"))
     ) { at }
 
     // The events that seeding the lamp saves: creating it, then adding its photo
@@ -88,6 +97,10 @@ class SeederTest {
     // Every event each repository saved, in order
     private val attributeSaves = mutableListOf<AttributeEvent>()
     private val productSaves = mutableListOf<ProductEvent>()
+    private val showcaseSaves = mutableListOf<ShowcaseEvent>()
+
+    // The home showcase, featuring the lamp
+    private val showcaseCreated = Showcase.create(showcaseId, ShowcaseName.HOME, listOf(lampId), at).unwrap()
 
     /** The lamp as it's saved, with its photo if [withPhoto] */
     private fun savedLamp(withPhoto: Boolean): Product {
@@ -108,6 +121,10 @@ class SeederTest {
         coEvery { photoStore.contains(placeholderId) } returns false
         coEvery { storingTheLampsPhoto() } returns Unit
         coEvery { inventory.receiveFirst(lampId, 5, at) } returns Ok(Unit)
+        coEvery { productRepository.findBySku(sku("LAMP-1")) } returns savedLamp(withPhoto = true)
+        coEvery { showcaseRepository.findByName(ShowcaseName.HOME) } returns null
+        every { showcaseRepository.newId(ShowcaseName.HOME) } returns showcaseId
+        coEvery { showcaseRepository.save(capture(showcaseSaves)) } returns Ok(Unit)
     }
 
     @Test
@@ -118,6 +135,25 @@ class SeederTest {
         assertEquals(listOf<ProductEvent>(lampCreated, photoAdded), productSaves)
         coVerifyCalled { storingTheLampsPhoto() }
         coVerifyCalled { inventory.receiveFirst(lampId, 5, at) }
+        assertEquals(listOf<ShowcaseEvent>(showcaseCreated), showcaseSaves)
+        coVerifyCalled { productSearch.buildIfNew() }
+    }
+
+    @Test
+    fun testAShowcaseAnEarlierSeedCreatedIsLeftAsItIsSinceAnAdminMayHaveChangedIt() = runBlocking {
+        coEvery { showcaseRepository.findByName(ShowcaseName.HOME) } returns Showcase.applyCreate(showcaseCreated)
+
+        seeder.seedShop()
+
+        assertEquals(emptyList(), showcaseSaves)
+    }
+
+    @Test
+    fun testAShowcaseAnotherNodeCreatedFirstIsPassedOver() = runBlocking {
+        coEvery { showcaseRepository.save(showcaseCreated) } returns Err(DuplicateShowcaseName(ShowcaseName.HOME))
+
+        seeder.seedShop()
+
         coVerifyCalled { productSearch.buildIfNew() }
     }
 
@@ -128,6 +164,7 @@ class SeederTest {
         seeder.seedShop()
 
         coVerifyCalled(times = 0) { attributeRepository.save(any()) }
+        coVerifyCalled(times = 0) { showcaseRepository.save(any()) }
         coVerifyCalled(times = 0) { productSearch.buildIfNew() }
     }
 
@@ -237,6 +274,7 @@ class SeederTest {
     private fun seederWith(generated: Path) = Seeder(
         attributeRepository,
         productRepository,
+        showcaseRepository,
         inventory,
         photoStore,
         productSearch,

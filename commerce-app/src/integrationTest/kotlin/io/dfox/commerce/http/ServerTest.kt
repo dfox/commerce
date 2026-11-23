@@ -29,6 +29,7 @@ import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.Dependencies
 import io.dfox.commerce.correlateRequests
 import io.dfox.commerce.seeded
+import io.dfox.commerce.seed.Fixtures
 import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.sales.cart.Cart
@@ -81,6 +82,7 @@ import io.dfox.commerce.api.Order as ApiOrder
 import io.dfox.commerce.api.OrderLine as ApiOrderLine
 import io.dfox.commerce.api.ProductChange as ApiProductChange
 import io.dfox.commerce.api.Revenue as ApiRevenue
+import io.dfox.commerce.api.Showcase as ApiShowcase
 import io.dfox.commerce.api.Stock as ApiStock
 import io.dfox.commerce.infrastructure.messaging.events
 
@@ -122,6 +124,7 @@ class ServerTest {
                 deadLetterService = dependencies.deadLetterService,
                 entityHistoryService = dependencies.entityHistoryService,
                 photoService = dependencies.photoService,
+                showcaseService = dependencies.showcaseService,
                 eventFeed = dependencies.eventFeed
             )
         }
@@ -438,6 +441,30 @@ class ServerTest {
             contentType(ContentType.Application.Json)
             setBody(body)
         }
+
+    private suspend fun HttpResponse.toShowcase(): ApiShowcase =
+        commerceObjectMapper.readValue(bodyAsText(), ApiShowcase::class.java)
+
+    @Test
+    fun `the home page's showcase shows the seeded featured products, and an admin can feature, move and remove one`() = serverTest {
+        val home = client.get("/showcases/home").toShowcase()
+        val featured = home.products.map { it.id }
+        assertEquals(Fixtures.featuredSkus, home.products.map { it.sku })
+
+        val added = sendJson(HttpMethod.Post, "/admin/showcases/home/products", """{"version":${home.version},"productId":"$productA"}""")
+        assertEquals(featured + productA.value, added.toShowcase().products.map { it.id })
+
+        val order = listOf(productA.value) + featured
+        val moved = sendJson(
+            HttpMethod.Put,
+            "/admin/showcases/home/products",
+            """{"version":${home.version + 1},"products":[${order.joinToString(",") { "\"$it\"" }}]}"""
+        )
+        assertEquals(order, moved.toShowcase().products.map { it.id })
+
+        val removed = sendJson(HttpMethod.Post, "/admin/showcases/home/products/$productA/remove", """{"version":${home.version + 2}}""")
+        assertEquals(featured, removed.toShowcase().products.map { it.id })
+    }
 
     private suspend fun ApplicationTestBuilder.adminProduct(id: ProductId): ApiAdminProduct =
         client.get("/admin/products").toPage<ApiAdminProduct>().items.single { it.id == id.value }

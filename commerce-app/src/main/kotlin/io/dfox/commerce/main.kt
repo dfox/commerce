@@ -187,6 +187,7 @@ fun commerceNode(
             deadLetterService = dependencies.deadLetterService,
             entityHistoryService = dependencies.entityHistoryService,
             photoService = dependencies.photoService,
+            showcaseService = dependencies.showcaseService,
             eventFeed = dependencies.eventFeed
         )
     }
@@ -227,6 +228,7 @@ private fun topicsOn(kafka: KafkaTopics): Topics =
         orders = kafka.orders,
         products = kafka.products,
         attributes = kafka.attributes,
+        showcases = kafka.showcases,
         stock = kafka.stock,
         reservations = kafka.reservations,
         paymentWebhooks = kafka.paymentWebhooks,

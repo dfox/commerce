@@ -39,6 +39,7 @@ import io.dfox.commerce.api.toApi
 import io.dfox.commerce.service.sales.cart.CartService
 import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.service.catalog.photo.PhotoService
+import io.dfox.commerce.service.catalog.showcase.ShowcaseService
 import io.dfox.commerce.service.sales.cart.CartServiceError
 import io.dfox.commerce.service.sales.cart.CartView
 import io.dfox.commerce.service.sales.checkout.CheckoutService
@@ -54,7 +55,8 @@ import io.ktor.server.util.*
 fun Route.shopRoutes(
     cartService: CartService,
     checkoutService: CheckoutService,
-    photoService: PhotoService
+    photoService: PhotoService,
+    showcaseService: ShowcaseService
 ) {
     // A photo never changes, so a browser, or anything between, can keep it for good
     get("/photos/{id}") {
@@ -97,6 +99,10 @@ fun Route.shopRoutes(
             success = { products -> call.respond(products.toApi(ProductCursor::toApi) { it.toApi(languages) }) },
             failure = { error -> call.respond(HttpStatusCode.BadRequest, error) }
         )
+    }
+
+    get("/showcases/{name}") {
+        call.withShowcaseName { name -> call.respondShowcase(showcaseService.findShowcase(name)) }
     }
 
     get("/products/facets") {

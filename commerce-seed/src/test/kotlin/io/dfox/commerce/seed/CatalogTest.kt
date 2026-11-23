@@ -1,5 +1,6 @@
 package io.dfox.commerce.seed
 
+import io.dfox.commerce.domain.catalog.showcase.Showcase
 import com.github.michaelbull.result.getError
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -32,6 +33,15 @@ class CatalogTest {
             )
             assertNull(created.getError(), product.sku)
         }
+    }
+
+    @Test
+    fun testTheFeaturedProductsAreInTheCatalogAndFillTheShowcase() {
+        val skus = catalog.products.map { it.sku }.toSet()
+
+        assertEquals(Showcase.MAX_PRODUCTS, catalog.featuredSkus.toSet().size)
+        assertEquals(emptyList(), catalog.featuredSkus.filterNot { it in skus })
+        assertEquals(catalog.featuredSkus, (Fixtures.seed + catalog).featuredSkus)
     }
 
     @Test

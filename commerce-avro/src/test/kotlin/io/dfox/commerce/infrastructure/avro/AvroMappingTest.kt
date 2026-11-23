@@ -16,6 +16,13 @@ import io.dfox.commerce.domain.catalog.product.ProductPhotoAdded
 import io.dfox.commerce.domain.catalog.product.ProductPhotoRemoved
 import io.dfox.commerce.domain.catalog.product.ProductPhotosReordered
 import io.dfox.commerce.domain.catalog.product.ProductUpdated
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseCreated
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseEvent
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseName
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseProductAdded
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseProductRemoved
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseProductsReordered
 import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -298,6 +305,23 @@ class AvroMappingTest {
             listOf(
                 AttributeCreated(attributeId, createdAt = at, names),
                 AttributeRenamed(attributeId, sequenceNumber = 1, createdAt = at, names)
+            )
+        )
+    }
+
+    @Test
+    fun testReadsBackEveryShowcaseEventWithItsProductsInOrder() {
+        val showcaseId = ShowcaseId.random()
+        val otherProductId = ProductId.random()
+
+        assertReadsBack(
+            ShowcaseAvro,
+            ShowcaseEvent::class,
+            listOf(
+                ShowcaseCreated(showcaseId, createdAt = at, ShowcaseName.HOME, listOf(productId, otherProductId)),
+                ShowcaseProductAdded(showcaseId, sequenceNumber = 1, createdAt = at, productId),
+                ShowcaseProductRemoved(showcaseId, sequenceNumber = 2, createdAt = at, productId),
+                ShowcaseProductsReordered(showcaseId, sequenceNumber = 3, createdAt = at, listOf(otherProductId, productId))
             )
         )
     }

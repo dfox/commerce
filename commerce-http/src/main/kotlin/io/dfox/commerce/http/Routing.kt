@@ -1,6 +1,21 @@
 package io.dfox.commerce.http
 
 import io.dfox.commerce.service.catalog.photo.PhotoService
+import io.dfox.commerce.service.catalog.showcase.ShowcaseService
+import io.dfox.commerce.service.catalog.showcase.ShowcaseServiceError
+import io.dfox.commerce.service.catalog.showcase.ShowcaseView
+import io.dfox.commerce.domain.catalog.showcase.DuplicateShowcaseName
+import io.dfox.commerce.domain.catalog.showcase.ProductAlreadyShown
+import io.dfox.commerce.domain.catalog.showcase.ProductNotShown
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseAlreadyExists
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseError
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseFull
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseName
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseOrderMismatch
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseVersionConflict
+import com.github.michaelbull.result.mapBoth
+import io.ktor.server.response.*
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseNotFound as RepositoryShowcaseNotFound
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.mapError
@@ -43,6 +58,54 @@ internal fun RoutingCall.languages(): List<Locale.LanguageRange> {
         Locale.LanguageRange.parse(header)
     } catch (_: IllegalArgumentException) {
         emptyList()
+    }
+}
+
+/**
+ * Answers with [respond] for the showcase that the `name` path parameter names, or with 404 for a
+ * name that no showcase could have, since it can't be one that exists
+ */
+internal suspend fun RoutingCall.withShowcaseName(respond: suspend (ShowcaseName) -> Unit) =
+    ShowcaseName.of(pathParameters.getOrFail("name")).mapBoth(
+        success = { name -> respond(name) },
+        failure = { respond(HttpStatusCode.NotFound) }
+    )
+
+internal suspend fun RoutingCall.respondShowcase(result: Result<ShowcaseView, ShowcaseServiceError>) {
+    result.mapBoth(
+        success = { showcase -> respond(showcase.toApi(languages())) },
+        failure = { error -> respondShowcaseServiceError(error) }
+    )
+}
+
+private suspend fun RoutingCall.respondShowcaseServiceError(error: ShowcaseServiceError) {
+    when (error) {
+        is ShowcaseServiceError.ShowcaseNotFound ->
+            respond(HttpStatusCode.NotFound)
+        // Products are never deleted, so one that isn't found never existed
+        is ShowcaseServiceError.ProductNotFound ->
+            respond(HttpStatusCode.BadRequest, ApiError.ProductNotFound(error.productId.value))
+        is ShowcaseServiceError.ShowcaseRefused ->
+            respondShowcaseError(error.error)
+    }
+}
+
+private suspend fun RoutingCall.respondShowcaseError(error: ShowcaseError) {
+    when (error) {
+        is ShowcaseVersionConflict ->
+            respond(HttpStatusCode.Conflict, ApiError.ShowcaseChanged)
+        is ProductAlreadyShown ->
+            respond(HttpStatusCode.Conflict, ApiError.ProductAlreadyShown)
+        is ShowcaseFull ->
+            respond(HttpStatusCode.Conflict, ApiError.ShowcaseFull(error.maxProducts))
+        is ProductNotShown ->
+            respond(HttpStatusCode.Conflict, ApiError.ProductNotShown)
+        // The version was checked first, so an order that doesn't match the products was never one
+        is ShowcaseOrderMismatch ->
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidShowcaseOrder)
+        // The service only changes a showcase it found, and showcases are never deleted
+        is ShowcaseAlreadyExists, is RepositoryShowcaseNotFound, is DuplicateShowcaseName ->
+            throw IllegalStateException("Only creating a showcase can be refused this way: $error")
     }
 }
 
@@ -90,6 +153,7 @@ fun Application.configureRouting(
     deadLetterService: DeadLetterService,
     entityHistoryService: EntityHistoryService,
     photoService: PhotoService,
+    showcaseService: ShowcaseService,
     eventFeed: DomainEventFeed
 ) {
     install(SSE)
@@ -100,8 +164,8 @@ fun Application.configureRouting(
         staticResources("/admin/log", "static", index = "log.html")
         staticResources("/admin/events", "static", index = "events.html")
 
-        shopRoutes(cartService, checkoutService, photoService)
-        adminRoutes(adminService, photoService, returnService, deadLetterService, entityHistoryService)
+        shopRoutes(cartService, checkoutService, photoService, showcaseService)
+        adminRoutes(adminService, photoService, showcaseService, returnService, deadLetterService, entityHistoryService)
         eventRoutes(eventFeed)
     }
 }

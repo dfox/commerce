@@ -1,6 +1,7 @@
 package io.dfox.commerce.infrastructure.messaging
 
 import io.dfox.commerce.domain.catalog.attribute.AttributeEvent
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseEvent
 import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.inventory.ReservationEvent
@@ -46,6 +47,8 @@ object TopicSpecs {
     val products = TopicSpec<ProductEvent>("products") { it.productId.toString() }
 
     val attributes = TopicSpec<AttributeEvent>("attributes") { it.attributeId.toString() }
+
+    val showcases = TopicSpec<ShowcaseEvent>("showcases") { it.showcaseId.toString() }
 
     val stock = TopicSpec<InventoryEvent>("stock") { it.productId.toString() }
 

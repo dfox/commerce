@@ -4,6 +4,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.composite.CompositeMeterRegistry
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.attribute.StreamsAttributeRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.showcase.StreamsShowcaseRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.sales.cart.StreamsCartRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.sales.checkout.StreamsCheckoutRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsDeadLetterRepository
@@ -23,9 +24,11 @@ import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
 import io.dfox.commerce.domain.sales.order.OrderRepository
 import io.dfox.commerce.domain.payments.PaymentProcessor
 import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseRepository
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.catalog.photo.PhotoStore
 import io.dfox.commerce.service.catalog.photo.PhotoService
+import io.dfox.commerce.service.catalog.showcase.ShowcaseService
 import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.service.reporting.ProductSalesReport
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
@@ -78,6 +81,7 @@ class Dependencies(
     val cartRepository: CartRepository = StreamsCartRepository(aggregates),
     val productRepository: ProductRepository = StreamsProductRepository(aggregates),
     val attributeRepository: AttributeRepository = StreamsAttributeRepository(aggregates),
+    val showcaseRepository: ShowcaseRepository = StreamsShowcaseRepository(aggregates),
     val inventoryRepository: InventoryRepository = StreamsInventoryRepository(aggregates),
     val reservationRepository: ReservationRepository = StreamsReservationRepository(aggregates),
     val restockRepository: RestockRepository = StreamsRestockRepository(aggregates),
@@ -163,11 +167,14 @@ class Dependencies(
 
     val photoService = PhotoService(photoStore, serviceLog("photo"))
 
+    val showcaseService = ShowcaseService(showcaseRepository, productRepository, inventory, serviceLog("showcase"))
+
     /** Any entity's log, and the entity at each version in it, for the admin page */
     val entityHistoryService = EntityHistoryService(
         TopicEntityEvents(
             products = topics.products,
             attributes = topics.attributes,
+            showcases = topics.showcases,
             carts = topics.carts,
             checkouts = topics.checkouts,
             orders = topics.orders,

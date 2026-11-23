@@ -1,9 +1,9 @@
 import { useTranslation } from "react-i18next";
 
 // The kinds of entity whose log the server gives, as they're named in its paths
-export type EntityKind = "products" | "attributes" | "carts" | "checkouts" | "orders" | "reservations";
+export type EntityKind = "products" | "attributes" | "showcases" | "carts" | "checkouts" | "orders" | "reservations";
 
-export const ENTITY_KINDS: EntityKind[] = ["products", "attributes", "carts", "checkouts", "orders", "reservations"];
+export const ENTITY_KINDS: EntityKind[] = ["products", "attributes", "showcases", "carts", "checkouts", "orders", "reservations"];
 
 export type EntityTarget = { kind: EntityKind; id: string };
 

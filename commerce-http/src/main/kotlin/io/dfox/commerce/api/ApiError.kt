@@ -75,6 +75,20 @@ sealed class ApiError(val code: String) {
     /** A new order didn't hold each of the product's photos once */
     data object InvalidPhotoOrder: ApiError("INVALID_PHOTO_ORDER")
 
+    /** A showcase was given a product that doesn't exist */
+    data class ProductNotFound(val productId: Uuid): ApiError("PRODUCT_NOT_FOUND")
+
+    data object ShowcaseChanged: ApiError("SHOWCASE_CHANGED")
+
+    data object ProductAlreadyShown: ApiError("PRODUCT_ALREADY_SHOWN")
+
+    data class ShowcaseFull(val maxProducts: Int): ApiError("SHOWCASE_FULL")
+
+    data object ProductNotShown: ApiError("PRODUCT_NOT_SHOWN")
+
+    /** A new order didn't hold each of the showcase's products once */
+    data object InvalidShowcaseOrder: ApiError("INVALID_SHOWCASE_ORDER")
+
     data object OrderChanged: ApiError("ORDER_CHANGED")
 
     data object NothingToReturn: ApiError("NOTHING_TO_RETURN")

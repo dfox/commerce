@@ -1,5 +1,10 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
+import io.dfox.commerce.api.AddShowcaseProduct
+import io.dfox.commerce.api.RemoveShowcaseProduct
+import io.dfox.commerce.api.ReorderShowcase
+import io.dfox.commerce.service.catalog.showcase.ShowcaseService
 import io.dfox.commerce.api.SearchRebuild
 import io.dfox.commerce.api.CreateAttribute
 import io.dfox.commerce.api.RenameAttribute
@@ -119,6 +124,7 @@ import kotlin.time.Duration.Companion.seconds
 fun Route.adminRoutes(
     adminService: AdminService,
     photoService: PhotoService,
+    showcaseService: ShowcaseService,
     returnService: ReturnService,
     deadLetterService: DeadLetterService,
     entityHistoryService: EntityHistoryService
@@ -327,6 +333,31 @@ fun Route.adminRoutes(
     }
 
     // Any entity's events, newest first, and the entity as it was at each of them
+    route("/admin/showcases/{name}/products") {
+        post {
+            val product = call.receive<AddShowcaseProduct>()
+
+            call.withShowcaseName { name ->
+                call.respondShowcase(showcaseService.addProduct(name, product.version, ProductId(product.productId)))
+            }
+        }
+
+        put {
+            val order = call.receive<ReorderShowcase>()
+
+            call.withShowcaseName { name ->
+                call.respondShowcase(showcaseService.reorder(name, order.version, order.products.map(::ProductId)))
+            }
+        }
+
+        post("/{productId}/remove") {
+            val version = call.receive<RemoveShowcaseProduct>().version
+            val productId = call.pathId("productId", ::ProductId)
+
+            call.withShowcaseName { name -> call.respondShowcase(showcaseService.removeProduct(name, version, productId)) }
+        }
+    }
+
     route("/admin/entities/{kind}/{id}") {
         get("/events") {
             val entity = call.entityRef()
@@ -358,6 +389,7 @@ private fun RoutingCall.entityRef(): EntityRef {
     return when (val kind = pathParameters.getOrFail("kind")) {
         "products" -> EntityRef.Product(ProductId(id))
         "attributes" -> EntityRef.Attribute(AttributeId(id))
+        "showcases" -> EntityRef.Showcase(ShowcaseId(id))
         "carts" -> EntityRef.Cart(CartId(id))
         "checkouts" -> EntityRef.Checkout(CheckoutId(id))
         "orders" -> EntityRef.Order(OrderId(id))
