@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#93**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#95**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -68,6 +68,66 @@ On 2026-11-17, `./gradlew integrationTest testCodeCoverageReport` measured 95.8%
 **Proposed** · Operations
 
 Nothing records who or what acted, which we'll want once there are users. The actor would go beside the correlation ID, in each record's headers, as [Following a request](docs/processes.md#following-a-request) describes, in steps. Before there are users, we can already record what kind of thing acted: a shopper holding a cart, the admin page, a periodic job, the processor's webhook or a subscription. Without authentication, "the admin page" says which routes were used, not who used them. When users come (#3), the edge fills in who, and nothing after it changes. An actor the business cares about, such as who approved a refund, would be a field on that event instead, since then it describes the change. Topics are kept for good, so an actor would be an opaque user ID, never an email or a name.
+
+### #93. A shop that looks like a real one
+
+**Planned** · Frontend
+
+The shop works, but it looks like a demo: products in a table, the cart in a column beside them, and about 970 lines of plain CSS shared by every page. A visitor should see something that looks like a real shop, so the design choices underneath are shown in a setting people recognise. The look is based on the [Depot](https://depot.qodeinteractive.com) theme ([a product page](https://depot.qodeinteractive.com/product/rose-holdback/)): a light, minimal shop with plenty of space, large product photos in a grid of cards, small uppercase navigation, a cart link with its count in the header, and a page for each product with its gallery, price, quantity and "Add to cart". We take the feel from it, never its CSS, and it needn't be exact. Depot has features we don't, such as a wishlist, reviews, ratings, "Quick look" and sale badges, and the new look leaves them out rather than faking them, with one exception: featured products, which come from the showcase (#94).
+
+**Direction**
+
+Every page's CSS becomes Tailwind, built by its own CLI beside esbuild in the frontend's `build` script, so Gradle runs it as it does today. The theme's colours, type and spacing are tokens in one stylesheet that every bundle shares, with a dark set. The pages keep their hooks, their reloading and their accessibility. Only what's on the screen, and where, changes.
+
+The work is large, so it's done in stages, each leaving every page working:
+
+1. Tailwind in the build, the theme's tokens and fonts, and the small components everything uses, such as buttons, inputs, badges and cards, with `ActionButton` restyled. The old stylesheet stays until the last stage, so Tailwind's reset is left out until then *(inferred: otherwise it changes every unconverted page at once)*.
+2. The shop's header, with the shop's name, search, the language switcher and the cart's count, and its home: a carousel of featured products above a grid of product cards, with the facets beside it and the pager below. The carousel shows the `home` showcase, so #94 is built before this stage.
+3. A page for each product, a bundle of its own at `product.html?id=…`, so there's still no router. It needs `GET /products/{id}` in the shop's routes, returning what the list returns for one product. It shows the photos, price, availability, description, attributes and a quantity with "Add to cart".
+4. The cart and checkout, moved out of the column beside the list. The header's cart link opens a mini cart, which lists each item's name, quantity and line total, the total and a Checkout button, as the cart's collapsed strip does now. The full cart is a page of its own, `cart.html`, with the product changes and their Dismiss buttons, the checkout's timer and payment, and the notices such as "Order placed".
+5. The admin page: the product list, the product form with its attributes, photos and history, the attributes view, orders and returns, sales and revenue.
+6. The event log and the entity log, then delete `index.css` and turn on Tailwind's reset.
+
+Grid cards show photos larger and many at once, which makes #83 matter more. The frontend's tests don't see the page, so each stage is checked by running the shop and looking at it, in light and dark, at a phone's width and a desktop's. When stage 1 lands, `docs/frontend.md`, the README and the frontend prompt in `CLAUDE.md` stop saying plain CSS.
+
+**Decisions**
+
+- *2026-11-23:* Tailwind for all the CSS, written as utilities in the TSX, with small components for what repeats rather than semantic classes built with `@apply`.
+- *2026-11-23:* The shop and the admin page are restyled together, in stages.
+- *2026-11-23:* The shop's list becomes a grid of cards, and each product gets a page of its own.
+- *2026-11-23:* Light and dark, following the system's setting as the app does now, although Depot is light only.
+- *2026-11-23:* Depot is a basis for the look, not something to copy. Its features that we don't have are left out, except featured products, which come from the showcase (#94).
+- *2026-11-23:* The cart keeps the idea of today's collapsed strip as a mini cart, which drops down from the header's cart link, and the full cart gets a page of its own.
+- *2026-11-23:* #94 is built before stage 2, so the carousel has the `home` showcase to show.
+- *2026-11-23:* The fonts are bundled with the frontend and served by the server, never loaded from a font service, so everything stays on one origin.
+
+### #94. A showcase of featured products
+
+**Planned** · Catalog
+
+A real shop's home page opens with a few products it wants you to see. The new look (#93) puts them in a carousel above the grid, and an admin should choose them, in order, without a deploy. A flag on each product could say which are featured, but it couldn't say in what order, and a limit on how many would be a rule across every product, which this project doesn't make. So the featured products are an aggregate of their own, a `Showcase`: a named, ordered list of product IDs, in the catalog context.
+
+**Direction**
+
+- `domain.catalog.showcase.Showcase`, holding its name and `products: List<ProductId>`. Its commands are `addProduct`, `removeProduct` and `reorder`, as a product's photos are reordered, and its errors are conditions such as `ProductAlreadyShown`, `ProductNotShown` and `ShowcaseFull`. The limit is `MAX_PRODUCTS = 8`, a constant in its companion. Its events are `ShowcaseCreated`, `ShowcaseProductAdded`, `ShowcaseProductRemoved` and `ShowcaseProductsReordered`.
+- A showcase is found by its name, a `ShowcaseName` value class with an `of` factory, as a product is by its SKU. The repository makes its ID from the name with `newId(name)`, so a second create with the same name is refused by `uniqueKeysOf`, as a duplicate SKU is. Only `home` exists for now. The `Seeder` creates it with 8 of the catalog's products, named by SKU in `catalog.json` so every seed picks the same ones, and adding to a shop that has none creates it, so a test or an empty shop needn't seed it first.
+- Edits are optimistic: each carries the version the admin saw, so two admins editing at once can't overwrite each other, as with the product form.
+- `ShowcaseService` checks that a product exists before adding it, since that check spans aggregates, as the cart's does. Reading returns a `ShowcaseView` holding the products as they are now. Products are never deleted (#4), so a showcase can't name one that's gone.
+- Everything an aggregate needs: its topic, its Avro IDL and schema history, a stored record and an `AggregateSpec` in `StreamsAggregates`, its events in `/events` and in the frontend's `LogEvent`, and the entity log.
+- `GET /showcases/home` for the shop, and admin routes to add, remove and reorder.
+- On the admin page, a "Featured" panel lists the showcase with Earlier, Later and Remove buttons, as the photos panel does, and each product has a button that features it.
+- In the shop, a carousel shows the products in order, the first one first. It moves only when the shopper asks, with Previous and Next buttons and a `role="status"` region saying which product is showing, since one that moves by itself is hard to read and to use with a keyboard.
+
+Docs to update when it's done: `docs/domain.md`, `docs/contexts.md`, `docs/events.md`, `docs/http-api.md` and `docs/frontend.md`.
+
+**Decisions**
+
+- *2026-11-23:* An aggregate named `Showcase`, rather than a flag on each product.
+- *2026-11-23:* A showcase holds several products, shown in a carousel.
+- *2026-11-23:* Showcases have names, so there can be more later. There is one for now, named `home`, read at `GET /showcases/home`.
+- *2026-11-23:* A showcase holds at most 8 products.
+- *2026-11-23:* The carousel moves only with its Previous and Next buttons, never by itself.
+- *2026-11-23:* Seeding fills `home` with 8 products, so nothing is hardcoded in the frontend.
 
 ## Out of scope
 
