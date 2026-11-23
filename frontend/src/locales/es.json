@@ -74,7 +74,9 @@
     "inStock_other": "{{count}} disponibles",
     "countInCart_one": "{{count}} en tu carrito",
     "countInCart_many": "{{count}} en tu carrito",
-    "countInCart_other": "{{count}} en tu carrito"
+    "countInCart_other": "{{count}} en tu carrito",
+    "added": "Añadido ✓",
+    "addedItem": "{{name}} añadido al carrito"
   },
   "facets": {
     "title": "Filtrar por",
@@ -505,11 +507,7 @@
     "shop": "Tienda",
     "notFound": "Este producto no está en la tienda",
     "backToShop": "Volver a la tienda",
-    "quantity": "Cantidad",
-    "added_one": "Se añadió {{count}} {{name}} a tu carrito.",
-    "added_many": "Se añadieron {{count}} {{name}} a tu carrito.",
-    "added_other": "Se añadieron {{count}} {{name}} a tu carrito.",
-    "viewCart": "Ver carrito"
+    "quantity": "Cantidad"
   },
   "miniCart": {
     "count_one": "Tu carrito tiene {{count}} artículo",
@@ -517,7 +515,9 @@
     "count_other": "Tu carrito tiene {{count}} artículos",
     "checkoutOpen": "Estás pagando, así que tu carrito no puede cambiar hasta que pagues o canceles.",
     "continueToPayment": "Continuar al pago",
-    "viewCart": "Ver carrito"
+    "viewCart": "Ver carrito",
+    "added": "Añadido a tu carrito",
+    "addedName": "{{name}} se añadió a tu carrito."
   },
   "cartPage": {
     "summary": "Resumen del pedido",

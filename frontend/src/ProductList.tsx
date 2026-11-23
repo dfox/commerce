@@ -49,6 +49,7 @@ export function ProductList({
   onError,
   cartQuantities,
   canAdd,
+  recentlyAdded,
   onAdd,
 }: {
   list: Pages<Product>;
@@ -62,6 +63,8 @@ export function ProductList({
   // shown beside what's available rather than subtracted from it.
   cartQuantities: Map<string, number>;
   canAdd: boolean;
+  // The product added a moment ago, whose button says so
+  recentlyAdded: string | null;
   onAdd: (productId: string) => void;
 }) {
   const { t } = useTranslation();
@@ -99,6 +102,7 @@ export function ProductList({
                     product={product}
                     inCart={cartQuantities.get(product.id) ?? 0}
                     canAdd={canAdd}
+                    justAdded={recentlyAdded === product.id}
                     onAdd={onAdd}
                   />
                 ))}
@@ -117,11 +121,13 @@ function ProductCard({
   product,
   inCart,
   canAdd,
+  justAdded,
   onAdd,
 }: {
   product: Product;
   inCart: number;
   canAdd: boolean;
+  justAdded: boolean;
   onAdd: (productId: string) => void;
 }) {
   const { t } = useTranslation();
@@ -161,15 +167,20 @@ function ProductCard({
             variant="secondary"
             // The server would reject more than is available, and it still decides
             disabled={!canAdd || inCart >= product.available}
-            aria-label={t("products.addItemToCart", { name: product.name })}
+            aria-label={addLabel(product.name, justAdded)}
             onClick={() => onAdd(product.id)}
           >
-            {t("products.addToCart")}
+            {justAdded ? t("products.added") : t("products.addToCart")}
           </ActionButton>
         )}
       </div>
     </li>
   );
+}
+
+/** An add button's name, which says what it did for a moment after it was pressed, as its text does */
+export function addLabel(name: string, justAdded: boolean): string {
+  return justAdded ? i18n.t("products.addedItem", { name }) : i18n.t("products.addItemToCart", { name });
 }
 
 /**

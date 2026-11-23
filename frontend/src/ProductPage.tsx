@@ -11,6 +11,8 @@ import type { Photo } from "./photo";
 import type { ProductDetails } from "./products";
 import { CART_PAGE } from "./MiniCart";
 import { ShopHeader } from "./ShopHeader";
+import { addLabel } from "./ProductList";
+import { useAdded } from "./useAdded";
 import { useShopperCart } from "./useShopperCart";
 
 type ProductState =
@@ -42,9 +44,9 @@ export function ProductPage() {
   const [state, setState] = useState<ProductState>({ status: "loading" });
   const [quantity, setQuantity] = useState("1");
   const [updating, setUpdating] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const { errors, showError, dismissError } = useErrorBands();
   const shopper = useShopperCart(showError);
+  const { added, recentlyAdded, markAdded } = useAdded();
   const cart = shopper.state;
 
   useEffect(() => {
@@ -66,23 +68,27 @@ export function ProductPage() {
   }, [id, i18n.language]);
 
   // Reloads the product and the cart whether or not the action worked, since a failure usually
-  // means that the page was out of date
-  async function runAction(action: () => Promise<void>) {
+  // means that the page was out of date. Says whether the action worked and the page was brought
+  // up to date after it.
+  async function runAction(action: () => Promise<void>): Promise<boolean> {
     setUpdating(true);
-    setNotice(null);
+    let worked = true;
     try {
       await action();
     } catch (error) {
+      worked = false;
       showError((error as Error).message);
     }
     try {
       const [reloaded] = await Promise.all([fetchProductDetails(id), shopper.reload()]);
       setState(reloaded === null ? { status: "notFound" } : { status: "loaded", product: reloaded });
     } catch (error) {
+      worked = false;
       showError((error as Error).message);
     } finally {
       setUpdating(false);
     }
+    return worked;
   }
 
   const inCart =
@@ -94,6 +100,7 @@ export function ProductPage() {
     <>
       <ErrorBands errors={errors} onDismiss={dismissError} />
       <ShopHeader
+        added={added}
         cart={cart}
         checkout={shopper.checkout}
         canCheckout={!updating && cart.status === "loaded" && shopper.checkout === null}
@@ -159,6 +166,7 @@ export function ProductPage() {
                     variant="primary"
                     // The server would reject more than is available, and it still decides
                     disabled={updating || cart.status !== "loaded" || shopper.checkout !== null || inCart >= state.product.available}
+                    aria-label={addLabel(state.product.name, recentlyAdded === state.product.id)}
                     onClick={() => {
                       if (cart.status === "loaded" && state.status === "loaded") {
                         const cartId = cart.cart.id;
@@ -169,23 +177,19 @@ export function ProductPage() {
                             throw new Error(i18n.t("errors.invalidQuantity", { quantity }));
                           }
                           await addCartItem(cartId, product.id, count);
-                          setNotice(t("productPage.added", { count, name: product.name }));
                           setQuantity("1");
+                        }).then((worked) => {
+                          if (worked) {
+                            markAdded(product.id);
+                          }
                         });
                       }
                     }}
                   >
-                    {t("products.addToCart")}
+                    {recentlyAdded === state.product.id ? t("products.added") : t("products.addToCart")}
                   </ActionButton>
                 </div>
               )}
-              <p role="status" className="m-0 min-h-6">
-                {notice && (
-                  <>
-                    {notice} <a href={CART_PAGE} className="text-ink">{t("productPage.viewCart")}</a>
-                  </>
-                )}
-              </p>
               <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-8 gap-y-3 text-sm">
                 <dt className="text-muted">{t("products.sku")}</dt>
                 <dd className="m-0">{state.product.sku}</dd>

@@ -3,6 +3,7 @@ import type { Checkout } from "./checkout";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { MiniCart } from "./MiniCart";
 import { SEARCH_INPUT, SearchBox } from "./SearchBox";
+import type { Added } from "./useAdded";
 import type { CartState } from "./useShopperCart";
 
 const LINK = "text-ink no-underline hover:text-accent";
@@ -18,6 +19,7 @@ export function ShopHeader({
   cart,
   checkout,
   canCheckout,
+  added = null,
   onCheckout,
 }: {
   onSearch?: (query: string) => void;
@@ -26,6 +28,8 @@ export function ShopHeader({
   cart: CartState;
   checkout: Checkout | null;
   canCheckout: boolean;
+  // What was last added, which the mini cart shows for a moment
+  added?: Added | null;
   onCheckout: () => void;
 }) {
   const { t } = useTranslation();
@@ -54,7 +58,7 @@ export function ShopHeader({
         <nav aria-label={t("header.nav")} className="ml-auto flex items-center gap-6 text-xs font-medium uppercase tracking-widest">
           <a href="/admin" className={LINK}>{t("admin.title")}</a>
           <LanguageSwitcher />
-          <MiniCart cart={cart} checkout={checkout} canCheckout={canCheckout} onCheckout={onCheckout} />
+          <MiniCart cart={cart} checkout={checkout} canCheckout={canCheckout} added={added} onCheckout={onCheckout} />
         </nav>
       </div>
     </header>

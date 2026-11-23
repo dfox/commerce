@@ -20,6 +20,16 @@
   --color-success: #2e6b3f;
 
   --font-sans: "Jost Variable", system-ui, sans-serif;
+
+  /* A panel that drops from the header, such as the one saying what was added to the cart */
+  --animate-drop-in: drop-in 200ms ease-out;
+
+  @keyframes drop-in {
+    from {
+      opacity: 0;
+      transform: translateY(-0.5rem);
+    }
+  }
 }
 
 @layer base {

@@ -10,6 +10,7 @@ import { ProductList, useProducts } from "./ProductList";
 import { HOME_SHOWCASE } from "./showcase";
 import { ShopHeader } from "./ShopHeader";
 import { useShopperCart } from "./useShopperCart";
+import { useAdded } from "./useAdded";
 import { useShowcase } from "./useShowcase";
 
 export function App() {
@@ -25,19 +26,23 @@ export function App() {
   const [picked, setPicked] = useState<Picked>([]);
   const products = useProducts(productsVersion, query, picked, showError);
   const showcase = useShowcase(HOME_SHOWCASE);
+  const { added, recentlyAdded, markAdded } = useAdded();
 
   useEffect(() => {
     document.title = t("pageTitle");
   }, [t]);
 
   // Reloads whether or not the action worked, because a failure usually means that the page
-  // was out of date. For example, stock may have run out.
-  async function runAction(action: () => Promise<void>) {
+  // was out of date. For example, stock may have run out. Says whether the action worked and the
+  // page was brought up to date after it.
+  async function runAction(action: () => Promise<void>): Promise<boolean> {
     setUpdating(true);
+    let worked = true;
 
     try {
       await action();
     } catch (error) {
+      worked = false;
       showError((error as Error).message);
     }
 
@@ -47,17 +52,27 @@ export function App() {
       // What's available of the featured products may have changed too
       await showcase.reload();
     } catch (error) {
+      worked = false;
       showError((error as Error).message);
     } finally {
       setUpdating(false);
     }
+    return worked;
   }
 
   // The cart's controls are only enabled once it has loaded, so there's always a cart to change
-  function runCartAction(action: (cartId: string) => Promise<void>) {
-    if (state.status === "loaded") {
-      const id = state.cart.id;
-      void runAction(() => action(id));
+  async function runCartAction(action: (cartId: string) => Promise<void>): Promise<boolean> {
+    if (state.status !== "loaded") {
+      return false;
+    }
+    const id = state.cart.id;
+    return runAction(() => action(id));
+  }
+
+  /** Adds one of the product, and shows that it was added once the cart has it */
+  async function add(productId: string) {
+    if (await runCartAction((id) => addCartItem(id, productId))) {
+      markAdded(productId);
     }
   }
 
@@ -82,8 +97,9 @@ export function App() {
         checkout={checkout}
         canCheckout={canUpdate}
         // The checkout's timer and payment are on the cart's page, which it opens once it starts
+        added={added}
         onCheckout={() =>
-          runCartAction(async (id) => {
+          void runCartAction(async (id) => {
             await startCheckout(id);
             window.location.assign(CART_PAGE);
           })
@@ -96,7 +112,8 @@ export function App() {
             state={showcase.state}
             cartQuantities={cartQuantities}
             canAdd={canUpdate}
-            onAdd={(productId) => runCartAction((id) => addCartItem(id, productId))}
+            recentlyAdded={recentlyAdded}
+            onAdd={(productId) => void add(productId)}
           />
         )}
         <ProductList
@@ -107,7 +124,8 @@ export function App() {
           onError={showError}
           cartQuantities={cartQuantities}
           canAdd={canUpdate}
-          onAdd={(productId) => runCartAction((id) => addCartItem(id, productId))}
+          recentlyAdded={recentlyAdded}
+          onAdd={(productId) => void add(productId)}
         />
       </main>
     </>

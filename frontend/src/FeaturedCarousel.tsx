@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 import { formatMoney } from "./money";
 import { productPath, type Product } from "./products";
+import { addLabel } from "./ProductList";
 import type { ShowcaseState } from "./useShowcase";
 
 /**
@@ -15,11 +16,14 @@ export function FeaturedCarousel({
   state,
   cartQuantities,
   canAdd,
+  recentlyAdded,
   onAdd,
 }: {
   state: ShowcaseState;
   cartQuantities: Map<string, number>;
   canAdd: boolean;
+  // The product added a moment ago, whose button says so
+  recentlyAdded: string | null;
   onAdd: (productId: string) => void;
 }) {
   const { t } = useTranslation();
@@ -60,10 +64,10 @@ export function FeaturedCarousel({
                 variant="primary"
                 // The server would reject more than is available, and it still decides
                 disabled={!canAdd || (cartQuantities.get(product.id) ?? 0) >= product.available}
-                aria-label={t("products.addItemToCart", { name: product.name })}
+                aria-label={addLabel(product.name, recentlyAdded === product.id)}
                 onClick={() => onAdd(product.id)}
               >
-                {t("products.addToCart")}
+                {recentlyAdded === product.id ? t("products.added") : t("products.addToCart")}
               </ActionButton>
             )}
           </div>
