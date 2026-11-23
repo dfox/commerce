@@ -5,28 +5,17 @@ import { httpError } from "./apiError";
 import { FacetPanel } from "./FacetPanel";
 import { pickedKey, pickParams, type Picked } from "./facets";
 import i18n, { apiFetch } from "./i18n";
-import { formatMoney, type Money } from "./money";
+import { formatMoney } from "./money";
 import { pagePath, type Page } from "./paging";
 import { Pager } from "./Pager";
-import type { Photo } from "./photo";
 import { PickedValues } from "./PickedValues";
 import { PhotoGallery } from "./PhotoGallery";
-import { SearchBox } from "./SearchBox";
+import type { Product } from "./product";
 import { useCollapsed } from "./useCollapsed";
 import { useFacets } from "./useFacets";
 import { usePages, type Pages } from "./usePages";
 
 const FACETS_COLLAPSED_KEY = "facetsCollapsed";
-
-type Product = {
-  id: string;
-  sku: string;
-  name: string;
-  description: string;
-  price: Money;
-  available: number;
-  photos: Photo[];
-};
 
 async function fetchProducts(
   after: string | null,
@@ -56,7 +45,6 @@ export function useProducts(
 export function ProductList({
   list,
   query,
-  onSearch,
   picked,
   onPick,
   onError,
@@ -67,7 +55,6 @@ export function ProductList({
   list: Pages<Product>;
   // What the list was searched for, which is blank for every product
   query: string;
-  onSearch: (query: string) => void;
   // The attribute values that narrow the list
   picked: Picked;
   onPick: (picked: Picked) => void;
@@ -80,14 +67,15 @@ export function ProductList({
 }) {
   const { t } = useTranslation();
   const { state } = list;
-  const tableRef = useRef<HTMLTableElement>(null);
+  const gridRef = useRef<HTMLUListElement>(null);
   const facets = useFacets(query, picked, onError);
   const [facetsCollapsed, setFacetsCollapsed] = useCollapsed(FACETS_COLLAPSED_KEY);
 
   return (
     <section className="products">
-      <h2>{t("products.title")}</h2>
-      <SearchBox onSearch={onSearch} />
+      <h2 className="mb-6 text-xs font-medium uppercase tracking-widest text-muted">
+        {query.trim() === "" ? t("products.title") : t("products.resultsFor", { query: query.trim() })}
+      </h2>
       <div className="results-bar">
         {facets.status === "loaded" && facets.facets.length > 0 && (
           <ActionButton aria-expanded={!facetsCollapsed} onClick={() => setFacetsCollapsed(!facetsCollapsed)}>
@@ -104,57 +92,69 @@ export function ProductList({
           {state.status === "loaded" && state.items.length === 0 && <NoProducts query={query} filtered={picked.length > 0} />}
           {state.status === "loaded" && state.items.length > 0 && (
             <>
-              <div className="scrollable">
-                <table ref={tableRef}>
-                  <thead>
-                    <tr>
-                      <th scope="col"><span className="visually-hidden">{t("products.photo")}</span></th>
-                      <th scope="col">{t("products.sku")}</th>
-                      <th scope="col">{t("products.name")}</th>
-                      <th scope="col">{t("products.description")}</th>
-                      <th scope="col" className="number">{t("products.price")}</th>
-                      <th scope="col" className="number">{t("products.available")}</th>
-                      <th scope="col" className="number">{t("products.inCart")}</th>
-                      <th scope="col"><span className="visually-hidden">{t("products.actions")}</span></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {state.items.map((product) => (
-                      <tr key={product.id}>
-                        <td><PhotoGallery name={product.name} photos={product.photos} /></td>
-                        <td>{product.sku}</td>
-                        <td>{product.name}</td>
-                        <td>{product.description}</td>
-                        <td className="number">{formatMoney(product.price)}</td>
-                        <td className="number">{product.available}</td>
-                        <td className="number">{cartQuantities.get(product.id)}</td>
-                        <td className="number">
-                          {product.available === 0 ? (
-                            <ActionButton disabled aria-label={t("products.itemOutOfStock", { name: product.name })}>
-                              {t("products.outOfStock")}
-                            </ActionButton>
-                          ) : (
-                            <ActionButton
-                              // The server would reject more than is available, and it still decides
-                              disabled={!canAdd || (cartQuantities.get(product.id) ?? 0) >= product.available}
-                              aria-label={t("products.addItemToCart", { name: product.name })}
-                              onClick={() => onAdd(product.id)}
-                            >
-                              {t("products.addToCart")}
-                            </ActionButton>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <Pager pages={list} label={t("paging.productPages")} top={tableRef} />
+              <ul ref={gridRef} className="m-0 grid list-none grid-cols-2 gap-x-6 gap-y-12 p-0 @3xl:grid-cols-3 @6xl:grid-cols-4">
+                {state.items.map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    inCart={cartQuantities.get(product.id) ?? 0}
+                    canAdd={canAdd}
+                    onAdd={onAdd}
+                  />
+                ))}
+              </ul>
+              <Pager pages={list} label={t("paging.productPages")} top={gridRef} />
             </>
           )}
         </div>
       </div>
     </section>
+  );
+}
+
+/** One product in the grid, with its photos, price, what's left and a button that adds it */
+function ProductCard({
+  product,
+  inCart,
+  canAdd,
+  onAdd,
+}: {
+  product: Product;
+  inCart: number;
+  canAdd: boolean;
+  onAdd: (productId: string) => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <li className="flex flex-col gap-3">
+      <PhotoGallery name={product.name} photos={product.photos} large />
+      <div className="flex items-baseline justify-between gap-4">
+        <h3 className="m-0 text-base font-medium">{product.name}</h3>
+        <p className="m-0 whitespace-nowrap">{formatMoney(product.price)}</p>
+      </div>
+      <p className="m-0 text-sm text-muted">
+        {product.available === 0 ? t("products.outOfStock") : t("products.inStock", { count: product.available })}
+        {inCart > 0 && ` · ${t("products.countInCart", { count: inCart })}`}
+      </p>
+      <div className="mt-auto">
+        {product.available === 0 ? (
+          <ActionButton variant="secondary" disabled aria-label={t("products.itemOutOfStock", { name: product.name })}>
+            {t("products.outOfStock")}
+          </ActionButton>
+        ) : (
+          <ActionButton
+            variant="secondary"
+            // The server would reject more than is available, and it still decides
+            disabled={!canAdd || inCart >= product.available}
+            aria-label={t("products.addItemToCart", { name: product.name })}
+            onClick={() => onAdd(product.id)}
+          >
+            {t("products.addToCart")}
+          </ActionButton>
+        )}
+      </div>
+    </li>
   );
 }
 

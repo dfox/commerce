@@ -2,13 +2,16 @@ import type { ComponentProps } from "react";
 
 export type ButtonVariant = "primary" | "secondary" | "quiet";
 
+// Each sets its own border, background and font, since a browser's own button styles show through
+// until Tailwind's reset is on (#93). They're in the variants rather than here, since two classes
+// for one property don't override in the order they're written.
 const BASE =
-  "inline-flex cursor-pointer items-center justify-center gap-2 text-sm font-medium uppercase tracking-widest transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-none border border-solid font-sans text-sm font-medium uppercase tracking-widest transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary: "bg-ink px-6 py-3 text-canvas not-aria-disabled:hover:bg-accent not-aria-disabled:hover:text-on-accent",
-  secondary: "border border-ink px-6 py-3 text-ink not-aria-disabled:hover:bg-ink not-aria-disabled:hover:text-canvas",
-  quiet: "text-ink underline-offset-4 not-aria-disabled:hover:underline",
+  primary: "border-ink bg-ink px-6 py-3 text-canvas not-aria-disabled:hover:border-accent not-aria-disabled:hover:bg-accent not-aria-disabled:hover:text-on-accent",
+  secondary: "border-ink bg-transparent px-6 py-3 text-ink not-aria-disabled:hover:bg-ink not-aria-disabled:hover:text-canvas",
+  quiet: "border-transparent bg-transparent p-0 text-ink underline-offset-4 not-aria-disabled:hover:underline",
 };
 
 /** The classes that style a button as [variant], for one that can't be an ActionButton, such as a form's submit button */

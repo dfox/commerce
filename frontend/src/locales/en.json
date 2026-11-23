@@ -68,7 +68,13 @@
     "outOfStock": "Out of stock",
     "itemOutOfStock": "{{name}} is out of stock",
     "addToCart": "Add to cart",
-    "addItemToCart": "Add {{name}} to cart"
+    "addItemToCart": "Add {{name}} to cart",
+    "searchHint": "Search the shop",
+    "resultsFor": "Results for “{{query}}”",
+    "inStock_one": "{{count}} in stock",
+    "inStock_other": "{{count}} in stock",
+    "countInCart_one": "{{count}} in your cart",
+    "countInCart_other": "{{count}} in your cart"
   },
   "facets": {
     "title": "Narrow by",
@@ -466,5 +472,19 @@
       "RELEASED": "Released"
     },
     "nothingLeft": "Nothing is left of it at this version, as when a cart expires."
+  },
+  "header": {
+    "nav": "Shop",
+    "cart_one": "Cart ({{count}})",
+    "cart_other": "Cart ({{count}})",
+    "cartLoading": "Cart"
+  },
+  "featured": {
+    "title": "Featured",
+    "carousel": "carousel",
+    "slide": "slide",
+    "position": "{{number}} of {{count}}",
+    "previous": "Previous",
+    "next": "Next"
   }
 }

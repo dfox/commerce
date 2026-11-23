@@ -1,25 +1,13 @@
 import { httpError, responseError } from "./apiError";
 import i18n, { apiFetch } from "./i18n";
-import type { Money } from "./money";
-import type { Photo } from "./photo";
+import type { Product } from "./product";
 
 /** The showcase the shop's home page shows, which is the only one there is for now */
 export const HOME_SHOWCASE = "home";
 
-// A product as the shop shows it, which the showcase's products are
-export type ShowcaseProduct = {
-  id: string;
-  sku: string;
-  name: string;
-  description: string;
-  price: Money;
-  available: number;
-  photos: Photo[];
-};
-
 // Matches Showcase.kt on the server: its products in the order they show, and the version that a
 // change to it sends back
-export type Showcase = { name: string; version: number; products: ShowcaseProduct[] };
+export type Showcase = { name: string; version: number; products: Product[] };
 
 export async function fetchShowcase(name: string, signal?: AbortSignal): Promise<Showcase> {
   const response = await apiFetch(`/showcases/${name}`, { signal });

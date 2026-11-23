@@ -5,7 +5,10 @@ import { httpError, responseError } from "./apiError";
 import { ErrorBands, useErrorBands } from "./ErrorBands";
 import i18n, { apiFetch } from "./i18n";
 import { formatMoney, type Money } from "./money";
-import { PageHeader } from "./PageHeader";
+import { FeaturedCarousel } from "./FeaturedCarousel";
+import { HOME_SHOWCASE } from "./showcase";
+import { ShopHeader } from "./ShopHeader";
+import { useShowcase } from "./useShowcase";
 import { describeChange, type ProductChange } from "./productChange";
 import type { Photo } from "./photo";
 import { PhotoGallery } from "./PhotoGallery";
@@ -225,6 +228,8 @@ export function App() {
   const [picked, setPicked] = useState<Picked>([]);
   const products = useProducts(productsVersion, query, picked, showError);
   const [cartCollapsed, setCartCollapsed] = useCollapsed(CART_COLLAPSED_KEY);
+  const showcase = useShowcase(HOME_SHOWCASE);
+  const cartHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     document.title = t("pageTitle");
@@ -254,6 +259,8 @@ export function App() {
     setState({ status: "loaded", cart });
     setCheckout(checkout);
     setProductsVersion((version) => version + 1);
+    // What's available of the featured products may have changed too
+    await showcase.reload();
     return checkout;
   }
 
@@ -316,17 +323,35 @@ export function App() {
       : [],
   );
 
+  // The carousel is the home page's, so it makes way for a search or picked values
+  const home = query.trim() === "" && picked.length === 0;
+
   return (
     <>
       <ErrorBands errors={errors} onDismiss={dismissError} />
-      <main>
-        <PageHeader title={t("appName")} links={[{ href: "/admin", label: t("admin.title") }]} />
+      <ShopHeader
+        onSearch={setQuery}
+        cartCount={state.status === "loaded" ? state.cart.items.reduce((count, item) => count + item.quantity, 0) : null}
+        onOpenCart={() => {
+          setCartCollapsed(false);
+          cartHeadingRef.current?.focus();
+        }}
+      />
+      {/* The page scrolls, as a shop's does, rather than each column on its own */}
+      <main className="mx-auto block h-auto max-w-7xl px-4 py-8 sm:px-6">
         {notice && <p role="status">{notice}</p>}
+        {home && (
+          <FeaturedCarousel
+            state={showcase.state}
+            cartQuantities={cartQuantities}
+            canAdd={canUpdate}
+            onAdd={(productId) => runCartAction((id) => addCartItem(id, productId))}
+          />
+        )}
         <div className={cartOpen ? "columns" : "columns cart-collapsed"}>
           <ProductList
             list={products}
             query={query}
-            onSearch={setQuery}
             picked={picked}
             onPick={setPicked}
             onError={showError}
@@ -334,9 +359,9 @@ export function App() {
             canAdd={canUpdate}
             onAdd={(productId) => runCartAction((id) => addCartItem(id, productId))}
           />
-          <section className="cart">
+          <section id="cart" className="cart">
             <div className="section-header">
-              <h2>{t("cart.title")}</h2>
+              <h2 ref={cartHeadingRef} tabIndex={-1}>{t("cart.title")}</h2>
               {checkout === null && (
                 <ActionButton aria-expanded={cartOpen} onClick={() => setCartCollapsed(cartOpen)}>
                   {cartOpen ? t("cart.hide") : t("cart.show")}

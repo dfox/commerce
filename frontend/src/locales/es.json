@@ -68,7 +68,15 @@
     "outOfStock": "Agotado",
     "itemOutOfStock": "{{name}}: agotado",
     "addToCart": "Añadir al carrito",
-    "addItemToCart": "Añadir {{name}} al carrito"
+    "addItemToCart": "Añadir {{name}} al carrito",
+    "searchHint": "Buscar en la tienda",
+    "resultsFor": "Resultados de «{{query}}»",
+    "inStock_one": "{{count}} disponible",
+    "inStock_many": "{{count}} disponibles",
+    "inStock_other": "{{count}} disponibles",
+    "countInCart_one": "{{count}} en tu carrito",
+    "countInCart_many": "{{count}} en tu carrito",
+    "countInCart_other": "{{count}} en tu carrito"
   },
   "facets": {
     "title": "Filtrar por",
@@ -474,5 +482,20 @@
       "RELEASED": "Liberada"
     },
     "nothingLeft": "No queda nada en esta versión, como cuando caduca un carrito."
+  },
+  "header": {
+    "nav": "Tienda",
+    "cart_one": "Carrito ({{count}})",
+    "cart_many": "Carrito ({{count}})",
+    "cart_other": "Carrito ({{count}})",
+    "cartLoading": "Carrito"
+  },
+  "featured": {
+    "title": "Destacados",
+    "carousel": "carrusel",
+    "slide": "diapositiva",
+    "position": "{{number}} de {{count}}",
+    "previous": "Anterior",
+    "next": "Siguiente"
   }
 }
