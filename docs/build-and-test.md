@@ -18,7 +18,7 @@ The build is also cached. Parallel builds, the build cache and the configuration
 
 ## Working on the frontend
 
-Run `./start.sh` in one terminal and `./gradlew -t :commerce-http:processResources` in another. Whenever a frontend file changes, Gradle rebuilds the app without restarting the server, and you refresh the browser to see it. That works because `./start.sh` runs the server with `./gradlew run`, which puts `commerce-http`'s resources directory ahead of its jar on the classpath. There's no dev server, which gives up hot reloading in exchange for fewer tools *(inferred)*.
+Run `./start.sh` in one terminal and `./gradlew -t :commerce-http:processResources` in another. Whenever a frontend file changes, Gradle rebuilds the app without restarting the server, and you refresh the browser to see it. That works because `./start.sh` runs the server with `./gradlew :commerce-app:run`, which puts `commerce-http`'s resources directory ahead of its jar on the classpath. There's no dev server, which gives up hot reloading in exchange for fewer tools *(inferred)*.
 
 ## Tests
 

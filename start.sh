@@ -39,4 +39,4 @@ wait_for "SeaweedFS on localhost:8333" seaweedfs nc -z 127.0.0.1 8333
 exec env KAFKA_BOOTSTRAP_SERVERS=localhost:9092 OPENSEARCH_URL=http://localhost:9200 \
   S3_URL=http://localhost:8333 S3_ACCESS_KEY=commerce S3_SECRET_KEY=commerce-secret \
   COMMERCE_GENERATED_IMAGES="$PWD/generated-images" \
-  ./gradlew run
+  ./gradlew :commerce-app:run

@@ -384,12 +384,6 @@ The cart and availability only refresh after the user's own actions or on page l
 
 ### Build
 
-#### #95. `./start.sh` can stop before the server starts
-
-**Open** · Build
-
-`start.sh` ends with `./gradlew run`, which runs every module's `run` task, including `commerce-shoppers:run`. Without `--target`, the shoppers print their usage and fail at once. When the server's code needs compiling first, that failure stops the build before `commerce-app:run` starts, so the script exits and nothing is served. When nothing needs compiling, the server starts first and the failure goes unnoticed in the output. Running `./gradlew :commerce-app:run` instead would fix it. `start-cluster.sh` already builds only `:commerce-app`.
-
 #### #38. Gradle warns that the Kotlin Gradle plugin was loaded multiple times
 
 **To confirm** · Build
