@@ -89,51 +89,12 @@ Grid cards show photos larger and many at once, which makes #83 matter more. The
 The work is large, so it's done in stages, each leaving every page working.
 
 - [x] Tailwind in the build, the theme's tokens with their dark values, and Jost, bundled. The old stylesheet is imported into the `base` layer, so Tailwind's utilities win over it, and Tailwind's reset waits for the last stage. `ActionButton` has variants, and pages that pass none keep the old look. Other components, such as inputs, badges and cards, are made in the stage that first needs them.
-- [ ] #94, the showcase, so the carousel has something to show.
+- [x] The showcase (#94), so the carousel has something to show. It's described in [Showcases](docs/domain.md#showcases).
 - [ ] The shop's header, with the shop's name, search, the language switcher and the cart's count, and its home: a carousel of the `home` showcase above a grid of product cards, with the facets beside it and the pager below.
 - [ ] A page for each product, a bundle of its own at `product.html?id=…`, so there's still no router. It needs `GET /products/{id}` in the shop's routes, returning what the list returns for one product. It shows the photos, price, availability, description, attributes and a quantity with "Add to cart".
 - [ ] The cart and checkout, moved out of the column beside the list. The header's cart link opens a mini cart, which lists each item's name, quantity and line total, the total and a Checkout button, as the cart's collapsed strip does now. The full cart is a page of its own, `cart.html`, with the product changes and their Dismiss buttons, the checkout's timer and payment, and the notices such as "Order placed".
 - [ ] The admin page: the product list, the product form with its attributes, photos and history, the attributes view, orders and returns, sales and revenue.
 - [ ] The event log and the entity log, then delete `index.css`, turn on Tailwind's reset, and take the old look out of `ActionButton`. Then delete this item, and describe the result in `docs/frontend.md`, which describes the move while it's under way.
-
-### #94. A showcase of featured products
-
-**In progress** · Catalog
-
-A real shop's home page opens with a few products it wants you to see. The new look (#93) puts them in a carousel above the grid, and an admin should choose them, in order, without a deploy. A flag on each product could say which are featured, but it couldn't say in what order, and a limit on how many would be a rule across every product, which this project doesn't make. So the featured products are an aggregate of their own, a `Showcase`: a named, ordered list of product IDs, in the catalog context.
-
-**Direction**
-
-- `domain.catalog.showcase.Showcase`, holding its name and `products: List<ProductId>`. Its commands are `addProduct`, `removeProduct` and `reorder`, as a product's photos are reordered, and its errors are conditions such as `ProductAlreadyShown`, `ProductNotShown` and `ShowcaseFull`. The limit is `MAX_PRODUCTS = 8`, a constant in its companion. Its events are `ShowcaseCreated`, `ShowcaseProductAdded`, `ShowcaseProductRemoved` and `ShowcaseProductsReordered`.
-- A showcase is found by its name, a `ShowcaseName` value class with an `of` factory, as a product is by its SKU. The repository makes its ID from the name with `newId(name)`, so a second create with the same name is refused by `uniqueKeysOf`, as a duplicate SKU is. Only `home` exists for now. The `Seeder` creates it with 8 of the catalog's products, named by SKU in `catalog.json` so every seed picks the same ones, and the tests' `Fixtures` create it too. A change to a showcase that doesn't exist is refused as `ShowcaseNotFound`, rather than creating it, since an edit then always has a version to check.
-- Edits are optimistic: each carries the version the admin saw, so two admins editing at once can't overwrite each other, as with the product form.
-- `ShowcaseService` checks that a product exists before adding it, since that check spans aggregates, as the cart's does. Reading returns a `ShowcaseView` holding the products as they are now. Products are never deleted (#4), so a showcase can't name one that's gone.
-- Everything an aggregate needs: its topic, its Avro IDL and schema history, a stored record and an `AggregateSpec` in `StreamsAggregates`, its events in `api.Event` and the frontend's `LogEvent`, and the entity log. Like an attribute's, its events show only in its entity log, not on the live stream.
-- `GET /showcases/home` for the shop, and admin routes to add, remove and reorder.
-- On the admin page, a "Featured" panel lists the showcase with Earlier, Later and Remove buttons, as the photos panel does, and each product has a button that features it.
-- In the shop, a carousel shows the products in order, the first one first. It moves only when the shopper asks, with Previous and Next buttons and a `role="status"` region saying which product is showing, since one that moves by itself is hard to read and to use with a keyboard. It's built with the shop's new home, in #93.
-
-Docs to update when it's done: `docs/domain.md`, `docs/contexts.md`, `docs/events.md`, `docs/http-api.md` and `docs/frontend.md`.
-
-**Decisions**
-
-- *2026-11-23:* An aggregate named `Showcase`, rather than a flag on each product.
-- *2026-11-23:* A showcase holds several products, shown in a carousel.
-- *2026-11-23:* Showcases have names, so there can be more later. There is one for now, named `home`, read at `GET /showcases/home`.
-- *2026-11-23:* A showcase holds at most 8 products.
-- *2026-11-23:* The carousel moves only with its Previous and Next buttons, never by itself.
-- *2026-11-23:* Seeding fills `home` with 8 products, so nothing is hardcoded in the frontend.
-
-**Steps**
-
-- [x] The domain: `Showcase`, `ShowcaseId`, `ShowcaseName`, its events, errors and repository, with tests
-- [x] Avro: the topic's IDL, the stored record and their mappings, with examples, and the schemas recorded
-- [x] Kafka: the topic's spec, `ShowcaseSpec` in `StreamsAggregates`, `StreamsShowcaseRepository`, with tests
-- [x] `ShowcaseService` and `ShowcaseView`, with tests, wired in `Dependencies`
-- [x] HTTP: `GET /showcases/home` and the admin's routes, their errors, the events in `api.Event` and the entity log, and the frontend's mirrors, with tests
-- [x] The `Seeder` fills `home` with 8 SKUs from `catalog.json`
-- [x] The admin's Featured panel and each product's Feature button
-- [ ] A green path in `ServerTest`, the docs, and `./gradlew check` and `integrationTest`; then delete this item and tick #93's step
 
 ## Planned and proposed
 

@@ -56,7 +56,7 @@ class SeedTest {
     }
 
     @Test
-    fun testEverySeededProductHasOnePhotoWhichAVariantSharesWithTheOthersOfItsProduct() = runBlocking {
+    fun testEverySeededProductHasOnePhotoOfItsOwnEvenAVariant() = runBlocking {
         val dependencies = servers.dependencies().seeded()
         val seed = Fixtures.seed + catalog
         val again = servers.dependencies()
@@ -68,10 +68,11 @@ class SeedTest {
             fixture.sku to assertNotNull(dependencies.productRepository.findBySku(sku(fixture.sku)))
         }
         products.forEach { (sku, product) -> assertEquals(1, product.photos.size, sku) }
-        val mugs = products.filterKeys { it.startsWith("KIT-1101-") }.values.map { it.photos.single() }.toSet()
-        assertEquals(1, mugs.size)
-        assertTrue(again.photoStore.contains(mugs.single()))
-        assertEquals(seed.products.map { it.photo.key }.toSet().size, products.values.map { it.photos.single() }.toSet().size)
+        val photos = products.values.map { it.photos.single() }
+        assertEquals(products.size, photos.toSet().size)
+        val mugs = products.filterKeys { it.startsWith("KIT-1101-") }.values.map { it.photos.single() }
+        assertTrue(mugs.size > 1)
+        mugs.forEach { photo -> assertTrue(again.photoStore.contains(photo)) }
     }
 
     private suspend fun findBySku(node: Dependencies, sku: String) = node.productRepository.findBySku(Sku.of(sku).unwrap())
