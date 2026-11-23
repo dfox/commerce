@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ACTIONS, NUMBER, TABLE, TD, TH } from "./ui";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 import { httpError } from "./apiError";
@@ -96,8 +97,8 @@ export function SalesTable({
 
   return (
     <>
-      <div className="admin-actions">
-        <ActionButton disabled={rebuilding || state.status === "loading"} onClick={() => void rebuild()}>
+      <div className={ACTIONS}>
+        <ActionButton variant="small" disabled={rebuilding || state.status === "loading"} onClick={() => void rebuild()}>
           {t("admin.rebuildSales")}
         </ActionButton>
         {summary.status === "loaded" && (
@@ -108,23 +109,23 @@ export function SalesTable({
       {state.status === "error" && <p>{state.message}</p>}
       {state.status === "loaded" && state.items.length === 0 && <p>{t("admin.noSales")}</p>}
       {state.status === "loaded" && state.items.length > 0 && (
-        <div className="scrollable">
-          <table>
+        <div className="overflow-x-auto">
+          <table className={TABLE}>
             <thead>
               <tr>
-                <th scope="col">{t("products.sku")}</th>
-                <th scope="col">{t("products.name")}</th>
-                <th scope="col" className="number">{t("admin.unitsSold")}</th>
-                <th scope="col" className="number">{t("admin.revenue")}</th>
+                <th scope="col" className={TH}>{t("products.sku")}</th>
+                <th scope="col" className={TH}>{t("products.name")}</th>
+                <th scope="col" className={`${TH} ${NUMBER}`}>{t("admin.unitsSold")}</th>
+                <th scope="col" className={`${TH} ${NUMBER}`}>{t("admin.revenue")}</th>
               </tr>
             </thead>
             <tbody>
               {state.items.map((product) => (
                 <tr key={product.productId}>
-                  <td>{product.sku}</td>
-                  <td>{product.name}</td>
-                  <td className="number">{product.unitsSold}</td>
-                  <td className="number">{formatMoney(product.revenue)}</td>
+                  <td className={TD}>{product.sku}</td>
+                  <td className={TD}>{product.name}</td>
+                  <td className={`${TD} ${NUMBER}`}>{product.unitsSold}</td>
+                  <td className={`${TD} ${NUMBER}`}>{formatMoney(product.revenue)}</td>
                 </tr>
               ))}
             </tbody>

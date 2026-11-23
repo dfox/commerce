@@ -223,7 +223,10 @@
     "replayAllLabel": "Replay every dead letter from {{subscription}}",
     "replayRun": "{{subscription}}: {{replayed}} replayed, {{failed}} failed again, {{skipped}} left behind an earlier one",
     "deadLetterReplayed": "Dead letter {{id}} was replayed",
-    "deadLetterDismissed": "Dead letter {{id}} was dismissed"
+    "deadLetterDismissed": "Dead letter {{id}} was dismissed",
+    "views": "Views",
+    "searchProducts": "Search products",
+    "createAttribute": "Create attribute"
   },
   "eventLog": {
     "title": "Event log",

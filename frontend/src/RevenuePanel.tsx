@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { HEADING } from "./ui";
 import { useTranslation } from "react-i18next";
 import type { ConnectionStatus } from "./EventLog";
 import { formatMoney, type Money } from "./money";
@@ -27,10 +28,10 @@ export function RevenuePanel({ onChange }: { onChange: () => void }) {
   }, []);
 
   return (
-    <div className="revenue-panel">
-      <h2>{t("admin.revenue")}</h2>
-      <p role="status" className="revenue-total">{total ? formatMoney(total) : "—"}</p>
-      <p role="status" className="event-log-status">{t(`eventLog.status.${status}`)}</p>
+    <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 bg-surface p-6">
+      <h2 className={HEADING}>{t("admin.revenue")}</h2>
+      <p role="status" className="m-0 text-xs text-muted">{t(`eventLog.status.${status}`)}</p>
+      <p role="status" className="m-0 w-full text-4xl font-semibold tabular-nums">{total ? formatMoney(total) : "—"}</p>
     </div>
   );
 }

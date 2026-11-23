@@ -54,7 +54,7 @@ export function ErrorBands({
   }
 
   return (
-    <div ref={stackRef} className="error-bands">
+    <div ref={stackRef} className="fixed inset-x-0 top-0 z-30 max-h-[50dvh] overflow-y-auto">
       {errors.map((error) => (
         <ErrorBand
           key={error.id}
@@ -93,9 +93,16 @@ function ErrorBand({
   }, []);
 
   return (
-    <div ref={bandRef} className="error-band">
-      <p role="alert">{message}</p>
-      <ActionButton aria-label={t("errors.dismiss")} onClick={dismiss}>
+    <div
+      ref={bandRef}
+      className="flex items-center justify-between gap-4 border-x-0 border-t-0 border-b border-solid border-canvas bg-danger px-4 py-3 text-on-danger"
+    >
+      <p role="alert" className="m-0">{message}</p>
+      <ActionButton
+        className="flex-none cursor-pointer border-0 bg-transparent px-2 font-sans text-xl text-on-danger focus-visible:outline-2 focus-visible:outline-current"
+        aria-label={t("errors.dismiss")}
+        onClick={dismiss}
+      >
         ×
       </ActionButton>
     </div>

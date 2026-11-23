@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { ACTIONS, HEADING, INPUT, LABEL, NUMBER, TABLE, TD, TH } from "./ui";
 import { useTranslation } from "react-i18next";
-import { ActionButton } from "./ActionButton";
+import { ActionButton, buttonClass } from "./ActionButton";
 import { httpError, responseError } from "./apiError";
 import { EntityLink } from "./EntityLink";
 import i18n, { apiFetch } from "./i18n";
@@ -134,15 +135,15 @@ export function OrdersTable({
 
   return (
     <>
-      <div className="scrollable">
-        <table>
+      <div className="overflow-x-auto">
+        <table className={TABLE}>
           <thead>
             <tr>
-              <th scope="col">{t("admin.placedAt")}</th>
-              <th scope="col">{t("admin.order")}</th>
-              <th scope="col">{t("admin.items")}</th>
-              <th scope="col" className="number">{t("admin.total")}</th>
-              <th scope="col"><span className="visually-hidden">{t("products.actions")}</span></th>
+              <th scope="col" className={TH}>{t("admin.placedAt")}</th>
+              <th scope="col" className={TH}>{t("admin.order")}</th>
+              <th scope="col" className={TH}>{t("admin.items")}</th>
+              <th scope="col" className={`${TH} ${NUMBER}`}>{t("admin.total")}</th>
+              <th scope="col" className={TH}><span className="sr-only">{t("products.actions")}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -191,13 +192,13 @@ function OrderRows({
 
   return (
     <>
-      <tr className={order.returns.length > 0 ? "has-returns" : undefined}>
-        <td>{new Date(order.placedAt).toLocaleString(i18n.language)}</td>
-        <td><EntityLink target={{ kind: "orders", id: order.id }} /></td>
-        <td>
+      <tr>
+        <td className={TD}>{new Date(order.placedAt).toLocaleString(i18n.language)}</td>
+        <td className={TD}><EntityLink target={{ kind: "orders", id: order.id }} /></td>
+        <td className={TD}>
           {order.lines.map((line) => (
-            <div key={line.productId} className="order-line">
-              <ProductPhoto photo={line.photo} />
+            <div key={line.productId} className="flex items-center gap-2 py-0.5">
+              <ProductPhoto photo={line.photo} small />
               {t("admin.orderLine", {
                 quantity: line.quantity,
                 name: line.name,
@@ -206,9 +207,10 @@ function OrderRows({
             </div>
           ))}
         </td>
-        <td className="number">{formatMoney(order.total)}</td>
-        <td className="number">
+        <td className={`${TD} ${NUMBER}`}>{formatMoney(order.total)}</td>
+        <td className={`${TD} ${NUMBER}`}>
           <ActionButton
+            variant="small"
             id={`return-${order.id}`}
             disabled={disabled || returning || nothingReturnable}
             aria-label={t("admin.returnItemsFrom", { order: order.id.slice(0, 8) })}
@@ -219,15 +221,15 @@ function OrderRows({
         </td>
       </tr>
       {order.returns.length > 0 && (
-        <tr className="order-returns-row">
-          <td colSpan={5}>
+        <tr>
+          <td colSpan={5} className={`${TD} bg-surface`}>
             <ReturnsTable order={order} />
           </td>
         </tr>
       )}
       {returning && (
         <tr>
-          <td colSpan={5}>
+          <td colSpan={5} className={`${TD} bg-surface`}>
             <ReturnForm
               order={order}
               disabled={disabled}
@@ -250,25 +252,33 @@ const STATUS_SYMBOLS: Record<ReturnStatus, string> = {
   REFUND_FAILED: "▲",
 };
 
+// A refund that failed needs someone to look at it, so it stands out
+const STATUS_COLOURS: Record<ReturnStatus, string> = {
+  STARTED: "border-line text-muted",
+  RESTOCKED: "border-line text-ink",
+  REFUNDED: "border-success text-success",
+  REFUND_FAILED: "border-danger text-danger",
+};
+
 function ReturnsTable({ order }: { order: Order }) {
   const { t } = useTranslation();
 
   return (
-    <table className="returns-table">
-      <caption>{t("admin.returnsFor", { order: order.id.slice(0, 8) })}</caption>
+    <table className={TABLE}>
+      <caption className={`${HEADING} pb-2 text-left`}>{t("admin.returnsFor", { order: order.id.slice(0, 8) })}</caption>
       <thead>
         <tr>
-          <th scope="col">{t("admin.startedAt")}</th>
-          <th scope="col">{t("admin.items")}</th>
-          <th scope="col" className="number">{t("admin.amount")}</th>
-          <th scope="col">{t("admin.status")}</th>
+          <th scope="col" className={TH}>{t("admin.startedAt")}</th>
+          <th scope="col" className={TH}>{t("admin.items")}</th>
+          <th scope="col" className={`${TH} ${NUMBER}`}>{t("admin.amount")}</th>
+          <th scope="col" className={TH}>{t("admin.status")}</th>
         </tr>
       </thead>
       <tbody>
         {order.returns.map((orderReturn) => (
           <tr key={orderReturn.id}>
-            <td>{new Date(orderReturn.startedAt).toLocaleString(i18n.language)}</td>
-            <td>
+            <td className={TD}>{new Date(orderReturn.startedAt).toLocaleString(i18n.language)}</td>
+            <td className={TD}>
               {orderReturn.lines.map((line) => (
                 <div key={line.productId}>
                   {t("admin.returnLine", {
@@ -278,9 +288,9 @@ function ReturnsTable({ order }: { order: Order }) {
                 </div>
               ))}
             </td>
-            <td className="number">{formatMoney(orderReturn.amount)}</td>
-            <td>
-              <span className={`return-status return-status-${orderReturn.status.toLowerCase()}`}>
+            <td className={`${TD} ${NUMBER}`}>{formatMoney(orderReturn.amount)}</td>
+            <td className={TD}>
+              <span className={`inline-flex items-center gap-1 border border-solid px-2 py-0.5 text-xs ${STATUS_COLOURS[orderReturn.status]}`}>
                 <span aria-hidden="true">{STATUS_SYMBOLS[orderReturn.status]}</span>{" "}
                 {t(`admin.returnStatus.${orderReturn.status}`)}
               </span>
@@ -333,14 +343,15 @@ function ReturnForm({
 
   return (
     <form
-      className="admin-form return-form"
+      className="flex flex-wrap items-end gap-4"
       onSubmit={submit}
       aria-label={t("admin.returnFrom", { order: order.id.slice(0, 8) })}
     >
       {returnable.map((line, index) => (
-        <label key={line.productId}>
+        <label key={line.productId} className={LABEL}>
           {t("admin.returnQuantity", { name: line.name, count: line.returnable })}
           <input
+            className={`${INPUT} w-24`}
             type="number"
             min={0}
             max={line.returnable}
@@ -354,11 +365,11 @@ function ReturnForm({
           />
         </label>
       ))}
-      <div className="admin-actions">
-        <button type="submit" aria-disabled={disabled}>
+      <div className={ACTIONS}>
+        <button type="submit" className={buttonClass("primary")} aria-disabled={disabled}>
           {t("admin.startReturn")}
         </button>
-        <ActionButton disabled={disabled} onClick={onCancel}>
+        <ActionButton variant="small" disabled={disabled} onClick={onCancel}>
           {t("admin.cancelReturn")}
         </ActionButton>
       </div>

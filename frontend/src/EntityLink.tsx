@@ -28,6 +28,7 @@ export function EntityLink({ target }: { target: EntityTarget }) {
   return (
     <a
       href={entityLogPath(target)}
+      className="text-ink hover:text-accent"
       title={target.id}
       aria-label={t("entityLog.openLog", { kind: t(`entityLog.kindNames.${target.kind}`), id: short })}
     >

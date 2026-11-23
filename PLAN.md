@@ -93,7 +93,7 @@ The work is large, so it's done in stages, each leaving every page working.
 - [x] The shop's header, with the shop's name, search, the language switcher and the cart's count, and its home: a carousel of the `home` showcase above a grid of product cards, with the facets beside it and the pager below. The facets keep the old stylesheet's look for now, and are restyled in the last stage, with the rest of what it styles.
 - [x] A page for each product, a bundle of its own at `product.html?id=…`, so there's still no router. It needs `GET /products/{id}` in the shop's routes, returning what the list returns for one product. It shows the photos, price, availability, description, attributes and a quantity with "Add to cart".
 - [x] The cart and checkout, moved out of the column beside the list. The header's cart link opens a mini cart, which lists each item's name, quantity and line total, the total and a Checkout button, as the cart's collapsed strip does now. The full cart is a page of its own, `cart.html`, with the product changes and their Dismiss buttons, the checkout's timer and payment, and the notices such as "Order placed".
-- [ ] The admin page: the product list, the product form with its attributes, photos and history, the attributes view, orders and returns, sales and revenue.
+- [x] The admin page: the product list, the product form with its attributes, photos and history, the attributes view, orders and returns, sales and revenue.
 - [ ] The event log and the entity log, then delete `index.css`, turn on Tailwind's reset, and take the old look out of `ActionButton`. Then delete this item, and describe the result in `docs/frontend.md`, which describes the move while it's under way.
 
 ## Planned and proposed

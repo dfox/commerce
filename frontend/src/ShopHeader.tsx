@@ -40,7 +40,7 @@ export function ShopHeader({
         </Name>
         <div className="order-last w-full md:order-none md:w-auto md:max-w-md md:flex-1">
           {onSearch ? (
-            <SearchBox onSearch={onSearch} initial={initialQuery} compact />
+            <SearchBox onSearch={onSearch} initial={initialQuery} hint={t("products.searchHint")} />
           ) : (
             // A plain form, so that pressing Enter opens the home page's list of what matches
             <form action="/" role="search">

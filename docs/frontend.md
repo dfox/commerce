@@ -50,7 +50,7 @@ Each failed action or load is shown in its own band, in a stack at the top of th
 
 ## Styles
 
-The pages are moving from a stylesheet of their own to Tailwind, a page at a time, as #93 in `PLAN.md` describes. Tailwind's classes go on the elements, in the TSX, so a component's look is in the same file as its markup, and what repeats is a component rather than a class name, as `ActionButton`'s variants are. A form's submit button can't be an `ActionButton`, so `buttonClass` gives it the same look.
+The pages are moving from a stylesheet of their own to Tailwind, a page at a time, as #93 in `PLAN.md` describes. Tailwind's classes go on the elements, in the TSX, so a component's look is in the same file as its markup, and what repeats is a component rather than a class name, as `ActionButton`'s variants are. A form's submit button can't be an `ActionButton`, so `buttonClass` gives it the same look. The admin page's tables, inputs and panels repeat across many files, so their class lists are in `ui.ts`, such as `TABLE`, `TD`, `INPUT` and `PANEL`, and `tabClass` styles a set of buttons that shows which is chosen. Two classes that set the same property don't override in the order they're written, since Tailwind orders its rules itself, so each list sets only what the others don't: a cell's alignment, for one, is left to `NUMBER`, and a list is never given a second class for one of its own properties.
 
 Every page links one stylesheet, `app.css`, which Tailwind's CLI builds from `src/app.css`. Its theme names the shop's colours, such as `ink`, `muted`, `line` and `accent`, and gives each a dark value, so the pages follow the system's light or dark setting. Tailwind's own colours are turned off, since one of them, such as `bg-white`, would have no dark value. The font, Jost, is bundled from npm rather than loaded from a font service, so everything comes from the one origin. Each page's script imports it, and esbuild copies its files beside the bundles.
 
@@ -58,7 +58,7 @@ The old stylesheet, `index.css`, is still imported, into the `base` layer. CSS l
 
 ## Admin page
 
-The admin page lists products with their stock, edits one at a time, and shows revenue live over its own `EventSource`. It can also show the order history, return items from an order, and show the sales for each product.
+The admin page lists products with their stock, edits one at a time, and shows revenue live over its own `EventSource`. Its views are tabs along the top. The products, featured products, attributes, orders, sales and dead letters each fill the wide column, and the revenue and the product being edited are in a narrower one beside them, which stays in view and scrolls on its own as the page scrolls. It can also show the order history, return items from an order, and show the sales for each product.
 
 Editing a product has to cope with someone else editing it too. Each form remembers the version it was filled from, so saving can't overwrite a change made since. When a newer version arrives, the form offers to load it, without throwing away what's been typed.
 

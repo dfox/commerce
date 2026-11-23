@@ -227,7 +227,10 @@
     "replayAllLabel": "Reenviar todas las cartas muertas de {{subscription}}",
     "replayRun": "{{subscription}}: {{replayed}} reenviadas, {{failed}} fallaron de nuevo, {{skipped}} esperan detrás de una anterior",
     "deadLetterReplayed": "Se reenvió la carta muerta {{id}}",
-    "deadLetterDismissed": "Se descartó la carta muerta {{id}}"
+    "deadLetterDismissed": "Se descartó la carta muerta {{id}}",
+    "views": "Vistas",
+    "searchProducts": "Buscar productos",
+    "createAttribute": "Crear atributo"
   },
   "eventLog": {
     "title": "Registro de eventos",

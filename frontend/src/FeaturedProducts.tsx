@@ -5,6 +5,7 @@ import { formatMoney } from "./money";
 import { moved } from "./moved";
 import { ProductPhoto } from "./ProductPhoto";
 import { featureProduct, reorderShowcase, unfeatureProduct, type Showcase } from "./showcase";
+import { ACTIONS, HEADING, PANEL } from "./ui";
 import type { ShowcaseState } from "./useShowcase";
 
 /**
@@ -37,21 +38,22 @@ export function FeaturedProducts({
 
   return (
     <>
-      <h3 ref={headingRef} tabIndex={-1}>{t("admin.homePage")}</h3>
-      <p>{t("admin.featuredIntro")}</p>
+      <h3 ref={headingRef} tabIndex={-1} className={HEADING}>{t("admin.homePage")}</h3>
+      <p className="max-w-prose text-muted">{t("admin.featuredIntro")}</p>
       {state.status === "loading" && <p>{t("loading")}</p>}
       {state.status === "error" && <p>{state.message}</p>}
       {state.status === "loaded" && state.showcase.products.length === 0 && <p>{t("admin.noFeatured")}</p>}
       {state.status === "loaded" && state.showcase.products.length > 0 && (
-        <ol className="flex flex-col gap-3 p-0">
+        <ol className="m-0 flex list-none flex-col p-0">
           {state.showcase.products.map((product, index) => (
-            <li key={product.id} className="flex flex-wrap items-center gap-3">
+            <li key={product.id} className="flex flex-wrap items-center gap-4 border-x-0 border-t-0 border-b border-solid border-line py-3">
               <ProductPhoto photo={product.photos[0]} />
               <span className="min-w-40 flex-1">
                 {product.name} · {formatMoney(product.price)}
               </span>
-              <div className="admin-actions">
+              <div className={ACTIONS}>
                 <ActionButton
+                  variant="small"
                   disabled={disabled || index === 0}
                   aria-label={t("admin.moveFeaturedEarlier", { name: product.name })}
                   onClick={() => move(state.showcase, index, -1)}
@@ -59,6 +61,7 @@ export function FeaturedProducts({
                   {t("admin.earlier")}
                 </ActionButton>
                 <ActionButton
+                  variant="small"
                   disabled={disabled || index === state.showcase.products.length - 1}
                   aria-label={t("admin.moveFeaturedLater", { name: product.name })}
                   onClick={() => move(state.showcase, index, 1)}
@@ -66,6 +69,7 @@ export function FeaturedProducts({
                   {t("admin.later")}
                 </ActionButton>
                 <ActionButton
+                  variant="small"
                   disabled={disabled}
                   aria-label={t("admin.unfeature", { name: product.name })}
                   onClick={() => void remove(state.showcase, product.id)}
@@ -105,15 +109,16 @@ export function FeatureControls({
   const index = showcase.products.findIndex((product) => product.id === productId);
 
   return (
-    <div className="admin-form">
-      <h3>{t("admin.featured")}</h3>
-      <p>
+    <div className={PANEL}>
+      <h3 className={HEADING}>{t("admin.featured")}</h3>
+      <p className="m-0">
         {index === -1
           ? t("admin.notFeatured")
           : t("admin.featuredAt", { number: index + 1, count: showcase.products.length })}
       </p>
-      <div className="admin-actions">
+      <div className={ACTIONS}>
         <ActionButton
+          variant="small"
           disabled={disabled}
           onClick={() =>
             void run(() => (index === -1 ? featureProduct(showcase, productId) : unfeatureProduct(showcase, productId)))

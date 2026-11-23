@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { HEADING, INPUT, LABEL } from "./ui";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 import { withValue, type Attribute, type ProductAttributeInput } from "./attributes";
@@ -33,8 +34,8 @@ export function AttributeFields({
     onChange(values.map((row) => (row.attributeId === attributeId ? { attributeId, values: changed } : row)));
 
   return (
-    <fieldset className="attribute-fields">
-      <legend>{t("admin.attributes")}</legend>
+    <fieldset className="m-0 flex flex-col gap-3 border-0 p-0">
+      <legend className={`${HEADING} mb-3 p-0`}>{t("admin.attributes")}</legend>
       {values.map((row) => (
         <AttributeRow
           key={row.attributeId}
@@ -47,16 +48,16 @@ export function AttributeFields({
         />
       ))}
       {toAdd && (
-        <div className="admin-form-row">
-          <label>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className={LABEL}>
             {t("admin.attribute")}
-            <select value={toAdd.id} onChange={(event) => setAdding(event.target.value)}>
+            <select className={INPUT} value={toAdd.id} onChange={(event) => setAdding(event.target.value)}>
               {unused.map(({ id, name }) => (
                 <option key={id} value={id}>{name}</option>
               ))}
             </select>
           </label>
-          <ActionButton onClick={() => onChange([...values, { attributeId: toAdd.id, values: [] }])}>
+          <ActionButton variant="small" onClick={() => onChange([...values, { attributeId: toAdd.id, values: [] }])}>
             {t("admin.addAttribute")}
           </ActionButton>
         </div>
@@ -108,13 +109,14 @@ function AttributeRow({
   }
 
   return (
-    <div className="attribute-row">
-      <span className="attribute-name">{name}</span>
-      <ul className="attribute-values">
+    <div className="flex flex-wrap items-center gap-2 bg-surface p-3">
+      <span className="min-w-24 text-sm font-medium">{name}</span>
+      <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
         {values.map((value) => (
-          <li key={value}>
+          <li key={value} className="flex items-center gap-1 border border-solid border-line bg-canvas py-0.5 pr-1 pl-2 text-sm">
             {value}
             <ActionButton
+              className="cursor-pointer border-0 bg-transparent px-1 font-sans text-base text-muted hover:text-ink"
               aria-label={t("admin.removeValue", { value, name })}
               onClick={() => {
                 onChange(values.filter((other) => other !== value));
@@ -128,6 +130,7 @@ function AttributeRow({
         ))}
       </ul>
       <input
+        className={`${INPUT} w-36`}
         ref={inputRef}
         list={listId}
         value={typed}
@@ -143,7 +146,7 @@ function AttributeRow({
           <option key={suggestion} value={suggestion} />
         ))}
       </datalist>
-      <ActionButton aria-label={t("admin.addValueTo", { name })} onClick={add}>
+      <ActionButton variant="small" aria-label={t("admin.addValueTo", { name })} onClick={add}>
         {t("admin.addValue")}
       </ActionButton>
     </div>

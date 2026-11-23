@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { HEADING, PANEL } from "./ui";
 import { httpError } from "./apiError";
 import { entityLogPath } from "./EntityLink";
 import i18n, { apiFetch } from "./i18n";
@@ -49,21 +50,21 @@ export function ProductHistory({
   const { state } = list;
 
   return (
-    <div className="admin-form">
-      <div className="section-header">
-        <h3>{t("admin.history")}</h3>
-        <a href={entityLogPath({ kind: "products", id: productId })}>{t("entityLog.showEvents")}</a>
+    <div className={PANEL}>
+      <div className="flex flex-wrap items-baseline justify-between gap-4">
+        <h3 className={HEADING}>{t("admin.history")}</h3>
+        <a href={entityLogPath({ kind: "products", id: productId })} className="text-sm text-ink">{t("entityLog.showEvents")}</a>
       </div>
-      {state.status === "loading" && <p>{t("loading")}</p>}
-      {state.status === "error" && <p>{state.message}</p>}
+      {state.status === "loading" && <p className="m-0">{t("loading")}</p>}
+      {state.status === "error" && <p className="m-0">{state.message}</p>}
       {state.status === "loaded" && state.items.length > 0 && (
         // Numbered as versions are, from the latest down
-        <ol className="product-history" reversed start={state.items[0].version + 1}>
+        <ol className="m-0 flex list-none flex-col p-0 text-sm" reversed start={state.items[0].version + 1}>
           {state.items.map((version) => (
-            <li key={version.version}>
-              <div className="product-history-heading">
-                <strong>{t("admin.version", { version: version.version })}</strong>
-                <span>{new Date(version.changedAt).toLocaleString(i18n.language)}</span>
+            <li key={version.version} className="flex flex-col gap-1 border-x-0 border-t-0 border-b border-solid border-line py-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <strong className="font-medium">{t("admin.version", { version: version.version })}</strong>
+                <span className="text-muted">{new Date(version.changedAt).toLocaleString(i18n.language)}</span>
               </div>
               <VersionChanges version={version} />
             </li>
@@ -79,14 +80,14 @@ function VersionChanges({ version }: { version: ProductVersion }) {
   const { t } = useTranslation();
 
   if (version.version === 0) {
-    return <p>{t("admin.createdAs", { name: version.name, price: formatMoney(version.price) })}</p>;
+    return <p className="m-0 text-muted">{t("admin.createdAs", { name: version.name, price: formatMoney(version.price) })}</p>;
   }
   // A save that changed nothing, or only text in another language, still makes a version
   if (version.changes.length === 0) {
-    return <p>{t("admin.noVisibleChanges")}</p>;
+    return <p className="m-0 text-muted">{t("admin.noVisibleChanges")}</p>;
   }
   return (
-    <ul>
+    <ul className="m-0 pl-5 text-muted">
       {version.changes.map((change) => (
         <li key={change.type}>{describeChange(change)}</li>
       ))}

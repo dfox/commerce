@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { ActionButton } from "./ActionButton";
+import { ActionButton, buttonClass } from "./ActionButton";
 import { AttributeFields } from "./AttributeFields";
 import {
   attributeInputs,
@@ -27,6 +27,7 @@ import { SearchBox } from "./SearchBox";
 import { RevenuePanel } from "./RevenuePanel";
 import { SalesTable } from "./SalesTable";
 import { DeadLettersView } from "./DeadLettersView";
+import { ACTIONS, HEADING, INPUT, LABEL, NUMBER, PANEL, TABLE, TD, TH, tabClass } from "./ui";
 import { FeatureControls, FeaturedProducts } from "./FeaturedProducts";
 import { moved } from "./moved";
 import { HOME_SHOWCASE } from "./showcase";
@@ -230,49 +231,41 @@ export function AdminApp() {
   return (
     <>
       <ErrorBands errors={errors} onDismiss={dismissError} />
-      <main>
-        <PageHeader
-          title={t("admin.title")}
-          links={[
-            { href: "/admin/events", label: t("eventLog.title") },
-            { href: "/admin/log", label: t("entityLog.title") },
-            { href: "/", label: t("admin.backToShop") },
-          ]}
-        />
-        <div className="columns">
-          <section>
-            <div className="section-header">
-              <h2>{viewTitle(view)}</h2>
-              <div className="admin-actions">
-                {view === "products" && (
-                  <>
-                    <ActionButton onClick={() => setSelection({ kind: "new" })}>
-                      {t("admin.newProduct")}
-                    </ActionButton>
-                    <ActionButton disabled={updating} onClick={() => void runAction(rebuildSearch)}>
-                      {t("admin.rebuildSearch")}
-                    </ActionButton>
-                  </>
-                )}
-                <ActionButton aria-pressed={view === "products"} onClick={() => setView("products")}>
-                  {t("products.title")}
-                </ActionButton>
-                <ActionButton aria-pressed={view === "featured"} onClick={() => setView("featured")}>
-                  {t("admin.featured")}
-                </ActionButton>
-                <ActionButton aria-pressed={view === "attributes"} onClick={() => setView("attributes")}>
-                  {t("admin.attributes")}
-                </ActionButton>
-                <ActionButton aria-pressed={view === "orders"} onClick={() => setView("orders")}>
-                  {t("admin.orders")}
-                </ActionButton>
-                <ActionButton aria-pressed={view === "sales"} onClick={() => setView("sales")}>
-                  {t("admin.sales")}
-                </ActionButton>
-                <ActionButton aria-pressed={view === "deadLetters"} onClick={() => setView("deadLetters")}>
-                  {t("admin.deadLetters")}
-                </ActionButton>
-              </div>
+      <PageHeader
+        title={t("admin.title")}
+        links={[
+          { href: "/admin/events", label: t("eventLog.title") },
+          { href: "/admin/log", label: t("entityLog.title") },
+          { href: "/", label: t("admin.backToShop") },
+        ]}
+      />
+      {/* The page scrolls, and the panel beside the views stays in sight */}
+      <main className="mx-auto block h-auto max-w-screen-2xl px-4 py-8 sm:px-6">
+        <div
+          role="group"
+          aria-label={t("admin.views")}
+          className="mb-8 flex flex-wrap gap-x-8 gap-y-2 border-x-0 border-t-0 border-b border-solid border-line"
+        >
+          {VIEWS.map((option) => (
+            <ActionButton key={option} className={tabClass(view === option)} aria-pressed={view === option} onClick={() => setView(option)}>
+              {viewTitle(option)}
+            </ActionButton>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(22rem,36%)]">
+          <section className="min-w-0">
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+              <h2 className="m-0 text-3xl font-semibold">{viewTitle(view)}</h2>
+              {view === "products" && (
+                <div className={ACTIONS}>
+                  <ActionButton variant="primary" onClick={() => setSelection({ kind: "new" })}>
+                    {t("admin.newProduct")}
+                  </ActionButton>
+                  <ActionButton variant="secondary" disabled={updating} onClick={() => void runAction(rebuildSearch)}>
+                    {t("admin.rebuildSearch")}
+                  </ActionButton>
+                </div>
+              )}
             </div>
             {view === "featured" && <FeaturedProducts state={showcase.state} disabled={updating} run={runAction} />}
             {view === "attributes" && <AttributesTable onError={showError} />}
@@ -281,7 +274,9 @@ export function AdminApp() {
             {view === "deadLetters" && <DeadLettersView onError={showError} />}
             {view === "products" && (
               <>
-                <SearchBox onSearch={setQuery} />
+                <div className="mb-6 max-w-md">
+                  <SearchBox onSearch={setQuery} hint={t("admin.searchProducts")} />
+                </div>
                 {state.status === "loading" && <p>{t("loading")}</p>}
                 {state.status === "error" && <p>{state.message}</p>}
                 {state.status === "loaded" && state.items.length === 0 && <NoProducts query={query} />}
@@ -299,9 +294,9 @@ export function AdminApp() {
               </>
             )}
           </section>
-          <section>
+          <section className="flex min-w-0 flex-col gap-8 self-start lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto">
             <RevenuePanel onChange={() => setOrdersVersion((version) => version + 1)} />
-            {selection === null && <p>{t("admin.selectProduct")}</p>}
+            {selection === null && <p className="m-0 text-muted">{t("admin.selectProduct")}</p>}
             {selection?.kind === "new" && (
               <ProductPanel
                 key="new"
@@ -330,6 +325,8 @@ export function AdminApp() {
 }
 
 type View = "products" | "featured" | "attributes" | "orders" | "sales" | "deadLetters";
+
+const VIEWS: View[] = ["products", "featured", "attributes", "orders", "sales", "deadLetters"];
 
 function viewTitle(view: View): string {
   switch (view) {
@@ -362,36 +359,37 @@ function ProductTable({
   const { t } = useTranslation();
 
   return (
-    <div className="scrollable">
-      <table ref={ref}>
+    <div className="overflow-x-auto">
+      <table ref={ref} className={TABLE}>
         <thead>
           <tr>
-            <th scope="col"><span className="visually-hidden">{t("products.photo")}</span></th>
-            <th scope="col">{t("products.sku")}</th>
-            <th scope="col">{t("products.name")}</th>
-            <th scope="col" className="number">{t("products.price")}</th>
-            <th scope="col" className="number">{t("admin.onHand")}</th>
-            <th scope="col" className="number">{t("admin.reserved")}</th>
-            <th scope="col" className="number">{t("products.available")}</th>
-            <th scope="col"><span className="visually-hidden">{t("products.actions")}</span></th>
+            <th scope="col" className={TH}><span className="sr-only">{t("products.photo")}</span></th>
+            <th scope="col" className={TH}>{t("products.sku")}</th>
+            <th scope="col" className={TH}>{t("products.name")}</th>
+            <th scope="col" className={`${TH} ${NUMBER}`}>{t("products.price")}</th>
+            <th scope="col" className={`${TH} ${NUMBER}`}>{t("admin.onHand")}</th>
+            <th scope="col" className={`${TH} ${NUMBER}`}>{t("admin.reserved")}</th>
+            <th scope="col" className={`${TH} ${NUMBER}`}>{t("products.available")}</th>
+            <th scope="col" className={TH}><span className="sr-only">{t("products.actions")}</span></th>
           </tr>
         </thead>
         <tbody>
           {products.map((product) => (
             <tr
               key={product.id}
-              className={product.id === selectedId ? "selected" : undefined}
+              className={product.id === selectedId ? "bg-surface" : undefined}
               aria-current={product.id === selectedId ? "true" : undefined}
             >
-              <td><ProductPhoto photo={product.photos[0]} /></td>
-              <td>{product.sku}</td>
-              <td>{product.name}</td>
-              <td className="number">{formatMoney(product.price)}</td>
-              <td className="number">{product.stock.onHand}</td>
-              <td className="number">{product.stock.reserved}</td>
-              <td className="number">{product.stock.available}</td>
-              <td className="number">
+              <td className={TD}><ProductPhoto photo={product.photos[0]} /></td>
+              <td className={`${TD} text-muted`}>{product.sku}</td>
+              <td className={TD}>{product.name}</td>
+              <td className={`${TD} ${NUMBER}`}>{formatMoney(product.price)}</td>
+              <td className={`${TD} ${NUMBER}`}>{product.stock.onHand}</td>
+              <td className={`${TD} ${NUMBER}`}>{product.stock.reserved}</td>
+              <td className={`${TD} ${NUMBER}`}>{product.stock.available}</td>
+              <td className={`${TD} ${NUMBER}`}>
                 <ActionButton
+                  variant="small"
                   aria-label={t("admin.editItem", { name: product.name })}
                   onClick={() => onEdit(product.id)}
                 >
@@ -433,8 +431,8 @@ function ProductPanel({
 
   return (
     <>
-      <h2 ref={headingRef} tabIndex={-1}>{product?.name ?? t("admin.newProduct")}</h2>
-      <div className="scrollable">
+      <h2 ref={headingRef} tabIndex={-1} className="m-0 text-2xl font-semibold">{product?.name ?? t("admin.newProduct")}</h2>
+      <div className="flex flex-col gap-8">
         <ProductForm product={product} disabled={disabled} run={run} onError={onError} onCreated={onCreated} />
         {product && <PhotoControls product={product} disabled={disabled} run={run} />}
         {product && <StockControls product={product} disabled={disabled} run={run} />}
@@ -593,19 +591,20 @@ function ProductForm({
   }
 
   return (
-    <form className="admin-form" onSubmit={submit}>
+    <form className="flex flex-col gap-4" onSubmit={submit}>
       {product && product.version !== version && (
-        <div className="admin-notice" role="status">
-          <p>{t("admin.changedNotice")}</p>
-          <ActionButton disabled={disabled} onClick={() => load(product)}>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-x-0 border-y-0 border-l-2 border-solid border-accent bg-surface p-4" role="status">
+          <p className="m-0">{t("admin.changedNotice")}</p>
+          <ActionButton variant="small" disabled={disabled} onClick={() => load(product)}>
             {t("admin.loadLatest")}
           </ActionButton>
         </div>
       )}
-      <div className="admin-form-row">
-        <label>
+      <div className="grid grid-cols-2 gap-4">
+        <label className={LABEL}>
           {t("products.sku")}
           <input
+            className={INPUT}
             value={sku}
             readOnly={product !== undefined}
             aria-invalid={isInvalid(problems, "sku")}
@@ -615,9 +614,10 @@ function ProductForm({
             }}
           />
         </label>
-        <label>
+        <label className={LABEL}>
           {t("admin.priceIn", { currency: STORE_CURRENCY })}
           <input
+            className={INPUT}
             inputMode="decimal"
             value={price}
             aria-invalid={isInvalid(problems, "price")}
@@ -628,7 +628,7 @@ function ProductForm({
           />
         </label>
       </div>
-      <div className="admin-actions admin-languages" role="group" aria-label={t("admin.language")}>
+      <div className="flex flex-wrap gap-6" role="group" aria-label={t("admin.language")}>
         {LANGUAGES.map(({ code, name }) => {
           const hasProblem = withProblems.includes(code);
           const isEmpty = !(code in filledInTexts(texts));
@@ -637,7 +637,7 @@ function ProductForm({
               key={code}
               lang={code}
               aria-pressed={code === language}
-              className={isEmpty ? "admin-language-empty" : undefined}
+              className={`${tabClass(code === language)} ${isEmpty ? "italic" : ""}`}
               aria-label={
                 hasProblem
                   ? t("admin.languageHasProblem", { language: name })
@@ -652,9 +652,10 @@ function ProductForm({
           );
         })}
       </div>
-      <label>
+      <label className={LABEL}>
         {t("admin.nameIn", { language: languageName })}
         <input
+          className={INPUT}
           value={text.name}
           aria-invalid={isInvalid(problems, nameField)}
           onChange={(event) => {
@@ -663,10 +664,11 @@ function ProductForm({
           }}
         />
       </label>
-      <label>
+      <label className={LABEL}>
         {t("admin.descriptionIn", { language: languageName })}
         <textarea
-          rows={2}
+          className={INPUT}
+          rows={3}
           value={text.description}
           aria-invalid={isInvalid(problems, descriptionField)}
           onChange={(event) => {
@@ -685,8 +687,8 @@ function ProductForm({
           setProblems((current) => current.filter(({ field }) => !field.startsWith("attributes")));
         }}
       />
-      <div className="admin-actions">
-        <button type="submit" aria-disabled={disabled}>
+      <div className={ACTIONS}>
+        <button type="submit" className={buttonClass("primary")} aria-disabled={disabled}>
           {product ? t("admin.save") : t("admin.create")}
         </button>
       </div>
@@ -736,18 +738,23 @@ function PhotoControls({
   }
 
   return (
-    <div className="admin-form">
-      <h3 ref={headingRef} tabIndex={-1}>{t("admin.photos")}</h3>
-      {product.photos.length === 0 && <p>{t("admin.noPhotos")}</p>}
+    <div className={PANEL}>
+      <h3 ref={headingRef} tabIndex={-1} className={HEADING}>{t("admin.photos")}</h3>
+      {product.photos.length === 0 && <p className="m-0 text-muted">{t("admin.noPhotos")}</p>}
       {product.photos.length > 0 && (
-        <ol className="admin-photos">
+        <ol className="m-0 flex list-none flex-col gap-3 p-0">
           {product.photos.map((photo, index) => {
             const number = index + 1;
             return (
-              <li key={photo.id}>
-                <img src={photo.url} alt={t("admin.photoNumber", { name: photo.alt, number })} />
-                <div className="admin-actions">
+              <li key={photo.id} className="flex flex-wrap items-center gap-4">
+                <img
+                  className="block aspect-square w-20 bg-surface object-cover"
+                  src={photo.url}
+                  alt={t("admin.photoNumber", { name: photo.alt, number })}
+                />
+                <div className={ACTIONS}>
                   <ActionButton
+                    variant="small"
                     disabled={disabled || index === 0}
                     aria-label={t("admin.movePhotoEarlier", { number })}
                     onClick={() => move(index, -1)}
@@ -755,6 +762,7 @@ function PhotoControls({
                     {t("admin.earlier")}
                   </ActionButton>
                   <ActionButton
+                    variant="small"
                     disabled={disabled || index === product.photos.length - 1}
                     aria-label={t("admin.movePhotoLater", { number })}
                     onClick={() => move(index, 1)}
@@ -762,6 +770,7 @@ function PhotoControls({
                     {t("admin.later")}
                   </ActionButton>
                   <ActionButton
+                    variant="small"
                     disabled={disabled}
                     aria-label={t("admin.removePhoto", { number })}
                     onClick={() => void remove(photo.id)}
@@ -774,9 +783,10 @@ function PhotoControls({
           })}
         </ol>
       )}
-      <label>
+      <label className={LABEL}>
         {t("admin.addPhoto")}
         <input
+          className="font-sans text-sm normal-case tracking-normal text-ink"
           ref={fileRef}
           type="file"
           accept="image/jpeg,image/png,image/webp"
@@ -817,16 +827,17 @@ function StockControls({
   }
 
   return (
-    <div className="admin-form">
-      <h3>{t("admin.stock")}</h3>
-      <dl className="stock-levels">
-        <div><dt>{t("admin.onHand")}</dt><dd>{product.stock.onHand}</dd></div>
-        <div><dt>{t("admin.reserved")}</dt><dd>{product.stock.reserved}</dd></div>
-        <div><dt>{t("products.available")}</dt><dd>{product.stock.available}</dd></div>
+    <div className={PANEL}>
+      <h3 className={HEADING}>{t("admin.stock")}</h3>
+      <dl className="m-0 grid grid-cols-3 gap-4">
+        <div><dt className="text-sm text-muted">{t("admin.onHand")}</dt><dd className="m-0 text-2xl">{product.stock.onHand}</dd></div>
+        <div><dt className="text-sm text-muted">{t("admin.reserved")}</dt><dd className="m-0 text-2xl">{product.stock.reserved}</dd></div>
+        <div><dt className="text-sm text-muted">{t("products.available")}</dt><dd className="m-0 text-2xl">{product.stock.available}</dd></div>
       </dl>
-      <label>
+      <label className={LABEL}>
         {t("admin.quantity")}
         <input
+          className={`${INPUT} w-32`}
           type="number"
           min={1}
           step={1}
@@ -834,11 +845,11 @@ function StockControls({
           onChange={(event) => setQuantity(event.target.value)}
         />
       </label>
-      <div className="admin-actions">
-        <ActionButton disabled={disabled} onClick={() => change("receive")}>
+      <div className={ACTIONS}>
+        <ActionButton variant="small" disabled={disabled} onClick={() => change("receive")}>
           {t("admin.receive")}
         </ActionButton>
-        <ActionButton disabled={disabled} onClick={() => change("remove")}>
+        <ActionButton variant="small" disabled={disabled} onClick={() => change("remove")}>
           {t("admin.remove")}
         </ActionButton>
       </div>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { NUMBER, TABLE, TD, TH } from "./ui";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
 import { httpError, responseError } from "./apiError";
@@ -116,25 +117,26 @@ export function DeadLettersView({ onError }: { onError: (message: string) => voi
 
   const withDeadLetters = state.subscriptions.filter((subscription) => subscription.deadLetters > 0);
   return (
-    <div className="scrollable">
-      <p>{t("admin.lagInGrafana")}</p>
+    <div className="flex flex-col gap-6 overflow-x-auto">
+      <p className="m-0 max-w-prose text-muted">{t("admin.lagInGrafana")}</p>
       {withDeadLetters.length > 0 && (
-        <table>
+        <table className={TABLE}>
           <caption>{t("admin.deadLettersBySubscription")}</caption>
           <thead>
             <tr>
-              <th scope="col">{t("admin.subscription")}</th>
-              <th scope="col" className="number">{t("admin.waiting")}</th>
-              <th scope="col"><span className="visually-hidden">{t("products.actions")}</span></th>
+              <th scope="col" className={TH}>{t("admin.subscription")}</th>
+              <th scope="col" className={`${TH} ${NUMBER}`}>{t("admin.waiting")}</th>
+              <th scope="col" className={TH}><span className="sr-only">{t("products.actions")}</span></th>
             </tr>
           </thead>
           <tbody>
             {withDeadLetters.map((subscription) => (
               <tr key={subscription.name}>
-                <td><code>{subscription.name}</code></td>
-                <td className="number">{subscription.deadLetters}</td>
-                <td>
+                <td className={TD}><code>{subscription.name}</code></td>
+                <td className={`${TD} ${NUMBER}`}>{subscription.deadLetters}</td>
+                <td className={TD}>
                   <ActionButton
+                    variant="small"
                     disabled={replaying}
                     aria-label={t("admin.replayAllLabel", { subscription: subscription.name })}
                     onClick={() => void replayAllFrom(subscription.name)}

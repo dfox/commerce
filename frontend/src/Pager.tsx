@@ -26,8 +26,9 @@ export function Pager<T>({ pages, label, top }: { pages: Pages<T>; label: string
     return null;
   }
   return (
-    <nav className="pager" aria-label={label}>
+    <nav className="mt-10 flex items-center justify-center gap-6" aria-label={label}>
       <ActionButton
+        variant="small"
         disabled={state.number === 1 || pages.turning}
         onClick={() => {
           turned.current = true;
@@ -36,8 +37,9 @@ export function Pager<T>({ pages, label, top }: { pages: Pages<T>; label: string
       >
         {t("paging.previous")}
       </ActionButton>
-      <span role="status">{t("paging.page", { number: state.number })}</span>
+      <span role="status" className="text-sm text-muted">{t("paging.page", { number: state.number })}</span>
       <ActionButton
+        variant="small"
         disabled={state.next === null || pages.turning}
         onClick={() => {
           turned.current = true;

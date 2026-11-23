@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ACTIONS, HEADING, INPUT, LABEL, NUMBER, TABLE, TD, TH } from "./ui";
 import { useTranslation } from "react-i18next";
-import { ActionButton } from "./ActionButton";
+import { ActionButton, buttonClass } from "./ActionButton";
 import {
   createAttribute,
   editableNames,
@@ -46,28 +47,29 @@ export function AttributesTable({ onError }: { onError: (message: string) => voi
       {list.state.status === "error" && <p>{list.state.message}</p>}
       {list.state.status === "loaded" && list.state.items.length === 0 && <p>{t("admin.noAttributes")}</p>}
       {list.state.status === "loaded" && list.state.items.length > 0 && (
-        <div className="scrollable">
-          <table>
+        <div className="overflow-x-auto">
+          <table className={TABLE}>
             <thead>
               <tr>
                 {LANGUAGES.map(({ code, name }) => (
-                  <th key={code} scope="col">{t("admin.attributeNameIn", { language: name })}</th>
+                  <th key={code} scope="col" className={TH}>{t("admin.attributeNameIn", { language: name })}</th>
                 ))}
-                <th scope="col"><span className="visually-hidden">{t("products.actions")}</span></th>
+                <th scope="col" className={TH}><span className="sr-only">{t("products.actions")}</span></th>
               </tr>
             </thead>
             <tbody>
               {list.state.items.map((attribute) => (
                 <tr
                   key={attribute.id}
-                  className={attribute.id === editing?.id ? "selected" : undefined}
+                  className={attribute.id === editing?.id ? "bg-surface" : undefined}
                   aria-current={attribute.id === editing?.id ? "true" : undefined}
                 >
                   {LANGUAGES.map(({ code }) => (
-                    <td key={code} lang={code}>{attribute.names[code]}</td>
+                    <td key={code} lang={code} className={TD}>{attribute.names[code]}</td>
                   ))}
-                  <td className="number">
+                  <td className={`${TD} ${NUMBER}`}>
                     <ActionButton
+                      variant="small"
                       aria-label={t("admin.renameItem", { name: attribute.name })}
                       onClick={() => edit(attribute)}
                     >
@@ -137,15 +139,16 @@ function AttributeForm({
   }
 
   return (
-    <form className="admin-form" onSubmit={submit}>
-      <h3 ref={headingRef} tabIndex={-1}>
+    <form className="mb-8 flex flex-col gap-4 bg-surface p-6" onSubmit={submit}>
+      <h3 ref={headingRef} tabIndex={-1} className={HEADING}>
         {attribute ? t("admin.renameAttribute", { name: attribute.name }) : t("admin.newAttribute")}
       </h3>
-      <div className="admin-form-row">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {LANGUAGES.map(({ code, name }) => (
-          <label key={code}>
+          <label key={code} className={LABEL}>
             {t("admin.attributeNameIn", { language: name })}
             <input
+              className={INPUT}
               lang={code}
               value={names[code]}
               onChange={(event) => setNames((current) => ({ ...current, [code]: event.target.value }))}
@@ -153,12 +156,12 @@ function AttributeForm({
           </label>
         ))}
       </div>
-      <div className="admin-actions">
-        <button type="submit" aria-disabled={saving}>
-          {attribute ? t("admin.save") : t("admin.create")}
+      <div className={ACTIONS}>
+        <button type="submit" className={buttonClass("primary")} aria-disabled={saving}>
+          {attribute ? t("admin.save") : t("admin.createAttribute")}
         </button>
         {attribute && (
-          <ActionButton onClick={onDone}>{t("admin.cancel")}</ActionButton>
+          <ActionButton variant="small" onClick={onDone}>{t("admin.cancel")}</ActionButton>
         )}
       </div>
     </form>

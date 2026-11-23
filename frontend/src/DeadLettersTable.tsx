@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
+import { ACTIONS, HEADING, INPUT, LABEL, TABLE, TD, TH } from "./ui";
 import { useTranslation } from "react-i18next";
-import { ActionButton } from "./ActionButton";
+import { ActionButton, buttonClass } from "./ActionButton";
 import { httpError, responseError } from "./apiError";
 import i18n, { apiFetch } from "./i18n";
 import { pagePath, type Page } from "./paging";
@@ -95,20 +96,20 @@ export function DeadLettersTable({
   }
 
   return (
-    <div className="scrollable">
-      <h3 id="dead-letters-heading" tabIndex={-1}>{t("admin.deadLettersTitle")}</h3>
-      <p>{t("admin.deadLettersIntro")}</p>
+    <div className="flex flex-col gap-4 overflow-x-auto">
+      <h3 id="dead-letters-heading" tabIndex={-1} className={HEADING}>{t("admin.deadLettersTitle")}</h3>
+      <p className="m-0 max-w-prose text-muted">{t("admin.deadLettersIntro")}</p>
       {state.items.length === 0 ? (
         <p>{t("admin.noDeadLetters")}</p>
       ) : (
-        <table>
+        <table className={TABLE}>
           <thead>
             <tr>
-              <th scope="col">{t("admin.deadLetteredAt")}</th>
-              <th scope="col">{t("admin.subscription")}</th>
-              <th scope="col">{t("admin.record")}</th>
-              <th scope="col">{t("admin.whyItFailed")}</th>
-              <th scope="col"><span className="visually-hidden">{t("products.actions")}</span></th>
+              <th scope="col" className={TH}>{t("admin.deadLetteredAt")}</th>
+              <th scope="col" className={TH}>{t("admin.subscription")}</th>
+              <th scope="col" className={TH}>{t("admin.record")}</th>
+              <th scope="col" className={TH}>{t("admin.whyItFailed")}</th>
+              <th scope="col" className={TH}><span className="sr-only">{t("products.actions")}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -116,23 +117,23 @@ export function DeadLettersTable({
               const shortId = deadLetter.id.slice(0, 8);
               return (
                 <tr key={deadLetter.id}>
-                  <td>
+                  <td className={TD}>
                     {new Date(deadLetter.deadLetteredAt).toLocaleString(i18n.language)}
                     <div><code title={deadLetter.id}>{shortId}</code></div>
                   </td>
-                  <td><code>{deadLetter.subscription}</code></td>
-                  <td>
+                  <td className={TD}><code>{deadLetter.subscription}</code></td>
+                  <td className={TD}>
                     <div>{deadLetter.eventType ?? t("admin.unreadableRecord")}</div>
                     <div>{t("admin.recordAt", deadLetter)}</div>
                   </td>
-                  <td>
+                  <td className={TD}>
                     <div>{deadLetter.reason}</div>
                     <div>{t("admin.attempts", { count: deadLetter.attempts })}</div>
                     {deadLetter.failedReplays > 0 && (
                       <div>{t("admin.failedReplays", { count: deadLetter.failedReplays })}</div>
                     )}
                   </td>
-                  <td>
+                  <td className={TD}>
                     {dismissingId === deadLetter.id ? (
                       <DismissForm
                         id={shortId}
@@ -149,8 +150,9 @@ export function DeadLettersTable({
                         }
                       />
                     ) : (
-                      <div className="admin-actions">
+                      <div className={ACTIONS}>
                         <ActionButton
+                          variant="small"
                           disabled={updating}
                           aria-label={t("admin.replayLabel", { id: shortId })}
                           onClick={() =>
@@ -160,6 +162,7 @@ export function DeadLettersTable({
                           {t("admin.replay")}
                         </ActionButton>
                         <ActionButton
+                          variant="small"
                           id={`dismiss-${deadLetter.id}`}
                           disabled={updating}
                           aria-label={t("admin.dismissLabel", { id: shortId })}
@@ -204,17 +207,17 @@ function DismissForm({
   }
 
   return (
-    <form className="admin-form" onSubmit={submit} aria-label={t("admin.dismissLabel", { id })}>
-      <label>
+    <form className="flex flex-col gap-3 py-2" onSubmit={submit} aria-label={t("admin.dismissLabel", { id })}>
+      <label className={LABEL}>
         {t("admin.dismissalReason")}
         {/* The form replaces the button that opened it, so focus moves into it */}
-        <input autoFocus value={reason} onChange={(event) => setReason(event.target.value)} />
+        <input className={INPUT} autoFocus value={reason} onChange={(event) => setReason(event.target.value)} />
       </label>
-      <div className="admin-actions">
-        <button type="submit" aria-disabled={disabled}>
+      <div className={ACTIONS}>
+        <button type="submit" className={buttonClass("primary")} aria-disabled={disabled}>
           {t("admin.dismiss")}
         </button>
-        <ActionButton disabled={disabled} onClick={onCancel}>
+        <ActionButton variant="small" disabled={disabled} onClick={onCancel}>
           {t("admin.cancelDismiss")}
         </ActionButton>
       </div>

@@ -24,14 +24,15 @@ export function ShowMore<T>({ list, label }: { list: PagedList<T>; label: string
   }
   if (atEnd) {
     return asked ? (
-      <p ref={endRef} className="show-more" tabIndex={-1} role="status">
+      <p ref={endRef} className="m-0 mt-6 text-center text-sm text-muted" tabIndex={-1} role="status">
         {t("paging.allShown")}
       </p>
     ) : null;
   }
   return (
-    <div className="show-more">
+    <div className="mt-6 flex justify-center">
       <ActionButton
+        variant="small"
         disabled={list.loadingMore}
         aria-label={label}
         onClick={() => {
