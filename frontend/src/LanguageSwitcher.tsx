@@ -1,15 +1,15 @@
 import { useTranslation } from "react-i18next";
 import { chooseLanguage, LANGUAGES } from "./i18n";
 
-/** A choice of language, which a `compact` one, as the shop's header has, names only for screen readers */
-export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
+/** A choice of language, named only for screen readers, since the choices name themselves */
+export function LanguageSwitcher() {
   const { t, i18n } = useTranslation();
 
   return (
-    <label className={compact ? undefined : "language-switcher"}>
-      <span className={compact ? "sr-only" : undefined}>{t("language")}</span>{" "}
+    <label>
+      <span className="sr-only">{t("language")}</span>
       <select
-        className={compact ? "cursor-pointer border-0 bg-transparent font-sans text-xs font-medium uppercase tracking-widest text-ink" : undefined}
+        className="cursor-pointer border-0 bg-transparent font-sans text-xs font-medium uppercase tracking-widest text-ink"
         value={i18n.resolvedLanguage}
         onChange={(event) => chooseLanguage(event.target.value)}
       >

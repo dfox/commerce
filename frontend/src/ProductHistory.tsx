@@ -87,7 +87,7 @@ function VersionChanges({ version }: { version: ProductVersion }) {
     return <p className="m-0 text-muted">{t("admin.noVisibleChanges")}</p>;
   }
   return (
-    <ul className="m-0 pl-5 text-muted">
+    <ul className="m-0 list-disc pl-5 text-muted">
       {version.changes.map((change) => (
         <li key={change.type}>{describeChange(change)}</li>
       ))}

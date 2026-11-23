@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { NUMBER, TABLE, TD, TH } from "./ui";
 import { useTranslation } from "react-i18next";
 import { EntityLink } from "./EntityLink";
 import { formatMoney, type Money } from "./money";
@@ -191,40 +192,41 @@ export function EventLog() {
   }, []);
 
   return (
-    <section className="event-log-section">
-      <p role="status" className="event-log-status">{t(`eventLog.status.${status}`)}</p>
+    <section className="flex flex-col gap-4">
+      <p role="status" className="text-xs text-muted">{t(`eventLog.status.${status}`)}</p>
       {events.length === 0 ? (
         <p>{t("eventLog.empty")}</p>
       ) : (
-        <div className="event-log" role="log" tabIndex={0}>
-          <table>
+        // On a wide screen it scrolls in the height left under the header, so the stream stays in view
+        <div className="overflow-auto lg:max-h-[calc(100dvh-12rem)]" role="log" tabIndex={0}>
+          <table className={TABLE}>
             <thead>
               <tr>
-                <th scope="col">{t("eventLog.time")}</th>
-                <th scope="col">{t("eventLog.event")}</th>
-                <th scope="col">{t("eventLog.cart")}</th>
-                <th scope="col" className="number">{t("eventLog.sequence")}</th>
-                <th scope="col">{t("eventLog.product")}</th>
-                <th scope="col">{t("eventLog.details.title")}</th>
+                <th scope="col" className={TH}>{t("eventLog.time")}</th>
+                <th scope="col" className={TH}>{t("eventLog.event")}</th>
+                <th scope="col" className={TH}>{t("eventLog.cart")}</th>
+                <th scope="col" className={`${TH} ${NUMBER}`}>{t("eventLog.sequence")}</th>
+                <th scope="col" className={TH}>{t("eventLog.product")}</th>
+                <th scope="col" className={TH}>{t("eventLog.details.title")}</th>
               </tr>
             </thead>
             <tbody>
               {events.map((event) => (
                 <tr key={event.id}>
-                  <td>{new Date(event.createdAt).toLocaleTimeString(i18n.language)}</td>
-                  <td>{event.type}</td>
-                  <td>
+                  <td className={TD}>{new Date(event.createdAt).toLocaleTimeString(i18n.language)}</td>
+                  <td className={TD}>{event.type}</td>
+                  <td className={TD}>
                     {"cartId" in event && (
                       <EntityLink target={{ kind: "carts", id: event.cartId }} />
                     )}
                   </td>
-                  <td className="number">{event.sequenceNumber}</td>
-                  <td>
+                  <td className={`${TD} ${NUMBER}`}>{event.sequenceNumber}</td>
+                  <td className={TD}>
                     {"productId" in event && (
                       <EntityLink target={{ kind: "products", id: event.productId }} />
                     )}
                   </td>
-                  <td><EventDetails event={event} /></td>
+                  <td className={TD}><EventDetails event={event} /></td>
                 </tr>
               ))}
             </tbody>
@@ -438,17 +440,17 @@ export function EventDetails({ event }: { event: EventData }) {
       // Assigning to never makes a missing case a compile error, and at runtime this shows an
       // event from a newer server rather than losing it
       const unknown: never = event;
-      return <code>{JSON.stringify(unknown)}</code>;
+      return <code className="text-xs">{JSON.stringify(unknown)}</code>;
     }
   }
 }
 
 function EventFields({ fields }: { fields: [name: string, value: string | number][] }) {
   return (
-    <dl className="event-fields">
+    <dl className="flex flex-wrap gap-x-4">
       {fields.map(([name, value]) => (
         <div key={name}>
-          <dt>{name}:</dt> <dd>{value}</dd>
+          <dt className="inline text-muted">{name}:</dt> <dd className="inline">{value}</dd>
         </div>
       ))}
     </dl>

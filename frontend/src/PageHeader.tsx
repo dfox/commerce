@@ -16,7 +16,7 @@ export function PageHeader({
           {links.map((link) => (
             <a key={link.href} href={link.href} className="text-ink no-underline hover:text-accent">{link.label}</a>
           ))}
-          <LanguageSwitcher compact />
+          <LanguageSwitcher />
         </nav>
       </div>
     </header>

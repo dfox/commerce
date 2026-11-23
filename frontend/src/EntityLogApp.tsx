@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { ACTIONS, HEADING, INPUT, LABEL, NUMBER, TABLE, TD, TH } from "./ui";
 import { useTranslation } from "react-i18next";
-import { ActionButton } from "./ActionButton";
+import { ActionButton, buttonClass } from "./ActionButton";
 import { httpError } from "./apiError";
 import { ENTITY_KINDS, EntityLink, entityTargetIn, type EntityTarget } from "./EntityLink";
 import type { EntityVersion } from "./entityVersion";
@@ -64,31 +65,31 @@ export function EntityLogApp() {
   return (
     <>
       <ErrorBands errors={errors} onDismiss={dismissError} />
-      <main>
-        <PageHeader
-          title={t("entityLog.title")}
-          links={[
-            { href: "/admin/events", label: t("eventLog.title") },
-            { href: "/admin", label: t("admin.backToAdmin") },
-          ]}
-        />
+      <PageHeader
+        title={t("entityLog.title")}
+        links={[
+          { href: "/admin/events", label: t("eventLog.title") },
+          { href: "/admin", label: t("admin.backToAdmin") },
+        ]}
+      />
+      <main className="mx-auto flex max-w-screen-2xl flex-col gap-8 px-4 py-8 sm:px-6">
         {/* A plain form, so showing an entity puts it in the address as a link to it does */}
-        <form className="entity-log-form" method="get" action="/admin/log">
-          <label>
+        <form className="flex flex-wrap items-end gap-4" method="get" action="/admin/log">
+          <label className={LABEL}>
             {t("entityLog.kind")}
-            <select name="kind" defaultValue={target?.kind ?? "orders"}>
+            <select className={INPUT} name="kind" defaultValue={target?.kind ?? "orders"}>
               {ENTITY_KINDS.map((option) => (
                 <option key={option} value={option}>{t(`entityLog.kinds.${option}`)}</option>
               ))}
             </select>
           </label>
-          <label>
+          <label className={LABEL}>
             {t("entityLog.id")}
-            <input name="id" defaultValue={target?.id ?? ""} required spellCheck={false} />
+            <input className={`${INPUT} w-[38ch] max-w-full`} name="id" defaultValue={target?.id ?? ""} required spellCheck={false} />
           </label>
-          <button type="submit">{t("entityLog.show")}</button>
+          <button type="submit" className={buttonClass("primary")}>{t("entityLog.show")}</button>
         </form>
-        {target === null ? <p>{t("entityLog.choose")}</p> : <EntityHistory target={target} onError={showError} />}
+        {target === null ? <p className="text-muted">{t("entityLog.choose")}</p> : <EntityHistory target={target} onError={showError} />}
       </main>
     </>
   );
@@ -109,34 +110,36 @@ function EntityHistory({ target, onError }: { target: EntityTarget; onError: (me
   const shown = selected ?? latest;
 
   return (
-    <div className="entity-log">
-      <div>
-        <div className="entity-log-actions">
-          <ActionButton onClick={() => setReloads((count) => count + 1)}>{t("entityLog.reload")}</ActionButton>
+    <div className="grid grid-cols-1 gap-12 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="flex min-w-0 flex-col gap-4">
+        <div className={ACTIONS}>
+          <ActionButton variant="small" onClick={() => setReloads((count) => count + 1)}>{t("entityLog.reload")}</ActionButton>
         </div>
         {state.status === "loading" && <p>{t("loading")}</p>}
         {state.status === "error" && <p>{state.message}</p>}
         {state.status === "loaded" && (
-          <div className="event-log" tabIndex={0} aria-label={t("entityLog.eventsOf", { id: target.id.slice(0, 8) })}>
-            <table>
+          <div className="overflow-auto lg:max-h-[calc(100dvh-16rem)]" tabIndex={0} aria-label={t("entityLog.eventsOf", { id: target.id.slice(0, 8) })}>
+            <table className={TABLE}>
               <thead>
                 <tr>
-                  <th scope="col" className="number">{t("eventLog.sequence")}</th>
-                  <th scope="col">{t("eventLog.time")}</th>
-                  <th scope="col">{t("eventLog.event")}</th>
-                  <th scope="col">{t("eventLog.details.title")}</th>
-                  <th scope="col"><span className="visually-hidden">{t("products.actions")}</span></th>
+                  <th scope="col" className={`${TH} ${NUMBER}`}>{t("eventLog.sequence")}</th>
+                  <th scope="col" className={TH}>{t("eventLog.time")}</th>
+                  <th scope="col" className={TH}>{t("eventLog.event")}</th>
+                  <th scope="col" className={TH}>{t("eventLog.details.title")}</th>
+                  <th scope="col" className={TH}><span className="sr-only">{t("products.actions")}</span></th>
                 </tr>
               </thead>
               <tbody>
                 {state.items.map((event) => (
-                  <tr key={event.sequenceNumber} className={event.sequenceNumber === shown ? "selected" : undefined}>
-                    <td className="number">{event.sequenceNumber}</td>
-                    <td>{new Date(event.createdAt).toLocaleString(i18n.language)}</td>
-                    <td>{event.type}</td>
-                    <td><EventDetails event={event} /></td>
-                    <td>
+                  <tr key={event.sequenceNumber} className={event.sequenceNumber === shown ? "bg-surface" : undefined}>
+                    <td className={`${TD} ${NUMBER}`}>{event.sequenceNumber}</td>
+                    <td className={TD}>{new Date(event.createdAt).toLocaleString(i18n.language)}</td>
+                    <td className={TD}>{event.type}</td>
+                    <td className={TD}><EventDetails event={event} /></td>
+                    <td className={TD}>
                       <ActionButton
+                        variant="small"
+                        className="aria-pressed:border-ink aria-pressed:font-semibold"
                         aria-pressed={event.sequenceNumber === shown}
                         aria-label={t("entityLog.showVersion", { version: event.sequenceNumber })}
                         onClick={() => setSelected(event.sequenceNumber)}
@@ -190,8 +193,8 @@ function VersionPanel({
   }, [target, version, reloads, i18n.language]);
 
   return (
-    <div className="admin-form">
-      <h3 role="status">{t("entityLog.atVersion", { version })}</h3>
+    <div className="flex min-w-0 flex-col gap-4 self-start bg-surface p-6">
+      <h3 role="status" className={HEADING}>{t("entityLog.atVersion", { version })}</h3>
       {state.status === "loading" && <p>{t("loading")}</p>}
       {state.status === "error" && <p>{state.message}</p>}
       {state.status === "loaded" &&
@@ -377,10 +380,10 @@ function VersionDetails({ entity }: { entity: EntityVersion }) {
 
 function Fields({ fields }: { fields: [name: string, value: ReactNode][] }) {
   return (
-    <dl className="entity-fields">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
       {fields.map(([name, value]) => (
-        <div key={name}>
-          <dt>{name}</dt>
+        <div key={name} className="contents">
+          <dt className="text-muted">{name}</dt>
           <dd>{value}</dd>
         </div>
       ))}

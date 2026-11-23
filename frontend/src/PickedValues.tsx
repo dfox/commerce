@@ -35,19 +35,20 @@ export function PickedValues({
   }, [key]);
 
   return (
-    <div ref={groupRef} className="picked-values" tabIndex={-1} role="group" aria-label={t("facets.picked")}>
+    <div ref={groupRef} className="flex flex-wrap items-center gap-3 empty:hidden" tabIndex={-1} role="group" aria-label={t("facets.picked")}>
       {picked.length > 0 && (
         <>
-          <ul>
+          <ul className="flex flex-wrap gap-2">
             {picked.map(({ attributeId, value }, index) => {
               const name = facets.find((facet) => facet.attributeId === attributeId)?.name;
               const label = name === undefined ? value : t("facets.pick", { name, value });
 
               return (
-                <li key={`${attributeId}:${value}`}>
+                <li key={`${attributeId}:${value}`} className="flex items-center gap-1 border border-solid border-line py-0.5 pr-1 pl-2 text-sm">
                   {label}
                   <ActionButton
-                    className="unpick"
+                    // Found by this class to move focus when one is unpicked
+                    className="unpick cursor-pointer px-1 text-base text-muted hover:text-ink"
                     aria-label={t("facets.unpick", { label })}
                     onClick={() => {
                       focusAt.current = index;
@@ -61,6 +62,7 @@ export function PickedValues({
             })}
           </ul>
           <ActionButton
+            variant="quiet"
             onClick={() => {
               focusAt.current = 0;
               onChange([]);

@@ -53,7 +53,7 @@ export function ShopHeader({
         </div>
         <nav aria-label={t("header.nav")} className="ml-auto flex items-center gap-6 text-xs font-medium uppercase tracking-widest">
           <a href="/admin" className={LINK}>{t("admin.title")}</a>
-          <LanguageSwitcher compact />
+          <LanguageSwitcher />
           <MiniCart cart={cart} checkout={checkout} canCheckout={canCheckout} onCheckout={onCheckout} />
         </nav>
       </div>

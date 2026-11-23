@@ -2,9 +2,8 @@ import type { ComponentProps } from "react";
 
 export type ButtonVariant = "primary" | "secondary" | "small" | "quiet";
 
-// Each sets its own border, background and font, since a browser's own button styles show through
-// until Tailwind's reset is on (#93). They're in the variants rather than here, since two classes
-// for one property don't override in the order they're written.
+// Each variant sets its own border and background, rather than this, since two classes for one
+// property don't override in the order they're written.
 const BASE =
   "inline-flex cursor-pointer items-center justify-center gap-2 rounded-none border border-solid font-sans text-sm font-medium uppercase tracking-widest transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
@@ -22,7 +21,7 @@ export function buttonClass(variant: ButtonVariant): string {
 
 // Uses aria-disabled because a disabled button loses keyboard focus, which would send the
 // user back to the top of the page each time it was briefly disabled during a request.
-// Without a variant, it keeps the old stylesheet's look, until its page is converted (#93).
+// Without a variant, it has only the classes it's given, for a button styled as nothing else is.
 export function ActionButton({
   disabled,
   onClick,

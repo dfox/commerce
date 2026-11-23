@@ -12,7 +12,7 @@ export function EventLogApp() {
   }, [t]);
 
   return (
-    <main>
+    <>
       <PageHeader
         title={t("eventLog.title")}
         links={[
@@ -20,7 +20,9 @@ export function EventLogApp() {
           { href: "/admin", label: t("admin.backToAdmin") },
         ]}
       />
-      <EventLog />
-    </main>
+      <main className="mx-auto max-w-screen-2xl px-4 py-8 sm:px-6">
+        <EventLog />
+      </main>
+    </>
   );
 }

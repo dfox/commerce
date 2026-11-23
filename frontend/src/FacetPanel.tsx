@@ -33,7 +33,10 @@ export function FacetPanel({
   }
 
   return (
-    <aside className="facets" aria-label={t("facets.title")}>
+    <aside
+      className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] items-start gap-x-6 @3xl:block @3xl:w-52 @3xl:flex-none"
+      aria-label={t("facets.title")}
+    >
       {state.facets.map((facet) => {
         const { attributeId } = facet;
         const isOpen = opened.get(attributeId) ?? facet.values.some((value) => value.picked);
@@ -42,6 +45,7 @@ export function FacetPanel({
 
         return (
           <details
+            className="border-x-0 border-t-0 border-b border-solid border-line"
             key={attributeId}
             open={isOpen}
             onToggle={(event) => {
@@ -51,11 +55,12 @@ export function FacetPanel({
               }
             }}
           >
-            <summary>{facet.name}</summary>
-            <div className="facet-values" role="group" aria-label={facet.name}>
+            <summary className="cursor-pointer py-2 text-sm font-medium">{facet.name}</summary>
+            <div className="flex flex-col items-start gap-1 pb-3" role="group" aria-label={facet.name}>
               {(showAll ? facet.values : fewer).map(({ value, count, picked: isPicked }) => (
-                <label key={value}>
+                <label key={value} className="flex w-full cursor-pointer items-center gap-2 text-sm">
                   <input
+                    className="accent-ink"
                     type="checkbox"
                     checked={isPicked}
                     onChange={() => {
@@ -64,16 +69,16 @@ export function FacetPanel({
                       onChange(togglePick(picked, attributeId, value));
                     }}
                   />
-                  <span className="facet-value">{value}</span>
-                  <span className="facet-count" aria-hidden="true">
+                  <span>{value}</span>
+                  <span className="ml-auto text-xs text-muted" aria-hidden="true">
                     {count}
                   </span>
-                  <span className="visually-hidden">{t("facets.count", { count })}</span>
+                  <span className="sr-only">{t("facets.count", { count })}</span>
                 </label>
               ))}
               {fewer.length < facet.values.length && (
                 <ActionButton
-                  className="facet-more"
+                  variant="quiet"
                   aria-expanded={showAll}
                   onClick={() => {
                     const next = new Set(showingAll);

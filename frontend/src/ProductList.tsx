@@ -71,21 +71,22 @@ export function ProductList({
   const [facetsCollapsed, setFacetsCollapsed] = useCollapsed(FACETS_COLLAPSED_KEY);
 
   return (
-    <section className="products">
+    // A container, so the grid and the facets beside it fit the width they have rather than the window's
+    <section className="@container">
       <h2 className="mb-6 text-xs font-medium uppercase tracking-widest text-muted">
         {query.trim() === "" ? t("products.title") : t("products.resultsFor", { query: query.trim() })}
       </h2>
-      <div className="results-bar">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 has-[>:not(:empty)]:mb-4">
         {facets.status === "loaded" && facets.facets.length > 0 && (
-          <ActionButton aria-expanded={!facetsCollapsed} onClick={() => setFacetsCollapsed(!facetsCollapsed)}>
+          <ActionButton variant="small" aria-expanded={!facetsCollapsed} onClick={() => setFacetsCollapsed(!facetsCollapsed)}>
             {facetsCollapsed ? t("facets.show") : t("facets.hide")}
           </ActionButton>
         )}
         <PickedValues facets={facets.status === "loaded" ? facets.facets : []} picked={picked} onChange={onPick} />
       </div>
-      <div className="product-browser">
+      <div className="flex flex-col gap-x-8 gap-y-3 @3xl:flex-row">
         <FacetPanel state={facets} hidden={facetsCollapsed} picked={picked} onChange={onPick} />
-        <div className="product-results">
+        <div className="min-w-0 flex-1">
           {state.status === "loading" && <p>{t("loading")}</p>}
           {state.status === "error" && <p>{state.message}</p>}
           {state.status === "loaded" && state.items.length === 0 && <NoProducts query={query} filtered={picked.length > 0} />}

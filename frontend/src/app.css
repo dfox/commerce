@@ -1,21 +1,9 @@
-/*
- * The stylesheet every page shares, which Tailwind's CLI builds. Its layers are listed first, so
- * a later one wins whatever order its rules arrive in.
- */
-@layer theme, base, components, utilities;
-
-@import "tailwindcss/theme.css" layer(theme);
-/*
- * The pages that aren't converted yet still use the old stylesheet. It's in the base layer, so
- * Tailwind's utilities win over it, and Tailwind's own reset waits until it's gone, since the
- * reset would change every unconverted page at once.
- */
-@import "./index.css" layer(base);
-@import "tailwindcss/utilities.css" layer(utilities);
+/* The stylesheet every page shares, which Tailwind's CLI builds, with Tailwind's reset */
+@import "tailwindcss";
 
 /*
- * Static, so every token is written even when no utility uses it, since the old stylesheet and
- * the dark values below use them too
+ * Static, so every token is written even when no utility uses it, since the base rules and the
+ * dark values below use them too
  */
 @theme static {
   /* Only the theme's colours exist, so every colour has a dark value below */
@@ -51,11 +39,29 @@
   }
 
   :root {
+    /* So the browser's own controls, such as a select's list and the scrollbars, follow the theme */
+    color-scheme: light dark;
     font-family: var(--font-sans);
   }
 
   body {
     background-color: var(--color-canvas);
     color: var(--color-ink);
+  }
+
+  /* The reset takes underlines away, but a link in a sentence needs one, so a link that's on its own, such as one in a header, says no-underline */
+  a {
+    text-decoration-line: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  /* The shared cells leave alignment to this, so that a number's can be set on its own */
+  th {
+    text-align: start;
+  }
+
+  /* Only code can focus it, so a ring would mark nothing that someone could act on */
+  [tabindex="-1"]:focus {
+    outline: none;
   }
 }
