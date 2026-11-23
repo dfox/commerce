@@ -1,0 +1,61 @@
+/*
+ * The stylesheet every page shares, which Tailwind's CLI builds. Its layers are listed first, so
+ * a later one wins whatever order its rules arrive in.
+ */
+@layer theme, base, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+/*
+ * The pages that aren't converted yet still use the old stylesheet. It's in the base layer, so
+ * Tailwind's utilities win over it, and Tailwind's own reset waits until it's gone, since the
+ * reset would change every unconverted page at once.
+ */
+@import "./index.css" layer(base);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/*
+ * Static, so every token is written even when no utility uses it, since the old stylesheet and
+ * the dark values below use them too
+ */
+@theme static {
+  /* Only the theme's colours exist, so every colour has a dark value below */
+  --color-*: initial;
+  --color-canvas: #ffffff;
+  --color-surface: #f5f4f1;
+  --color-ink: #1b1b1b;
+  --color-muted: #6b6b6b;
+  --color-line: #e4e3df;
+  --color-accent: #a8553a;
+  --color-on-accent: #ffffff;
+  --color-danger: #b3261e;
+  --color-on-danger: #ffffff;
+  --color-success: #2e6b3f;
+
+  --font-sans: "Jost Variable", system-ui, sans-serif;
+}
+
+@layer base {
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --color-canvas: #141414;
+      --color-surface: #1e1e1e;
+      --color-ink: #ececec;
+      --color-muted: #a3a3a3;
+      --color-line: #333333;
+      --color-accent: #e0947a;
+      --color-on-accent: #141414;
+      --color-danger: #f2b8b5;
+      --color-on-danger: #141414;
+      --color-success: #8fd0a0;
+    }
+  }
+
+  :root {
+    font-family: var(--font-sans);
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+  }
+}

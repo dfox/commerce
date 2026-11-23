@@ -8,9 +8,9 @@ A project with a Kotlin backend and a React frontend usually ends up with two bu
 
 Every module applies `commerce.kotlin`, a convention plugin in `build-logic`. It sets the JVM toolchain, the return-value checker, warnings as errors, JaCoCo and `kotlin.test`. Versions are in `gradle/libs.versions.toml`, and Ktor's have a catalog of their own. A module uses `api` dependencies only for what its public types expose, such as `commerce-core`'s `Result` and `Flow`, and `implementation` for everything else.
 
-The frontend belongs to `commerce-http`, since its routes are what serve it. The `node-gradle` plugin downloads a pinned version of Node. `buildFrontend` runs `tsc --noEmit` and esbuild, and `processResources` copies the output to `static`, where Ktor serves it from the classpath.
+The frontend belongs to `commerce-http`, since its routes are what serve it. The `node-gradle` plugin downloads a pinned version of Node. `buildFrontend` runs `tsc --noEmit`, esbuild and Tailwind's CLI, which builds the stylesheet every page shares, and `processResources` copies the output to `static`, where Ktor serves it from the classpath.
 
-No dependency is allowed to run an install script. npm blocks them unless `allowScripts` in `package.json` approves them. esbuild's is denied there, which also stops npm warning about it. Its native binary already comes from an `@esbuild/<platform>` package in the lockfile, so its `postinstall` would only check that binary again.
+No dependency is allowed to run an install script. npm blocks them unless `allowScripts` in `package.json` approves them. esbuild's is denied there, which also stops npm warning about it. Its native binary already comes from an `@esbuild/<platform>` package in the lockfile, so its `postinstall` would only check that binary again. The same goes for `@parcel/watcher`, which Tailwind's CLI uses to watch files: its `install` script would only build a binary that an `@parcel/watcher-<platform>` package already has.
 
 The build is also cached. Parallel builds, the build cache and the configuration cache are turned on, and the npm tasks declare their inputs and outputs. So when nothing has changed, `./gradlew check` takes a second or two.
 

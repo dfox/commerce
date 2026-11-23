@@ -61,17 +61,9 @@ On 2026-11-17, `./gradlew integrationTest testCodeCoverageReport` measured 95.8%
 - [ ] Review what's left, and record each branch that can't be reached
 - [ ] Add the verification task and run it in CI, and describe it in `docs/build-and-test.md#coverage`, then delete this item
 
-## Planned and proposed
-
-### #80. Who acted
-
-**Proposed** · Operations
-
-Nothing records who or what acted, which we'll want once there are users. The actor would go beside the correlation ID, in each record's headers, as [Following a request](docs/processes.md#following-a-request) describes, in steps. Before there are users, we can already record what kind of thing acted: a shopper holding a cart, the admin page, a periodic job, the processor's webhook or a subscription. Without authentication, "the admin page" says which routes were used, not who used them. When users come (#3), the edge fills in who, and nothing after it changes. An actor the business cares about, such as who approved a refund, would be a field on that event instead, since then it describes the change. Topics are kept for good, so an actor would be an opaque user ID, never an email or a name.
-
 ### #93. A shop that looks like a real one
 
-**Planned** · Frontend
+**In progress** · Frontend
 
 The shop works, but it looks like a demo: products in a table, the cart in a column beside them, and about 970 lines of plain CSS shared by every page. A visitor should see something that looks like a real shop, so the design choices underneath are shown in a setting people recognise. The look is based on the [Depot](https://depot.qodeinteractive.com) theme ([a product page](https://depot.qodeinteractive.com/product/rose-holdback/)): a light, minimal shop with plenty of space, large product photos in a grid of cards, small uppercase navigation, a cart link with its count in the header, and a page for each product with its gallery, price, quantity and "Add to cart". We take the feel from it, never its CSS, and it needn't be exact. Depot has features we don't, such as a wishlist, reviews, ratings, "Quick look" and sale badges, and the new look leaves them out rather than faking them, with one exception: featured products, which come from the showcase (#94).
 
@@ -79,16 +71,7 @@ The shop works, but it looks like a demo: products in a table, the cart in a col
 
 Every page's CSS becomes Tailwind, built by its own CLI beside esbuild in the frontend's `build` script, so Gradle runs it as it does today. The theme's colours, type and spacing are tokens in one stylesheet that every bundle shares, with a dark set. The pages keep their hooks, their reloading and their accessibility. Only what's on the screen, and where, changes.
 
-The work is large, so it's done in stages, each leaving every page working:
-
-1. Tailwind in the build, the theme's tokens and fonts, and the small components everything uses, such as buttons, inputs, badges and cards, with `ActionButton` restyled. The old stylesheet stays until the last stage, so Tailwind's reset is left out until then *(inferred: otherwise it changes every unconverted page at once)*.
-2. The shop's header, with the shop's name, search, the language switcher and the cart's count, and its home: a carousel of featured products above a grid of product cards, with the facets beside it and the pager below. The carousel shows the `home` showcase, so #94 is built before this stage.
-3. A page for each product, a bundle of its own at `product.html?id=…`, so there's still no router. It needs `GET /products/{id}` in the shop's routes, returning what the list returns for one product. It shows the photos, price, availability, description, attributes and a quantity with "Add to cart".
-4. The cart and checkout, moved out of the column beside the list. The header's cart link opens a mini cart, which lists each item's name, quantity and line total, the total and a Checkout button, as the cart's collapsed strip does now. The full cart is a page of its own, `cart.html`, with the product changes and their Dismiss buttons, the checkout's timer and payment, and the notices such as "Order placed".
-5. The admin page: the product list, the product form with its attributes, photos and history, the attributes view, orders and returns, sales and revenue.
-6. The event log and the entity log, then delete `index.css` and turn on Tailwind's reset.
-
-Grid cards show photos larger and many at once, which makes #83 matter more. The frontend's tests don't see the page, so each stage is checked by running the shop and looking at it, in light and dark, at a phone's width and a desktop's. When stage 1 lands, `docs/frontend.md`, the README and the frontend prompt in `CLAUDE.md` stop saying plain CSS.
+Grid cards show photos larger and many at once, which makes #83 matter more. The frontend's tests don't see the page, so each stage is checked by running the shop and looking at it, in light and dark, at a phone's width and a desktop's.
 
 **Decisions**
 
@@ -100,6 +83,26 @@ Grid cards show photos larger and many at once, which makes #83 matter more. The
 - *2026-11-23:* The cart keeps the idea of today's collapsed strip as a mini cart, which drops down from the header's cart link, and the full cart gets a page of its own.
 - *2026-11-23:* #94 is built before stage 2, so the carousel has the `home` showcase to show.
 - *2026-11-23:* The fonts are bundled with the frontend and served by the server, never loaded from a font service, so everything stays on one origin.
+
+**Steps**
+
+The work is large, so it's done in stages, each leaving every page working.
+
+- [x] Tailwind in the build, the theme's tokens with their dark values, and Jost, bundled. The old stylesheet is imported into the `base` layer, so Tailwind's utilities win over it, and Tailwind's reset waits for the last stage. `ActionButton` has variants, and pages that pass none keep the old look. Other components, such as inputs, badges and cards, are made in the stage that first needs them.
+- [ ] #94, the showcase, so the carousel has something to show.
+- [ ] The shop's header, with the shop's name, search, the language switcher and the cart's count, and its home: a carousel of the `home` showcase above a grid of product cards, with the facets beside it and the pager below.
+- [ ] A page for each product, a bundle of its own at `product.html?id=…`, so there's still no router. It needs `GET /products/{id}` in the shop's routes, returning what the list returns for one product. It shows the photos, price, availability, description, attributes and a quantity with "Add to cart".
+- [ ] The cart and checkout, moved out of the column beside the list. The header's cart link opens a mini cart, which lists each item's name, quantity and line total, the total and a Checkout button, as the cart's collapsed strip does now. The full cart is a page of its own, `cart.html`, with the product changes and their Dismiss buttons, the checkout's timer and payment, and the notices such as "Order placed".
+- [ ] The admin page: the product list, the product form with its attributes, photos and history, the attributes view, orders and returns, sales and revenue.
+- [ ] The event log and the entity log, then delete `index.css`, turn on Tailwind's reset, and take the old look out of `ActionButton`. Then delete this item, and describe the result in `docs/frontend.md`, which describes the move while it's under way.
+
+## Planned and proposed
+
+### #80. Who acted
+
+**Proposed** · Operations
+
+Nothing records who or what acted, which we'll want once there are users. The actor would go beside the correlation ID, in each record's headers, as [Following a request](docs/processes.md#following-a-request) describes, in steps. Before there are users, we can already record what kind of thing acted: a shopper holding a cart, the admin page, a periodic job, the processor's webhook or a subscription. Without authentication, "the admin page" says which routes were used, not who used them. When users come (#3), the edge fills in who, and nothing after it changes. An actor the business cares about, such as who approved a refund, would be a field on that event instead, since then it describes the change. Topics are kept for good, so an actor would be an opaque user ID, never an email or a name.
 
 ### #94. A showcase of featured products
 

@@ -2,7 +2,7 @@
 
 [← README](../README.md)
 
-Frontends tend to collect libraries: a router, a state library, a data-fetching library, each with its own way of doing things. This one has four simple pages, the shop, the admin page, the event log and the entity log, so it doesn't need any of them. It's React 19 with TypeScript in strict mode, bundled by esbuild, with plain CSS. `useState`, `useEffect` and `fetch` are enough. The pages are separate bundles and link to each other with plain links. The server serves them all, so there's one origin and no CORS or proxy to set up.
+Frontends tend to collect libraries: a router, a state library, a data-fetching library, each with its own way of doing things. This one has four simple pages, the shop, the admin page, the event log and the entity log, so it doesn't need any of them. It's React 19 with TypeScript in strict mode, bundled by esbuild, and styled with Tailwind. `useState`, `useEffect` and `fetch` are enough. The pages are separate bundles and link to each other with plain links. The server serves them all, so there's one origin and no CORS or proxy to set up.
 
 ## The server is the source of truth
 
@@ -37,6 +37,14 @@ A Dismiss button under the list sends the item's `productVersion` to `/acknowled
 ## Errors
 
 Each failed action or load is shown in its own band, in a stack at the top of the window, until it's dismissed or 10 seconds pass. `frontend/src/apiError.ts` mirrors `ApiError` and turns each code into a translated message. `FrontendMirrorTest` checks that the two match, as [Build and test](build-and-test.md#tests) explains.
+
+## Styles
+
+The pages are moving from a stylesheet of their own to Tailwind, a page at a time, as #93 in `PLAN.md` describes. Tailwind's classes go on the elements, in the TSX, so a component's look is in the same file as its markup, and what repeats is a component rather than a class name, as `ActionButton`'s variants are. A form's submit button can't be an `ActionButton`, so `buttonClass` gives it the same look.
+
+Every page links one stylesheet, `app.css`, which Tailwind's CLI builds from `src/app.css`. Its theme names the shop's colours, such as `ink`, `muted`, `line` and `accent`, and gives each a dark value, so the pages follow the system's light or dark setting. Tailwind's own colours are turned off, since one of them, such as `bg-white`, would have no dark value. The font, Jost, is bundled from npm rather than loaded from a font service, so everything comes from the one origin. Each page's script imports it, and esbuild copies its files beside the bundles.
+
+The old stylesheet, `index.css`, is still imported, into the `base` layer. CSS layers decide which rule wins before specificity does, and Tailwind's utilities are in a later layer, so a converted element's classes always win over an old rule that still matches it. Tailwind's reset is left out until the old stylesheet is gone, since it would change every page that isn't converted yet at once. An `ActionButton` with no variant keeps the old look for the same reason.
 
 ## Admin page
 

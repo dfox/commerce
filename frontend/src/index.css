@@ -1,6 +1,5 @@
 :root {
   color-scheme: light dark;
-  font-family: system-ui, sans-serif;
   line-height: 1.5;
 }
 
@@ -617,7 +616,7 @@ td {
 th {
   position: sticky;
   top: 0;
-  background: Canvas;
+  background: var(--color-canvas);
 }
 
 .number {
@@ -642,7 +641,7 @@ button[aria-disabled="true"] {
   position: sticky;
   bottom: 0;
   padding: 0.75rem 0;
-  background: Canvas;
+  background: var(--color-canvas);
 }
 
 .cart-summary-items {
