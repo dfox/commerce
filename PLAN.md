@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#98**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#99**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -85,7 +85,7 @@ A `Product` stays what's sold, with its own SKU, price, stock and photos, since 
 The work is large, so it's done in stages, each leaving the shop working.
 
 - [x] The domain and its storage: `ProductFamily`, a product's family, where the rule about values is kept, Avro, Kafka and the entity log
-- [ ] The search and the grid: a family indexed with its products, collapsed into one hit, facets counting families, and a card per family
+- [x] The search and the grid: a family indexed with its products, collapsed into one hit, facets counting families, and a card per family
 - [ ] A product's page: the family's text, a choice for each attribute that varies, and the address following what's chosen
 - [ ] The admin: "Make variants of this product", adding variants to a family, and a family's text and attributes. Until then `AdminService.updateProduct` can change a variant's values without its family, so this stage must put them through the family first, and nothing yet changes the values or attributes a family holds
 - [ ] The seed: a family for each base product with variants in `catalog.json`; then the docs, and delete this item
@@ -99,6 +99,7 @@ The work is large, so it's done in stages, each leaving the shop working.
 - *2026-11-23:* Built in stages.
 - *2026-11-24:* The rule that no two products in a family have the same values is kept on the family, which lists its products with their values and refuses a duplicate itself. Saving the family and the product is then two steps, so stage 1 settles what happens if it stops between them.
 - *2026-11-24:* The family is saved first, then the product, and a product counts as in a family only when both say so, so readers must check both. Adding it again finishes a stopped addition, or undoes it if the product joined another family. See [Product families](docs/domain.md#product-families).
+- *2026-11-24:* A product's document in the index stays its own, with its family as its group, rather than one document for each family, since the admin's list still finds products. The card says how many values each attribute has, as "Color: 4", since attributes' names are the admin's and can't be made plural. A family's card links to its page rather than adding to the cart, so stage 3 must come before families can be made in the running shop.
 - *2026-11-24:* A variant's name is its own once it's made. Renaming the family doesn't rename its products, since that could overwrite an admin's wording.
 
 ## Planned and proposed
@@ -240,6 +241,12 @@ Every record a request causes carries its correlation ID, as [Following a reques
 Two reports don't carry the ID yet: `PeriodicJobFailed`, which is reported outside the run, and Ktor's own errors, which aren't on any topic (#28).
 
 **Decisions.** *2026-11-17: start with the request ID, in metadata that has room for the actor (#80), rather than with users and the actor.* *2026-11-17: accept a client's ID when it's a UUID, so a client that loses its connection still knows the ID of the request it sent, and make one otherwise. A small plugin of our own rather than Ktor's `CallId`, since the ID has to be in the coroutine context anyway. A typed ID on `LogRecord` rather than a map of metadata, and a field in the logger's JSON rather than the MDC, since the logger logs records, not requests.* *2026-11-17: call it a correlation ID, `CorrelationId` and `X-Correlation-ID`, rather than a request ID, since a periodic job's run or a subscription's work gets one too, with no request behind it.*
+
+#### #98. A product and its family changing at once can leave an old document in the search
+
+**Open** · Search
+
+A product's document holds its family's name too, and its version is the product's and the family's added together. If both change at once, and the nodes handling the two events each have a copy that's behind on the other, they write two different documents with the same version, and the last one written stays. The product is then found or ordered by its old text, or its family's, until either changes again or the search is rebuilt. What's shown is always right, since it's loaded from the catalog. Fixing it would need the index to keep both versions and refuse a document that's behind on either, with the refused write tried again. See [Product search](docs/search.md#listing-a-family-once).
 
 #### #15. A search index ahead of its topics isn't noticed
 

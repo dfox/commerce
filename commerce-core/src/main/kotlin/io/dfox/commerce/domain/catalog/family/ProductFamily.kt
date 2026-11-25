@@ -6,6 +6,7 @@ import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.map
 import com.github.michaelbull.result.mapError
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
@@ -120,6 +121,9 @@ data class ProductFamily private constructor(
         private fun textOf(texts: Map<String, ProductTextInput>): Result<ProductTranslations, ProductFamilyError> =
             ProductTranslations.parse(texts).mapError(::InvalidProductFamilyText)
     }
+
+    /** Whether [product] is in the family, which takes both of them saying so */
+    fun has(product: Product): Boolean = product.familyId == id && valuesOf(product.id) != null
 
     /** The values the family lists [productId] with, or null if it doesn't list it */
     fun valuesOf(productId: ProductId): VariantValues? =

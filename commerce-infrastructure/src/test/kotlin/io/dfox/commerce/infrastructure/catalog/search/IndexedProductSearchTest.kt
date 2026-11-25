@@ -5,6 +5,11 @@ import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.attribute.AttributeValue
+import io.dfox.commerce.domain.catalog.family.ProductFamily
+import io.dfox.commerce.domain.catalog.family.ProductFamilyEvent
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
+import io.dfox.commerce.domain.catalog.family.ProductFamilyRepository
+import io.dfox.commerce.domain.catalog.family.VariantValues
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.catalog.product.ProductRepository
@@ -22,6 +27,7 @@ import io.dfox.commerce.infrastructure.search.SearchIndex
 import io.dfox.commerce.infrastructure.search.SearchPage
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.catalog.search.AttributeValueCount
+import io.dfox.commerce.service.catalog.search.ListingCursor
 import io.dfox.commerce.service.catalog.search.ProductCursor
 import io.dfox.commerce.service.catalog.search.ProductFilter
 import io.dfox.commerce.service.catalog.search.ProductQuery
@@ -48,7 +54,10 @@ class IndexedProductSearchTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val products = mockk<EventLog<ProductEvent>>()
     private val consumer = mockk<EventConsumer<ProductEvent>>()
+    private val families = mockk<EventLog<ProductFamilyEvent>>()
+    private val familyConsumer = mockk<EventConsumer<ProductFamilyEvent>>()
     private val productRepository = mockk<ProductRepository>()
+    private val familyRepository = mockk<ProductFamilyRepository>()
     private val index = mockk<SearchIndex>(relaxed = true)
     private val serviceLog = mockk<ServiceLog>(relaxed = true)
     private val color = AttributeId.random()
@@ -60,10 +69,25 @@ class IndexedProductSearchTest {
         every { products.consumer("product-search") } returns consumer
         coEvery { consumer.acknowledge(any()) } returns Unit
         coEvery { consumer.retryLater(any(), any()) } returns null
+        every { families.name } returns "product-families"
+        every { families.consumer("product-search-families") } returns familyConsumer
+        coEvery { familyConsumer.acknowledge(any()) } returns Unit
+        coEvery { familyConsumer.retryLater(any(), any()) } returns null
+        coEvery { familyRepository.findByIds(emptySet()) } returns emptyMap()
         every { index.sorts } returns IndexedProductSearch.SORTS
     }
 
-    private val search = IndexedProductSearch(products, productRepository, index, serviceLog)
+    private val search = searchOn(index)
+
+    private fun searchOn(index: SearchIndex) =
+        IndexedProductSearch(
+            products,
+            families,
+            productRepository,
+            familyRepository,
+            index,
+            serviceLog
+        )
 
     /** A new product named [english], and [spanish] too if it's given, as its first event leaves it */
     private fun product(
@@ -252,6 +276,134 @@ class IndexedProductSearchTest {
         }
     }
 
+    // A family named Lead, of the black lead it lists, which has joined it
+    private val black = VariantValues.parse(mapOf(color to "Black")).unwrap()
+    private val blackCreated = product("LEAD-BLK", "Lead, Black")
+    private val blackLead = blackCreated.second
+    private val newFamily = ProductFamily.applyCreate(
+        ProductFamily.create(ProductFamilyId.random(), mapOf("en" to ProductTextInput("Dog Lead", "For dogs")), listOf(color), at).unwrap()
+    )
+    private val listed = checkNotNull(newFamily.addProduct(blackLead.id, black, at).unwrap())
+    private val family = newFamily.applyEvent(listed)
+    private val joined = checkNotNull(blackLead.joinFamily(family.id, black, at).unwrap())
+    private val familyLead = blackLead.applyEvent(joined)
+
+    /** Hands [event] to the search's subscription to families, and says what it wrote to the index */
+    private suspend fun indexedFamily(event: ProductFamilyEvent): List<SearchDocument> {
+        val written = mutableListOf<Collection<SearchDocument>>()
+        coEvery { index.putAll(capture(written)) } returns Unit
+        coEvery { familyConsumer.poll(any(), any()) } returns listOf(listOf(familyRecordOf(event)))
+        val _ = search.familySubscription.runOnce()
+        return written.flatten()
+    }
+
+    private fun familyRecordOf(event: ProductFamilyEvent) =
+        LogRecord("product-families", position, event.familyId.toString(), Ok(event), correlationId = null)
+
+    @Test
+    fun testAProductInNoFamilyIsAGroupOfItsOwnListedByItsName() = runBlocking {
+        coEvery { productRepository.findById(blackLead.id) } returns blackLead
+
+        val document = indexed(blackCreated.first).single()
+
+        assertEquals(blackLead.id.toString(), document.group)
+        assertEquals(document.sortKeys["en"], document.sortKeys["listing-en"])
+    }
+
+    @Test
+    fun testAProductThatJoinedAFamilyIsInItsGroupFoundAndListedByTheFamilysName() = runBlocking {
+        coEvery { productRepository.findById(blackLead.id) } returns familyLead
+        coEvery { familyRepository.findById(family.id) } returns family
+
+        val document = indexed(joined).single()
+
+        assertEquals(family.id.toString(), document.group)
+        // The product's version and the family's, which are both 1
+        assertEquals(2L, document.version)
+        assertEquals(listOf("Lead, Black", "Dog Lead"), document.text)
+        assertEquals(listOf("A product", "For dogs"), document.body)
+        assertEquals("lead, black\u0001LEAD-BLK", document.sortKeys["en"])
+        assertEquals("dog lead\u0001${family.id}", document.sortKeys["listing-en"])
+        assertEquals(mapOf(color.toString() to setOf("Black")), document.facets)
+    }
+
+    @Test
+    fun testAProductThatJoinedIsTriedAgainUntilTheFamilysCopyListsIt() = runBlocking {
+        coEvery { productRepository.findById(blackLead.id) } returns familyLead
+        coEvery { familyRepository.findById(family.id) } returns newFamily
+
+        assertEquals(emptyList(), indexed(joined))
+        coVerifyCalled { serviceLog.recordError(ProductFamilyCopyBehind(family.id)) }
+        coVerifyCalled { consumer.retryLater(recordOf(joined), ProductFamilyCopyBehind(family.id).toString()) }
+    }
+
+    @Test
+    fun testAFamilysChangeWritesItsProductsAgain() = runBlocking {
+        val rename = checkNotNull(family.updateText(mapOf("en" to ProductTextInput("Rope Lead", "For dogs")), at).unwrap())
+        coEvery { familyRepository.findById(family.id) } returns family.applyEvent(rename)
+        coEvery { productRepository.findByIds(setOf(blackLead.id)) } returns mapOf(blackLead.id to familyLead)
+
+        val document = indexedFamily(rename).single()
+
+        assertEquals(3L, document.version)
+        assertEquals("rope lead\u0001${family.id}", document.sortKeys["listing-en"])
+    }
+
+    @Test
+    fun testAProductThatHasNotJoinedYetIsLeftForWhenItDoes() = runBlocking {
+        coEvery { familyRepository.findById(family.id) } returns family
+        coEvery { productRepository.findByIds(setOf(blackLead.id)) } returns mapOf(blackLead.id to blackLead)
+
+        assertEquals(emptyList(), indexedFamily(listed))
+    }
+
+    @Test
+    fun testAFamilysEventTheCopyDoesNotHaveYetIsTriedAgain() = runBlocking {
+        coEvery { familyRepository.findById(family.id) } returns newFamily
+
+        assertEquals(emptyList(), indexedFamily(listed))
+        coVerifyCalled { familyConsumer.retryLater(familyRecordOf(listed), ProductFamilyCopyBehind(family.id).toString()) }
+    }
+
+    @Test
+    fun testARebuildWritesAFamilysProductsInItsGroup() = runBlocking {
+        every { products.readAll(emptyList(), any()) } returns listOf(recordOf(blackCreated.first)).asFlow()
+        coEvery { productRepository.findByIds(setOf(blackLead.id)) } returns mapOf(blackLead.id to familyLead)
+        coEvery { familyRepository.findByIds(setOf(family.id)) } returns mapOf(family.id to family)
+        val written = slot<Collection<SearchDocument>>()
+        coEvery { index.putAll(capture(written)) } returns Unit
+
+        val _ = search.rebuild()
+
+        assertEquals(family.id.toString(), written.captured.single().group)
+    }
+
+    @Test
+    fun testSearchingListingsAsksForOneOfEachGroupInTheirOrder() = runBlocking {
+        val after = ListingCursor(rank = 2, key = "dog lead", listingId = family.id.value)
+        val filter = ProductFilter.of(mapOf(color to listOf("Black"))).unwrap()
+        coEvery {
+            index.find(
+                text = "lead",
+                sort = "listing-es",
+                after = SearchCursor(2, "dog lead", family.id.toString()),
+                limit = 2,
+                filters = mapOf(color.toString() to setOf("Black")),
+                grouped = true
+            )
+        } returns SearchPage(listOf(blackLead.id.toString()), next = SearchCursor(1, "rope", family.id.toString()))
+
+        val page = search.searchListings(
+            ProductQuery.of("lead").unwrap(),
+            filter,
+            SortLanguage.SPANISH,
+            after,
+            size = 2
+        )
+
+        assertEquals(Page(listOf(blackLead.id), ListingCursor(1, "rope", family.id.value)), page)
+    }
+
     @Test
     fun testCountingValuesNamesEachFacetsAttribute() = runBlocking {
         coEvery { index.countFacets(ProductQuery.EVERY.text, emptyMap(), limit = 10) } returns mapOf(color.toString() to listOf(FacetCount("Red", 2), FacetCount("Blue", 1)))
@@ -327,6 +479,6 @@ class IndexedProductSearchTest {
         val english = mockk<SearchIndex>()
         every { english.sorts } returns setOf("en")
 
-        val _ = assertFailsWith<IllegalArgumentException> { IndexedProductSearch(products, productRepository, english, serviceLog) }
+        val _ = assertFailsWith<IllegalArgumentException> { searchOn(english) }
     }
 }

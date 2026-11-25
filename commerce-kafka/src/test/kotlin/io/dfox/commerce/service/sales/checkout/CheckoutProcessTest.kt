@@ -1,6 +1,7 @@
 package io.dfox.commerce.service.sales.checkout
 
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.attribute.StreamsAttributeRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.family.StreamsProductFamilyRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.sales.cart.StreamsCartRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.sales.checkout.StreamsCheckoutRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsDeadLetterRepository
@@ -424,7 +425,7 @@ class CheckoutProcessTest {
 
     /** Changes the cart as another request would, with its own clock */
     private fun cartService(checkouts: CheckoutRepository = checkoutRepository, at: Instant) =
-        CartService(cartRepository, productRepository, StreamsAttributeRepository(aggregates), productSearch, inventory, checkouts, serviceLog) { at }
+        CartService(cartRepository, productRepository, StreamsProductFamilyRepository(aggregates), StreamsAttributeRepository(aggregates), productSearch, inventory, checkouts, serviceLog) { at }
 
     @Test
     fun testCompleteFailsAfterACartChangeLetGoOfTheExpiredCheckout() = runBlocking {

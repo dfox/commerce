@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ActionButton } from "./ActionButton";
+import { ActionButton, buttonClass } from "./ActionButton";
 import { httpError } from "./apiError";
 import { FacetPanel } from "./FacetPanel";
 import { pickedKey, pickParams, type Picked } from "./facets";
@@ -9,7 +9,7 @@ import { formatMoney } from "./money";
 import { pagePath, type Page } from "./paging";
 import { Pager } from "./Pager";
 import { PickedValues } from "./PickedValues";
-import { productPath, type Product } from "./products";
+import { productPath, type Listing } from "./products";
 import { useCollapsed } from "./useCollapsed";
 import { useFacets } from "./useFacets";
 import { usePages, type Pages } from "./usePages";
@@ -21,7 +21,7 @@ async function fetchProducts(
   query: string,
   picked: Picked,
   signal?: AbortSignal,
-): Promise<Page<Product>> {
+): Promise<Page<Listing>> {
   const response = await apiFetch(pagePath("/products", after, query, pickParams(picked)), { signal });
   if (!response.ok) {
     throw httpError(i18n.t("errors.loadProducts"), response);
@@ -35,7 +35,7 @@ export function useProducts(
   query: string,
   picked: Picked,
   onError: (message: string) => void,
-): Pages<Product> {
+): Pages<Listing> {
   // Different picks make a different list, as a different query does, so either starts it again
   const list = `${query}\n${pickedKey(picked)}`;
   return usePages((after, signal) => fetchProducts(after, query, picked, signal), version, onError, list);
@@ -52,7 +52,7 @@ export function ProductList({
   recentlyAdded,
   onAdd,
 }: {
-  list: Pages<Product>;
+  list: Pages<Listing>;
   // What the list was searched for, which is blank for every product
   query: string;
   // The attribute values that narrow the list
@@ -98,9 +98,9 @@ export function ProductList({
               <ul ref={gridRef} className="m-0 grid list-none grid-cols-2 gap-x-6 gap-y-12 p-0 @3xl:grid-cols-3 @6xl:grid-cols-4">
                 {state.items.map((product) => (
                   <ProductCard
-                    key={product.id}
+                    key={product.family?.id ?? product.id}
                     product={product}
-                    inCart={cartQuantities.get(product.id) ?? 0}
+                    inCart={countInCart(product, cartQuantities)}
                     canAdd={canAdd}
                     justAdded={recentlyAdded === product.id}
                     onAdd={onAdd}
@@ -116,7 +116,16 @@ export function ProductList({
   );
 }
 
-/** One product in the grid, whose photo and name open its page, with its price, what's left and a button that adds it */
+/** How many the cart holds of the listing's product, or of all its family's */
+function countInCart({ id, family }: Listing, cartQuantities: Map<string, number>): number {
+  return (family?.products ?? [id]).reduce((count, productId) => count + (cartQuantities.get(productId) ?? 0), 0);
+}
+
+/**
+ * One listing in the grid, whose photo and name open its page, with its price and what's left. A
+ * product has a button that adds it, but a family has a link, since which of its products to add
+ * is chosen on the page.
+ */
 function ProductCard({
   product,
   inCart,
@@ -124,7 +133,7 @@ function ProductCard({
   justAdded,
   onAdd,
 }: {
-  product: Product;
+  product: Listing;
   inCart: number;
   canAdd: boolean;
   justAdded: boolean;
@@ -151,14 +160,29 @@ function ProductCard({
         <h3 className="m-0 text-base font-medium">
           <a href={productPath(product.id)} className="text-ink no-underline hover:text-accent">{product.name}</a>
         </h3>
-        <p className="m-0 whitespace-nowrap">{formatMoney(product.price)}</p>
+        <p className="m-0 whitespace-nowrap">
+          {product.family?.pricesDiffer ? t("products.priceFrom", { price: formatMoney(product.price) }) : formatMoney(product.price)}
+        </p>
       </div>
+      {product.family !== null && (
+        <p className="m-0 text-sm text-muted">
+          {product.family.options.map(({ name, count }) => t("products.optionCount", { name, values: count })).join(" · ")}
+        </p>
+      )}
       <p className="m-0 text-sm text-muted">
         {product.available === 0 ? t("products.outOfStock") : t("products.inStock", { count: product.available })}
         {inCart > 0 && ` · ${t("products.countInCart", { count: inCart })}`}
       </p>
       <div className="mt-auto">
-        {product.available === 0 ? (
+        {product.family !== null ? (
+          <a
+            href={productPath(product.id)}
+            className={`${buttonClass("secondary")} no-underline`}
+            aria-label={t("products.chooseOptionsOf", { name: product.name })}
+          >
+            {t("products.chooseOptions")}
+          </a>
+        ) : product.available === 0 ? (
           <ActionButton variant="secondary" disabled aria-label={t("products.itemOutOfStock", { name: product.name })}>
             {t("products.outOfStock")}
           </ActionButton>

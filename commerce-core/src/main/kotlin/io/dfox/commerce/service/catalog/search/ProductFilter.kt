@@ -14,6 +14,9 @@ import io.dfox.commerce.validation.ValidationError
  */
 @ConsistentCopyVisibility
 data class ProductFilter private constructor(val byAttribute: Map<AttributeId, Set<AttributeValue>>) {
+    fun matches(attributes: ProductAttributes): Boolean =
+        byAttribute.all { (id, picked) -> attributes.byAttribute[id].orEmpty().any { it in picked } }
+
     companion object {
         /** The filter that every product matches, for a list with nothing picked */
         val NONE = ProductFilter(emptyMap())

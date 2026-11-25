@@ -362,6 +362,131 @@ abstract class SearchIndexContract {
         }
     }
 
+    @Test
+    fun testAGroupedSearchGivesOneDocumentOfEachGroup() = runBlocking {
+        putAll(listOf(member("1", "lead"), member("2", "lead"), document("3"), member("4", "hoodie")))
+
+        val found = index.find("", BY_NAME, after = null, limit = 10, grouped = true).ids
+
+        // The hoodie's key comes before the rest, which start "key"
+        assertEquals(3, found.size)
+        assertEquals("4", found.first())
+        assertEquals(1, found.count { it in setOf("1", "2") })
+        assertTrue("3" in found)
+        assertEquals(4, find("").size)
+    }
+
+    @Test
+    fun testAGroupIsFoundByTheDocumentThatMatches() = runBlocking {
+        putAll(
+            listOf(
+                member("1", "lead", text = listOf("Lead, black"), facets = mapOf(COLOR to setOf("Black"))),
+                member("2", "lead", text = listOf("Lead, red"), facets = mapOf(COLOR to setOf("Red")))
+            )
+        )
+
+        assertEquals(listOf("2"), index.find("red", BY_NAME, after = null, limit = 10, grouped = true).ids)
+        assertEquals(
+            listOf("1"),
+            index.find("lead", BY_NAME, after = null, limit = 10, mapOf(COLOR to setOf("Black")), grouped = true).ids
+        )
+    }
+
+    @Test
+    fun testAGroupMustHaveOneDocumentThatMatchesEveryFilter() = runBlocking {
+        putAll(
+            listOf(
+                member("1", "hoodie", facets = mapOf(COLOR to setOf("Black"), MATERIAL to setOf("Cotton"))),
+                member("2", "hoodie", facets = mapOf(COLOR to setOf("Red"), MATERIAL to setOf("Leather")))
+            )
+        )
+        val filters = mapOf(COLOR to setOf("Black"), MATERIAL to setOf("Leather"))
+
+        assertEquals(emptyList(), index.find("", BY_NAME, after = null, limit = 10, filters, grouped = true).ids)
+    }
+
+    @Test
+    fun testGroupedPagesGiveEachGroupOnceAndCountGroupsInThem() = runBlocking {
+        putAll((1..5).flatMap { group -> (1..3).map { member("$group-$it", "group $group") } })
+
+        val pages = groupedPages("", size = 2)
+
+        assertEquals(listOf(2, 2, 1), pages.map { it.size })
+        assertEquals((1..5).map { "$it" }, pages.flatten().map { it.substringBefore("-") })
+    }
+
+    @Test
+    fun testAGroupMatchedByItsTextIsNotGivenAgainByItsBody() = runBlocking {
+        putAll(
+            (1..4).flatMap { group ->
+                listOf(
+                    member("$group-text", "group $group", text = listOf("lamp")),
+                    member("$group-body", "group $group", body = listOf("A lamp"))
+                )
+            } + (5..7).map { group -> member("$group-body", "group $group", body = listOf("A lamp")) }
+        )
+
+        val pages = groupedPages("lamp", size = 2)
+
+        assertEquals(
+            listOf(listOf("1-text", "2-text"), listOf("3-text", "4-text"), listOf("5-body", "6-body"), listOf("7-body")),
+            pages
+        )
+    }
+
+    @Test
+    fun testGroupsWithTheSameKeyArePagedByTheirIds() = runBlocking {
+        putAll((1..4).map { document("$it", sortKeys = keys("same")) })
+
+        assertEquals(listOf(listOf("1", "2", "3"), listOf("4")), groupedPages("", size = 3))
+    }
+
+    @Test
+    fun testAGroupCountsOnceForEachValueOneOfItsDocumentsHas() = runBlocking {
+        putAll(
+            listOf(
+                member("1", "hoodie", facets = mapOf(COLOR to setOf("Black"), MATERIAL to setOf("Cotton"))),
+                member("2", "hoodie", facets = mapOf(COLOR to setOf("Red"), MATERIAL to setOf("Cotton"))),
+                document("3", facets = mapOf(COLOR to setOf("Red")))
+            )
+        )
+
+        assertEquals(
+            mapOf(
+                COLOR to listOf(FacetCount("Red", 2), FacetCount("Black", 1)),
+                MATERIAL to listOf(FacetCount("Cotton", 1))
+            ),
+            index.countFacets("", filters = emptyMap(), limit = 10)
+        )
+    }
+
+    /** Every page of a grouped search for [text], [size] groups at a time */
+    private suspend fun groupedPages(text: String, size: Int): List<List<String>> {
+        val pages = mutableListOf<List<String>>()
+        var after: SearchCursor? = null
+        do {
+            val page = index.find(text, BY_NAME, after, size, grouped = true)
+            pages += page.ids
+            after = page.next
+        } while (after != null)
+        return pages
+    }
+
+    // One of a group's documents, all of which have the same keys
+    private fun member(
+        id: String,
+        group: String,
+        text: List<String> = emptyList(),
+        body: List<String> = emptyList(),
+        facets: Map<String, Set<String>> = emptyMap()
+    ) = document(
+        id,
+        text = text,
+        sortKeys = keys(group),
+        facets = facets,
+        body = body
+    ).copy(group = group)
+
     private suspend fun find(text: String, sort: String = BY_NAME, filters: Map<String, Set<String>> = emptyMap()): List<String> =
         index.find(text, sort, after = null, limit = 10, filters).ids
 

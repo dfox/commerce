@@ -75,6 +75,14 @@ class ProductFamilyRepositoryTest {
     }
 
     @Test
+    fun testFindByIdsLeavesOutAFamilyThatDoesNotExist() = runBlocking {
+        val created = created()
+        repository.save(created).unwrap()
+
+        assertEquals(setOf(created.familyId), repository.findByIds(setOf(created.familyId, ProductFamilyId.random())).keys)
+    }
+
+    @Test
     fun testOnlyOneOfManyConcurrentProductsGetsTheSameValues() = runBlocking {
         val created = created()
         repository.save(created).unwrap()

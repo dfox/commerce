@@ -14,6 +14,20 @@ export type Product = {
   photos: Photo[];
 };
 
+// Matches Listing.kt on the server: one entry of the shop's list, which is a product or a whole
+// family. A family's has the ID and photos of the product showing for it, its own name, the lowest
+// of its prices and how many are available of them all.
+export type Listing = Product & {
+  family: {
+    id: string;
+    // The IDs of its products
+    products: string[];
+    pricesDiffer: boolean;
+    // How many values its products have for each attribute they differ by
+    options: { attributeId: string; name: string; count: number }[];
+  } | null;
+};
+
 // Matches ProductDetails.kt on the server: a product as its own page shows it, with its attributes
 export type ProductDetails = Product & { attributes: ProductAttribute[] };
 

@@ -6,7 +6,7 @@ import kotlin.uuid.Uuid
 
 /**
  * An attribute the product list can be narrowed by, with its [name] in the language the client
- * asked for. Each value's count is how many products have it, counting what's picked for the other
+ * asked for. Each value's count is how many listings have it, a family being one, counting what's picked for the other
  * attributes but not for this one.
  */
 data class Facet(

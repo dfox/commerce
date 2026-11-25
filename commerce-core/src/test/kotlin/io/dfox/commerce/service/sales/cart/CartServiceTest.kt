@@ -5,6 +5,11 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.catalog.family.ProductFamily
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
+import io.dfox.commerce.domain.catalog.family.ProductFamilyRepository
+import io.dfox.commerce.domain.catalog.family.VariantValues
+import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.catalog.attribute.Attribute
@@ -72,6 +77,7 @@ class CartServiceTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val cartRepository = mockk<CartRepository>()
     private val productRepository = mockk<ProductRepository>()
+    private val productFamilyRepository = mockk<ProductFamilyRepository>()
     private val attributeRepository = mockk<AttributeRepository>()
     private val productSearch = mockk<ProductSearch>()
     private val inventory = mockk<Inventory>()
@@ -84,6 +90,7 @@ class CartServiceTest {
         CartService(
             cartRepository,
             productRepository,
+            productFamilyRepository,
             attributeRepository,
             productSearch,
             inventory,
@@ -112,6 +119,8 @@ class CartServiceTest {
         coEvery { cartRepository.save(capture(cartSaves)) } returns Ok(Unit)
         coEvery { checkoutRepository.findOpen(any()) } returns null
         coEvery { checkoutRepository.save(capture(checkoutSaves)) } returns Ok(Unit)
+        coEvery { productFamilyRepository.findByIds(emptySet()) } returns emptyMap()
+        coEvery { attributeRepository.findByIds(emptySet()) } returns emptyMap()
         catalogHas(productA, productB)
         available(productA.id to 10, productB.id to 10)
     }
@@ -189,35 +198,110 @@ class CartServiceTest {
     }
 
     @Test
-    fun testFindProductsShowsTheProductsTheSearchFoundWithWhatInventoryHasAvailable() = runBlocking {
+    fun testFindListingsShowsTheProductsTheSearchFoundWithWhatInventoryHasAvailable() = runBlocking {
         val unstocked = newProduct(ProductId.random(), "Unstocked")
         catalogHas(productA, productB, unstocked)
         available(productA.id to 6, productB.id to 10)
-        coEvery { productSearch.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, null, Page.SIZE) } returns
+        coEvery { productSearch.searchListings(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, null, Page.SIZE) } returns
             Page(listOf(productB.id, unstocked.id, productA.id), next = null)
 
-        val found = service.findProducts(SortLanguage.ENGLISH).items
+        val found = service.findListings(SortLanguage.ENGLISH).items
 
         assertEquals(listOf(productB.id to 10, unstocked.id to 0, productA.id to 6), found.map { it.product.id to it.available })
     }
 
     @Test
-    fun testFindProductsAsksTheSearchInTheReadersLanguageForWhatTheyPicked() = runBlocking {
+    fun testFindListingsAsksTheSearchInTheReadersLanguageForWhatTheyPicked() = runBlocking {
         val query = ProductQuery.of("lamp").unwrap()
         val filter = ProductFilter.of(mapOf(AttributeId.random() to listOf("Blue"))).unwrap()
-        coEvery { productSearch.search(query, filter, SortLanguage.SPANISH, null, Page.SIZE) } returns Page(emptyList(), next = null)
+        coEvery { productSearch.searchListings(query, filter, SortLanguage.SPANISH, null, Page.SIZE) } returns Page(emptyList(), next = null)
 
-        val _ = service.findProducts(SortLanguage.SPANISH, query, filter)
+        val _ = service.findListings(SortLanguage.SPANISH, query, filter)
 
-        coVerifyCalled { productSearch.search(query, filter, SortLanguage.SPANISH, null, Page.SIZE) }
+        coVerifyCalled { productSearch.searchListings(query, filter, SortLanguage.SPANISH, null, Page.SIZE) }
     }
 
     @Test
-    fun testFindProductsLeavesOutAProductTheCatalogDoesNotHave() = runBlocking {
-        coEvery { productSearch.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, null, Page.SIZE) } returns
+    fun testFindListingsLeavesOutAProductTheCatalogDoesNotHave() = runBlocking {
+        coEvery { productSearch.searchListings(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, null, Page.SIZE) } returns
             Page(listOf(productA.id, ProductId.random()), next = null)
 
-        assertEquals(listOf(productA.id), service.findProducts(SortLanguage.ENGLISH).items.map { it.product.id })
+        assertEquals(listOf(productA.id), service.findListings(SortLanguage.ENGLISH).items.map { it.product.id })
+    }
+
+    // The family of black and red leads, whose first is the black one
+    private val color = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Color"), at).unwrap())
+    private val newFamily = ProductFamily.applyCreate(
+        ProductFamily.create(ProductFamilyId.random(), mapOf("en" to ProductTextInput("Lead", "A lead")), listOf(color.id), at).unwrap()
+    )
+    private val black = newProduct(ProductId.random(), "Lead, Black", priceMinorUnits = 1500)
+    private val red = newProduct(ProductId.random(), "Lead, Red", priceMinorUnits = 1250)
+    private val blackLead = black.inFamily("Black")
+    private val redLead = red.inFamily("Red")
+    private val leads = listOf(black to "Black", red to "Red").fold(newFamily) { family, (product, value) ->
+        family.applyEvent(checkNotNull(family.addProduct(product.id, valuesOf(value), at).unwrap()))
+    }
+
+    private fun valuesOf(value: String) = VariantValues.parse(mapOf(color.id to value)).unwrap()
+
+    private fun Product.inFamily(value: String) = applyEvent(checkNotNull(joinFamily(newFamily.id, valuesOf(value), at).unwrap()))
+
+    private fun catalogHasLeads() {
+        coEvery { productFamilyRepository.findByIds(setOf(leads.id)) } returns mapOf(leads.id to leads)
+        coEvery { attributeRepository.findByIds(setOf(color.id)) } returns mapOf(color.id to color)
+        available(black.id to 2, red.id to 3)
+    }
+
+    @Test
+    fun testAFamilyIsOneListingOfAllItsProductsThatShowsTheFirst() = runBlocking {
+        catalogHas(blackLead, redLead)
+        catalogHasLeads()
+        coEvery { productSearch.searchListings(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, null, Page.SIZE) } returns
+            Page(listOf(redLead.id), next = null)
+
+        val listing = service.findListings(SortLanguage.ENGLISH).items.single()
+
+        assertEquals(
+            ListingView(blackLead, available = 5, FamilyListing(leads, listOf(blackLead, redLead), listOf(OptionCount(color, 2)))),
+            listing
+        )
+        assertEquals(redLead.price, listing.family?.lowestPrice)
+        assertEquals(true, listing.family?.pricesDiffer)
+    }
+
+    @Test
+    fun testAFamilyShowsTheFirstProductWithThePickedValue() = runBlocking {
+        val filter = ProductFilter.of(mapOf(color.id to listOf("Red"))).unwrap()
+        catalogHas(blackLead, redLead)
+        catalogHasLeads()
+        coEvery { productSearch.searchListings(ProductQuery.EVERY, filter, SortLanguage.ENGLISH, null, Page.SIZE) } returns
+            Page(listOf(redLead.id), next = null)
+
+        assertEquals(redLead, service.findListings(SortLanguage.ENGLISH, filter = filter).items.single().product)
+    }
+
+    @Test
+    fun testAProductThatHasNotJoinedItsFamilyYetIsNotCountedInIt() = runBlocking {
+        catalogHas(blackLead, red)
+        catalogHasLeads()
+        coEvery { productSearch.searchListings(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, null, Page.SIZE) } returns
+            Page(listOf(blackLead.id, red.id), next = null)
+
+        val (family, alone) = service.findListings(SortLanguage.ENGLISH).items
+
+        assertEquals(listOf(blackLead), family.family?.products)
+        assertEquals(2, family.available)
+        assertEquals(ListingView(red, available = 3, family = null), alone)
+    }
+
+    @Test
+    fun testAFamilyTheSearchStillHasTwiceIsListedOnce() = runBlocking {
+        catalogHas(blackLead, redLead)
+        catalogHasLeads()
+        coEvery { productSearch.searchListings(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, null, Page.SIZE) } returns
+            Page(listOf(redLead.id, blackLead.id), next = null)
+
+        assertEquals(1, service.findListings(SortLanguage.ENGLISH).items.size)
     }
 
     @Test

@@ -33,6 +33,12 @@ import java.net.http.HttpResponse
  * Facets are nested documents, each a field and a value, so that each facet's values can be
  * counted on their own, and a filter on one facet only matches values of that facet.
  *
+ * A grouped search collapses each group's hits into one. A group can have hits at both ranks, and
+ * a page that starts after the first would collapse only what's left, and give the group again. So
+ * a grouped page drops any group it finds by its body that also has a match by its text, which an
+ * earlier page gave. The page's place is part of its query, rather than a `search_after`, which
+ * can't be relied on with a collapse.
+ *
  * The index is made the first time it's used, with a mapping that refuses any field it doesn't
  * list. Its orders are added to the mapping each time, so a new one can be added, though the
  * documents written before it have no key for it until the index is rebuilt.
@@ -109,7 +115,8 @@ class OpenSearchIndex(
         sort: String,
         after: SearchCursor?,
         limit: Int,
-        filters: Map<String, Set<String>>
+        filters: Map<String, Set<String>>,
+        grouped: Boolean
     ): SearchPage {
         if (sort !in sorts) {
             throw IllegalArgumentException("Not one of the index's sorts: $sort")
@@ -118,6 +125,9 @@ class OpenSearchIndex(
             throw IllegalArgumentException("A page must hold at least one document, not $limit")
         }
         ensureCreated()
+        if (grouped) {
+            return findGroups(text, sort, after, limit, filters)
+        }
         val search = json.createObjectNode()
             .put("size", limit + 1)
             .put("_source", false)
@@ -147,6 +157,89 @@ class OpenSearchIndex(
             SearchPage(hits.map { it.id }, null)
         }
     }
+
+    private suspend fun findGroups(
+        text: String,
+        sort: String,
+        after: SearchCursor?,
+        limit: Int,
+        filters: Map<String, Set<String>>
+    ): SearchPage {
+        // One more than a page, to know whether there's another
+        val wanted = limit + 1
+        val found = mutableListOf<GroupHit>()
+        var place = after
+        do {
+            val hits = groupsAfter(
+                text,
+                sort,
+                place,
+                wanted,
+                filters
+            )
+            // With no place, one collapse saw every hit, so it took each group's best
+            found += if (place == null) hits else withoutEarlierGroups(hits, text, filters)
+            place = hits.lastOrNull()?.place
+        } while (found.size < wanted && hits.size == wanted)
+
+        val page = found.take(limit)
+        return SearchPage(page.map { it.id }, if (found.size > limit) page.last().place else null)
+    }
+
+    /** Up to [size] groups with hits after [place], each with the best of those hits */
+    private suspend fun groupsAfter(
+        text: String,
+        sort: String,
+        place: SearchCursor?,
+        size: Int,
+        filters: Map<String, Set<String>>
+    ): List<GroupHit> {
+        val search = json.createObjectNode()
+            .put("size", size)
+            .put("_source", false)
+            .set<ObjectNode>("query", filtered(queryOf(text, sort, place), filters))
+            .set<ObjectNode>("collapse", json.createObjectNode().put("field", "group"))
+            .set<ObjectNode>(
+                "sort",
+                json.createArrayNode().add(
+                    json.createObjectNode().put("_score", "desc")
+                ).add(ascending("sorts.$sort")).add(ascending("group"))
+            )
+        return send("POST", "/_search", json.writeValueAsString(search)).path("hits").path("hits").map { hit ->
+            val (score, key, group) = hit.path("sort").toList()
+            GroupHit(hit.path("_id").asText(), SearchCursor(score.asDouble().toInt(), key.asText(), group.asText()))
+        }
+    }
+
+    /** [hits] without those found by their body whose group [text] also matches by its text, so was given already */
+    private suspend fun withoutEarlierGroups(
+        hits: List<GroupHit>,
+        text: String,
+        filters: Map<String, Set<String>>
+    ): List<GroupHit> {
+        val byBody = hits.filter { it.place.rank == SearchIndex.BODY_RANK }.map { it.place.id }
+        if (byBody.isEmpty()) {
+            return hits
+        }
+        val inGroups = json.createObjectNode().set<ObjectNode>(
+            "terms",
+            json.createObjectNode().set("group", json.valueToTree(byBody))
+        )
+        val matches = allOf(json.createArrayNode().add(inGroups).add(byText(SearchText.normalize(text), SearchText.words(text))))
+        val search = json.createObjectNode()
+            .put("size", byBody.size)
+            .put("_source", false)
+            .set<ObjectNode>("query", filtered(matches, filters))
+            .set<ObjectNode>("collapse", json.createObjectNode().put("field", "group"))
+            .set<ObjectNode>("sort", json.createArrayNode().add(ascending("group")))
+        val earlier = send("POST", "/_search", json.writeValueAsString(search)).path("hits").path("hits")
+            .map { hit -> hit.path("sort").first().asText() }
+            .toSet()
+        return hits.filterNot { it.place.rank == SearchIndex.BODY_RANK && it.place.id in earlier }
+    }
+
+    /** The hit that a grouped search gave for a group, whose [place] has the group's ID */
+    private data class GroupHit(val id: String, val place: SearchCursor)
 
     /**
      * Counts in one search, with no hits. The facets not filtered on are counted once, narrowed by
@@ -217,6 +310,50 @@ class OpenSearchIndex(
         return json.createObjectNode().set("dis_max", json.createObjectNode().set("queries", ranked))
     }
 
+    /** What [queryOf] matches after [place] in the order of [sort], among the groups, or all of it if it's null */
+    private fun queryOf(text: String, sort: String, place: SearchCursor?): ObjectNode {
+        if (place == null) {
+            return queryOf(text)
+        }
+        val query = SearchText.normalize(text)
+        val byText =
+            if (query.isEmpty()) json.createObjectNode().set("match_all", json.createObjectNode())
+            else byText(query, SearchText.words(text))
+        val bodyWords = SearchText.bodyWords(text)
+        val isAfter = isAfter(sort, place)
+        val ranked = json.createArrayNode()
+        if (place.rank == SearchIndex.TEXT_RANK) {
+            ranked.add(scored(allOf(json.createArrayNode().add(byText).add(isAfter)), SearchIndex.TEXT_RANK))
+        }
+        if (bodyWords.isNotEmpty()) {
+            val byBodyAlone = json.createObjectNode().set<ObjectNode>(
+                "bool",
+                json.createObjectNode()
+                    .set<ObjectNode>("must", json.createArrayNode().add(byBody(bodyWords)).apply {
+                        // Those found by their bodies start again at the top of the order
+                        if (place.rank == SearchIndex.BODY_RANK) add(isAfter)
+                    })
+                    .set("must_not", byText)
+            )
+            ranked.add(scored(byBodyAlone, SearchIndex.BODY_RANK))
+        }
+        // A place that only a made-up cursor could give can leave nothing to match
+        return if (ranked.isEmpty) {
+            json.createObjectNode().set("match_none", json.createObjectNode())
+        }
+        else {
+            json.createObjectNode().set("dis_max", json.createObjectNode().set("queries", ranked))
+        }
+    }
+
+    /** Whether a document's key for [sort], then its group, come after [place]'s */
+    private fun isAfter(sort: String, place: SearchCursor): ObjectNode =
+        anyOf(
+            json.createArrayNode()
+                .add(greaterThan("sorts.$sort", place.sortKey))
+                .add(allOf(json.createArrayNode().add(term("sorts.$sort", place.sortKey)).add(greaterThan("group", place.id))))
+        )
+
     /**
      * Whether [query] starts a keyword, or each of [words] starts a word. A query with no words
      * matches by keyword alone, since a bool query with no clauses would match everything.
@@ -240,6 +377,9 @@ class OpenSearchIndex(
         }
         return json.createObjectNode().set("bool", json.createObjectNode().set("must", must))
     }
+
+    private fun allOf(must: JsonNode): ObjectNode =
+        json.createObjectNode().set("bool", json.createObjectNode().set("must", must))
 
     private fun anyOf(should: JsonNode): ObjectNode =
         json.createObjectNode().set(
@@ -314,9 +454,11 @@ class OpenSearchIndex(
             .set<ObjectNode>("nested", json.createObjectNode().put("path", "facets"))
             .set("aggs", json.createObjectNode().set(name, inner))
 
-    // A keyword's key order is by its bytes
+    // Each value's groups are counted from its documents, outside the facets nested in them. OpenSearch
+    // counts distinct values closely rather than exactly once there are thousands. A keyword's key
+    // order is by its bytes.
     private fun values(limit: Int): ObjectNode =
-        json.createObjectNode().set(
+        json.createObjectNode().set<ObjectNode>(
             "terms",
             json.createObjectNode()
                 .put("field", "facets.value")
@@ -324,13 +466,27 @@ class OpenSearchIndex(
                 .set(
                     "order",
                     json.createArrayNode()
-                        .add(json.createObjectNode().put("_count", "desc"))
+                        .add(json.createObjectNode().put("$DOCUMENTS>$GROUPS", "desc"))
                         .add(json.createObjectNode().put("_key", "asc"))
                 )
+        ).set(
+            "aggs",
+            json.createObjectNode().set(
+                DOCUMENTS,
+                json.createObjectNode()
+                    .set<ObjectNode>("reverse_nested", json.createObjectNode())
+                    .set(
+                        "aggs",
+                        json.createObjectNode().set(
+                            GROUPS,
+                            json.createObjectNode().set("cardinality", json.createObjectNode().put("field", "group"))
+                        )
+                    )
+            )
         )
 
     private fun countsOf(values: JsonNode): List<FacetCount> =
-        values.path("buckets").map { bucket -> FacetCount(bucket.path("key").asText(), bucket.path("doc_count").asInt()) }
+        values.path("buckets").map { bucket -> FacetCount(bucket.path("key").asText(), bucket.path(DOCUMENTS).path(GROUPS).path("value").asInt()) }
 
     private fun prefix(field: String, value: String): ObjectNode =
         json.createObjectNode().set("prefix", json.createObjectNode().put(field, value))
@@ -338,12 +494,16 @@ class OpenSearchIndex(
     private fun term(field: String, value: String): ObjectNode =
         json.createObjectNode().set("term", json.createObjectNode().put(field, value))
 
+    private fun greaterThan(field: String, value: String): ObjectNode =
+        json.createObjectNode().set("range", json.createObjectNode().set(field, json.createObjectNode().put("gt", value)))
+
     private fun ascending(field: String): ObjectNode = json.createObjectNode().put(field, "asc")
 
     /** What OpenSearch keeps of [document]: only what's searched and sorted by */
     private fun sourceOf(document: SearchDocument): ObjectNode =
         json.createObjectNode()
             .put("id", document.id)
+            .put("group", document.group)
             .set<ObjectNode>("keywords", json.valueToTree(document.keywords.map(SearchText::normalize)))
             .set<ObjectNode>("words", json.valueToTree(document.text.flatMap(SearchText::words).toSet()))
             .set<ObjectNode>("body", json.valueToTree(document.body.flatMap(SearchText::bodyWords).toSet()))
@@ -371,6 +531,7 @@ class OpenSearchIndex(
         val sortFields = json.createObjectNode().apply { sorts.forEach { sort -> set<JsonNode>(sort, keyword) } }
         val properties = json.createObjectNode()
             .set<ObjectNode>("id", keyword)
+            .set<ObjectNode>("group", keyword)
             .set<ObjectNode>("keywords", keyword)
             .set<ObjectNode>("words", keyword)
             .set<ObjectNode>("body", keyword)
@@ -428,8 +589,9 @@ class OpenSearchIndex(
 
         const val ALREADY_EXISTS = "resource_already_exists_exception"
 
-        // The mark that the index has been built from everything
-        const val BUILT = "built"
+        // The mark that the index has been built from everything. An index built before documents had
+        // groups has another, so it's built again.
+        const val BUILT = "built-with-groups"
 
         // A cap on how many facets are counted, far more than a shop has attributes
         const val MAX_FACETS = 1000
@@ -437,5 +599,7 @@ class OpenSearchIndex(
         const val UNFILTERED = "unfiltered"
         const val FILTERED = "filtered-"
         const val NESTED = "nested"
+        const val DOCUMENTS = "documents"
+        const val GROUPS = "groups"
     }
 }

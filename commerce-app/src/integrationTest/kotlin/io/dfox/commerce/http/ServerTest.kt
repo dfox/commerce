@@ -5,6 +5,8 @@ import io.dfox.commerce.infrastructure.productRepository
 import io.dfox.commerce.infrastructure.cartRepository
 import io.dfox.commerce.infrastructure.messaging.topics
 import io.dfox.commerce.infrastructure.TestServers
+import io.dfox.commerce.domain.catalog.published.ProductTextInput
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.operations.deadletter.DeadLetter
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
@@ -73,7 +75,7 @@ import io.dfox.commerce.api.Checkout as ApiCheckout
 import io.dfox.commerce.api.CheckoutItem as ApiCheckoutItem
 import io.dfox.commerce.api.Event as ApiEvent
 import io.dfox.commerce.api.Money as ApiMoney
-import io.dfox.commerce.api.Product as ApiProduct
+import io.dfox.commerce.api.Listing as ApiListing
 import io.dfox.commerce.api.ProductDetails as ApiProductDetails
 import io.dfox.commerce.api.Photo as ApiPhoto
 import io.dfox.commerce.domain.catalog.photo.pngBytes
@@ -156,7 +158,7 @@ class ServerTest {
     }
 
     /**
-     * An index whose searches first wait until [search]'s subscription has handled every product
+     * An index whose searches first wait until [search]'s subscriptions have handled every product and family
      * saved so far, and the index shows what it wrote. It runs in the background, and tests list products straight after
      * saving them, which the shop's own lag would otherwise make a race.
      */
@@ -170,7 +172,8 @@ class ServerTest {
             sort: String,
             after: SearchCursor?,
             limit: Int,
-            filters: Map<String, Set<String>>
+            filters: Map<String, Set<String>>,
+            grouped: Boolean
         ): SearchPage {
             catchUp()
             return delegate.find(
@@ -178,7 +181,8 @@ class ServerTest {
                 sort,
                 after,
                 limit,
-                filters
+                filters,
+                grouped
             )
         }
 
@@ -189,7 +193,7 @@ class ServerTest {
 
         private suspend fun catchUp() {
             withTimeout(10.seconds) {
-                while (search.subscription.progress().backlog > 0) {
+                while (search.subscription.progress().backlog > 0 || search.familySubscription.progress().backlog > 0) {
                     delay(10.milliseconds)
                 }
             }
@@ -263,7 +267,7 @@ class ServerTest {
         commerceObjectMapper.readValue(bodyAsText(), jacksonTypeRef<ApiPage<T>>())
 
     // Each test has fewer products than a page holds, so the first page has them all
-    private suspend fun HttpResponse.toProducts(): List<ApiProduct> = toPage<ApiProduct>().items
+    private suspend fun HttpResponse.toProducts(): List<ApiListing> = toPage<ApiListing>().items
 
     private suspend fun HttpResponse.toCart(): ApiCart = jacksonObjectMapper()
         .registerModule(commerceJacksonModule)
@@ -372,14 +376,15 @@ class ServerTest {
         val names = products.map { it.name }
         assertEquals(names.sortedBy { it.lowercase() }, names)
         assertEquals(
-            ApiProduct(
+            ApiListing(
                 id = product.value,
                 sku = "sku456",
                 name = "Gadget",
                 description = "A handy gadget",
                 price = ApiMoney("10.00", "USD"),
                 available = 0,
-                photos = emptyList()
+                photos = emptyList(),
+                family = null
             ),
             products.single { it.id == product.value }
         )
@@ -692,6 +697,33 @@ class ServerTest {
             """[{"attributeId":"${color.id}","name":"Color","values":[""" +
                 """{"value":"Blue","count":1,"picked":true},{"value":"Red","count":1,"picked":false}]}]""",
             facets
+        )
+    }
+
+    @Test
+    fun `a family is listed once and counted once beside what it's narrowed by`() = serverTest { dependencies ->
+        val color = createAttribute("""{"names":{"en":"Color","es":"Color"}}""")
+        val colorId = AttributeId(color.id)
+        val black = ProductId.random()
+        val red = ProductId.random()
+        dependencies.saveProduct(black, "Lead, Black")
+        dependencies.saveProduct(red, "Lead, Red")
+        val families = dependencies.productFamilyService
+        val created = families.create(mapOf("en" to ProductTextInput("Zebra Lead", "A lead")), listOf(colorId)).unwrap()
+        val withBlack = families.addProduct(created.id, created.version, black, mapOf(colorId to "Black")).unwrap()
+        val _ = families.addProduct(created.id, withBlack.version, red, mapOf(colorId to "Red")).unwrap()
+
+        val listed = client.get("/products") { parameter("q", "zebra") }.toProducts()
+        val picked = client.get("/products") { parameter("attribute", "${color.id}:Red") }.toProducts()
+        val facets = client.get("/products/facets") { parameter("q", "zebra") }
+
+        assertEquals(listOf("Zebra Lead" to black.value), listed.map { it.name to it.id })
+        assertEquals(listOf(black.value, red.value), listed.single().family?.products)
+        assertEquals(listOf("Zebra Lead" to red.value), picked.map { it.name to it.id })
+        assertEquals(
+            """[{"attributeId":"${color.id}","name":"Color","values":[""" +
+                """{"value":"Black","count":1,"picked":false},{"value":"Red","count":1,"picked":false}]}]""",
+            facets.bodyAsText()
         )
     }
 

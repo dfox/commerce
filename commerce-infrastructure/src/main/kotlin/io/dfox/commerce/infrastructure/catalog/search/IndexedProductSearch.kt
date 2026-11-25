@@ -1,6 +1,9 @@
 package io.dfox.commerce.infrastructure.catalog.search
 
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.getOrThrow
 import com.github.michaelbull.result.map
 import com.github.michaelbull.result.onErr
@@ -8,11 +11,16 @@ import com.github.michaelbull.result.toResultOr
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.attribute.AttributeValue
+import io.dfox.commerce.domain.catalog.family.ProductFamily
+import io.dfox.commerce.domain.catalog.family.ProductFamilyEvent
+import io.dfox.commerce.domain.catalog.family.ProductFamilyRepository
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.product.ProductEvent
+import io.dfox.commerce.domain.catalog.product.ProductJoinedFamily
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.infrastructure.messaging.DeadLetterRecorder
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.LogRecord
@@ -21,8 +29,10 @@ import io.dfox.commerce.infrastructure.search.SearchCursor
 import io.dfox.commerce.infrastructure.search.SearchDocument
 import io.dfox.commerce.infrastructure.search.SearchIndex
 import io.dfox.commerce.infrastructure.search.SearchText
+import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.catalog.search.AttributeValueCount
+import io.dfox.commerce.service.catalog.search.ListingCursor
 import io.dfox.commerce.service.catalog.search.ProductCursor
 import io.dfox.commerce.service.catalog.search.ProductFilter
 import io.dfox.commerce.service.catalog.search.ProductQuery
@@ -38,6 +48,12 @@ import kotlin.uuid.Uuid
  * delivered again, a rebuild that overlaps the subscription, and two nodes that both handle a
  * stream while it moves can only write a version again, never undo a later one.
  *
+ * A family's products are a group in the index, which is how a listing stands for all of them, and
+ * a product's document has its family's text as well as its own. So a family's events write its
+ * products again, and a document's version is the product's and the family's together. Neither
+ * ever goes down, so the later of two writes has the higher. Two writes can have the same one, from a product
+ * and its family changing at once, and then either can be kept.
+ *
  * Products are never deleted, so a rebuild writes each one over the index as it is, and leaves
  * nothing behind that should have gone. It reads the whole topic on the node it was asked of, but
  * only acts on each product's creation, loading products a batch at a time, so it holds no more
@@ -45,7 +61,9 @@ import kotlin.uuid.Uuid
  */
 class IndexedProductSearch(
     private val products: EventLog<ProductEvent>,
+    private val families: EventLog<ProductFamilyEvent>,
     private val productRepository: ProductRepository,
+    private val familyRepository: ProductFamilyRepository,
     private val index: SearchIndex,
     private val serviceLog: ServiceLog,
     deadLetters: DeadLetterRecorder = DeadLetterRecorder.NONE
@@ -58,6 +76,10 @@ class IndexedProductSearch(
 
     val subscription = Subscription("product-search", products, serviceLog, deadLetters) { event ->
         indexChanged(event)
+    }
+
+    val familySubscription = Subscription("product-search-families", families, serviceLog, deadLetters) { event ->
+        indexFamily(event)
     }
 
     override suspend fun search(
@@ -77,6 +99,27 @@ class IndexedProductSearch(
         return Page(
             items = found.ids.map(::productIdOf),
             next = found.next?.let { ProductCursor(it.rank, it.sortKey, productIdOf(it.id)) }
+        )
+    }
+
+    override suspend fun searchListings(
+        query: ProductQuery,
+        filter: ProductFilter,
+        language: SortLanguage,
+        after: ListingCursor?,
+        size: Int
+    ): Page<ProductId, ListingCursor> {
+        val found = index.find(
+            text = query.text,
+            sort = listingSortKey(language),
+            after = after?.let { SearchCursor(it.rank, it.key, it.listingId.toString()) },
+            limit = size,
+            filters = facetsOf(filter.byAttribute),
+            grouped = true
+        )
+        return Page(
+            items = found.ids.map(::productIdOf),
+            next = found.next?.let { ListingCursor(it.rank, it.sortKey, Uuid.parse(it.id)) }
         )
     }
 
@@ -127,11 +170,32 @@ class IndexedProductSearch(
     }
 
     /** Writes the product that [event] changed as its copy has it, once the copy has the event */
-    private suspend fun indexChanged(event: ProductEvent): Result<Unit, ProductCopyBehind> =
+    private suspend fun indexChanged(event: ProductEvent): Result<Unit, ServiceError> =
         productRepository.findById(event.productId)
             ?.takeIf { product -> product.version >= event.sequenceNumber }
             .toResultOr { ProductCopyBehind(event.productId, event.sequenceNumber) }
-            .map { product -> index.put(documentOf(product)) }
+            .andThen { product ->
+                val family = product.familyId?.let { familyRepository.findById(it) }
+                if (event is ProductJoinedFamily && family?.has(product) != true) {
+                    // The family listed it before it joined, so this copy of the family is behind
+                    Err(ProductFamilyCopyBehind(event.familyId))
+                }
+                else {
+                    Ok(index.put(documentOf(product, family)))
+                }
+            }
+            .onErr { error -> serviceLog.recordError(error) }
+
+    /** Writes the products of the family that [event] changed, once the family's copy has the event */
+    private suspend fun indexFamily(event: ProductFamilyEvent): Result<Unit, ServiceError> =
+        familyRepository.findById(event.familyId)
+            ?.takeIf { family -> family.version >= event.sequenceNumber }
+            .toResultOr { ProductFamilyCopyBehind(event.familyId) }
+            .map { family ->
+                // A product that hasn't joined yet is written when it does
+                val products = productRepository.findByIds(family.products.map { it.productId }.toSet()).values.filter(family::has)
+                index.putAll(products.map { product -> documentOf(product, family) })
+            }
             .onErr { error -> serviceLog.recordError(error) }
 
     /**
@@ -147,26 +211,35 @@ class IndexedProductSearch(
         if (missing.isNotEmpty()) {
             throw IllegalStateException("Products created in ${products.name} have no copy: $missing")
         }
-        index.putAll(found.values.map(::documentOf))
+        val familiesById = familyRepository.findByIds(found.values.mapNotNull { it.familyId }.toSet())
+        index.putAll(found.values.map { product -> documentOf(product, product.familyId?.let { familiesById[it] }) })
         return found.size
     }
 
     /**
-     * Each product is found by its SKU, and its names and descriptions in every language, and
-     * placed in each order by its name in that language, with its SKU after it so that products
-     * with the same name keep a fixed order
+     * Each product is found by its SKU, and its own and its family's names and descriptions in
+     * every language. It's placed in each order of products by its name in that language, with its
+     * SKU after it so that products with the same name keep a fixed order, and in each order of
+     * listings by its family's, or by its own if it's in none. [family] is the one it names, which
+     * it's only in once the family lists it.
      */
-    private fun documentOf(product: Product): SearchDocument {
+    private fun documentOf(product: Product, family: ProductFamily?): SearchDocument {
+        val joined = family?.takeIf { it.has(product) }
+        val translations = listOfNotNull(product.translations, joined?.translations)
         return SearchDocument(
             id = product.id.toString(),
-            version = product.version.toLong(),
+            version = product.version.toLong() + (family?.version ?: 0),
             keywords = listOf(product.sku.value),
-            text = product.translations.byLocale.values.map { it.name },
-            body = product.translations.byLocale.values.map { it.description },
+            text = translations.flatMap { it.byLocale.values }.map { it.name },
+            body = translations.flatMap { it.byLocale.values }.map { it.description },
             facets = facetsOf(product.attributes.byAttribute),
             sortKeys = SortLanguage.entries.associate { language ->
                 sortKey(language) to sortValue(product, language)
-            }
+            } + SortLanguage.entries.associate { language ->
+                listingSortKey(language) to
+                    (joined?.let { sortValue(it.translations, it.id.toString(), language) } ?: sortValue(product, language))
+            },
+            group = joined?.id?.toString() ?: product.id.toString()
         )
     }
 
@@ -196,22 +269,22 @@ class IndexedProductSearch(
             }
 
     companion object {
-        /** The orders an index must keep for products, one for each language */
-        val SORTS: Set<String> = SortLanguage.entries.map(::sortKey).toSet()
+        /** The orders an index must keep, for products and for listings in each language */
+        val SORTS: Set<String> = SortLanguage.entries.flatMap { listOf(sortKey(it), listingSortKey(it)) }.toSet()
 
         private fun sortKey(language: SortLanguage): String = language.locale.toLanguageTag()
 
-        private fun sortValue(
-            product: Product,
-            sortLanguage: SortLanguage
-        ): String {
-            val nameInLanguage = sortLanguage.nameIn(product.translations)
-            return SearchText
-                .normalize(nameInLanguage) + SKU_SEPARATOR + product.sku
-        }
+        private fun listingSortKey(language: SortLanguage): String = "listing-${sortKey(language)}"
+
+        private fun sortValue(product: Product, language: SortLanguage): String =
+            sortValue(product.translations, product.sku.value, language)
+
+        /** By the name in [language], then [tieBreak] */
+        private fun sortValue(translations: ProductTranslations, tieBreak: String, language: SortLanguage): String =
+            SearchText.normalize(language.nameIn(translations)) + TIE_SEPARATOR + tieBreak
 
         // Sorts before any character a name has, so "Lamp" comes before "Lamp shade"
-        private const val SKU_SEPARATOR = "\u0001"
+        private const val TIE_SEPARATOR = "\u0001"
 
         private const val BATCH_SIZE = 100
     }

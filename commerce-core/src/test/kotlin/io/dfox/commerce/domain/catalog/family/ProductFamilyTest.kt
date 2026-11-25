@@ -3,15 +3,18 @@ package io.dfox.commerce.domain.catalog.family
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.product.newProduct
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class ProductFamilyTest {
@@ -116,6 +119,16 @@ class ProductFamilyTest {
         }
 
         assertEquals(ProductFamilyFull(id, ProductFamily.MAX_PRODUCTS), full.addProduct(lead, black, at).getError())
+    }
+
+    @Test
+    fun testAProductIsInTheFamilyOnlyWhenBothSaySo() {
+        val product = newProduct(lead)
+        val joined = product.applyEvent(assertNotNull(product.joinFamily(id, black, at).unwrap()))
+
+        assertTrue(withBlack.has(joined))
+        assertFalse(withBlack.has(product))
+        assertFalse(family.has(joined))
     }
 
     @Test

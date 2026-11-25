@@ -7,7 +7,7 @@ import io.dfox.commerce.domain.catalog.published.ProductId
 /**
  * Where products are found by SKU, name or description, narrowed by their attributes, and listed
  * by name. It's
- * a read model kept up to date from the products topic, so it can be thrown away and built again
+ * a read model kept up to date from the products and product families topics, so it can be thrown away and built again
  * at any time. It only finds
  * IDs: whoever shows the products loads them, so what's shown is never out of date, even though
  * the search can lag the products saved.
@@ -29,10 +29,25 @@ interface ProductSearch {
     ): Page<ProductId, ProductCursor>
 
     /**
-     * How many of the products that [query] matches have each value of each attribute. Each
+     * Up to [size] of the listings that [query] and [filter] match, as [search] finds products,
+     * each as the ID of one of its products. A listing is a family, or a product that's in none,
+     * and it's found if one of its products matches both. It comes as high as the best of its
+     * products does, in order of the family's name.
+     */
+    suspend fun searchListings(
+        query: ProductQuery,
+        filter: ProductFilter,
+        language: SortLanguage,
+        after: ListingCursor?,
+        size: Int
+    ): Page<ProductId, ListingCursor>
+
+    /**
+     * How many of the listings that [query] matches have each value of each attribute, which a
+     * family does if one of its products that matches has it. Each
      * attribute's counts are narrowed by what [filter] picks for the other attributes, but not by
-     * what it picks for that one, so a value says how many products picking it as well would give.
-     * Each attribute has up to [limit] values, those most products have first, then by value. A
+     * what it picks for that one, so a value says how many listings picking it as well would give.
+     * Each attribute has up to [limit] values, those most listings have first, then by value. A
      * value no product has isn't counted, and an attribute no product has isn't either.
      */
     suspend fun countValues(query: ProductQuery, filter: ProductFilter, limit: Int): Map<AttributeId, List<AttributeValueCount>>

@@ -24,6 +24,9 @@ class StreamsProductFamilyRepository(private val aggregates: StreamsAggregates) 
 
     override suspend fun findById(id: ProductFamilyId): ProductFamily? = aggregates.find(spec, id.toString())
 
+    override suspend fun findByIds(ids: Set<ProductFamilyId>): Map<ProductFamilyId, ProductFamily> =
+        ids.mapNotNull { id -> aggregates.find(spec, id.toString()) }.associateBy { it.id }
+
     override suspend fun save(event: ProductFamilyEvent): Result<Unit, ProductFamilyRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)

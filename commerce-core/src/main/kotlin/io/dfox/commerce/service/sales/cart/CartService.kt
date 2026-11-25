@@ -22,9 +22,12 @@ import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.ServiceEvent
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.findEvery
-import io.dfox.commerce.service.findPage
+import io.dfox.commerce.domain.catalog.attribute.Attribute
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
-import io.dfox.commerce.service.catalog.search.ProductCursor
+import io.dfox.commerce.domain.catalog.family.ProductFamily
+import io.dfox.commerce.domain.catalog.family.ProductFamilyRepository
+import io.dfox.commerce.service.catalog.search.ListingCursor
 import io.dfox.commerce.service.catalog.search.ProductFilter
 import io.dfox.commerce.service.catalog.search.ProductQuery
 import io.dfox.commerce.service.catalog.search.ProductSearch
@@ -35,6 +38,7 @@ import io.dfox.commerce.service.sales.checkout.releaseEndedCheckout
 class CartService(
     private val cartRepository: CartRepository,
     private val productRepository: ProductRepository,
+    private val productFamilyRepository: ProductFamilyRepository,
     private val attributeRepository: AttributeRepository,
     private val productSearch: ProductSearch,
     private val inventory: Inventory,
@@ -49,34 +53,70 @@ class CartService(
     }
 
     /**
-     * A page of the products that [query] and [filter] match, in order of their names in
-     * [language], after [after] or from the first, with how many of each are available. The search
-     * can be a moment behind the catalog, but each product is as the catalog has it now.
+     * A page of the listings that [query] and [filter] match, in order of their names in
+     * [language], after [after] or from the first. A family is one listing, which shows its first
+     * product that [filter] matches. The search can be a moment behind the catalog, but each
+     * listing is as the catalog has it now.
      */
-    suspend fun findProducts(
+    suspend fun findListings(
         language: SortLanguage,
         query: ProductQuery = ProductQuery.EVERY,
         filter: ProductFilter = ProductFilter.NONE,
-        after: ProductCursor? = null
-    ): Page<ProductView, ProductCursor> {
-        val products = productSearch.findPage(
-            productRepository,
+        after: ListingCursor? = null
+    ): Page<ListingView, ListingCursor> {
+        val found = productSearch.searchListings(
             query,
             filter,
             language,
-            after
+            after,
+            size = Page.SIZE
         )
-        val availability = findAvailability(products.items.map { it.id }.toSet())
+        // One the search found that the catalog doesn't have is left out, as ProductSearch.findPage leaves it out
+        val products = productRepository.findByIds(found.items.toSet())
+        val families = productFamilyRepository.findByIds(products.values.mapNotNull { it.familyId }.toSet())
+        val members = productRepository.findByIds(families.values.flatMap { family -> family.products.map { it.productId } }.toSet())
+        val attributes = attributeRepository.findByIds(families.values.flatMap { it.attributes }.toSet())
+        val availability = findAvailability(products.keys + members.keys)
 
-        return products.map { product ->
-            ProductView(product, availability.getValue(product.id))
+        val listings = found.items.mapNotNull { products[it] }.map { product ->
+            val family = product.familyId?.let { families[it] }?.takeIf { it.has(product) }
+            if (family == null) {
+                ListingView(product, availability.getValue(product.id), family = null)
+            }
+            else {
+                val listing = listingOf(family, members, attributes)
+                ListingView(
+                    product = listing.products.firstOrNull { filter.matches(it.attributes) } ?: product,
+                    available = listing.products.sumOf { availability.getValue(it.id) },
+                    family = listing
+                )
+            }
         }
+        // A product that joined a family a moment ago can still be found on its own as well
+        return Page(listings.distinctBy { it.family?.family?.id ?: it.product.id }, found.next)
+    }
+
+    /** [family] with those of [members] that are in it, whose attributes are among [attributes], since none is ever deleted */
+    private fun listingOf(
+        family: ProductFamily,
+        members: Map<ProductId, Product>,
+        attributes: Map<AttributeId, Attribute>
+    ): FamilyListing {
+        val products = family.products.mapNotNull { members[it.productId] }.filter { family.has(it) }
+        return FamilyListing(
+            family,
+            products,
+            options = family.attributes.map { id ->
+                val values = products.mapNotNull { family.valuesOf(it.id)?.byAttribute?.get(id) }.toSet()
+                OptionCount(attributes.getValue(id), values.size)
+            }
+        )
     }
 
     /**
-     * Each attribute that the products [query] matches have, with how many have each value, as
+     * Each attribute that the products [query] matches have, with how many listings have each value, as
      * [ProductSearch.countValues] counts them, so a shopper can see what picking one would give.
-     * Every value [filter] picks is listed, with 0 if no product has it, so it can be unpicked. An
+     * Every value [filter] picks is listed, with 0 if no listing has it, so it can be unpicked. An
      * attribute that doesn't exist, which only a made-up filter could name, is left out.
      */
     suspend fun findFacets(query: ProductQuery, filter: ProductFilter): List<FacetView> {

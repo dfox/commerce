@@ -21,6 +21,7 @@ import io.dfox.commerce.domain.payments.PaymentFailed
 import io.dfox.commerce.domain.payments.PaymentUnavailable
 import io.dfox.commerce.domain.payments.PaymentVoided
 import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.service.catalog.search.ListingCursor
 import io.dfox.commerce.service.catalog.search.ProductCursor
 import io.dfox.commerce.domain.sales.order.OrderCursor
 import io.dfox.commerce.domain.sales.published.OrderId
@@ -202,9 +203,11 @@ class ApiMappingTest {
         val order = OrderCursor(Instant.parse("2026-01-01T12:00:00.123456789Z"), OrderId.random())
         // A key holds spaces, and characters that sort before them
         val product = ProductCursor(rank = 2, key = "desk lamp\u0001LAMP-01", productId = ProductId.random())
+        val listing = ListingCursor(rank = 1, key = "dog lead\u0001x", listingId = ProductId.random().value)
 
         assertEquals(order, orderCursor(order.toApi()))
         assertEquals(product, productCursor(product.toApi()))
+        assertEquals(listing, listingCursor(listing.toApi()))
     }
 
     @Test
@@ -213,6 +216,7 @@ class ApiMappingTest {
             assertNull(orderCursor(cursor), cursor)
             // The last decodes as "no space", whose first word isn't a rank
             assertNull(productCursor(cursor), cursor)
+            assertNull(listingCursor(cursor), cursor)
         }
     }
 }

@@ -19,7 +19,10 @@ import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.catalog.photo.Photo
 import io.dfox.commerce.domain.catalog.photo.pngBytes
+import io.dfox.commerce.domain.catalog.family.ProductFamily
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
 import io.dfox.commerce.domain.catalog.product.Product
+import io.dfox.commerce.domain.catalog.product.newProduct
 import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -55,6 +58,9 @@ import io.dfox.commerce.service.coVerifyCalled
 import io.dfox.commerce.service.sales.cart.CartItemView
 import io.dfox.commerce.service.sales.cart.CartServiceError
 import io.dfox.commerce.service.sales.cart.CartView
+import io.dfox.commerce.service.sales.cart.FamilyListing
+import io.dfox.commerce.service.sales.cart.ListingView
+import io.dfox.commerce.service.sales.cart.OptionCount
 import io.dfox.commerce.service.sales.cart.ProductView
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError
 import io.dfox.commerce.service.sales.checkout.CheckoutView
@@ -83,9 +89,11 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import io.dfox.commerce.api.Cart as ApiCart
 import io.dfox.commerce.api.Checkout as ApiCheckout
-import io.dfox.commerce.api.Money as ApiMoney
 import io.dfox.commerce.api.Page as ApiPage
-import io.dfox.commerce.api.Product as ApiProduct
+import io.dfox.commerce.api.Listing as ApiListing
+import io.dfox.commerce.api.ListingFamily as ApiListingFamily
+import io.dfox.commerce.api.ListingOption as ApiListingOption
+import io.dfox.commerce.api.Money as ApiMoney
 
 /** What each of the shop's routes asks of the services, and how it answers, with the services mocked */
 class ShopRoutingTest {
@@ -213,14 +221,53 @@ class ShopRoutingTest {
     @Test
     fun testProductsAreFoundInTheReadersOrderWithWhatTheyAskedFor() = routeTest {
         val query = ProductQuery.of("lamp").unwrap()
-        coEvery { services.cartService.findProducts(SortLanguage.SPANISH, query, ProductFilter.NONE, null) } returns
-            Page(listOf(ProductView(lamp, available = 3)), next = null)
+        coEvery { services.cartService.findListings(SortLanguage.SPANISH, query, ProductFilter.NONE, null) } returns
+            Page(listOf(ListingView(lamp, available = 3, family = null)), next = null)
 
         val response = client.get("/products?q=lamp") { header(HttpHeaders.AcceptLanguage, "es") }
 
         assertEquals(HttpStatusCode.OK, response.status)
-        val products = commerceObjectMapper.readValue(response.bodyAsText(), jacksonTypeRef<ApiPage<ApiProduct>>())
+        val products = commerceObjectMapper.readValue(response.bodyAsText(), jacksonTypeRef<ApiPage<ApiListing>>())
         assertEquals(listOf("Lámpara" to 3), products.items.map { it.name to it.available })
+    }
+
+    @Test
+    fun testAFamilyIsListedByItsOwnNameWithItsLowestPriceAndOptions() = routeTest {
+        val color = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Color", "es" to "Tono"), at).unwrap())
+        val dear = newProduct(ProductId.random(), "Lamp, Black", priceMinorUnits = 1500)
+        val cheap = newProduct(ProductId.random(), "Lamp, Red", priceMinorUnits = 1250)
+        val family = ProductFamily.applyCreate(
+            ProductFamily.create(
+                ProductFamilyId.random(),
+                mapOf("en" to ProductTextInput("Lamp", "A lamp"), "es" to ProductTextInput("Lámpara", "Una lámpara")),
+                listOf(color.id),
+                at
+            ).unwrap()
+        )
+        val listing = ListingView(dear, available = 5, FamilyListing(family, listOf(dear, cheap), listOf(OptionCount(color, 2))))
+        coEvery { services.cartService.findListings(SortLanguage.SPANISH, ProductQuery.EVERY, ProductFilter.NONE, null) } returns
+            Page(listOf(listing), next = null)
+
+        val response = client.get("/products") { header(HttpHeaders.AcceptLanguage, "es") }
+
+        assertEquals(
+            ApiListing(
+                id = dear.id.value,
+                sku = dear.sku.value,
+                name = "Lámpara",
+                description = "Una lámpara",
+                price = ApiMoney("12.50", "USD"),
+                available = 5,
+                photos = emptyList(),
+                family = ApiListingFamily(
+                    id = family.id.value,
+                    products = listOf(dear.id.value, cheap.id.value),
+                    pricesDiffer = true,
+                    options = listOf(ApiListingOption(color.id.value, "Tono", 2))
+                )
+            ),
+            commerceObjectMapper.readValue(response.bodyAsText(), jacksonTypeRef<ApiPage<ApiListing>>()).items.single()
+        )
     }
 
     @Test
@@ -297,8 +344,8 @@ class ShopRoutingTest {
 
     @Test
     fun testAMalformedAcceptLanguageHeaderFallsBackToTheDefaultRatherThanFailing() = routeTest {
-        coEvery { services.cartService.findProducts(SortLanguage.ENGLISH, ProductQuery.EVERY, ProductFilter.NONE, null) } returns
-            Page(listOf(ProductView(lamp, available = 3)), next = null)
+        coEvery { services.cartService.findListings(SortLanguage.ENGLISH, ProductQuery.EVERY, ProductFilter.NONE, null) } returns
+            Page(listOf(ListingView(lamp, available = 3, family = null)), next = null)
 
         val response = client.get("/products") { header(HttpHeaders.AcceptLanguage, "not a range!!") }
 

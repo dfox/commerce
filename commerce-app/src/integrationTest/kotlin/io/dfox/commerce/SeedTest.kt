@@ -48,7 +48,7 @@ class SeedTest {
         val listed = generateSequence(dependencies.adminService.findProducts(SortLanguage.ENGLISH)) { page ->
             page.next?.let { next -> runBlocking { dependencies.adminService.findProducts(SortLanguage.ENGLISH, after = next) } }
         }.flatMap { it.items }.toList()
-        val mugs = dependencies.cartService.findProducts(SortLanguage.SPANISH, ProductQuery.of("taza gres").unwrap()).items
+        val mugs = dependencies.cartService.findListings(SortLanguage.SPANISH, ProductQuery.of("taza gres").unwrap()).items
 
         assertEquals(Fixtures.products.size + catalog.products.size, listed.size)
         assertEquals(6, mugs.size)

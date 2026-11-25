@@ -192,9 +192,9 @@ Two products in a family can't both be the black one. That's a rule across produ
 
 The product's side is `Product.familyId`. `joinFamily` gives `ProductJoinedFamily`, which also sets the family's values among the product's attributes, so the two start out the same. A product only ever joins one family, and another is refused with `ProductInAnotherFamily`.
 
-That makes putting a product in a family two saves, and `ProductFamilyService.addProduct` does the family's first, since it's the one that can refuse. A request that stops between them leaves a family listing a product that hasn't joined it. So a product counts as in a family only when both say so. Adding it again finishes the job: the family answers that it lists the product already, with no event, and the product joins. If the product joined another family in the meantime, it refuses, and the family stops listing it with `ProductFamilyProductRemoved`, which frees its values. Until somebody tries again, the values stay taken.
+That makes putting a product in a family two saves, and `ProductFamilyService.addProduct` does the family's first, since it's the one that can refuse. A request that stops between them leaves a family listing a product that hasn't joined it. So a product counts as in a family only when both say so, which `ProductFamily.has` checks. Adding it again finishes the job: the family answers that it lists the product already, with no event, and the product joins. If the product joined another family in the meantime, it refuses, and the family stops listing it with `ProductFamilyProductRemoved`, which frees its values. Until somebody tries again, the values stay taken.
 
-Nothing in the shop or the admin page makes families yet. An entity's log shows them, as it does every aggregate.
+The shop's list shows a family as one listing, as [Listing a family once](search.md#listing-a-family-once) explains. Nothing in the shop or the admin page makes families yet. An entity's log shows them, as it does every aggregate.
 
 ## Photos
 

@@ -46,6 +46,10 @@ interface SearchIndex {
      * All of it ignores case and accents. A document matches [filters] if, for each facet, it has
      * one of the facet's values, and a facet given no values doesn't narrow anything.
      *
+     * If it's [grouped], it gives one of each group's documents that match, at the best rank any of
+     * them has, and a group that one page gave is never given again by a later one. Which of them
+     * it gives isn't said.
+     *
      * @throws IllegalArgumentException if [sort] isn't one of [sorts], or [limit] is less than 1
      */
     suspend fun find(
@@ -53,14 +57,15 @@ interface SearchIndex {
         sort: String,
         after: SearchCursor?,
         limit: Int,
-        filters: Map<String, Set<String>> = emptyMap()
+        filters: Map<String, Set<String>> = emptyMap(),
+        grouped: Boolean = false
     ): SearchPage
 
     /**
-     * How many of the documents that [text] matches, at either rank, have each value of each facet, as [find]
-     * matches them. Each facet's counts are narrowed by every one of [filters] but its own, so a
-     * value of a facet that's filtered on says how many documents adding it would give. Each facet
-     * has up to [limit] values, those with the most documents first, then by their UTF-8 bytes,
+     * How many groups of the documents that [text] matches, at either rank, have each value of each facet, as [find]
+     * matches them. A group has a value if one document that matches does, and counts once. Each facet's counts are narrowed by every one of [filters] but its own, so a
+     * value of a facet that's filtered on says how many groups adding it would give. Each facet
+     * has up to [limit] values, those with the most groups first, then by their UTF-8 bytes,
      * and a value no document has isn't counted.
      *
      * @throws IllegalArgumentException if [limit] is less than 1

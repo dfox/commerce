@@ -8,8 +8,10 @@ import io.dfox.commerce.domain.sales.order.OrderCursor
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.service.backoffice.EntityHistoryCursor
 import io.dfox.commerce.service.backoffice.ProductHistoryCursor
+import io.dfox.commerce.service.catalog.search.ListingCursor
 import io.dfox.commerce.service.catalog.search.ProductCursor
 import io.dfox.commerce.service.reporting.ProductSalesCursor
+import io.dfox.commerce.validation.uuid
 import java.util.Base64
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -34,14 +36,28 @@ internal fun decode(cursor: String): String? =
         null
     }
 
+fun ListingCursor.toApi(): String = encode("$rank $key $listingId")
+
+/** The listing's place in [cursor], or null if it can't be read, as [productCursor] reads one */
+fun listingCursor(cursor: String): ListingCursor? =
+    placeIn(cursor)?.let { (rank, key, id) ->
+        uuid(id).getOr(null)?.let { listingId -> ListingCursor(rank, key, listingId) }
+    }
+
 fun ProductCursor.toApi(): String = encode("$rank $key $productId")
 
+/** The product's place in [cursor], or null if it can't be read */
+fun productCursor(cursor: String): ProductCursor? =
+    placeIn(cursor)?.let { (rank, key, id) ->
+        ProductId.of(id).getOr(null)?.let { productId -> ProductCursor(rank, key, productId) }
+    }
+
 /**
- * The product's place in [cursor], or null if it can't be read. Its key can hold spaces, but its
+ * The rank, key and ID in [cursor], or null if it can't be read. The key can hold spaces, but the
  * rank and ID can't, so the rank is whatever comes before the first one, and the ID whatever
  * follows the last.
  */
-fun productCursor(cursor: String): ProductCursor? =
+private fun placeIn(cursor: String): Triple<Int, String, String>? =
     decode(cursor)?.let { text ->
         val first = text.indexOf(' ')
         val last = text.lastIndexOf(' ')
@@ -50,9 +66,7 @@ fun productCursor(cursor: String): ProductCursor? =
         }
         else {
             text.substring(0, first).toIntOrNull()?.let { rank ->
-                ProductId.of(text.substring(last + 1)).getOr(null)?.let { productId ->
-                    ProductCursor(rank, text.substring(first + 1, last), productId)
-                }
+                Triple(rank, text.substring(first + 1, last), text.substring(last + 1))
             }
         }
     }

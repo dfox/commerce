@@ -12,9 +12,9 @@ import io.dfox.commerce.api.ChangeStock
 import io.dfox.commerce.api.Checkout
 import io.dfox.commerce.api.CompleteCheckout
 import io.dfox.commerce.api.Facet
+import io.dfox.commerce.api.Listing
 import io.dfox.commerce.api.Messaging
 import io.dfox.commerce.api.Page
-import io.dfox.commerce.api.Product
 import io.dfox.commerce.api.SalesSummary
 import io.dfox.commerce.api.UpdateCartItemQuantity
 import io.dfox.commerce.api.UpdateProduct
@@ -48,7 +48,7 @@ data class Refusal(val status: Int, val code: String?)
  */
 class Shop(private val client: HttpClient, private val stats: Stats, private val language: String = "en") {
 
-    suspend fun findProducts(query: String = "", attributes: List<String> = emptyList(), after: String? = null): Result<Page<Product>, Refusal> =
+    suspend fun findProducts(query: String = "", attributes: List<String> = emptyList(), after: String? = null): Result<Page<Listing>, Refusal> =
         send("GET", "/products") {
             query.takeIf { it.isNotBlank() }?.let { parameter("q", it) }
             attributes.forEach { parameter("attribute", it) }

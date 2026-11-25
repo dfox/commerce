@@ -109,7 +109,9 @@ class Dependencies(
 
     val productSearch = IndexedProductSearch(
         products = topics.products,
+        families = topics.productFamilies,
         productRepository,
+        familyRepository = productFamilyRepository,
         index = searchIndex,
         serviceLog = serviceLog("product-search"),
         deadLetters = deadLetterRecorder
@@ -118,6 +120,7 @@ class Dependencies(
     val cartService = CartService(
         cartRepository,
         productRepository,
+        productFamilyRepository,
         attributeRepository,
         productSearch,
         inventory,
@@ -150,7 +153,8 @@ class Dependencies(
             subscription("sales-from-payments", topics.payments, returnService::handle),
             // The processor's webhooks, which finish a sale whose request stopped after paying
             subscription("sales-from-payment-webhooks", topics.paymentWebhooks, checkoutService::handle),
-            productSearch.subscription
+            productSearch.subscription,
+            productSearch.familySubscription
         ),
         deadLetters = deadLetterRepository
     )
