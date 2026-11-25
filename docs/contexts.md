@@ -8,7 +8,7 @@ In a store, "product" means different things to different people. To the catalog
 
 | Context | Domain packages | What it knows |
 |---|---|---|
-| Catalog | `catalog.product`, `catalog.attribute`, `catalog.showcase`, `catalog.published` | What the store sells: SKUs, names and descriptions in each language, attributes and their values, and prices, with every version, and the showcases that feature some of them |
+| Catalog | `catalog.product`, `catalog.attribute`, `catalog.family`, `catalog.showcase`, `catalog.published` | What the store sells: SKUs, names and descriptions in each language, attributes and their values, and prices, with every version, the families that some of them are versions of one thing in, and the showcases that feature some of them |
 | Inventory | `inventory`, `inventory.published` | How much of each product is on hand and held. A `Reservation` holds stock for an opaque holder until a time, and returned stock comes back under a `RestockId`. It knows nothing about carts, checkouts, prices or orders. |
 | Sales | `sales.cart`, `sales.checkout`, `sales.order` | Shopping, buying and returning: carts, the `Checkout` that fixes prices and decides whether a purchase can go ahead, and orders with their returns |
 | Payments | `payments` | Taking and refunding money, in the language of card processors' APIs |

@@ -4,6 +4,7 @@ import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.map
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.attribute.AttributeValue
+import io.dfox.commerce.domain.catalog.family.VariantValues
 import io.dfox.commerce.validation.ValidationError
 import io.dfox.commerce.validation.collect
 import io.dfox.commerce.validation.forField
@@ -43,6 +44,10 @@ data class ProductAttributes private constructor(
                 }
             ) { pairs -> ProductAttributes(pairs.filter { (_, valid) -> valid.isNotEmpty() }.toMap()) }
     }
+
+    /** These with each of [values] as the only one for its attribute */
+    fun withValues(values: VariantValues): ProductAttributes =
+        ProductAttributes(byAttribute + values.byAttribute.mapValues { (_, value) -> setOf(value) })
 
     /** The values as they'd be given, for a product to check again */
     fun toInput(): Map<AttributeId, List<String>> =

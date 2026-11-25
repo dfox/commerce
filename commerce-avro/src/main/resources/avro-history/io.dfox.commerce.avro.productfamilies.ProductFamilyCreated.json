@@ -1,0 +1,46 @@
+[ {
+  "type" : "record",
+  "name" : "ProductFamilyCreated",
+  "namespace" : "io.dfox.commerce.avro.productfamilies",
+  "doc" : "A family's first event, whose sequence number is always 0. Its text is keyed by language tag,\nand its attributes are in the order a shopper chooses them.",
+  "fields" : [ {
+    "name" : "familyId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "translations",
+    "type" : {
+      "type" : "map",
+      "values" : {
+        "type" : "record",
+        "name" : "ProductText",
+        "namespace" : "io.dfox.commerce.avro",
+        "doc" : "A product's name and description in one language",
+        "fields" : [ {
+          "name" : "name",
+          "type" : "string"
+        }, {
+          "name" : "description",
+          "type" : "string"
+        } ]
+      }
+    }
+  }, {
+    "name" : "attributes",
+    "type" : {
+      "type" : "array",
+      "items" : {
+        "type" : "string",
+        "logicalType" : "uuid"
+      }
+    }
+  } ]
+} ]

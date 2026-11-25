@@ -13,6 +13,7 @@ fun TestServers.topics(sweeper: Sweeper = SoleSweeper): Topics =
         orders = log(TopicSpecs.orders),
         products = log(TopicSpecs.products),
         attributes = log(TopicSpecs.attributes),
+        productFamilies = log(TopicSpecs.productFamilies),
         showcases = log(TopicSpecs.showcases),
         stock = log(TopicSpecs.stock),
         reservations = log(TopicSpecs.reservations),

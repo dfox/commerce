@@ -46,4 +46,13 @@ protocol Products {
         @logicalType("timestamp-nanos") long createdAt;
         array<uuid> photos;
     }
+
+    /** Holds all the product's attributes, with its family's values for it, by attribute ID */
+    record ProductJoinedFamily {
+        uuid productId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid familyId;
+        map<array<string>> attributes;
+    }
 }

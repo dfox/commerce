@@ -17,9 +17,32 @@ class GeneratedImages(private val directory: Path) {
     fun imageFor(sku: String): ByteArray? =
         directory.resolve("images/$sku.png").takeIf { image -> image.exists() }?.readBytes()
 
-    /** Writes the prompt that the script draws [product]'s image from */
+    /**
+     * Writes the prompt that the script draws [product]'s image from: what the product is, then
+     * [STYLE], so that every product looks as if it was photographed for the same shop
+     */
     fun writePrompt(product: FixtureProduct) {
         val prompts = directory.resolve("prompts").createDirectories()
-        prompts.resolve(product.sku).writeText("${product.name} - ${product.description}")
+        prompts.resolve(product.sku).writeText(promptFor(product))
+    }
+
+    companion object {
+        /**
+         * The shop's look: its photos sit on a light grey like the theme's surface colour, with
+         * nothing else in them, so a grid of them reads as one catalogue. The colour is in words,
+         * since an image model reads words, not hex codes.
+         */
+        const val STYLE =
+            "The product alone, centred, on a plain, seamless, very light warm grey background, " +
+                "with a soft, natural drop shadow beneath it. Soft, diffused studio lighting. " +
+                "Minimal, clean, high-end e-commerce catalogue style, square. " +
+                "No text, no logos, no people, no other objects."
+
+        /**
+         * The prompt for [product]. The description says what it's like, but its jokes aren't
+         * meant to be drawn, so the name comes first, as what the photograph is of.
+         */
+        fun promptFor(product: FixtureProduct): String =
+            "Studio product photograph of ${product.name}. ${product.description} $STYLE"
     }
 }

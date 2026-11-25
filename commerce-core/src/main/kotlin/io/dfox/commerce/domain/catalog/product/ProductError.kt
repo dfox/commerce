@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain.catalog.product
 
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
 import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -34,3 +35,6 @@ data class PhotoOrderMismatch(
     val photos: List<PhotoId>,
     val requested: List<PhotoId>
 ): ProductError
+
+/** The product joined [familyId] before, and a product is only ever in one family */
+data class ProductInAnotherFamily(val productId: ProductId, val familyId: ProductFamilyId): ProductError

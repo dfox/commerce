@@ -227,6 +227,10 @@ function VersionDetails({ entity }: { entity: EntityVersion }) {
                     </div>
                   )),
             ],
+            [
+              t("entityLog.fields.family"),
+              entity.familyId === null ? none : <EntityLink target={{ kind: "families", id: entity.familyId }} />,
+            ],
           ]}
         />
       );
@@ -238,6 +242,35 @@ function VersionDetails({ entity }: { entity: EntityVersion }) {
             [
               t("entityLog.fields.names"),
               Object.entries(entity.names).map(([tag, name]) => <div key={tag}>{tag}: {name}</div>),
+            ],
+            [t("entityLog.fields.createdAt"), time(entity.createdAt)],
+          ]}
+        />
+      );
+    case "ProductFamily":
+      return (
+        <Fields
+          fields={[
+            [t("entityLog.fields.name"), entity.name],
+            [t("entityLog.fields.description"), entity.description],
+            [
+              t("entityLog.fields.attributes"),
+              entity.attributes.map((attributeId) => (
+                <div key={attributeId}>
+                  <EntityLink target={{ kind: "attributes", id: attributeId }} />
+                </div>
+              )),
+            ],
+            [
+              t("entityLog.fields.products"),
+              entity.products.length === 0
+                ? none
+                : entity.products.map(({ productId, values }) => (
+                    <div key={productId}>
+                      <EntityLink target={{ kind: "products", id: productId }} />:{" "}
+                      {entity.attributes.map((attributeId) => values[attributeId]).join(", ")}
+                    </div>
+                  )),
             ],
             [t("entityLog.fields.createdAt"), time(entity.createdAt)],
           ]}

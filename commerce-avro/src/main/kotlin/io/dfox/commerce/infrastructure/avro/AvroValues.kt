@@ -6,6 +6,7 @@ import com.github.michaelbull.result.mapError
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.attribute.AttributeNames
+import io.dfox.commerce.domain.catalog.family.VariantValues
 import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.catalog.published.ProductText
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
@@ -89,6 +90,23 @@ internal fun Map<String, List<String>>.toAttributes(): Result<ProductAttributes,
         }
         ProductAttributes.parse(byAttribute)
             .mapError { errors -> EventDecodeFailed("Invalid attributes: $errors") }
+            .bind()
+    }
+
+/** A variant's value for each attribute, keyed by the attribute's ID */
+internal fun VariantValues.toAvro(): Map<String, String> =
+    byAttribute.entries.associate { (id, value) -> id.toString() to value.value }
+
+internal fun Map<String, String>.toVariantValues(): Result<VariantValues, EventDecodeFailed> =
+    binding {
+        val byAttribute = entries.associate { (id, value) ->
+            val validId = AttributeId.of(id)
+                .mapError { error -> EventDecodeFailed("Invalid attribute ID $id: $error") }
+                .bind()
+            validId to value
+        }
+        VariantValues.parse(byAttribute)
+            .mapError { errors -> EventDecodeFailed("Invalid variant values: $errors") }
             .bind()
     }
 

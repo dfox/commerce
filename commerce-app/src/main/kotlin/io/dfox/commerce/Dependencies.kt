@@ -4,6 +4,8 @@ import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.composite.CompositeMeterRegistry
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.attribute.StreamsAttributeRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.catalog.family.StreamsProductFamilyRepository
+import io.dfox.commerce.service.catalog.family.ProductFamilyService
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.showcase.StreamsShowcaseRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.sales.cart.StreamsCartRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.sales.checkout.StreamsCheckoutRepository
@@ -24,6 +26,7 @@ import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
 import io.dfox.commerce.domain.sales.order.OrderRepository
 import io.dfox.commerce.domain.payments.PaymentProcessor
 import io.dfox.commerce.domain.catalog.attribute.AttributeRepository
+import io.dfox.commerce.domain.catalog.family.ProductFamilyRepository
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseRepository
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.catalog.photo.PhotoStore
@@ -81,6 +84,7 @@ class Dependencies(
     val cartRepository: CartRepository = StreamsCartRepository(aggregates),
     val productRepository: ProductRepository = StreamsProductRepository(aggregates),
     val attributeRepository: AttributeRepository = StreamsAttributeRepository(aggregates),
+    val productFamilyRepository: ProductFamilyRepository = StreamsProductFamilyRepository(aggregates),
     val showcaseRepository: ShowcaseRepository = StreamsShowcaseRepository(aggregates),
     val inventoryRepository: InventoryRepository = StreamsInventoryRepository(aggregates),
     val reservationRepository: ReservationRepository = StreamsReservationRepository(aggregates),
@@ -167,6 +171,13 @@ class Dependencies(
 
     val photoService = PhotoService(photoStore, serviceLog("photo"))
 
+    val productFamilyService = ProductFamilyService(
+        productFamilyRepository,
+        productRepository,
+        attributeRepository,
+        serviceLog("product-family")
+    )
+
     val showcaseService = ShowcaseService(showcaseRepository, productRepository, inventory, serviceLog("showcase"))
 
     /** Any entity's log, and the entity at each version in it, for the admin page */
@@ -174,6 +185,7 @@ class Dependencies(
         TopicEntityEvents(
             products = topics.products,
             attributes = topics.attributes,
+            productFamilies = topics.productFamilies,
             showcases = topics.showcases,
             carts = topics.carts,
             checkouts = topics.checkouts,

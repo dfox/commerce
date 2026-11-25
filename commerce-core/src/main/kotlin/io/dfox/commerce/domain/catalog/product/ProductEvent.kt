@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain.catalog.product
 
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
 import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
@@ -78,4 +79,13 @@ data class ProductPhotosReordered(
     override val sequenceNumber: Int,
     override val createdAt: Instant,
     val photos: List<PhotoId>
+): ProductEvent
+
+/** The product is in [familyId]. Holds all its attributes after the change, with the family's values for it. */
+data class ProductJoinedFamily(
+    override val productId: ProductId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val familyId: ProductFamilyId,
+    val attributes: ProductAttributes
 ): ProductEvent

@@ -237,7 +237,7 @@ class SeederTest {
 
         val placeholderRemoved = withImage.removePhoto(placeholderId, at).unwrap()
         assertEquals(listOf(lampCreated, imageAdded, placeholderRemoved), productSaves)
-        assertEquals("Lamp - A lamp", generated.resolve("prompts/LAMP-1").readText())
+        assertEquals("Studio product photograph of Lamp. A lamp ${GeneratedImages.STYLE}", generated.resolve("prompts/LAMP-1").readText())
     }
 
     @Test

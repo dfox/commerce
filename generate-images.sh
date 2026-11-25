@@ -25,16 +25,8 @@ do
       echo "Generating: $image_file: $prompt"
     fi
 
-    json=$(
-      cat <<EOF
-      {
-        "model": "z-image-diffusers",
-        "prompt": "$prompt",
-        "n": 1,
-        "size": "512x512"
-      }
-EOF
-    )
+    # jq quotes the prompt, so a quotation mark or backslash in a description can't break the request
+    json=$(jq -n --arg prompt "$prompt" '{model: "z-image-diffusers", prompt: $prompt, n: 1, size: "512x512"}')
 
     url=$(curl --json "$json" "http://localhost:8084/v1/images/generations" | jq -r '.data[0].url')
 

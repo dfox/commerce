@@ -5,6 +5,8 @@ import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.attribute.AttributeCreated
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.attribute.AttributeNames
+import io.dfox.commerce.domain.catalog.family.ProductFamilyCreated
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
 import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.product.sku
@@ -102,6 +104,9 @@ class TopicSpecsTest {
         val attributeId = AttributeId.random()
         val attribute = AttributeCreated(attributeId, createdAt = at, names = AttributeNames.parse(mapOf("en" to "Color")).unwrap())
 
+        val familyId = ProductFamilyId.random()
+        val family = ProductFamilyCreated(familyId, createdAt = at, created.translations, listOf(attributeId))
+
         val reservationId = ReservationId.random()
         val requested = Reservation.request(
             ReservationRequest(reservationId, holder = "cart-1", lines = listOf(ReservationLine(productId, 1)), expiresAt = at),
@@ -111,6 +116,7 @@ class TopicSpecsTest {
         assertKey(TopicSpecs.checkouts, started, key = checkoutId.toString())
         assertKey(TopicSpecs.products, created, key = productId.toString())
         assertKey(TopicSpecs.attributes, attribute, key = attributeId.toString())
+        assertKey(TopicSpecs.productFamilies, family, key = familyId.toString())
         assertKey(TopicSpecs.reservations, requested, key = reservationId.toString())
     }
 

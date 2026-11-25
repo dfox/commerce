@@ -13,6 +13,7 @@ The domain is where the business rules live, and it's the part of the code you'd
 | `Order` | A completed purchase: what was bought, how many, and at what price, as it was at the time. |
 | `Product` | Something the store sells: its SKU, its name and description in each language, its values for each attribute, and its price. |
 | `Attribute` | Something products are described by and a shopper can narrow the list by, such as Color or Material, with its name in each language. |
+| `ProductFamily` | Products that are versions of one thing, such as a dog lead in four colours, with the text for them together and the attributes they differ by. |
 | `Showcase` | Products the shop puts in front of shoppers, in order, such as the ones its home page features. |
 
 ## Handling a command is separate from applying its event
@@ -38,6 +39,7 @@ Every aggregate is saved as its events in its topic, and the topic is the record
 | `Order` | Its current state, listed newest first, with each return naming its order, with a copy on every node. A save is a command, as [Processes](processes.md#how-a-save-works) explains |
 | `Checkout` | Its current state, listed under its cart while it's open, by when it expires while it's active, and among those being paid for, with a copy on every node. A save is a command |
 | `Attribute` | Its current state, with a copy of every attribute on every node, listed by when it was created. Its events are in the `attributes` topic, which a save writes through a command, as [Processes](processes.md#how-a-save-works) explains |
+| `ProductFamily` | Its current state, with a copy on every node. A save is a command, and its events are in the `product-families` topic |
 | `Showcase` | Its current state, with a copy on every node, found by its name. A save is a command, and its events are in the `showcases` topic |
 
 A cart is read on every request, so it's kept as it is. The task that saves a cart's commands applies each event as it's saved, and every node's copy has the cart after it, so a read replays nothing. The cart's events are kept beside it, for `findEvents`.
@@ -61,7 +63,7 @@ Lists are read a page at a time. `OrderRepository.findPage` returns a `Page` tha
 
 Every aggregate is its events, and the clearest way to see that is to look at them. Say a shopper tells you their order came to the wrong total. You can open the order, see `OrderPlaced` and each return after it, and then click any of them to see the order exactly as it was straight after that event. Follow the order's cart from there, and you can watch the cart fill up, item by item.
 
-`EntityHistoryService` gives this for products, attributes, showcases, carts, checkouts, orders and reservations. An `EntityRef` names one, as its kind with its own typed ID, and every `when` over the kinds is exhaustive. `findEvents` gives a page of its events, newest first, and `findVersion` gives the entity at one version as an `EntityVersionView`, rebuilt with the aggregate's `replay`. That runs the same `applyEvent` as a live change, so what you see at a version is what the application saw.
+`EntityHistoryService` gives this for products, attributes, product families, showcases, carts, checkouts, orders and reservations. An `EntityRef` names one, as its kind with its own typed ID, and every `when` over the kinds is exhaustive. `findEvents` gives a page of its events, newest first, and `findVersion` gives the entity at one version as an `EntityVersionView`, rebuilt with the aggregate's `replay`. That runs the same `applyEvent` as a live change, so what you see at a version is what the application saw.
 
 The events come from the topics, through `EntityEvents`, rather than from the repositories' copies. This is a tool for looking into one entity when something seems wrong, so it can afford to be slow, and keeping a copy of every checkout's and order's events just for it would make every node's copy grow with the business for nothing. `TopicEntityEvents` reads the stream the entity's ID goes to, from the start, and keeps the records with its key, since a topic can't be read by key. Every request reads it again, so a long-lived shop's partitions make it slower, and that's the price.
 
@@ -180,6 +182,20 @@ A product names its attributes by ID, and the attributes are other aggregates, s
 
 A product's attributes are how it's found, not what a shopper is buying. So `changesSince` doesn't compare them, and a cart doesn't report that a lamp's Color changed from "Navy" to "Blue", which is almost always a fix to how it's described *(inferred)*.
 
+## Product families
+
+A dog lead that comes in four colours is four products, since each colour has its own SKU, price, stock and photos, and a cart has to name the one the shopper chose. But a shopper thinks of it as one lead. So there's an aggregate above the products that says which of them belong together, `ProductFamily` in `domain.catalog.family`.
+
+A family has a name and description in each language, as `ProductTranslations`, and the attributes its products differ by, from one to `MAX_ATTRIBUTES`, such as Color and Size. `ProductFamilyCreated` carries both, and `updateText` changes the text with `ProductFamilyTextUpdated`. A product keeps a name of its own, such as "Dog Lead, Black", which renaming the family doesn't touch, since that could overwrite what an admin wrote.
+
+Two products in a family can't both be the black one. That's a rule across products, which no product could check about the others. So the family lists its products itself, each as a `FamilyProduct` with its `VariantValues`, one value for each of the attributes. `addProduct` refuses values another product has with `DuplicateVariant`, and values for the wrong attributes with `VariantAttributesMismatch`. Every change is versioned, so of two admins adding a black lead at the same moment, one is refused.
+
+The product's side is `Product.familyId`. `joinFamily` gives `ProductJoinedFamily`, which also sets the family's values among the product's attributes, so the two start out the same. A product only ever joins one family, and another is refused with `ProductInAnotherFamily`.
+
+That makes putting a product in a family two saves, and `ProductFamilyService.addProduct` does the family's first, since it's the one that can refuse. A request that stops between them leaves a family listing a product that hasn't joined it. So a product counts as in a family only when both say so. Adding it again finishes the job: the family answers that it lists the product already, with no event, and the product joins. If the product joined another family in the meantime, it refuses, and the family stops listing it with `ProductFamilyProductRemoved`, which frees its values. Until somebody tries again, the values stay taken.
+
+Nothing in the shop or the admin page makes families yet. An entity's log shows them, as it does every aggregate.
+
 ## Photos
 
 A shop's list is far easier to scan with a picture of each product. But a photo is a file of up to a few megabytes, and that doesn't fit where the rest of a product lives. A product is saved as its events on the products topic, which is kept for good, and every node keeps a copy of each product's state. A photo inside an event would sit in the topic forever and in every node's memory. So a product holds only its photos' IDs, and the files are kept in a store of their own.
@@ -196,7 +212,7 @@ The store is SeaweedFS, which speaks S3. `S3PhotoStore`, in `commerce-s3`, talks
 
 The seeded products need pictures, and the shop has no real photos it may use, so seeding draws them. `PlaceholderPhotos` makes a PNG in one colour, which comes from the product's SKU, with the first letters of its name. Each picture's ID comes from that SKU too, so a later seed finds it already in the store and on the product. It's added with the same `ProductPhotoAdded` an admin's change makes.
 
-A placeholder only says which product it is, so you can give the seeded products generated images instead. When `COMMERCE_GENERATED_IMAGES` names a directory, which `./start.sh` and `./start-cluster.sh` set to the project's `generated-images`, the seed writes a prompt for each product to `prompts/<sku>`, from its name and description, and `generate-images.sh` draws each prompt it has no image for into `images/<sku>.png`, with an image model served on your own machine. The next seed adds the image to its product and then removes the placeholder, so the product shows a photo all the way through. A browser keeps a photo for good once it's seen it, so a new image can't go under an old ID. An image's ID comes from its bytes as well as the SKU, so drawing a product again gives it a new photo. A server started any other way, such as in the tests, has no directory and seeds placeholders only.
+A placeholder only says which product it is, so you can give the seeded products generated images instead. When `COMMERCE_GENERATED_IMAGES` names a directory, which `./start.sh` and `./start-cluster.sh` set to the project's `generated-images`, the seed writes a prompt for each product to `prompts/<sku>`, from its name and description, and `generate-images.sh` draws each prompt it has no image for into `images/<sku>.png`, with an image model served on your own machine. Each prompt ends with the shop's look, `GeneratedImages.STYLE`: the product alone on a plain, very light warm grey, like the theme's surface colour, with a soft drop shadow, so a grid of them reads as one catalogue rather than a pile of pictures from different places. The name comes first, as what the photograph is of, since the descriptions' jokes aren't meant to be drawn. The next seed adds the image to its product and then removes the placeholder, so the product shows a photo all the way through. A browser keeps a photo for good once it's seen it, so a new image can't go under an old ID. An image's ID comes from its bytes as well as the SKU, so drawing a product again gives it a new photo. A server started any other way, such as in the tests, has no directory and seeds placeholders only.
 
 ## Showcases
 

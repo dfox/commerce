@@ -1,0 +1,202 @@
+package io.dfox.commerce.domain.catalog.family
+
+import com.github.michaelbull.result.getError
+import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductTextInput
+import io.dfox.commerce.domain.catalog.published.ProductTranslations
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.time.Instant
+
+class ProductFamilyTest {
+
+    private val at = Instant.parse("2026-01-01T12:00:00Z")
+    private val id = ProductFamilyId.random()
+    private val color = AttributeId.random()
+    private val size = AttributeId.random()
+    private val lead = ProductId.random()
+    private val otherLead = ProductId.random()
+    private val texts = mapOf("en" to ProductTextInput("Dog Lead", "A lead"))
+    private val translations = ProductTranslations.parse(texts).unwrap()
+    private val created = ProductFamily.create(id, texts, listOf(color), at).unwrap()
+    private val family = ProductFamily.applyCreate(created)
+
+    private val black = values("Black")
+    private val red = values("Red")
+    private val blackAdded = ProductFamilyProductAdded(id, sequenceNumber = 1, createdAt = at, lead, black)
+
+    // Version 1, listing the lead as black
+    private val withBlack = family.applyEvent(blackAdded)
+
+    private fun values(value: String): VariantValues = VariantValues.parse(mapOf(color to value)).unwrap()
+
+    @Test
+    fun testANewFamilyHasItsTextAndAttributesAndNoProducts() {
+        assertEquals(ProductFamilyCreated(id, at, translations, listOf(color)), created)
+        assertEquals(0, family.version)
+        assertEquals(at, family.createdAt)
+        assertEquals(translations, family.translations)
+        assertEquals(listOf(color), family.attributes)
+        assertEquals(emptyList(), family.products)
+    }
+
+    @Test
+    fun testAFamilyNeedsTextInTheDefaultLanguage() {
+        val error = ProductFamily.create(id, emptyMap(), listOf(color), at).getError()
+
+        assertEquals(1, assertIs<InvalidProductFamilyText>(error).errors.size)
+    }
+
+    @Test
+    fun testAFamilyNeedsAtLeastOneAttributeEachOnceAndNoMoreThanTheLimit() {
+        listOf(emptyList(), listOf(color, color), List(ProductFamily.MAX_ATTRIBUTES + 1) { AttributeId.random() }).forEach { attributes ->
+            assertEquals(
+                InvalidProductFamilyAttributes(attributes, ProductFamily.MAX_ATTRIBUTES),
+                ProductFamily.create(id, texts, attributes, at).getError()
+            )
+        }
+    }
+
+    @Test
+    fun testAnAddedProductIsListedAfterTheOthersWithItsValues() {
+        assertEquals(blackAdded, family.addProduct(lead, black, at).unwrap())
+
+        val both = withBlack.applyEvent(assertNotNull(withBlack.addProduct(otherLead, red, at).unwrap()))
+
+        assertEquals(2, both.version)
+        assertEquals(listOf(FamilyProduct(lead, black), FamilyProduct(otherLead, red)), both.products)
+        assertEquals(red, both.valuesOf(otherLead))
+    }
+
+    @Test
+    fun testTwoProductsCannotHaveTheSameValues() {
+        assertEquals(DuplicateVariant(id, lead, black), withBlack.addProduct(otherLead, black, at).getError())
+    }
+
+    @Test
+    fun testProductsThatShareOnlySomeValuesAreDifferent() {
+        val hoodies = ProductFamily.applyCreate(ProductFamily.create(id, texts, listOf(color, size), at).unwrap())
+        val blackM = VariantValues.parse(mapOf(color to "Black", size to "M")).unwrap()
+        val blackL = VariantValues.parse(mapOf(color to "Black", size to "L")).unwrap()
+        val withM = hoodies.applyEvent(assertNotNull(hoodies.addProduct(lead, blackM, at).unwrap()))
+
+        assertEquals(blackL, withM.addProduct(otherLead, blackL, at).unwrap()?.values)
+    }
+
+    @Test
+    fun testAddingAProductAgainWithTheSameValuesChangesNothing() {
+        assertNull(withBlack.addProduct(lead, black, at).unwrap())
+    }
+
+    @Test
+    fun testAddingAProductAgainWithOtherValuesIsRefused() {
+        assertEquals(ProductAlreadyInFamily(id, lead, black), withBlack.addProduct(lead, red, at).getError())
+    }
+
+    @Test
+    fun testAProductNeedsAValueForEachAttributeAndNoOther() {
+        listOf(emptyMap(), mapOf(size to "M"), mapOf(color to "Red", size to "M")).forEach { given ->
+            assertEquals(
+                VariantAttributesMismatch(id, listOf(color), given.keys),
+                withBlack.addProduct(otherLead, VariantValues.parse(given).unwrap(), at).getError()
+            )
+        }
+    }
+
+    @Test
+    fun testAFullFamilyTakesNoMoreProducts() {
+        val full = (1..ProductFamily.MAX_PRODUCTS).fold(family) { current, number ->
+            current.applyEvent(assertNotNull(current.addProduct(ProductId.random(), values("Color $number"), at).unwrap()))
+        }
+
+        assertEquals(ProductFamilyFull(id, ProductFamily.MAX_PRODUCTS), full.addProduct(lead, black, at).getError())
+    }
+
+    @Test
+    fun testARemovedProductFreesItsValues() {
+        val removed = withBlack.removeProduct(lead, at).unwrap()
+        assertEquals(ProductFamilyProductRemoved(id, sequenceNumber = 2, createdAt = at, lead), removed)
+
+        val without = withBlack.applyEvent(removed)
+
+        assertNull(without.valuesOf(lead))
+        assertEquals(black, without.addProduct(otherLead, black, at).unwrap()?.values)
+    }
+
+    @Test
+    fun testAProductThatIsNotListedCannotBeRemoved() {
+        assertEquals(ProductNotInFamily(id, otherLead), withBlack.removeProduct(otherLead, at).getError())
+    }
+
+    @Test
+    fun testUpdatingTheTextKeepsTheProducts() {
+        val renamed = mapOf("en" to ProductTextInput("Rope Lead", "A lead"))
+        val event = assertNotNull(withBlack.updateText(renamed, at).unwrap())
+        val updated = withBlack.applyEvent(event)
+
+        assertEquals(ProductFamilyTextUpdated(id, sequenceNumber = 2, createdAt = at, ProductTranslations.parse(renamed).unwrap()), event)
+        assertEquals("Rope Lead", updated.translations.defaultText().name)
+        assertEquals(withBlack.products, updated.products)
+    }
+
+    @Test
+    fun testUpdatingTheTextToWhatItIsChangesNothing() {
+        assertNull(withBlack.updateText(texts, at).unwrap())
+    }
+
+    @Test
+    fun testInvalidTextIsRefused() {
+        val _ = assertIs<InvalidProductFamilyText>(withBlack.updateText(emptyMap(), at).getError())
+    }
+
+    @Test
+    fun testReplayGivesTheFamilyAsItsEventsLeaveIt() {
+        assertNull(ProductFamily.replay(emptyList()))
+        assertEquals(withBlack, ProductFamily.replay(listOf(created, blackAdded)))
+    }
+
+    @Test
+    fun testAHistoryThatDoesNotStartWithItsCreationIsCorrupt() {
+        val _ = assertFailsWith<IllegalStateException> { ProductFamily.replay(listOf(blackAdded)) }
+    }
+
+    @Test
+    fun testAnEventThatIsNotNextOrIsAnotherFamilysCannotBeApplied() {
+        val _ = assertFailsWith<IllegalStateException> { withBlack.applyEvent(blackAdded) }
+        val _ = assertFailsWith<IllegalStateException> { family.applyEvent(blackAdded.copy(familyId = ProductFamilyId.random())) }
+        val _ = assertFailsWith<IllegalStateException> { family.applyEvent(created) }
+    }
+
+    @Test
+    fun testAStoredFamilyThatBreaksItsRulesCannotBeRestored() {
+        fun restore(
+            version: Int = 1,
+            attributes: List<AttributeId> = listOf(color),
+            products: List<FamilyProduct> = emptyList()
+        ) =
+            ProductFamily.restore(
+                id,
+                version,
+                createdAt = at,
+                translations,
+                attributes,
+                products
+            )
+
+        val _ = assertFailsWith<IllegalArgumentException> { restore(version = -1) }
+        val _ = assertFailsWith<IllegalArgumentException> { restore(attributes = emptyList()) }
+        val _ = assertFailsWith<IllegalArgumentException> {
+            restore(products = listOf(FamilyProduct(lead, black), FamilyProduct(otherLead, black)))
+        }
+        val _ = assertFailsWith<IllegalArgumentException> {
+            restore(products = listOf(FamilyProduct(lead, black), FamilyProduct(lead, red)))
+        }
+        val _ = assertFailsWith<IllegalArgumentException> { restore(attributes = listOf(size), products = listOf(FamilyProduct(lead, black))) }
+    }
+}

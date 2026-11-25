@@ -1,0 +1,39 @@
+[ {
+  "type" : "record",
+  "name" : "ProductFamilyTextUpdated",
+  "namespace" : "io.dfox.commerce.avro.productfamilies",
+  "fields" : [ {
+    "name" : "familyId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "translations",
+    "type" : {
+      "type" : "map",
+      "values" : {
+        "type" : "record",
+        "name" : "ProductText",
+        "namespace" : "io.dfox.commerce.avro",
+        "doc" : "A product's name and description in one language",
+        "fields" : [ {
+          "name" : "name",
+          "type" : "string"
+        }, {
+          "name" : "description",
+          "type" : "string"
+        } ]
+      }
+    }
+  } ]
+} ]

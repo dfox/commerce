@@ -1,0 +1,39 @@
+/** A product family's events, on the product-families topic */
+@namespace("io.dfox.commerce.avro.productfamilies")
+protocol ProductFamilies {
+    import idl "common.avdl";
+
+    /**
+     * A family's first event, whose sequence number is always 0. Its text is keyed by language tag,
+     * and its attributes are in the order a shopper chooses them.
+     */
+    record ProductFamilyCreated {
+        uuid familyId;
+        @logicalType("timestamp-nanos") long createdAt;
+        map<io.dfox.commerce.avro.ProductText> translations;
+        array<uuid> attributes;
+    }
+
+    record ProductFamilyTextUpdated {
+        uuid familyId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        map<io.dfox.commerce.avro.ProductText> translations;
+    }
+
+    /** With the product's value for each attribute, by the attribute's ID */
+    record ProductFamilyProductAdded {
+        uuid familyId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid productId;
+        map<string> values;
+    }
+
+    record ProductFamilyProductRemoved {
+        uuid familyId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid productId;
+    }
+}

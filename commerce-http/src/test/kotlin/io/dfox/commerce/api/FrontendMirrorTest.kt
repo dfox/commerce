@@ -30,6 +30,14 @@ import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.product.ProductUpdated
 import io.dfox.commerce.domain.catalog.product.ProductPhotoAdded
+import io.dfox.commerce.domain.catalog.family.ProductFamily
+import io.dfox.commerce.domain.catalog.family.ProductFamilyCreated
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
+import io.dfox.commerce.domain.catalog.family.ProductFamilyProductAdded
+import io.dfox.commerce.domain.catalog.family.ProductFamilyProductRemoved
+import io.dfox.commerce.domain.catalog.family.ProductFamilyTextUpdated
+import io.dfox.commerce.domain.catalog.family.VariantValues
+import io.dfox.commerce.domain.catalog.product.ProductJoinedFamily
 import io.dfox.commerce.domain.catalog.product.ProductPhotoRemoved
 import io.dfox.commerce.domain.catalog.product.ProductPhotosReordered
 import io.dfox.commerce.domain.catalog.published.PhotoId
@@ -129,6 +137,23 @@ class FrontendMirrorTest {
     private val returnLines = listOf(DomainReturnLine(productId, quantity = 1, unitPrice = twenty))
     private val attributeId = AttributeId.random()
     private val showcaseId = ShowcaseId.random()
+    private val familyId = ProductFamilyId.random()
+    private val variantValues = VariantValues.parse(mapOf(attributeId to "Black")).unwrap()
+    private val productJoinedFamily = ProductJoinedFamily(
+        productId,
+        sequenceNumber = 1,
+        createdAt = at,
+        familyId,
+        attributes = ProductAttributes.NONE.withValues(variantValues)
+    )
+    private val familyCreated = ProductFamilyCreated(familyId, createdAt = at, translations, listOf(attributeId))
+    private val familyProductAdded = ProductFamilyProductAdded(
+        familyId,
+        sequenceNumber = 1,
+        createdAt = at,
+        productId,
+        variantValues
+    )
     private val names = AttributeNames.parse(mapOf("en" to "Color")).unwrap()
     private val reservationLines = listOf(ReservationLine(productId, quantity = 2))
     private val productCreated = ProductCreated(
@@ -228,7 +253,7 @@ class FrontendMirrorTest {
 
     /** Mapped from domain events, so that every reason and error code is one the server really sends */
     private val events: List<Event> = cartEvents() + stockEvents() + checkoutEvents() + productEvents() +
-        orderEvents() + paymentEvents() + attributeEvents() + showcaseEvents() + reservationEvents()
+        orderEvents() + paymentEvents() + attributeEvents() + productFamilyEvents() + showcaseEvents() + reservationEvents()
 
     private fun cartEvents() =
         listOf(
@@ -283,7 +308,8 @@ class FrontendMirrorTest {
             ),
             ProductPhotoAdded(productId, sequenceNumber = 2, createdAt = at, photoId),
             ProductPhotoRemoved(productId, sequenceNumber = 3, createdAt = at, photoId),
-            ProductPhotosReordered(productId, sequenceNumber = 4, createdAt = at, listOf(PhotoId.random(), photoId))
+            ProductPhotosReordered(productId, sequenceNumber = 4, createdAt = at, listOf(PhotoId.random(), photoId)),
+            productJoinedFamily
         ).map { it.toApi() }
 
     private fun orderEvents() =
@@ -335,6 +361,14 @@ class FrontendMirrorTest {
             AttributeRenamed(attributeId, sequenceNumber = 1, createdAt = at, names)
         ).map { it.toApi() }
 
+    private fun productFamilyEvents() =
+        listOf(
+            familyCreated,
+            familyProductAdded,
+            ProductFamilyTextUpdated(familyId, sequenceNumber = 2, createdAt = at, translations),
+            ProductFamilyProductRemoved(familyId, sequenceNumber = 3, createdAt = at, productId)
+        ).map { it.toApi() }
+
     private fun showcaseEvents() =
         listOf(
             ShowcaseCreated(showcaseId, createdAt = at, ShowcaseName.HOME, listOf(productId)),
@@ -360,6 +394,7 @@ class FrontendMirrorTest {
     private fun entityVersions(): List<EntityVersion> {
         val product = Product.applyCreate(productCreated)
         val attribute = Attribute.applyCreate(AttributeCreated(attributeId, createdAt = at, names))
+        val family = ProductFamily.applyCreate(familyCreated)
         val showcase = Showcase.applyCreate(ShowcaseCreated(showcaseId, createdAt = at, ShowcaseName.HOME, emptyList()))
             .let { created -> created.applyEvent(ShowcaseProductAdded(showcaseId, sequenceNumber = 1, createdAt = at, productId)) }
         val cartCreated = CartCreated(cartId, at)
@@ -393,7 +428,10 @@ class FrontendMirrorTest {
         return (
             listOf(
                 EntityVersionView.Product(product),
+                EntityVersionView.Product(product.applyEvent(productJoinedFamily)),
                 EntityVersionView.Attribute(attribute),
+                EntityVersionView.ProductFamily(family),
+                EntityVersionView.ProductFamily(family.applyEvent(familyProductAdded)),
                 EntityVersionView.Showcase(showcase),
                 EntityVersionView.Cart(Cart.applyCreate(cartCreated)),
                 EntityVersionView.Cart(cart),

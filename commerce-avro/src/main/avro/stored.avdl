@@ -19,6 +19,8 @@ protocol Stored {
         io.dfox.commerce.avro.Money price;
         /** In the order they show. Products kept before photos have none. */
         array<uuid> photos = [];
+        /** The family it joined, if it has. Products kept before families have none. */
+        union { null, uuid } familyId = null;
     }
 
     /** With its names keyed by language tag */
@@ -27,6 +29,22 @@ protocol Stored {
         int version;
         @logicalType("timestamp-nanos") long createdAt;
         map<string> names;
+    }
+
+    /** With its value for each attribute that its family's products differ by, by the attribute's ID */
+    record FamilyProduct {
+        uuid productId;
+        map<string> values;
+    }
+
+    /** With its text keyed by language tag */
+    record ProductFamily {
+        uuid familyId;
+        int version;
+        @logicalType("timestamp-nanos") long createdAt;
+        map<io.dfox.commerce.avro.ProductText> translations;
+        array<uuid> attributes;
+        array<FamilyProduct> products;
     }
 
     /** With its products in the order they show */

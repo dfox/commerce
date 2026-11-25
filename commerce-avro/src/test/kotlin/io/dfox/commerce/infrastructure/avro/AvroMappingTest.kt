@@ -13,6 +13,14 @@ import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.catalog.product.ProductPhotoAdded
+import io.dfox.commerce.domain.catalog.family.ProductFamilyCreated
+import io.dfox.commerce.domain.catalog.family.ProductFamilyEvent
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
+import io.dfox.commerce.domain.catalog.family.ProductFamilyProductAdded
+import io.dfox.commerce.domain.catalog.family.ProductFamilyProductRemoved
+import io.dfox.commerce.domain.catalog.family.ProductFamilyTextUpdated
+import io.dfox.commerce.domain.catalog.family.VariantValues
+import io.dfox.commerce.domain.catalog.product.ProductJoinedFamily
 import io.dfox.commerce.domain.catalog.product.ProductPhotoRemoved
 import io.dfox.commerce.domain.catalog.product.ProductPhotosReordered
 import io.dfox.commerce.domain.catalog.product.ProductUpdated
@@ -290,7 +298,8 @@ class AvroMappingTest {
                 ),
                 ProductPhotoAdded(productId, sequenceNumber = 2, createdAt = at, photoA),
                 ProductPhotoRemoved(productId, sequenceNumber = 3, createdAt = at, photoA),
-                ProductPhotosReordered(productId, sequenceNumber = 4, createdAt = at, listOf(photoB, photoA))
+                ProductPhotosReordered(productId, sequenceNumber = 4, createdAt = at, listOf(photoB, photoA)),
+                ProductJoinedFamily(productId, sequenceNumber = 5, createdAt = at, ProductFamilyId.random(), attributes)
             )
         )
     }
@@ -305,6 +314,23 @@ class AvroMappingTest {
             listOf(
                 AttributeCreated(attributeId, createdAt = at, names),
                 AttributeRenamed(attributeId, sequenceNumber = 1, createdAt = at, names)
+            )
+        )
+    }
+
+    @Test
+    fun testReadsBackEveryProductFamilyEvent() {
+        val familyId = ProductFamilyId.random()
+        val values = VariantValues.parse(mapOf(attributeId to "Black", AttributeId.random() to "M")).unwrap()
+
+        assertReadsBack(
+            ProductFamilyAvro,
+            ProductFamilyEvent::class,
+            listOf(
+                ProductFamilyCreated(familyId, createdAt = at, translations, listOf(AttributeId.random(), attributeId)),
+                ProductFamilyTextUpdated(familyId, sequenceNumber = 1, createdAt = at, translations),
+                ProductFamilyProductAdded(familyId, sequenceNumber = 2, createdAt = at, productId, values),
+                ProductFamilyProductRemoved(familyId, sequenceNumber = 3, createdAt = at, productId)
             )
         )
     }

@@ -1,5 +1,10 @@
 package io.dfox.commerce.service.backoffice
 
+import io.dfox.commerce.domain.catalog.family.FamilyProduct
+import io.dfox.commerce.domain.catalog.family.ProductFamily
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
+import io.dfox.commerce.domain.catalog.family.VariantValues
+import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.catalog.showcase.Showcase
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseName
@@ -126,6 +131,15 @@ class EntityHistoryServiceTest {
         val showcaseCreated = Showcase.create(ShowcaseId.random(), ShowcaseName.HOME, emptyList(), at).unwrap()
         val featured = Showcase.applyCreate(showcaseCreated).addProduct(productId, at).unwrap()
         coEvery { entityEvents.findShowcaseEvents(showcaseCreated.showcaseId) } returns listOf(showcaseCreated, featured)
+        val familyCreated = ProductFamily.create(
+            ProductFamilyId.random(),
+            mapOf("en" to ProductTextInput("Dog Lead", "A lead")),
+            listOf(attribute.attributeId),
+            at
+        ).unwrap()
+        val blackLead = VariantValues.parse(mapOf(attribute.attributeId to "Black")).unwrap()
+        coEvery { entityEvents.findProductFamilyEvents(familyCreated.familyId) } returns
+            listOf(familyCreated, checkNotNull(ProductFamily.applyCreate(familyCreated).addProduct(productId, blackLead, at).unwrap()))
         val started = Checkout.create(
             CheckoutId.random(),
             cartId = cartId,
@@ -146,11 +160,13 @@ class EntityHistoryServiceTest {
 
         val colour = assertIs<EntityVersionView.Attribute>(service.findVersion(EntityRef.Attribute(attribute.attributeId), 0).unwrap())
         val showcase = assertIs<EntityVersionView.Showcase>(service.findVersion(EntityRef.Showcase(showcaseCreated.showcaseId), 1).unwrap())
+        val family = assertIs<EntityVersionView.ProductFamily>(service.findVersion(EntityRef.ProductFamily(familyCreated.familyId), 1).unwrap())
         val checkout = assertIs<EntityVersionView.Checkout>(service.findVersion(EntityRef.Checkout(started.checkoutId), 1).unwrap())
         val reservation = assertIs<EntityVersionView.Reservation>(service.findVersion(EntityRef.Reservation(requested.reservationId), 1).unwrap())
 
         assertEquals("Colour", colour.attribute.names.nameFor(emptyList()))
         assertEquals(listOf(productId), showcase.showcase.products)
+        assertEquals(listOf(FamilyProduct(productId, blackLead)), family.family.products)
         assertEquals(CheckoutStatus.Ended(EndReason.CANCELLED), checkout.checkout.status)
         assertEquals(ReservationStatus.Released(ReleaseReason.REQUESTED), reservation.reservation.status)
     }

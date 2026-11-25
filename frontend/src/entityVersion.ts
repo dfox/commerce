@@ -33,8 +33,19 @@ export type EntityVersion =
       price: Money;
       // Each attribute's values, by the attribute's ID
       attributes: Record<string, string[]>;
+      // The family it joined, if it has
+      familyId: string | null;
     })
   | (Common & { type: "Attribute"; createdAt: string; name: string; names: Record<string, string> })
+  // Its products differ by its attributes, and each has a value for each of them, by the attribute's ID
+  | (Common & {
+      type: "ProductFamily";
+      createdAt: string;
+      name: string;
+      description: string;
+      attributes: string[];
+      products: { productId: string; values: Record<string, string> }[];
+    })
   // Its products are in the order they show
   | (Common & { type: "Showcase"; createdAt: string; name: string; products: string[] })
   | (Common & {

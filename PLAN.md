@@ -61,11 +61,9 @@ On 2026-11-17, `./gradlew integrationTest testCodeCoverageReport` measured 95.8%
 - [ ] Review what's left, and record each branch that can't be reached
 - [ ] Add the verification task and run it in CI, and describe it in `docs/build-and-test.md#coverage`, then delete this item
 
-## Planned and proposed
-
 ### #97. Product families: one product shown with its variants
 
-**Planned** · Catalog, search, frontend
+**In progress** · Catalog, search, frontend
 
 The catalog sells many things in a few versions, such as a dog lead in four colours or a hoodie in three colours and four sizes. `catalog.json` already says so, as a base product with variants and the attributes they differ by, but the `Seeder` flattens it, and the domain never hears of it. Each variant is a `Product` of its own, named "Braided Rope Dog Lead, Black", with nothing linking it to its siblings. So the shop lists four leads where a shopper expects one, and can't offer the colours side by side.
 
@@ -86,10 +84,10 @@ A `Product` stays what's sold, with its own SKU, price, stock and photos, since 
 
 The work is large, so it's done in stages, each leaving the shop working.
 
-- [ ] The domain and its storage: `ProductFamily`, a product's family, where the rule about values is kept, Avro, Kafka and the entity log
+- [x] The domain and its storage: `ProductFamily`, a product's family, where the rule about values is kept, Avro, Kafka and the entity log
 - [ ] The search and the grid: a family indexed with its products, collapsed into one hit, facets counting families, and a card per family
 - [ ] A product's page: the family's text, a choice for each attribute that varies, and the address following what's chosen
-- [ ] The admin: "Make variants of this product", adding variants to a family, and a family's text and attributes
+- [ ] The admin: "Make variants of this product", adding variants to a family, and a family's text and attributes. Until then `AdminService.updateProduct` can change a variant's values without its family, so this stage must put them through the family first, and nothing yet changes the values or attributes a family holds
 - [ ] The seed: a family for each base product with variants in `catalog.json`; then the docs, and delete this item
 
 **Decisions**
@@ -99,12 +97,11 @@ The work is large, so it's done in stages, each leaving the shop working.
 - *2026-11-23:* The family's name and description are what the shop shows for it, on its card and its page.
 - *2026-11-23:* Variants are made from a product's panel, with "Make variants of this product".
 - *2026-11-23:* Built in stages.
+- *2026-11-24:* The rule that no two products in a family have the same values is kept on the family, which lists its products with their values and refuses a duplicate itself. Saving the family and the product is then two steps, so stage 1 settles what happens if it stops between them.
+- *2026-11-24:* The family is saved first, then the product, and a product counts as in a family only when both say so, so readers must check both. Adding it again finishes a stopped addition, or undoes it if the product joined another family. See [Product families](docs/domain.md#product-families).
+- *2026-11-24:* A variant's name is its own once it's made. Renaming the family doesn't rename its products, since that could overwrite an admin's wording.
 
-**Still to decide**
-
-- Where the rule that no two products in a family have the same values is kept, which stage 1 settles.
-- Whether a variant's name should follow its family's, so that renaming the family renames its products, or stay its own once it's made, as the direction has it.
-
+## Planned and proposed
 
 ### #80. Who acted
 

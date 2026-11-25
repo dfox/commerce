@@ -1,5 +1,6 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
 import io.dfox.commerce.api.AddShowcaseProduct
 import io.dfox.commerce.api.RemoveShowcaseProduct
@@ -47,6 +48,7 @@ import io.dfox.commerce.service.catalog.search.ProductCursor
 import io.dfox.commerce.service.catalog.search.SortLanguage
 import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
 import io.dfox.commerce.domain.catalog.product.ProductError
+import io.dfox.commerce.domain.catalog.product.ProductInAnotherFamily
 import io.dfox.commerce.domain.catalog.product.ProductNotFound
 import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
 import io.dfox.commerce.domain.catalog.product.PhotoAlreadyAdded
@@ -389,6 +391,7 @@ private fun RoutingCall.entityRef(): EntityRef {
     return when (val kind = pathParameters.getOrFail("kind")) {
         "products" -> EntityRef.Product(ProductId(id))
         "attributes" -> EntityRef.Attribute(AttributeId(id))
+        "families" -> EntityRef.ProductFamily(ProductFamilyId(id))
         "showcases" -> EntityRef.Showcase(ShowcaseId(id))
         "carts" -> EntityRef.Cart(CartId(id))
         "checkouts" -> EntityRef.Checkout(CheckoutId(id))
@@ -478,6 +481,8 @@ private suspend fun RoutingCall.respondProductError(error: ProductError) {
         // A new product gets a new random ID, so it can't already exist
         is ProductAlreadyExists ->
             throw IllegalStateException("A product can't be created twice: $error")
+        is ProductInAnotherFamily ->
+            throw IllegalStateException("The admin service never puts a product in a family: $error")
     }
 }
 

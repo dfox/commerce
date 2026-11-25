@@ -254,6 +254,8 @@
       "photo": "Foto",
       "photos": "Fotos",
       "product": "Producto",
+      "family": "Familia",
+      "values": "Valores",
       "products": "Productos",
       "order": "Pedido",
       "total": "Total",
@@ -430,6 +432,7 @@
     "kinds": {
       "products": "Productos",
       "attributes": "Atributos",
+      "families": "Familias",
       "showcases": "Escaparates",
       "carts": "Carritos",
       "checkouts": "Compras",
@@ -439,6 +442,7 @@
     "kindNames": {
       "products": "producto",
       "attributes": "atributo",
+      "families": "familia",
       "showcases": "escaparate",
       "carts": "carrito",
       "checkouts": "compra",
@@ -452,6 +456,7 @@
       "description": "Descripción",
       "price": "Precio",
       "attributes": "Atributos",
+      "family": "Familia",
       "names": "Nombres",
       "createdAt": "Creado",
       "updatedAt": "Último cambio",

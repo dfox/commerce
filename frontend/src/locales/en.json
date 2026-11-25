@@ -250,6 +250,8 @@
       "photo": "Photo",
       "photos": "Photos",
       "product": "Product",
+      "family": "Family",
+      "values": "Values",
       "products": "Products",
       "order": "Order",
       "total": "Total",
@@ -420,6 +422,7 @@
     "kinds": {
       "products": "Products",
       "attributes": "Attributes",
+      "families": "Families",
       "showcases": "Showcases",
       "carts": "Carts",
       "checkouts": "Checkouts",
@@ -429,6 +432,7 @@
     "kindNames": {
       "products": "product",
       "attributes": "attribute",
+      "families": "family",
       "showcases": "showcase",
       "carts": "cart",
       "checkouts": "checkout",
@@ -442,6 +446,7 @@
       "description": "Description",
       "price": "Price",
       "attributes": "Attributes",
+      "family": "Family",
       "names": "Names",
       "createdAt": "Created",
       "updatedAt": "Last changed",

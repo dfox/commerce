@@ -10,7 +10,7 @@ In most applications, logging is something code does as it goes along. A service
 |---|---|---|---|
 | `sales`, `payments` | Each context's integration events, keyed by their own `key` | Repositories, in the same transaction as the change that causes them. A refund's outcome is saved in `payments` itself | The events |
 | `inventory` | Inventory's integration events, keyed by their own `key`. A finished restock is saved here itself | The restock repository | The events |
-| `carts`, `checkouts`, `orders`, `products`, `attributes`, `showcases` | Each aggregate's domain events, keyed by its ID. They're where the aggregates are saved | Repositories | The events |
+| `carts`, `checkouts`, `orders`, `products`, `attributes`, `product-families`, `showcases` | Each aggregate's domain events, keyed by its ID. They're where the aggregates are saved | Repositories | The events |
 | `stock` | Each product's stock events, keyed by product. They're where its stock is saved | The inventory repository | The events |
 | `reservations` | How far each reservation across products has got, keyed by reservation | The reservation repository | The events |
 | `payment-webhooks` | What the payment processor did, and each call it refused, keyed by the payment, authorization or capture the call was about. They're also the processor's own records | The processor, one for each call it answers | The events |
@@ -22,7 +22,7 @@ Saving an event and publishing it are the same thing, because the topic is where
 
 The payment processor saves each call the same way, as the one webhook it sends for that call, naming the call's idempotency key. So its records, and its answers to repeated calls, are rebuilt from its webhooks.
 
-The event log in the UI doesn't show the `reservations` topic. Each product's stock events already show what was held, pinned, sold and released, so it would only repeat them. It doesn't show the `attributes` or `showcases` topics either, since an attribute or a showcase only changes when an admin changes it, and the logger has those. There's more in [Processes](processes.md#topics).
+The event log in the UI doesn't show the `reservations` topic. Each product's stock events already show what was held, pinned, sold and released, so it would only repeat them. It doesn't show the `attributes`, `product-families` or `showcases` topics either, since an attribute, a family or a showcase only changes when an admin changes it, and the logger has those. There's more in [Processes](processes.md#topics).
 
 Why topics and not something simpler, such as a `SharedFlow`? A `SharedFlow` drops events when a subscriber falls behind. A topic keeps them until every reader has got to them.
 

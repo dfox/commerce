@@ -4,6 +4,7 @@ import io.dfox.commerce.domain.catalog.showcase.Showcase
 import com.github.michaelbull.result.*
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.catalog.attribute.Attribute
+import io.dfox.commerce.domain.catalog.family.ProductFamily
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.inventory.Reservation
 import io.dfox.commerce.domain.sales.cart.Cart
@@ -70,6 +71,10 @@ class EntityHistoryService(
             is EntityRef.Attribute ->
                 historyOf(entityEvents.findAttributeEvents(entity.id), EntityEvent::Attribute) { events ->
                     Attribute.replay(events)?.let(EntityVersionView::Attribute)
+                }
+            is EntityRef.ProductFamily ->
+                historyOf(entityEvents.findProductFamilyEvents(entity.id), EntityEvent::ProductFamily) { events ->
+                    ProductFamily.replay(events)?.let(EntityVersionView::ProductFamily)
                 }
             is EntityRef.Showcase ->
                 historyOf(entityEvents.findShowcaseEvents(entity.id), EntityEvent::Showcase) { events ->

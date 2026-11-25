@@ -1,6 +1,12 @@
 package io.dfox.commerce.api
 
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseCreated
+import io.dfox.commerce.domain.catalog.family.ProductFamilyCreated
+import io.dfox.commerce.domain.catalog.family.ProductFamilyEvent
+import io.dfox.commerce.domain.catalog.family.ProductFamilyProductAdded
+import io.dfox.commerce.domain.catalog.family.ProductFamilyProductRemoved
+import io.dfox.commerce.domain.catalog.family.ProductFamilyTextUpdated
+import io.dfox.commerce.domain.catalog.family.VariantValues
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseEvent
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseProductAdded
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseProductRemoved
@@ -47,6 +53,7 @@ import io.dfox.commerce.domain.payments.PaymentUnavailable
 import io.dfox.commerce.domain.payments.PaymentVoided
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.product.ProductUpdated
+import io.dfox.commerce.domain.catalog.product.ProductJoinedFamily
 import io.dfox.commerce.domain.catalog.product.ProductPhotoAdded
 import io.dfox.commerce.domain.catalog.product.ProductPhotoRemoved
 import io.dfox.commerce.domain.catalog.product.ProductPhotosReordered
@@ -373,6 +380,15 @@ sealed class Event(val type: String) {
         val photos: List<Uuid>
     ): Event("ProductPhotosReordered")
 
+    /** [attributes] are each of its attributes' values after the change, by the attribute's ID */
+    data class ProductJoinedFamily(
+        val productId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val familyId: Uuid,
+        val attributes: Map<Uuid, List<String>>
+    ): Event("ProductJoinedFamily")
+
     // Attribute and reservation events aren't on the stream, only in an entity's log
     data class AttributeCreated(
         val attributeId: Uuid,
@@ -387,6 +403,41 @@ sealed class Event(val type: String) {
         override val createdAt: Instant,
         val name: String
     ): Event("AttributeRenamed")
+
+    // Like an attribute's, a family's events are only in its entity's log
+    /** [attributes] are what its products will differ by */
+    data class ProductFamilyCreated(
+        val familyId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val name: String,
+        val description: String,
+        val attributes: List<Uuid>
+    ): Event("ProductFamilyCreated")
+
+    data class ProductFamilyTextUpdated(
+        val familyId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val name: String,
+        val description: String
+    ): Event("ProductFamilyTextUpdated")
+
+    /** [values] are the product's value for each attribute, by the attribute's ID */
+    data class ProductFamilyProductAdded(
+        val familyId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val productId: Uuid,
+        val values: Map<Uuid, String>
+    ): Event("ProductFamilyProductAdded")
+
+    data class ProductFamilyProductRemoved(
+        val familyId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val productId: Uuid
+    ): Event("ProductFamilyProductRemoved")
 
     // Like an attribute's, a showcase's events are only in its entity's log
     /** [products] are the ones it starts with, in the order they show */
@@ -651,6 +702,14 @@ fun ProductEvent.toApi(): Event =
             Event.ProductPhotoRemoved(productId = productId.value, sequenceNumber, createdAt, photoId = photoId.value)
         is ProductPhotosReordered ->
             Event.ProductPhotosReordered(productId = productId.value, sequenceNumber, createdAt, photos = photos.map { it.value })
+        is ProductJoinedFamily ->
+            Event.ProductJoinedFamily(
+                productId = productId.value,
+                sequenceNumber,
+                createdAt,
+                familyId = familyId.value,
+                attributes = attributes.toInput().mapKeys { (attributeId, _) -> attributeId.value }
+            )
     }
 
 fun OrderEvent.toApi(): Event =
@@ -765,6 +824,45 @@ fun AttributeEvent.toApi(): Event =
             Event.AttributeRenamed(attributeId = attributeId.value, sequenceNumber, createdAt, name = names.defaultName())
     }
 
+fun ProductFamilyEvent.toApi(): Event =
+    when (this) {
+        is ProductFamilyCreated ->
+            translations.defaultText().let { text ->
+                Event.ProductFamilyCreated(
+                    familyId = familyId.value,
+                    sequenceNumber,
+                    createdAt,
+                    name = text.name,
+                    description = text.description,
+                    attributes = attributes.map { it.value }
+                )
+            }
+        is ProductFamilyTextUpdated ->
+            translations.defaultText().let { text ->
+                Event.ProductFamilyTextUpdated(
+                    familyId = familyId.value,
+                    sequenceNumber,
+                    createdAt,
+                    name = text.name,
+                    description = text.description
+                )
+            }
+        is ProductFamilyProductAdded ->
+            Event.ProductFamilyProductAdded(
+                familyId = familyId.value,
+                sequenceNumber,
+                createdAt,
+                productId = productId.value,
+                values = values.toApi()
+            )
+        is ProductFamilyProductRemoved ->
+            Event.ProductFamilyProductRemoved(familyId = familyId.value, sequenceNumber, createdAt, productId = productId.value)
+    }
+
+/** Each value, by its attribute's ID */
+internal fun VariantValues.toApi(): Map<Uuid, String> =
+    byAttribute.entries.associate { (attributeId, value) -> attributeId.value to value.value }
+
 fun ShowcaseEvent.toApi(): Event =
     when (this) {
         is ShowcaseCreated ->
@@ -800,6 +898,7 @@ fun EntityEvent.toApi(): Event =
     when (this) {
         is EntityEvent.Product -> event.toApi()
         is EntityEvent.Attribute -> event.toApi()
+        is EntityEvent.ProductFamily -> event.toApi()
         is EntityEvent.Showcase -> event.toApi()
         is EntityEvent.Cart -> event.toApi()
         is EntityEvent.Checkout -> event.toApi()

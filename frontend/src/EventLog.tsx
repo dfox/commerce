@@ -22,6 +22,7 @@ type StockEvent = Common & { productId: string; quantity: number };
 type ReturnEvent = Common & { orderId: string; returnId: string };
 type CheckoutEvent = Common & { checkoutId: string };
 type AttributeEvent = Common & { attributeId: string };
+type ProductFamilyEvent = Common & { familyId: string };
 type ShowcaseEvent = Common & { showcaseId: string };
 type ReservationEvent = Common & { reservationId: string };
 
@@ -127,9 +128,16 @@ export type LogEvent =
   | (Common & { type: "ProductPhotoAdded"; productId: string; photoId: string })
   | (Common & { type: "ProductPhotoRemoved"; productId: string; photoId: string })
   | (Common & { type: "ProductPhotosReordered"; productId: string; photos: string[] })
-  // Attribute, showcase and reservation events only appear in an entity's log, not the stream
+  // Its attributes' values after it joined, by the attribute's ID
+  | (Common & { type: "ProductJoinedFamily"; productId: string; familyId: string; attributes: Record<string, string[]> })
+  // Attribute, family, showcase and reservation events only appear in an entity's log, not the stream
   | (AttributeEvent & { type: "AttributeCreated"; name: string })
   | (AttributeEvent & { type: "AttributeRenamed"; name: string })
+  | (ProductFamilyEvent & { type: "ProductFamilyCreated"; name: string; description: string; attributes: string[] })
+  | (ProductFamilyEvent & { type: "ProductFamilyTextUpdated"; name: string; description: string })
+  // Its value for each attribute, by the attribute's ID
+  | (ProductFamilyEvent & { type: "ProductFamilyProductAdded"; productId: string; values: Record<string, string> })
+  | (ProductFamilyEvent & { type: "ProductFamilyProductRemoved"; productId: string })
   | (ShowcaseEvent & { type: "ShowcaseCreated"; name: string; products: string[] })
   | (ShowcaseEvent & { type: "ShowcaseProductAdded"; productId: string })
   | (ShowcaseEvent & { type: "ShowcaseProductRemoved"; productId: string })
@@ -408,9 +416,25 @@ export function EventDetails({ event }: { event: EventData }) {
       return <EventFields fields={[[t("eventLog.details.photo"), event.photoId.slice(0, 8)]]} />;
     case "ProductPhotosReordered":
       return <EventFields fields={[[t("eventLog.details.photos"), event.photos.map((photo) => photo.slice(0, 8)).join(", ")]]} />;
+    case "ProductJoinedFamily":
+      return <EventFields fields={[[t("eventLog.details.family"), event.familyId.slice(0, 8)]]} />;
     case "AttributeCreated":
     case "AttributeRenamed":
       return <EventFields fields={[[t("eventLog.details.name"), event.name]]} />;
+    case "ProductFamilyCreated":
+    case "ProductFamilyTextUpdated":
+      return <EventFields fields={[[t("eventLog.details.name"), event.name]]} />;
+    case "ProductFamilyProductAdded":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.product"), event.productId.slice(0, 8)],
+            [t("eventLog.details.values"), Object.values(event.values).join(", ")],
+          ]}
+        />
+      );
+    case "ProductFamilyProductRemoved":
+      return <EventFields fields={[[t("eventLog.details.product"), event.productId.slice(0, 8)]]} />;
     case "ShowcaseCreated":
       return (
         <EventFields

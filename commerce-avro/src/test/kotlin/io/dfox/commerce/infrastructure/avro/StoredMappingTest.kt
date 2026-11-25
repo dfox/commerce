@@ -13,6 +13,11 @@ import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductText
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
+import io.dfox.commerce.domain.catalog.family.FamilyProduct
+import io.dfox.commerce.domain.catalog.family.ProductFamily
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
+import io.dfox.commerce.domain.catalog.family.VariantValues
+import io.dfox.commerce.domain.catalog.product.newProduct
 import io.dfox.commerce.domain.catalog.showcase.Showcase
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseName
@@ -107,7 +112,8 @@ class StoredMappingTest {
             translations,
             attributes,
             twenty,
-            photos = listOf(PhotoId.random(), PhotoId.random())
+            photos = listOf(PhotoId.random(), PhotoId.random()),
+            familyId = ProductFamilyId.random()
         )
 
         assertEquals(product, StoredProductAvro.read(product))
@@ -124,6 +130,29 @@ class StoredMappingTest {
         )
 
         assertEquals(attribute, StoredAttributeAvro.read(attribute))
+    }
+
+    @Test
+    fun testAProductThatIsInNoFamilyIsReadBack() {
+        val product = newProduct(productId)
+
+        assertEquals(product, StoredProductAvro.read(product))
+    }
+
+    @Test
+    fun testAProductFamilyIsReadBackWithItsProductsInOrder() {
+        val color = AttributeId.random()
+        fun values(value: String) = VariantValues.parse(mapOf(color to value)).unwrap()
+        val family = ProductFamily.restore(
+            ProductFamilyId.random(),
+            version = 2,
+            createdAt = at,
+            translations,
+            attributes = listOf(color),
+            products = listOf(FamilyProduct(otherProductId, values("Red")), FamilyProduct(productId, values("Black")))
+        )
+
+        assertEquals(family, StoredProductFamilyAvro.read(family))
     }
 
     @Test

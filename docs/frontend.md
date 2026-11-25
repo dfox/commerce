@@ -106,7 +106,7 @@ The entity is in the address, as `/admin/log?kind=orders&id=…`, so every ID is
 
 `EntityLog` reads the events newest first, a page at a time with `usePagedList` and `ShowMore`, and formats each with the event log's own `EventDetails`, so a new event type is still one case. Each event has a "Show" button, which loads the entity as it was straight after it, and until one is chosen the latest is shown. The heading above it, "As it was at version 3" for instance, is a `role="status"` region, so choosing a version is announced. IDs in that version link to their own logs, so you can go from an order to its cart, and from the cart to its checkout. "Reload" reads the events and the version again, since the page doesn't follow the stream.
 
-`EntityVersion` in `entityVersion.ts` mirrors the server's wire type, and `VersionDetails` switches over it exhaustively, as the event log does over `LogEvent`. Attribute, showcase and reservation events are in `LogEvent` too, though only an entity's log shows them, since `/events` doesn't carry them.
+`EntityVersion` in `entityVersion.ts` mirrors the server's wire type, and `VersionDetails` switches over it exhaustively, as the event log does over `LogEvent`. Attribute, product family, showcase and reservation events are in `LogEvent` too, though only an entity's log shows them, since `/events` doesn't carry them.
 
 ## Internationalization
 

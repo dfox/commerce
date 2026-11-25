@@ -228,6 +228,7 @@ private fun topicsOn(kafka: KafkaTopics): Topics =
         orders = kafka.orders,
         products = kafka.products,
         attributes = kafka.attributes,
+        productFamilies = kafka.productFamilies,
         showcases = kafka.showcases,
         stock = kafka.stock,
         reservations = kafka.reservations,

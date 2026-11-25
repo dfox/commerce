@@ -1,6 +1,7 @@
 package io.dfox.commerce.infrastructure.messaging
 
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseEvent
+import io.dfox.commerce.domain.catalog.family.ProductFamilyEvent
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.unwrap
@@ -37,6 +38,7 @@ class TopicEntityEventsTest {
     private val entityEvents = TopicEntityEvents(
         products,
         attributes = mockk<EventLog<AttributeEvent>>(),
+        productFamilies = mockk<EventLog<ProductFamilyEvent>>(),
         showcases = mockk<EventLog<ShowcaseEvent>>(),
         carts,
         checkouts = mockk<EventLog<CheckoutEvent>>(),

@@ -1,6 +1,7 @@
 package io.dfox.commerce.service.backoffice
 
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.published.ReservationId
@@ -16,6 +17,8 @@ sealed interface EntityRef {
     data class Product(val id: ProductId) : EntityRef
 
     data class Attribute(val id: AttributeId) : EntityRef
+
+    data class ProductFamily(val id: ProductFamilyId) : EntityRef
 
     data class Showcase(val id: ShowcaseId) : EntityRef
 

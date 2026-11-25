@@ -4,9 +4,12 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.binding
 import com.github.michaelbull.result.zip
+import com.github.michaelbull.result.map
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.product.ProductEvent
+import io.dfox.commerce.domain.catalog.product.ProductJoinedFamily
 import io.dfox.commerce.domain.catalog.product.ProductPhotoAdded
 import io.dfox.commerce.domain.catalog.product.ProductPhotoRemoved
 import io.dfox.commerce.domain.catalog.product.ProductPhotosReordered
@@ -15,6 +18,7 @@ import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.products.ProductCreated as AvroProductCreated
+import io.dfox.commerce.avro.products.ProductJoinedFamily as AvroProductJoinedFamily
 import io.dfox.commerce.avro.products.ProductPhotoAdded as AvroProductPhotoAdded
 import io.dfox.commerce.avro.products.ProductPhotoRemoved as AvroProductPhotoRemoved
 import io.dfox.commerce.avro.products.ProductPhotosReordered as AvroProductPhotosReordered
@@ -58,6 +62,13 @@ object ProductAvro : AvroMapping<ProductEvent> {
                 .setSequenceNumber(event.sequenceNumber)
                 .setCreatedAt(event.createdAt.toAvro())
                 .setPhotos(event.photos.toAvro())
+                .build()
+            is ProductJoinedFamily -> AvroProductJoinedFamily.newBuilder()
+                .setProductId(event.productId.value.toAvro())
+                .setSequenceNumber(event.sequenceNumber)
+                .setCreatedAt(event.createdAt.toAvro())
+                .setFamilyId(event.familyId.value.toAvro())
+                .setAttributes(event.attributes.toAvro())
                 .build()
         }
 
@@ -111,6 +122,15 @@ object ProductAvro : AvroMapping<ProductEvent> {
                     photos = record.photos.toPhotoIds()
                 )
             )
+            is AvroProductJoinedFamily -> record.attributes.toAttributes().map { attributes ->
+                ProductJoinedFamily(
+                    productId = ProductId(record.productId.toUuid()),
+                    sequenceNumber = record.sequenceNumber,
+                    createdAt = record.createdAt.toInstant(),
+                    familyId = ProductFamilyId(record.familyId.toUuid()),
+                    attributes
+                )
+            }
             else -> unknown(record)
         }
 }

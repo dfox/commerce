@@ -2,6 +2,7 @@ package io.dfox.commerce.infrastructure.messaging
 
 import io.dfox.commerce.domain.catalog.attribute.AttributeEvent
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseEvent
+import io.dfox.commerce.domain.catalog.family.ProductFamilyEvent
 import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.inventory.InventoryEvent
 import io.dfox.commerce.domain.inventory.ReservationEvent
@@ -30,6 +31,7 @@ class Topics(
     val orders: EventLog<OrderEvent>,
     val products: EventLog<ProductEvent>,
     val attributes: EventLog<AttributeEvent>,
+    val productFamilies: EventLog<ProductFamilyEvent>,
     val showcases: EventLog<ShowcaseEvent>,
     val stock: EventLog<InventoryEvent>,
     val reservations: EventLog<ReservationEvent>,
@@ -48,6 +50,7 @@ class Topics(
             orders,
             products,
             attributes,
+            productFamilies,
             showcases,
             stock,
             reservations,

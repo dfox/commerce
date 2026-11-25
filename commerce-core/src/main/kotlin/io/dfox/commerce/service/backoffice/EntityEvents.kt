@@ -2,6 +2,8 @@ package io.dfox.commerce.service.backoffice
 
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseEvent
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
+import io.dfox.commerce.domain.catalog.family.ProductFamilyEvent
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
 import io.dfox.commerce.domain.catalog.attribute.AttributeEvent
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.product.ProductEvent
@@ -24,6 +26,8 @@ interface EntityEvents {
     suspend fun findProductEvents(id: ProductId): List<ProductEvent>
 
     suspend fun findAttributeEvents(id: AttributeId): List<AttributeEvent>
+
+    suspend fun findProductFamilyEvents(id: ProductFamilyId): List<ProductFamilyEvent>
 
     suspend fun findShowcaseEvents(id: ShowcaseId): List<ShowcaseEvent>
 

@@ -2,6 +2,7 @@ package io.dfox.commerce.infrastructure.avro
 
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.binding
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
@@ -20,6 +21,7 @@ object StoredProductAvro : StoredMapping<Product> {
             .setAttributes(value.attributes.toAvro())
             .setPrice(value.price.toAvro())
             .setPhotos(value.photos.toAvro())
+            .setFamilyId(value.familyId?.value?.toAvro())
             .build()
 
     override fun fromAvro(record: Any): Result<Product, EventDecodeFailed> =
@@ -32,7 +34,8 @@ object StoredProductAvro : StoredMapping<Product> {
                     translations = record.translations.toTranslations().bind(),
                     attributes = record.attributes.toAttributes().bind(),
                     price = record.price.toMoney().bind(),
-                    photos = record.photos.toPhotoIds()
+                    photos = record.photos.toPhotoIds(),
+                    familyId = record.familyId?.let { familyId -> ProductFamilyId(familyId.toUuid()) }
                 )
             }
             else -> unknown(record)

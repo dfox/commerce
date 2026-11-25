@@ -6,6 +6,8 @@ import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
+import io.dfox.commerce.domain.catalog.family.VariantValues
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -17,7 +19,8 @@ import io.dfox.commerce.domain.Money
 
 /**
  * A product's current state. [version] is the sequence number of its latest event. [photos] are in
- * the order they show, the first being its main photo.
+ * the order they show, the first being its main photo. [familyId] is the family it joined, or null
+ * if it's sold on its own.
  */
 @ConsistentCopyVisibility
 data class Product private constructor(
@@ -27,7 +30,8 @@ data class Product private constructor(
     val translations: ProductTranslations,
     val attributes: ProductAttributes,
     val price: Money,
-    val photos: List<PhotoId>
+    val photos: List<PhotoId>,
+    val familyId: ProductFamilyId?
 ) {
     init {
         if (photos.size > MAX_PHOTOS || photos.toSet().size != photos.size) {
@@ -83,7 +87,8 @@ data class Product private constructor(
                 translations = event.translations,
                 attributes = event.attributes,
                 price = event.price,
-                photos = emptyList()
+                photos = emptyList(),
+                familyId = null
             )
 
         /**
@@ -97,7 +102,8 @@ data class Product private constructor(
             translations: ProductTranslations,
             attributes: ProductAttributes,
             price: Money,
-            photos: List<PhotoId>
+            photos: List<PhotoId>,
+            familyId: ProductFamilyId?
         ): Product {
             if (version < 0) {
                 throw IllegalArgumentException("Invalid version: $version")
@@ -109,7 +115,8 @@ data class Product private constructor(
                 translations,
                 attributes,
                 price,
-                photos
+                photos,
+                familyId
             )
         }
 
@@ -220,6 +227,29 @@ data class Product private constructor(
             else -> Ok(ProductPhotosReordered(id, sequenceNumber = version + 1, createdAt = reorderedAt, order))
         }
 
+    /**
+     * Puts the product in [familyId], which it stays in, and gives it the family's [values] for it.
+     * Gives no event, as null, if it's in that family already.
+     */
+    fun joinFamily(
+        familyId: ProductFamilyId,
+        values: VariantValues,
+        joinedAt: Instant
+    ): Result<ProductJoinedFamily?, ProductError> =
+        when (this.familyId) {
+            familyId -> Ok(null)
+            null -> Ok(
+                ProductJoinedFamily(
+                    productId = id,
+                    sequenceNumber = version + 1,
+                    createdAt = joinedAt,
+                    familyId,
+                    attributes = attributes.withValues(values)
+                )
+            )
+            else -> Err(ProductInAnotherFamily(id, this.familyId))
+        }
+
     fun applyEvent(event: ProductEvent): Product =
         if (event.productId != id) {
             throw IllegalStateException(
@@ -246,6 +276,8 @@ data class Product private constructor(
                 is ProductPhotoAdded -> copy(version = version + 1, photos = photos + event.photoId)
                 is ProductPhotoRemoved -> copy(version = version + 1, photos = photos - event.photoId)
                 is ProductPhotosReordered -> copy(version = version + 1, photos = event.photos)
+                is ProductJoinedFamily ->
+                    copy(version = version + 1, familyId = event.familyId, attributes = event.attributes)
                 is ProductCreated ->
                     throw IllegalStateException("Cannot apply ProductCreated to existing product")
             }

@@ -7,6 +7,7 @@ import java.util.Locale
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.catalog.attribute.Attribute as DomainAttribute
+import io.dfox.commerce.domain.catalog.family.ProductFamily as DomainProductFamily
 import io.dfox.commerce.domain.catalog.product.Product as DomainProduct
 import io.dfox.commerce.domain.catalog.showcase.Showcase as DomainShowcase
 import io.dfox.commerce.domain.inventory.Reservation as DomainReservation
@@ -23,7 +24,10 @@ sealed class EntityVersion(val type: String) {
     abstract val id: Uuid
     abstract val version: Int
 
-    /** [attributes] are each attribute's values, by the attribute's ID */
+    /**
+     * [attributes] are each attribute's values, by the attribute's ID, and [familyId] is the family
+     * it joined, or null if it hasn't
+     */
     data class Product(
         override val id: Uuid,
         override val version: Int,
@@ -31,7 +35,8 @@ sealed class EntityVersion(val type: String) {
         val name: String,
         val description: String,
         val price: Money,
-        val attributes: Map<Uuid, List<String>>
+        val attributes: Map<Uuid, List<String>>,
+        val familyId: Uuid?
     ): EntityVersion("Product")
 
     /** [names] are keyed by language tag */
@@ -42,6 +47,22 @@ sealed class EntityVersion(val type: String) {
         val name: String,
         val names: Map<String, String>
     ): EntityVersion("Attribute")
+
+    /**
+     * [attributes] are what its products differ by, and each of [products] has a value for each of
+     * them, by the attribute's ID
+     */
+    data class ProductFamily(
+        override val id: Uuid,
+        override val version: Int,
+        val createdAt: Instant,
+        val name: String,
+        val description: String,
+        val attributes: List<Uuid>,
+        val products: List<FamilyProduct>
+    ): EntityVersion("ProductFamily") {
+        data class FamilyProduct(val productId: Uuid, val values: Map<Uuid, String>)
+    }
 
     /** [products] are in the order they show */
     data class Showcase(
@@ -124,6 +145,7 @@ fun EntityVersionView.toApi(languages: List<Locale.LanguageRange>): EntityVersio
     when (this) {
         is EntityVersionView.Product -> product.toEntityVersion(languages)
         is EntityVersionView.Attribute -> attribute.toEntityVersion(languages)
+        is EntityVersionView.ProductFamily -> family.toEntityVersion(languages)
         is EntityVersionView.Showcase -> showcase.toEntityVersion()
         is EntityVersionView.Cart -> cart.toEntityVersion()
         is EntityVersionView.Checkout -> checkout.toEntityVersion()
@@ -140,7 +162,8 @@ private fun DomainProduct.toEntityVersion(languages: List<Locale.LanguageRange>)
             name = text.name,
             description = text.description,
             price = price.toApi(),
-            attributes = attributes.toInput().mapKeys { (attributeId, _) -> attributeId.value }
+            attributes = attributes.toInput().mapKeys { (attributeId, _) -> attributeId.value },
+            familyId = familyId?.value
         )
     }
 
@@ -152,6 +175,21 @@ private fun DomainAttribute.toEntityVersion(languages: List<Locale.LanguageRange
         name = names.nameFor(languages),
         names = names.byLocale.entries.associate { (locale, name) -> locale.toLanguageTag() to name }
     )
+
+private fun DomainProductFamily.toEntityVersion(languages: List<Locale.LanguageRange>): EntityVersion =
+    translations.textFor(languages).let { text ->
+        EntityVersion.ProductFamily(
+            id = id.value,
+            version,
+            createdAt,
+            name = text.name,
+            description = text.description,
+            attributes = attributes.map { it.value },
+            products = products.map { product ->
+                EntityVersion.ProductFamily.FamilyProduct(product.productId.value, product.values.toApi())
+            }
+        )
+    }
 
 private fun DomainShowcase.toEntityVersion(): EntityVersion =
     EntityVersion.Showcase(
