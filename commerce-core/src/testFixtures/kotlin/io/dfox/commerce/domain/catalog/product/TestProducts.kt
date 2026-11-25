@@ -2,7 +2,6 @@ package io.dfox.commerce.domain.catalog.product
 
 import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
-import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import com.github.michaelbull.result.unwrap
@@ -87,12 +86,6 @@ suspend fun ProductRepository.changePrice(id: ProductId, priceMinorUnits: Long) 
     val product = assertNotNull(findById(id))
     save(assertNotNull(updatePrice(product, priceMinorUnits))).unwrap()
 }
-
-/** The text as a client would give it, for a product to check again */
-fun ProductTranslations.toInput(): Map<String, ProductTextInput> =
-    byLocale.entries.associate { (locale, text) ->
-        locale.toLanguageTag() to ProductTextInput(text.name, text.description)
-    }
 
 /** A price in dollars, written in cents so that tests can use whole numbers */
 fun cents(cents: Long): BigDecimal = BigDecimal.valueOf(cents, 2)

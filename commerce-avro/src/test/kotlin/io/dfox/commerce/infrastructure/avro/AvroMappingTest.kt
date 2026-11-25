@@ -1,5 +1,8 @@
 package io.dfox.commerce.infrastructure.avro
 
+import io.dfox.commerce.domain.catalog.family.FamilyProduct
+import io.dfox.commerce.domain.catalog.family.ProductFamilyAttributesChanged
+import io.dfox.commerce.domain.catalog.family.ProductFamilyValuesChanged
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
@@ -330,7 +333,15 @@ class AvroMappingTest {
                 ProductFamilyCreated(familyId, createdAt = at, translations, listOf(AttributeId.random(), attributeId)),
                 ProductFamilyTextUpdated(familyId, sequenceNumber = 1, createdAt = at, translations),
                 ProductFamilyProductAdded(familyId, sequenceNumber = 2, createdAt = at, productId, values),
-                ProductFamilyProductRemoved(familyId, sequenceNumber = 3, createdAt = at, productId)
+                ProductFamilyProductRemoved(familyId, sequenceNumber = 3, createdAt = at, productId),
+                ProductFamilyValuesChanged(familyId, sequenceNumber = 4, createdAt = at, productId, values),
+                ProductFamilyAttributesChanged(
+                    familyId,
+                    sequenceNumber = 5,
+                    createdAt = at,
+                    listOf(attributeId),
+                    listOf(FamilyProduct(productId, values))
+                )
             )
         )
     }

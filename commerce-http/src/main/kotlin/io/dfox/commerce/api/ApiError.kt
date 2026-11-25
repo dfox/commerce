@@ -89,6 +89,29 @@ sealed class ApiError(val code: String) {
     /** A new order didn't hold each of the showcase's products once */
     data object InvalidShowcaseOrder: ApiError("INVALID_SHOWCASE_ORDER")
 
+    /** A family's text or values aren't valid */
+    data class InvalidFamily(val problems: List<FieldProblem>): ApiError("INVALID_FAMILY")
+
+    data object FamilyChanged: ApiError("FAMILY_CHANGED")
+
+    /** A family's products must differ by 1 to [maxAttributes] attributes */
+    data class InvalidFamilyAttributes(val maxAttributes: Int): ApiError("INVALID_FAMILY_ATTRIBUTES")
+
+    data class FamilyFull(val maxProducts: Int): ApiError("FAMILY_FULL")
+
+    /** Another of the family's products, [productId], has the same values */
+    data class DuplicateVariant(val productId: Uuid): ApiError("DUPLICATE_VARIANT")
+
+    /** A product needs exactly one value for each of [attributeIds], which its family's products differ by */
+    data class VariantValuesMissing(val attributeIds: List<Uuid>): ApiError("VARIANT_VALUES_MISSING")
+
+    /** The family lists the product already, with other values */
+    data object ProductAlreadyInFamily: ApiError("PRODUCT_ALREADY_IN_FAMILY")
+
+    data object ProductInAnotherFamily: ApiError("PRODUCT_IN_ANOTHER_FAMILY")
+
+    data class SkuNotFound(val sku: String): ApiError("SKU_NOT_FOUND")
+
     data object OrderChanged: ApiError("ORDER_CHANGED")
 
     data object NothingToReturn: ApiError("NOTHING_TO_RETURN")

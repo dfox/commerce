@@ -79,6 +79,12 @@ data class ProductTranslations private constructor(
         }
     }
 
+    /** The text as it'd be given, for another product, or a family, to check again */
+    fun toInput(): Map<String, ProductTextInput> =
+        byLocale.entries.associate { (locale, text) ->
+            locale.toLanguageTag() to ProductTextInput(text.name, text.description)
+        }
+
     fun defaultText(): ProductText = byLocale.getValue(DEFAULT_LOCALE)
 
     /**

@@ -188,6 +188,7 @@ fun commerceNode(
             entityHistoryService = dependencies.entityHistoryService,
             photoService = dependencies.photoService,
             showcaseService = dependencies.showcaseService,
+            productFamilyService = dependencies.productFamilyService,
             eventFeed = dependencies.eventFeed
         )
     }

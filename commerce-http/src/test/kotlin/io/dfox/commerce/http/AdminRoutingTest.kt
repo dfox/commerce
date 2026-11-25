@@ -1,5 +1,24 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.domain.catalog.family.DuplicateVariant
+import io.dfox.commerce.domain.catalog.family.InvalidProductFamilyAttributes
+import io.dfox.commerce.domain.catalog.family.InvalidProductFamilyText
+import io.dfox.commerce.domain.catalog.family.ProductAlreadyInFamily
+import io.dfox.commerce.domain.catalog.family.ProductFamily
+import io.dfox.commerce.domain.catalog.family.ProductFamilyAlreadyExists
+import io.dfox.commerce.domain.catalog.family.ProductFamilyError
+import io.dfox.commerce.domain.catalog.family.ProductFamilyFull
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
+import io.dfox.commerce.domain.catalog.family.ProductFamilyNotFound
+import io.dfox.commerce.domain.catalog.family.ProductFamilyVersionConflict
+import io.dfox.commerce.domain.catalog.family.ProductNotInFamily
+import io.dfox.commerce.domain.catalog.family.VariantAttributesMismatch
+import io.dfox.commerce.domain.catalog.family.VariantValues
+import io.dfox.commerce.domain.catalog.family.VariantValuesMissing
+import io.dfox.commerce.domain.catalog.product.ProductInAnotherFamily
+import io.dfox.commerce.service.catalog.family.NewVariant
+import io.dfox.commerce.service.catalog.family.ProductFamilyServiceError
+import io.dfox.commerce.service.catalog.family.ProductFamilyView
 import io.dfox.commerce.domain.catalog.showcase.DuplicateShowcaseName
 import io.dfox.commerce.domain.catalog.showcase.ProductAlreadyShown
 import io.dfox.commerce.domain.catalog.showcase.ProductNotShown
@@ -439,6 +458,110 @@ class AdminRoutingTest {
             val (status, body) = answer
             assertErrorBody(status, body, sendJson("/admin/attributes/$id", """{"version":0,"names":{}}""", HttpMethod.Put))
         }
+    }
+
+    // A family of the lamp, which hasn't joined it
+    private val color = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Color"), at).unwrap())
+    private val black = mapOf(color.id to "Black")
+    private val blackValues = VariantValues.parse(black).unwrap()
+    private val family = ProductFamily.applyCreate(
+        ProductFamily.create(ProductFamilyId.random(), lampTexts, listOf(color.id), at).unwrap()
+    ).let { created -> created.applyEvent(checkNotNull(created.addProduct(lamp.id, blackValues, at).unwrap())) }
+    private val familyView = ProductFamilyView(family, listOf(lamp), mapOf(color.id to color))
+    private val valuesJson = """[{"attributeId":"${color.id}","value":"Black"}]"""
+
+    @Test
+    fun testAFamilyIsGivenWithItsProductsAndWhetherEachHasJoined() = routeTest {
+        coEvery { services.productFamilyService.find(family.id) } returns Ok(familyView)
+
+        val found = commerceObjectMapper.readTree(client.get("/admin/families/${family.id}").bodyAsText())
+
+        assertEquals("Lamp", found["name"].asText())
+        assertEquals("Color", found["attributes"][0]["name"].asText())
+        assertEquals("Black", found["products"][0]["values"][color.id.toString()].asText())
+        assertEquals(false, found["products"][0]["joined"].asBoolean())
+    }
+
+    @Test
+    fun testAFamilyIsMadeAndChangedWithWhatWasSent() = routeTest {
+        val variant = NewVariant("LAMP-2", lampTexts, emptyMap(), cents(1000), black)
+        coEvery { services.productFamilyService.createFrom(lamp.id, black) } returns Ok(familyView)
+        coEvery { services.productFamilyService.updateText(family.id, 1, lampTexts) } returns Ok(familyView)
+        coEvery { services.productFamilyService.changeAttributes(family.id, 1, listOf(color.id)) } returns Ok(familyView)
+        coEvery { services.productFamilyService.addProductWithSku(family.id, 1, "LAMP-1", black) } returns Ok(familyView)
+        coEvery { services.productFamilyService.addNewProduct(family.id, 1, variant) } returns Ok(familyView)
+        val path = "/admin/families/${family.id}"
+        val texts = """"translations":{"en":{"name":"Lamp","description":"A lamp"}}"""
+
+        val made = sendJson("/admin/families", """{"productId":"${lamp.id}","values":$valuesJson}""")
+        val text = sendJson("$path/text", """{"version":1,$texts}""", HttpMethod.Put)
+        val attributes = sendJson("$path/attributes", """{"version":1,"attributes":["${color.id}"]}""", HttpMethod.Put)
+        val existing = sendJson("$path/products", """{"version":1,"sku":"LAMP-1","values":$valuesJson}""")
+        val new = sendJson("$path/variants", """{"version":1,"sku":"LAMP-2",$texts,"attributes":[],"price":"10.00","values":$valuesJson}""")
+
+        assertEquals(
+            listOf(HttpStatusCode.Created, HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.Created),
+            listOf(made, text, attributes, existing, new).map { it.status }
+        )
+    }
+
+    @Test
+    fun testFamilyRefusalsAreAnsweredWithTheirStatusAndError() = routeTest {
+        val other = ProductId.random()
+        fun refused(error: ProductFamilyError) = ProductFamilyServiceError.FamilyRefused(error)
+        val conflict = HttpStatusCode.Conflict
+        val invalid = HttpStatusCode.BadRequest
+        val missing = """{"code":"VARIANT_VALUES_MISSING","attributeIds":["${color.id}"]}"""
+        val refusals = listOf(
+            refused(ProductFamilyNotFound(family.id)) to (HttpStatusCode.NotFound to null),
+            refused(ProductFamilyVersionConflict(family.id, 1, 1)) to (conflict to """{"code":"FAMILY_CHANGED"}"""),
+            refused(InvalidProductFamilyText(listOf(Required))) to
+                (invalid to """{"code":"INVALID_FAMILY","problems":[{"error":"REQUIRED","field":"translations"}]}"""),
+            refused(InvalidProductFamilyAttributes(emptyList(), 4)) to (invalid to """{"code":"INVALID_FAMILY_ATTRIBUTES","maxAttributes":4}"""),
+            refused(ProductFamilyFull(family.id, 100)) to (conflict to """{"code":"FAMILY_FULL","maxProducts":100}"""),
+            refused(DuplicateVariant(family.id, other, blackValues)) to (conflict to """{"code":"DUPLICATE_VARIANT","productId":"$other"}"""),
+            refused(VariantValuesMissing(family.id, other, setOf(color.id))) to (invalid to missing),
+            refused(VariantAttributesMismatch(family.id, listOf(color.id), emptySet())) to (invalid to missing),
+            refused(ProductAlreadyInFamily(family.id, other, blackValues)) to (conflict to """{"code":"PRODUCT_ALREADY_IN_FAMILY"}"""),
+            ProductFamilyServiceError.ProductRefused(ProductInAnotherFamily(other, family.id)) to
+                (conflict to """{"code":"PRODUCT_IN_ANOTHER_FAMILY"}"""),
+            ProductFamilyServiceError.SkuNotFound("NONE") to (invalid to """{"code":"SKU_NOT_FOUND","sku":"NONE"}"""),
+            ProductFamilyServiceError.InvalidValues(listOf(FieldInvalid("x", Required))) to
+                (invalid to """{"code":"INVALID_FAMILY","problems":[{"error":"REQUIRED","field":"attributes.x"}]}"""),
+            ProductFamilyServiceError.InvalidProduct(listOf(FieldInvalid("sku", Required))) to
+                (invalid to """{"code":"INVALID_PRODUCT","problems":[{"error":"REQUIRED","field":"sku"}]}"""),
+            ProductFamilyServiceError.AttributesNotFound(setOf(color.id)) to
+                (invalid to """{"code":"ATTRIBUTES_NOT_FOUND","attributeIds":["${color.id}"]}""")
+        )
+        for ((error, answer) in refusals) {
+            coEvery { services.productFamilyService.find(family.id) } returns Err(error)
+
+            val (status, body) = answer
+            assertErrorBody(status, body, client.get("/admin/families/${family.id}"))
+        }
+    }
+
+    @Test
+    fun testAFamilyRefusalThatOnlyABugCouldCauseIsAnError() = routeTest {
+        listOf(ProductFamilyAlreadyExists(family.id), ProductNotInFamily(family.id, lamp.id)).forEach { error ->
+            coEvery { services.productFamilyService.find(family.id) } returns Err(ProductFamilyServiceError.FamilyRefused(error))
+
+            assertEquals(HttpStatusCode.InternalServerError, client.get("/admin/families/${family.id}").status, error.toString())
+        }
+    }
+
+    @Test
+    fun testAnUpdateItsFamilyRefusesIsAnsweredAsTheFamilysRefusal() = routeTest {
+        coEvery { services.adminService.updateProduct(lamp.id, 0, lampTexts, emptyMap(), cents(1000)) } returns
+            Err(AdminServiceError.FamilyRefused(DuplicateVariant(family.id, lamp.id, blackValues)))
+
+        val response = sendJson(
+            "/admin/products/${lamp.id}",
+            """{"version":0,"translations":{"en":{"name":"Lamp","description":"A lamp"}},"attributes":[],"price":"10.00"}""",
+            HttpMethod.Put
+        )
+
+        assertErrorBody(HttpStatusCode.Conflict, """{"code":"DUPLICATE_VARIANT","productId":"${lamp.id}"}""", response)
     }
 
     // An order for 3 lamps at $10.00

@@ -1,5 +1,8 @@
 package io.dfox.commerce.api
 
+import io.dfox.commerce.domain.catalog.family.FamilyProduct
+import io.dfox.commerce.domain.catalog.family.ProductFamilyAttributesChanged
+import io.dfox.commerce.domain.catalog.family.ProductFamilyValuesChanged
 import io.dfox.commerce.domain.catalog.showcase.Showcase
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseCreated
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
@@ -218,6 +221,15 @@ class FrontendMirrorTest {
             ApiError.ShowcaseFull(maxProducts = 8),
             ApiError.ProductNotShown,
             ApiError.InvalidShowcaseOrder,
+            ApiError.InvalidFamily(listOf(FieldProblem.MissingKey("translations", expected = "en"))),
+            ApiError.FamilyChanged,
+            ApiError.InvalidFamilyAttributes(maxAttributes = 4),
+            ApiError.FamilyFull(maxProducts = 100),
+            ApiError.DuplicateVariant(Uuid.random()),
+            ApiError.VariantValuesMissing(listOf(Uuid.random())),
+            ApiError.ProductAlreadyInFamily,
+            ApiError.ProductInAnotherFamily,
+            ApiError.SkuNotFound("NONE"),
             ApiError.OrderChanged,
             ApiError.NothingToReturn,
             ApiError.ReturnRequestReused,
@@ -366,7 +378,15 @@ class FrontendMirrorTest {
             familyCreated,
             familyProductAdded,
             ProductFamilyTextUpdated(familyId, sequenceNumber = 2, createdAt = at, translations),
-            ProductFamilyProductRemoved(familyId, sequenceNumber = 3, createdAt = at, productId)
+            ProductFamilyProductRemoved(familyId, sequenceNumber = 3, createdAt = at, productId),
+            ProductFamilyValuesChanged(familyId, sequenceNumber = 4, createdAt = at, productId, variantValues),
+            ProductFamilyAttributesChanged(
+                familyId,
+                sequenceNumber = 5,
+                createdAt = at,
+                listOf(attributeId),
+                listOf(FamilyProduct(productId, variantValues))
+            )
         ).map { it.toApi() }
 
     private fun showcaseEvents() =

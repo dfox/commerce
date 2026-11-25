@@ -1,0 +1,33 @@
+[ {
+  "type" : "record",
+  "name" : "ProductFamilyValuesChanged",
+  "namespace" : "io.dfox.commerce.avro.productfamilies",
+  "fields" : [ {
+    "name" : "familyId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "productId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "values",
+    "type" : {
+      "type" : "map",
+      "values" : "string"
+    }
+  } ]
+} ]

@@ -1,5 +1,13 @@
 package io.dfox.commerce.service.backoffice
 
+import io.dfox.commerce.domain.catalog.family.DuplicateVariant
+import io.dfox.commerce.domain.catalog.family.ProductFamily
+import io.dfox.commerce.domain.catalog.family.ProductFamilyEvent
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
+import io.dfox.commerce.domain.catalog.family.ProductFamilyRepository
+import io.dfox.commerce.domain.catalog.family.VariantValues
+import io.dfox.commerce.domain.catalog.family.VariantValuesMissing
+import io.dfox.commerce.service.backoffice.AdminServiceError.FamilyRefused
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.getError
@@ -24,7 +32,6 @@ import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
 import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.product.newProduct
 import io.dfox.commerce.domain.catalog.product.sku
-import io.dfox.commerce.domain.catalog.product.toInput
 import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
@@ -68,6 +75,7 @@ class AdminServiceTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val productRepository = mockk<ProductRepository>()
+    private val productFamilyRepository = mockk<ProductFamilyRepository>()
     private val attributeRepository = mockk<AttributeRepository>()
     private val productSearch = mockk<ProductSearch>()
     private val inventory = mockk<Inventory>()
@@ -78,6 +86,7 @@ class AdminServiceTest {
     private val serviceLog = mockk<ServiceLog>(relaxed = true)
     private val service = AdminService(
         productRepository,
+        productFamilyRepository,
         attributeRepository,
         productSearch,
         inventory,
@@ -320,6 +329,80 @@ class AdminServiceTest {
         assertEquals("Desk Lamp", updated.product.name)
         assertEquals(StockLevel(10, 3), updated.stock)
         assertEquals(listOf<ProductEvent>(checkNotNull(lamp.update(texts("Desk Lamp"), emptyMap(), cents(2500), at).unwrap())), productSaves)
+    }
+
+    // The family of the lamp, which is Blue in it, and a Red one
+    private val newFamily = ProductFamily.applyCreate(
+        ProductFamily.create(ProductFamilyId.random(), texts("Lamps"), listOf(color.id), at).unwrap()
+    )
+    private val redId = ProductId.random()
+    private val family = listOf(id to "Blue", redId to "Red").fold(newFamily) { current, (product, value) ->
+        current.applyEvent(checkNotNull(current.addProduct(product, valuesOf(value), at).unwrap()))
+    }
+
+    private fun valuesOf(value: String) = VariantValues.parse(mapOf(color.id to value)).unwrap()
+
+    /** The lamp in its family at version 1, as the repositories then have them, with each save of either in the list */
+    private fun lampInFamily(): Pair<Product, MutableList<Any>> {
+        val saves = mutableListOf<Any>()
+        coEvery { productFamilyRepository.findById(family.id) } returns family
+        coEvery { productFamilyRepository.save(any()) } answers {
+            saves += firstArg<ProductFamilyEvent>()
+            Ok(Unit)
+        }
+        coEvery { productRepository.save(any()) } answers {
+            saves += firstArg<ProductEvent>()
+            Ok(Unit)
+        }
+        return stored(lamp, lamp.joinFamily(family.id, valuesOf("Blue"), at).unwrap()) to saves
+    }
+
+    private suspend fun updateAttributes(product: Product, values: List<String>) =
+        service.updateProduct(
+            id,
+            version = product.version,
+            texts = product.translations.toInput(),
+            attributes = mapOf(color.id to values),
+            price = cents(1500)
+        )
+
+    @Test
+    fun testAVariantsNewValuesAreSavedOnItsFamilyFirst() = runBlocking {
+        val (product, saves) = lampInFamily()
+
+        val _ = updateAttributes(product, listOf("Navy")).unwrap()
+
+        assertEquals(
+            listOf<Any>(
+                checkNotNull(family.changeValues(id, valuesOf("Navy"), at).unwrap()),
+                checkNotNull(product.update(product.translations.toInput(), mapOf(color.id to listOf("Navy")), cents(1500), at).unwrap())
+            ),
+            saves
+        )
+    }
+
+    @Test
+    fun testAVariantThatKeepsItsValuesLeavesItsFamilyAlone() = runBlocking {
+        val (product, saves) = lampInFamily()
+
+        val _ = updateAttributes(product, listOf("Blue")).unwrap()
+
+        assertEquals(1, saves.size)
+    }
+
+    @Test
+    fun testAVariantCannotTakeAnothersValuesOrGoWithout() = runBlocking {
+        val (product, saves) = lampInFamily()
+
+        assertEquals(
+            FamilyRefused(DuplicateVariant(family.id, redId, valuesOf("Red"))),
+            updateAttributes(product, listOf("Red")).getError()
+        )
+        assertEquals(
+            FamilyRefused(VariantValuesMissing(family.id, id, setOf(color.id))),
+            updateAttributes(product, listOf("Blue", "Navy")).getError()
+        )
+        assertEquals(emptyList(), saves)
     }
 
     @Test

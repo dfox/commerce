@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain.catalog.family
 
+import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
@@ -19,6 +20,14 @@ class VariantValuesTest {
             VariantValues.parse(mapOf(color to "Black", size to "M")).unwrap(),
             VariantValues.parse(mapOf(size to "M", color to " Black ")).unwrap()
         )
+    }
+
+    @Test
+    fun testAreAProductsOwnWhereItHasExactlyOneForEach() {
+        val own = ProductAttributes.parse(mapOf(color to listOf("Black"), size to listOf("M", "L"))).unwrap()
+
+        assertEquals(VariantValues.parse(mapOf(color to "Black")).unwrap(), VariantValues.of(own, setOf(color)).unwrap())
+        assertEquals(setOf(size), VariantValues.of(own, setOf(color, size)).getError())
     }
 
     @Test

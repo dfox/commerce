@@ -163,6 +163,7 @@ class Dependencies(
 
     val adminService = AdminService(
         productRepository,
+        productFamilyRepository,
         attributeRepository,
         productSearch,
         inventory,

@@ -1,5 +1,27 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.domain.catalog.family.DuplicateVariant
+import io.dfox.commerce.domain.catalog.family.InvalidProductFamilyAttributes
+import io.dfox.commerce.domain.catalog.family.InvalidProductFamilyText
+import io.dfox.commerce.domain.catalog.family.ProductAlreadyInFamily
+import io.dfox.commerce.domain.catalog.family.ProductFamilyAlreadyExists
+import io.dfox.commerce.domain.catalog.family.ProductFamilyError
+import io.dfox.commerce.domain.catalog.family.ProductFamilyFull
+import io.dfox.commerce.domain.catalog.family.ProductFamilyNotFound
+import io.dfox.commerce.domain.catalog.family.ProductFamilyVersionConflict
+import io.dfox.commerce.domain.catalog.family.ProductNotInFamily
+import io.dfox.commerce.domain.catalog.family.VariantAttributesMismatch
+import io.dfox.commerce.domain.catalog.family.VariantValuesMissing
+import io.dfox.commerce.service.catalog.family.ProductFamilyService
+import io.dfox.commerce.service.catalog.family.ProductFamilyServiceError
+import io.dfox.commerce.service.catalog.family.ProductFamilyView
+import io.dfox.commerce.api.AddFamilyProduct
+import io.dfox.commerce.api.AddFamilyVariant
+import io.dfox.commerce.api.ChangeFamilyAttributes
+import io.dfox.commerce.api.CreateFamily
+import io.dfox.commerce.api.UpdateFamilyText
+import io.dfox.commerce.api.toValues
+import io.dfox.commerce.validation.FieldInvalid
 import io.dfox.commerce.domain.catalog.family.ProductFamilyId
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
 import io.dfox.commerce.api.AddShowcaseProduct
@@ -127,6 +149,7 @@ fun Route.adminRoutes(
     adminService: AdminService,
     photoService: PhotoService,
     showcaseService: ShowcaseService,
+    productFamilyService: ProductFamilyService,
     returnService: ReturnService,
     deadLetterService: DeadLetterService,
     entityHistoryService: EntityHistoryService
@@ -334,6 +357,58 @@ fun Route.adminRoutes(
         }
     }
 
+    route("/admin/families") {
+        post {
+            val family = call.receive<CreateFamily>()
+
+            call.respondFamily(
+                productFamilyService.createFrom(ProductId(family.productId), family.values.toValues()),
+                HttpStatusCode.Created
+            )
+        }
+
+        get("/{id}") {
+            val id = call.pathId("id", ::ProductFamilyId)
+
+            call.respondFamily(productFamilyService.find(id))
+        }
+
+        put("/{id}/text") {
+            val text = call.receive<UpdateFamilyText>()
+            val id = call.pathId("id", ::ProductFamilyId)
+
+            call.respondFamily(productFamilyService.updateText(id, text.version, text.translations.toInput()))
+        }
+
+        put("/{id}/attributes") {
+            val change = call.receive<ChangeFamilyAttributes>()
+            val id = call.pathId("id", ::ProductFamilyId)
+
+            call.respondFamily(productFamilyService.changeAttributes(id, change.version, change.attributes.map(::AttributeId)))
+        }
+
+        post("/{id}/products") {
+            val product = call.receive<AddFamilyProduct>()
+            val id = call.pathId("id", ::ProductFamilyId)
+
+            call.respondFamily(
+                productFamilyService.addProductWithSku(
+                    id,
+                    version = product.version,
+                    sku = product.sku,
+                    values = product.values.toValues()
+                )
+            )
+        }
+
+        post("/{id}/variants") {
+            val variant = call.receive<AddFamilyVariant>()
+            val id = call.pathId("id", ::ProductFamilyId)
+
+            call.respondFamily(productFamilyService.addNewProduct(id, variant.version, variant.toInput()), HttpStatusCode.Created)
+        }
+    }
+
     // Any entity's events, newest first, and the entity as it was at each of them
     route("/admin/showcases/{name}/products") {
         post {
@@ -425,6 +500,8 @@ private suspend fun RoutingCall.respondAdminServiceError(error: AdminServiceErro
     when (error) {
         is AdminServiceError.ProductRefused ->
             respondProductError(error.error)
+        is AdminServiceError.FamilyRefused ->
+            respondFamilyError(error.error)
         is AdminServiceError.AttributeRefused ->
             respondAttributeError(error.error)
         is AdminServiceError.InvalidAttribute ->
@@ -482,7 +559,67 @@ private suspend fun RoutingCall.respondProductError(error: ProductError) {
         is ProductAlreadyExists ->
             throw IllegalStateException("A product can't be created twice: $error")
         is ProductInAnotherFamily ->
-            throw IllegalStateException("The admin service never puts a product in a family: $error")
+            respond(HttpStatusCode.Conflict, ApiError.ProductInAnotherFamily)
+    }
+}
+
+private suspend fun RoutingCall.respondFamily(
+    result: Result<ProductFamilyView, ProductFamilyServiceError>,
+    status: HttpStatusCode = HttpStatusCode.OK
+) {
+    result.mapBoth(
+        success = { family -> respond(status, family.toApi(languages())) },
+        failure = { error -> respondFamilyServiceError(error) }
+    )
+}
+
+private suspend fun RoutingCall.respondFamilyServiceError(error: ProductFamilyServiceError) {
+    when (error) {
+        is ProductFamilyServiceError.FamilyRefused ->
+            respondFamilyError(error.error)
+        is ProductFamilyServiceError.ProductRefused ->
+            respondProductError(error.error)
+        is ProductFamilyServiceError.InvalidValues ->
+            respond(
+                HttpStatusCode.BadRequest,
+                ApiError.InvalidFamily(error.errors.map { FieldInvalid("attributes", it) }.toApi())
+            )
+        is ProductFamilyServiceError.InvalidProduct ->
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidProduct(error.errors.toApi()))
+        is ProductFamilyServiceError.SkuNotFound ->
+            respond(HttpStatusCode.BadRequest, ApiError.SkuNotFound(error.sku))
+        // Attributes are never deleted, so one that isn't found never existed
+        is ProductFamilyServiceError.AttributesNotFound ->
+            respond(HttpStatusCode.BadRequest, ApiError.AttributesNotFound(error.attributeIds.map { it.value }))
+    }
+}
+
+private suspend fun RoutingCall.respondFamilyError(error: ProductFamilyError) {
+    when (error) {
+        is ProductFamilyNotFound ->
+            respond(HttpStatusCode.NotFound)
+        is ProductFamilyVersionConflict ->
+            respond(HttpStatusCode.Conflict, ApiError.FamilyChanged)
+        is InvalidProductFamilyText ->
+            respond(
+                HttpStatusCode.BadRequest,
+                ApiError.InvalidFamily(error.errors.map { FieldInvalid("translations", it) }.toApi())
+            )
+        is InvalidProductFamilyAttributes ->
+            respond(HttpStatusCode.BadRequest, ApiError.InvalidFamilyAttributes(error.maxAttributes))
+        is ProductFamilyFull ->
+            respond(HttpStatusCode.Conflict, ApiError.FamilyFull(error.maxProducts))
+        is DuplicateVariant ->
+            respond(HttpStatusCode.Conflict, ApiError.DuplicateVariant(error.productId.value))
+        is VariantValuesMissing ->
+            respond(HttpStatusCode.BadRequest, ApiError.VariantValuesMissing(error.attributes.map { it.value }))
+        is VariantAttributesMismatch ->
+            respond(HttpStatusCode.BadRequest, ApiError.VariantValuesMissing(error.attributes.map { it.value }))
+        is ProductAlreadyInFamily ->
+            respond(HttpStatusCode.Conflict, ApiError.ProductAlreadyInFamily)
+        // A new family gets a new random ID, and the service only changes or removes a product that's listed
+        is ProductFamilyAlreadyExists, is ProductNotInFamily ->
+            throw IllegalStateException("A family can't be refused this way: $error")
     }
 }
 

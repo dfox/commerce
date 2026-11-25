@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#99**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#100**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -87,7 +87,7 @@ The work is large, so it's done in stages, each leaving the shop working.
 - [x] The domain and its storage: `ProductFamily`, a product's family, where the rule about values is kept, Avro, Kafka and the entity log
 - [x] The search and the grid: a family indexed with its products, collapsed into one hit, facets counting families, and a card per family
 - [x] A product's page: the family's text, a choice for each attribute that varies, and the address following what's chosen
-- [ ] The admin: "Make variants of this product", adding variants to a family, and a family's text and attributes. Until then `AdminService.updateProduct` can change a variant's values without its family, so this stage must put them through the family first, and nothing yet changes the values or attributes a family holds
+- [x] The admin: "Make variants of this product", adding variants to a family, and a family's text and attributes
 - [ ] The seed: a family for each base product with variants in `catalog.json`; then the docs, and delete this item
 
 **Decisions**
@@ -101,6 +101,7 @@ The work is large, so it's done in stages, each leaving the shop working.
 - *2026-11-24:* The family is saved first, then the product, and a product counts as in a family only when both say so, so readers must check both. Adding it again finishes a stopped addition, or undoes it if the product joined another family. See [Product families](docs/domain.md#product-families).
 - *2026-11-24:* A product's document in the index stays its own, with its family as its group, rather than one document for each family, since the admin's list still finds products. The card says how many values each attribute has, as "Color: 4", since attributes' names are the admin's and can't be made plural. A family's card links to its page rather than adding to the cart, so stage 3 must come before families can be made in the running shop.
 - *2026-11-24:* On a product's page, choosing a value keeps the choices for the attributes before it in the family's order, and as many as it can of those after. Keeping them all would leave some products that could never be reached. The address is replaced, not pushed. The page's heading and description are the family's, and the breadcrumb and the page's title are the product's.
+- *2026-11-24:* A variant's values are edited in its product's form. The family is saved first and the product second, and saving the form again puts right a save that stopped in between. Changing what a family's products differ by takes new values from each product's own attributes, so it's one save. A new variant is a product first, and an existing product can be added by its SKU.
 - *2026-11-24:* A variant's name is its own once it's made. Renaming the family doesn't rename its products, since that could overwrite an admin's wording.
 
 ## Planned and proposed
@@ -160,6 +161,14 @@ A checkout's total is its unit prices times its quantities, in USD.
 **To confirm** · Seed
 
 Seeding removes a product's placeholder once its generated image is added, since the placeholder's ID comes from the SKU alone. An earlier generated image's ID comes from bytes that are gone once the image is drawn again, so the seed can't tell it from a photo an admin added, and the product keeps both. Removing it would need the seed to remember which photos it added, such as in a note on the product or a file beside the images. See [Domain](docs/domain.md).
+
+### Catalog
+
+#### #99. A family that stopped being made is left empty
+
+**Accepted** · Catalog
+
+Making a family from a product saves the family, then lists the product, then joins it. If it stops after the first, the family has no products, and trying again makes another. Two admins making variants of one product at the same moment can leave one too, listing a product that's in the other family. Nothing shows either of them, except an entity's log. See [Product families](docs/domain.md#product-families).
 
 ### Payment and checkout
 

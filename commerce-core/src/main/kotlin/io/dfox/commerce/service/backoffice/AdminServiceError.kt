@@ -4,6 +4,7 @@ import io.dfox.commerce.domain.inventory.InventoryError
 import io.dfox.commerce.domain.catalog.attribute.AttributeError
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.published.PhotoId
+import io.dfox.commerce.domain.catalog.family.ProductFamilyError
 import io.dfox.commerce.domain.catalog.product.ProductError
 import io.dfox.commerce.validation.ValidationError
 import io.dfox.commerce.service.ProductShortage
@@ -16,6 +17,9 @@ import io.dfox.commerce.service.ServiceError
 sealed interface AdminServiceError : ServiceError {
     /** The catalog refused the change, or the product wasn't found, as the domain reports it */
     data class ProductRefused(val error: ProductError): AdminServiceError
+
+    /** The product's family refused its new values, as the domain reports it */
+    data class FamilyRefused(val error: ProductFamilyError): AdminServiceError
 
     /** The catalog refused the change to an attribute, or the attribute wasn't found, as the domain reports it */
     data class AttributeRefused(val error: AttributeError): AdminServiceError

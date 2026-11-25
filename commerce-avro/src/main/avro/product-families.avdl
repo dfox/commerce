@@ -36,4 +36,27 @@ protocol ProductFamilies {
         @logicalType("timestamp-nanos") long createdAt;
         uuid productId;
     }
+
+    record ProductFamilyValuesChanged {
+        uuid familyId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid productId;
+        map<string> values;
+    }
+
+    /** One of a family's products, with its value for each attribute, by the attribute's ID */
+    record FamilyProduct {
+        uuid productId;
+        map<string> values;
+    }
+
+    /** Holds every one of the family's products, with its values for the new attributes */
+    record ProductFamilyAttributesChanged {
+        uuid familyId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        array<uuid> attributes;
+        array<FamilyProduct> products;
+    }
 }

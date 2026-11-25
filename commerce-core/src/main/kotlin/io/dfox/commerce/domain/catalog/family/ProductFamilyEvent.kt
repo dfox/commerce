@@ -60,3 +60,21 @@ data class ProductFamilyProductRemoved(
     override val createdAt: Instant,
     val productId: ProductId
 ): ProductFamilyEvent
+
+/** The family's values for [productId], one of its products, are now [values] */
+data class ProductFamilyValuesChanged(
+    override val familyId: ProductFamilyId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val productId: ProductId,
+    val values: VariantValues
+): ProductFamilyEvent
+
+/** The family's products now differ by [attributes]. [products] holds every one, with its values for them. */
+data class ProductFamilyAttributesChanged(
+    override val familyId: ProductFamilyId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val attributes: List<AttributeId>,
+    val products: List<FamilyProduct>
+): ProductFamilyEvent

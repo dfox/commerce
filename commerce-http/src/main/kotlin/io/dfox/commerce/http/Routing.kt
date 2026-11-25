@@ -1,6 +1,7 @@
 package io.dfox.commerce.http
 
 import io.dfox.commerce.service.catalog.photo.PhotoService
+import io.dfox.commerce.service.catalog.family.ProductFamilyService
 import io.dfox.commerce.service.catalog.showcase.ShowcaseService
 import io.dfox.commerce.service.catalog.showcase.ShowcaseServiceError
 import io.dfox.commerce.service.catalog.showcase.ShowcaseView
@@ -154,6 +155,7 @@ fun Application.configureRouting(
     entityHistoryService: EntityHistoryService,
     photoService: PhotoService,
     showcaseService: ShowcaseService,
+    productFamilyService: ProductFamilyService,
     eventFeed: DomainEventFeed
 ) {
     install(SSE)
@@ -165,7 +167,7 @@ fun Application.configureRouting(
         staticResources("/admin/events", "static", index = "events.html")
 
         shopRoutes(cartService, checkoutService, photoService, showcaseService)
-        adminRoutes(adminService, photoService, showcaseService, returnService, deadLetterService, entityHistoryService)
+        adminRoutes(adminService, photoService, showcaseService, productFamilyService, returnService, deadLetterService, entityHistoryService)
         eventRoutes(eventFeed)
     }
 }

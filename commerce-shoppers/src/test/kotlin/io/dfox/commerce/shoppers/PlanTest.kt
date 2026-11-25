@@ -25,7 +25,8 @@ class PlanTest {
             attributes = emptyList(),
             price = Money("10.00", "USD"),
             stock = Stock(onHand = available, reserved = 0, available = available),
-            photos = emptyList()
+            photos = emptyList(),
+            familyId = null
         )
 
     // Ten products to choose from, and one sold out

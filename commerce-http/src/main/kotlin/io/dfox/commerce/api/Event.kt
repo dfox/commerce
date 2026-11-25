@@ -1,11 +1,13 @@
 package io.dfox.commerce.api
 
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseCreated
+import io.dfox.commerce.domain.catalog.family.ProductFamilyAttributesChanged
 import io.dfox.commerce.domain.catalog.family.ProductFamilyCreated
 import io.dfox.commerce.domain.catalog.family.ProductFamilyEvent
 import io.dfox.commerce.domain.catalog.family.ProductFamilyProductAdded
 import io.dfox.commerce.domain.catalog.family.ProductFamilyProductRemoved
 import io.dfox.commerce.domain.catalog.family.ProductFamilyTextUpdated
+import io.dfox.commerce.domain.catalog.family.ProductFamilyValuesChanged
 import io.dfox.commerce.domain.catalog.family.VariantValues
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseEvent
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseProductAdded
@@ -432,6 +434,24 @@ sealed class Event(val type: String) {
         val values: Map<Uuid, String>
     ): Event("ProductFamilyProductAdded")
 
+    /** [values] are the product's new ones, as in [ProductFamilyProductAdded] */
+    data class ProductFamilyValuesChanged(
+        val familyId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val productId: Uuid,
+        val values: Map<Uuid, String>
+    ): Event("ProductFamilyValuesChanged")
+
+    /** [products] are every one of the family's, with their values for [attributes] */
+    data class ProductFamilyAttributesChanged(
+        val familyId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val attributes: List<Uuid>,
+        val products: List<EntityVersion.ProductFamily.FamilyProduct>
+    ): Event("ProductFamilyAttributesChanged")
+
     data class ProductFamilyProductRemoved(
         val familyId: Uuid,
         override val sequenceNumber: Int,
@@ -854,6 +874,22 @@ fun ProductFamilyEvent.toApi(): Event =
                 createdAt,
                 productId = productId.value,
                 values = values.toApi()
+            )
+        is ProductFamilyValuesChanged ->
+            Event.ProductFamilyValuesChanged(
+                familyId = familyId.value,
+                sequenceNumber,
+                createdAt,
+                productId = productId.value,
+                values = values.toApi()
+            )
+        is ProductFamilyAttributesChanged ->
+            Event.ProductFamilyAttributesChanged(
+                familyId = familyId.value,
+                sequenceNumber,
+                createdAt,
+                attributes = attributes.map { it.value },
+                products = products.map { EntityVersion.ProductFamily.FamilyProduct(it.productId.value, it.values.toApi()) }
             )
         is ProductFamilyProductRemoved ->
             Event.ProductFamilyProductRemoved(familyId = familyId.value, sequenceNumber, createdAt, productId = productId.value)

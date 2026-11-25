@@ -138,6 +138,13 @@ export type LogEvent =
   // Its value for each attribute, by the attribute's ID
   | (ProductFamilyEvent & { type: "ProductFamilyProductAdded"; productId: string; values: Record<string, string> })
   | (ProductFamilyEvent & { type: "ProductFamilyProductRemoved"; productId: string })
+  | (ProductFamilyEvent & { type: "ProductFamilyValuesChanged"; productId: string; values: Record<string, string> })
+  // Every one of its products, with its values for the new attributes
+  | (ProductFamilyEvent & {
+      type: "ProductFamilyAttributesChanged";
+      attributes: string[];
+      products: { productId: string; values: Record<string, string> }[];
+    })
   | (ShowcaseEvent & { type: "ShowcaseCreated"; name: string; products: string[] })
   | (ShowcaseEvent & { type: "ShowcaseProductAdded"; productId: string })
   | (ShowcaseEvent & { type: "ShowcaseProductRemoved"; productId: string })
@@ -425,12 +432,19 @@ export function EventDetails({ event }: { event: EventData }) {
     case "ProductFamilyTextUpdated":
       return <EventFields fields={[[t("eventLog.details.name"), event.name]]} />;
     case "ProductFamilyProductAdded":
+    case "ProductFamilyValuesChanged":
       return (
         <EventFields
           fields={[
             [t("eventLog.details.product"), event.productId.slice(0, 8)],
             [t("eventLog.details.values"), Object.values(event.values).join(", ")],
           ]}
+        />
+      );
+    case "ProductFamilyAttributesChanged":
+      return (
+        <EventFields
+          fields={[[t("eventLog.details.attributes"), event.attributes.map((attribute) => attribute.slice(0, 8)).join(", ")]]}
         />
       );
     case "ProductFamilyProductRemoved":

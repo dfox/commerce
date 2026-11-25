@@ -48,3 +48,10 @@ data class DuplicateVariant(
     val productId: ProductId,
     val values: VariantValues
 ): ProductFamilyError
+
+/** [productId] needs exactly one value of its own for each of [attributes], which it's to differ by */
+data class VariantValuesMissing(
+    val familyId: ProductFamilyId,
+    val productId: ProductId,
+    val attributes: Set<AttributeId>
+): ProductFamilyError

@@ -3,10 +3,12 @@ package io.dfox.commerce.domain.catalog.family
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.map
 import com.github.michaelbull.result.mapError
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.product.Product
+import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
@@ -178,6 +180,81 @@ data class ProductFamily private constructor(
         }
     }
 
+    /**
+     * Gives one of the family's products other [values], as long as no other has them, or gives no
+     * event, as null, if they're what it has already
+     */
+    fun changeValues(
+        productId: ProductId,
+        values: VariantValues,
+        changedAt: Instant
+    ): Result<ProductFamilyValuesChanged?, ProductFamilyError> {
+        val listed = valuesOf(productId)
+        val sameValues = products.find { it.values == values }
+        return when {
+            listed == null -> Err(ProductNotInFamily(id, productId))
+            listed == values -> Ok(null)
+            values.ids != attributes.toSet() -> Err(VariantAttributesMismatch(id, attributes, values.ids))
+            sameValues != null -> Err(DuplicateVariant(id, sameValues.productId, values))
+            else -> Ok(
+                ProductFamilyValuesChanged(
+                    familyId = id,
+                    sequenceNumber = version + 1,
+                    createdAt = changedAt,
+                    productId,
+                    values
+                )
+            )
+        }
+    }
+
+    /**
+     * Makes the family's products differ by [attributes], in that order, or gives no event, as
+     * null, if they do already. A product keeps its values for those it differs by now, and takes
+     * the rest from [productAttributes], its own attributes, where it must have exactly one value
+     * for each. No two can end up the same.
+     */
+    fun changeAttributes(
+        attributes: List<AttributeId>,
+        productAttributes: Map<ProductId, ProductAttributes>,
+        changedAt: Instant
+    ): Result<ProductFamilyAttributesChanged?, ProductFamilyError> =
+        when {
+            !areValid(attributes) -> Err(InvalidProductFamilyAttributes(attributes, MAX_ATTRIBUTES))
+            attributes == this.attributes -> Ok(null)
+            else -> productsDifferingBy(attributes, productAttributes).map { changed ->
+                ProductFamilyAttributesChanged(
+                    familyId = id,
+                    sequenceNumber = version + 1,
+                    createdAt = changedAt,
+                    attributes,
+                    products = changed
+                )
+            }
+        }
+
+    /** Each product with its values for [attributes], or the first that has none for one, or the same as another's */
+    private fun productsDifferingBy(
+        attributes: List<AttributeId>,
+        productAttributes: Map<ProductId, ProductAttributes>
+    ): Result<List<FamilyProduct>, ProductFamilyError> =
+        products.fold(Ok(emptyList<FamilyProduct>()) as Result<List<FamilyProduct>, ProductFamilyError>) { done, product ->
+            done.andThen { earlier ->
+                val known = (productAttributes[product.productId] ?: ProductAttributes.NONE).withValues(product.values)
+                VariantValues.of(known, attributes.toSet())
+                    .mapError { missing -> VariantValuesMissing(id, product.productId, missing) }
+                    .andThen { values ->
+                        val same = earlier.find { it.values == values }
+                        if (same == null) {
+                            Ok(earlier + FamilyProduct(product.productId, values))
+                        }
+                        else {
+                            Err(DuplicateVariant(id, same.productId, values))
+                        }
+                    }
+            }
+        }
+
     /** Stops listing [productId], such as when it turns out to be in another family */
     fun removeProduct(productId: ProductId, removedAt: Instant): Result<ProductFamilyProductRemoved, ProductFamilyError> =
         if (valuesOf(productId) != null) {
@@ -207,6 +284,13 @@ data class ProductFamily private constructor(
                 is ProductFamilyTextUpdated -> copy(version = version + 1, translations = event.translations)
                 is ProductFamilyProductAdded ->
                     copy(version = version + 1, products = products + FamilyProduct(event.productId, event.values))
+                is ProductFamilyValuesChanged ->
+                    copy(
+                        version = version + 1,
+                        products = products.map { if (it.productId == event.productId) it.copy(values = event.values) else it }
+                    )
+                is ProductFamilyAttributesChanged ->
+                    copy(version = version + 1, attributes = event.attributes, products = event.products)
                 is ProductFamilyProductRemoved ->
                     copy(version = version + 1, products = products.filterNot { it.productId == event.productId })
                 is ProductFamilyCreated ->

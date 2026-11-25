@@ -1,5 +1,6 @@
 package io.dfox.commerce.domain.catalog.family
 
+import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
@@ -166,6 +167,77 @@ class ProductFamilyTest {
     @Test
     fun testInvalidTextIsRefused() {
         val _ = assertIs<InvalidProductFamilyText>(withBlack.updateText(emptyMap(), at).getError())
+    }
+
+    @Test
+    fun testChangedValuesReplaceTheProductsInItsPlace() {
+        val both = withBlack.applyEvent(assertNotNull(withBlack.addProduct(otherLead, red, at).unwrap()))
+        val event = assertNotNull(both.changeValues(lead, values("Navy"), at).unwrap())
+
+        assertEquals(ProductFamilyValuesChanged(id, sequenceNumber = 3, createdAt = at, lead, values("Navy")), event)
+        assertEquals(
+            listOf(FamilyProduct(lead, values("Navy")), FamilyProduct(otherLead, red)),
+            both.applyEvent(event).products
+        )
+    }
+
+    @Test
+    fun testValuesCannotBecomeAnotherProductsOrBeForOtherAttributes() {
+        val both = withBlack.applyEvent(assertNotNull(withBlack.addProduct(otherLead, red, at).unwrap()))
+        val medium = VariantValues.parse(mapOf(size to "M")).unwrap()
+
+        assertEquals(DuplicateVariant(id, otherLead, red), both.changeValues(lead, red, at).getError())
+        assertEquals(VariantAttributesMismatch(id, listOf(color), setOf(size)), both.changeValues(lead, medium, at).getError())
+        assertEquals(ProductNotInFamily(id, otherLead), withBlack.changeValues(otherLead, red, at).getError())
+    }
+
+    @Test
+    fun testChangingValuesToWhatTheyAreChangesNothing() {
+        assertNull(withBlack.changeValues(lead, black, at).unwrap())
+    }
+
+    @Test
+    fun testAnAddedAttributesValuesAreEachProductsOwnAndTheRestAreTheFamilys() {
+        // The product's own color is out of step, so the family's stays
+        val own = ProductAttributes.parse(mapOf(color to listOf("Navy"), size to listOf("M"))).unwrap()
+        val event = assertNotNull(withBlack.changeAttributes(listOf(size, color), mapOf(lead to own), at).unwrap())
+        val expected = listOf(FamilyProduct(lead, VariantValues.parse(mapOf(color to "Black", size to "M")).unwrap()))
+
+        assertEquals(ProductFamilyAttributesChanged(id, sequenceNumber = 2, createdAt = at, listOf(size, color), expected), event)
+        assertEquals(listOf(size, color), withBlack.applyEvent(event).attributes)
+        assertEquals(expected, withBlack.applyEvent(event).products)
+    }
+
+    @Test
+    fun testAnAddedAttributeNeedsExactlyOneValueOfEachProduct() {
+        listOf(emptyList(), listOf("M", "L")).forEach { values ->
+            val own = ProductAttributes.parse(mapOf(size to values)).unwrap()
+            assertEquals(
+                VariantValuesMissing(id, lead, setOf(size)),
+                withBlack.changeAttributes(listOf(color, size), mapOf(lead to own), at).getError()
+            )
+        }
+    }
+
+    @Test
+    fun testAnAttributeCannotBeRemovedIfItsWhatSetsTwoProductsApart() {
+        val hoodies = ProductFamily.applyCreate(ProductFamily.create(id, texts, listOf(color, size), at).unwrap())
+        val withBoth = listOf(lead to "M", otherLead to "L").fold(hoodies) { current, (product, sizeValue) ->
+            val values = VariantValues.parse(mapOf(color to "Black", size to sizeValue)).unwrap()
+            current.applyEvent(assertNotNull(current.addProduct(product, values, at).unwrap()))
+        }
+
+        assertEquals(DuplicateVariant(id, lead, black), withBoth.changeAttributes(listOf(color), emptyMap(), at).getError())
+        assertEquals(listOf(size), withBoth.changeAttributes(listOf(size), emptyMap(), at).unwrap()?.attributes)
+    }
+
+    @Test
+    fun testChangingAttributesToWhatTheyAreOrToAnInvalidListIsNoChange() {
+        assertNull(withBlack.changeAttributes(listOf(color), emptyMap(), at).unwrap())
+        assertEquals(
+            InvalidProductFamilyAttributes(emptyList(), ProductFamily.MAX_ATTRIBUTES),
+            withBlack.changeAttributes(emptyList(), emptyMap(), at).getError()
+        )
     }
 
     @Test

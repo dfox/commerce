@@ -14,7 +14,6 @@ import io.dfox.commerce.domain.catalog.product.changePrice
 import io.dfox.commerce.domain.catalog.product.saveNew
 import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
-import io.dfox.commerce.domain.catalog.product.toInput
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.StreamsProductRepository
 import kotlinx.coroutines.CoroutineScope

@@ -16,7 +16,7 @@ data class Stock(
  * What an admin sees of a product. [name] and [description] are for showing it, in the language
  * that the client asked for, and [translations] holds the text in every language for editing it.
  * [attributes] are in the order of their names, and [photos] in the order they show. [version] is
- * sent back with a change to it.
+ * sent back with a change to it. [familyId] is the family it's in, or null if it's in none.
  */
 data class AdminProduct(
     val id: Uuid,
@@ -28,7 +28,8 @@ data class AdminProduct(
     val attributes: List<ProductAttribute>,
     val price: Money,
     val stock: Stock,
-    val photos: List<Photo>
+    val photos: List<Photo>,
+    val familyId: Uuid?
 )
 
 /**
@@ -67,6 +68,7 @@ fun AdminProductView.toApi(languages: List<Locale.LanguageRange>): AdminProduct 
         attributes = product.attributes.toApi(attributes, languages),
         price = product.price.toApi(),
         stock = stock.toApi(),
-        photos = product.photos.toApi(text.name)
+        photos = product.photos.toApi(text.name),
+        familyId = product.familyId?.value
     )
 }

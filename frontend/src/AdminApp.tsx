@@ -28,6 +28,7 @@ import { RevenuePanel } from "./RevenuePanel";
 import { SalesTable } from "./SalesTable";
 import { DeadLettersView } from "./DeadLettersView";
 import { ACTIONS, HEADING, INPUT, LABEL, NUMBER, PANEL, TABLE, TD, TH, tabClass } from "./ui";
+import { FamilyControls } from "./FamilyControls";
 import { FeatureControls, FeaturedProducts } from "./FeaturedProducts";
 import { moved } from "./moved";
 import { HOME_SHOWCASE } from "./showcase";
@@ -52,6 +53,8 @@ type AdminProduct = {
   price: Money;
   stock: { onHand: number; reserved: number; available: number };
   photos: Photo[];
+  // The family it's in, if it's in one
+  familyId: string | null;
 };
 
 type Selection = { kind: "edit"; id: string } | { kind: "new" } | null;
@@ -315,6 +318,7 @@ export function AdminApp() {
                 disabled={updating}
                 run={runAction}
                 onError={showError}
+                onEdit={(id) => setSelection({ kind: "edit", id })}
               />
             )}
           </section>
@@ -412,6 +416,7 @@ function ProductPanel({
   run,
   onError,
   onCreated,
+  onEdit,
 }: {
   product?: AdminProduct;
   // The home page's showcase, which the product can be featured on once it exists
@@ -420,6 +425,8 @@ function ProductPanel({
   run: RunAction;
   onError: (message: string) => void;
   onCreated?: (id: string) => void;
+  // Chooses another product to edit, such as one of its variants
+  onEdit?: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -436,6 +443,7 @@ function ProductPanel({
         <ProductForm product={product} disabled={disabled} run={run} onError={onError} onCreated={onCreated} />
         {product && <PhotoControls product={product} disabled={disabled} run={run} />}
         {product && <StockControls product={product} disabled={disabled} run={run} />}
+        {product && onEdit && <FamilyControls product={product} disabled={disabled} run={run} onError={onError} onEdit={onEdit} />}
         {product && showcase && <FeatureControls productId={product.id} state={showcase} disabled={disabled} run={run} />}
         {product && <ProductHistory productId={product.id} version={product.version} onError={onError} />}
       </div>

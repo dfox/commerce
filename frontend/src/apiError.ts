@@ -64,6 +64,15 @@ export type ApiError =
   | { code: "SHOWCASE_FULL"; maxProducts: number }
   | { code: "PRODUCT_NOT_SHOWN" }
   | { code: "INVALID_SHOWCASE_ORDER" }
+  | { code: "INVALID_FAMILY"; problems: ServerFieldProblem[] }
+  | { code: "FAMILY_CHANGED" }
+  | { code: "INVALID_FAMILY_ATTRIBUTES"; maxAttributes: number }
+  | { code: "FAMILY_FULL"; maxProducts: number }
+  | { code: "DUPLICATE_VARIANT"; productId: string }
+  | { code: "VARIANT_VALUES_MISSING"; attributeIds: string[] }
+  | { code: "PRODUCT_ALREADY_IN_FAMILY" }
+  | { code: "PRODUCT_IN_ANOTHER_FAMILY" }
+  | { code: "SKU_NOT_FOUND"; sku: string }
   | { code: "ORDER_CHANGED" }
   | { code: "NOTHING_TO_RETURN" }
   | { code: "RETURN_REQUEST_REUSED" }
@@ -209,6 +218,22 @@ function apiErrorMessage(error: Exclude<ApiError, { code: "INVALID_PRODUCT" }>):
       return i18n.t("errors.productNotShown");
     case "INVALID_SHOWCASE_ORDER":
       return i18n.t("errors.invalidShowcaseOrder");
+    case "FAMILY_CHANGED":
+      return i18n.t("errors.familyChanged");
+    case "INVALID_FAMILY_ATTRIBUTES":
+      return i18n.t("errors.invalidFamilyAttributes", { maxAttributes: error.maxAttributes });
+    case "FAMILY_FULL":
+      return i18n.t("errors.familyFull", { maxProducts: error.maxProducts });
+    case "DUPLICATE_VARIANT":
+      return i18n.t("errors.duplicateVariant");
+    case "VARIANT_VALUES_MISSING":
+      return i18n.t("errors.variantValuesMissing");
+    case "PRODUCT_ALREADY_IN_FAMILY":
+      return i18n.t("errors.productAlreadyInFamily");
+    case "PRODUCT_IN_ANOTHER_FAMILY":
+      return i18n.t("errors.productInAnotherFamily");
+    case "SKU_NOT_FOUND":
+      return i18n.t("errors.skuNotFound", { sku: error.sku });
     case "ORDER_CHANGED":
       return i18n.t("errors.orderChanged");
     case "NOTHING_TO_RETURN":
@@ -262,6 +287,7 @@ function apiErrorMessage(error: Exclude<ApiError, { code: "INVALID_PRODUCT" }>):
     case "REPLAY_FAILED":
       return i18n.t("errors.replayFailed", { reason: error.reason });
     case "INVALID_ATTRIBUTE":
+    case "INVALID_FAMILY":
     case "INVALID_DISMISSAL":
     case "INVALID_QUERY":
       return error.problems.map(problemMessage).join(i18n.t("errors.shortageSeparator"));

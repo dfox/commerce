@@ -4,7 +4,10 @@ import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen
+import com.github.michaelbull.result.get
+import com.github.michaelbull.result.getOrThrow
 import com.github.michaelbull.result.map
+import com.github.michaelbull.result.mapBoth
 import com.github.michaelbull.result.mapError
 import com.github.michaelbull.result.onErr
 import com.github.michaelbull.result.orElse
@@ -20,16 +23,22 @@ import io.dfox.commerce.domain.catalog.family.ProductFamilyRepository
 import io.dfox.commerce.domain.catalog.family.ProductFamilyVersionConflict
 import io.dfox.commerce.domain.catalog.family.VariantValues
 import io.dfox.commerce.domain.catalog.product.Product
+import io.dfox.commerce.domain.catalog.product.ProductCreated
+import io.dfox.commerce.domain.catalog.product.ProductInAnotherFamily
 import io.dfox.commerce.domain.catalog.product.ProductJoinedFamily
 import io.dfox.commerce.domain.catalog.product.ProductNotFound
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
+import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.catalog.family.ProductFamilyServiceError.AttributesNotFound
 import io.dfox.commerce.service.catalog.family.ProductFamilyServiceError.FamilyRefused
+import io.dfox.commerce.service.catalog.family.ProductFamilyServiceError.InvalidProduct
 import io.dfox.commerce.service.catalog.family.ProductFamilyServiceError.InvalidValues
 import io.dfox.commerce.service.catalog.family.ProductFamilyServiceError.ProductRefused
+import io.dfox.commerce.service.catalog.family.ProductFamilyServiceError.SkuNotFound
+import io.dfox.commerce.service.findEvery
 import io.dfox.commerce.service.now
 import kotlin.time.Instant
 
@@ -44,17 +53,39 @@ class ProductFamilyService(
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
+    suspend fun find(id: ProductFamilyId): Result<ProductFamilyView, ProductFamilyServiceError> =
+        loadFamily(id)
+            .map { family -> viewOf(family) }
+            .publishError()
+
     /** A new family, with no products yet, which will differ by [attributes] */
     suspend fun create(
         texts: Map<String, ProductTextInput>,
         attributes: List<AttributeId>
-    ): Result<ProductFamily, ProductFamilyServiceError> =
-        ProductFamily.create(ProductFamilyId.random(), texts, attributes, clock())
-            .mapError(::FamilyRefused)
-            .andThen { event -> checkAttributesExist(event.attributes.toSet()).map { event } }
-            .andThen { event ->
-                familyRepository.save(event).mapError(::FamilyRefused).map { ProductFamily.applyCreate(event) }
+    ): Result<ProductFamilyView, ProductFamilyServiceError> =
+        createFamily(texts, attributes)
+            .map { family -> viewOf(family) }
+            .publishError()
+
+    /**
+     * Makes a family from [productId], with its text, and puts it in as the first product, with
+     * [values] for the attributes the family's products will differ by, in that order. If it stops
+     * after the family is made, the family is left with no products, which nobody sees.
+     */
+    suspend fun createFrom(
+        productId: ProductId,
+        values: Map<AttributeId, String>
+    ): Result<ProductFamilyView, ProductFamilyServiceError> =
+        parse(values)
+            .andThen { valid ->
+                loadProduct(productId)
+                    .andThen { product -> checkInNoFamily(product) }
+                    .andThen { product ->
+                        createFamily(product.translations.toInput(), values.keys.toList())
+                            .andThen { family -> add(family, product, valid) }
+                    }
             }
+            .map { family -> viewOf(family) }
             .publishError()
 
     /**
@@ -67,15 +98,139 @@ class ProductFamilyService(
         version: Int,
         productId: ProductId,
         values: Map<AttributeId, String>
-    ): Result<ProductFamily, ProductFamilyServiceError> =
-        VariantValues.parse(values)
-            .mapError(::InvalidValues)
-            .andThen { valid ->
+    ): Result<ProductFamilyView, ProductFamilyServiceError> =
+        addTo(id, version, values) { loadProduct(productId) }
+
+    /** Puts the product with [sku] in the family, as [addProduct] does */
+    suspend fun addProductWithSku(
+        id: ProductFamilyId,
+        version: Int,
+        sku: String,
+        values: Map<AttributeId, String>
+    ): Result<ProductFamilyView, ProductFamilyServiceError> =
+        addTo(id, version, values) {
+            Sku.of(sku).get()?.let { valid -> productRepository.findBySku(valid) }.toResultOr { SkuNotFound(sku) }
+        }
+
+    /**
+     * Makes a new product and puts it in the family. The family is asked first, so that values it
+     * refuses don't leave a product behind. If it stops after the product is saved, the product is
+     * sold on its own, and [addProductWithSku] finishes the job.
+     */
+    suspend fun addNewProduct(
+        id: ProductFamilyId,
+        version: Int,
+        variant: NewVariant
+    ): Result<ProductFamilyView, ProductFamilyServiceError> =
+        parse(variant.values)
+            .andThen { values ->
                 loadFamilyAt(id, version).andThen { family ->
-                    loadProduct(productId).andThen { product -> add(family, product, valid) }
+                    createEvent(variant)
+                        .andThen { event ->
+                            family.addProduct(event.productId, values, clock())
+                                .mapError(::FamilyRefused)
+                                .andThen { checkAttributesExist(event.attributes.ids) }
+                                .andThen { productRepository.save(event).mapError(::ProductRefused) }
+                                .andThen { add(family, Product.applyCreate(event), values) }
+                        }
                 }
             }
+            .map { family -> viewOf(family) }
             .publishError()
+
+    /** [version] is the one that the caller read, so that a stale change can't undo a newer one. */
+    suspend fun updateText(
+        id: ProductFamilyId,
+        version: Int,
+        texts: Map<String, ProductTextInput>
+    ): Result<ProductFamilyView, ProductFamilyServiceError> =
+        loadFamilyAt(id, version)
+            .andThen { family ->
+                family.updateText(texts, clock())
+                    .mapError(::FamilyRefused)
+                    .andThen { event -> if (event == null) Ok(family) else save(family, event) }
+            }
+            .map { family -> viewOf(family) }
+            .publishError()
+
+    /**
+     * Makes the family's products differ by [attributes], in that order. A product's value for one
+     * they didn't differ by before is its own for that attribute. [version] is the one that the
+     * caller read.
+     */
+    suspend fun changeAttributes(
+        id: ProductFamilyId,
+        version: Int,
+        attributes: List<AttributeId>
+    ): Result<ProductFamilyView, ProductFamilyServiceError> =
+        loadFamilyAt(id, version)
+            .andThen { family ->
+                val products = productRepository.findByIds(family.products.map { it.productId }.toSet())
+                checkAttributesExist(attributes.toSet())
+                    .andThen {
+                        family.changeAttributes(attributes, products.mapValues { (_, product) -> product.attributes }, clock())
+                            .mapError(::FamilyRefused)
+                    }
+                    .andThen { event -> if (event == null) Ok(family) else save(family, event) }
+            }
+            .map { family -> viewOf(family) }
+            .publishError()
+
+    private suspend fun addTo(
+        id: ProductFamilyId,
+        version: Int,
+        values: Map<AttributeId, String>,
+        product: suspend () -> Result<Product, ProductFamilyServiceError>
+    ): Result<ProductFamilyView, ProductFamilyServiceError> =
+        parse(values)
+            .andThen { valid ->
+                loadFamilyAt(id, version).andThen { family ->
+                    product().andThen { found -> add(family, found, valid) }
+                }
+            }
+            .map { family -> viewOf(family) }
+            .publishError()
+
+    private fun parse(values: Map<AttributeId, String>): Result<VariantValues, ProductFamilyServiceError> =
+        VariantValues.parse(values).mapError(::InvalidValues)
+
+    private suspend fun createFamily(
+        texts: Map<String, ProductTextInput>,
+        attributes: List<AttributeId>
+    ): Result<ProductFamily, ProductFamilyServiceError> =
+        ProductFamily.create(ProductFamilyId.random(), texts, attributes, clock())
+            .mapError(::FamilyRefused)
+            .andThen { event -> checkAttributesExist(event.attributes.toSet()).map { event } }
+            .andThen { event ->
+                familyRepository.save(event).mapError(::FamilyRefused).map { ProductFamily.applyCreate(event) }
+            }
+
+    /** The new product's creation, with the values that set it apart among its attributes */
+    private fun createEvent(variant: NewVariant): Result<ProductCreated, ProductFamilyServiceError> =
+        Product.create(
+            // The catalog keeps products with the same SKU together. One that isn't a SKU is refused, whatever its ID.
+            id = Sku.of(variant.sku).mapBoth(success = productRepository::newId, failure = { ProductId.random() }),
+            variant.sku,
+            variant.texts,
+            attributes = variant.attributes + variant.values.mapValues { (_, value) -> listOf(value) },
+            variant.price,
+            createdAt = clock()
+        ).mapError(::InvalidProduct)
+
+    private fun checkInNoFamily(product: Product): Result<Product, ProductFamilyServiceError> =
+        product.familyId?.let { familyId -> Err(ProductRefused(ProductInAnotherFamily(product.id, familyId))) } ?: Ok(product)
+
+    /** The family with each product it lists. Products and attributes are never deleted, so it has each of them. */
+    private suspend fun viewOf(family: ProductFamily): ProductFamilyView {
+        val products = productRepository.findEvery(family.products.map { it.productId }.toSet()).getOrThrow { missing ->
+            IllegalStateException("Family ${family.id} lists products that don't exist: $missing")
+        }
+        return ProductFamilyView(
+            family,
+            products = family.products.map { products.getValue(it.productId) },
+            attributes = attributeRepository.findByIds(family.attributes.toSet())
+        )
+    }
 
     private suspend fun add(
         family: ProductFamily,
@@ -118,10 +273,12 @@ class ProductFamilyService(
     private suspend fun save(family: ProductFamily, event: ProductFamilyEvent): Result<ProductFamily, ProductFamilyServiceError> =
         familyRepository.save(event).mapError(::FamilyRefused).map { family.applyEvent(event) }
 
+    private suspend fun loadFamily(id: ProductFamilyId): Result<ProductFamily, ProductFamilyServiceError> =
+        familyRepository.findById(id).toResultOr { FamilyRefused(ProductFamilyNotFound(id)) }
+
     /** The family, as long as it's still at [version] */
     private suspend fun loadFamilyAt(id: ProductFamilyId, version: Int): Result<ProductFamily, ProductFamilyServiceError> =
-        familyRepository.findById(id)
-            .toResultOr { FamilyRefused(ProductFamilyNotFound(id)) }
+        loadFamily(id)
             .toErrorIf({ family -> family.version != version }) { family ->
                 FamilyRefused(ProductFamilyVersionConflict(id, family.version, version + 1))
             }

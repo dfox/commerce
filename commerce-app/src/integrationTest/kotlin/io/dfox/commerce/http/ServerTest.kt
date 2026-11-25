@@ -1,5 +1,6 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.api.AdminFamily
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.productRepository
 import io.dfox.commerce.infrastructure.cartRepository
@@ -128,6 +129,7 @@ class ServerTest {
                 entityHistoryService = dependencies.entityHistoryService,
                 photoService = dependencies.photoService,
                 showcaseService = dependencies.showcaseService,
+                productFamilyService = dependencies.productFamilyService,
                 eventFeed = dependencies.eventFeed
             )
         }
@@ -709,8 +711,8 @@ class ServerTest {
         dependencies.saveProduct(black, "Lead, Black")
         dependencies.saveProduct(red, "Lead, Red")
         val families = dependencies.productFamilyService
-        val created = families.create(mapOf("en" to ProductTextInput("Zebra Lead", "A lead")), listOf(colorId)).unwrap()
-        val withBlack = families.addProduct(created.id, created.version, black, mapOf(colorId to "Black")).unwrap()
+        val created = families.create(mapOf("en" to ProductTextInput("Zebra Lead", "A lead")), listOf(colorId)).unwrap().family
+        val withBlack = families.addProduct(created.id, created.version, black, mapOf(colorId to "Black")).unwrap().family
         val _ = families.addProduct(created.id, withBlack.version, red, mapOf(colorId to "Red")).unwrap()
 
         val listed = client.get("/products") { parameter("q", "zebra") }.toProducts()
@@ -728,6 +730,68 @@ class ServerTest {
                 """{"value":"Black","count":1,"picked":false},{"value":"Red","count":1,"picked":false}]}]""",
             facets.bodyAsText()
         )
+    }
+
+    @Test
+    fun `variants are made from a product, added to and changed, and an edit changes its family`() = serverTest { dependencies ->
+        val color = createAttribute("""{"names":{"en":"Color"}}""")
+        val size = createAttribute("""{"names":{"en":"Size"}}""")
+        val hoodie = ProductId.random()
+        val blue = ProductId.random()
+        dependencies.saveProduct(hoodie, "Hoodie")
+        dependencies.saveProduct(blue, "Hoodie, Blue")
+        val blueSku = checkNotNull(dependencies.productRepository.findById(blue)).sku.value
+        fun values(value: String) = """[{"attributeId":"${color.id}","value":"$value"}]"""
+        suspend fun change(method: HttpMethod, path: String, body: String): AdminFamily {
+            val response = client.request("/admin/families$path") {
+                this.method = method
+                contentType(ContentType.Application.Json)
+                setBody(body)
+            }
+            assertTrue(response.status.isSuccess(), response.bodyAsText())
+            return commerceObjectMapper.readValue(response.bodyAsText(), AdminFamily::class.java)
+        }
+        suspend fun editHoodie(attributes: String) {
+            val version = checkNotNull(dependencies.productRepository.findById(hoodie)).version
+            val response = client.put("/admin/products/$hoodie") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    """{"version":$version,"translations":{"en":{"name":"Hoodie","description":"A hoodie"}},""" +
+                        """"attributes":[$attributes],"price":"10.00"}"""
+                )
+            }
+            assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+        }
+
+        val made = change(HttpMethod.Post, "", """{"productId":"$hoodie","values":${values("Black")}}""")
+        val withBlue = change(
+            HttpMethod.Post,
+            "/${made.id}/products",
+            """{"version":${made.version},"sku":"$blueSku","values":${values("Blue")}}"""
+        )
+        val withRed = change(
+            HttpMethod.Post,
+            "/${made.id}/variants",
+            """{"version":${withBlue.version},"sku":"HOOD-RED","translations":{"en":{"name":"Hoodie, Red","description":"A hoodie"}},""" +
+                """"attributes":[{"attributeId":"${size.id}","values":["M"]}],"price":"12.00","values":${values("Red")}}"""
+        )
+        val renamed = change(
+            HttpMethod.Put,
+            "/${made.id}/text",
+            """{"version":${withRed.version},"translations":{"en":{"name":"Hoodies","description":"Warm"}}}"""
+        )
+        editHoodie("""{"attributeId":"${color.id}","values":["Navy"]}""")
+        val edited = commerceObjectMapper.readValue(client.get("/admin/families/${made.id}").bodyAsText(), AdminFamily::class.java)
+        val unchanged = change(
+            HttpMethod.Put,
+            "/${made.id}/attributes",
+            """{"version":${edited.version},"attributes":["${color.id}"]}"""
+        )
+
+        assertEquals("Hoodies", renamed.name)
+        assertEquals(listOf("Navy", "Blue", "Red"), edited.products.map { it.values.getValue(color.id) })
+        assertTrue(edited.products.all { it.joined })
+        assertEquals(edited, unchanged)
     }
 
     @Test

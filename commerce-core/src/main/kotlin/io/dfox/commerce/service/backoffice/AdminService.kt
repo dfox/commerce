@@ -5,6 +5,7 @@ import io.dfox.commerce.domain.Page
 import kotlinx.coroutines.flow.Flow
 import com.github.michaelbull.result.*
 import io.dfox.commerce.domain.catalog.attribute.*
+import io.dfox.commerce.domain.catalog.family.*
 import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.photo.PhotoStore
@@ -32,6 +33,7 @@ import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsuffic
 
 class AdminService(
     private val productRepository: ProductRepository,
+    private val productFamilyRepository: ProductFamilyRepository,
     private val attributeRepository: AttributeRepository,
     private val productSearch: ProductSearch,
     private val inventory: Inventory,
@@ -233,8 +235,23 @@ class AdminService(
     /** Saves the change to [product], unless something else changed it since it was read */
     private suspend fun saveUpdate(product: Product, event: ProductUpdated): Result<AdminProductView, AdminServiceError> =
         checkAttributesExist(event.attributes)
+            .andThen { changeFamilysValues(product, event) }
             .andThen { productRepository.save(event).mapError(::ProductRefused) }
             .map { withStock(product.applyEvent(event)) }
+
+    /**
+     * Gives the product's family the values that [event] has for what its products differ by, if
+     * it's in one, which refuses another's. It's saved before the product, so if this stops in
+     * between, the family has the new values and the product the old, until it's saved again.
+     */
+    private suspend fun changeFamilysValues(product: Product, event: ProductUpdated): Result<Unit, AdminServiceError> {
+        val family = product.familyId?.let { productFamilyRepository.findById(it) }?.takeIf { it.has(product) } ?: return Ok(Unit)
+        return VariantValues.of(event.attributes, family.attributes.toSet())
+            .mapError { missing -> VariantValuesMissing(family.id, product.id, missing) }
+            .andThen { values -> family.changeValues(product.id, values, clock()) }
+            .andThen { changed -> if (changed == null) Ok(Unit) else productFamilyRepository.save(changed) }
+            .mapError(::FamilyRefused)
+    }
 
     /**
      * Adds [photoId], which must have been uploaded, after the product's other photos. [version]

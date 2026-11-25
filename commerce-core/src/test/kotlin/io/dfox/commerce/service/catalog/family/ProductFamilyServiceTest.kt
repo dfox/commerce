@@ -1,5 +1,12 @@
 package io.dfox.commerce.service.catalog.family
 
+import io.dfox.commerce.domain.catalog.product.cents
+import io.dfox.commerce.domain.catalog.product.sku
+import io.dfox.commerce.domain.catalog.product.DuplicateSku
+import io.mockk.every
+import kotlin.test.assertIs
+import io.dfox.commerce.service.catalog.family.ProductFamilyServiceError.InvalidProduct
+import io.dfox.commerce.service.catalog.family.ProductFamilyServiceError.SkuNotFound
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.getError
@@ -60,6 +67,22 @@ class ProductFamilyServiceTest {
     )
     private val lead = newProduct(ProductId.random(), "Dog Lead, Black")
     private val otherLead = newProduct(ProductId.random(), "Dog Lead, Red")
+    private val variant = NewVariant(
+        sku = "LEAD-RED",
+        texts = mapOf("en" to ProductTextInput("Dog Lead, Red", "A lead")),
+        attributes = emptyMap(),
+        price = cents(1200),
+        values = mapOf(color.id to "Red")
+    )
+    private val newLeadCreated = Product.create(
+        ProductId.random(),
+        variant.sku,
+        variant.texts,
+        attributes = mapOf(color.id to listOf("Red")),
+        variant.price,
+        createdAt = at
+    ).unwrap()
+    private val newLead = Product.applyCreate(newLeadCreated)
     private val given = mapOf(color.id to "Black")
     private val black = VariantValues.parse(given).unwrap()
     private val listed = ProductFamilyProductAdded(family.id, sequenceNumber = 1, createdAt = at, lead.id, black)
@@ -85,6 +108,12 @@ class ProductFamilyServiceTest {
             saves += firstArg<ProductEvent>()
             Ok(Unit)
         }
+        coEvery { productRepository.findByIds(any()) } answers {
+            firstArg<Set<ProductId>>().mapNotNull { id -> listOf(lead, otherLead, newLead).find { it.id == id } }.associateBy { it.id }
+        }
+        every { productRepository.newId(sku("LEAD-RED")) } returns newLead.id
+        coEvery { productRepository.findBySku(any()) } returns null
+        coEvery { productRepository.findBySku(lead.sku) } returns lead
         coEvery { attributeRepository.findByIds(setOf(color.id)) } returns mapOf(color.id to color)
     }
 
@@ -105,7 +134,7 @@ class ProductFamilyServiceTest {
 
     @Test
     fun testCreatesAFamilyOfAttributesThatExist() = runBlocking {
-        val created = service.create(texts, listOf(color.id)).unwrap()
+        val created = service.create(texts, listOf(color.id)).unwrap().family
 
         assertEquals(listOf<Any>(ProductFamilyCreated(created.id, at, family.translations, listOf(color.id))), saves)
         assertEquals(0, created.version)
@@ -131,7 +160,7 @@ class ProductFamilyServiceTest {
 
     @Test
     fun testAddingAProductSavesTheFamilyThenTheProduct() = runBlocking {
-        val added = service.addProduct(family.id, version = 0, lead.id, given).unwrap()
+        val added = service.addProduct(family.id, version = 0, lead.id, given).unwrap().family
 
         assertEquals(listOf<Any>(listed, joined), saves)
         assertEquals(listOf(FamilyProduct(lead.id, black)), added.products)
@@ -141,7 +170,7 @@ class ProductFamilyServiceTest {
     fun testAddingAProductAgainFinishesWhatStoppedAfterTheFamilysSave() = runBlocking {
         stored(withLead)
 
-        assertEquals(withLead, service.addProduct(family.id, version = 1, lead.id, given).unwrap())
+        assertEquals(withLead, service.addProduct(family.id, version = 1, lead.id, given).unwrap().family)
         assertEquals(listOf<Any>(joined), saves)
     }
 
@@ -150,7 +179,7 @@ class ProductFamilyServiceTest {
         stored(withLead)
         stored(lead.applyEvent(joined))
 
-        assertEquals(withLead, service.addProduct(family.id, version = 1, lead.id, given).unwrap())
+        assertEquals(withLead, service.addProduct(family.id, version = 1, lead.id, given).unwrap().family)
         assertEquals(emptyList(), saves)
     }
 
@@ -241,6 +270,120 @@ class ProductFamilyServiceTest {
             InvalidValues(listOf(FieldInvalid(color.id.toString(), Required))),
             service.addProduct(family.id, version = 0, lead.id, mapOf(color.id to " ")).getError()
         )
+        assertEquals(emptyList(), saves)
+    }
+
+    @Test
+    fun testFindGivesTheFamilyWithItsProductsAndAttributesOrIsNotFound() = runBlocking {
+        val unknown = ProductFamilyId.random()
+        stored(withLead)
+
+        assertEquals(ProductFamilyView(withLead, listOf(lead), mapOf(color.id to color)), service.find(family.id).unwrap())
+        assertRefused(FamilyRefused(ProductFamilyNotFound(unknown)), service.find(unknown).getError())
+    }
+
+    @Test
+    fun testAFamilyIsMadeFromAProductWithItsTextAndTheProductInIt() = runBlocking {
+        val made = service.createFrom(lead.id, given).unwrap().family
+
+        val created = ProductFamilyCreated(made.id, at, lead.translations, listOf(color.id))
+        assertEquals(
+            listOf<Any>(
+                created,
+                ProductFamilyProductAdded(made.id, sequenceNumber = 1, createdAt = at, lead.id, black),
+                assertNotNull(lead.joinFamily(made.id, black, at).unwrap())
+            ),
+            saves
+        )
+    }
+
+    @Test
+    fun testAFamilyIsNotMadeFromAProductInOne() = runBlocking {
+        stored(lead.applyEvent(joined))
+
+        assertRefused(ProductRefused(ProductInAnotherFamily(lead.id, family.id)), service.createFrom(lead.id, given).getError())
+        assertEquals(emptyList(), saves)
+    }
+
+    @Test
+    fun testAProductIsAddedByItsSku() = runBlocking {
+        assertEquals(withLead, service.addProductWithSku(family.id, version = 0, lead.sku.value, given).unwrap().family)
+        assertEquals(listOf<Any>(listed, joined), saves)
+    }
+
+    @Test
+    fun testASkuNoProductHasIsRefused() = runBlocking {
+        assertRefused(SkuNotFound("NONE"), service.addProductWithSku(family.id, version = 0, "NONE", given).getError())
+        assertEquals(emptyList(), saves)
+    }
+
+    @Test
+    fun testANewVariantIsSavedThenListedThenJoins() = runBlocking {
+        val red = VariantValues.parse(variant.values).unwrap()
+
+        val added = service.addNewProduct(family.id, version = 0, variant).unwrap()
+
+        assertEquals(listOf(newLead), added.products)
+        assertEquals(
+            listOf<Any>(
+                newLeadCreated,
+                ProductFamilyProductAdded(family.id, sequenceNumber = 1, createdAt = at, newLead.id, red),
+                assertNotNull(newLead.joinFamily(family.id, red, at).unwrap())
+            ),
+            saves
+        )
+    }
+
+    @Test
+    fun testAVariantWhoseValuesTheFamilyRefusesIsNotMade() = runBlocking {
+        stored(withLead)
+
+        assertRefused(
+            FamilyRefused(DuplicateVariant(family.id, lead.id, black)),
+            service.addNewProduct(family.id, version = 1, variant.copy(values = given)).getError()
+        )
+        assertEquals(emptyList(), saves)
+    }
+
+    @Test
+    fun testAnInvalidOrTakenVariantIsRefusedAndNotListed() = runBlocking {
+        coEvery { productRepository.save(newLeadCreated) } returns Err(DuplicateSku(newLeadCreated.sku))
+
+        assertRefused(ProductRefused(DuplicateSku(newLeadCreated.sku)), service.addNewProduct(family.id, version = 0, variant).getError())
+        val _ = assertIs<InvalidProduct>(service.addNewProduct(family.id, version = 0, variant.copy(texts = emptyMap())).getError())
+        assertEquals(emptyList(), saves)
+    }
+
+    @Test
+    fun testUpdatingTheTextSavesItAndTheSameTextSavesNothing() = runBlocking {
+        val renamed = mapOf("en" to ProductTextInput("Rope Lead", "A lead"))
+        val event = assertNotNull(family.updateText(renamed, at).unwrap())
+
+        assertEquals(family, service.updateText(family.id, version = 0, texts).unwrap().family)
+        assertEquals(family.applyEvent(event), service.updateText(family.id, version = 0, renamed).unwrap().family)
+        assertEquals(listOf<Any>(event), saves)
+    }
+
+    @Test
+    fun testChangingAttributesTakesEachProductsOwnValues() = runBlocking {
+        val size = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Size"), at).unwrap())
+        val sized = newProduct(lead.id, attributes = mapOf(size.id to listOf("M")))
+        stored(withLead)
+        coEvery { productRepository.findByIds(setOf(lead.id)) } returns mapOf(lead.id to sized)
+        coEvery { attributeRepository.findByIds(setOf(color.id, size.id)) } returns mapOf(color.id to color, size.id to size)
+
+        val changed = service.changeAttributes(family.id, version = 1, listOf(color.id, size.id)).unwrap().family
+
+        assertEquals(VariantValues.parse(mapOf(color.id to "Black", size.id to "M")).unwrap(), changed.valuesOf(lead.id))
+        assertEquals(1, saves.size)
+    }
+
+    @Test
+    fun testChangingToAnAttributeThatDoesNotExistIsRefused() = runBlocking {
+        val missing = AttributeId.random()
+        coEvery { attributeRepository.findByIds(setOf(missing)) } returns emptyMap()
+
+        assertRefused(AttributesNotFound(setOf(missing)), service.changeAttributes(family.id, version = 0, listOf(missing)).getError())
         assertEquals(emptyList(), saves)
     }
 }

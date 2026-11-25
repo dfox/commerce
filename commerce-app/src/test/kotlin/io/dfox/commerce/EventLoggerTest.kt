@@ -25,7 +25,6 @@ import io.dfox.commerce.domain.sales.checkout.EndReason
 import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
 import io.dfox.commerce.service.backoffice.AdminServiceError.ProductRefused
 import io.dfox.commerce.domain.sales.cart.CartNotFound as DomainCartNotFound
-import io.dfox.commerce.domain.catalog.product.toInput
 import io.dfox.commerce.domain.catalog.product.cents
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.product.ProductAttributes

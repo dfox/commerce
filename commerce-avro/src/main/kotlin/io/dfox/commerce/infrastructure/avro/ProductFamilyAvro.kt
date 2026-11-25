@@ -2,17 +2,24 @@ package io.dfox.commerce.infrastructure.avro
 
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.michaelbull.result.binding
 import com.github.michaelbull.result.map
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.family.FamilyProduct
+import io.dfox.commerce.domain.catalog.family.ProductFamilyAttributesChanged
 import io.dfox.commerce.domain.catalog.family.ProductFamilyCreated
 import io.dfox.commerce.domain.catalog.family.ProductFamilyEvent
 import io.dfox.commerce.domain.catalog.family.ProductFamilyId
 import io.dfox.commerce.domain.catalog.family.ProductFamilyProductAdded
 import io.dfox.commerce.domain.catalog.family.ProductFamilyProductRemoved
 import io.dfox.commerce.domain.catalog.family.ProductFamilyTextUpdated
+import io.dfox.commerce.domain.catalog.family.ProductFamilyValuesChanged
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import org.apache.avro.specific.SpecificRecord
+import io.dfox.commerce.avro.productfamilies.FamilyProduct as AvroFamilyProduct
+import io.dfox.commerce.avro.productfamilies.ProductFamilyAttributesChanged as AvroProductFamilyAttributesChanged
+import io.dfox.commerce.avro.productfamilies.ProductFamilyValuesChanged as AvroProductFamilyValuesChanged
 import io.dfox.commerce.avro.productfamilies.ProductFamilyCreated as AvroProductFamilyCreated
 import io.dfox.commerce.avro.productfamilies.ProductFamilyProductAdded as AvroProductFamilyProductAdded
 import io.dfox.commerce.avro.productfamilies.ProductFamilyProductRemoved as AvroProductFamilyProductRemoved
@@ -47,6 +54,27 @@ object ProductFamilyAvro : AvroMapping<ProductFamilyEvent> {
                 .setSequenceNumber(event.sequenceNumber)
                 .setCreatedAt(event.createdAt.toAvro())
                 .setProductId(event.productId.value.toAvro())
+                .build()
+            is ProductFamilyValuesChanged -> AvroProductFamilyValuesChanged.newBuilder()
+                .setFamilyId(event.familyId.value.toAvro())
+                .setSequenceNumber(event.sequenceNumber)
+                .setCreatedAt(event.createdAt.toAvro())
+                .setProductId(event.productId.value.toAvro())
+                .setValues(event.values.toAvro())
+                .build()
+            is ProductFamilyAttributesChanged -> AvroProductFamilyAttributesChanged.newBuilder()
+                .setFamilyId(event.familyId.value.toAvro())
+                .setSequenceNumber(event.sequenceNumber)
+                .setCreatedAt(event.createdAt.toAvro())
+                .setAttributes(event.attributes.toAvro())
+                .setProducts(
+                    event.products.map { product ->
+                        AvroFamilyProduct.newBuilder()
+                            .setProductId(product.productId.value.toAvro())
+                            .setValues(product.values.toAvro())
+                            .build()
+                    }
+                )
                 .build()
         }
 
@@ -85,6 +113,26 @@ object ProductFamilyAvro : AvroMapping<ProductFamilyEvent> {
                     productId = ProductId(record.productId.toUuid())
                 )
             )
+            is AvroProductFamilyValuesChanged -> record.values.toVariantValues().map { values ->
+                ProductFamilyValuesChanged(
+                    familyId = ProductFamilyId(record.familyId.toUuid()),
+                    sequenceNumber = record.sequenceNumber,
+                    createdAt = record.createdAt.toInstant(),
+                    productId = ProductId(record.productId.toUuid()),
+                    values
+                )
+            }
+            is AvroProductFamilyAttributesChanged -> binding {
+                ProductFamilyAttributesChanged(
+                    familyId = ProductFamilyId(record.familyId.toUuid()),
+                    sequenceNumber = record.sequenceNumber,
+                    createdAt = record.createdAt.toInstant(),
+                    attributes = record.attributes.toAttributeIds(),
+                    products = record.products.map { product ->
+                        FamilyProduct(ProductId(product.productId.toUuid()), product.values.toVariantValues().bind())
+                    }
+                )
+            }
             else -> unknown(record)
         }
 }
