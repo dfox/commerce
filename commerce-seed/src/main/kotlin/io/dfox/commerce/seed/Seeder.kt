@@ -1,5 +1,12 @@
 package io.dfox.commerce.seed
 
+import io.dfox.commerce.domain.catalog.family.ProductFamily
+import io.dfox.commerce.domain.catalog.family.ProductFamilyAlreadyExists
+import io.dfox.commerce.domain.catalog.family.ProductFamilyEvent
+import io.dfox.commerce.domain.catalog.family.ProductFamilyRepository
+import io.dfox.commerce.domain.catalog.family.ProductFamilyVersionConflict
+import io.dfox.commerce.domain.catalog.family.VariantValues
+import com.github.michaelbull.result.get
 import com.github.michaelbull.result.getOrElse
 import com.github.michaelbull.result.getOrThrow
 import com.github.michaelbull.result.map
@@ -37,6 +44,7 @@ import kotlin.uuid.toKotlinUuid
 class Seeder(
     private val attributeRepository: AttributeRepository,
     private val productRepository: ProductRepository,
+    private val productFamilyRepository: ProductFamilyRepository,
     private val showcaseRepository: ShowcaseRepository,
     private val inventory: Inventory,
     // Where photos' files are kept, which only their products' events name
@@ -61,7 +69,7 @@ class Seeder(
      * job does, so a node that takes over the sweeping finishes a seed that stopped part way, such
      * as when the node seeding a first start went. Everything is saved in its topic, so a later
      * seed finds the data already there: a product whose SKU or ID is taken was seeded before, and
-     * is passed over, and a photo that's stored, or a product that has it, isn't stored or added
+     * is passed over, as is one in a family, and a photo that's stored, or a product that has it, isn't stored or added
      * again. Its stock is received only if it has never had any, which the product's task
      * checks as it runs the command, so a seed can be repeated, even by two nodes at once, without
      * receiving it twice. The others read what's saved, from their own copy of every aggregate.
@@ -86,6 +94,12 @@ class Seeder(
             }
             seedProduct(product)
             generatedImages?.writePrompt(product)
+        }
+        for (family in seed.families) {
+            if (!sweeper.sweepsHere()) {
+                return
+            }
+            seedFamily(family)
         }
         seedShowcase()
         seedSearch()
@@ -122,6 +136,70 @@ class Seeder(
             }
         }
     }
+
+    /**
+     * Saves [family], unless an earlier seed did, and puts each of its products in it that isn't
+     * yet. A product's values are its own as they are now, which an admin may have changed since it
+     * was seeded. For the same reason, a product that's in another family, or that this one
+     * refuses, is left as it is. If another node seeding at the same time changed the family first,
+     * the rest is left to it.
+     */
+    private suspend fun seedFamily(family: FixtureFamily) {
+        val created = ProductFamily.create(family.id, family.texts, family.attributes, clock()).getOrThrow { error ->
+            IllegalStateException("Seed family ${family.sku} isn't valid: $error")
+        }
+        var seeded = productFamilyRepository.save(created).map { ProductFamily.applyCreate(created) }.getOrElse { error ->
+            if (error !is ProductFamilyAlreadyExists) {
+                throw IllegalStateException("Seed family ${family.sku} couldn't be saved: $error")
+            }
+            // Null if another node created it a moment ago, and this one's copy doesn't have it yet
+            productFamilyRepository.findById(family.id)
+        } ?: return
+
+        for (productSku in family.productSkus) {
+            val sku = Sku.of(productSku).getOrThrow { error -> IllegalStateException("Seed SKU $productSku isn't valid: $error") }
+            val product = productRepository.findBySku(sku)
+                ?: throw IllegalStateException("Seed family ${family.sku}'s product $productSku isn't in the seed")
+            if (product.familyId == null) {
+                seeded = seedFamilyProduct(seeded, product) ?: return
+            }
+        }
+    }
+
+    /**
+     * [family] with [product], which is in none, in it, or as it is if it refuses the product. The
+     * family is saved first, as an admin's change is. Null if another change was saved first.
+     */
+    private suspend fun seedFamilyProduct(family: ProductFamily, product: Product): ProductFamily? {
+        // Listed already if an earlier seed stopped before the product joined
+        val values = family.valuesOf(product.id) ?: VariantValues.of(product.attributes, family.attributes.toSet()).get() ?: return family
+        val adding = family.addProduct(product.id, values, clock())
+        if (adding.isErr) {
+            return family
+        }
+        val added = adding.get()
+        val listed = if (added == null) family else saveFamilyChange(family, added) ?: return null
+
+        val joined = product.joinFamily(family.id, values, clock()).getOrThrow { error ->
+            IllegalStateException("${product.sku} is in no family, but couldn't join ${family.id}: $error")
+        } ?: return listed
+        val _ = productRepository.save(joined).onErr { error ->
+            // Left for the next seed, or the node that changed it, to finish
+            if (error !is ProductVersionConflict) {
+                throw IllegalStateException("${product.sku} couldn't join seed family ${family.id}: $error")
+            }
+        }
+        return listed
+    }
+
+    /** Saves [event], a change to [family], and returns the family it makes, or null if it met a version conflict */
+    private suspend fun saveFamilyChange(family: ProductFamily, event: ProductFamilyEvent): ProductFamily? =
+        productFamilyRepository.save(event).map { family.applyEvent(event) }.getOrElse { error ->
+            if (error !is ProductFamilyVersionConflict) {
+                throw IllegalStateException("Seed family ${family.id} couldn't be changed: $error")
+            }
+            null
+        }
 
     /** Saves [attribute], unless an earlier seed did */
     private suspend fun seedAttribute(attribute: FixtureAttribute) {

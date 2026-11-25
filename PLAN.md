@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#100**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#103**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -60,49 +60,6 @@ On 2026-11-17, `./gradlew integrationTest testCodeCoverageReport` measured 95.8%
 - [ ] `commerce-seed` and `commerce-app`, leaving out `main.kt`
 - [ ] Review what's left, and record each branch that can't be reached
 - [ ] Add the verification task and run it in CI, and describe it in `docs/build-and-test.md#coverage`, then delete this item
-
-### #97. Product families: one product shown with its variants
-
-**In progress** · Catalog, search, frontend
-
-The catalog sells many things in a few versions, such as a dog lead in four colours or a hoodie in three colours and four sizes. `catalog.json` already says so, as a base product with variants and the attributes they differ by, but the `Seeder` flattens it, and the domain never hears of it. Each variant is a `Product` of its own, named "Braided Rope Dog Lead, Black", with nothing linking it to its siblings. So the shop lists four leads where a shopper expects one, and can't offer the colours side by side.
-
-**Direction**
-
-A `Product` stays what's sold, with its own SKU, price, stock and photos, since carts, checkouts, orders, inventory and the sales report are all keyed by `ProductId`, and a variant really does have its own stock. What's new is a family above it, in the catalog context.
-
-- `domain.catalog.family.ProductFamily` is an aggregate of its own, with its name and description in each language, which the shop shows for the family, and the attributes its products differ by, such as Color, or Color and Size. A product names its family, if it has one, with an optional `familyId`, set by an event of the product's.
-- No two products in a family may have the same values for the attributes it differs by. That's a rule across aggregates, so stage 1 decides where it's kept. The direction is that the family lists its products with their values, so it can refuse a second Black lead itself, as a showcase refuses a product twice, while each product keeps the same values among its attributes, which the service keeps in step.
-- A variant keeps its own name and description, since a cart line and an order name exactly what was bought, such as "Braided Rope Dog Lead, Black", and they're shown wherever one variant is: the cart, the mini cart, orders and the admin's product list. The family's text is shown where the family is: its card and its page.
-- The shop's grid shows one card per family, with the family's name, "From $24.70" when its prices differ, and how many options it comes in, such as "4 colours". Its photo is its first product's, or the one matching a picked value, so picking Black shows the black lead. The search collapses a family's products into one hit, with OpenSearch's collapse on the family, so pages and counts stay on the server, and a facet counts families rather than products, so a count matches the cards it gives. A product with no family is a card of its own, as now.
-- A product's page shows its family, with a choice for each attribute that varies, such as buttons for sizes and colours. Choosing switches the price, stock, photos and "Add to cart" to that product. The address keeps the product's ID, `product.html?id=…`, so a cart line, an order or an old link opens on exactly what it names. A combination that doesn't exist, or is sold out, shows as one that can't be chosen, rather than going.
-- In the admin, a product's panel has "Make variants of this product". It makes a family from the product, which takes the product's name and description, asks which attributes vary, and adds the product as the first member. Then each variant is added with its values, which makes a new product with a SKU from the first's and the values, its price and text copied, and a name with its values added, all of which can be edited.
-- The `Seeder` makes a family for each base product in `catalog.json` that has variants, with the base's name and description, and its `variantAttributes` as what varies.
-- Like every aggregate, a family needs its topic, Avro IDL and schema history, stored record, `AggregateSpec`, events in `api.Event` and `LogEvent`, and the entity log. The product's new event, or field, needs the same.
-
-**Steps**
-
-The work is large, so it's done in stages, each leaving the shop working.
-
-- [x] The domain and its storage: `ProductFamily`, a product's family, where the rule about values is kept, Avro, Kafka and the entity log
-- [x] The search and the grid: a family indexed with its products, collapsed into one hit, facets counting families, and a card per family
-- [x] A product's page: the family's text, a choice for each attribute that varies, and the address following what's chosen
-- [x] The admin: "Make variants of this product", adding variants to a family, and a family's text and attributes
-- [ ] The seed: a family for each base product with variants in `catalog.json`; then the docs, and delete this item
-
-**Decisions**
-
-- *2026-11-23:* A family is an aggregate of its own, `ProductFamily`, rather than products grouped only in the display, such as by their SKUs.
-- *2026-11-23:* `Product` keeps its name and stays what's sold, rather than becoming a "variant".
-- *2026-11-23:* The family's name and description are what the shop shows for it, on its card and its page.
-- *2026-11-23:* Variants are made from a product's panel, with "Make variants of this product".
-- *2026-11-23:* Built in stages.
-- *2026-11-24:* The rule that no two products in a family have the same values is kept on the family, which lists its products with their values and refuses a duplicate itself. Saving the family and the product is then two steps, so stage 1 settles what happens if it stops between them.
-- *2026-11-24:* The family is saved first, then the product, and a product counts as in a family only when both say so, so readers must check both. Adding it again finishes a stopped addition, or undoes it if the product joined another family. See [Product families](docs/domain.md#product-families).
-- *2026-11-24:* A product's document in the index stays its own, with its family as its group, rather than one document for each family, since the admin's list still finds products. The card says how many values each attribute has, as "Color: 4", since attributes' names are the admin's and can't be made plural. A family's card links to its page rather than adding to the cart, so stage 3 must come before families can be made in the running shop.
-- *2026-11-24:* On a product's page, choosing a value keeps the choices for the attributes before it in the family's order, and as many as it can of those after. Keeping them all would leave some products that could never be reached. The address is replaced, not pushed. The page's heading and description are the family's, and the breadcrumb and the page's title are the product's.
-- *2026-11-24:* A variant's values are edited in its product's form. The family is saved first and the product second, and saving the form again puts right a save that stopped in between. Changing what a family's products differ by takes new values from each product's own attributes, so it's one save. A new variant is a product first, and an existing product can be added by its SKU.
-- *2026-11-24:* A variant's name is its own once it's made. Renaming the family doesn't rename its products, since that could overwrite an admin's wording.
 
 ## Planned and proposed
 
@@ -169,6 +126,24 @@ Seeding removes a product's placeholder once its generated image is added, since
 **Accepted** · Catalog
 
 Making a family from a product saves the family, then lists the product, then joins it. If it stops after the first, the family has no products, and trying again makes another. Two admins making variants of one product at the same moment can leave one too, listing a product that's in the other family. Nothing shows either of them, except an entity's log. See [Product families](docs/domain.md#product-families).
+
+#### #100. A product can't leave its family
+
+**To confirm** · Catalog
+
+A product that joined a family stays in it, and a family only stops listing one that joined another. So a product added to the wrong family can't be taken out. Leaving would need an event on the product, and a process that saves both, as joining has, and a product that joined again would need its document's version in the search never to go down.
+
+#### #101. A variant's form shows its problems only at the top of the page
+
+**Open** · Frontend
+
+The forms in `FamilyControls` show what the server refused in the page's error band, but don't mark the field, as a product's own form does. And `VARIANT_VALUES_MISSING`, when an attribute is added to a family, doesn't say which of its products has no value for it.
+
+#### #102. Some seeded variants aren't in a family, and sizes repeat their attribute's name
+
+**To confirm** · Seed
+
+Eight base products in `catalog.json`, such as the jigsaw and the coffee beans, have variants that aren't values of any attribute, so nothing says what they'd differ by, and each variant is listed on its own. Giving them one, such as Origin, would add it to the shop's facets. And a size's value is "Size S", since it's part of the variant's name, so a product's page says "Size: Size S".
 
 ### Payment and checkout
 

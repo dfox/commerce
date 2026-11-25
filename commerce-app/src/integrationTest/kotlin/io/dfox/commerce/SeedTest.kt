@@ -1,5 +1,6 @@
 package io.dfox.commerce
 
+import java.util.Locale
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.product.sku
 import io.dfox.commerce.domain.catalog.published.Sku
@@ -38,7 +39,9 @@ class SeedTest {
         val departments = facets.single { it.attribute.id == department.id }
 
         assertEquals(Fixtures.departments.values.toSet(), departments.values.map { it.value.value }.toSet())
-        assertEquals(Fixtures.products.size + catalog.products.size, departments.values.sumOf { it.count })
+        // A family counts once, whichever of its products are in it
+        val listings = Fixtures.products.size + catalog.products.size - catalog.families.sumOf { it.productSkus.size } + catalog.families.size
+        assertEquals(listings, departments.values.sumOf { it.count })
     }
 
     @Test
@@ -51,7 +54,9 @@ class SeedTest {
         val mugs = dependencies.cartService.findListings(SortLanguage.SPANISH, ProductQuery.of("taza gres").unwrap()).items
 
         assertEquals(Fixtures.products.size + catalog.products.size, listed.size)
-        assertEquals(6, mugs.size)
+        val mug = mugs.single()
+        assertEquals("Taza de gres moteado", mug.family?.family?.translations?.textFor(Locale.LanguageRange.parse("es"))?.name)
+        assertEquals(6, mug.family?.products?.size)
         assertEquals(catalog.stockBySku["KIT-1101-SAG"] ?: 0, listed.single { it.product.sku.value == "KIT-1101-SAG" }.stock.onHand)
     }
 
@@ -73,6 +78,17 @@ class SeedTest {
         val mugs = products.filterKeys { it.startsWith("KIT-1101-") }.values.map { it.photos.single() }
         assertTrue(mugs.size > 1)
         mugs.forEach { photo -> assertTrue(again.photoStore.contains(photo)) }
+    }
+
+    @Test
+    fun testAShopSeededAgainHasTheSameFamilies() = runBlocking {
+        val dependencies = servers.dependencies().seeded(Fixtures.seed + catalog)
+        val families = catalog.families.map { assertNotNull(dependencies.productFamilyRepository.findById(it.id)) }
+
+        val again = servers.dependencies().seeded(Fixtures.seed + catalog)
+
+        assertEquals(families, catalog.families.map { again.productFamilyRepository.findById(it.id) })
+        assertEquals(catalog.families.map { it.productSkus.size }, families.map { it.products.size })
     }
 
     private suspend fun findBySku(node: Dependencies, sku: String) = node.productRepository.findBySku(Sku.of(sku).unwrap())

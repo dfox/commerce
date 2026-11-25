@@ -1,5 +1,6 @@
 package io.dfox.commerce.seed
 
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
 import io.dfox.commerce.domain.catalog.attribute.AttributeId
 import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
@@ -50,17 +51,42 @@ class FixtureProduct(
 }
 
 /**
+ * A family to seed, of the products with [productSkus], which differ by the attributes with
+ * [attributeKeys]. Its ID comes from [sku], which its products' SKUs start with, so a later start,
+ * or another node, finds it there already, as it does an attribute.
+ */
+class FixtureFamily(
+    val sku: String,
+    val texts: Map<String, ProductTextInput>,
+    val attributeKeys: List<String>,
+    val productSkus: List<String>
+) {
+    val id: ProductFamilyId
+        get() = ProductFamilyId(UUID.nameUUIDFromBytes("family:$sku".toByteArray()).toKotlinUuid())
+
+    val attributes: List<AttributeId>
+        get() = attributeKeys.map { key -> Fixtures.attribute(key).id }
+}
+
+/**
  * Products to seed, and the stock each starts with. A product with no stock listed has none.
- * [featuredSkus] are the products the home page's showcase starts with, in order.
+ * [featuredSkus] are the products the home page's showcase starts with, in order, and [families]
+ * are those that some of the products are in.
  */
 class Seed(
     val products: List<FixtureProduct>,
     val stockBySku: Map<String, Int>,
-    val featuredSkus: List<String> = emptyList()
+    val featuredSkus: List<String> = emptyList(),
+    val families: List<FixtureFamily> = emptyList()
 ) {
     // The other seed's featured products take this one's place, since together they could be more than a showcase holds
     operator fun plus(other: Seed) =
-        Seed(products + other.products, stockBySku + other.stockBySku, other.featuredSkus.ifEmpty { featuredSkus })
+        Seed(
+            products + other.products,
+            stockBySku + other.stockBySku,
+            other.featuredSkus.ifEmpty { featuredSkus },
+            families + other.families
+        )
 }
 
 /**

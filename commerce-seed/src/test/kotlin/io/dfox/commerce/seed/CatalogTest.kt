@@ -1,5 +1,10 @@
 package io.dfox.commerce.seed
 
+import io.dfox.commerce.domain.catalog.family.ProductFamily
+import io.dfox.commerce.domain.catalog.family.VariantValues
+import io.dfox.commerce.domain.catalog.product.ProductAttributes
+import com.github.michaelbull.result.unwrap
+import kotlin.test.assertNotNull
 import io.dfox.commerce.domain.catalog.showcase.Showcase
 import com.github.michaelbull.result.getError
 import io.dfox.commerce.domain.catalog.product.Product
@@ -75,6 +80,32 @@ class CatalogTest {
         assertEquals(listOf("Size S"), valuesOf("APP-1501-WHT-S", "size"))
         // A jigsaw's pictures aren't values of any attribute
         assertEquals(setOf(Fixtures.attribute(Fixtures.DEPARTMENT).id), products.values.first { it.sku.startsWith("TOY-9101") }.attributeValues.keys)
+    }
+
+    @Test
+    fun testEveryFamilyIsOneTheCatalogWouldAcceptWithEachOfItsProducts() {
+        val products = catalog.products.associateBy { it.sku }
+
+        catalog.families.forEach { fixture ->
+            val created = ProductFamily.create(fixture.id, fixture.texts, fixture.attributes, now()).unwrap()
+            val _ = fixture.productSkus.fold(ProductFamily.applyCreate(created)) { family, sku ->
+                val attributes = ProductAttributes.parse(products.getValue(sku).attributeValues).unwrap()
+                val values = VariantValues.of(attributes, family.attributes.toSet()).unwrap()
+                family.applyEvent(assertNotNull(family.addProduct(ProductId.random(), values, now()).unwrap(), sku))
+            }
+        }
+    }
+
+    @Test
+    fun testAFamilyHasItsBasesNameAndEachOfItsVariants() {
+        val mug = catalog.families.single { it.sku == "KIT-1101" }
+
+        assertEquals("Speckled Stoneware Mug", mug.texts.getValue("en").name)
+        assertEquals("Taza de gres moteado", mug.texts.getValue("es").name)
+        assertEquals(listOf("color"), mug.attributeKeys)
+        assertEquals(catalog.products.map { it.sku }.filter { it.startsWith("KIT-1101-") }, mug.productSkus)
+        // A jigsaw's pictures aren't values of any attribute, so nothing says how they'd differ
+        assertTrue(catalog.families.none { it.sku == "TOY-9101" })
     }
 
     @Test

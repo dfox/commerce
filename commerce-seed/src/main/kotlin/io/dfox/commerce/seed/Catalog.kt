@@ -1,5 +1,6 @@
 package io.dfox.commerce.seed
 
+import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 
@@ -7,7 +8,8 @@ import com.fasterxml.jackson.module.kotlin.readValue
  * The catalog a running server seeds as well as the small shop, so that search has a few hundred
  * products to look through. It's read from `catalog.json`, which lists base products, many in a
  * few variants, such as a mug in six glazes. Each variant is seeded as a product of its own, with
- * the base's SKU, name and price followed by its own, as a shop lists them, and the base's photo.
+ * the base's SKU, name and price followed by its own, and the base's photo. Those that differ by
+ * attributes are in a family with the base's own name, which the shop lists once.
  * Tests don't seed it, so they start quickly.
  */
 object Catalog {
@@ -56,9 +58,24 @@ object Catalog {
         return Seed(
             products = products.map { (product, _) -> product },
             stockBySku = products.mapNotNull { (product, stock) -> stock?.let { product.sku to it } }.toMap(),
-            featuredSkus = file.featured
+            featuredSkus = file.featured,
+            families = file.products.filter { it.variants.isNotEmpty() && it.variantAttributes.isNotEmpty() }.map { base -> familyOf(base) }
         )
     }
+
+    /** The family of [base]'s variants, which are values of at least one attribute */
+    private fun familyOf(base: CatalogProduct): FixtureFamily =
+        FixtureFamily(
+            sku = base.sku,
+            texts = mapOf(
+                "en" to ProductTextInput(base.name, base.description),
+                "es" to ProductTextInput(base.spanishName, base.spanishDescription)
+            ),
+            attributeKeys = base.variantAttributes,
+            productSkus = base.variants.map { variant -> skuOf(base, variant) }
+        )
+
+    private fun skuOf(base: CatalogProduct, variant: CatalogVariant) = "${base.sku}-${variant.sku}"
 
     /** [base] as it's sold: itself if it has no variants, or else one product for each variant */
     private fun productsOf(base: CatalogProduct): List<Pair<FixtureProduct, Int?>> =
@@ -77,7 +94,7 @@ object Catalog {
         else {
             base.variants.map { variant ->
                 FixtureProduct(
-                    sku = "${base.sku}-${variant.sku}",
+                    sku = skuOf(base, variant),
                     name = "${base.name}, ${variant.name}",
                     description = base.description,
                     spanishName = "${base.spanishName}, ${variant.spanishName}",

@@ -1,5 +1,14 @@
 package io.dfox.commerce.seed
 
+import io.dfox.commerce.domain.catalog.family.ProductFamily
+import io.dfox.commerce.domain.catalog.family.ProductFamilyAlreadyExists
+import io.dfox.commerce.domain.catalog.family.ProductFamilyEvent
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
+import io.dfox.commerce.domain.catalog.family.ProductFamilyRepository
+import io.dfox.commerce.domain.catalog.family.ProductFamilyVersionConflict
+import io.dfox.commerce.domain.catalog.family.VariantValues
+import io.dfox.commerce.domain.catalog.product.newProduct
+import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.catalog.showcase.DuplicateShowcaseName
 import io.dfox.commerce.domain.catalog.showcase.Showcase
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseEvent
@@ -48,6 +57,7 @@ class SeederTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val attributeRepository = mockk<AttributeRepository>()
     private val productRepository = mockk<ProductRepository>()
+    private val productFamilyRepository = mockk<ProductFamilyRepository>()
     private val showcaseRepository = mockk<ShowcaseRepository>()
     private val inventory = mockk<Inventory>()
     private val photoStore = mockk<PhotoStore>()
@@ -68,6 +78,7 @@ class SeederTest {
     private val seeder = Seeder(
         attributeRepository,
         productRepository,
+        productFamilyRepository,
         showcaseRepository,
         inventory,
         photoStore,
@@ -274,6 +285,7 @@ class SeederTest {
     private fun seederWith(generated: Path) = Seeder(
         attributeRepository,
         productRepository,
+        productFamilyRepository,
         showcaseRepository,
         inventory,
         photoStore,
@@ -282,4 +294,114 @@ class SeederTest {
         seed = Seed(listOf(lamp), stockBySku = mapOf("LAMP-1" to 5)),
         generatedImages = GeneratedImages(generated)
     ) { at }
+
+    // A family of a blue lamp and a red one, whose products an earlier seed saved without it
+    private val color = Fixtures.attribute("color").id
+    private val blue = newProduct(ProductId.random(), sku = "LAMP-2-BLU", attributes = mapOf(color to listOf("Blue")))
+    private val red = newProduct(ProductId.random(), sku = "LAMP-2-RED", attributes = mapOf(color to listOf("Red")))
+    private val lamps = FixtureFamily(
+        sku = "LAMP-2",
+        texts = mapOf("en" to ProductTextInput("Desk Lamp", "A lamp")),
+        attributeKeys = listOf("color"),
+        productSkus = listOf("LAMP-2-BLU", "LAMP-2-RED")
+    )
+    private val familyCreated = ProductFamily.create(lamps.id, lamps.texts, listOf(color), at).unwrap()
+    private val newFamily = ProductFamily.applyCreate(familyCreated)
+    private val blueListed = checkNotNull(newFamily.addProduct(blue.id, valuesOf("Blue"), at).unwrap())
+    private val withBlue = newFamily.applyEvent(blueListed)
+    private val redListed = checkNotNull(withBlue.addProduct(red.id, valuesOf("Red"), at).unwrap())
+    private val blueJoined = checkNotNull(blue.joinFamily(lamps.id, valuesOf("Blue"), at).unwrap())
+    private val redJoined = checkNotNull(red.joinFamily(lamps.id, valuesOf("Red"), at).unwrap())
+
+    private fun valuesOf(value: String) = VariantValues.parse(mapOf(color to value)).unwrap()
+
+    /** Seeds only the family, as [existing] or not at all if it's null, with its products as they're given, and gives what was saved */
+    private suspend fun familySaves(existing: ProductFamily?, vararg products: Product): List<Any> {
+        val saves = mutableListOf<Any>()
+        coEvery { productRepository.findBySku(any()) } returns null
+        products.forEach { product -> coEvery { productRepository.findBySku(product.sku) } returns product }
+        coEvery { productRepository.save(any()) } answers {
+            saves += firstArg<ProductEvent>()
+            Ok(Unit)
+        }
+        coEvery { productFamilyRepository.findById(lamps.id) } returns existing
+        coEvery { productFamilyRepository.save(any()) } answers {
+            saves += firstArg<ProductFamilyEvent>()
+            Ok(Unit)
+        }
+        if (existing != null) {
+            coEvery { productFamilyRepository.save(familyCreated) } returns Err(ProductFamilyAlreadyExists(lamps.id))
+        }
+        seederOfFamily().seedShop()
+        return saves
+    }
+
+    private fun seederOfFamily() =
+        Seeder(
+            attributeRepository,
+            productRepository,
+            productFamilyRepository,
+            showcaseRepository,
+            inventory,
+            photoStore,
+            productSearch,
+            sweeper,
+            seed = Seed(emptyList(), emptyMap(), families = listOf(lamps))
+        ) { at }
+
+    @Test
+    fun testAFamilyIsSavedThenEachProductIsListedAndJoins() = runBlocking {
+        assertEquals(
+            listOf<Any>(familyCreated, blueListed, blueJoined, redListed, redJoined),
+            familySaves(existing = null, blue, red)
+        )
+        coVerifyCalled { productSearch.buildIfNew() }
+    }
+
+    @Test
+    fun testAFamilyThatAnEarlierSeedFinishedIsLeftAlone() = runBlocking {
+        val family = withBlue.applyEvent(redListed)
+
+        assertEquals(emptyList(), familySaves(family, blue.applyEvent(blueJoined), red.applyEvent(redJoined)))
+    }
+
+    @Test
+    fun testASeedThatStoppedPartWayThroughAFamilyIsFinished() = runBlocking {
+        // It stopped after the blue lamp was listed and before it joined
+        assertEquals(listOf<Any>(blueJoined, redListed, redJoined), familySaves(withBlue, blue, red))
+    }
+
+    @Test
+    fun testAProductsValuesAreAsAnAdminLeftThem() = runBlocking {
+        val navy = newProduct(blue.id, sku = "LAMP-2-BLU", attributes = mapOf(color to listOf("Navy")))
+
+        val saves = familySaves(existing = null, navy, red)
+
+        assertEquals(checkNotNull(newFamily.addProduct(blue.id, valuesOf("Navy"), at).unwrap()), saves[1])
+    }
+
+    @Test
+    fun testAProductInAnotherFamilyOrThatTheFamilyRefusesIsLeftAsItIs() = runBlocking {
+        val elsewhere = blue.applyEvent(checkNotNull(blue.joinFamily(ProductFamilyId.random(), valuesOf("Blue"), at).unwrap()))
+        val colorless = newProduct(red.id, sku = "LAMP-2-RED")
+        val sameAsBlue = newProduct(red.id, sku = "LAMP-2-RED", attributes = mapOf(color to listOf("Blue")))
+
+        assertEquals(listOf<Any>(familyCreated), familySaves(existing = null, elsewhere, colorless))
+        assertEquals(listOf<Any>(familyCreated, blueListed, blueJoined), familySaves(existing = null, blue, sameAsBlue))
+    }
+
+    @Test
+    fun testAFamilyThatAnotherNodeIsSeedingIsLeftToIt() = runBlocking {
+        val saves = mutableListOf<ProductEvent>()
+        coEvery { productRepository.findBySku(blue.sku) } returns blue
+        coEvery { productRepository.save(capture(saves)) } returns Ok(Unit)
+        coEvery { productFamilyRepository.save(familyCreated) } returns Ok(Unit)
+        coEvery { productFamilyRepository.save(blueListed) } returns
+            Err(ProductFamilyVersionConflict(lamps.id, currentVersion = 1, sequenceNumber = 1))
+
+        seederOfFamily().seedShop()
+
+        assertEquals(emptyList(), saves)
+        coVerifyCalled { productSearch.buildIfNew() }
+    }
 }
