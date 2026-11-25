@@ -516,6 +516,7 @@
     "shop": "Tienda",
     "notFound": "Este producto no está en la tienda",
     "backToShop": "Volver a la tienda",
+    "unavailable": "{{value}}, no disponible",
     "quantity": "Cantidad"
   },
   "miniCart": {

@@ -2,6 +2,7 @@ package io.dfox.commerce.http
 
 import com.fasterxml.jackson.databind.DeserializationContext
 import com.fasterxml.jackson.databind.DeserializationFeature
+import com.fasterxml.jackson.databind.KeyDeserializer
 import com.fasterxml.jackson.databind.deser.std.FromStringDeserializer
 import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer
@@ -15,6 +16,10 @@ import kotlin.uuid.Uuid
 val commerceJacksonModule = SimpleModule("commerce").apply {
     addStringType(Uuid::parse)
     addStringType { Instant.parse(it) }
+    // A map keyed by an ID is written with the ID as a string, which only a key deserializer reads back
+    addKeyDeserializer(Uuid::class.java, object : KeyDeserializer() {
+        override fun deserializeKey(key: String, ctxt: DeserializationContext): Any = Uuid.parse(key)
+    })
 }
 
 val commerceObjectMapper = jacksonObjectMapper().registerModule(commerceJacksonModule)

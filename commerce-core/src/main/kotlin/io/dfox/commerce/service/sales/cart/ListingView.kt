@@ -2,6 +2,7 @@ package io.dfox.commerce.service.sales.cart
 
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.attribute.Attribute
+import io.dfox.commerce.domain.catalog.attribute.AttributeValue
 import io.dfox.commerce.domain.catalog.family.ProductFamily
 import io.dfox.commerce.domain.catalog.product.Product
 
@@ -16,11 +17,11 @@ data class ListingView(
     val family: FamilyListing?
 )
 
-/** A family with its [products], in its order, and each attribute they differ by with how many values they have for it */
+/** A family with its [products], in its order, and each attribute they differ by with the values they have for it */
 data class FamilyListing(
     val family: ProductFamily,
     val products: List<Product>,
-    val options: List<OptionCount>
+    val options: List<FamilyOption>
 ) {
     /** The least that any of the products costs */
     val lowestPrice: Money
@@ -31,5 +32,5 @@ data class FamilyListing(
         get() = products.any { it.price != lowestPrice }
 }
 
-/** How many values a family's products have for [attribute], such as 4 for Color */
-data class OptionCount(val attribute: Attribute, val count: Int)
+/** Each of the values a family's products have for [attribute], such as Black and Red for Color, in the order its products first have them */
+data class FamilyOption(val attribute: Attribute, val values: List<AttributeValue>)

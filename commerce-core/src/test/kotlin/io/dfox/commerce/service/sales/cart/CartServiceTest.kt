@@ -262,7 +262,7 @@ class CartServiceTest {
         val listing = service.findListings(SortLanguage.ENGLISH).items.single()
 
         assertEquals(
-            ListingView(blackLead, available = 5, FamilyListing(leads, listOf(blackLead, redLead), listOf(OptionCount(color, 2)))),
+            ListingView(blackLead, available = 5, FamilyListing(leads, listOf(blackLead, redLead), listOf(FamilyOption(color, listOf(value("Black"), value("Red")))))),
             listing
         )
         assertEquals(redLead.price, listing.family?.lowestPrice)
@@ -705,7 +705,32 @@ class CartServiceTest {
         available(lamp.id to 4)
         coEvery { attributeRepository.findByIds(setOf(color.id)) } returns mapOf(color.id to color)
 
-        assertEquals(ProductDetailsView(lamp, available = 4, attributes = mapOf(color.id to color)), service.findProduct(lamp.id).unwrap())
+        assertEquals(ProductDetailsView(lamp, available = 4, attributes = mapOf(color.id to color), family = null), service.findProduct(lamp.id).unwrap())
+    }
+
+    @Test
+    fun testFindProductGivesItsFamilyWithWhatEachOfItsProductsHasAvailable() = runBlocking {
+        catalogHas(blackLead, redLead)
+        catalogHasLeads()
+        coEvery { productFamilyRepository.findById(leads.id) } returns leads
+
+        val found = service.findProduct(redLead.id).unwrap()
+
+        val options = listOf(FamilyOption(color, listOf(value("Black"), value("Red"))))
+        assertEquals(redLead, found.product)
+        assertEquals(
+            FamilyDetailsView(FamilyListing(leads, listOf(blackLead, redLead), options), mapOf(black.id to 2, red.id to 3)),
+            found.family
+        )
+    }
+
+    @Test
+    fun testFindProductGivesNoFamilyThatDoesNotListIt() = runBlocking {
+        catalogHas(redLead)
+        catalogHasLeads()
+        coEvery { productFamilyRepository.findById(leads.id) } returns newFamily
+
+        assertNull(service.findProduct(redLead.id).unwrap().family)
     }
 
     @Test

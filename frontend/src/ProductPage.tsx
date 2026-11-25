@@ -8,7 +8,8 @@ import { ErrorBands, useErrorBands } from "./ErrorBands";
 import i18n, { apiFetch } from "./i18n";
 import { formatMoney } from "./money";
 import type { Photo } from "./photo";
-import type { ProductDetails } from "./products";
+import { FamilyOptions } from "./FamilyOptions";
+import { productPath, type ProductDetails } from "./products";
 import { CART_PAGE } from "./MiniCart";
 import { ShopHeader } from "./ShopHeader";
 import { addLabel } from "./ProductList";
@@ -36,11 +37,13 @@ async function fetchProductDetails(id: string, signal?: AbortSignal): Promise<Pr
 /**
  * A product's own page, at `product.html?id=…`: its photos, price, what's left, description and
  * attributes, with a quantity to add to the cart. As on the home page, an action reloads the
- * product and the cart whether or not it worked, and the server decides what can be added.
+ * product and the cart whether or not it worked, and the server decides what can be added. A
+ * product in a family has the family's name and description, and a choice of its other products,
+ * which the address follows, so that it always names the product showing.
  */
 export function ProductPage() {
   const { t } = useTranslation();
-  const id = new URLSearchParams(window.location.search).get("id") ?? "";
+  const [id, setId] = useState(() => new URLSearchParams(window.location.search).get("id") ?? "");
   const [state, setState] = useState<ProductState>({ status: "loading" });
   const [quantity, setQuantity] = useState("1");
   const [updating, setUpdating] = useState(false);
@@ -91,6 +94,15 @@ export function ProductPage() {
     return worked;
   }
 
+  /** Shows another of the family's products. The one showing stays until it's loaded, so focus isn't lost. */
+  function choose(productId: string) {
+    // Replaced rather than pushed, so that going back leaves the page rather than undoing each choice
+    window.history.replaceState(null, "", productPath(productId));
+    setId(productId);
+  }
+
+  // Until the product chosen has loaded, the one before it is still showing
+  const choosing = state.status === "loaded" && state.product.id !== id;
   const inCart =
     state.status === "loaded" && cart.status === "loaded"
       ? (cart.cart.items.find((item) => item.productId === state.product.id)?.quantity ?? 0)
@@ -137,11 +149,23 @@ export function ProductPage() {
         )}
         {state.status === "loaded" && (
           <div className="grid grid-cols-1 gap-10 md:grid-cols-2 md:gap-16">
-            <ProductPhotos name={state.product.name} photos={state.product.photos} />
+            <ProductPhotos key={state.product.id} name={state.product.name} photos={state.product.photos} />
             <div className="flex flex-col gap-6">
-              <h1 className="m-0 text-3xl font-semibold leading-tight md:text-5xl">{state.product.name}</h1>
+              <h1 className="m-0 text-3xl font-semibold leading-tight md:text-5xl">{state.product.family?.name ?? state.product.name}</h1>
               <p className="m-0 text-2xl">{formatMoney(state.product.price)}</p>
-              <p className="m-0 max-w-prose text-muted">{state.product.description}</p>
+              <p className="m-0 max-w-prose text-muted">{state.product.family?.description ?? state.product.description}</p>
+              {state.product.family !== null && (
+                <FamilyOptions
+                  family={state.product.family}
+                  productId={state.product.id}
+                  disabled={updating || choosing}
+                  onChoose={choose}
+                />
+              )}
+              {/* Says what was chosen, which a screen reader would otherwise miss */}
+              {state.product.family !== null && (
+                <p role="status" className="sr-only">{`${state.product.name}, ${formatMoney(state.product.price)}`}</p>
+              )}
               <p className="m-0 text-sm text-muted">
                 {state.product.available === 0
                   ? t("products.outOfStock")
@@ -165,7 +189,7 @@ export function ProductPage() {
                   <ActionButton
                     variant="primary"
                     // The server would reject more than is available, and it still decides
-                    disabled={updating || cart.status !== "loaded" || shopper.checkout !== null || inCart >= state.product.available}
+                    disabled={updating || choosing || cart.status !== "loaded" || shopper.checkout !== null || inCart >= state.product.available}
                     aria-label={addLabel(state.product.name, recentlyAdded === state.product.id)}
                     onClick={() => {
                       if (cart.status === "loaded" && state.status === "loaded") {

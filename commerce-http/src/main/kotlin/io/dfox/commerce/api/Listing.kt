@@ -52,6 +52,6 @@ private fun FamilyListing.toApi(languages: List<Locale.LanguageRange>): ListingF
         products = products.map { it.id.value },
         pricesDiffer,
         options = options.map { option ->
-            ListingOption(option.attribute.id.value, option.attribute.names.nameFor(languages), option.count)
+            ListingOption(option.attribute.id.value, option.attribute.names.nameFor(languages), option.values.size)
         }
     )

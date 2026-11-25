@@ -505,6 +505,7 @@
     "shop": "Shop",
     "notFound": "This product isn't in the shop",
     "backToShop": "Back to the shop",
+    "unavailable": "{{value}}, unavailable",
     "quantity": "Quantity"
   },
   "miniCart": {

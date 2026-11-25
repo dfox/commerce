@@ -19,7 +19,9 @@ import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.catalog.photo.Photo
 import io.dfox.commerce.domain.catalog.photo.pngBytes
+import io.dfox.commerce.domain.catalog.attribute.AttributeValue
 import io.dfox.commerce.domain.catalog.family.ProductFamily
+import io.dfox.commerce.domain.catalog.family.VariantValues
 import io.dfox.commerce.domain.catalog.family.ProductFamilyId
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.product.newProduct
@@ -58,9 +60,10 @@ import io.dfox.commerce.service.coVerifyCalled
 import io.dfox.commerce.service.sales.cart.CartItemView
 import io.dfox.commerce.service.sales.cart.CartServiceError
 import io.dfox.commerce.service.sales.cart.CartView
+import io.dfox.commerce.service.sales.cart.FamilyDetailsView
 import io.dfox.commerce.service.sales.cart.FamilyListing
 import io.dfox.commerce.service.sales.cart.ListingView
-import io.dfox.commerce.service.sales.cart.OptionCount
+import io.dfox.commerce.service.sales.cart.FamilyOption
 import io.dfox.commerce.service.sales.cart.ProductView
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError
 import io.dfox.commerce.service.sales.checkout.CheckoutView
@@ -244,7 +247,7 @@ class ShopRoutingTest {
                 at
             ).unwrap()
         )
-        val listing = ListingView(dear, available = 5, FamilyListing(family, listOf(dear, cheap), listOf(OptionCount(color, 2))))
+        val listing = ListingView(dear, available = 5, FamilyListing(family, listOf(dear, cheap), listOf(FamilyOption(color, listOf(AttributeValue.of("Black").unwrap(), AttributeValue.of("Red").unwrap())))))
         coEvery { services.cartService.findListings(SortLanguage.SPANISH, ProductQuery.EVERY, ProductFilter.NONE, null) } returns
             Page(listOf(listing), next = null)
 
@@ -271,6 +274,33 @@ class ShopRoutingTest {
     }
 
     @Test
+    fun testAProductInAFamilyIsFoundWithTheFamilysOtherProductsToChoose() = routeTest {
+        val color = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Color", "es" to "Tono"), at).unwrap())
+        val familyId = ProductFamilyId.random()
+        val black = VariantValues.parse(mapOf(color.id to "Black")).unwrap()
+        val family = ProductFamily.applyCreate(
+            ProductFamily.create(
+                familyId,
+                mapOf("en" to ProductTextInput("Lamps", "A lamp"), "es" to ProductTextInput("Lámparas", "Una lámpara")),
+                listOf(color.id),
+                at
+            ).unwrap()
+        ).let { created -> created.applyEvent(checkNotNull(created.addProduct(lamp.id, black, at).unwrap())) }
+        val listing = FamilyListing(family, listOf(lamp), listOf(FamilyOption(color, listOf(AttributeValue.of("Black").unwrap()))))
+        coEvery { services.cartService.findProduct(lamp.id) } returns
+            Ok(ProductDetailsView(lamp, available = 3, emptyMap(), FamilyDetailsView(listing, mapOf(lamp.id to 3))))
+
+        val response = client.get("/products/${lamp.id}") { header(HttpHeaders.AcceptLanguage, "es") }
+
+        assertEquals(
+            """{"id":"$familyId","name":"Lámparas","description":"Una lámpara",""" +
+                """"options":[{"attributeId":"${color.id}","name":"Tono","values":["Black"]}],""" +
+                """"products":[{"id":"${lamp.id}","values":{"${color.id}":"Black"},"available":3}]}""",
+            commerceObjectMapper.readTree(response.bodyAsText())["family"].toString()
+        )
+    }
+
+    @Test
     fun testAProductIsFoundWithItsAttributesNamedInTheReadersLanguage() = routeTest {
         val color = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Color", "es" to "Color"), at).unwrap())
         val blueLamp = Product.applyCreate(
@@ -283,7 +313,7 @@ class ShopRoutingTest {
                 createdAt = at
             ).unwrap()
         )
-        coEvery { services.cartService.findProduct(lamp.id) } returns Ok(ProductDetailsView(blueLamp, available = 3, mapOf(color.id to color)))
+        coEvery { services.cartService.findProduct(lamp.id) } returns Ok(ProductDetailsView(blueLamp, available = 3, mapOf(color.id to color), family = null))
 
         val response = client.get("/products/${lamp.id}") { header(HttpHeaders.AcceptLanguage, "es") }
 

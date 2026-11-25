@@ -107,8 +107,10 @@ class CartService(
             family,
             products,
             options = family.attributes.map { id ->
-                val values = products.mapNotNull { family.valuesOf(it.id)?.byAttribute?.get(id) }.toSet()
-                OptionCount(attributes.getValue(id), values.size)
+                FamilyOption(
+                    attribute = attributes.getValue(id),
+                    values = products.mapNotNull { family.valuesOf(it.id)?.byAttribute?.get(id) }.distinct()
+                )
             }
         )
     }
@@ -134,7 +136,7 @@ class CartService(
         }
     }
 
-    /** One product as its own page shows it, with how many are available and its attributes */
+    /** One product as its own page shows it, with how many are available, its attributes and its family */
     suspend fun findProduct(id: ProductId): Result<ProductDetailsView, CartServiceError> =
         productRepository.findById(id)
             .toResultOr { ProductNotFound(id) }
@@ -142,10 +144,19 @@ class CartService(
                 ProductDetailsView(
                     product,
                     available = findAvailability(setOf(id)).getValue(id),
-                    attributes = attributeRepository.findByIds(product.attributes.ids)
+                    attributes = attributeRepository.findByIds(product.attributes.ids),
+                    family = findFamilyOf(product)
                 )
             }
             .publishError()
+
+    /** The family that [product] is in, or null if it's in none */
+    private suspend fun findFamilyOf(product: Product): FamilyDetailsView? {
+        val family = product.familyId?.let { productFamilyRepository.findById(it) }?.takeIf { it.has(product) } ?: return null
+        val members = productRepository.findByIds(family.products.map { it.productId }.toSet())
+        val listing = listingOf(family, members, attributeRepository.findByIds(family.attributes.toSet()))
+        return FamilyDetailsView(listing, findAvailability(listing.products.map { it.id }.toSet()))
+    }
 
     /**
      * Makes an empty cart for a new shopper. Its ID is random, so only whoever is given it can

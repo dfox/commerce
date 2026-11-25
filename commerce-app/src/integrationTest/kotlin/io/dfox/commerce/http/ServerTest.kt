@@ -701,7 +701,7 @@ class ServerTest {
     }
 
     @Test
-    fun `a family is listed once and counted once beside what it's narrowed by`() = serverTest { dependencies ->
+    fun `a family is listed once, counted once and chosen from on its products' pages`() = serverTest { dependencies ->
         val color = createAttribute("""{"names":{"en":"Color","es":"Color"}}""")
         val colorId = AttributeId(color.id)
         val black = ProductId.random()
@@ -716,7 +716,10 @@ class ServerTest {
         val listed = client.get("/products") { parameter("q", "zebra") }.toProducts()
         val picked = client.get("/products") { parameter("attribute", "${color.id}:Red") }.toProducts()
         val facets = client.get("/products/facets") { parameter("q", "zebra") }
+        val page = commerceObjectMapper.readValue(client.get("/products/$red").bodyAsText(), ApiProductDetails::class.java)
 
+        assertEquals("Lead, Red" to "Zebra Lead", page.name to page.family?.name)
+        assertEquals(listOf("Black", "Red"), page.family?.products?.map { it.values.getValue(color.id) })
         assertEquals(listOf("Zebra Lead" to black.value), listed.map { it.name to it.id })
         assertEquals(listOf(black.value, red.value), listed.single().family?.products)
         assertEquals(listOf("Zebra Lead" to red.value), picked.map { it.name to it.id })

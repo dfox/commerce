@@ -1,5 +1,6 @@
 import type { Money } from "./money";
 import type { ProductAttribute } from "./attributes";
+import type { FamilyDetails } from "./families";
 import type { Photo } from "./photo";
 
 // Matches Product.kt on the server: a product as the shop shows it, with how many can still be
@@ -29,7 +30,8 @@ export type Listing = Product & {
 };
 
 // Matches ProductDetails.kt on the server: a product as its own page shows it, with its attributes
-export type ProductDetails = Product & { attributes: ProductAttribute[] };
+// and its family, if it's in one
+export type ProductDetails = Product & { attributes: ProductAttribute[]; family: FamilyDetails | null };
 
 /** Where `id`'s own page is */
 export function productPath(id: string): string {

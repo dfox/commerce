@@ -86,7 +86,7 @@ The work is large, so it's done in stages, each leaving the shop working.
 
 - [x] The domain and its storage: `ProductFamily`, a product's family, where the rule about values is kept, Avro, Kafka and the entity log
 - [x] The search and the grid: a family indexed with its products, collapsed into one hit, facets counting families, and a card per family
-- [ ] A product's page: the family's text, a choice for each attribute that varies, and the address following what's chosen
+- [x] A product's page: the family's text, a choice for each attribute that varies, and the address following what's chosen
 - [ ] The admin: "Make variants of this product", adding variants to a family, and a family's text and attributes. Until then `AdminService.updateProduct` can change a variant's values without its family, so this stage must put them through the family first, and nothing yet changes the values or attributes a family holds
 - [ ] The seed: a family for each base product with variants in `catalog.json`; then the docs, and delete this item
 
@@ -100,6 +100,7 @@ The work is large, so it's done in stages, each leaving the shop working.
 - *2026-11-24:* The rule that no two products in a family have the same values is kept on the family, which lists its products with their values and refuses a duplicate itself. Saving the family and the product is then two steps, so stage 1 settles what happens if it stops between them.
 - *2026-11-24:* The family is saved first, then the product, and a product counts as in a family only when both say so, so readers must check both. Adding it again finishes a stopped addition, or undoes it if the product joined another family. See [Product families](docs/domain.md#product-families).
 - *2026-11-24:* A product's document in the index stays its own, with its family as its group, rather than one document for each family, since the admin's list still finds products. The card says how many values each attribute has, as "Color: 4", since attributes' names are the admin's and can't be made plural. A family's card links to its page rather than adding to the cart, so stage 3 must come before families can be made in the running shop.
+- *2026-11-24:* On a product's page, choosing a value keeps the choices for the attributes before it in the family's order, and as many as it can of those after. Keeping them all would leave some products that could never be reached. The address is replaced, not pushed. The page's heading and description are the family's, and the breadcrumb and the page's title are the product's.
 - *2026-11-24:* A variant's name is its own once it's made. Renaming the family doesn't rename its products, since that could overwrite an admin's wording.
 
 ## Planned and proposed
