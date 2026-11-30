@@ -7,14 +7,15 @@ import { startCheckout } from "../sales/checkout/checkout";
 import { ErrorBands, useErrorBands } from "../ui/ErrorBands";
 import i18n, { apiFetch } from "../i18n";
 import { formatMoney } from "../money";
-import type { Photo } from "../catalog/photo/photo";
 import { FamilyOptions } from "../catalog/family/FamilyOptions";
-import { productPath, type ProductDetails } from "../catalog/product/product";
+import { productPath } from "../catalog/product/product";
 import { CART_PAGE } from "../sales/cart/MiniCart";
 import { ShopHeader } from "./ShopHeader";
 import { addLabel } from "../catalog/product/ProductList";
 import { useAdded } from "../sales/cart/useAdded";
 import { useShopperCart } from "../sales/cart/useShopperCart";
+import type { Photo } from "../catalog/photo/types";
+import type { ProductDetails } from "../catalog/product/types";
 
 type ProductState =
   | { status: "loading" }

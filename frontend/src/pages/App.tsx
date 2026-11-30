@@ -4,7 +4,6 @@ import { addCartItem } from "../sales/cart/cart";
 import { startCheckout } from "../sales/checkout/checkout";
 import { ErrorBands, useErrorBands } from "../ui/ErrorBands";
 import { FeaturedCarousel } from "../catalog/showcase/FeaturedCarousel";
-import type { Picked } from "../catalog/search/facets";
 import { CART_PAGE } from "../sales/cart/MiniCart";
 import { ProductList, useProducts } from "../catalog/product/ProductList";
 import { HOME_SHOWCASE } from "../catalog/showcase/showcase";
@@ -12,6 +11,7 @@ import { ShopHeader } from "./ShopHeader";
 import { useShopperCart } from "../sales/cart/useShopperCart";
 import { useAdded } from "../sales/cart/useAdded";
 import { useShowcase } from "../catalog/showcase/useShowcase";
+import type { Picked } from "../catalog/search/types";
 
 export function App() {
   const { t } = useTranslation();

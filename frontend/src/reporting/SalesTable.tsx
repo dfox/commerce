@@ -4,16 +4,12 @@ import { useTranslation } from "react-i18next";
 import { ActionButton } from "../ui/ActionButton";
 import { httpError } from "../apiError";
 import i18n, { apiFetch } from "../i18n";
-import { formatMoney, type Money } from "../money";
-import { pagePath, type Page } from "../paging";
+import { formatMoney } from "../money";
+import { pagePath } from "../paging";
 import { ShowMore } from "../ui/ShowMore";
 import { usePagedList } from "../usePagedList";
-
-// Matches ProductSales.kt on the server
-type ProductSales = { productId: string; sku: string; name: string; unitsSold: number; revenue: Money };
-
-// Matches SalesSummary.kt on the server
-type SalesSummary = { orders: number; revenue: Money };
+import type { Page } from "../types";
+import type { ProductSales, SalesSummary } from "./types";
 
 type SummaryState =
   | { status: "loading" }

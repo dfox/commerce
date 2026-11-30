@@ -1,8 +1,4 @@
-/**
- * Matches Page.kt on the server: part of a long list. `next` is passed back as `after` to get the
- * page that follows, and is null on the last page. It's opaque, so it's never read or built here.
- */
-export type Page<T> = { items: T[]; next: string | null };
+import type { Page } from "./types";
 
 /**
  * `path` asking for the page after `after`, or for the first page if it's null, of only what

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../../ui/ActionButton";
-import { shownValues, togglePick, type Picked } from "./facets";
+import { shownValues, togglePick } from "./facets";
 import type { FacetsState } from "./useFacets";
+import type { Picked } from "./types";
 
 /**
  * The attributes the products found can be narrowed by, each a section that opens and closes, with

@@ -1,4 +1,4 @@
-import type { Photo } from "./photo";
+import type { Photo } from "./types";
 
 /**
  * A product's main photo, cropped to the same shape whatever its own, and `small` in a list of

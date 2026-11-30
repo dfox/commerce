@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import i18n from "../../i18n";
-import { fetchShowcase, type Showcase } from "./showcase";
+import { fetchShowcase } from "./showcase";
+import type { Showcase } from "./types";
 
 export type ShowcaseState =
   | { status: "loading" }

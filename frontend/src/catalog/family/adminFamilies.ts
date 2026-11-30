@@ -1,40 +1,7 @@
 import { responseError, httpError } from "../../apiError";
-import type { ProductAttributeInput } from "../attribute/attributes";
 import i18n, { apiFetch } from "../../i18n";
-import type { Money } from "../../money";
-
-type Translations = Record<string, { name: string; description: string }>;
-
-// Matches AdminFamily.kt on the server: a family as an admin sees it. A product hasn't joined if
-// adding it stopped part way.
-export type AdminFamily = {
-  id: string;
-  version: number;
-  name: string;
-  translations: Translations;
-  attributes: { attributeId: string; name: string }[];
-  products: AdminFamilyProduct[];
-};
-
-export type AdminFamilyProduct = {
-  id: string;
-  sku: string;
-  name: string;
-  price: Money;
-  values: Record<string, string>;
-  joined: boolean;
-};
-
-/** A product's value for one of the attributes its family's products differ by */
-export type FamilyValue = { attributeId: string; value: string };
-
-export type NewVariant = {
-  sku: string;
-  translations: Translations;
-  attributes: ProductAttributeInput[];
-  price: string;
-  values: FamilyValue[];
-};
+import type { Translations } from "../product/types";
+import type { AdminFamily, FamilyValue, NewVariant } from "./types";
 
 export async function fetchFamily(id: string, signal?: AbortSignal): Promise<AdminFamily> {
   const response = await apiFetch(`/admin/families/${id}`, { signal });

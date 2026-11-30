@@ -1,16 +1,8 @@
 import { httpError, responseError } from "../../apiError";
-import { fetchCart, type Cart, type CartItem } from "../cart/cart";
+import { fetchCart } from "../cart/cart";
 import i18n, { apiFetch } from "../../i18n";
-import type { Money } from "../../money";
-
-export type Checkout = {
-  id: string;
-  cartId: string;
-  status: string;
-  expiresAt: string;
-  items: { productId: string; unitPrice: Money; lineTotal: Money }[];
-  total: Money;
-};
+import type { Cart, CartItem } from "../cart/types";
+import type { Checkout } from "./types";
 
 /** During a checkout, shows the prices it fixed so that the rows add up to its total */
 export function withCheckoutPrices(items: CartItem[], checkout: Checkout | null): CartItem[] {

@@ -2,9 +2,10 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../../ui/ActionButton";
 import { formatMoney } from "../../money";
-import { productPath, type Product } from "../product/product";
+import { productPath } from "../product/product";
 import { addLabel } from "../product/ProductList";
 import type { ShowcaseState } from "./useShowcase";
+import type { Product } from "../product/types";
 
 /**
  * The home page's featured products, one at a time, the first one first. It only moves when the

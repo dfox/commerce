@@ -4,9 +4,10 @@ import { ActionButton } from "../../ui/ActionButton";
 import { formatMoney } from "../../money";
 import { moved } from "../../moved";
 import { ProductPhoto } from "../photo/ProductPhoto";
-import { featureProduct, reorderShowcase, unfeatureProduct, type Showcase } from "./showcase";
+import { featureProduct, reorderShowcase, unfeatureProduct } from "./showcase";
 import { ACTIONS, HEADING, PANEL } from "../../ui/ui";
 import type { ShowcaseState } from "./useShowcase";
+import type { Showcase } from "./types";
 
 /**
  * The home page's featured products, in the order the shop shows them, which can be moved and

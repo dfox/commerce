@@ -1,8 +1,6 @@
 import { responseError } from "../../apiError";
 import i18n, { apiFetch } from "../../i18n";
-import type { Money } from "../../money";
-import type { ProductChange } from "../../catalog/product/productChange";
-import type { Photo } from "../../catalog/photo/photo";
+import type { Cart, CartItem } from "./types";
 
 const CART_ID_KEY = "cartId";
 
@@ -26,28 +24,6 @@ function saveCartId(id: string) {
     // The cart just won't outlast this page
   }
 }
-
-export type CartItem = {
-  productId: string;
-  // The product's current version, sent back to acknowledge the changes shown with it
-  productVersion: number;
-  sku: string;
-  name: string;
-  description: string;
-  quantity: number;
-  unitPrice: Money;
-  lineTotal: Money;
-  updatedAt: string;
-  // What's different about the product since it was added or last acknowledged
-  changes: ProductChange[];
-  photos: Photo[];
-};
-
-export type Cart = {
-  id: string;
-  items: CartItem[];
-  total: Money;
-};
 
 /**
  * The shopper's cart. A shopper who has none yet, or whose cart is gone because it was left long

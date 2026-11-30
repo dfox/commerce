@@ -3,16 +3,19 @@ import { useTranslation } from "react-i18next";
 import { ActionButton, buttonClass } from "../../ui/ActionButton";
 import { httpError } from "../../apiError";
 import { FacetPanel } from "../search/FacetPanel";
-import { pickedKey, pickParams, type Picked } from "../search/facets";
+import { pickedKey, pickParams } from "../search/facets";
 import i18n, { apiFetch } from "../../i18n";
 import { formatMoney } from "../../money";
-import { pagePath, type Page } from "../../paging";
+import { pagePath } from "../../paging";
 import { Pager } from "../../ui/Pager";
 import { PickedValues } from "../search/PickedValues";
-import { productPath, type Listing } from "./product";
+import { productPath } from "./product";
 import { useCollapsed } from "../../ui/useCollapsed";
 import { useFacets } from "../search/useFacets";
 import { usePages, type Pages } from "../../usePages";
+import type { Picked } from "../search/types";
+import type { Page } from "../../types";
+import type { Listing } from "./types";
 
 const FACETS_COLLAPSED_KEY = "facetsCollapsed";
 

@@ -5,24 +5,7 @@ import { ActionButton } from "../ui/ActionButton";
 import { httpError, responseError } from "../apiError";
 import { DeadLettersTable } from "./DeadLettersTable";
 import i18n, { apiFetch } from "../i18n";
-
-// Matches Messaging.kt and Subscription.kt on the server, of which only the dead letters are read
-// here. How far each subscription has got is shown in Grafana, with everything else that lags.
-type Subscription = {
-  name: string;
-  deadLetters: number;
-};
-
-type Messaging = {
-  subscriptions: Subscription[];
-};
-
-// Matches ReplayRun.kt on the server
-type ReplayRun = {
-  replayed: number;
-  failed: number;
-  skipped: number;
-};
+import type { Messaging, ReplayRun, Subscription } from "./types";
 
 type CountsState =
   | { status: "loading" }

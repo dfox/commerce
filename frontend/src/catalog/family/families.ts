@@ -1,17 +1,4 @@
-// Matches FamilyDetails in ProductDetails.kt on the server: a family as one of its products' pages
-// shows it. Its options are the attributes its products differ by, in the order they're chosen,
-// and each product has a value for each of them, by the attribute's ID.
-export type FamilyDetails = {
-  id: string;
-  name: string;
-  description: string;
-  options: FamilyOption[];
-  products: FamilyProduct[];
-};
-
-export type FamilyOption = { attributeId: string; name: string; values: string[] };
-
-export type FamilyProduct = { id: string; values: Record<string, string>; available: number };
+import type { FamilyDetails, FamilyOption, FamilyProduct } from "./types";
 
 /**
  * The product that choosing `value` for `attributeId` gives a shopper looking at `current`, or

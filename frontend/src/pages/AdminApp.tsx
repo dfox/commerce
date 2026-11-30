@@ -2,23 +2,16 @@ import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton, buttonClass } from "../ui/ActionButton";
 import { AttributeFields } from "../catalog/attribute/AttributeFields";
-import {
-  attributeInputs,
-  fetchEveryAttribute,
-  type Attribute,
-  type ProductAttribute,
-  type ProductAttributeInput,
-} from "../catalog/attribute/attributes";
+import { attributeInputs, fetchEveryAttribute } from "../catalog/attribute/attributes";
 import { AttributesTable } from "../catalog/attribute/AttributesTable";
 import { fetchFacets } from "../catalog/search/facets";
-import { httpError, InvalidProductError, responseError, type FieldProblem } from "../apiError";
+import { httpError, InvalidProductError, responseError } from "../apiError";
 import { ErrorBands, useErrorBands } from "../ui/ErrorBands";
 import i18n, { apiFetch, DEFAULT_LANGUAGE, LANGUAGES } from "../i18n";
-import { formatMoney, formatMoneyInput, parseMoneyInput, type Money } from "../money";
+import { formatMoney, formatMoneyInput, parseMoneyInput } from "../money";
 import { OrdersTable } from "../sales/order/OrdersTable";
-import type { Photo } from "../catalog/photo/photo";
 import { ProductPhoto } from "../catalog/photo/ProductPhoto";
-import { pagePath, type Page } from "../paging";
+import { pagePath } from "../paging";
 import { PageHeader } from "../ui/PageHeader";
 import { Pager } from "../ui/Pager";
 import { ProductHistory } from "../backoffice/ProductHistory";
@@ -34,28 +27,12 @@ import { moved } from "../moved";
 import { HOME_SHOWCASE } from "../catalog/showcase/showcase";
 import { useShowcase, type ShowcaseState } from "../catalog/showcase/useShowcase";
 import { usePages } from "../usePages";
+import type { Attribute, ProductAttributeInput } from "../catalog/attribute/types";
+import type { FieldProblem, Page } from "../types";
+import type { AdminProduct, ProductText, Translations } from "../catalog/product/types";
 
 // What prices are typed in, because the server sets the currency of a new price
 const STORE_CURRENCY = "USD";
-
-type ProductText = { name: string; description: string };
-
-type Translations = Record<string, ProductText>;
-
-type AdminProduct = {
-  id: string;
-  version: number;
-  sku: string;
-  name: string;
-  description: string;
-  translations: Translations;
-  attributes: ProductAttribute[];
-  price: Money;
-  stock: { onHand: number; reserved: number; available: number };
-  photos: Photo[];
-  // The family it's in, if it's in one
-  familyId: string | null;
-};
 
 type Selection = { kind: "edit"; id: string } | { kind: "new" } | null;
 

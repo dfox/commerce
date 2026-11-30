@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { ActionButton, buttonClass } from "../../ui/ActionButton";
-import type { Checkout } from "../checkout/checkout";
 import { formatMoney } from "../../money";
 import { productPath } from "../../catalog/product/product";
 import type { Added } from "./useAdded";
 import type { CartState } from "./useShopperCart";
+import type { Checkout } from "../checkout/types";
 
 /** Where the whole cart is, with the checkout's timer and payment */
 export const CART_PAGE = "/cart.html";

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../../ui/ActionButton";
-import { productChoosing, type FamilyDetails } from "./families";
+import { productChoosing } from "./families";
+import type { FamilyDetails } from "./types";
 
 /**
  * A choice for each attribute a family's products differ by, with a button for each value. One

@@ -1,22 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { ActionButton } from "../ui/ActionButton";
-import { acknowledgeCartItemChanges, addCartItem, removeCartItem, setCartItemQuantity, type CartItem } from "../sales/cart/cart";
-import {
-  cancelCheckout,
-  completeCheckout,
-  EXPIRY_RECHECK_MS,
-  startCheckout,
-  TEST_CARDS,
-  withCheckoutPrices,
-  type Checkout,
-} from "../sales/checkout/checkout";
+import { acknowledgeCartItemChanges, addCartItem, removeCartItem, setCartItemQuantity } from "../sales/cart/cart";
+import { cancelCheckout, completeCheckout, EXPIRY_RECHECK_MS, startCheckout, TEST_CARDS, withCheckoutPrices } from "../sales/checkout/checkout";
 import { ErrorBands, useErrorBands } from "../ui/ErrorBands";
-import { formatMoney, type Money } from "../money";
+import { formatMoney } from "../money";
 import { describeChange } from "../catalog/product/productChange";
 import { productPath } from "../catalog/product/product";
 import { ShopHeader } from "./ShopHeader";
 import { useShopperCart } from "../sales/cart/useShopperCart";
+import type { CartItem } from "../sales/cart/types";
+import type { Checkout } from "../sales/checkout/types";
+import type { Money } from "../types";
 
 /**
  * The whole cart, at `cart.html`: each item, with what's changed about it since it was added and

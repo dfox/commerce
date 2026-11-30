@@ -5,42 +5,13 @@ import { ActionButton, buttonClass } from "../../ui/ActionButton";
 import { httpError, responseError } from "../../apiError";
 import { EntityLink } from "../../events/EntityLink";
 import i18n, { apiFetch } from "../../i18n";
-import { formatMoney, type Money } from "../../money";
-import { pagePath, type Page } from "../../paging";
-import type { Photo } from "../../catalog/photo/photo";
+import { formatMoney } from "../../money";
+import { pagePath } from "../../paging";
 import { ProductPhoto } from "../../catalog/photo/ProductPhoto";
 import { ShowMore } from "../../ui/ShowMore";
 import { usePagedList } from "../../usePagedList";
-
-// Matches Order.kt and OrderReturn.kt on the server
-type OrderLine = {
-  productId: string;
-  name: string;
-  quantity: number;
-  unitPrice: Money;
-  // How many can still be returned
-  returnable: number;
-  // The product's main photo when the order was placed
-  photo: Photo | null;
-};
-
-type ReturnStatus = "STARTED" | "RESTOCKED" | "REFUNDED" | "REFUND_FAILED";
-
-type OrderReturn = {
-  id: string;
-  startedAt: string;
-  status: ReturnStatus;
-  lines: { productId: string; quantity: number }[];
-  amount: Money;
-};
-
-type Order = {
-  id: string;
-  placedAt: string;
-  lines: OrderLine[];
-  total: Money;
-  returns: OrderReturn[];
-};
+import type { Page } from "../../types";
+import type { Order, ReturnStatus } from "./types";
 
 const RETURN_REFRESH_MS = 1000;
 

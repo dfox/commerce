@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { addEvent, type LogEvent } from "./EventLog";
+import { addEvent } from "./EventLog";
+import type { LogEvent } from "./types";
 
 function stockReceived(id: string, createdAt: string, sequenceNumber: number): LogEvent {
   return { type: "StockReceived", id, productId: "p", quantity: 1, createdAt, sequenceNumber };

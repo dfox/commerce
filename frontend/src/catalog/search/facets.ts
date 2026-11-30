@@ -1,16 +1,7 @@
 import { httpError } from "../../apiError";
 import i18n, { apiFetch } from "../../i18n";
 import { pagePath } from "../../paging";
-
-/** Matches Facet.kt on the server: an attribute the product list can be narrowed by */
-export type Facet = {
-  attributeId: string;
-  name: string;
-  values: { value: string; count: number; picked: boolean }[];
-};
-
-/** The attribute values a shopper has picked, which the server matches exactly */
-export type Picked = { attributeId: string; value: string }[];
+import type { Facet, Picked } from "./types";
 
 /** How many of a facet's values show before the shopper asks for them all */
 export const SHOWN_VALUES = 5;

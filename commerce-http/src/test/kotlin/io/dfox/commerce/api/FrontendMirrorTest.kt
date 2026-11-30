@@ -483,10 +483,9 @@ class FrontendMirrorTest {
         val header = """
             // Written by FrontendMirrorTest. Each example is what the server writes, and type checking
             // this file fails if the frontend's copy of its type doesn't match.
-            import type { ApiError, ServerFieldProblem } from "$sources/apiError";
-            import type { EntityVersion } from "$sources/events/entityVersion";
-            import type { LogEvent } from "$sources/events/EventLog";
-            import type { ProductChange } from "$sources/catalog/product/productChange";
+            import type { ApiError, ServerFieldProblem } from "$sources/types";
+            import type { EntityVersion, LogEvent } from "$sources/events/types";
+            import type { ProductChange } from "$sources/catalog/product/types";
 
             // Fails, naming the case, when the frontend has one that the server never sends
             type Covers<Missing extends never> = Missing;

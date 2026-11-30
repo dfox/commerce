@@ -1,11 +1,6 @@
 import i18n from "../../i18n";
-import { formatMoney, type Money } from "../../money";
-
-// Matches ProductChange.kt on the server, which FrontendMirrorTest checks
-export type ProductChange =
-  | { type: "PRICE_CHANGED"; from: Money; to: Money }
-  | { type: "NAME_CHANGED"; from: string; to: string }
-  | { type: "DESCRIPTION_CHANGED"; from: string; to: string };
+import { formatMoney } from "../../money";
+import type { ProductChange } from "./types";
 
 /**
  * One line saying what changed. A description can be long, and the new one is already showing,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import i18n from "./i18n";
-import { loadPageAt, type Page } from "./paging";
+import { loadPageAt } from "./paging";
+import type { Page } from "./types";
 
 export type PagesState<T> =
   | { status: "loading" }

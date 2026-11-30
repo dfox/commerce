@@ -10,6 +10,8 @@ On the server, a file's package says which context it belongs to, and the fronte
 
 A page often needs more than one context. The product's page shows the product, adds it to the cart and starts a checkout, so it can't belong to any one of them. The pages, with their entry points, are in `pages`, and they're the only files that put contexts together. What every context shares stays at the root, as `Money` does on the server: `money.ts`, `apiError.ts`, `i18n.ts` and the paging hooks. The components that know nothing of the shop, such as `ActionButton`, `ShowMore` and the page header, are in `ui`.
 
+Each area keeps its types in its own `types.ts`, apart from the code that uses them, and the root's holds those every area uses, such as `Money`, `Page` and `ApiError`. Most are the frontend's copies of the server's wire types, so `sales/cart/types.ts` is where to look for what `GET /cart/{id}` sends. A type that describes one file's own interface, such as a component's props or what a hook returns, stays in that file.
+
 Each test sits beside the file it tests, so it moves with it.
 
 ## The server is the source of truth
@@ -60,7 +62,7 @@ A Dismiss button under the list sends the item's `productVersion` to `/acknowled
 
 ## Errors
 
-Each failed action or load is shown in its own band, in a stack at the top of the window, until it's dismissed or 10 seconds pass. `frontend/src/apiError.ts` mirrors `ApiError` and turns each code into a translated message. `FrontendMirrorTest` checks that the two match, as [Build and test](build-and-test.md#tests) explains.
+Each failed action or load is shown in its own band, in a stack at the top of the window, until it's dismissed or 10 seconds pass. `frontend/src/types.ts` mirrors `ApiError`, and `apiError.ts` turns each code into a translated message. `FrontendMirrorTest` checks that the two match, as [Build and test](build-and-test.md#tests) explains.
 
 ## Styles
 
@@ -122,7 +124,7 @@ The entity is in the address, as `/admin/log?kind=orders&id=…`, so every ID is
 
 `EntityLog` reads the events newest first, a page at a time with `usePagedList` and `ShowMore`, and formats each with the event log's own `EventDetails`, so a new event type is still one case. Each event has a "Show" button, which loads the entity as it was straight after it, and until one is chosen the latest is shown. The heading above it, "As it was at version 3" for instance, is a `role="status"` region, so choosing a version is announced. IDs in that version link to their own logs, so you can go from an order to its cart, and from the cart to its checkout. "Reload" reads the events and the version again, since the page doesn't follow the stream.
 
-`EntityVersion` in `events/entityVersion.ts` mirrors the server's wire type, and `VersionDetails` switches over it exhaustively, as the event log does over `LogEvent`. Attribute, product family, showcase and reservation events are in `LogEvent` too, though only an entity's log shows them, since `/events` doesn't carry them.
+`EntityVersion` in `events/types.ts` mirrors the server's wire type, and `VersionDetails` switches over it exhaustively, as the event log does over `LogEvent`. Attribute, product family, showcase and reservation events are in `LogEvent` too, though only an entity's log shows them, since `/events` doesn't carry them.
 
 ## Internationalization
 

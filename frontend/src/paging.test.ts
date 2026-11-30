@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { loadPageAt, loadPages, pagePath, type Page } from "./paging";
+import { loadPageAt, loadPages, pagePath } from "./paging";
+import type { Page } from "./types";
 
 // Pages of two of [items], with each cursor being the last item of the page before
 function pagesOf(items: number[]): { fetchPage: (after: string | null) => Promise<Page<number>>; asked: (string | null)[] } {

@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../../ui/ActionButton";
-import { pickedKey, togglePick, type Facet, type Picked } from "./facets";
+import { pickedKey, togglePick } from "./facets";
+import type { Facet, Picked } from "./types";
 
 /**
  * What's narrowing the list, above it, each pick with a button that unpicks it, so a pick in a

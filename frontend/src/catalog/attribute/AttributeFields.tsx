@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { HEADING, INPUT, LABEL } from "../../ui/ui";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../../ui/ActionButton";
-import { withValue, type Attribute, type ProductAttributeInput } from "./attributes";
-import type { FieldProblem } from "../../apiError";
+import { withValue } from "./attributes";
+import type { Attribute, ProductAttributeInput } from "./types";
+import type { FieldProblem } from "../../types";
 
 /**
  * A product's values for each attribute it has. A value is typed and added, with the values other

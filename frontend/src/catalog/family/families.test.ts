@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { productChoosing, type FamilyDetails, type FamilyProduct } from "./families";
+import { productChoosing } from "./families";
+import type { FamilyDetails, FamilyProduct } from "./types";
 
 function product(id: string, color: string, size: string, available = 1): FamilyProduct {
   return { id, values: { color, size }, available };

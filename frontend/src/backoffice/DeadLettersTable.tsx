@@ -4,24 +4,11 @@ import { useTranslation } from "react-i18next";
 import { ActionButton, buttonClass } from "../ui/ActionButton";
 import { httpError, responseError } from "../apiError";
 import i18n, { apiFetch } from "../i18n";
-import { pagePath, type Page } from "../paging";
+import { pagePath } from "../paging";
 import { ShowMore } from "../ui/ShowMore";
 import { usePagedList } from "../usePagedList";
-
-// Matches DeadLetter.kt on the server. A waiting one is all this list shows.
-type DeadLetter = {
-  id: string;
-  subscription: string;
-  source: string;
-  position: string;
-  key: string;
-  // Null when the record couldn't be read
-  eventType: string | null;
-  reason: string;
-  attempts: number;
-  failedReplays: number;
-  deadLetteredAt: string;
-};
+import type { Page } from "../types";
+import type { DeadLetter } from "./types";
 
 async function fetchDeadLetters(after: string | null, signal?: AbortSignal): Promise<Page<DeadLetter>> {
   const response = await apiFetch(pagePath("/admin/dead-letters", after), { signal });

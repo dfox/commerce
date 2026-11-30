@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { HEADING } from "../ui/ui";
 import { useTranslation } from "react-i18next";
-import type { ConnectionStatus } from "../events/EventLog";
-import { formatMoney, type Money } from "../money";
+import { formatMoney } from "../money";
+import type { ConnectionStatus } from "../events/types";
+import type { Money } from "../types";
 
 // The server sends the current total on connecting, and each new one after that, so a reconnect
 // catches up by itself

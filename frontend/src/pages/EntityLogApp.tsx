@@ -4,15 +4,16 @@ import { useTranslation } from "react-i18next";
 import { ActionButton, buttonClass } from "../ui/ActionButton";
 import { httpError } from "../apiError";
 import { ENTITY_KINDS, EntityLink, entityTargetIn, type EntityTarget } from "../events/EntityLink";
-import type { EntityVersion } from "../events/entityVersion";
+import type { EntityVersion, EventData } from "../events/types";
 import { ErrorBands, useErrorBands } from "../ui/ErrorBands";
-import { EventDetails, type EventData } from "../events/EventLog";
+import { EventDetails } from "../events/EventLog";
 import i18n, { apiFetch } from "../i18n";
 import { formatMoney } from "../money";
 import { PageHeader } from "../ui/PageHeader";
-import { pagePath, type Page } from "../paging";
+import { pagePath } from "../paging";
 import { ShowMore } from "../ui/ShowMore";
 import { usePagedList } from "../usePagedList";
+import type { Page } from "../types";
 
 type VersionState =
   | { status: "loading" }

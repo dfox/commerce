@@ -1,13 +1,5 @@
 import i18n from "./i18n";
-
-/**
- * The amount is a decimal string in the currency's main unit, such as "19.99" for dollars. It's a
- * string because a number can't hold every amount exactly.
- */
-export type Money = {
-  amount: string;
-  currency: string;
-};
+import type { Money } from "./types";
 
 /** How many digits follow the decimal separator, such as 2 for dollars */
 function fractionDigits(currency: string): number {

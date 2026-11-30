@@ -18,7 +18,7 @@ import io.dfox.commerce.domain.sales.order.Order as DomainOrder
 /**
  * An entity as it was at one [version], for the admin's log of it. A stable [type] says which kind
  * it is, and each holds the aggregate's own state, with any text in the language the client asked
- * for. frontend/src/events/entityVersion.ts mirrors this.
+ * for. frontend/src/events/types.ts mirrors this.
  */
 sealed class EntityVersion(val type: String) {
     abstract val id: Uuid

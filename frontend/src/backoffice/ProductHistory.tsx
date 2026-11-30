@@ -3,23 +3,13 @@ import { HEADING, PANEL } from "../ui/ui";
 import { httpError } from "../apiError";
 import { entityLogPath } from "../events/EntityLink";
 import i18n, { apiFetch } from "../i18n";
-import { formatMoney, type Money } from "../money";
-import { pagePath, type Page } from "../paging";
-import { describeChange, type ProductChange } from "../catalog/product/productChange";
+import { formatMoney } from "../money";
+import { pagePath } from "../paging";
+import { describeChange } from "../catalog/product/productChange";
 import { ShowMore } from "../ui/ShowMore";
 import { usePagedList } from "../usePagedList";
-
-// Matches AdminProductVersion.kt on the server
-type ProductVersion = {
-  version: number;
-  changedAt: string;
-  sku: string;
-  name: string;
-  description: string;
-  price: Money;
-  // What's different from the version before, in this language. Empty for the first version.
-  changes: ProductChange[];
-};
+import type { Page } from "../types";
+import type { ProductVersion } from "./types";
 
 async function fetchHistory(productId: string, after: string | null, signal?: AbortSignal): Promise<Page<ProductVersion>> {
   const response = await apiFetch(pagePath(`/admin/products/${productId}/history`, after), { signal });
