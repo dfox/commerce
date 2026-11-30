@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../../ui/ActionButton";
 import { suggestedSku, toggled, variantTexts } from "./adminFamilies";
@@ -11,6 +11,8 @@ import type { Attribute, ProductAttribute } from "../attribute/types";
 import type { Money } from "../../types";
 import { addFamilyProduct, addFamilyVariant, changeFamilyAttributes, createFamily, fetchFamily, updateFamilyText } from "./adminFamilyApi";
 import { fetchEveryAttribute } from "../attribute/attributeApi";
+import { loading, type LoadState } from "../../loadState";
+import { useLoad } from "../../useLoad";
 
 /** What the panel's product has that a variant of it starts from */
 type FamilyProductSource = {
@@ -23,11 +25,6 @@ type FamilyProductSource = {
 };
 
 type Run = (action: () => Promise<void>) => Promise<void>;
-
-type FamilyState =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "loaded"; family: AdminFamily };
 
 /**
  * A product's family: a form that makes one from it, or if it's in one, the family's text, what
@@ -49,41 +46,18 @@ export function FamilyControls({
 }) {
   const { t } = useTranslation();
   const { familyId } = product;
-  const [attributes, setAttributes] = useState<Attribute[]>([]);
-  const [state, setState] = useState<FamilyState>({ status: "loading" });
+  const everyAttribute = useLoad(fetchEveryAttribute, [i18n.language], onError).state;
+  const attributes = everyAttribute.status === "loaded" ? everyAttribute.value : [];
   const [reloads, setReloads] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    fetchEveryAttribute(controller.signal)
-      .then(setAttributes)
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) {
-          onError(error.message);
-        }
-      });
-
-    return () => controller.abort();
-  }, [i18n.language]);
-
-  // Read again when the product changes too, since its name and values are the family's as well
-  useEffect(() => {
-    if (familyId === null) {
-      return;
-    }
-    const controller = new AbortController();
-
-    fetchFamily(familyId, controller.signal)
-      .then((family) => setState({ status: "loaded", family }))
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) {
-          setState({ status: "error", message: error.message });
-        }
-      });
-
-    return () => controller.abort();
-  }, [familyId, product.version, reloads, i18n.language]);
+  // Read again when the product changes too, since its name and values are the family's as well.
+  // A product in no family has none to read.
+  const read = useLoad(
+    (signal) => (familyId === null ? Promise.resolve(null) : fetchFamily(familyId, signal)),
+    [familyId, product.version, reloads, i18n.language],
+  ).state;
+  // A product that has just joined a family shows it loading until it's read
+  const state: LoadState<AdminFamily> =
+    read.status !== "loaded" ? read : read.value === null ? loading : { status: "loaded", value: read.value };
 
   const change: Run = async (action) => {
     await run(action);
@@ -99,7 +73,7 @@ export function FamilyControls({
       {familyId !== null && state.status === "loaded" && (
         <>
           <FamilyProducts
-            family={state.family}
+            family={state.value}
             productId={product.id}
             disabled={disabled}
             run={change}
@@ -107,20 +81,20 @@ export function FamilyControls({
           />
           {/* Keyed so that each form starts again from a family that has changed */}
           <AddVariant
-            key={`variant-${state.family.version}`}
-            family={state.family}
+            key={`variant-${state.value.version}`}
+            family={state.value}
             product={product}
             disabled={disabled}
             run={change}
           />
           <FamilyAttributes
-            key={`attributes-${state.family.version}`}
-            family={state.family}
+            key={`attributes-${state.value.version}`}
+            family={state.value}
             attributes={attributes}
             disabled={disabled}
             run={change}
           />
-          <FamilyText key={`text-${state.family.version}`} family={state.family} disabled={disabled} run={change} />
+          <FamilyText key={`text-${state.value.version}`} family={state.value} disabled={disabled} run={change} />
         </>
       )}
     </div>

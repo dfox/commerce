@@ -80,7 +80,7 @@ The frontend's files mix types, requests, state and markup. `cart.ts` holds the 
 
 **Direction**
 
-A reducer is the frontend's `applyEvent`: a pure function from state and event to a new state, so it can be tested in Node. Its events are past tense and say what the client saw, such as `CartLoaded`, `CartLoadFailed` or `PageAppended`, in a union it switches on exhaustively. The command side is an async function in a hook, which makes the request and then dispatches what happened, so the reducer never does I/O. A reducer only stores what the server sent, and never works out quantities or money, since that would be predicting state (see [The server is the source of truth](docs/frontend.md#the-server-is-the-source-of-truth)). A reducer, its state and its events go in their own module, such as `sales/cart/cartState.ts`, with a test beside it, and a hook such as `useShopperCart` owns the reducer and its commands, so a logic component only calls the hook.
+A reducer is the frontend's `applyEvent`: a pure function from state and event to a new state, so it can be tested in Node. Its events are past tense and say what the client saw, such as `CartLoaded`, `CartLoadFailed` or `PageAppended`, in a union it switches on exhaustively. The command side is an async function in a hook, which makes the request and then dispatches what happened, so the reducer never does I/O. A reducer only stores what the server sent, and never works out quantities or money, since that would be predicting state (see [The server is the source of truth](docs/frontend.md#the-server-is-the-source-of-truth)). A reducer, its state and its events go in their own module, such as `sales/cart/cartState.ts`, with a test beside it, and a hook such as `useShopperCart` owns the reducer and its commands, so a logic component only calls the hook. As with `LoadState`, an action that runs and then reloads shares `ActionState` and `useAction`, which `AdminApp`'s `runAction` can use too.
 
 **Steps**
 
@@ -90,7 +90,7 @@ A reducer is the frontend's `applyEvent`: a pure function from state and event t
 - [ ] Do the same for the other shop pages, the backoffice and the event logs, and `AdminApp.tsx` last, splitting it as it goes
   - [x] The shop: `ProductPage`'s product, `useShowcase` and `useFacets`
   - [x] The shared lists, `usePages` and `usePagedList`
-  - [ ] The backoffice: dead letters, orders, sales, revenue, attributes and families
+  - [x] The backoffice: dead letters, orders, sales, revenue, attributes and families
   - [ ] The event logs: `EventLog` and `EntityLogApp`
   - [ ] `AdminApp.tsx`, split into components as it goes
 - [ ] Add the rules to `docs/frontend.md` and `CLAUDE.md`'s frontend prompt, and enforce them (#104), then delete this item

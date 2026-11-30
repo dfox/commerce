@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import { NUMBER, TABLE, TD, TH } from "../ui/ui";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../ui/ActionButton";
@@ -6,11 +6,8 @@ import { DeadLettersTable } from "./DeadLettersTable";
 import type { Subscription } from "./types";
 import { fetchSubscriptions, replayDeadLetters } from "./backofficeApi";
 import i18n from "../i18n";
-
-type CountsState =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "loaded"; subscriptions: Subscription[] };
+import { applyEvent, loading } from "../loadState";
+import { useAction } from "../useAction";
 
 // A dead letter is rare, so a few seconds late is soon enough to see one
 const REFRESH_MS = 5000;
@@ -20,15 +17,16 @@ const REFRESH_MS = 5000;
 // with on its own in the list below.
 export function DeadLettersView({ onError }: { onError: (message: string) => void }) {
   const { t } = useTranslation();
-  const [state, setState] = useState<CountsState>({ status: "loading" });
+  const [state, dispatch] = useReducer(applyEvent<Subscription[]>, loading);
   // Changes whenever the dead letters may have, so their list is read again
   const [deadLettersVersion, setDeadLettersVersion] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
-  const [replaying, setReplaying] = useState(false);
+  // The list is read again whether or not the replay worked, as after any other action
+  const replay = useAction(onError, async () => setDeadLettersVersion((version) => version + 1));
 
   const waiting =
     state.status === "loaded"
-      ? state.subscriptions.reduce((total, subscription) => total + subscription.deadLetters, 0)
+      ? state.value.reduce((total, subscription) => total + subscription.deadLetters, 0)
       : 0;
   useEffect(() => setDeadLettersVersion((version) => version + 1), [waiting]);
 
@@ -38,13 +36,13 @@ export function DeadLettersView({ onError }: { onError: (message: string) => voi
 
     async function load() {
       try {
-        setState({ status: "loaded", subscriptions: await fetchSubscriptions(controller.signal) });
+        dispatch({ type: "Loaded", value: await fetchSubscriptions(controller.signal) });
         failed = false;
       } catch (error) {
         // Reported once, rather than on every refresh while the server is unreachable
         if (!controller.signal.aborted && !failed) {
           failed = true;
-          setState({ status: "error", message: (error as Error).message });
+          dispatch({ type: "LoadFailed", message: (error as Error).message });
           onError((error as Error).message);
         }
       }
@@ -58,18 +56,11 @@ export function DeadLettersView({ onError }: { onError: (message: string) => voi
     };
   }, [i18n.language]);
 
-  // The list is read again whether or not the replay worked, as after any other action
-  async function replayAllFrom(subscription: string) {
-    setReplaying(true);
-    try {
-      const run = await replayDeadLetters(subscription);
-      setNotice(i18n.t("admin.replayRun", { subscription, ...run }));
-    } catch (error) {
-      onError((error as Error).message);
-    } finally {
-      setReplaying(false);
-      setDeadLettersVersion((version) => version + 1);
-    }
+  function replayAllFrom(subscription: string) {
+    void replay.run(async () => {
+      const result = await replayDeadLetters(subscription);
+      setNotice(i18n.t("admin.replayRun", { subscription, ...result }));
+    });
   }
 
   if (state.status === "loading") {
@@ -79,7 +70,7 @@ export function DeadLettersView({ onError }: { onError: (message: string) => voi
     return <p>{state.message}</p>;
   }
 
-  const withDeadLetters = state.subscriptions.filter((subscription) => subscription.deadLetters > 0);
+  const withDeadLetters = state.value.filter((subscription) => subscription.deadLetters > 0);
   return (
     <div className="flex flex-col gap-6 overflow-x-auto">
       <p className="m-0 max-w-prose text-muted">{t("admin.lagInGrafana")}</p>
@@ -101,9 +92,9 @@ export function DeadLettersView({ onError }: { onError: (message: string) => voi
                 <td className={TD}>
                   <ActionButton
                     variant="small"
-                    disabled={replaying}
+                    disabled={replay.running}
                     aria-label={t("admin.replayAllLabel", { subscription: subscription.name })}
-                    onClick={() => void replayAllFrom(subscription.name)}
+                    onClick={() => replayAllFrom(subscription.name)}
                   >
                     {t("admin.replayAll")}
                   </ActionButton>

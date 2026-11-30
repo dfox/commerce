@@ -1,28 +1,23 @@
-import { useEffect, useState } from "react";
+import { useEffect, useReducer } from "react";
 import { HEADING } from "../ui/ui";
 import { useTranslation } from "react-i18next";
 import { formatMoney } from "../money";
 import { openRevenue } from "./reportingApi";
-import type { ConnectionStatus } from "../events/types";
-import type { Money } from "../types";
+import { applyEvent, initialRevenue } from "./revenueState";
 
 // The server sends the current total on connecting, and each new one after that, so a reconnect
 // catches up by itself
 export function RevenuePanel({ onChange }: { onChange: () => void }) {
   const { t } = useTranslation();
-  const [total, setTotal] = useState<Money | null>(null);
-  const [status, setStatus] = useState<ConnectionStatus>("connecting");
+  const [{ total, status }, dispatch] = useReducer(applyEvent, initialRevenue);
 
   useEffect(() => {
     const source = openRevenue();
 
-    source.onopen = () => setStatus("connected");
-    source.onerror = () =>
-      setStatus(
-        source.readyState === EventSource.CLOSED ? "disconnected" : "connecting",
-      );
+    source.onopen = () => dispatch({ type: "Connected" });
+    source.onerror = () => dispatch({ type: "ConnectionLost", closed: source.readyState === EventSource.CLOSED });
     source.onmessage = (message: MessageEvent<string>) => {
-      setTotal(JSON.parse(message.data).total);
+      dispatch({ type: "TotalReceived", total: JSON.parse(message.data).total });
       onChange();
     };
 

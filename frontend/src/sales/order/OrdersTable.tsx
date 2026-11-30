@@ -10,6 +10,7 @@ import { usePagedList } from "../../usePagedList";
 import type { Order, ReturnStatus } from "./types";
 import { fetchOrders, startReturn } from "./orderApi";
 import i18n from "../../i18n";
+import { useAction } from "../../useAction";
 
 const RETURN_REFRESH_MS = 1000;
 
@@ -28,7 +29,8 @@ export function OrdersTable({
   // Made when the form opens and sent with every try from it, so a retry after a lost response
   // is recognised rather than starting a second return
   const [requestId, setRequestId] = useState("");
-  const [updating, setUpdating] = useState(false);
+  // Reloads whether or not the return was accepted, as after any other action
+  const returns = useAction(onError, list.reload);
 
   function reload() {
     list.reload().catch((error: Error) => onError(error.message));
@@ -55,18 +57,11 @@ export function OrdersTable({
     requestAnimationFrame(() => document.getElementById(`return-${orderId}`)?.focus());
   }
 
-  // Reloads whether or not the return was accepted, as after any other action
-  async function submitReturn(orderId: string, lines: { productId: string; quantity: number }[]) {
-    setUpdating(true);
-    try {
+  function submitReturn(orderId: string, lines: { productId: string; quantity: number }[]) {
+    void returns.run(async () => {
       await startReturn(orderId, requestId, lines);
       closeReturn(orderId);
-    } catch (error) {
-      onError((error as Error).message);
-    } finally {
-      setUpdating(false);
-      reload();
-    }
+    });
   }
 
   if (state.status === "loading") {
@@ -98,13 +93,13 @@ export function OrdersTable({
                 key={order.id}
                 order={order}
                 returning={returningId === order.id}
-                disabled={updating}
+                disabled={returns.running}
                 onOpenReturn={() => {
                   setReturningId(order.id);
                   setRequestId(crypto.randomUUID());
                 }}
                 onCancelReturn={() => closeReturn(order.id)}
-                onSubmitReturn={(lines) => void submitReturn(order.id, lines)}
+                onSubmitReturn={(lines) => submitReturn(order.id, lines)}
                 onError={onError}
               />
             ))}

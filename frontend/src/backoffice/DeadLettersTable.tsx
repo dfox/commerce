@@ -6,6 +6,7 @@ import { ShowMore } from "../ui/ShowMore";
 import { usePagedList } from "../usePagedList";
 import { fetchDeadLetters, replayDeadLetter, dismissDeadLetter } from "./backofficeApi";
 import i18n from "../i18n";
+import { useAction } from "../useAction";
 
 // Changing the version reloads the list, such as when the subscriptions count a new one. Nothing
 // is replayed without a person choosing to, since a record that failed ten times would most
@@ -23,27 +24,21 @@ export function DeadLettersTable({
   const list = usePagedList(fetchDeadLetters, version, onError);
   const { state } = list;
   const [dismissingId, setDismissingId] = useState<string | null>(null);
-  const [updating, setUpdating] = useState(false);
+  // Reloads whether or not it worked, as after any other action
+  const actions = useAction(onError, list.reload);
 
   // The row's buttons go away with it, so focus moves to the list's heading
   function focusHeading() {
     requestAnimationFrame(() => document.getElementById("dead-letters-heading")?.focus());
   }
 
-  // Reloads whether or not it worked, as after any other action
-  async function act(action: () => Promise<void>, notice: string) {
-    setUpdating(true);
-    try {
+  function act(action: () => Promise<void>, notice: string) {
+    void actions.run(async () => {
       await action();
       setDismissingId(null);
       focusHeading();
       onChanged(notice);
-    } catch (error) {
-      onError((error as Error).message);
-    } finally {
-      setUpdating(false);
-      list.reload().catch((error: Error) => onError(error.message));
-    }
+    });
   }
 
   if (state.status === "loading") {
@@ -95,13 +90,13 @@ export function DeadLettersTable({
                     {dismissingId === deadLetter.id ? (
                       <DismissForm
                         id={shortId}
-                        disabled={updating}
+                        disabled={actions.running}
                         onCancel={() => {
                           setDismissingId(null);
                           requestAnimationFrame(() => document.getElementById(`dismiss-${deadLetter.id}`)?.focus());
                         }}
                         onSubmit={(reason) =>
-                          void act(
+                          act(
                             () => dismissDeadLetter(deadLetter.id, reason),
                             t("admin.deadLetterDismissed", { id: shortId }),
                           )
@@ -111,10 +106,10 @@ export function DeadLettersTable({
                       <div className={ACTIONS}>
                         <ActionButton
                           variant="small"
-                          disabled={updating}
+                          disabled={actions.running}
                           aria-label={t("admin.replayLabel", { id: shortId })}
                           onClick={() =>
-                            void act(() => replayDeadLetter(deadLetter.id), t("admin.deadLetterReplayed", { id: shortId }))
+                            act(() => replayDeadLetter(deadLetter.id), t("admin.deadLetterReplayed", { id: shortId }))
                           }
                         >
                           {t("admin.replay")}
@@ -122,7 +117,7 @@ export function DeadLettersTable({
                         <ActionButton
                           variant="small"
                           id={`dismiss-${deadLetter.id}`}
-                          disabled={updating}
+                          disabled={actions.running}
                           aria-label={t("admin.dismissLabel", { id: shortId })}
                           onClick={() => setDismissingId(deadLetter.id)}
                         >

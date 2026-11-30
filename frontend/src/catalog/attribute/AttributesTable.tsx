@@ -8,6 +8,7 @@ import { ShowMore } from "../../ui/ShowMore";
 import { usePagedList } from "../../usePagedList";
 import type { Attribute } from "./types";
 import { createAttribute, fetchAttributes, renameAttribute } from "./attributeApi";
+import { useAction } from "../../useAction";
 
 /**
  * The attributes products can be described by, oldest first, with a form that creates one or
@@ -97,7 +98,8 @@ function AttributeForm({
 }) {
   const { t } = useTranslation();
   const [names, setNames] = useState(() => editableNames(attribute?.names));
-  const [saving, setSaving] = useState(false);
+  // The page reads the list again after a save, whether or not it worked
+  const saving = useAction(onError, async () => onTried());
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   // The form is above the list, which can be long, and the button that opened it can be gone
@@ -121,16 +123,7 @@ function AttributeForm({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving) {
-      return;
-    }
-    setSaving(true);
-    save()
-      .catch((error: Error) => onError(error.message))
-      .finally(() => {
-        setSaving(false);
-        onTried();
-      });
+    void saving.run(save);
   }
 
   return (
@@ -152,7 +145,7 @@ function AttributeForm({
         ))}
       </div>
       <div className={ACTIONS}>
-        <button type="submit" className={buttonClass("primary")} aria-disabled={saving}>
+        <button type="submit" className={buttonClass("primary")} aria-disabled={saving.running}>
           {attribute ? t("admin.save") : t("admin.createAttribute")}
         </button>
         {attribute && (

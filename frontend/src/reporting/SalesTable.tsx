@@ -1,18 +1,13 @@
-import { useEffect, useState } from "react";
 import { ACTIONS, NUMBER, TABLE, TD, TH } from "../ui/ui";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../ui/ActionButton";
 import { formatMoney } from "../money";
 import { ShowMore } from "../ui/ShowMore";
 import { usePagedList } from "../usePagedList";
-import type { SalesSummary } from "./types";
 import { fetchSales, fetchSummary, rebuildSales } from "./reportingApi";
 import i18n from "../i18n";
-
-type SummaryState =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "loaded"; summary: SalesSummary };
+import { useAction } from "../useAction";
+import { useLoad } from "../useLoad";
 
 // The sales are a read model kept up to date from order events, so they can be a moment behind
 // a new order. Changing the version reloads them, because a new order may have been placed.
@@ -26,54 +21,20 @@ export function SalesTable({
   const { t } = useTranslation();
   const list = usePagedList(fetchSales, version, onError);
   const { state } = list;
-  const [summary, setSummary] = useState<SummaryState>({ status: "loading" });
-  const [rebuilding, setRebuilding] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    fetchSummary(controller.signal)
-      .then((summary) => setSummary({ status: "loaded", summary }))
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) {
-          setSummary({ status: "error", message: error.message });
-          onError(error.message);
-        }
-      });
-
-    return () => controller.abort();
-  }, [version, i18n.language]);
-
+  const summary = useLoad(fetchSummary, [version, i18n.language], onError);
   // Reloads whether or not the rebuild worked, as after any other action
-  async function rebuild() {
-    setRebuilding(true);
-    try {
-      await rebuildSales();
-    } catch (error) {
-      onError((error as Error).message);
-    }
-    try {
-      setSummary({ status: "loaded", summary: await fetchSummary() });
-    } catch (error) {
-      onError((error as Error).message);
-    }
-    try {
-      await list.reload();
-    } catch (error) {
-      onError((error as Error).message);
-    } finally {
-      setRebuilding(false);
-    }
-  }
+  const rebuild = useAction(onError, async () => {
+    await Promise.all([summary.reload(), list.reload()]);
+  });
 
   return (
     <>
       <div className={ACTIONS}>
-        <ActionButton variant="small" disabled={rebuilding || state.status === "loading"} onClick={() => void rebuild()}>
+        <ActionButton variant="small" disabled={rebuild.running || state.status === "loading"} onClick={() => void rebuild.run(rebuildSales)}>
           {t("admin.rebuildSales")}
         </ActionButton>
-        {summary.status === "loaded" && (
-          <p role="status">{t("admin.countedFrom", { count: summary.summary.orders })}</p>
+        {summary.state.status === "loaded" && (
+          <p role="status">{t("admin.countedFrom", { count: summary.state.value.orders })}</p>
         )}
       </div>
       {state.status === "loading" && <p>{t("loading")}</p>}
