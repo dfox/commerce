@@ -12,12 +12,7 @@ import { ShowMore } from "../ui/ShowMore";
 import { usePagedList } from "../usePagedList";
 import { fetchEntityEvents, fetchEntityVersion } from "../events/eventsApi";
 import i18n from "../i18n";
-
-type VersionState =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  // Null when nothing is left of the entity at that version, as when a cart expires
-  | { status: "loaded"; entity: EntityVersion | null };
+import { useLoad } from "../useLoad";
 
 /**
  * The entity log page: any entity's events, newest first, and the entity as it was straight after
@@ -126,7 +121,10 @@ function EntityHistory({ target, onError }: { target: EntityTarget; onError: (me
         )}
         <ShowMore list={list} label={t("paging.showMoreEvents")} />
       </div>
-      {shown !== null && <VersionPanel target={target} version={shown} reloads={reloads} onError={onError} />}
+      {/* Keyed, so another version, or the same one read again, shows as loading rather than as the one before */}
+      {shown !== null && (
+        <VersionPanel key={`${shown}-${reloads}`} target={target} version={shown} reloads={reloads} onError={onError} />
+      )}
     </div>
   );
 }
@@ -145,23 +143,8 @@ function VersionPanel({
   onError: (message: string) => void;
 }) {
   const { t } = useTranslation();
-  const [state, setState] = useState<VersionState>({ status: "loading" });
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setState({ status: "loading" });
-
-    fetchEntityVersion(target, version, controller.signal)
-      .then((entity) => setState({ status: "loaded", entity }))
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) {
-          setState({ status: "error", message: error.message });
-          onError(error.message);
-        }
-      });
-
-    return () => controller.abort();
-  }, [target, version, reloads, i18n.language]);
+  // Null when nothing is left of the entity at that version, as when a cart expires
+  const { state } = useLoad((signal) => fetchEntityVersion(target, version, signal), [target, version, reloads, i18n.language], onError);
 
   return (
     <div className="flex min-w-0 flex-col gap-4 self-start bg-surface p-6">
@@ -169,7 +152,7 @@ function VersionPanel({
       {state.status === "loading" && <p>{t("loading")}</p>}
       {state.status === "error" && <p>{state.message}</p>}
       {state.status === "loaded" &&
-        (state.entity === null ? <p>{t("entityLog.nothingLeft")}</p> : <VersionDetails entity={state.entity} />)}
+        (state.value === null ? <p>{t("entityLog.nothingLeft")}</p> : <VersionDetails entity={state.value} />)}
     </div>
   );
 }

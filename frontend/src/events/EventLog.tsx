@@ -1,45 +1,24 @@
-import { useEffect, useState } from "react";
+import { useEffect, useReducer } from "react";
 import { NUMBER, TABLE, TD, TH } from "../ui/ui";
 import { useTranslation } from "react-i18next";
 import { EntityLink } from "./EntityLink";
 import { openEvents } from "./eventsApi";
 import { formatMoney } from "../money";
-import type { ConnectionStatus, EventData, LogEvent } from "./types";
-
-const MAX_EVENTS = 500;
-
-// Newest first. Reconnecting replays recent events, and concurrent saves can arrive out
-// of order, so events are placed by when they happened rather than when they arrived.
-function compareEvents(a: LogEvent, b: LogEvent): number {
-  return (
-    Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
-    b.sequenceNumber - a.sequenceNumber
-  );
-}
-
-export function addEvent(events: LogEvent[], event: LogEvent): LogEvent[] {
-  if (events.some((existing) => existing.id === event.id)) {
-    return events;
-  }
-  return [...events, event].sort(compareEvents).slice(0, MAX_EVENTS);
-}
+import type { EventData, LogEvent } from "./types";
+import { applyEvent, initialEventLog } from "./eventLogState";
+import { followConnection } from "../connectionState";
 
 export function EventLog() {
   const { t, i18n } = useTranslation();
-  const [events, setEvents] = useState<LogEvent[]>([]);
-  const [status, setStatus] = useState<ConnectionStatus>("connecting");
+  const [{ events, status }, dispatch] = useReducer(applyEvent, initialEventLog);
 
   useEffect(() => {
     const source = openEvents();
 
-    source.onopen = () => setStatus("connected");
-    source.onerror = () =>
-      setStatus(
-        source.readyState === EventSource.CLOSED ? "disconnected" : "connecting",
-      );
+    followConnection(source, dispatch);
     source.onmessage = (message: MessageEvent<string>) => {
-      const event: LogEvent = { ...JSON.parse(message.data), id: message.lastEventId };
-      setEvents((current) => addEvent(current, event));
+      const logged: LogEvent = { ...JSON.parse(message.data), id: message.lastEventId };
+      dispatch({ type: "EventReceived", logged });
     };
 
     return () => source.close();

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { addEvent } from "./EventLog";
+import { addEvent, applyEvent, initialEventLog } from "./eventLogState";
 import type { LogEvent } from "./types";
 
 function stockReceived(id: string, createdAt: string, sequenceNumber: number): LogEvent {
@@ -33,5 +33,13 @@ describe("addEvent", () => {
     assert.equal(events.length, 500);
     assert.equal(events[0].id, "inventory:p:500");
     assert.equal(events.some(({ id }) => id === "inventory:p:0"), false);
+  });
+});
+
+describe("applyEvent", () => {
+  test("adds an event the stream sends to the log", () => {
+    const logged = stockReceived("inventory:p:1", "2026-01-01T12:00:00Z", 1);
+
+    assert.deepEqual(applyEvent(initialEventLog, { type: "EventReceived", logged }).events, [logged]);
   });
 });

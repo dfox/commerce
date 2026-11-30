@@ -1,6 +1,9 @@
 import { useReducer } from "react";
 import { applyEvent, idle } from "./actionState";
 
+/** Runs an action as `useAction` does, for a component that only asks for one */
+export type RunAction = (action: () => Promise<void>) => Promise<void>;
+
 /**
  * Runs an action and then `reload`, whether or not the action worked, since a failure usually
  * means the page was out of date. A failure of either is passed to `onError`. Actions run one at

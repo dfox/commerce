@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { editableTexts, filledInTexts, languagesWithProblems } from "./AdminApp";
+import { editableTexts, filledInTexts, languagesWithProblems } from "./productFields";
 
 describe("editableTexts", () => {
   test("offers every language as well as any the product already has", () => {

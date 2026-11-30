@@ -99,3 +99,6 @@ export type ApiError =
   | { code: "REPLAY_FAILED"; reason: string }
   | { code: "INVALID_DISMISSAL"; problems: ServerFieldProblem[] }
   | { code: "INVALID_QUERY"; problems: ServerFieldProblem[] };
+
+// How a stream from the server is, such as the event log's
+export type ConnectionStatus = "connecting" | "connected" | "disconnected";

@@ -12,16 +12,6 @@ describe("applyEvent", () => {
     });
   });
 
-  test("says it's connecting again when the stream drops and is trying to come back", () => {
-    const connected = applyEvent(initialRevenue, { type: "Connected" });
-
-    assert.equal(applyEvent(connected, { type: "ConnectionLost", closed: false }).status, "connecting");
-  });
-
-  test("says it's disconnected when the stream has closed for good", () => {
-    assert.equal(applyEvent(initialRevenue, { type: "ConnectionLost", closed: true }).status, "disconnected");
-  });
-
   test("keeps the last total while the stream reconnects, since the server sends it again on connecting", () => {
     const shown = applyEvent(initialRevenue, { type: "TotalReceived", total: { amount: "10.00", currency: "USD" } });
 

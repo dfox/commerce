@@ -21,7 +21,7 @@ export async function fetchEntityEvents(target: EntityTarget, after: string | nu
 }
 
 // The version is one of the entity's own, so a 404 means nothing is left of it there
-export async function fetchEntityVersion(target: EntityTarget, version: number, signal: AbortSignal): Promise<EntityVersion | null> {
+export async function fetchEntityVersion(target: EntityTarget, version: number, signal?: AbortSignal): Promise<EntityVersion | null> {
   const response = await apiFetch(`${entityPath(target)}/versions/${version}`, { signal });
   if (response.status === 404) {
     return null;
