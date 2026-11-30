@@ -1,20 +1,24 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ActionButton, buttonClass } from "../../ui/ActionButton";
+import { buttonClass } from "../../ui/ActionButton";
 import { AttributeFields } from "../attribute/AttributeFields";
 import { attributeInputs } from "../attribute/attributes";
 import { InvalidProductError } from "../../apiError";
 import i18n, { DEFAULT_LANGUAGE, LANGUAGES } from "../../i18n";
 import { formatMoneyInput, parseMoneyInput } from "../../money";
-import { ACTIONS, INPUT, LABEL, tabClass } from "../../ui/ui";
+import { ACTIONS } from "../../ui/ui";
 import type { FieldProblem } from "../../types";
-import type { AdminProduct, ProductText } from "./types";
+import type { AdminProduct } from "./types";
 import { fetchEveryAttribute } from "../attribute/attributeApi";
 import { fetchFacets } from "../search/searchApi";
 import { createProduct, updateProduct } from "./adminProductApi";
 import { editableTexts, filledInTexts, isInvalid, languagesWithProblems, editableAttributes } from "./productFields";
 import type { RunAction } from "../../useAction";
 import { useLoad } from "../../useLoad";
+import { LanguageTabs } from "../../ui/LanguageTabs";
+import { NewerVersionNotice } from "../../ui/NewerVersionNotice";
+import { TextField } from "../../ui/TextField";
+import { ProductTextFields } from "./ProductTextFields";
 
 // What prices are typed in, because the server sets the currency of a new price
 const STORE_CURRENCY = "USD";
@@ -46,16 +50,9 @@ export function ProductForm({
   // that saving can't silently overwrite a change made since
   const [version, setVersion] = useState(product?.version);
 
-  const text = texts[language];
-  const languageName = LANGUAGES.find(({ code }) => code === language)?.name ?? language;
-  const withProblems = languagesWithProblems(problems);
   // Changing a field clears its problems, which the next save checks again
   const clearProblems = (field: string) =>
     setProblems((current) => current.filter((problem) => problem.field !== field));
-  const setText = (change: Partial<ProductText>) =>
-    setTexts((current) => ({ ...current, [language]: { ...text, ...change } }));
-  const nameField = `translations.${language}.name`;
-  const descriptionField = `translations.${language}.description`;
 
   // Every attribute, to name the product's and pick from, with the values products already have
   const choices = useLoad(
@@ -118,91 +115,44 @@ export function ProductForm({
 
   return (
     <form className="flex flex-col gap-4" onSubmit={submit}>
-      {product && product.version !== version && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-x-0 border-y-0 border-l-2 border-solid border-accent bg-surface p-4" role="status">
-          <p className="m-0">{t("admin.changedNotice")}</p>
-          <ActionButton variant="small" disabled={disabled} onClick={() => load(product)}>
-            {t("admin.loadLatest")}
-          </ActionButton>
-        </div>
-      )}
+      {product && product.version !== version && <NewerVersionNotice disabled={disabled} onLoad={() => load(product)} />}
       <div className="grid grid-cols-2 gap-4">
-        <label className={LABEL}>
-          {t("products.sku")}
-          <input
-            className={INPUT}
-            value={sku}
-            readOnly={product !== undefined}
-            aria-invalid={isInvalid(problems, "sku")}
-            onChange={(event) => {
-              setSku(event.target.value);
-              clearProblems("sku");
-            }}
-          />
-        </label>
-        <label className={LABEL}>
-          {t("admin.priceIn", { currency: STORE_CURRENCY })}
-          <input
-            className={INPUT}
-            inputMode="decimal"
-            value={price}
-            aria-invalid={isInvalid(problems, "price")}
-            onChange={(event) => {
-              setPrice(event.target.value);
-              clearProblems("price");
-            }}
-          />
-        </label>
-      </div>
-      <div className="flex flex-wrap gap-6" role="group" aria-label={t("admin.language")}>
-        {LANGUAGES.map(({ code, name }) => {
-          const hasProblem = withProblems.includes(code);
-          const isEmpty = !(code in filledInTexts(texts));
-          return (
-            <ActionButton
-              key={code}
-              lang={code}
-              aria-pressed={code === language}
-              className={`${tabClass(code === language)} ${isEmpty ? "italic" : ""}`}
-              aria-label={
-                hasProblem
-                  ? t("admin.languageHasProblem", { language: name })
-                  : isEmpty
-                    ? t("admin.languageEmpty", { language: name })
-                    : name
-              }
-              onClick={() => setLanguage(code)}
-            >
-              {hasProblem ? `${name} ⚠` : name}
-            </ActionButton>
-          );
-        })}
-      </div>
-      <label className={LABEL}>
-        {t("admin.nameIn", { language: languageName })}
-        <input
-          className={INPUT}
-          value={text.name}
-          aria-invalid={isInvalid(problems, nameField)}
+        <TextField
+          label={t("products.sku")}
+          value={sku}
+          readOnly={product !== undefined}
+          invalid={isInvalid(problems, "sku")}
           onChange={(event) => {
-            setText({ name: event.target.value });
-            clearProblems(nameField);
+            setSku(event.target.value);
+            clearProblems("sku");
           }}
         />
-      </label>
-      <label className={LABEL}>
-        {t("admin.descriptionIn", { language: languageName })}
-        <textarea
-          className={INPUT}
-          rows={3}
-          value={text.description}
-          aria-invalid={isInvalid(problems, descriptionField)}
+        <TextField
+          label={t("admin.priceIn", { currency: STORE_CURRENCY })}
+          inputMode="decimal"
+          value={price}
+          invalid={isInvalid(problems, "price")}
           onChange={(event) => {
-            setText({ description: event.target.value });
-            clearProblems(descriptionField);
+            setPrice(event.target.value);
+            clearProblems("price");
           }}
         />
-      </label>
+      </div>
+      <LanguageTabs
+        chosen={language}
+        withProblems={languagesWithProblems(problems)}
+        isEmpty={(code) => !(code in filledInTexts(texts))}
+        onChoose={setLanguage}
+      />
+      <ProductTextFields
+        language={language}
+        text={texts[language]}
+        problems={problems}
+        onChange={(change, field) => {
+          setTexts((current) => ({ ...current, [language]: { ...current[language], ...change } }));
+          clearProblems(field);
+        }}
+      />
       <AttributeFields
         values={attributeValues}
         attributes={attributes}
