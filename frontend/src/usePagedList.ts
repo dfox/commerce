@@ -1,12 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import i18n from "./i18n";
 import { loadPages } from "./paging";
+import { applyEvent, initialPagedList, shownCount, type PagedState } from "./pagedListState";
 import type { Page } from "./types";
-
-export type PagedState<T> =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "loaded"; items: T[]; next: string | null };
 
 export type PagedList<T> = {
   state: PagedState<T>;
@@ -29,37 +25,28 @@ export function usePagedList<T>(
   onError: (message: string) => void,
   query = "",
 ): PagedList<T> {
-  const [state, setState] = useState<PagedState<T>>({ status: "loading" });
-  const [loadingMore, setLoadingMore] = useState(false);
-  // How many items are showing, which a reload reads back to
-  const shown = useRef(0);
-  // The query that those items were found by
+  const [state, dispatch] = useReducer(applyEvent<T>, initialPagedList);
+  // The query that the items showing were found by
   const shownFor = useRef(query);
-  // Counts reloads, so that a page asked for before one isn't added to the list that replaced it
-  const generation = useRef(0);
+  // Numbers each read from the first page as it begins
+  const loads = useRef(0);
 
-  async function load(signal?: AbortSignal) {
-    generation.current += 1;
-    const started = generation.current;
-    const page = await loadPages((after) => fetchPage(after, signal), shown.current);
-    // Another reload began meanwhile, and the list it reads is newer, whichever finishes first
-    if (generation.current !== started) {
-      return;
-    }
-    shown.current = page.items.length;
-    setState({ status: "loaded", ...page });
+  async function load(count: number, signal?: AbortSignal) {
+    loads.current += 1;
+    const started = loads.current;
+    dispatch({ type: "LoadStarted", load: started });
+    const page = await loadPages((after) => fetchPage(after, signal), count);
+    dispatch({ type: "ListLoaded", load: started, page });
   }
 
   useEffect(() => {
     const controller = new AbortController();
-    if (shownFor.current !== query) {
-      shownFor.current = query;
-      shown.current = 0;
-    }
+    const sameList = shownFor.current === query;
+    shownFor.current = query;
 
-    load(controller.signal).catch((error: Error) => {
+    load(sameList ? shownCount(state) : 0, controller.signal).catch((error: Error) => {
       if (!controller.signal.aborted) {
-        setState({ status: "error", message: error.message });
+        dispatch({ type: "LoadFailed", message: error.message });
         onError(error.message);
       }
     });
@@ -68,22 +55,17 @@ export function usePagedList<T>(
   }, [version, i18n.language, query]);
 
   function showMore() {
-    if (state.status !== "loaded" || state.next === null || loadingMore) {
+    const { list, loadingMore } = state;
+    if (list.status !== "loaded" || list.next === null || loadingMore) {
       return;
     }
-    const { items, next } = state;
-    const started = generation.current;
-    setLoadingMore(true);
-    fetchPage(next)
-      .then((page) => {
-        if (generation.current === started) {
-          shown.current = items.length + page.items.length;
-          setState({ status: "loaded", items: [...items, ...page.items], next: page.next });
-        }
-      })
+    const asked = loads.current;
+    dispatch({ type: "MoreStarted" });
+    fetchPage(list.next)
+      .then((page) => dispatch({ type: "MoreLoaded", load: asked, page }))
       .catch((error: Error) => onError(error.message))
-      .finally(() => setLoadingMore(false));
+      .finally(() => dispatch({ type: "MoreEnded" }));
   }
 
-  return { state, showMore, loadingMore, reload: () => load() };
+  return { state: state.list, showMore, loadingMore: state.loadingMore, reload: () => load(shownCount(state)) };
 }

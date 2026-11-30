@@ -1,12 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import i18n from "./i18n";
 import { loadPageAt } from "./paging";
+import { applyEvent, initialPaging, nextStarts, previousStarts, type PagesState } from "./pagesState";
 import type { Page } from "./types";
-
-export type PagesState<T> =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "loaded"; items: T[]; next: string | null; number: number };
 
 export type Pages<T> = {
   /** The page showing, where `number` counts from 1 */
@@ -34,36 +30,28 @@ export function usePages<T>(
   onError: (message: string) => void,
   query = "",
 ): Pages<T> {
-  const [state, setState] = useState<PagesState<T>>({ status: "loading" });
-  const [turning, setTurning] = useState(false);
-  // Where each page up to the one showing starts, from null for the first
-  const starts = useRef<(string | null)[]>([null]);
-  // The list that those pages are of
+  const [state, dispatch] = useReducer(applyEvent<T>, initialPaging);
+  // The list that the pages showing are of
   const shownFor = useRef({ query, language: i18n.language });
-  // Counts loads, so that only the one that began last is shown, whichever finishes first
-  const generation = useRef(0);
+  // Numbers each load as it begins
+  const loads = useRef(0);
 
   async function load(at: (string | null)[], signal?: AbortSignal) {
-    generation.current += 1;
-    const started = generation.current;
+    loads.current += 1;
+    const started = loads.current;
+    dispatch({ type: "LoadStarted", load: started });
     const loaded = await loadPageAt((after) => fetchPage(after, signal), at);
-    if (generation.current !== started) {
-      return;
-    }
-    starts.current = loaded.starts;
-    setState({ status: "loaded", ...loaded.page, number: loaded.starts.length });
+    dispatch({ type: "PageLoaded", load: started, ...loaded });
   }
 
   useEffect(() => {
     const controller = new AbortController();
-    if (shownFor.current.query !== query || shownFor.current.language !== i18n.language) {
-      shownFor.current = { query, language: i18n.language };
-      starts.current = [null];
-    }
+    const sameList = shownFor.current.query === query && shownFor.current.language === i18n.language;
+    shownFor.current = { query, language: i18n.language };
 
-    load(starts.current, controller.signal).catch((error: Error) => {
+    load(sameList ? state.starts : [null], controller.signal).catch((error: Error) => {
       if (!controller.signal.aborted) {
-        setState({ status: "error", message: error.message });
+        dispatch({ type: "LoadFailed", message: error.message });
         onError(error.message);
       }
     });
@@ -72,24 +60,21 @@ export function usePages<T>(
   }, [version, i18n.language, query]);
 
   // A page that fails to load leaves the one showing in place
-  function turnTo(at: (string | null)[]) {
-    setTurning(true);
+  function turnTo(at: (string | null)[] | null) {
+    if (at === null) {
+      return;
+    }
+    dispatch({ type: "TurnStarted" });
     load(at)
       .catch((error: Error) => onError(error.message))
-      .finally(() => setTurning(false));
+      .finally(() => dispatch({ type: "TurnEnded" }));
   }
 
-  function next() {
-    if (state.status === "loaded" && state.next !== null && !turning) {
-      turnTo([...starts.current, state.next]);
-    }
-  }
-
-  function previous() {
-    if (starts.current.length > 1 && !turning) {
-      turnTo(starts.current.slice(0, -1));
-    }
-  }
-
-  return { state, next, previous, turning, reload: () => load(starts.current) };
+  return {
+    state: state.page,
+    next: () => turnTo(nextStarts(state)),
+    previous: () => turnTo(previousStarts(state)),
+    turning: state.turning,
+    reload: () => load(state.starts),
+  };
 }

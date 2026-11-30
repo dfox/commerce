@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#106**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#107**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -89,7 +89,7 @@ A reducer is the frontend's `applyEvent`: a pure function from state and event t
 - [x] Give the cart a reducer and split its components, as the example the rest follow
 - [ ] Do the same for the other shop pages, the backoffice and the event logs, and `AdminApp.tsx` last, splitting it as it goes
   - [x] The shop: `ProductPage`'s product, `useShowcase` and `useFacets`
-  - [ ] The shared lists, `usePages` and `usePagedList`
+  - [x] The shared lists, `usePages` and `usePagedList`
   - [ ] The backoffice: dead letters, orders, sales, revenue, attributes and families
   - [ ] The event logs: `EventLog` and `EntityLogApp`
   - [ ] `AdminApp.tsx`, split into components as it goes
@@ -431,6 +431,14 @@ A node now answers 503 until its Kafka Streams and sales report run, so nothing 
 **Direction.** Ports owned by sales, such as "what's available", with adapters in infrastructure, would close this, at the cost of a translation layer for every cross-context call.
 
 ### Frontend and API
+
+#### #106. A list that fails its first load stays failed until the page is reloaded
+
+**Open** · Frontend
+
+Once on 2026-11-30, the shop's products failed to load while the cart was still loading, and the shop stayed that way until the page was reloaded. It couldn't be made to happen again, so the cause isn't known. The likeliest is a node that's still starting, which answers the shop's own requests with an empty 503 and `Retry-After: 5`, as [Cluster](docs/cluster.md) describes, though that doesn't explain why the cart came up when the products didn't. Whatever the cause, nothing reads a list again after its first load fails: `usePages`, `usePagedList` and `useLoad` keep the error until an action or a reload. The status in the error band, such as "(503)", would say which it was.
+
+**Direction.** If it's the 503, `apiFetch` could wait as `Retry-After` says and ask again, a few times and only for reads, since a 503 for a POST can be a payment the processor refused as unavailable. That fixes every request in one place, where retrying in each list would also retry errors that won't go away.
 
 #### #82. A photo that's uploaded but never added stays in the store
 
