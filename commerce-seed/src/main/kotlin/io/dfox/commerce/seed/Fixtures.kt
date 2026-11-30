@@ -224,7 +224,10 @@ object Fixtures {
         FixtureAttribute("size", name = "Size", spanishName = "Talla"),
         FixtureAttribute("scent", name = "Scent", spanishName = "Aroma"),
         FixtureAttribute("finish", name = "Finish", spanishName = "Acabado"),
-        FixtureAttribute("flavor", name = "Flavor", spanishName = "Sabor")
+        FixtureAttribute("flavor", name = "Flavor", spanishName = "Sabor"),
+        // What sets apart variants that are none of those, such as a jigsaw's pictures and a coffee's origins
+        FixtureAttribute("style", name = "Style", spanishName = "Estilo"),
+        FixtureAttribute("variety", name = "Variety", spanishName = "Variedad")
     )
 
     /**

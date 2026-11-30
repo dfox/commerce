@@ -77,9 +77,10 @@ class CatalogTest {
         assertEquals(listOf("Sage Green"), valuesOf("KIT-1101-SAG", "color"))
         assertEquals(listOf("Kitchen"), valuesOf("KIT-1101-SAG", Fixtures.DEPARTMENT))
         assertEquals(listOf("White"), valuesOf("APP-1501-WHT-S", "color"))
-        assertEquals(listOf("Size S"), valuesOf("APP-1501-WHT-S", "size"))
-        // A jigsaw's pictures aren't values of any attribute
-        assertEquals(setOf(Fixtures.attribute(Fixtures.DEPARTMENT).id), products.values.first { it.sku.startsWith("TOY-9101") }.attributeValues.keys)
+        assertEquals(listOf("S"), valuesOf("APP-1501-WHT-S", "size"))
+        assertEquals(listOf("Old World Map"), valuesOf("TOY-9101-MAP", "style"))
+        // The name still says it's a size
+        assertTrue(products.getValue("APP-1501-WHT-S").name.endsWith(", White, Size S"))
     }
 
     @Test
@@ -104,8 +105,7 @@ class CatalogTest {
         assertEquals("Taza de gres moteado", mug.texts.getValue("es").name)
         assertEquals(listOf("color"), mug.attributeKeys)
         assertEquals(catalog.products.map { it.sku }.filter { it.startsWith("KIT-1101-") }, mug.productSkus)
-        // A jigsaw's pictures aren't values of any attribute, so nothing says how they'd differ
-        assertTrue(catalog.families.none { it.sku == "TOY-9101" })
+        assertEquals(listOf("style"), catalog.families.single { it.sku == "TOY-9101" }.attributeKeys)
     }
 
     @Test

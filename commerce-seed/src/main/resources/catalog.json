@@ -1141,6 +1141,9 @@
       "spanishName": "Cuaderno de bocetos de apertura plana",
       "spanishDescription": "Cuaderno A5 de papel de 120 g que aguanta tinta, lápiz y algún que otro cerco de café.",
       "priceMinorUnits": 1800,
+      "variantAttributes": [
+        "style"
+      ],
       "variants": [
         {
           "sku": "PLN",
@@ -1169,6 +1172,9 @@
       "spanishName": "Pluma estilográfica de plumín de acero",
       "spanishDescription": "Una pluma que hace que hasta la lista de la compra parezca importante.",
       "priceMinorUnits": 3400,
+      "variantAttributes": [
+        "style"
+      ],
       "variants": [
         {
           "sku": "F",
@@ -2582,6 +2588,9 @@
       "spanishName": "Sobre de semillas tradicionales",
       "spanishDescription": "Semillas con instrucciones de cultivo, para un huerto un poco más valiente este año.",
       "priceMinorUnits": 400,
+      "variantAttributes": [
+        "variety"
+      ],
       "variants": [
         {
           "sku": "TOM",
@@ -3553,6 +3562,9 @@
       "spanishName": "Puzle de madera",
       "spanishDescription": "500 piezas con formas caprichosas, para tardes que piden un proyecto tranquilo.",
       "priceMinorUnits": 3900,
+      "variantAttributes": [
+        "style"
+      ],
       "variants": [
         {
           "sku": "MAP",
@@ -3664,6 +3676,9 @@
       "spanishName": "Juego de dados poliédricos",
       "spanishDescription": "Siete dados en bolsa de tela, para cualquier juego que necesite más de seis caras.",
       "priceMinorUnits": 1100,
+      "variantAttributes": [
+        "style"
+      ],
       "variants": [
         {
           "sku": "MRB",
@@ -3716,6 +3731,9 @@
       "spanishName": "Peluche",
       "spanishDescription": "Suave y de 30 cm de alto, con una expresión ligeramente preocupada.",
       "priceMinorUnits": 1900,
+      "variantAttributes": [
+        "style"
+      ],
       "variants": [
         {
           "sku": "BEA",
@@ -4609,6 +4627,9 @@
       "spanishName": "Café en grano de origen único",
       "spanishDescription": "250 g de café recién tostado, para mañanas que merecen algo más que café soluble.",
       "priceMinorUnits": 1300,
+      "variantAttributes": [
+        "variety"
+      ],
       "variants": [
         {
           "sku": "ETH",
@@ -4822,6 +4843,9 @@
       "spanishName": "Pasta trefilada en bronce",
       "spanishDescription": "Pasta de trigo duro cuya superficie rugosa se agarra a la salsa con ganas.",
       "priceMinorUnits": 500,
+      "variantAttributes": [
+        "variety"
+      ],
       "variants": [
         {
           "sku": "SPA",

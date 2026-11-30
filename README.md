@@ -1,10 +1,32 @@
 # Commerce example
 
-This application grew out of a teaching example for Domain Driven Design, event sourcing, CQRS, railway oriented programming, and ports and adapters architecture. It is designed to show aspects of these design strategies through its features, without being so large and complicated that it's hard to reason about.
+This application grew out of a teaching example for Domain Driven Design, event driven design, event sourcing, CQRS, railway oriented programming, and ports and adapters architecture. It is designed to show aspects of these design strategies through its features, without being so large and complicated that it's hard to reason about. Though it is a demonstration application, it is realistic one, not a toy application, with production ready code.
 
-Even though it is a teaching example, it actually could be considered production ready, even though it has a minimal feature set. 
+The following concepts are covered:
 
-This page gives you the design in brief. The [`docs/`](docs) folder goes through each part in detail, and [`PLAN.md`](PLAN.md) has everything that isn't built yet: what's planned, what's out of scope on purpose, and the gaps we know about.
+* Domain Driven Design
+* Event-driven architecture
+* Ports and adapters aka hexagonal architecture
+* Event sourcing
+* Command query responsibility separation (CQRS)
+* Functional programming
+* Railway oriented programming
+* Error handing
+* Telemetry and logging
+* Analytics
+* Load testing
+
+## History
+
+Years ago I wanted to write a tutorial website to share the things I've learned during my career. I've done a lot of work over the years for e-commerce businesses, and so that was meant to be the focus. E-commerce is something that we are all very familiar with, but is a complex enough domain to demonstrate features without them being "forced".
+
+## Domain Driven Design
+
+Domain Driven Design is an extremely complex topic which this tutorial will not cover in detail. I highly recommend reading Eric Evans' book in its entirety. It took me several reads to understand it. If you do you will be rewarded. It's had an incredible impact on the industry and can be considered one of those essential tomes.  I will do my best to convey the essential concepts as it relates to this demo, but there's no way to provide the detail that the book provides. 
+
+## Stringly typed
+
+There is an antipattern called "Stringly Typed". It's also known as "primitive obsession". This antipattern occurs when a primitive type like a string is used to represent a more complex value. You can see this pattern in programs when arguments passed from the outer layer of a program, for example, from user input, into the inner layers. Assuming that the programmer did their due diligence and checked the arguments for every function call, this creates a lot of duplicate code. With duplicate code comes the possibility of a programming error. One way of reducing the duplicated code would be some kind of validation function which is called before operating on the value. This is better, but then that function must be called every time you want to operate on the value. An even better way to accomplish this is to create a type to represent the value. This not only makes the meaning of the value self-describing, but it offers a way to ensure that the value it describes is valid. 
 
 ## Quick start
 

@@ -8,8 +8,8 @@ import com.fasterxml.jackson.module.kotlin.readValue
  * The catalog a running server seeds as well as the small shop, so that search has a few hundred
  * products to look through. It's read from `catalog.json`, which lists base products, many in a
  * few variants, such as a mug in six glazes. Each variant is seeded as a product of its own, with
- * the base's SKU, name and price followed by its own, and the base's photo. Those that differ by
- * attributes are in a family with the base's own name, which the shop lists once.
+ * the base's SKU, name and price followed by its own, and the base's photo. They're in a family
+ * with the base's own name, which the shop lists once.
  * Tests don't seed it, so they start quickly.
  */
 object Catalog {
@@ -19,8 +19,8 @@ object Catalog {
     /**
      * [stock] is for a product with no variants, and null means it has none. [variantAttributes]
      * are the keys of the attributes that a variant's name gives values for, in order, so a name
-     * such as "White, Size S" is a color then a size. A product whose variants aren't values of
-     * any attribute, such as a jigsaw's pictures, has none.
+     * such as "White, Size S" is a color then a size, which is "S" without its attribute's name.
+     * Every base with variants has at least one, since they're in a family that differs by them.
      */
     internal data class CatalogProduct(
         val sku: String,
@@ -59,11 +59,11 @@ object Catalog {
             products = products.map { (product, _) -> product },
             stockBySku = products.mapNotNull { (product, stock) -> stock?.let { product.sku to it } }.toMap(),
             featuredSkus = file.featured,
-            families = file.products.filter { it.variants.isNotEmpty() && it.variantAttributes.isNotEmpty() }.map { base -> familyOf(base) }
+            families = file.products.filter { it.variants.isNotEmpty() }.map { base -> familyOf(base) }
         )
     }
 
-    /** The family of [base]'s variants, which are values of at least one attribute */
+    /** The family of [base]'s variants */
     private fun familyOf(base: CatalogProduct): FixtureFamily =
         FixtureFamily(
             sku = base.sku,
@@ -108,16 +108,19 @@ object Catalog {
     /**
      * The values [variant]'s name gives for [base]'s variant attributes
      *
-     * @throws IllegalStateException if the name has a different number of parts, since the catalog is part of the build
+     * @throws IllegalStateException if there are none, or the name has a different number of parts, since the catalog is part of the build
      */
     private fun attributesOf(base: CatalogProduct, variant: CatalogVariant): Map<String, List<String>> {
         if (base.variantAttributes.isEmpty()) {
-            return emptyMap()
+            throw IllegalStateException("${base.sku} doesn't say what its variants differ by")
         }
         val parts = variant.name.split(", ")
         if (parts.size != base.variantAttributes.size) {
             throw IllegalStateException("${base.sku}-${variant.sku} doesn't name a value for each of ${base.variantAttributes}")
         }
-        return base.variantAttributes.zip(parts) { key, value -> key to listOf(value) }.toMap()
+        return base.variantAttributes.zip(parts) { key, part ->
+            // A name says "Size S", but beside its attribute's name the value is just "S"
+            key to listOf(part.removePrefix("${Fixtures.attribute(key).name} "))
+        }.toMap()
     }
 }

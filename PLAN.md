@@ -139,12 +139,6 @@ A product that joined a family stays in it, and a family only stops listing one 
 
 The forms in `FamilyControls` show what the server refused in the page's error band, but don't mark the field, as a product's own form does. And `VARIANT_VALUES_MISSING`, when an attribute is added to a family, doesn't say which of its products has no value for it.
 
-#### #102. Some seeded variants aren't in a family, and sizes repeat their attribute's name
-
-**To confirm** · Seed
-
-Eight base products in `catalog.json`, such as the jigsaw and the coffee beans, have variants that aren't values of any attribute, so nothing says what they'd differ by, and each variant is listed on its own. Giving them one, such as Origin, would add it to the shop's facets. And a size's value is "Size S", since it's part of the variant's name, so a product's page says "Size: Size S".
-
 ### Payment and checkout
 
 #### #7. A payment the processor can't explain holds the checkout
