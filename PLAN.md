@@ -75,6 +75,7 @@ The frontend's files mix types, requests, state and markup. `cart.ts` holds the 
 - *2026-11-30:* The line between `useState` and a reducer is the kind of state, not the kind of component. Visual state, such as whether a panel is open, the chosen tab or what's typed in a field, uses `useState`. State that reflects the server, such as a loaded cart, a list and its pages, or a request's `loading`, `error` or `loaded` status, uses `useReducer`.
 - *2026-11-30:* Passing props down is fine while it stays shallow. Where it becomes a burden, look first at composition, passing rendered elements as `children` or slots, and then at context, for something the whole page shares, such as the shopper's cart.
 - *2026-11-30:* The rules are enforced by a Node test, with the contexts' boundaries (#104).
+- *2026-11-30:* State that's one load of one thing, showing `loading`, `error` or `loaded`, shares one reducer, `LoadState` with its `Loaded` and `LoadFailed` events, and a `useLoad` hook that reads it, rather than a reducer per area. An area writes its own reducer only where its state has more to it, as the cart's does.
 - *2026-11-30:* A wire type moves to `types.ts` even while only one file uses it, since its requests will move to an API module. A type that describes one hook's or component's own interface stays with it even where another file uses it, such as `CartState` or `Pages`. What the whole frontend shares, such as `Money`, `Page` and `ApiError`, goes in the root's `types.ts`.
 
 **Direction**
@@ -87,6 +88,11 @@ A reducer is the frontend's `applyEvent`: a pure function from state and event t
 - [x] Move every request into its area's API module
 - [x] Give the cart a reducer and split its components, as the example the rest follow
 - [ ] Do the same for the other shop pages, the backoffice and the event logs, and `AdminApp.tsx` last, splitting it as it goes
+  - [x] The shop: `ProductPage`'s product, `useShowcase` and `useFacets`
+  - [ ] The shared lists, `usePages` and `usePagedList`
+  - [ ] The backoffice: dead letters, orders, sales, revenue, attributes and families
+  - [ ] The event logs: `EventLog` and `EntityLogApp`
+  - [ ] `AdminApp.tsx`, split into components as it goes
 - [ ] Add the rules to `docs/frontend.md` and `CLAUDE.md`'s frontend prompt, and enforce them (#104), then delete this item
 
 ## Planned and proposed

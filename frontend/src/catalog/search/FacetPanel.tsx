@@ -29,7 +29,7 @@ export function FacetPanel({
   // The sections showing every value, rather than the most common
   const [showingAll, setShowingAll] = useState<ReadonlySet<string>>(new Set());
 
-  if (hidden || state.status !== "loaded" || state.facets.length === 0) {
+  if (hidden || state.status !== "loaded" || state.value.length === 0) {
     return null;
   }
 
@@ -38,7 +38,7 @@ export function FacetPanel({
       className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] items-start gap-x-6 @3xl:block @3xl:w-52 @3xl:flex-none"
       aria-label={t("facets.title")}
     >
-      {state.facets.map((facet) => {
+      {state.value.map((facet) => {
         const { attributeId } = facet;
         const isOpen = opened.get(attributeId) ?? facet.values.some((value) => value.picked);
         const fewer = shownValues(facet.values);

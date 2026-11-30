@@ -68,12 +68,12 @@ export function ProductList({
         {query.trim() === "" ? t("products.title") : t("products.resultsFor", { query: query.trim() })}
       </h2>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 has-[>:not(:empty)]:mb-4">
-        {facets.status === "loaded" && facets.facets.length > 0 && (
+        {facets.status === "loaded" && facets.value.length > 0 && (
           <ActionButton variant="small" aria-expanded={!facetsCollapsed} onClick={() => setFacetsCollapsed(!facetsCollapsed)}>
             {facetsCollapsed ? t("facets.show") : t("facets.hide")}
           </ActionButton>
         )}
-        <PickedValues facets={facets.status === "loaded" ? facets.facets : []} picked={picked} onChange={onPick} />
+        <PickedValues facets={facets.status === "loaded" ? facets.value : []} picked={picked} onChange={onPick} />
       </div>
       <div className="flex flex-col gap-x-8 gap-y-3 @3xl:flex-row">
         <FacetPanel state={facets} hidden={facetsCollapsed} picked={picked} onChange={onPick} />

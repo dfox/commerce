@@ -10,6 +10,7 @@ import { ShopHeader } from "./ShopHeader";
 import { addLabel } from "../catalog/product/ProductList";
 import { useAdded } from "../sales/cart/useAdded";
 import { useShopperCart } from "../sales/cart/useShopperCart";
+import { useLoad } from "../useLoad";
 import type { Photo } from "../catalog/photo/types";
 import type { ProductDetails } from "../catalog/product/types";
 import { fetchProductDetails } from "../catalog/product/productApi";
@@ -31,34 +32,25 @@ type ProductState =
 export function ProductPage() {
   const { t } = useTranslation();
   const [id, setId] = useState(() => new URLSearchParams(window.location.search).get("id") ?? "");
-  const [state, setState] = useState<ProductState>({ status: "loading" });
   const [quantity, setQuantity] = useState("1");
   const { errors, showError, dismissError } = useErrorBands();
+  const details = useLoad((signal) => fetchProductDetails(id, signal), [id, i18n.language]);
   // What's left of the product may have changed with the cart
-  const shopper = useShopperCart(showError, async () => {
-    const reloaded = await fetchProductDetails(id);
-    setState(reloaded === null ? { status: "notFound" } : { status: "loaded", product: reloaded });
-  });
+  const shopper = useShopperCart(showError, details.reload);
   const { added, recentlyAdded, markAdded } = useAdded();
   const { cart } = shopper;
+  // A link can name a product that doesn't exist, which the server answers with null
+  const state: ProductState =
+    details.state.status !== "loaded"
+      ? details.state
+      : details.state.value === null
+        ? { status: "notFound" }
+        : { status: "loaded", product: details.state.value };
 
+  const title = state.status === "loaded" ? state.product.name : t("pageTitle");
   useEffect(() => {
-    document.title = state.status === "loaded" ? state.product.name : t("pageTitle");
-  }, [state, t]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    fetchProductDetails(id, controller.signal)
-      .then((product) => setState(product === null ? { status: "notFound" } : { status: "loaded", product }))
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) {
-          setState({ status: "error", message: error.message });
-        }
-      });
-
-    return () => controller.abort();
-  }, [id, i18n.language]);
+    document.title = title;
+  }, [title]);
 
   /** Adds as many of the product as were typed, and shows that it was added once the cart has it */
   async function add(productId: string) {

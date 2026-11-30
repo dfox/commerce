@@ -30,10 +30,10 @@ export function FeaturedCarousel({
   const { t } = useTranslation();
   const [index, setIndex] = useState(0);
 
-  if (state.status !== "loaded" || state.showcase.products.length === 0) {
+  if (state.status !== "loaded" || state.value.products.length === 0) {
     return null;
   }
-  const { products } = state.showcase;
+  const { products } = state.value;
   // The showcase is read again after each action, so it can have fewer than when this was chosen
   const shown = Math.min(index, products.length - 1);
   const product = products[shown];

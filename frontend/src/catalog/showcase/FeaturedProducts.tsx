@@ -43,10 +43,10 @@ export function FeaturedProducts({
       <p className="max-w-prose text-muted">{t("admin.featuredIntro")}</p>
       {state.status === "loading" && <p>{t("loading")}</p>}
       {state.status === "error" && <p>{state.message}</p>}
-      {state.status === "loaded" && state.showcase.products.length === 0 && <p>{t("admin.noFeatured")}</p>}
-      {state.status === "loaded" && state.showcase.products.length > 0 && (
+      {state.status === "loaded" && state.value.products.length === 0 && <p>{t("admin.noFeatured")}</p>}
+      {state.status === "loaded" && state.value.products.length > 0 && (
         <ol className="m-0 flex list-none flex-col p-0">
-          {state.showcase.products.map((product, index) => (
+          {state.value.products.map((product, index) => (
             <li key={product.id} className="flex flex-wrap items-center gap-4 border-x-0 border-t-0 border-b border-solid border-line py-3">
               <ProductPhoto photo={product.photos[0]} />
               <span className="min-w-40 flex-1">
@@ -57,15 +57,15 @@ export function FeaturedProducts({
                   variant="small"
                   disabled={disabled || index === 0}
                   aria-label={t("admin.moveFeaturedEarlier", { name: product.name })}
-                  onClick={() => move(state.showcase, index, -1)}
+                  onClick={() => move(state.value, index, -1)}
                 >
                   {t("admin.earlier")}
                 </ActionButton>
                 <ActionButton
                   variant="small"
-                  disabled={disabled || index === state.showcase.products.length - 1}
+                  disabled={disabled || index === state.value.products.length - 1}
                   aria-label={t("admin.moveFeaturedLater", { name: product.name })}
-                  onClick={() => move(state.showcase, index, 1)}
+                  onClick={() => move(state.value, index, 1)}
                 >
                   {t("admin.later")}
                 </ActionButton>
@@ -73,7 +73,7 @@ export function FeaturedProducts({
                   variant="small"
                   disabled={disabled}
                   aria-label={t("admin.unfeature", { name: product.name })}
-                  onClick={() => void remove(state.showcase, product.id)}
+                  onClick={() => void remove(state.value, product.id)}
                 >
                   {t("admin.remove")}
                 </ActionButton>
@@ -106,7 +106,7 @@ export function FeatureControls({
   if (state.status !== "loaded") {
     return null;
   }
-  const { showcase } = state;
+  const { value: showcase } = state;
   const index = showcase.products.findIndex((product) => product.id === productId);
 
   return (
