@@ -83,7 +83,7 @@ import kotlin.uuid.Uuid
 /**
  * A domain event for clients, with any product text in the default language, because this is a
  * diagnostic stream rather than something shown to shoppers. A stable [type] says which one it is, and each holds only the values
- * that it has. The client owns how they're shown, and frontend/src/EventLog.tsx mirrors this.
+ * that it has. The client owns how they're shown, and frontend/src/events/EventLog.tsx mirrors this.
  */
 sealed class Event(val type: String) {
     abstract val sequenceNumber: Int

@@ -4,6 +4,10 @@
 
 In a store, "product" means different things to different people. To the catalog it's a name, a description and a price. To the warehouse it's a count on a shelf. If one model tries to be both, every change to one side risks breaking the other. So the domain is split into bounded contexts. Each one has its own model and its own language, and changes for its own reasons. Each context only uses what the context map below allows from the others, and `SourceRulesTest` checks that it does.
 
+## Domain Driven Design
+
+Domain Driven Design is an extremely complex topic which this tutorial will not cover in detail. I highly recommend reading Eric Evans' book in its entirety. It took me several reads to understand it. If you do you will be rewarded. It's had an incredible impact on the industry and can be considered one of those essential tomes.  I will do my best to convey the essential concepts as it relates to this demo, but there's no way to provide the detail that the book provides.
+
 ## The contexts
 
 | Context | Domain packages | What it knows |

@@ -81,6 +81,8 @@ The carts topic still keeps the expired cart's events, as every topic keeps ever
 
 ## Objects are always valid
 
+There is an antipattern called "Stringly Typed". It's also known as "primitive obsession". This antipattern occurs when a primitive type like a string is used to represent a more complex value. You can see this pattern in programs when arguments passed from the outer layer of a program, for example, from user input, into the inner layers. Assuming that the programmer did their due diligence and checked the arguments for every function call, this creates a lot of duplicate code. With duplicate code comes the possibility of a programming error. One way of reducing the duplicated code would be some kind of validation function which is called before operating on the value. This is better, but then that function must be called every time you want to operate on the value. An even better way to accomplish this is to create a type to represent the value. This not only makes the meaning of the value self-describing, but it offers a way to ensure that the value it describes is valid.
+
 How many times have you seen the same check repeated in three layers, because nobody was sure whether the value had been checked yet? Here, no domain object can be created in an invalid state, or made invalid by its methods. So code that's given an object can assume it's valid, and never checks again.
 
 Value objects such as `Money`, `Sku`, `ProductText` and `ProductTranslations` have private constructors and a validating `of` or `parse` that returns a `Result`.

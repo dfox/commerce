@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#103**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#105**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -62,6 +62,12 @@ On 2026-11-17, `./gradlew integrationTest testCodeCoverageReport` measured 95.8%
 - [ ] Add the verification task and run it in CI, and describe it in `docs/build-and-test.md#coverage`, then delete this item
 
 ## Planned and proposed
+
+### #104. A rule for the frontend's contexts
+
+**Proposed** · Frontend
+
+Now that the frontend's files are in folders by context, as [Frontend](docs/frontend.md#where-the-files-are) describes, nothing keeps one context's code from importing another's, as `SourceRulesTest` does for the domain. Most imports already follow the context map: the catalog never imports sales, and sales imports only products, photos and product changes from the catalog. A Node test could read each file's imports and check them against the same rules, with `pages/` free to import anything.
 
 ### #80. Who acted
 
