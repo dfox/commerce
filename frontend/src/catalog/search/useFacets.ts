@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { fetchFacets, pickedKey } from "./facets";
+import { pickedKey } from "./facets";
 import i18n from "../../i18n";
 import type { Facet, Picked } from "./types";
+import { fetchFacets } from "./searchApi";
 
 export type FacetsState =
   | { status: "loading" }

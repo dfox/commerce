@@ -1,7 +1,4 @@
-import { httpError, responseError } from "../../apiError";
-import { fetchCart } from "../cart/cart";
-import i18n, { apiFetch } from "../../i18n";
-import type { Cart, CartItem } from "../cart/types";
+import type { CartItem } from "../cart/types";
 import type { Checkout } from "./types";
 
 /** During a checkout, shows the prices it fixed so that the rows add up to its total */
@@ -10,31 +7,6 @@ export function withCheckoutPrices(items: CartItem[], checkout: Checkout | null)
     const line = checkout?.items.find(({ productId }) => productId === item.productId);
     return line ? { ...item, unitPrice: line.unitPrice, lineTotal: line.lineTotal } : item;
   });
-}
-
-/** The cart's active checkout, or null if it doesn't have one */
-export async function fetchCheckout(cartId: string, signal?: AbortSignal): Promise<Checkout | null> {
-  const response = await apiFetch(`/cart/${cartId}/checkout`, { signal });
-  if (response.status === 204) {
-    return null;
-  }
-  if (!response.ok) {
-    throw httpError(i18n.t("errors.loadCheckout"), response);
-  }
-  return response.json();
-}
-
-/** The checkout is found from the cart, which may be a new one, so the cart comes first */
-export async function fetchCartAndCheckout(signal?: AbortSignal): Promise<[Cart, Checkout | null]> {
-  const cart = await fetchCart(signal);
-  return [cart, await fetchCheckout(cart.id, signal)];
-}
-
-export async function startCheckout(cartId: string): Promise<void> {
-  const response = await apiFetch(`/cart/${cartId}/checkout`, { method: "POST" });
-  if (!response.ok) {
-    throw await responseError(response, i18n.t("errors.startCheckout"));
-  }
 }
 
 // The fake processor's test cards, named after Stripe's test payment methods. A real shop would get
@@ -52,20 +24,3 @@ export const TEST_CARDS = [
 // can be behind this one
 export const EXPIRY_RECHECK_MS = 5000;
 
-export async function completeCheckout(id: string, paymentMethod: string): Promise<void> {
-  const response = await apiFetch(`/checkout/${id}/complete`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ paymentMethod }),
-  });
-  if (!response.ok) {
-    throw await responseError(response, i18n.t("errors.placeOrder"));
-  }
-}
-
-export async function cancelCheckout(id: string): Promise<void> {
-  const response = await apiFetch(`/checkout/${id}/cancel`, { method: "POST" });
-  if (!response.ok) {
-    throw await responseError(response, i18n.t("errors.cancelCheckout"));
-  }
-}

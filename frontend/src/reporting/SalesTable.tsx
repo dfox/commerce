@@ -2,42 +2,17 @@ import { useEffect, useState } from "react";
 import { ACTIONS, NUMBER, TABLE, TD, TH } from "../ui/ui";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../ui/ActionButton";
-import { httpError } from "../apiError";
-import i18n, { apiFetch } from "../i18n";
 import { formatMoney } from "../money";
-import { pagePath } from "../paging";
 import { ShowMore } from "../ui/ShowMore";
 import { usePagedList } from "../usePagedList";
-import type { Page } from "../types";
-import type { ProductSales, SalesSummary } from "./types";
+import type { SalesSummary } from "./types";
+import { fetchSales, fetchSummary, rebuildSales } from "./reportingApi";
+import i18n from "../i18n";
 
 type SummaryState =
   | { status: "loading" }
   | { status: "error"; message: string }
   | { status: "loaded"; summary: SalesSummary };
-
-async function fetchSales(after: string | null, signal?: AbortSignal): Promise<Page<ProductSales>> {
-  const response = await apiFetch(pagePath("/admin/sales", after), { signal });
-  if (!response.ok) {
-    throw httpError(i18n.t("errors.loadSales"), response);
-  }
-  return response.json();
-}
-
-async function fetchSummary(signal?: AbortSignal): Promise<SalesSummary> {
-  const response = await apiFetch("/admin/sales/summary", { signal });
-  if (!response.ok) {
-    throw httpError(i18n.t("errors.loadSales"), response);
-  }
-  return response.json();
-}
-
-async function rebuildSales(): Promise<void> {
-  const response = await apiFetch("/admin/sales/rebuild", { method: "POST" });
-  if (!response.ok) {
-    throw httpError(i18n.t("errors.rebuildSales"), response);
-  }
-}
 
 // The sales are a read model kept up to date from order events, so they can be a moment behind
 // a new order. Changing the version reloads them, because a new order may have been placed.

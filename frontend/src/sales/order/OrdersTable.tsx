@@ -2,41 +2,16 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ACTIONS, HEADING, INPUT, LABEL, NUMBER, TABLE, TD, TH } from "../../ui/ui";
 import { useTranslation } from "react-i18next";
 import { ActionButton, buttonClass } from "../../ui/ActionButton";
-import { httpError, responseError } from "../../apiError";
 import { EntityLink } from "../../events/EntityLink";
-import i18n, { apiFetch } from "../../i18n";
 import { formatMoney } from "../../money";
-import { pagePath } from "../../paging";
 import { ProductPhoto } from "../../catalog/photo/ProductPhoto";
 import { ShowMore } from "../../ui/ShowMore";
 import { usePagedList } from "../../usePagedList";
-import type { Page } from "../../types";
 import type { Order, ReturnStatus } from "./types";
+import { fetchOrders, startReturn } from "./orderApi";
+import i18n from "../../i18n";
 
 const RETURN_REFRESH_MS = 1000;
-
-async function fetchOrders(after: string | null, signal?: AbortSignal): Promise<Page<Order>> {
-  const response = await apiFetch(pagePath("/admin/orders", after), { signal });
-  if (!response.ok) {
-    throw httpError(i18n.t("errors.loadOrders"), response);
-  }
-  return response.json();
-}
-
-async function startReturn(
-  orderId: string,
-  requestId: string,
-  lines: { productId: string; quantity: number }[],
-): Promise<void> {
-  const response = await apiFetch(`/admin/orders/${orderId}/returns`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ requestId, lines }),
-  });
-  if (!response.ok) {
-    throw await responseError(response, i18n.t("errors.startReturn"));
-  }
-}
 
 // Changing the version reloads the orders, because a new one may have been placed
 export function OrdersTable({

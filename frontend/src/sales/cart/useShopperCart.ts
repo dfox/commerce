@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { fetchCartAndCheckout } from "../checkout/checkout";
 import i18n from "../../i18n";
 import type { Cart } from "./types";
 import type { Checkout } from "../checkout/types";
+import { fetchCartAndCheckout } from "../checkout/checkoutApi";
 
 export type CartState =
   | { status: "loading" }

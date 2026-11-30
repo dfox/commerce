@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { NUMBER, TABLE, TD, TH } from "../ui/ui";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../ui/ActionButton";
-import { httpError, responseError } from "../apiError";
 import { DeadLettersTable } from "./DeadLettersTable";
-import i18n, { apiFetch } from "../i18n";
-import type { Messaging, ReplayRun, Subscription } from "./types";
+import type { Subscription } from "./types";
+import { fetchSubscriptions, replayDeadLetters } from "./backofficeApi";
+import i18n from "../i18n";
 
 type CountsState =
   | { status: "loading" }
@@ -14,25 +14,6 @@ type CountsState =
 
 // A dead letter is rare, so a few seconds late is soon enough to see one
 const REFRESH_MS = 5000;
-
-async function fetchCounts(signal: AbortSignal): Promise<Subscription[]> {
-  const response = await apiFetch("/admin/subscriptions", { signal });
-  if (!response.ok) {
-    throw httpError(i18n.t("errors.loadDeadLetterCounts"), response);
-  }
-  const messaging: Messaging = await response.json();
-  return messaging.subscriptions;
-}
-
-async function replayAll(subscription: string): Promise<ReplayRun> {
-  const response = await apiFetch(`/admin/subscriptions/${encodeURIComponent(subscription)}/replay`, {
-    method: "POST",
-  });
-  if (!response.ok) {
-    throw await responseError(response, i18n.t("errors.replayAll"));
-  }
-  return response.json();
-}
 
 // The records a subscription gave up on, which wait for a person to replay or dismiss them. Each
 // subscription with some waiting can have them all replayed at once, and each one can be dealt
@@ -57,7 +38,7 @@ export function DeadLettersView({ onError }: { onError: (message: string) => voi
 
     async function load() {
       try {
-        setState({ status: "loaded", subscriptions: await fetchCounts(controller.signal) });
+        setState({ status: "loaded", subscriptions: await fetchSubscriptions(controller.signal) });
         failed = false;
       } catch (error) {
         // Reported once, rather than on every refresh while the server is unreachable
@@ -81,7 +62,7 @@ export function DeadLettersView({ onError }: { onError: (message: string) => voi
   async function replayAllFrom(subscription: string) {
     setReplaying(true);
     try {
-      const run = await replayAll(subscription);
+      const run = await replayDeadLetters(subscription);
       setNotice(i18n.t("admin.replayRun", { subscription, ...run }));
     } catch (error) {
       onError((error as Error).message);

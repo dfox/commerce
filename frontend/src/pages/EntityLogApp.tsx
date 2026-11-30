@@ -2,52 +2,22 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ACTIONS, HEADING, INPUT, LABEL, NUMBER, TABLE, TD, TH } from "../ui/ui";
 import { useTranslation } from "react-i18next";
 import { ActionButton, buttonClass } from "../ui/ActionButton";
-import { httpError } from "../apiError";
-import { ENTITY_KINDS, EntityLink, entityTargetIn, type EntityTarget } from "../events/EntityLink";
-import type { EntityVersion, EventData } from "../events/types";
+import { ENTITY_KINDS, EntityLink, entityTargetIn } from "../events/EntityLink";
+import type { EntityTarget, EntityVersion } from "../events/types";
 import { ErrorBands, useErrorBands } from "../ui/ErrorBands";
 import { EventDetails } from "../events/EventLog";
-import i18n, { apiFetch } from "../i18n";
 import { formatMoney } from "../money";
 import { PageHeader } from "../ui/PageHeader";
-import { pagePath } from "../paging";
 import { ShowMore } from "../ui/ShowMore";
 import { usePagedList } from "../usePagedList";
-import type { Page } from "../types";
+import { fetchEntityEvents, fetchEntityVersion } from "../events/eventsApi";
+import i18n from "../i18n";
 
 type VersionState =
   | { status: "loading" }
   | { status: "error"; message: string }
   // Null when nothing is left of the entity at that version, as when a cart expires
   | { status: "loaded"; entity: EntityVersion | null };
-
-function entityPath({ kind, id }: EntityTarget): string {
-  return `/admin/entities/${kind}/${encodeURIComponent(id)}`;
-}
-
-// A 404 means there's no such entity, which is worth saying plainly, since a mistyped ID is one
-async function fetchEvents(target: EntityTarget, after: string | null, signal?: AbortSignal): Promise<Page<EventData>> {
-  const response = await apiFetch(pagePath(`${entityPath(target)}/events`, after), { signal });
-  if (response.status === 404) {
-    throw new Error(i18n.t("entityLog.notFound", { kind: i18n.t(`entityLog.kindNames.${target.kind}`) }));
-  }
-  if (!response.ok) {
-    throw httpError(i18n.t("errors.loadEntityLog"), response);
-  }
-  return response.json();
-}
-
-// The version is one of the entity's own, so a 404 means nothing is left of it there
-async function fetchVersion(target: EntityTarget, version: number, signal: AbortSignal): Promise<EntityVersion | null> {
-  const response = await apiFetch(`${entityPath(target)}/versions/${version}`, { signal });
-  if (response.status === 404) {
-    return null;
-  }
-  if (!response.ok) {
-    throw httpError(i18n.t("errors.loadEntityVersion"), response);
-  }
-  return response.json();
-}
 
 /**
  * The entity log page: any entity's events, newest first, and the entity as it was straight after
@@ -100,7 +70,7 @@ function EntityHistory({ target, onError }: { target: EntityTarget; onError: (me
   const { t } = useTranslation();
   const [reloads, setReloads] = useState(0);
   const list = usePagedList(
-    (after: string | null, signal?: AbortSignal) => fetchEvents(target, after, signal),
+    (after: string | null, signal?: AbortSignal) => fetchEntityEvents(target, after, signal),
     reloads,
     onError,
   );
@@ -181,7 +151,7 @@ function VersionPanel({
     const controller = new AbortController();
     setState({ status: "loading" });
 
-    fetchVersion(target, version, controller.signal)
+    fetchEntityVersion(target, version, controller.signal)
       .then((entity) => setState({ status: "loaded", entity }))
       .catch((error: Error) => {
         if (!controller.signal.aborted) {

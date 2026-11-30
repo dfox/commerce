@@ -1,37 +1,16 @@
 import { responseError } from "../../apiError";
 import i18n, { apiFetch } from "../../i18n";
+import { savedCartId, saveCartId } from "./shopperCartId";
 import type { Cart, CartItem } from "./types";
-
-const CART_ID_KEY = "cartId";
-
-// The shopper's cart, kept in memory as well, since storage can be unavailable, for example in a
-// private window. Then the cart lasts only as long as the page.
-let shopperCartId: string | null = savedCartId();
-
-function savedCartId(): string | null {
-  try {
-    return localStorage.getItem(CART_ID_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function saveCartId(id: string) {
-  shopperCartId = id;
-  try {
-    localStorage.setItem(CART_ID_KEY, id);
-  } catch {
-    // The cart just won't outlast this page
-  }
-}
 
 /**
  * The shopper's cart. A shopper who has none yet, or whose cart is gone because it was left long
  * enough to expire, gets a new one.
  */
 export async function fetchCart(signal?: AbortSignal): Promise<Cart> {
-  if (shopperCartId !== null) {
-    const response = await apiFetch(`/cart/${shopperCartId}`, { signal });
+  const cartId = savedCartId();
+  if (cartId !== null) {
+    const response = await apiFetch(`/cart/${cartId}`, { signal });
     if (response.ok) {
       return response.json();
     }

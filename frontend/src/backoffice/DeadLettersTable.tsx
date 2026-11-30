@@ -2,39 +2,10 @@ import { useState, type FormEvent } from "react";
 import { ACTIONS, HEADING, INPUT, LABEL, TABLE, TD, TH } from "../ui/ui";
 import { useTranslation } from "react-i18next";
 import { ActionButton, buttonClass } from "../ui/ActionButton";
-import { httpError, responseError } from "../apiError";
-import i18n, { apiFetch } from "../i18n";
-import { pagePath } from "../paging";
 import { ShowMore } from "../ui/ShowMore";
 import { usePagedList } from "../usePagedList";
-import type { Page } from "../types";
-import type { DeadLetter } from "./types";
-
-async function fetchDeadLetters(after: string | null, signal?: AbortSignal): Promise<Page<DeadLetter>> {
-  const response = await apiFetch(pagePath("/admin/dead-letters", after), { signal });
-  if (!response.ok) {
-    throw httpError(i18n.t("errors.loadDeadLetters"), response);
-  }
-  return response.json();
-}
-
-async function replay(id: string): Promise<void> {
-  const response = await apiFetch(`/admin/dead-letters/${id}/replay`, { method: "POST" });
-  if (!response.ok) {
-    throw await responseError(response, i18n.t("errors.replayDeadLetter"));
-  }
-}
-
-async function dismiss(id: string, reason: string): Promise<void> {
-  const response = await apiFetch(`/admin/dead-letters/${id}/dismiss`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ reason }),
-  });
-  if (!response.ok) {
-    throw await responseError(response, i18n.t("errors.dismissDeadLetter"));
-  }
-}
+import { fetchDeadLetters, replayDeadLetter, dismissDeadLetter } from "./backofficeApi";
+import i18n from "../i18n";
 
 // Changing the version reloads the list, such as when the subscriptions count a new one. Nothing
 // is replayed without a person choosing to, since a record that failed ten times would most
@@ -131,7 +102,7 @@ export function DeadLettersTable({
                         }}
                         onSubmit={(reason) =>
                           void act(
-                            () => dismiss(deadLetter.id, reason),
+                            () => dismissDeadLetter(deadLetter.id, reason),
                             t("admin.deadLetterDismissed", { id: shortId }),
                           )
                         }
@@ -143,7 +114,7 @@ export function DeadLettersTable({
                           disabled={updating}
                           aria-label={t("admin.replayLabel", { id: shortId })}
                           onClick={() =>
-                            void act(() => replay(deadLetter.id), t("admin.deadLetterReplayed", { id: shortId }))
+                            void act(() => replayDeadLetter(deadLetter.id), t("admin.deadLetterReplayed", { id: shortId }))
                           }
                         >
                           {t("admin.replay")}

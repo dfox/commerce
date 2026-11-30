@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NUMBER, TABLE, TD, TH } from "../ui/ui";
 import { useTranslation } from "react-i18next";
 import { EntityLink } from "./EntityLink";
+import { openEvents } from "./eventsApi";
 import { formatMoney } from "../money";
 import type { ConnectionStatus, EventData, LogEvent } from "./types";
 
@@ -29,7 +30,7 @@ export function EventLog() {
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
 
   useEffect(() => {
-    const source = new EventSource("/events");
+    const source = openEvents();
 
     source.onopen = () => setStatus("connected");
     source.onerror = () =>

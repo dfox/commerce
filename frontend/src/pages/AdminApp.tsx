@@ -2,16 +2,14 @@ import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton, buttonClass } from "../ui/ActionButton";
 import { AttributeFields } from "../catalog/attribute/AttributeFields";
-import { attributeInputs, fetchEveryAttribute } from "../catalog/attribute/attributes";
+import { attributeInputs } from "../catalog/attribute/attributes";
 import { AttributesTable } from "../catalog/attribute/AttributesTable";
-import { fetchFacets } from "../catalog/search/facets";
-import { httpError, InvalidProductError, responseError } from "../apiError";
+import { InvalidProductError } from "../apiError";
 import { ErrorBands, useErrorBands } from "../ui/ErrorBands";
-import i18n, { apiFetch, DEFAULT_LANGUAGE, LANGUAGES } from "../i18n";
+import i18n, { DEFAULT_LANGUAGE, LANGUAGES } from "../i18n";
 import { formatMoney, formatMoneyInput, parseMoneyInput } from "../money";
 import { OrdersTable } from "../sales/order/OrdersTable";
 import { ProductPhoto } from "../catalog/photo/ProductPhoto";
-import { pagePath } from "../paging";
 import { PageHeader } from "../ui/PageHeader";
 import { Pager } from "../ui/Pager";
 import { ProductHistory } from "../backoffice/ProductHistory";
@@ -28,8 +26,12 @@ import { HOME_SHOWCASE } from "../catalog/showcase/showcase";
 import { useShowcase, type ShowcaseState } from "../catalog/showcase/useShowcase";
 import { usePages } from "../usePages";
 import type { Attribute, ProductAttributeInput } from "../catalog/attribute/types";
-import type { FieldProblem, Page } from "../types";
+import type { FieldProblem } from "../types";
 import type { AdminProduct, ProductText, Translations } from "../catalog/product/types";
+import { fetchEveryAttribute } from "../catalog/attribute/attributeApi";
+import { fetchFacets, rebuildSearch } from "../catalog/search/searchApi";
+import { fetchAdminProducts, fetchAdminProduct, createProduct, updateProduct, addPhoto, removePhoto, reorderPhotos, changeStock } from "../catalog/product/adminProductApi";
+import { uploadPhoto } from "../catalog/photo/photoApi";
 
 // What prices are typed in, because the server sets the currency of a new price
 const STORE_CURRENCY = "USD";
@@ -37,113 +39,6 @@ const STORE_CURRENCY = "USD";
 type Selection = { kind: "edit"; id: string } | { kind: "new" } | null;
 
 type RunAction = (action: () => Promise<void>) => Promise<void>;
-
-type ProductFields = {
-  translations: Translations;
-  attributes: ProductAttributeInput[];
-  // A decimal string, such as "19.99"
-  price: string;
-};
-
-async function fetchProducts(
-  after: string | null,
-  query: string,
-  signal?: AbortSignal,
-): Promise<Page<AdminProduct>> {
-  const response = await apiFetch(pagePath("/admin/products", after, query), { signal });
-  if (!response.ok) {
-    throw httpError(i18n.t("errors.loadProducts"), response);
-  }
-  return response.json();
-}
-
-// The product being edited can be on a page that isn't showing, so it's loaded on its own
-async function fetchProduct(id: string, signal?: AbortSignal): Promise<AdminProduct> {
-  const response = await apiFetch(`/admin/products/${id}`, { signal });
-  if (!response.ok) {
-    throw httpError(i18n.t("errors.loadProducts"), response);
-  }
-  return response.json();
-}
-
-// The search is kept up from the products topic, so writing it again from there puts right one
-// that has fallen out of step
-async function rebuildSearch(): Promise<void> {
-  const response = await apiFetch("/admin/search/rebuild", { method: "POST" });
-  if (!response.ok) {
-    throw httpError(i18n.t("errors.rebuildSearch"), response);
-  }
-}
-
-async function sendProduct(
-  method: string,
-  path: string,
-  body: unknown,
-  fallback: string,
-): Promise<AdminProduct> {
-  const response = await apiFetch(path, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    throw await responseError(response, fallback);
-  }
-  return response.json();
-}
-
-function createProduct(sku: string, fields: ProductFields): Promise<AdminProduct> {
-  return sendProduct("POST", "/admin/products", { sku, ...fields }, i18n.t("errors.createProduct"));
-}
-
-function updateProduct(id: string, version: number, fields: ProductFields): Promise<AdminProduct> {
-  return sendProduct(
-    "PUT",
-    `/admin/products/${id}`,
-    { version, ...fields },
-    i18n.t("errors.updateProduct"),
-  );
-}
-
-// The file goes as it is, and the server judges its type from its bytes
-async function uploadPhoto(file: File): Promise<string> {
-  const response = await apiFetch("/admin/photos", {
-    method: "POST",
-    headers: { "Content-Type": file.type || "application/octet-stream" },
-    body: file,
-  });
-  if (!response.ok) {
-    throw await responseError(response, i18n.t("errors.uploadPhoto"));
-  }
-  const uploaded: { id: string } = await response.json();
-  return uploaded.id;
-}
-
-function addPhoto(id: string, version: number, photoId: string): Promise<AdminProduct> {
-  return sendProduct("POST", `/admin/products/${id}/photos`, { version, photoId }, i18n.t("errors.addPhoto"));
-}
-
-function removePhoto(id: string, version: number, photoId: string): Promise<AdminProduct> {
-  return sendProduct(
-    "POST",
-    `/admin/products/${id}/photos/${photoId}/remove`,
-    { version },
-    i18n.t("errors.removePhoto"),
-  );
-}
-
-function reorderPhotos(id: string, version: number, photos: string[]): Promise<AdminProduct> {
-  return sendProduct("PUT", `/admin/products/${id}/photos`, { version, photos }, i18n.t("errors.reorderPhotos"));
-}
-
-function changeStock(id: string, change: "receive" | "remove", quantity: number): Promise<AdminProduct> {
-  return sendProduct(
-    "POST",
-    `/admin/products/${id}/stock/${change}`,
-    { quantity },
-    i18n.t("errors.changeStock"),
-  );
-}
 
 export function AdminApp() {
   const { t } = useTranslation();
@@ -158,7 +53,7 @@ export function AdminApp() {
   }, [t]);
 
   const [query, setQuery] = useState("");
-  const products = usePages((after, signal) => fetchProducts(after, query, signal), 0, showError, query);
+  const products = usePages((after, signal) => fetchAdminProducts(after, query, signal), 0, showError, query);
   const { state } = products;
   const productTableRef = useRef<HTMLTableElement>(null);
   const showcase = useShowcase(HOME_SHOWCASE);
@@ -170,7 +65,7 @@ export function AdminApp() {
     }
     const controller = new AbortController();
 
-    fetchProduct(selectedId, controller.signal)
+    fetchAdminProduct(selectedId, controller.signal)
       .then(setSelected)
       .catch((error: Error) => {
         if (!controller.signal.aborted) {
@@ -195,7 +90,7 @@ export function AdminApp() {
     try {
       await Promise.all([
         products.reload(),
-        selectedId === null ? null : fetchProduct(selectedId).then(setSelected),
+        selectedId === null ? null : fetchAdminProduct(selectedId).then(setSelected),
         showcase.reload(),
       ]);
     } catch (error) {

@@ -1,11 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../ui/ActionButton";
-import { httpError } from "../apiError";
-import { addCartItem } from "../sales/cart/cart";
-import { startCheckout } from "../sales/checkout/checkout";
+import { addCartItem } from "../sales/cart/cartApi";
 import { ErrorBands, useErrorBands } from "../ui/ErrorBands";
-import i18n, { apiFetch } from "../i18n";
 import { formatMoney } from "../money";
 import { FamilyOptions } from "../catalog/family/FamilyOptions";
 import { productPath } from "../catalog/product/product";
@@ -16,24 +13,15 @@ import { useAdded } from "../sales/cart/useAdded";
 import { useShopperCart } from "../sales/cart/useShopperCart";
 import type { Photo } from "../catalog/photo/types";
 import type { ProductDetails } from "../catalog/product/types";
+import { startCheckout } from "../sales/checkout/checkoutApi";
+import { fetchProductDetails } from "../catalog/product/productApi";
+import i18n from "../i18n";
 
 type ProductState =
   | { status: "loading" }
   | { status: "error"; message: string }
   | { status: "notFound" }
   | { status: "loaded"; product: ProductDetails };
-
-/** The product, or null if there's none with that ID, which a link can still name */
-async function fetchProductDetails(id: string, signal?: AbortSignal): Promise<ProductDetails | null> {
-  const response = await apiFetch(`/products/${encodeURIComponent(id)}`, { signal });
-  if (response.status === 404 || response.status === 400) {
-    return null;
-  }
-  if (!response.ok) {
-    throw httpError(i18n.t("errors.loadProduct"), response);
-  }
-  return response.json();
-}
 
 /**
  * A product's own page, at `product.html?id=…`: its photos, price, what's left, description and

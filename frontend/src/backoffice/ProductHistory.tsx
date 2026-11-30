@@ -1,23 +1,13 @@
 import { useTranslation } from "react-i18next";
 import { HEADING, PANEL } from "../ui/ui";
-import { httpError } from "../apiError";
 import { entityLogPath } from "../events/EntityLink";
-import i18n, { apiFetch } from "../i18n";
 import { formatMoney } from "../money";
-import { pagePath } from "../paging";
 import { describeChange } from "../catalog/product/productChange";
 import { ShowMore } from "../ui/ShowMore";
 import { usePagedList } from "../usePagedList";
-import type { Page } from "../types";
 import type { ProductVersion } from "./types";
-
-async function fetchHistory(productId: string, after: string | null, signal?: AbortSignal): Promise<Page<ProductVersion>> {
-  const response = await apiFetch(pagePath(`/admin/products/${productId}/history`, after), { signal });
-  if (!response.ok) {
-    throw httpError(i18n.t("errors.loadHistory"), response);
-  }
-  return response.json();
-}
+import { fetchProductHistory } from "./backofficeApi";
+import i18n from "../i18n";
 
 // The server gives the latest version first, a page at a time. Changing the version reloads it,
 // because a save has added one, and another product is another list, so it starts again.
@@ -32,7 +22,7 @@ export function ProductHistory({
 }) {
   const { t } = useTranslation();
   const list = usePagedList(
-    (after: string | null, signal?: AbortSignal) => fetchHistory(productId, after, signal),
+    (after: string | null, signal?: AbortSignal) => fetchProductHistory(productId, after, signal),
     version,
     onError,
     productId,

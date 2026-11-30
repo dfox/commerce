@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { addCartItem } from "../sales/cart/cart";
-import { startCheckout } from "../sales/checkout/checkout";
+import { addCartItem } from "../sales/cart/cartApi";
 import { ErrorBands, useErrorBands } from "../ui/ErrorBands";
 import { FeaturedCarousel } from "../catalog/showcase/FeaturedCarousel";
 import { CART_PAGE } from "../sales/cart/MiniCart";
@@ -12,6 +11,7 @@ import { useShopperCart } from "../sales/cart/useShopperCart";
 import { useAdded } from "../sales/cart/useAdded";
 import { useShowcase } from "../catalog/showcase/useShowcase";
 import type { Picked } from "../catalog/search/types";
+import { startCheckout } from "../sales/checkout/checkoutApi";
 
 export function App() {
   const { t } = useTranslation();

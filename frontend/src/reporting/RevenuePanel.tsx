@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { HEADING } from "../ui/ui";
 import { useTranslation } from "react-i18next";
 import { formatMoney } from "../money";
+import { openRevenue } from "./reportingApi";
 import type { ConnectionStatus } from "../events/types";
 import type { Money } from "../types";
 
@@ -13,7 +14,7 @@ export function RevenuePanel({ onChange }: { onChange: () => void }) {
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
 
   useEffect(() => {
-    const source = new EventSource("/admin/revenue");
+    const source = openRevenue();
 
     source.onopen = () => setStatus("connected");
     source.onerror = () =>

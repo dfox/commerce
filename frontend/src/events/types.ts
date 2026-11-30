@@ -235,3 +235,8 @@ type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
 export type EventData = WithoutId<LogEvent>;
 
 export type ConnectionStatus = "connecting" | "connected" | "disconnected";
+
+// The kinds of entity whose log the server gives, as they're named in its paths
+export type EntityKind = "products" | "attributes" | "families" | "showcases" | "carts" | "checkouts" | "orders" | "reservations";
+
+export type EntityTarget = { kind: EntityKind; id: string };

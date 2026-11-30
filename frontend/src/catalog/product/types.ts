@@ -1,6 +1,6 @@
 import type { Money } from "../../types";
 import type { Photo } from "../photo/types";
-import type { ProductAttribute } from "../attribute/types";
+import type { ProductAttribute, ProductAttributeInput } from "../attribute/types";
 import type { FamilyDetails } from "../family/types";
 
 // Matches Product.kt on the server: a product as the shop shows it, with how many can still be
@@ -56,4 +56,11 @@ export type AdminProduct = {
   photos: Photo[];
   // The family it's in, if it's in one
   familyId: string | null;
+};
+
+export type ProductFields = {
+  translations: Translations;
+  attributes: ProductAttributeInput[];
+  // A decimal string, such as "19.99"
+  price: string;
 };

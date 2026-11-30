@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../../ui/ActionButton";
-import { addFamilyProduct, addFamilyVariant, changeFamilyAttributes, createFamily, fetchFamily, suggestedSku, toggled, updateFamilyText, variantTexts } from "./adminFamilies";
+import { suggestedSku, toggled, variantTexts } from "./adminFamilies";
 import { InvalidProductError } from "../../apiError";
-import { fetchEveryAttribute } from "../attribute/attributes";
 import i18n, { LANGUAGES } from "../../i18n";
 import { formatMoney, formatMoneyInput, parseMoneyInput } from "../../money";
 import { ACTIONS, HEADING, INPUT, LABEL, PANEL } from "../../ui/ui";
 import type { AdminFamily, AdminFamilyProduct, FamilyValue } from "./types";
 import type { Attribute, ProductAttribute } from "../attribute/types";
 import type { Money } from "../../types";
+import { addFamilyProduct, addFamilyVariant, changeFamilyAttributes, createFamily, fetchFamily, updateFamilyText } from "./adminFamilyApi";
+import { fetchEveryAttribute } from "../attribute/attributeApi";
 
 /** What the panel's product has that a variant of it starts from */
 type FamilyProductSource = {

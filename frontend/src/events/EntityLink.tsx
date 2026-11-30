@@ -1,11 +1,7 @@
 import { useTranslation } from "react-i18next";
-
-// The kinds of entity whose log the server gives, as they're named in its paths
-export type EntityKind = "products" | "attributes" | "families" | "showcases" | "carts" | "checkouts" | "orders" | "reservations";
+import type { EntityKind, EntityTarget } from "./types";
 
 export const ENTITY_KINDS: EntityKind[] = ["products", "attributes", "families", "showcases", "carts", "checkouts", "orders", "reservations"];
-
-export type EntityTarget = { kind: EntityKind; id: string };
 
 // The entity log page showing `target`, which keeps it in the address so it can be bookmarked
 export function entityLogPath({ kind, id }: EntityTarget): string {

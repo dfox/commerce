@@ -2,11 +2,12 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ACTIONS, HEADING, INPUT, LABEL, NUMBER, TABLE, TD, TH } from "../../ui/ui";
 import { useTranslation } from "react-i18next";
 import { ActionButton, buttonClass } from "../../ui/ActionButton";
-import { createAttribute, editableNames, fetchAttributes, filledInNames, renameAttribute } from "./attributes";
+import { editableNames, filledInNames } from "./attributes";
 import { LANGUAGES } from "../../i18n";
 import { ShowMore } from "../../ui/ShowMore";
 import { usePagedList } from "../../usePagedList";
 import type { Attribute } from "./types";
+import { createAttribute, fetchAttributes, renameAttribute } from "./attributeApi";
 
 /**
  * The attributes products can be described by, oldest first, with a form that creates one or
