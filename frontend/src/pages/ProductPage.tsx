@@ -4,17 +4,17 @@ import { ActionButton } from "../ui/ActionButton";
 import { ErrorBands, useErrorBands } from "../ui/ErrorBands";
 import { formatMoney } from "../money";
 import { FamilyOptions } from "../catalog/family/FamilyOptions";
-import { productPath } from "../catalog/product/product";
-import { CART_PAGE } from "../sales/cart/MiniCart";
+import { productPath } from "../catalog/published/product";
+import { CART_PAGE } from "../sales/cart/cartPage";
 import { ShopHeader } from "./ShopHeader";
-import { addLabel } from "../catalog/product/ProductList";
+import { addLabel } from "../catalog/product/ProductCard";
 import { useAdded } from "../sales/cart/useAdded";
 import { useShopperCart } from "../sales/cart/useShopperCart";
 import { useLoad } from "../useLoad";
-import type { Photo } from "../catalog/photo/types";
 import type { ProductDetails } from "../catalog/product/types";
 import { fetchProductDetails } from "../catalog/product/productApi";
 import i18n from "../i18n";
+import { ProductPhotos } from "../catalog/photo/ProductPhotos";
 
 type ProductState =
   | { status: "loading" }
@@ -181,48 +181,5 @@ export function ProductPage() {
         )}
       </main>
     </>
-  );
-}
-
-/**
- * Every photo of the product, one large, with a button for each that shows it. With none, it's
- * an empty frame, which a screen reader passes over.
- */
-function ProductPhotos({ name, photos }: { name: string; photos: Photo[] }) {
-  const { t } = useTranslation();
-  const [index, setIndex] = useState(0);
-
-  if (photos.length === 0) {
-    return <span className="block aspect-square w-full bg-surface" aria-hidden="true" />;
-  }
-  // The product is read again after an action, so it can have fewer than when this was chosen
-  const shown = Math.min(index, photos.length - 1);
-  const count = photos.length;
-
-  return (
-    <div className="flex flex-col gap-4">
-      <img
-        className="aspect-square w-full bg-surface object-cover"
-        src={photos[shown].url}
-        alt={t("products.photoOf", { name: photos[shown].alt, number: shown + 1, count })}
-      />
-      {count > 1 && (
-        <ul className="m-0 grid list-none grid-cols-5 gap-3 p-0">
-          {photos.map((photo, photoIndex) => (
-            <li key={photo.id}>
-              <button
-                type="button"
-                className={`block w-full cursor-pointer border border-solid bg-transparent p-0 ${photoIndex === shown ? "border-ink" : "border-transparent"}`}
-                aria-label={t("products.showPhoto", { number: photoIndex + 1 })}
-                aria-current={photoIndex === shown ? "true" : undefined}
-                onClick={() => setIndex(photoIndex)}
-              >
-                <img className="block aspect-square w-full object-cover" src={photo.url} alt="" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
   );
 }

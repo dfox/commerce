@@ -1,6 +1,6 @@
 import type { Money } from "../../types";
 import type { Translations } from "../product/types";
-import type { ProductAttributeInput } from "../attribute/types";
+import type { ProductAttributeInput, ProductAttribute } from "../attribute/types";
 
 // Matches AdminFamily.kt on the server: a family as an admin sees it. A product hasn't joined if
 // adding it stopped part way.
@@ -47,3 +47,13 @@ export type FamilyDetails = {
 export type FamilyOption = { attributeId: string; name: string; values: string[] };
 
 export type FamilyProduct = { id: string; values: Record<string, string>; available: number };
+
+/** What the panel's product has that a variant of it starts from */
+export type FamilyProductSource = {
+  id: string;
+  version: number;
+  sku: string;
+  attributes: ProductAttribute[];
+  price: Money;
+  familyId: string | null;
+};

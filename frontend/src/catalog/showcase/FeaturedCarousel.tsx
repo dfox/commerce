@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../../ui/ActionButton";
 import { formatMoney } from "../../money";
-import { productPath } from "../product/product";
-import { addLabel } from "../product/ProductList";
+import { productPath } from "../published/product";
+import { addLabel } from "../product/ProductCard";
 import type { ShowcaseState } from "./useShowcase";
 import type { Product } from "../product/types";
 

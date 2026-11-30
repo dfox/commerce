@@ -14,6 +14,12 @@ Each area keeps its types in its own `types.ts`, apart from the code that uses t
 
 Requests are kept apart in the same way. Each area's are in its API module, named for it, such as `sales/cart/cartApi.ts`, and nothing else calls `apiFetch` or opens an event stream. A request is a small function that sends one call, or a few that always go together, as `fetchCartAndCheckout` does, and turns a failure into an error worth showing. An admin's requests for the catalog are in a module of their own, such as `adminProductApi.ts`, beside the shop's. So a component never builds a URL, and the paths the server answers on are all in one place for each area.
 
+As on the server, a context uses only what another publishes. Sales shows a product's photo and says what's changed about it, so the catalog keeps `Photo`, `ProductChange`, `describeChange`, `productPath` and `ProductPhoto` in `catalog/published`, and sales imports nothing else of the catalog's. The catalog imports nothing of sales'. Every folder may use `ui`, which knows nothing of the shop, and `events`, since the entity log is how an admin view links to an entity's history.
+
+Components come in two kinds. A UI component, in `ui` or beside its area, such as `CartItems` or `CheckoutPanel`, shows what it's given and says what was pressed, and keeps only visual state, such as whether a panel is open or what's typed in a field, with `useState`. A logic component, such as a page, gets the server's state from hooks and arranges UI components. That state goes in a reducer, which the sections below describe. Passing props down a level or two is fine. Where it goes deeper, passing rendered elements as `children` comes first, and context for something the whole page shares.
+
+`sourceRules.test.ts` checks the folders' imports and that only the API modules make requests, as [Build and test](build-and-test.md#architecture-rules) explains.
+
 Each test sits beside the file it tests, so it moves with it.
 
 ## The server is the source of truth

@@ -1,7 +1,7 @@
 import type { Money } from "../../types";
-import type { Photo } from "../photo/types";
 import type { ProductAttribute, ProductAttributeInput } from "../attribute/types";
 import type { FamilyDetails } from "../family/types";
+import type { Photo } from "../published/types";
 
 // Matches Product.kt on the server: a product as the shop shows it, with how many can still be
 // added to a cart
@@ -32,12 +32,6 @@ export type Listing = Product & {
 // Matches ProductDetails.kt on the server: a product as its own page shows it, with its attributes
 // and its family, if it's in one
 export type ProductDetails = Product & { attributes: ProductAttribute[]; family: FamilyDetails | null };
-
-// Matches ProductChange.kt on the server, which FrontendMirrorTest checks
-export type ProductChange =
-  | { type: "PRICE_CHANGED"; from: Money; to: Money }
-  | { type: "NAME_CHANGED"; from: string; to: string }
-  | { type: "DESCRIPTION_CHANGED"; from: string; to: string };
 
 export type ProductText = { name: string; description: string };
 

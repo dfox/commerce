@@ -1,20 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
-import { ActionButton, buttonClass } from "../../ui/ActionButton";
-import { formatMoney } from "../../money";
-import { productPath } from "../../catalog/product/product";
+import { useTranslation } from "react-i18next";
 import type { Added } from "./useAdded";
 import type { CartState } from "./cartState";
 import type { Checkout } from "../checkout/types";
-
-/** Where the whole cart is, with the checkout's timer and payment */
-export const CART_PAGE = "/cart.html";
+import { AddedPanel } from "./AddedPanel";
+import { CartSummaryPanel } from "./CartSummaryPanel";
 
 // Long enough to read, while short enough not to sit over the page as the shopper carries on
 const ADDED_MS = 4000;
-
-const PANEL =
-  "absolute right-0 top-full z-20 mt-4 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-4 border border-solid border-line bg-canvas p-6 text-sm font-normal normal-case tracking-normal shadow-lg";
 
 /**
  * The header's cart button, which opens a summary of the cart below it: each item's quantity and
@@ -136,90 +129,17 @@ export function MiniCart({
             ? `${t("miniCart.addedName", { name: announcedItem.name })} ${t("miniCart.count", { count })}`
             : t("miniCart.count", { count })}
       </span>
-      {showingAdded !== null && addedItem && !open && (
-        <div
+      {showingAdded !== null && addedItem && !open && cart.status === "loaded" && (
+        <AddedPanel
           ref={addedRef}
-          className={`${PANEL} motion-safe:animate-drop-in`}
-          onPointerEnter={() => setHolding(true)}
-          onPointerLeave={() => setHolding(false)}
-          onFocus={() => setHolding(true)}
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-              setHolding(false);
-            }
-          }}
-        >
-          <p className="m-0 text-xs font-medium uppercase tracking-widest text-accent">{t("miniCart.added")}</p>
-          <div className="flex items-center gap-4">
-            {addedItem.photos.length > 0 ? (
-              <img className="block aspect-square w-16 flex-none bg-surface object-cover" src={addedItem.photos[0].url} alt="" />
-            ) : (
-              <span className="block aspect-square w-16 flex-none bg-surface" />
-            )}
-            <div className="flex flex-col gap-1">
-              <a href={productPath(addedItem.productId)} className="font-medium text-ink no-underline hover:text-accent">
-                {addedItem.name}
-              </a>
-              <span className="text-muted">{t("products.countInCart", { count: addedItem.quantity })}</span>
-            </div>
-          </div>
-          {cart.status === "loaded" && (
-            <p className="m-0 border-x-0 border-b-0 border-t border-solid border-line pt-4">
-              <Trans i18nKey="checkout.total" values={{ total: formatMoney(cart.cart.total) }} components={{ strong: <strong /> }} />
-            </p>
-          )}
-          <div className="flex flex-col gap-3">
-            <a href={CART_PAGE} className={`${buttonClass("secondary")} no-underline`}>{t("miniCart.viewCart")}</a>
-            <ActionButton variant="primary" disabled={!canCheckout} onClick={onCheckout}>
-              {t("checkout.start")}
-            </ActionButton>
-          </div>
-        </div>
+          item={addedItem}
+          total={cart.cart.total}
+          canCheckout={canCheckout}
+          onCheckout={onCheckout}
+          onHold={setHolding}
+        />
       )}
-      {open && (
-        <div id={panelId} className={PANEL}>
-          <h2 className="m-0 text-xs font-medium uppercase tracking-widest text-muted">{t("cart.title")}</h2>
-          {cart.status === "loading" && <p className="m-0">{t("loading")}</p>}
-          {cart.status === "error" && <p className="m-0">{cart.message}</p>}
-          {cart.status === "loaded" && cart.cart.items.length === 0 && <p className="m-0">{t("cart.empty")}</p>}
-          {cart.status === "loaded" && cart.cart.items.length > 0 && (
-            <>
-              <ul className="m-0 flex max-h-72 list-none flex-col gap-3 overflow-y-auto p-0">
-                {cart.cart.items.map((item) => (
-                  <li key={item.productId} className="flex items-baseline gap-3">
-                    <a href={productPath(item.productId)} className="flex-1 text-ink no-underline hover:text-accent">
-                      {item.name}
-                    </a>
-                    <span className="text-muted">{t("cart.summaryQuantity", { quantity: item.quantity })}</span>
-                    <span className="whitespace-nowrap">{formatMoney(item.lineTotal)}</span>
-                  </li>
-                ))}
-              </ul>
-              {cart.cart.items.some((item) => item.changes.length > 0) && (
-                <p className="m-0 text-accent">{t("cart.summaryChanges")}</p>
-              )}
-              <p className="m-0 border-x-0 border-b-0 border-t border-solid border-line pt-4">
-                <Trans i18nKey="checkout.total" values={{ total: formatMoney(cart.cart.total) }} components={{ strong: <strong /> }} />
-              </p>
-            </>
-          )}
-          {checkout !== null ? (
-            <>
-              <p className="m-0 text-muted">{t("miniCart.checkoutOpen")}</p>
-              <a href={CART_PAGE} className={`${buttonClass("primary")} no-underline`}>{t("miniCart.continueToPayment")}</a>
-            </>
-          ) : (
-            <div className="flex flex-col gap-3">
-              <a href={CART_PAGE} className={`${buttonClass("secondary")} no-underline`}>{t("miniCart.viewCart")}</a>
-              {cart.status === "loaded" && cart.cart.items.length > 0 && (
-                <ActionButton variant="primary" disabled={!canCheckout} onClick={onCheckout}>
-                  {t("checkout.start")}
-                </ActionButton>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      {open && <CartSummaryPanel id={panelId} cart={cart} checkout={checkout} canCheckout={canCheckout} onCheckout={onCheckout} />}
     </div>
   );
 }

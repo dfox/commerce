@@ -1,6 +1,5 @@
 import type { Money } from "../../types";
-import type { Photo } from "../../catalog/photo/types";
-import type { ProductChange } from "../../catalog/product/types";
+import type { Photo, ProductChange } from "../../catalog/published/types";
 
 export type CartItem = {
   productId: string;

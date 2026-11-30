@@ -7,7 +7,7 @@ import i18n from "../i18n";
 import { OrdersTable } from "../sales/order/OrdersTable";
 import { PageHeader } from "../ui/PageHeader";
 import { Pager } from "../ui/Pager";
-import { NoProducts } from "../catalog/product/ProductList";
+import { NoProducts } from "../catalog/product/NoProducts";
 import { SearchBox } from "../catalog/search/SearchBox";
 import { RevenuePanel } from "../reporting/RevenuePanel";
 import { SalesTable } from "../reporting/SalesTable";

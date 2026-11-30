@@ -1,5 +1,5 @@
 import type { Money } from "../../types";
-import type { Photo } from "../../catalog/photo/types";
+import type { Photo } from "../../catalog/published/types";
 
 // Matches Order.kt and OrderReturn.kt on the server
 export type OrderLine = {

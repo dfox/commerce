@@ -1,5 +1,5 @@
 import type { Money } from "../types";
-import type { ProductChange } from "../catalog/product/types";
+import type { ProductChange } from "../catalog/published/types";
 
 // Matches DeadLetter.kt on the server. A waiting one is all this list shows.
 export type DeadLetter = {

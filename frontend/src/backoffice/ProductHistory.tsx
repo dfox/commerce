@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { HEADING, PANEL } from "../ui/ui";
 import { entityLogPath } from "../events/EntityLink";
 import { formatMoney } from "../money";
-import { describeChange } from "../catalog/product/productChange";
+import { describeChange } from "../catalog/published/productChange";
 import { ShowMore } from "../ui/ShowMore";
 import { usePagedList } from "../usePagedList";
 import type { ProductVersion } from "./types";

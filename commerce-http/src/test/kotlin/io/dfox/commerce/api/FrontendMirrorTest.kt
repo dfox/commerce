@@ -485,7 +485,7 @@ class FrontendMirrorTest {
             // this file fails if the frontend's copy of its type doesn't match.
             import type { ApiError, ServerFieldProblem } from "$sources/types";
             import type { EntityVersion, LogEvent } from "$sources/events/types";
-            import type { ProductChange } from "$sources/catalog/product/types";
+            import type { ProductChange } from "$sources/catalog/published/types";
 
             // Fails, naming the case, when the frontend has one that the server never sends
             type Covers<Missing extends never> = Missing;

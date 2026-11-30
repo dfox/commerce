@@ -93,7 +93,7 @@ The shop's list can be narrowed by the products' attributes. Each value picked i
 
 ## Product changes in the cart
 
-Prices and names change while things sit in carts. Each cart item has a `changes` list saying what's different about the product since it was added, in the request's language, such as `{"type":"PRICE_CHANGED","from":{"amount":"45.00","currency":"USD"},"to":{"amount":"39.00","currency":"USD"}}`. The types are `PRICE_CHANGED`, `NAME_CHANGED` and `DESCRIPTION_CHANGED`, and the list is empty if nothing has changed. `frontend/src/catalog/product/types.ts` mirrors the type, and `FrontendMirrorTest` checks that it does.
+Prices and names change while things sit in carts. Each cart item has a `changes` list saying what's different about the product since it was added, in the request's language, such as `{"type":"PRICE_CHANGED","from":{"amount":"45.00","currency":"USD"},"to":{"amount":"39.00","currency":"USD"}}`. The types are `PRICE_CHANGED`, `NAME_CHANGED` and `DESCRIPTION_CHANGED`, and the list is empty if nothing has changed. `frontend/src/catalog/published/types.ts` mirrors the type, and `FrontendMirrorTest` checks that it does.
 
 Each cart item also has the product's current `productVersion`. To dismiss the changes, the client sends that version back to `/acknowledge`. Why not have the server use the latest version? Because the price might change again between the shopper reading the cart and clicking Dismiss, and they'd never see that second change. Sending the version means only what the shopper was actually shown gets dismissed. Acknowledging a version the cart already has, or an earlier one, returns 409 `CHANGES_ALREADY_ACKNOWLEDGED`, and a version the product hasn't reached returns 400 `INVALID_PRODUCT_VERSION`.
 

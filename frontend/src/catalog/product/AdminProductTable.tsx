@@ -2,7 +2,7 @@ import type { Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../../ui/ActionButton";
 import { formatMoney } from "../../money";
-import { ProductPhoto } from "../photo/ProductPhoto";
+import { ProductPhoto } from "../published/ProductPhoto";
 import { NUMBER, TABLE, TD, TH } from "../../ui/ui";
 import type { AdminProduct } from "./types";
 

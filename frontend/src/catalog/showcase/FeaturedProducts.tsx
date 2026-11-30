@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ActionButton } from "../../ui/ActionButton";
 import { formatMoney } from "../../money";
 import { moved } from "../../moved";
-import { ProductPhoto } from "../photo/ProductPhoto";
+import { ProductPhoto } from "../published/ProductPhoto";
 import { ACTIONS, HEADING, PANEL } from "../../ui/ui";
 import type { ShowcaseState } from "./useShowcase";
 import type { Showcase } from "./types";

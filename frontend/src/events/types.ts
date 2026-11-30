@@ -1,5 +1,5 @@
 import type { Money } from "../types";
-import type { Photo } from "../catalog/photo/types";
+import type { Photo } from "../catalog/published/types";
 
 type OrderLine = {
   productId: string;
@@ -233,7 +233,6 @@ type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
 
 // An event as the server sends it, before the stream adds its id
 export type EventData = WithoutId<LogEvent>;
-
 
 // The kinds of entity whose log the server gives, as they're named in its paths
 export type EntityKind = "products" | "attributes" | "families" | "showcases" | "carts" | "checkouts" | "orders" | "reservations";

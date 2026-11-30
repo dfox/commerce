@@ -61,55 +61,7 @@ On 2026-11-17, `./gradlew integrationTest testCodeCoverageReport` measured 95.8%
 - [ ] Review what's left, and record each branch that can't be reached
 - [ ] Add the verification task and run it in CI, and describe it in `docs/build-and-test.md#coverage`, then delete this item
 
-### #105. Rules for how the frontend's code is split
-
-**In progress** · Frontend
-
-The frontend's files mix types, requests, state and markup. `cart.ts` holds the cart's wire types, its requests and the shopper's cart ID in `localStorage`. Nine components make their own requests with `apiFetch`, 20 in all, and none of that can be tested, since the tests run in Node with no DOM. `AdminApp.tsx` is 866 lines with 17 `useState`s. The backend splits each of these concerns apart, and these rules do the same for the frontend.
-
-**Decisions**
-
-- *2026-11-30:* A type used by more than one file goes in its area's `types.ts`, such as `sales/cart/types.ts`, rather than one file per type. These are mostly the frontend's copies of the server's wire types. A type that describes one file's own interface stays in that file: a component's props, and a reducer's state and events.
-- *2026-11-30:* Every request goes in its area's API module, named for it, such as `sales/cart/cartApi.ts`. Nothing else calls `apiFetch`. Code that isn't a request, such as keeping the cart ID in `localStorage`, gets a module of its own.
-- *2026-11-30:* Components are either UI components, in `ui/` or beside their area, which know nothing of the shop and take everything as props, such as a combo box, or logic components, which use hooks and arrange UI components.
-- *2026-11-30:* The line between `useState` and a reducer is the kind of state, not the kind of component. Visual state, such as whether a panel is open, the chosen tab or what's typed in a field, uses `useState`. State that reflects the server, such as a loaded cart, a list and its pages, or a request's `loading`, `error` or `loaded` status, uses `useReducer`.
-- *2026-11-30:* Passing props down is fine while it stays shallow. Where it becomes a burden, look first at composition, passing rendered elements as `children` or slots, and then at context, for something the whole page shares, such as the shopper's cart.
-- *2026-11-30:* The rules are enforced by a Node test, with the contexts' boundaries (#104).
-- *2026-11-30:* State that's one load of one thing, showing `loading`, `error` or `loaded`, shares one reducer, `LoadState` with its `Loaded` and `LoadFailed` events, and a `useLoad` hook that reads it, rather than a reducer per area. An area writes its own reducer only where its state has more to it, as the cart's does.
-- *2026-11-30:* A wire type moves to `types.ts` even while only one file uses it, since its requests will move to an API module. A type that describes one hook's or component's own interface stays with it even where another file uses it, such as `CartState` or `Pages`. What the whole frontend shares, such as `Money`, `Page` and `ApiError`, goes in the root's `types.ts`.
-
-**Direction**
-
-A reducer is the frontend's `applyEvent`: a pure function from state and event to a new state, so it can be tested in Node. Its events are past tense and say what the client saw, such as `CartLoaded`, `CartLoadFailed` or `PageAppended`, in a union it switches on exhaustively. The command side is an async function in a hook, which makes the request and then dispatches what happened, so the reducer never does I/O. A reducer only stores what the server sent, and never works out quantities or money, since that would be predicting state (see [The server is the source of truth](docs/frontend.md#the-server-is-the-source-of-truth)). A reducer, its state and its events go in their own module, such as `sales/cart/cartState.ts`, with a test beside it, and a hook such as `useShopperCart` owns the reducer and its commands, so a logic component only calls the hook. As with `LoadState`, an action that runs and then reloads shares `ActionState` and `useAction`, which `AdminApp`'s `runAction` can use too.
-
-**Steps**
-
-- [x] Move each area's types into its `types.ts`, and point `FrontendMirrorTest` at them
-- [x] Move every request into its area's API module
-- [x] Give the cart a reducer and split its components, as the example the rest follow
-- [x] Do the same for the other shop pages, the backoffice and the event logs, and `AdminApp.tsx` last, splitting it as it goes
-  - [x] The shop: `ProductPage`'s product, `useShowcase` and `useFacets`
-  - [x] The shared lists, `usePages` and `usePagedList`
-  - [x] The backoffice: dead letters, orders, sales, revenue, attributes and families
-  - [x] The event logs: `EventLog` and `EntityLogApp`
-  - [x] `AdminApp.tsx`, split into components as it goes
-- [ ] Add the rules to `docs/frontend.md` and `CLAUDE.md`'s frontend prompt, and enforce them (#104), then delete this item
-
 ## Planned and proposed
-
-### #104. Rules for the frontend that a test checks
-
-**Planned** · Frontend
-
-Nothing checks the frontend's structure, as `SourceRulesTest` does the server's. A Node test, beside the frontend's other tests, could read each file's imports and check them.
-
-- A context imports only its own files, the shared root, `ui/` and what other contexts may use, following [the context map](docs/contexts.md). Most imports already follow it: the catalog never imports sales, and sales imports only products, photos and product changes from the catalog. `pages/` may import anything.
-- Only an area's API module calls `apiFetch` (#105).
-- `ui/` imports nothing from a context.
-
-**Decisions**
-
-- *2026-11-30:* The rules of #105 are enforced here, with the contexts' boundaries.
 
 ### #80. Who acted
 

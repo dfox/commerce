@@ -2,8 +2,8 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../../ui/ActionButton";
 import { formatMoney } from "../../money";
-import { describeChange } from "../../catalog/product/productChange";
-import { productPath } from "../../catalog/product/product";
+import { describeChange } from "../../catalog/published/productChange";
+import { productPath } from "../../catalog/published/product";
 import type { CartItem } from "./types";
 
 /**
