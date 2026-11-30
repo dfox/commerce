@@ -85,7 +85,7 @@ A reducer is the frontend's `applyEvent`: a pure function from state and event t
 
 - [x] Move each area's types into its `types.ts`, and point `FrontendMirrorTest` at them
 - [x] Move every request into its area's API module
-- [ ] Give the cart a reducer and split its components, as the example the rest follow
+- [x] Give the cart a reducer and split its components, as the example the rest follow
 - [ ] Do the same for the other shop pages, the backoffice and the event logs, and `AdminApp.tsx` last, splitting it as it goes
 - [ ] Add the rules to `docs/frontend.md` and `CLAUDE.md`'s frontend prompt, and enforce them (#104), then delete this item
 

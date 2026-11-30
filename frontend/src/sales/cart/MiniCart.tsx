@@ -4,7 +4,7 @@ import { ActionButton, buttonClass } from "../../ui/ActionButton";
 import { formatMoney } from "../../money";
 import { productPath } from "../../catalog/product/product";
 import type { Added } from "./useAdded";
-import type { CartState } from "./useShopperCart";
+import type { CartState } from "./cartState";
 import type { Checkout } from "../checkout/types";
 
 /** Where the whole cart is, with the checkout's timer and payment */

@@ -3,7 +3,7 @@ import { LanguageSwitcher } from "../ui/LanguageSwitcher";
 import { MiniCart } from "../sales/cart/MiniCart";
 import { SEARCH_INPUT, SearchBox } from "../catalog/search/SearchBox";
 import type { Added } from "../sales/cart/useAdded";
-import type { CartState } from "../sales/cart/useShopperCart";
+import type { CartState } from "../sales/cart/cartState";
 import type { Checkout } from "../sales/checkout/types";
 
 const LINK = "text-ink no-underline hover:text-accent";

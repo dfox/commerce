@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../ui/ActionButton";
-import { addCartItem } from "../sales/cart/cartApi";
 import { ErrorBands, useErrorBands } from "../ui/ErrorBands";
 import { formatMoney } from "../money";
 import { FamilyOptions } from "../catalog/family/FamilyOptions";
@@ -13,7 +12,6 @@ import { useAdded } from "../sales/cart/useAdded";
 import { useShopperCart } from "../sales/cart/useShopperCart";
 import type { Photo } from "../catalog/photo/types";
 import type { ProductDetails } from "../catalog/product/types";
-import { startCheckout } from "../sales/checkout/checkoutApi";
 import { fetchProductDetails } from "../catalog/product/productApi";
 import i18n from "../i18n";
 
@@ -35,11 +33,14 @@ export function ProductPage() {
   const [id, setId] = useState(() => new URLSearchParams(window.location.search).get("id") ?? "");
   const [state, setState] = useState<ProductState>({ status: "loading" });
   const [quantity, setQuantity] = useState("1");
-  const [updating, setUpdating] = useState(false);
   const { errors, showError, dismissError } = useErrorBands();
-  const shopper = useShopperCart(showError);
+  // What's left of the product may have changed with the cart
+  const shopper = useShopperCart(showError, async () => {
+    const reloaded = await fetchProductDetails(id);
+    setState(reloaded === null ? { status: "notFound" } : { status: "loaded", product: reloaded });
+  });
   const { added, recentlyAdded, markAdded } = useAdded();
-  const cart = shopper.state;
+  const { cart } = shopper;
 
   useEffect(() => {
     document.title = state.status === "loaded" ? state.product.name : t("pageTitle");
@@ -59,28 +60,24 @@ export function ProductPage() {
     return () => controller.abort();
   }, [id, i18n.language]);
 
-  // Reloads the product and the cart whether or not the action worked, since a failure usually
-  // means that the page was out of date. Says whether the action worked and the page was brought
-  // up to date after it.
-  async function runAction(action: () => Promise<void>): Promise<boolean> {
-    setUpdating(true);
-    let worked = true;
-    try {
-      await action();
-    } catch (error) {
-      worked = false;
-      showError((error as Error).message);
+  /** Adds as many of the product as were typed, and shows that it was added once the cart has it */
+  async function add(productId: string) {
+    const count = Number(quantity);
+    if (!Number.isInteger(count)) {
+      showError(i18n.t("errors.invalidQuantity", { quantity }));
+      return;
     }
-    try {
-      const [reloaded] = await Promise.all([fetchProductDetails(id), shopper.reload()]);
-      setState(reloaded === null ? { status: "notFound" } : { status: "loaded", product: reloaded });
-    } catch (error) {
-      worked = false;
-      showError((error as Error).message);
-    } finally {
-      setUpdating(false);
+    if (await shopper.addItem(productId, count)) {
+      setQuantity("1");
+      markAdded(productId);
     }
-    return worked;
+  }
+
+  // The checkout's timer and payment are on the cart's page, which it opens once it starts
+  async function checkOut() {
+    if (await shopper.startCheckout()) {
+      window.location.assign(CART_PAGE);
+    }
   }
 
   /** Shows another of the family's products. The one showing stays until it's loaded, so focus isn't lost. */
@@ -104,17 +101,8 @@ export function ProductPage() {
         added={added}
         cart={cart}
         checkout={shopper.checkout}
-        canCheckout={!updating && cart.status === "loaded" && shopper.checkout === null}
-        // The checkout's timer and payment are on the cart's page, which it opens once it starts
-        onCheckout={() => {
-          if (cart.status === "loaded") {
-            const cartId = cart.cart.id;
-            void runAction(async () => {
-              await startCheckout(cartId);
-              window.location.assign(CART_PAGE);
-            });
-          }
-        }}
+        canCheckout={shopper.canChange}
+        onCheckout={() => void checkOut()}
       />
       <main className="mx-auto block h-auto max-w-7xl px-4 py-8 sm:px-6">
         <nav aria-label={t("productPage.breadcrumb")} className="mb-8 text-xs font-medium uppercase tracking-widest text-muted">
@@ -147,7 +135,7 @@ export function ProductPage() {
                 <FamilyOptions
                   family={state.product.family}
                   productId={state.product.id}
-                  disabled={updating || choosing}
+                  disabled={shopper.updating || choosing}
                   onChoose={choose}
                 />
               )}
@@ -178,26 +166,9 @@ export function ProductPage() {
                   <ActionButton
                     variant="primary"
                     // The server would reject more than is available, and it still decides
-                    disabled={updating || choosing || cart.status !== "loaded" || shopper.checkout !== null || inCart >= state.product.available}
+                    disabled={!shopper.canChange || choosing || inCart >= state.product.available}
                     aria-label={addLabel(state.product.name, recentlyAdded === state.product.id)}
-                    onClick={() => {
-                      if (cart.status === "loaded" && state.status === "loaded") {
-                        const cartId = cart.cart.id;
-                        const product = state.product;
-                        void runAction(async () => {
-                          const count = Number(quantity);
-                          if (!Number.isInteger(count)) {
-                            throw new Error(i18n.t("errors.invalidQuantity", { quantity }));
-                          }
-                          await addCartItem(cartId, product.id, count);
-                          setQuantity("1");
-                        }).then((worked) => {
-                          if (worked) {
-                            markAdded(product.id);
-                          }
-                        });
-                      }
-                    }}
+                    onClick={() => void add(state.product.id)}
                   >
                     {recentlyAdded === state.product.id ? t("products.added") : t("products.addToCart")}
                   </ActionButton>
