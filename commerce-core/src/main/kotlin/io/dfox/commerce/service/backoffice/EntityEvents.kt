@@ -23,19 +23,67 @@ import io.dfox.commerce.domain.sales.published.OrderId
  * not for serving shoppers. Each is empty for an entity that has had no events.
  */
 interface EntityEvents {
+    /**
+     * Finds every event a product has had.
+     *
+     * @param id the product's ID
+     * @return its events, oldest first, or an empty list if it has had none
+     */
     suspend fun findProductEvents(id: ProductId): List<ProductEvent>
 
+    /**
+     * Finds every event an attribute has had.
+     *
+     * @param id the attribute's ID
+     * @return its events, oldest first, or an empty list if it has had none
+     */
     suspend fun findAttributeEvents(id: AttributeId): List<AttributeEvent>
 
+    /**
+     * Finds every event a family has had.
+     *
+     * @param id the family's ID
+     * @return its events, oldest first, or an empty list if it has had none
+     */
     suspend fun findProductFamilyEvents(id: ProductFamilyId): List<ProductFamilyEvent>
 
+    /**
+     * Finds every event a showcase has had.
+     *
+     * @param id the showcase's ID
+     * @return its events, oldest first, or an empty list if it has had none
+     */
     suspend fun findShowcaseEvents(id: ShowcaseId): List<ShowcaseEvent>
 
+    /**
+     * Finds every event a cart has had.
+     *
+     * @param id the cart's ID
+     * @return its events, oldest first, or an empty list if it has had none
+     */
     suspend fun findCartEvents(id: CartId): List<CartEvent>
 
+    /**
+     * Finds every event a checkout has had.
+     *
+     * @param id the checkout's ID
+     * @return its events, oldest first, or an empty list if it has had none
+     */
     suspend fun findCheckoutEvents(id: CheckoutId): List<CheckoutEvent>
 
+    /**
+     * Finds every event an order has had.
+     *
+     * @param id the order's ID
+     * @return its events, oldest first, or an empty list if it has had none
+     */
     suspend fun findOrderEvents(id: OrderId): List<OrderEvent>
 
+    /**
+     * Finds every event a reservation has had.
+     *
+     * @param id the reservation's ID
+     * @return its events, oldest first, or an empty list if it has had none
+     */
     suspend fun findReservationEvents(id: ReservationId): List<ReservationEvent>
 }

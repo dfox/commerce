@@ -18,10 +18,17 @@ import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.published.Sku
 
 /**
- * What was bought, as it was at the time, so that later changes to the product don't alter it. It
- * keeps every translation, so that it can be shown in any language afterwards. [photo] is the
- * product's main photo then, or null if it had none, and a photo is never deleted, so it can always
- * be shown.
+ * Some of one product that was bought, as it was at the time, so that later changes to the product
+ * don't alter it.
+ *
+ * @property productId the product
+ * @property sku its SKU then
+ * @property translations its text then, in every language, so that it can be shown in any language
+ * afterwards
+ * @property quantity how many
+ * @property unitPrice what the shopper paid for each
+ * @property photo its main photo then, or null if it had none. A photo is never deleted, so it can
+ * always be shown.
  */
 data class OrderLine(
     val productId: ProductId,
@@ -37,14 +44,22 @@ data class OrderLine(
         }
     }
 
+    /** What the line cost */
     val lineTotal: Money
         get() = unitPrice * quantity
 }
 
 /**
- * A completed purchase. An order's ID is the ID of the checkout that it came from. [captureId] is
- * the payment that took its money, and [returns] are the items that have come back since, in the
- * order they were started.
+ * A completed purchase, and what has come back from it since. An order's ID is the ID of the
+ * checkout that it came from.
+ *
+ * @property id the order's ID
+ * @property version the sequence number of its latest event
+ * @property cartId the cart it was bought from
+ * @property placedAt when it was placed
+ * @property lines what was bought
+ * @property captureId the payment that took its money, which a refund goes back through
+ * @property returns the items that have come back since, in the order they were started
  */
 @ConsistentCopyVisibility
 data class Order private constructor(
@@ -62,6 +77,7 @@ data class Order private constructor(
         }
     }
 
+    /** What the shopper paid */
     val total: Money
         get() = lines.map { it.lineTotal }.reduce(Money::plus)
 
@@ -72,8 +88,25 @@ data class Order private constructor(
             .map { it.amount }
             .fold(Money.zero(total.currency), Money::plus)
 
+    /** Makes orders, from their events or from what a store kept */
     companion object {
-        fun place(id: OrderId, cartId: CartId, lines: List<OrderLine>, captureId: String, placedAt: Instant) =
+        /**
+         * Places an order for a checkout that was paid for.
+         *
+         * @param id the order's ID, which is the checkout's
+         * @param cartId the cart it was bought from
+         * @param lines what was bought
+         * @param captureId the payment that took its money
+         * @param placedAt when it was placed
+         * @return the event that places it, for the repository to save
+         */
+        fun place(
+            id: OrderId,
+            cartId: CartId,
+            lines: List<OrderLine>,
+            captureId: String,
+            placedAt: Instant
+        ): OrderPlaced =
             OrderPlaced(
                 orderId = id,
                 createdAt = placedAt,
@@ -82,7 +115,13 @@ data class Order private constructor(
                 captureId
             )
 
-        fun applyPlaced(event: OrderPlaced) =
+        /**
+         * Turns an order's placing into the order.
+         *
+         * @param event the order's placing
+         * @return the order, with no returns
+         */
+        fun applyPlaced(event: OrderPlaced): Order =
             Order(
                 id = event.orderId,
                 version = 0,
@@ -94,9 +133,10 @@ data class Order private constructor(
             )
 
         /**
-         * The order as [events] leave it, which is how a past version is loaded. Null if
-         * there are no events.
+         * Rebuilds an order from its events, which is how a past version is loaded.
          *
+         * @param events the order's events, from its placing, in order
+         * @return the order as [events] leave it, or null if there are none
          * @throws IllegalStateException if the events don't start with [OrderPlaced] and follow on
          */
         fun replay(events: List<OrderEvent>): Order? {
@@ -108,8 +148,20 @@ data class Order private constructor(
         }
 
         /**
-         * An order a store kept, from the properties of one it saved. Only stores may call this
-         * (enforced by SourceRulesTest), since everything else changes an order through its events.
+         * Rebuilds an order that a store kept, from the properties of the one it saved. Only stores
+         * may call this (enforced by SourceRulesTest), since everything else changes an order
+         * through its events.
+         *
+         * @param id the order's ID
+         * @param version the sequence number of its latest event
+         * @param cartId the cart it was bought from
+         * @param placedAt when it was placed
+         * @param lines what was bought
+         * @param captureId the payment that took its money
+         * @param returns what has come back since
+         * @return the order
+         * @throws IllegalArgumentException if what was kept isn't a valid order, which only
+         * corrupted state could cause
          */
         fun restore(
             id: OrderId,
@@ -136,8 +188,11 @@ data class Order private constructor(
     }
 
     /**
-     * How many of the product can still come back. Every return counts, even one whose refund
+     * Counts how many of a product can still come back. Every return counts, even one whose refund
      * failed, because its items came back anyway.
+     *
+     * @param productId the product
+     * @return how many were bought, less how many have come back
      */
     fun returnableQuantity(productId: ProductId): Int {
         val bought = lines.filter { it.productId == productId }.sumOf { it.quantity }
@@ -145,21 +200,35 @@ data class Order private constructor(
         return bought - returned
     }
 
+    /**
+     * Finds one of the order's returns.
+     *
+     * @param returnId the return
+     * @return the return, or null if the order doesn't have it
+     */
     fun findReturn(returnId: ReturnId): OrderReturn? = returns.find { it.id == returnId }
 
     /**
-     * The ID of the return that the request [requestId] starts on this order. The same request
-     * always gets the same one, so a request that's sent again is recognised, and another order's
-     * request can't get it, so a caller can't reuse another order's return.
+     * Makes the ID of the return that a request starts on this order. The same request always gets
+     * the same one, so a request that's sent again is recognised, and another order's request can't
+     * get it, so a caller can't reuse another order's return.
+     *
+     * @param requestId the caller's ID for the request
+     * @return the return's ID
      */
     fun returnIdFor(requestId: Uuid): ReturnId =
         ReturnId(UUID.nameUUIDFromBytes("$id:$requestId".toByteArray()).toKotlinUuid())
 
     /**
-     * Accepts a return of [quantities] of each product under [returnId], refunded at the prices
-     * this order paid. A return already started under [returnId] is refused with
-     * [ReturnAlreadyStarted] if it has the same items, as when a request is sent again, and with
-     * [ReturnRequestReused] if not. Otherwise the first problem found is reported.
+     * Accepts a return, refunded at the prices this order paid. A return already started under
+     * [returnId] is refused with [ReturnAlreadyStarted] if it has the same items, as when a request
+     * is sent again, and with [ReturnRequestReused] if not. Otherwise the first problem found is
+     * reported.
+     *
+     * @param returnId the return's ID, from [returnIdFor]
+     * @param quantities how many of each product come back
+     * @param at when it was accepted
+     * @return the [OrderEvent] saying what changed, or an [OrderError] saying why it can't
      */
     fun startReturn(
         returnId: ReturnId,
@@ -195,7 +264,13 @@ data class Order private constructor(
         }
     }
 
-    /** Records that the return's items are back in stock, which follows starting it */
+    /**
+     * Records that a return's items are back in stock, which follows starting it.
+     *
+     * @param returnId the return
+     * @param at when they came back
+     * @return the [OrderEvent] saying what changed, or an [OrderError] saying why it can't
+     */
     fun recordRestocked(returnId: ReturnId, at: Instant): Result<OrderEvent, OrderError> =
         returnAt(returnId, ReturnStatus.Started).map { orderReturn ->
             ReturnRestocked(
@@ -208,7 +283,14 @@ data class Order private constructor(
             )
         }
 
-    /** Records that the return's money went back to the card, which follows restocking it */
+    /**
+     * Records that a return's money went back to the card, which follows restocking it.
+     *
+     * @param returnId the return
+     * @param refundId the payment processor's ID for the refund
+     * @param at when it was refunded
+     * @return the [OrderEvent] saying what changed, or an [OrderError] saying why it can't
+     */
     fun recordRefunded(returnId: ReturnId, refundId: String, at: Instant): Result<OrderEvent, OrderError> =
         returnAt(returnId, ReturnStatus.Restocked).map { orderReturn ->
             ReturnRefunded(
@@ -221,7 +303,14 @@ data class Order private constructor(
             )
         }
 
-    /** Records that the processor refused the refund for good, which follows restocking it */
+    /**
+     * Records that the payment processor refused a return's refund for good, which follows
+     * restocking it.
+     *
+     * @param returnId the return
+     * @param at when it was refused
+     * @return the [OrderEvent] saying what changed, or an [OrderError] saying why it can't
+     */
     fun recordRefundFailed(returnId: ReturnId, at: Instant): Result<OrderEvent, OrderError> =
         returnAt(returnId, ReturnStatus.Restocked).map {
             ReturnRefundFailed(
@@ -232,6 +321,15 @@ data class Order private constructor(
             )
         }
 
+    /**
+     * Applies one of the order's events, which is how it changes, both live and when its events are
+     * replayed.
+     *
+     * @param event the event, which must be the order's next
+     * @return the order after the event
+     * @throws IllegalStateException if the event is another order's, isn't the next, or could only
+     * come from a bug, such as returning more than was bought
+     */
     fun applyEvent(event: OrderEvent): Order {
         if (event.orderId != id) {
             throw IllegalStateException(

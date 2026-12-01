@@ -11,7 +11,7 @@ import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.stored.Cart as AvroCart
 import io.dfox.commerce.avro.stored.CartItem as AvroCartItem
 
-/** A cart's current state */
+/** The mapping for a cart's current state */
 object StoredCartAvro : StoredMapping<Cart> {
 
     override fun toAvro(value: Cart): SpecificRecord =

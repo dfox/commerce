@@ -37,10 +37,14 @@ private interface TypedError
  */
 object JsonMessages {
 
-    // These stay out of the domain as annotations. IDs and times are written as strings, as the
-    // API writes them. A failure's stack trace goes in the envelope rather than its payload, some
-    // reservation and checkout statuses have no fields for JSON to show, and a locale is written
-    // as its tag, such as es-MX, as the API writes it.
+    /**
+     * Writes messages as JSON, and reads an operation's payload back to log it.
+     *
+     * Its settings stay out of the domain as annotations. IDs and times are written as strings, as
+     * the API writes them. A failure's stack trace goes in the envelope rather than its payload,
+     * some reservation and checkout statuses have no fields for JSON to show, and a locale is
+     * written as its tag, such as es-MX, as the API writes it.
+     */
     val mapper: ObjectMapper = jacksonObjectMapper()
         // An operation's payload is read back to be logged, so 10.00 must stay 10.00, not 10.0
         .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
@@ -69,7 +73,13 @@ object JsonMessages {
             }
         )
 
-    /** How a log should treat a message: failures in background work are errors, refusals are warnings */
+    /**
+     * Says how a log should treat a message.
+     *
+     * @param message the message
+     * @return "ERROR" for a failure in background work, "WARN" for a refusal, and "INFO" for
+     * anything else
+     */
     fun levelOf(message: Any): String =
         when (message) {
             // This comes first because a failure can also be a service's error
@@ -78,7 +88,13 @@ object JsonMessages {
             else -> "INFO"
         }
 
-    /** [message] in its envelope, under [key] */
+    /**
+     * Puts a message in its envelope, for the application's log.
+     *
+     * @param message the message
+     * @param key the key it was published under
+     * @return the envelope, with [message] as its payload
+     */
     fun envelope(message: Any, key: String): ObjectNode =
         mapper.createObjectNode()
             .put("type", message.javaClass.simpleName)
@@ -86,7 +102,13 @@ object JsonMessages {
             .put("key", key)
             .set("payload", mapper.valueToTree<JsonNode>(message))
 
-    /** A service's event or error, reported by [source], with a failure's stack trace beside its payload */
+    /**
+     * Writes a service's event or error as the operations topic holds it.
+     *
+     * @param message the event or error
+     * @param source the service that reported it, such as "cart"
+     * @return the record, with a failure's stack trace beside its payload
+     */
     fun operation(message: Any, source: String): OperationRecord =
         OperationRecord(
             type = message.javaClass.simpleName,

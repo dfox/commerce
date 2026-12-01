@@ -33,28 +33,40 @@ import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
  * event by its aggregate, and an operation by the service that reported it
  */
 object TopicSpecs {
+    /** The sales context's integration events, each kept in order by its own key */
     val sales = TopicSpec<SalesIntegrationEvent>("sales") { it.key }
 
+    /** The inventory context's integration events, each kept in order by its own key */
     val inventory = TopicSpec<InventoryIntegrationEvent>("inventory") { it.key }
 
+    /** The payments context's integration events, each kept in order by its own key */
     val payments = TopicSpec<PaymentsIntegrationEvent>("payments") { it.key }
 
+    /** The carts' events, kept in order by cart */
     val carts = TopicSpec<CartEvent>("carts") { it.id.toString() }
 
+    /** The checkouts' events, kept in order by checkout */
     val checkouts = TopicSpec<CheckoutEvent>("checkouts") { it.checkoutId.toString() }
 
+    /** The orders' events, kept in order by order */
     val orders = TopicSpec<OrderEvent>("orders") { it.orderId.toString() }
 
+    /** The products' events, kept in order by product */
     val products = TopicSpec<ProductEvent>("products") { it.productId.toString() }
 
+    /** The attributes' events, kept in order by attribute */
     val attributes = TopicSpec<AttributeEvent>("attributes") { it.attributeId.toString() }
 
+    /** The product families' events, kept in order by family */
     val productFamilies = TopicSpec<ProductFamilyEvent>("product-families") { it.familyId.toString() }
 
+    /** The showcases' events, kept in order by showcase */
     val showcases = TopicSpec<ShowcaseEvent>("showcases") { it.showcaseId.toString() }
 
+    /** Each product's stock events, kept in order by product */
     val stock = TopicSpec<InventoryEvent>("stock") { it.productId.toString() }
 
+    /** The reservations' events, kept in order by reservation */
     val reservations = TopicSpec<ReservationEvent>("reservations") { it.reservationId.toString() }
 
     /**
@@ -65,8 +77,10 @@ object TopicSpecs {
      */
     val paymentWebhooks = TopicSpec<PaymentEvent>("payment-webhooks", ::paymentKeyOf)
 
+    /** The dead letters' events, kept in order by dead letter */
     val deadLetters = TopicSpec<DeadLetterEvent>("dead-letters") { it.deadLetterId.toString() }
 
+    /** What services did and the errors they returned, kept in order by the service that reported them */
     val operations = TopicSpec<OperationRecord>("operations") { it.source }
 
     private fun paymentKeyOf(event: PaymentEvent): String =

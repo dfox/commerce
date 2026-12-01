@@ -15,30 +15,69 @@ import io.dfox.commerce.service.ServiceError
  * and the rest are what only the service knows, such as every problem with a product's values.
  */
 sealed interface AdminServiceError : ServiceError {
-    /** The catalog refused the change, or the product wasn't found, as the domain reports it */
+    /**
+     * The catalog refused the change, or the product wasn't found, as the domain reports it.
+     *
+     * @property error why
+     */
     data class ProductRefused(val error: ProductError): AdminServiceError
 
-    /** The product's family refused its new values, as the domain reports it */
+    /**
+     * The product's family refused its new values, as the domain reports it.
+     *
+     * @property error why
+     */
     data class FamilyRefused(val error: ProductFamilyError): AdminServiceError
 
-    /** The catalog refused the change to an attribute, or the attribute wasn't found, as the domain reports it */
+    /**
+     * The catalog refused the change to an attribute, or the attribute wasn't found, as the domain
+     * reports it.
+     *
+     * @property error why
+     */
     data class AttributeRefused(val error: AttributeError): AdminServiceError
 
-    /** The stock refused the change, as the domain reports it */
+    /**
+     * The stock refused the change, as the domain reports it.
+     *
+     * @property error why
+     */
     data class InventoryRefused(val error: InventoryError): AdminServiceError
 
-    /** Lists every problem, each tagged with its field, so that they can all be fixed at once. */
+    /**
+     * A product isn't valid.
+     *
+     * @property errors every problem, each under its field, so that they can all be fixed at once
+     */
     data class InvalidProduct(val errors: List<ValidationError>): AdminServiceError
 
-    /** Lists every problem with an attribute's names, each tagged with its field */
+    /**
+     * An attribute's names aren't valid.
+     *
+     * @property errors every problem, each under its field
+     */
     data class InvalidAttribute(val errors: List<ValidationError>): AdminServiceError
 
-    /** A product was given values for attributes that don't exist, which the product alone can't know */
+    /**
+     * A product was given values for attributes that don't exist, which the product alone can't
+     * know.
+     *
+     * @property attributeIds the attributes that don't exist
+     */
     data class AttributesNotFound(val attributeIds: Set<AttributeId>): AdminServiceError
 
-    /** A product was given photos that were never uploaded, which the product alone can't know */
+    /**
+     * A product was given photos that were never uploaded, which the product alone can't know.
+     *
+     * @property photoIds the photos that were never uploaded
+     */
     data class PhotosNotFound(val photoIds: Set<PhotoId>): AdminServiceError
 
-    /** Unlike the domain's, this names the product, so that the message can say which it is */
+    /**
+     * There isn't enough stock to remove. Unlike the domain's, this names the product, so that the
+     * message can say which it is.
+     *
+     * @property shortages each product that's short
+     */
     data class InsufficientStock(val shortages: List<ProductShortage>): AdminServiceError
 }

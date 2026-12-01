@@ -10,6 +10,9 @@ interface DeadLetterReplayer {
      * gave up on it, as if it had just arrived, or says why that failed, such as the subscription
      * refusing it again. It's handled once, here and now: it isn't retried, and no other
      * subscription sees it again.
+     *
+     * @param deadLetter the dead letter
+     * @return nothing if the subscription handled the record, or the [ReplayFailure] saying why not
      */
     suspend fun replay(deadLetter: DeadLetter): Result<Unit, ReplayFailure>
 }

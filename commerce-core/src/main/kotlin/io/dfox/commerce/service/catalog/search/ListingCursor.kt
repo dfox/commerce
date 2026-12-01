@@ -4,7 +4,10 @@ import kotlin.uuid.Uuid
 
 /**
  * A listing's place in a list that [ProductSearch] ordered, as a [ProductCursor] is a product's.
- * [listingId] breaks a tie, and is the family's ID, or the product's if it's in none.
+ *
+ * @property rank how well it matched
+ * @property key how the search sorts it, which only the search reads
+ * @property listingId the family's ID, or the product's if it's in none, which breaks a tie
  */
 data class ListingCursor(
     val rank: Int,

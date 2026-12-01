@@ -48,6 +48,16 @@ import io.dfox.commerce.service.now
  * paid, or the processor's webhook saying the money was captured, which [handle] hears of. Each
  * step of finishing is left alone if it's done already, so both can run at once, and a request
  * that stops after paying is finished from the webhook rather than waiting for recovery.
+ *
+ * @param cartRepository where carts are saved
+ * @param productRepository the catalog's products, whose prices a checkout fixes
+ * @param inventory the stock a checkout holds
+ * @param checkoutRepository where checkouts are saved
+ * @param orderRepository where the orders a checkout places are saved
+ * @param paymentProcessor what takes the shopper's money
+ * @param holdDuration how long a checkout holds its stock before it expires
+ * @param serviceLog where errors and events are reported
+ * @param clock the time, which tests set
  */
 class CheckoutService(
     private val cartRepository: CartRepository,
@@ -63,6 +73,10 @@ class CheckoutService(
     /**
      * The cart's checkout that is active or completing, or null if it has none. A cart that doesn't
      * exist is refused, so it can be told apart from one with no checkout.
+     *
+     * @param cartId the cart
+     * @return the checkout, or null if the cart has none open, or a [CheckoutServiceError] such as
+     * [CartNotFound] inside [CheckoutServiceError.CartRefused]
      */
     suspend fun findActive(cartId: CartId): Result<CheckoutView?, CheckoutServiceError> =
         cartRepository.findCart(cartId)
@@ -73,6 +87,10 @@ class CheckoutService(
     /**
      * Holds stock for everything in the cart at today's prices, or returns the cart's checkout if
      * it has one. Those prices stay fixed for as long as the checkout lasts.
+     *
+     * @param cartId the cart
+     * @return the checkout, or a [CheckoutServiceError] saying why it can't start, such as
+     * [CheckoutServiceError.InsufficientStock] naming each product that's short
      */
     suspend fun start(cartId: CartId): Result<CheckoutView, CheckoutServiceError> =
         tryToStart(cartId).map { viewOf(it) }.publishError()
@@ -295,10 +313,16 @@ class CheckoutService(
      * lose a sale, strand stock or take money for nothing. Completing again after success returns
      * the same result, and takes no more money. A payment that doesn't go through leaves the
      * checkout active, so the shopper can try again.
+     *
+     * @param id the checkout
+     * @param method how the shopper pays
+     * @return the completed checkout, or a [CheckoutServiceError] saying why it couldn't be paid
+     * for, such as [CheckoutServiceError.PaymentRefused] for a declined card
      */
     suspend fun complete(id: CheckoutId, method: PaymentMethod): Result<CheckoutView, CheckoutServiceError> =
         tryToComplete(id, method).map { viewOf(it) }.publishError()
 
+    /** Completes the checkout, carrying on if the caller goes away */
     private suspend fun tryToComplete(
         id: CheckoutId,
         method: PaymentMethod
@@ -512,6 +536,11 @@ class CheckoutService(
      * paid didn't finish it, such as when the server stopped. Every webhook names the checkout it's
      * for as its reference. A webhook that isn't a capture, or one for a reference that isn't a
      * checkout, isn't sales' to act on.
+     *
+     * @param event the processor's webhook
+     * @return nothing if it's handled, or isn't sales', or a [CheckoutServiceError] such as
+     * [CheckoutServiceError.PaidCheckoutNotCompleting] for money taken for nothing, which a person
+     * has to refund
      */
     suspend fun handle(event: PaymentEvent): Result<Unit, CheckoutServiceError> =
         when (event) {
@@ -539,6 +568,7 @@ class CheckoutService(
         }
     }
 
+    /** The checkout as the request paying for it sees it, which only that request asks for */
     private fun paying(checkout: Checkout): Checkout.CompletingCheckout =
         checkout.completing ?: throw IllegalStateException("Checkout ${checkout.id} isn't being paid for")
 
@@ -573,10 +603,15 @@ class CheckoutService(
     /**
      * Ends the checkout and returns its stock. Cancelling again returns its status without
      * changing it, and cancelling one that was already due to expire records that it expired.
+     *
+     * @param id the checkout
+     * @return the ended checkout, or a [CheckoutServiceError] saying why it can't be cancelled,
+     * such as one that's being paid for
      */
     suspend fun cancel(id: CheckoutId): Result<CheckoutView, CheckoutServiceError> =
         tryToCancel(id).map { viewOf(it) }.publishError()
 
+    /** Ends the checkout, unless it has ended already, and gives back its stock and its cart */
     private suspend fun tryToCancel(id: CheckoutId): Result<Checkout, CheckoutServiceError> =
         findCheckout(id).andThen { existing ->
             if (existing.status is CheckoutStatus.Ended) {
@@ -607,7 +642,10 @@ class CheckoutService(
     /**
      * Records the checkouts that have expired, and releases expired stock. Checkouts are still
      * checked for expiry when used, so a failure is reported rather than thrown, and the next run
-     * tries again. What happened is reported as well as returned.
+     * tries again. It's one run, which a periodic job repeats.
+     *
+     * @return what happened, which is also reported: [CheckoutsExpired] if any expired,
+     * [CheckoutServiceError.CheckoutExpiryFailed] if the run failed, or nothing if none was due
      */
     suspend fun expireReservations(): List<ServiceEvent> {
         val at = clock()
@@ -655,8 +693,11 @@ class CheckoutService(
      * taken: if so, the sale is finished, and if not, its stock is unpinned and it's active again,
      * to be paid for or to expire. A checkout whose money was taken is usually finished from the
      * capture's webhook long before then, so this is mostly for one that stopped before paying.
-     * What happened is reported as well as returned, and a failure is reported rather than thrown,
-     * so the next run tries again.
+     * A failure is reported rather than thrown, so the next run tries again. It's one run, which a
+     * periodic job repeats.
+     *
+     * @return what happened, which is also reported: [CompletionsRecovered] if any were settled,
+     * [CheckoutServiceError.CompletionRecoveryFailed] if the run failed, or nothing if none was due
      */
     suspend fun recoverCompletions(): List<ServiceEvent> {
         val at = clock()
@@ -686,6 +727,7 @@ class CheckoutService(
         }
     }
 
+    /** What recovering a checkout did: finished its sale, or made it active again */
     private enum class Recovered { COMPLETED, ABANDONED }
 
     /**
@@ -797,6 +839,7 @@ class CheckoutService(
             .andThen { expired -> checkoutRepository.save(expired) }
             .isOk
 
+    /** The checkout with [id] */
     private suspend fun findCheckout(id: CheckoutId): Result<Checkout, CheckoutServiceError> =
         checkoutRepository.findById(id).toResultOr { CheckoutRefused(CheckoutNotFound(id)) }
 
@@ -835,9 +878,11 @@ class CheckoutService(
         return checkout.applyEvent(event)
     }
 
+    /** The checkout with the products it's buying that still exist */
     private suspend fun viewOf(checkout: Checkout): CheckoutView =
         CheckoutView(checkout, productRepository.findByIds(checkout.productIds))
 
+    /** Reports the error, if there is one, to the service log */
     private suspend fun <T> Result<T, CheckoutServiceError>.publishError(): Result<T, CheckoutServiceError> =
         onErr { error -> serviceLog.recordError(error) }
 

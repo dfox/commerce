@@ -18,7 +18,7 @@ import io.dfox.commerce.avro.deadletters.DeadLetterReplayFailed as AvroDeadLette
 import io.dfox.commerce.avro.deadletters.DeadLetterReplayed as AvroDeadLetterReplayed
 import io.dfox.commerce.avro.deadletters.DeadLettered as AvroDeadLettered
 
-/** What happened to each record a subscription gave up on */
+/** The mapping for the dead letters' events, which say what happened to each record a subscription gave up on */
 object DeadLetterAvro : AvroMapping<DeadLetterEvent> {
 
     override fun toAvro(event: DeadLetterEvent): SpecificRecord =
@@ -92,5 +92,10 @@ object DeadLetterAvro : AvroMapping<DeadLetterEvent> {
         }
 }
 
+/**
+ * Reads why a dead letter was dismissed, checking it as the domain checks it.
+ *
+ * @return the reason, or an [EventDecodeFailed] if the domain refuses it
+ */
 internal fun String.toDismissalReason(): Result<DismissalReason, EventDecodeFailed> =
     DismissalReason.of(this).mapError { error -> EventDecodeFailed("Invalid dismissal reason: $error") }

@@ -28,7 +28,7 @@ import io.dfox.commerce.avro.orders.ReturnRefunded as AvroReturnRefunded
 import io.dfox.commerce.avro.orders.ReturnRestocked as AvroReturnRestocked
 import io.dfox.commerce.avro.orders.ReturnStarted as AvroReturnStarted
 
-/** An order's events */
+/** The mapping for an order's events */
 object OrderAvro : AvroMapping<OrderEvent> {
 
     override fun toAvro(event: OrderEvent): SpecificRecord =
@@ -123,6 +123,11 @@ object OrderAvro : AvroMapping<OrderEvent> {
         }
 }
 
+/**
+ * Writes an order's line.
+ *
+ * @return the line's record
+ */
 internal fun OrderLine.toAvro(): AvroOrderLine =
     AvroOrderLine.newBuilder()
         .setProductId(productId.value.toAvro())
@@ -133,6 +138,11 @@ internal fun OrderLine.toAvro(): AvroOrderLine =
         .setPhoto(photo?.value?.toAvro())
         .build()
 
+/**
+ * Reads an order's line.
+ *
+ * @return the line, or an [EventDecodeFailed] if the domain refuses its SKU, text or price
+ */
 internal fun AvroOrderLine.toOrderLine(): Result<OrderLine, EventDecodeFailed> =
     zip({ sku.toSku() }, { translations.toTranslations() }, { unitPrice.toMoney() }) { sku, translations, unitPrice ->
         OrderLine(
@@ -145,6 +155,11 @@ internal fun AvroOrderLine.toOrderLine(): Result<OrderLine, EventDecodeFailed> =
         )
     }
 
+/**
+ * Writes a return's line.
+ *
+ * @return the line's record
+ */
 internal fun ReturnLine.toAvro(): AvroReturnLine =
     AvroReturnLine.newBuilder()
         .setProductId(productId.value.toAvro())
@@ -152,5 +167,10 @@ internal fun ReturnLine.toAvro(): AvroReturnLine =
         .setUnitPrice(unitPrice.toAvro())
         .build()
 
+/**
+ * Reads a return's line.
+ *
+ * @return the line, or an [EventDecodeFailed] if the domain refuses its price
+ */
 internal fun AvroReturnLine.toReturnLine(): Result<ReturnLine, EventDecodeFailed> =
     unitPrice.toMoney().map { price -> ReturnLine(ProductId(productId.toUuid()), quantity, price) }

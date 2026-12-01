@@ -8,15 +8,24 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import kotlin.time.Instant
 
-/** A product's stock at a moment in time, with holds that have run out counted as available. */
+/**
+ * A product's stock at a moment in time, with holds that have run out counted as available.
+ *
+ * @property onHand how many the shop has
+ * @property reserved how many of them are held for reservations
+ */
 data class StockLevel(val onHand: Int, val reserved: Int) {
+    /** How many can still be held or removed */
     val available: Int
         get() = onHand - reserved
 }
 
 /**
- * Stock held for one reservation until [expiresAt]. A pinned hold doesn't run out, because its
- * holder is buying it.
+ * Stock held for one reservation.
+ *
+ * @property quantity how many
+ * @property expiresAt when it runs out, unless it's pinned
+ * @property pinned whether its holder is buying it, which stops it running out
  */
 data class Hold(val quantity: Int, val expiresAt: Instant, val pinned: Boolean = false) {
     init {
@@ -25,19 +34,29 @@ data class Hold(val quantity: Int, val expiresAt: Instant, val pinned: Boolean =
         }
     }
 
-    /** Whether it still holds its stock at [at], rather than having run out */
+    /**
+     * Says whether it still holds its stock, rather than having run out.
+     *
+     * @param at the time to judge it by
+     * @return true if it's pinned, or [at] is before [expiresAt]
+     */
     fun isLiveAt(at: Instant): Boolean = pinned || at < expiresAt
 }
 
 /**
- * One product's stock. [version] is the sequence number of its latest event, or 0 if none, and
- * [updatedAt] the latest time any of its events happened, or null if none. [holds] are its stock held for reservations, by reservation. Which restocks it has taken back
- * isn't kept here, since that grows with every return: its repository refuses the same restock
- * twice, as it would a duplicate.
+ * The stock of one product: how many the shop has, and how many are held for checkouts. Which
+ * restocks it has taken back isn't kept here, since that grows with every return: its repository
+ * refuses the same restock twice, as it would a duplicate.
  *
  * Expiry is logical first: a hold that has run out stops counting against what's available at
  * once, and stays among [holds] only until something releases it. It can't be pinned or bought,
  * so its stock is free for another hold or to be removed.
+ *
+ * @property productId the product
+ * @property version the sequence number of its latest event, or 0 if it has none
+ * @property onHand how many the shop has, including those held
+ * @property holds its stock held for reservations, by reservation
+ * @property updatedAt the latest time any of its events happened, or null if it has none
  */
 @ConsistentCopyVisibility
 data class InventoryItem private constructor(
@@ -57,12 +76,29 @@ data class InventoryItem private constructor(
         }
     }
 
+    /** Makes items, new or from what a store kept */
     companion object {
-        fun create(productId: ProductId) = InventoryItem(productId, 0, 0)
+        /**
+         * Makes the stock of a product that has never had any.
+         *
+         * @param productId the product
+         * @return its stock, with none on hand
+         */
+        fun create(productId: ProductId): InventoryItem = InventoryItem(productId, 0, 0)
 
         /**
-         * An item a store kept, from the properties of one it saved. Only stores may call this
-         * (enforced by SourceRulesTest), since everything else changes stock through its events.
+         * Rebuilds stock that a store kept, from the properties of what it saved. Only stores may
+         * call this (enforced by SourceRulesTest), since everything else changes stock through its
+         * events.
+         *
+         * @param productId the product
+         * @param version the sequence number of its latest event
+         * @param onHand how many the shop has
+         * @param holds its holds, by reservation
+         * @param updatedAt the latest time any of its events happened
+         * @return the stock
+         * @throws IllegalArgumentException if [version] is negative, which only corrupted state
+         * could cause
          */
         fun restore(
             productId: ProductId,
@@ -78,13 +114,37 @@ data class InventoryItem private constructor(
         }
     }
 
-    /** What's held at [at], leaving out holds that have run out */
+    /**
+     * Counts what's held, leaving out holds that have run out.
+     *
+     * @param at the time to judge the holds by
+     * @return how many are held at [at]
+     */
     fun reservedAt(at: Instant): Int = holds.values.filter { it.isLiveAt(at) }.sumOf { it.quantity }
 
+    /**
+     * Counts what can still be held or removed.
+     *
+     * @param at the time to judge the holds by
+     * @return how many are on hand and not held at [at]
+     */
     fun availableAt(at: Instant): Int = onHand - reservedAt(at)
 
+    /**
+     * Finds the stock's level.
+     *
+     * @param at the time to judge the holds by
+     * @return what's on hand and held at [at]
+     */
     fun stockAt(at: Instant): StockLevel = StockLevel(onHand, reservedAt(at))
 
+    /**
+     * Adds stock that arrived, such as a delivery.
+     *
+     * @param quantity how many
+     * @param at when it arrived
+     * @return [StockReceived], or [InvalidStockQuantity] or [StockLimitExceeded]
+     */
     fun receive(quantity: Int, at: Instant): Result<StockReceived, InventoryError> =
         if (quantity < 1) {
             Err(InvalidStockQuantity(quantity))
@@ -102,18 +162,27 @@ data class InventoryItem private constructor(
         }
 
     /**
-     * Takes back [quantity], such as items a customer returned, under [restockId]. Saving it is
-     * refused if the product took back the same restock already, so a step that's repeated after a
-     * failure can't add it twice.
-     */
-    /**
-     * Receives [quantity] as the product's first stock, or does nothing, giving null, if it has
-     * had stock before. A seed can then be run again, or by two nodes at once, without the stock
-     * being received twice, since the product's task runs one command at a time.
+     * Receives a product's first stock, if it has never had any. A seed can then be run again, or
+     * by two nodes at once, without the stock being received twice, since the product's changes
+     * are handled one at a time.
+     *
+     * @param quantity how many
+     * @param at when it arrived
+     * @return [StockReceived], or null if the product has had stock before, or
+     * [InvalidStockQuantity] or [StockLimitExceeded]
      */
     fun receiveFirst(quantity: Int, at: Instant): Result<StockReceived?, InventoryError> =
         if (version > 0) Ok(null) else receive(quantity, at)
 
+    /**
+     * Takes back stock, such as items a customer returned. Saving it is refused if the product took
+     * back the same restock already, so a step that's repeated after a failure can't add it twice.
+     *
+     * @param quantity how many
+     * @param restockId the name the stock comes back under
+     * @param at when it came back
+     * @return [StockReturned], or [InvalidStockQuantity] or [StockLimitExceeded]
+     */
     fun returnStock(quantity: Int, restockId: RestockId, at: Instant): Result<StockReturned, InventoryError> =
         if (quantity < 1) {
             Err(InvalidStockQuantity(quantity))
@@ -131,7 +200,14 @@ data class InventoryItem private constructor(
             ))
         }
 
-    /** Only stock that isn't held can be removed, so a checkout can always get what it holds. */
+    /**
+     * Takes away stock that left without being sold, such as after a count. Only stock that isn't
+     * held can be removed, so a checkout can always get what it holds.
+     *
+     * @param quantity how many
+     * @param at when it left
+     * @return [StockRemoved], or [InvalidStockQuantity] or [InsufficientStock]
+     */
     fun remove(quantity: Int, at: Instant): Result<StockRemoved, InventoryError> =
         if (quantity < 1) {
             Err(InvalidStockQuantity(quantity))
@@ -149,8 +225,15 @@ data class InventoryItem private constructor(
         }
 
     /**
-     * Holds [quantity] for [reservationId] until [expiresAt]. Holding for the same reservation
-     * again does nothing, so a step that's repeated can't hold twice.
+     * Holds stock for a reservation until a time. Holding for the same reservation again does
+     * nothing, so a step that's repeated can't hold twice.
+     *
+     * @param reservationId the reservation
+     * @param quantity how many
+     * @param expiresAt when the hold runs out
+     * @param at when it was asked for
+     * @return [StockReserved], or null if the reservation holds stock already, or
+     * [InvalidStockQuantity] or [InsufficientStock]
      */
     fun hold(
         reservationId: ReservationId,
@@ -179,12 +262,17 @@ data class InventoryItem private constructor(
         }
 
     /**
-     * Stops the hold for [reservationId] running out, while it's bought. A hold that has run out,
-     * or that's gone, can't be bought any more. Pinning a pinned hold does nothing.
+     * Stops a reservation's hold running out, while it's bought. A hold that has run out, or that's
+     * gone, can't be bought any more.
      *
      * A hold that had run out by [updatedAt] is refused too, even if [at] is earlier. [at] is read
      * before the request reaches the item, and in between another hold may have been given the
      * stock this one let go, so pinning it then would sell that stock twice.
+     *
+     * @param reservationId the reservation
+     * @param at when it was asked for
+     * @return [StockPinned], or null if the hold is pinned already, or [ReservationClosed] if the
+     * hold has run out or is gone
      */
     fun pin(reservationId: ReservationId, at: Instant): Result<StockPinned?, InventoryError> {
         val hold = holds[reservationId]
@@ -199,16 +287,25 @@ data class InventoryItem private constructor(
         }
     }
 
-    /** Lets the hold for [reservationId] run out again, or nothing if it isn't pinned */
+    /**
+     * Lets a reservation's hold run out again, such as after a payment that didn't go through.
+     *
+     * @param reservationId the reservation
+     * @param at when it was asked for
+     * @return [StockUnpinned], or null if the hold isn't pinned
+     */
     fun unpin(reservationId: ReservationId, at: Instant): StockUnpinned? =
         holds[reservationId]
             ?.takeIf { it.pinned }
             ?.let { hold -> StockUnpinned(productId, sequenceNumber = version + 1, createdAt = at, hold.quantity, reservationId) }
 
     /**
-     * Sells the pinned hold for [reservationId], or nothing if it has no hold, which means it
-     * has already been sold, since a pinned hold can't be released or run out.
+     * Sells a reservation's pinned hold.
      *
+     * @param reservationId the reservation
+     * @param at when it was sold
+     * @return [StockCommitted], or null if there's no hold, which means it has already been sold,
+     * since a pinned hold can't be released or run out
      * @throws IllegalStateException if the hold isn't pinned, which indicates a bug, because it
      * must be pinned while it's bought
      */
@@ -220,7 +317,14 @@ data class InventoryItem private constructor(
         return StockCommitted(productId, sequenceNumber = version + 1, createdAt = at, hold.quantity, reservationId)
     }
 
-    /** Gives back the stock held for [reservationId], or nothing if it holds none */
+    /**
+     * Gives back the stock held for a reservation.
+     *
+     * @param reservationId the reservation
+     * @param reason why it's let go
+     * @param at when it was let go
+     * @return [StockReleased], or null if the reservation holds none
+     */
     fun release(reservationId: ReservationId, reason: ReleaseReason, at: Instant): StockReleased? =
         holds[reservationId]?.let { hold ->
             StockReleased(
@@ -233,6 +337,15 @@ data class InventoryItem private constructor(
             )
         }
 
+    /**
+     * Applies one of the product's stock events, which is how its stock changes, both live and
+     * when its events are replayed.
+     *
+     * @param event the event, which must be the stock's next
+     * @return the stock after the event
+     * @throws IllegalStateException if the event is another product's, isn't the next, or could only
+     * come from a bug, such as holding more than is available
+     */
     fun applyEvent(event: InventoryEvent): InventoryItem {
         if (event.productId != productId) {
             throw IllegalStateException(

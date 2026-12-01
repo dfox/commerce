@@ -1,16 +1,29 @@
 package io.dfox.commerce.domain.catalog.photo
 
 /**
- * The kinds of image a photo can be, each with the [mediaType] it's served as, and known by the
- * bytes its files start with, rather than by what an upload says it is
+ * The kinds of image a photo can be, each known by the bytes its files start with, rather than by
+ * what an upload says it is.
+ *
+ * @property mediaType the type it's served as, such as `image/png`
  */
 enum class PhotoType(val mediaType: String) {
+    /** A JPEG */
     JPEG("image/jpeg"),
+
+    /** A PNG */
     PNG("image/png"),
+
+    /** A WebP */
     WEBP("image/webp");
 
+    /** Finds a file's type */
     companion object {
-        /** The type whose files start as [bytes] do, or null if it's none of them */
+        /**
+         * Finds a file's type from the bytes it starts with.
+         *
+         * @param bytes the file
+         * @return the type whose files start as [bytes] do, or null if it's none of them
+         */
         fun of(bytes: ByteArray): PhotoType? =
             when {
                 bytes.startsWith(0xFF, 0xD8, 0xFF) -> JPEG

@@ -46,3 +46,10 @@ dependencies {
     // Checks that the tests have an example of every event in each family
     testImplementation(kotlin("reflect"))
 }
+
+dokka {
+    dokkaSourceSets.configureEach {
+        // Every declaration is documented, so one without KDoc fails the API docs
+        reportUndocumented = true
+    }
+}

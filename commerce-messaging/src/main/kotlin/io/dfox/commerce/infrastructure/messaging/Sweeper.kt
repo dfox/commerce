@@ -6,7 +6,11 @@ package io.dfox.commerce.infrastructure.messaging
  * while the sweeping moves, would only do the work twice.
  */
 interface Sweeper {
-    /** Whether this node is the one that sweeps now. Another takes over if it goes. */
+    /**
+     * Says whether this node sweeps. Another takes over if it goes.
+     *
+     * @return true if this node is the one that sweeps now
+     */
     fun sweepsHere(): Boolean
 }
 

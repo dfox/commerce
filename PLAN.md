@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#109**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#112**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -36,6 +36,39 @@ Statuses were first given when this file was made from the README's list of gaps
 - **Decisions**, if any have been made.
 
 ## In progress
+
+### #109. Every module, class and function documented
+
+**In progress** · Documentation
+
+The API docs that Dokka builds should be complete enough for a developer to follow without reading the code. Most declarations had a one-line KDoc, or none, and none described their parameters and results with tags.
+
+**Decisions**
+
+- *2026-12-01:* Everything Dokka shows, which is public, protected and internal declarations, gets a KDoc: a short summary in plain words, with `@param` for each parameter, `@return` unless it returns `Unit`, `@property` for a class's constructor properties, and `@throws` where it throws on purpose. Tag descriptions start lowercase and have no trailing period. A second paragraph explains an edge case or a reason, only when there's one to give.
+- *2026-12-01:* A class's KDoc says what the thing is, such as "A product the shop sells", with a second sentence only for what's salient to what it is, such as a cart being a guest cart. Each property is described with the property, in an `@property` tag or its own KDoc, never in the class's summary. What's true of every class of a kind, such as an aggregate changing only through its events, is said once in the package's or module's docs.
+- *2026-12-01:* Where `@return` would be long listing every outcome, such as a command's events and errors, it links to the sealed family instead, as "the [CartEvent] saying what changed, or a [CartError] saying why it can't". It names the types where there's one, or a few that say something the family doesn't.
+- *2026-12-01:* A KDoc links to the types and functions that a reader needs to follow what it describes, such as `HeldCart` to `Checkout`, `startCheckout` and `heldBy`.
+- *2026-12-01:* A function Dokka shows declares its return type, even with an expression body, so the API docs show it and `SourceRulesTest` can tell it returns something.
+- *2026-12-01:* Private declarations keep a short one-line KDoc where their purpose isn't obvious, without tags. Overrides take their interface's KDoc, and only get their own where they behave differently, or where they override the standard library, such as `toString` and `compareTo`, whose KDoc Dokka can't show.
+- *2026-12-01:* Each package gets a short description in its module's `module.md`, so its page in the API docs says what it holds.
+- *2026-12-01:* Overloads that differ only in how many arguments they take, such as `collect`, share one KDoc, generated for each.
+- *2026-12-01:* Once a module is done, it turns on Dokka's `reportUndocumented` in its build file and joins `DOCUMENTED` in `SourceRulesTest`, which checks the tags. `DOCUMENTED` lists modules rather than packages, since a package can span modules, as `infrastructure` does, and Dokka checks a module at a time.
+- *2026-12-01:* Dokka builds each module on its own, so an override of another module's interface, and a property inherited from one, such as `createdAt`, show no KDoc. Each gets its own: a one-line KDoc saying how this implementation does it, and an `@property` tag for an inherited property.
+
+**Steps**
+
+- [x] `commerce-validation`
+- [x] `commerce-core`: `domain.sales.cart`, which settled the conventions for aggregates, events, errors and repositories
+- [x] `commerce-core`: `service.sales.cart`, which settled the conventions for services, views and service errors
+- [x] `commerce-core`: the rest of the domain
+- [x] `commerce-core`: the rest of the services, and a description of each package in `module.md`. The whole module now reports what's undocumented, and `DOCUMENTED` takes in `domain..` and `service..`
+- [x] `commerce-messaging`, `commerce-avro`, `commerce-fakepayments`
+- [ ] `commerce-kafka`
+- [ ] `commerce-search`, `commerce-opensearch`, `commerce-s3`, `commerce-infrastructure`
+- [ ] `commerce-http`
+- [ ] `commerce-shoppers`, `commerce-seed`, `commerce-app`
+- [ ] Turn on `reportUndocumented` in `commerce.kotlin` for every module, and update the comments rules in `CLAUDE.md`
 
 ### #91. Test coverage close to 100%
 
@@ -120,6 +153,14 @@ A checkout's total is its unit prices times its quantities, in USD.
 Seeding removes a product's placeholder once its generated image is added, since the placeholder's ID comes from the SKU alone. An earlier generated image's ID comes from bytes that are gone once the image is drawn again, so the seed can't tell it from a photo an admin added, and the product keeps both. Removing it would need the seed to remember which photos it added, such as in a note on the product or a file beside the images. See [Domain](docs/design/domain.md).
 
 ### Catalog
+
+#### #110. A product's photos at creation are dropped
+
+**Open** · Catalog
+
+`Product.create` and `ProductCreated` take photos, but `Product.applyCreate` ignores them and `ProductCreated`'s Avro record has no field for them, so a product made with photos would quietly lose them. Nothing passes any today, since every photo is added afterwards with `ProductPhotoAdded`, so nothing is lost yet.
+
+**Direction.** Remove `photos` from `Product.create` and `ProductCreated`, since photos are always added after a product exists. Keeping them instead would need the Avro field, with a default, and `applyCreate` to apply them.
 
 #### #99. A family that stopped being made is left empty
 
@@ -423,6 +464,14 @@ The cart and availability only refresh after the user's own actions or on page l
 **To confirm** · Build
 
 It may be because `commerce-app` applies the Ktor plugin and `commerce-http` the Node plugin, so each subproject gets its own plugin classpath *(inferred)*. Nothing has broken from it so far.
+
+#### #111. One package in `commerce-kafka` is capitalised
+
+**Open** · Build
+
+Inventory's Streams repositories and specs are in `infrastructure.messaging.kafka.Inventory`, in a folder of the same name, while every other package is lowercase. `SourceRulesTest` checks that a package matches its folder, but not its case. A case-insensitive file system, such as macOS's by default, hides a mismatch until a build on Linux.
+
+**Direction.** Rename it to `inventory`, folder and package together, and add a Konsist rule that package names are lowercase.
 
 ### Documentation
 

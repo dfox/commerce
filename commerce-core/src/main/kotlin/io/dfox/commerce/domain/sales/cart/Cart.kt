@@ -9,8 +9,14 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 /**
- * [updatedAt] is when the cart's latest event happened, so how long it's been left for. [checkoutId]
- * is the checkout holding the cart, if one is, which stops its items changing.
+ * A shopper's basket of products, before they check out. Every cart is a guest cart, known only by
+ * its random ID.
+ *
+ * @property id the cart's ID
+ * @property version the sequence number of its latest event
+ * @property items what's in it, in the order it was added
+ * @property updatedAt when its latest event happened, so how long it's been left for
+ * @property checkoutId the checkout holding it, which stops its items changing, or null if none is
  */
 class Cart private constructor(
     val id: CartId,
@@ -19,7 +25,9 @@ class Cart private constructor(
     val updatedAt: Instant,
     val checkoutId: CheckoutId? = null
 ) {
+    /** Makes carts, from their events or from what a store kept */
     companion object {
+        /** The most of one product a cart can hold */
         const val MAX_QUANTITY = Int.MAX_VALUE
 
         /** How long a cart can go without a change before it's reaped */
@@ -34,8 +42,12 @@ class Cart private constructor(
         }
 
         /**
-         * Checks what can be checked without the cart. The rest relies on the event coming from a
-         * cart at the previous version, which is what a matching sequence number shows.
+         * Checks an event as far as it can be checked without the cart, such as that a quantity is
+         * valid. The rest relies on the event coming from a cart at the previous version, which is
+         * what a matching sequence number shows.
+         *
+         * @param event the event to check
+         * @throws IllegalStateException if the event could only have come from a bug
          */
         fun checkEvent(event: CartEvent) {
             when (event) {
@@ -46,20 +58,41 @@ class Cart private constructor(
             }
         }
 
-        fun create(id: CartId, createdAt: Instant) =
+        /**
+         * Makes a new, empty cart.
+         *
+         * @param id the cart's ID
+         * @param createdAt when it was made
+         * @return the event that makes it, for the repository to save
+         */
+        fun create(id: CartId, createdAt: Instant): CartCreated =
             CartCreated(id, createdAt)
 
-        fun applyCreate(event: CartCreated) =
+        /**
+         * Turns a cart's creation into the cart.
+         *
+         * @param event the cart's creation
+         * @return the empty cart it makes
+         */
+        fun applyCreate(event: CartCreated): Cart =
             Cart(event.id, version = 0, items = emptyList(), updatedAt = event.createdAt)
 
+        /**
+         * Makes a new, empty cart without its event, for when only the cart is needed.
+         *
+         * @param id the cart's ID
+         * @param createdAt when it was made
+         * @return the empty cart
+         */
         fun applyCreate(id: CartId, createdAt: Instant): Cart =
             applyCreate(create(id, createdAt))
 
         /**
-         * The cart as [events] leave it, which is how a past version is loaded. Null if
-         * there are no events, or if they end with [CartExpired], since an expired cart is removed
-         * rather than changed, so nothing is left of it.
+         * Rebuilds a cart from its events, which is how a past version is loaded.
          *
+         * @param events the cart's events, from its creation, in order
+         * @return the cart as [events] leave it, or null if there are none, or if they end with
+         * [CartExpired], since an expired cart is removed rather than changed
          * @throws IllegalStateException if the events don't start with [CartCreated] and follow on
          */
         fun replay(events: List<CartEvent>): Cart? {
@@ -74,8 +107,18 @@ class Cart private constructor(
         }
 
         /**
-         * A cart a store kept, from the properties of one it saved. Only stores may call this
-         * (enforced by SourceRulesTest), since everything else changes a cart through its events.
+         * Rebuilds a cart that a store kept, from the properties of the one it saved. Only stores may
+         * call this (enforced by SourceRulesTest), since everything else changes a cart through its
+         * events.
+         *
+         * @param id the cart's ID
+         * @param version the sequence number of its latest event
+         * @param items what's in it
+         * @param updatedAt when its latest event happened
+         * @param checkoutId the checkout holding it, or null if none is
+         * @return the cart
+         * @throws IllegalArgumentException if what was kept isn't a valid cart, which only corrupted
+         * state could cause
          */
         fun restore(
             id: CartId,
@@ -107,7 +150,14 @@ class Cart private constructor(
         }
     }
 
-    /** An item as a store kept it, which only [restore] turns back into a [CartItem] */
+    /**
+     * An item as a store kept it, which only [restore] turns back into a [CartItem].
+     *
+     * @property productId the item's product
+     * @property productVersion the product's version the item records
+     * @property quantity how many
+     * @property updatedAt when the item last changed
+     */
     data class StoredItem(
         val productId: ProductId,
         val productVersion: Int,
@@ -115,6 +165,15 @@ class Cart private constructor(
         val updatedAt: Instant
     )
 
+    /**
+     * Applies one of the cart's events, which is how it changes, both live and when its events are
+     * replayed.
+     *
+     * @param event the event, which must be the cart's next
+     * @return the cart after the event
+     * @throws IllegalStateException if the event is another cart's, isn't the next, or could only
+     * come from a bug, such as adding an item that's already in the cart
+     */
     fun applyEvent(event: CartEvent): Cart {
         if (event.id != id) {
             throw IllegalStateException(
@@ -261,8 +320,13 @@ class Cart private constructor(
     }
 
     /**
-     * [productVersion] is the product's version when it was added, or the one it was last changed
-     * to. A change of quantity keeps it.
+     * Some of one product in a cart.
+     *
+     * @property productId the product
+     * @property productVersion the product's version when it was added, or the one it was last
+     * changed to, so the cart can show what's changed since. A change of quantity keeps it.
+     * @property quantity how many
+     * @property updatedAt when the item last changed
      */
     class CartItem private constructor(
         val productId: ProductId,
@@ -276,14 +340,25 @@ class Cart private constructor(
             }
         }
 
+        /** Makes items, which only a cart may do */
         companion object {
+            /**
+             * Makes an item.
+             *
+             * @param productId the product
+             * @param productVersion the product's version the item records
+             * @param quantity how many
+             * @param updatedAt when the item last changed
+             * @return the item
+             * @throws IllegalArgumentException if [quantity] isn't valid
+             */
             // Private would hide this from Cart, so SourceRulesTest stops anything else calling it
             internal fun create(
                 productId: ProductId,
                 productVersion: Int,
                 quantity: Int,
                 updatedAt: Instant
-            ) = CartItem(
+            ): CartItem = CartItem(
                 productId,
                 productVersion,
                 quantity,
@@ -292,16 +367,36 @@ class Cart private constructor(
         }
     }
 
+    /**
+     * Finds the item that holds a product.
+     *
+     * @param productId the product
+     * @return the item, or null if the cart doesn't have the product
+     */
     fun findItemByProductId(productId: ProductId): CartItem? =
         items.find { item -> item.productId == productId }
 
+    /**
+     * Counts the cart's items.
+     *
+     * @return how many products it has, however many of each
+     */
     fun size(): Int = items.size
 
     /** Each product in the cart, once */
     val productIds: Set<ProductId>
         get() = items.map { it.productId }.toSet()
 
-    /** [productVersion] is the product's current version, which is only recorded if it's new to the cart */
+    /**
+     * Puts some of a product in the cart, or adds to the item if it's already there.
+     *
+     * @param productId the product
+     * @param productVersion the product's current version, which is only recorded if it's new to
+     * the cart
+     * @param quantity how many to add
+     * @param updatedAt when it was added
+     * @return the [CartEvent] saying what changed, or a [CartError] saying why it can't
+     */
     fun addItem(
         productId: ProductId,
         productVersion: Int,
@@ -352,6 +447,14 @@ class Cart private constructor(
         }
     }
 
+    /**
+     * Sets how many of a product the cart holds.
+     *
+     * @param productId the item's product
+     * @param quantity how many it should hold
+     * @param updatedAt when it changed
+     * @return the [CartEvent] saying what changed, or a [CartError] saying why it can't
+     */
     fun updateQuantity(
         productId: ProductId,
         quantity: Int,
@@ -378,6 +481,13 @@ class Cart private constructor(
             )
         }
 
+    /**
+     * Takes a product out of the cart.
+     *
+     * @param productId the item's product
+     * @param updatedAt when it was taken out
+     * @return the [CartEvent] saying what changed, or a [CartError] saying why it can't
+     */
     fun removeItem(
         productId: ProductId,
         updatedAt: Instant
@@ -400,8 +510,14 @@ class Cart private constructor(
     }
 
     /**
-     * Moves the item on to a later [productVersion] of its product, so the cart shows only changes
-     * made after it. The caller checks that the product has that version.
+     * Moves an item on to a later version of its product, once the shopper has seen what changed,
+     * so the cart shows only changes made after it. The caller checks that the product has that
+     * version.
+     *
+     * @param productId the item's product
+     * @param productVersion the version the shopper was shown
+     * @param updatedAt when they saw it
+     * @return the [CartEvent] saying what changed, or a [CartError] saying why it can't
      */
     fun changeProductVersion(
         productId: ProductId,
@@ -432,11 +548,20 @@ class Cart private constructor(
     val expiresAt: Instant
         get() = updatedAt + EXPIRES_AFTER
 
+    /**
+     * Says whether the cart has gone unchanged for long enough to be removed.
+     *
+     * @param at the time to judge it by
+     * @return true if [at] is on or after [expiresAt]
+     */
     fun isExpiredAt(at: Instant): Boolean = at >= expiresAt
 
     /**
      * Ends a cart that no one has changed for [EXPIRES_AFTER]. A checkout holding the cart keeps it
      * until the checkout ends, since the shopper is still using it.
+     *
+     * @param at the time it expires
+     * @return [CartExpired], or a [CartError] saying why it can't expire yet
      */
     fun expire(at: Instant): Result<CartEvent, CartError> =
         if (checkoutId != null) {
@@ -449,7 +574,13 @@ class Cart private constructor(
             Ok(CartExpired(id, sequenceNumber = version + 1, createdAt = at))
         }
 
-    /** Holds the cart for the checkout [checkoutId], so that its items can't change */
+    /**
+     * Holds the cart for a checkout, so that its items can't change.
+     *
+     * @param checkoutId the checkout
+     * @param at when it started
+     * @return [CartCheckoutStarted], or [CheckoutInProgress] if another checkout holds it
+     */
     fun startCheckout(checkoutId: CheckoutId, at: Instant): Result<CartEvent, CartError> =
         if (this.checkoutId != null) {
             Err(CheckoutInProgress(this.checkoutId))
@@ -463,25 +594,47 @@ class Cart private constructor(
             ))
         }
 
-    /** The cart as the checkout holding it sees it, if one is */
+    /**
+     * The cart as the checkout holding it sees it, as a [HeldCart], or null if no checkout holds it
+     */
     val heldCheckout: HeldCart?
         get() = checkoutId?.let { Held(it) }
 
-    /** The cart as the checkout [checkoutId] sees it, or null if that checkout doesn't hold it */
+    /**
+     * Gives a checkout the cart it holds, which is the only way to end the hold or buy the cart.
+     *
+     * @param checkoutId the checkout
+     * @return the cart as [checkoutId] sees it, or null if that checkout doesn't hold it
+     */
     fun heldBy(checkoutId: CheckoutId): HeldCart? =
         if (this.checkoutId == checkoutId) Held(checkoutId) else null
 
     /**
-     * A cart that a checkout holds. Only that checkout can end the hold or buy the cart, and only
-     * it can get one of these, so neither can fail.
+     * A cart that a checkout holds, as that checkout sees it. A cart is held from [startCheckout]
+     * until its checkout ends, and meanwhile every command that would change its items is refused
+     * with [CheckoutInProgress]. Only the holding
+     * [Checkout][io.dfox.commerce.domain.sales.checkout.Checkout] can get one of these, from
+     * [heldBy], so ending the hold with [endCheckout] or buying the cart with [checkOut] can't fail.
+     * `docs/design/checkout.md` explains why a checkout holds its cart.
      */
     sealed interface HeldCart {
+        /** The checkout holding the cart */
         val checkoutId: CheckoutId
 
-        /** Lets the cart change again after its checkout ended without a sale */
+        /**
+         * Lets the cart change again after its checkout ended without a sale.
+         *
+         * @param at when the checkout ended
+         * @return [CartCheckoutEnded]
+         */
         fun endCheckout(at: Instant): CartEvent
 
-        /** Empties the cart, because its checkout bought its items */
+        /**
+         * Empties the cart, because its checkout bought its items.
+         *
+         * @param at when they were bought
+         * @return [CartCheckedOut]
+         */
         fun checkOut(at: Instant): CartEvent
     }
 

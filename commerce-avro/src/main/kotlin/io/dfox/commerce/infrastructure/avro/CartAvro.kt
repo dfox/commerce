@@ -27,7 +27,7 @@ import io.dfox.commerce.avro.carts.CartItemProductVersionChanged as AvroCartItem
 import io.dfox.commerce.avro.carts.CartItemQuantityUpdated as AvroCartItemQuantityUpdated
 import io.dfox.commerce.avro.carts.CartItemRemoved as AvroCartItemRemoved
 
-/** A cart's events */
+/** The mapping for a cart's events */
 object CartAvro : AvroMapping<CartEvent> {
 
     override fun toAvro(event: CartEvent): SpecificRecord =

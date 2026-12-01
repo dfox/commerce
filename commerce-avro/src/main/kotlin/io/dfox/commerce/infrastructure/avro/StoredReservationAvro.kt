@@ -13,7 +13,7 @@ import io.dfox.commerce.avro.reservations.ReleaseReason as AvroReleaseReason
 import io.dfox.commerce.avro.stored.Reservation as AvroReservation
 import io.dfox.commerce.avro.stored.ReservationStatus as AvroReservationStatus
 
-/** A reservation's current state */
+/** The mapping for a reservation's current state */
 object StoredReservationAvro : StoredMapping<Reservation> {
 
     override fun toAvro(value: Reservation): SpecificRecord =

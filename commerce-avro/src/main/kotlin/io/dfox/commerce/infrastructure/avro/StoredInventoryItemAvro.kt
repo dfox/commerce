@@ -11,7 +11,7 @@ import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.stored.Hold as AvroHold
 import io.dfox.commerce.avro.stored.InventoryItem as AvroInventoryItem
 
-/** A product's stock, with what's held for each reservation */
+/** The mapping for a product's stock, with what's held for each reservation */
 object StoredInventoryItemAvro : StoredMapping<InventoryItem> {
 
     override fun toAvro(value: InventoryItem): SpecificRecord =

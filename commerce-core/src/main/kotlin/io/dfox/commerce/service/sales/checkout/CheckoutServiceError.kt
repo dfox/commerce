@@ -21,50 +21,87 @@ import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsuffic
  * in it.
  */
 sealed interface CheckoutServiceError : ServiceError {
-    /** The cart refused to be held or let go, or wasn't found, as the domain reports it */
+    /**
+     * The cart refused to be held or let go, or wasn't found, as the domain reports it.
+     *
+     * @property error why
+     */
     data class CartRefused(val error: CartError): CheckoutServiceError
 
-    /** The checkout refused the change, or wasn't found, as the domain reports it */
+    /**
+     * The checkout refused the change, or wasn't found, as the domain reports it.
+     *
+     * @property error why
+     */
     data class CheckoutRefused(val error: CheckoutError): CheckoutServiceError
 
-    /** The payment didn't go through, so nothing was taken and the checkout is still active */
+    /**
+     * The payment didn't go through, so nothing was taken and the checkout is still active.
+     *
+     * @property error why, such as a declined card
+     */
     data class PaymentRefused(val error: PaymentError): CheckoutServiceError
 
+    /**
+     * The cart has nothing in it to check out.
+     *
+     * @property cartId the cart
+     */
     data class CartEmpty(val cartId: CartId): CheckoutServiceError
 
     /**
      * Another request is starting a checkout of the cart and holds its stock, but hasn't recorded
-     * the checkout yet
+     * the checkout yet.
+     *
+     * @property cartId the cart
      */
     data class CheckoutStarting(val cartId: CartId): CheckoutServiceError
 
-    /** Unlike the domain's, this names each product, so that the message can say which it is */
+    /**
+     * There isn't enough stock for the cart. Unlike the domain's, this names each product, so that
+     * the message can say which it is.
+     *
+     * @property shortages each product that's short
+     */
     data class InsufficientStock(val shortages: List<ProductShortage>): CheckoutServiceError
 
     /**
      * Products in the cart are gone, which is found before anything is reserved or taken. A
      * checkout that was being completed is still active.
+     *
+     * @property cartId the cart
+     * @property productIds each product that's gone
      */
     data class ProductsNotFound(val cartId: CartId, val productIds: Set<ProductId>): CheckoutServiceError
 
     /**
      * The processor took money for a checkout that isn't being paid for, which only a completing
-     * one can be, so the money was taken for nothing, and a person has to refund it
+     * one can be, so the money was taken for nothing, and a person has to refund it.
+     *
+     * @property checkoutId the checkout
+     * @property status how far it had got
      */
     data class PaidCheckoutNotCompleting(val checkoutId: CheckoutId, val status: CheckoutStatus): CheckoutServiceError
 
+    /** A run of [CheckoutService.expireReservations] failed, and the next will try again */
     data class CheckoutExpiryFailed(
         override val createdAt: Instant,
         override val cause: Exception
     ): ServiceFailure, CheckoutServiceError
 
+    /** A run of [CheckoutService.recoverCompletions] failed, and the next will try again */
     data class CompletionRecoveryFailed(
         override val createdAt: Instant,
         override val cause: Exception
     ): ServiceFailure, CheckoutServiceError
 }
 
-/** [products] holds every product in the checkout, which includes every short one */
+/**
+ * Names each product that's short, from the domain's error.
+ *
+ * @param products every product in the checkout, which includes every short one
+ * @return the service's error, with each product's text
+ */
 internal fun RepositoryInsufficientStock.toServiceError(products: Map<ProductId, Product>): InsufficientStock =
     InsufficientStock(
         shortages.map { shortage ->

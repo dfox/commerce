@@ -23,12 +23,24 @@ import kotlin.time.Instant
  * Inventory's part in what sales does: it takes returned items back, and sells the stock that a
  * paid checkout held. It reacts to sales' events, and each can arrive twice, so each is handled in
  * a way that's harmless the second time.
+ *
+ * @param inventory the stock and reservations it changes
+ * @param serviceLog where errors are reported
+ * @param clock the time, which tests set
  */
 class InventoryService(
     private val inventory: Inventory,
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
+    /**
+     * Handles one of sales' events: a return's items come back into stock, and a paid checkout's
+     * stock is sold. Other events don't concern inventory.
+     *
+     * @param event the event
+     * @return nothing if it's handled, or done already, or [InventoryServiceError.InventoryRefused]
+     * if the stock refused, so the event is handled again later
+     */
     suspend fun handle(event: SalesIntegrationEvent): Result<Unit, InventoryServiceError> =
         when (event) {
             is ReturnAccepted -> restock(event)

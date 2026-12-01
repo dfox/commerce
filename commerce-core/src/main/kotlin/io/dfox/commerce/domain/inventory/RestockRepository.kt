@@ -9,9 +9,19 @@ import com.github.michaelbull.result.Result
  * recording it is publishing it.
  */
 interface RestockRepository {
-    /** The finished restock, or null if it hasn't finished */
+    /**
+     * Finds a finished restock.
+     *
+     * @param restockId the restock
+     * @return the restock, or null if it hasn't finished
+     */
     suspend fun findRestock(restockId: RestockId): StockRestocked?
 
-    /** Records [restocked], unless it's recorded already, which is refused with [StockAlreadyReturned] */
+    /**
+     * Records that a restock has finished, which publishes it.
+     *
+     * @param restocked the finished restock
+     * @return nothing if it's recorded, or [StockAlreadyReturned] if it was recorded already
+     */
     suspend fun save(restocked: StockRestocked): Result<Unit, RestockRepositoryError>
 }

@@ -17,4 +17,4 @@ private val trusted: Unit by lazy {
 }
 
 /** Lets Avro read the generated event classes. Anything that reads records must call it first. */
-internal fun trustEventClasses() = trusted
+internal fun trustEventClasses(): Unit = trusted

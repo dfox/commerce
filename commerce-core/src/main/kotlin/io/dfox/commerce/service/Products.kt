@@ -13,7 +13,12 @@ import io.dfox.commerce.service.catalog.search.ProductQuery
 import io.dfox.commerce.service.catalog.search.ProductSearch
 import io.dfox.commerce.service.catalog.search.SortLanguage
 
-/** Every one of the products, or the IDs of all of those that are missing */
+/**
+ * Finds several products, every one of which must exist.
+ *
+ * @param ids the products' IDs
+ * @return every one of the products, by ID, or the IDs of all of those that are missing
+ */
 internal suspend fun ProductRepository.findEvery(ids: Set<ProductId>): Result<Map<ProductId, Product>, Set<ProductId>> {
     val products = findByIds(ids)
     val missing = ids - products.keys
@@ -21,10 +26,17 @@ internal suspend fun ProductRepository.findEvery(ids: Set<ProductId>): Result<Ma
 }
 
 /**
- * A page of the products that [query] and [filter] match, in the search's order, as [productRepository] has
- * them now. One the search found that the catalog doesn't have is left out. Products are never
- * deleted, so that can only happen when the search outlived its topic, such as an index kept while
- * the topics were reset, and showing the rest beats failing the whole list.
+ * Finds a page of the products a search matches, in the search's order, as the catalog has them
+ * now. One the search found that the catalog doesn't have is left out. Products are never deleted,
+ * so that can only happen when the search outlived its topic, such as an index kept while the
+ * topics were reset, and showing the rest beats failing the whole list.
+ *
+ * @param productRepository the catalog, which the products are loaded from
+ * @param query what was typed
+ * @param filter the attribute values picked
+ * @param language the language whose names the list is in order of
+ * @param after the place to start after, or null to start with the first
+ * @return a page of the products, with where the next page starts
  */
 internal suspend fun ProductSearch.findPage(
     productRepository: ProductRepository,

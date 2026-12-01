@@ -7,7 +7,7 @@ import io.dfox.commerce.infrastructure.messaging.OperationRecord
 import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.operations.OperationRecord as AvroOperationRecord
 
-/** What services report, already written as JSON, so one schema covers every kind */
+/** The mapping for what services report, already written as JSON, so one schema covers every kind */
 object OperationAvro : AvroMapping<OperationRecord> {
 
     override fun toAvro(event: OperationRecord): SpecificRecord =

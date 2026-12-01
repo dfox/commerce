@@ -31,6 +31,12 @@ import kotlin.time.Instant
 /**
  * The products the shop puts in front of shoppers, such as on its home page. Showcases are
  * created when the shop is seeded, so the admin only changes what one shows.
+ *
+ * @param showcaseRepository where showcases are saved
+ * @param productRepository the catalog's products, which a showcase shows
+ * @param inventory how many of each product are available
+ * @param serviceLog where errors are reported
+ * @param clock the time, which tests set
  */
 class ShowcaseService(
     private val showcaseRepository: ShowcaseRepository,
@@ -39,29 +45,53 @@ class ShowcaseService(
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
-    /** The showcase named [name], with each product as the shop shows it, in order */
+    /**
+     * Finds a showcase, with each product as the shop shows it, in order.
+     *
+     * @param name the showcase's name
+     * @return the showcase, or [ShowcaseServiceError.ShowcaseNotFound]
+     */
     suspend fun findShowcase(name: ShowcaseName): Result<ShowcaseView, ShowcaseServiceError> =
         loadShowcase(name)
             .map { showcase -> viewOf(showcase) }
             .publishError()
 
     /**
-     * Shows [productId] after the showcase's other products. [version] is the one that the caller
-     * read, so that a stale change can't undo a newer one.
+     * Shows a product after the showcase's other products.
+     *
+     * @param name the showcase's name
+     * @param version the version the caller read, so that a stale change can't undo a newer one
+     * @param productId the product
+     * @return the showcase after the change, or a [ShowcaseServiceError] saying why it can't
      */
     suspend fun addProduct(name: ShowcaseName, version: Int, productId: ProductId): Result<ShowcaseView, ShowcaseServiceError> =
         checkProductExists(productId)
             .andThen { change(name, version) { showcase -> showcase.addProduct(productId, clock()) } }
             .publishError()
 
-    /** Stops showing [productId]. [version] is the one that the caller read. */
+    /**
+     * Stops showing a product.
+     *
+     * @param name the showcase's name
+     * @param version the version the caller read
+     * @param productId the product
+     * @return the showcase after the change, or a [ShowcaseServiceError] saying why it can't
+     */
     suspend fun removeProduct(name: ShowcaseName, version: Int, productId: ProductId): Result<ShowcaseView, ShowcaseServiceError> =
         change(name, version) { showcase -> showcase.removeProduct(productId, clock()) }.publishError()
 
-    /** Shows the showcase's products in the order of [order]. [version] is the one that the caller read. */
+    /**
+     * Puts the showcase's products in a new order.
+     *
+     * @param name the showcase's name
+     * @param version the version the caller read
+     * @param order the products in their new order
+     * @return the showcase after the change, or a [ShowcaseServiceError] saying why it can't
+     */
     suspend fun reorder(name: ShowcaseName, version: Int, order: List<ProductId>): Result<ShowcaseView, ShowcaseServiceError> =
         change(name, version) { showcase -> showcase.reorder(order, clock()) }.publishError()
 
+    /** The showcase named [name] */
     private suspend fun loadShowcase(name: ShowcaseName): Result<Showcase, ShowcaseServiceError> =
         showcaseRepository.findByName(name).toResultOr { ShowcaseNotFound(name) }
 
@@ -107,6 +137,7 @@ class ShowcaseService(
         )
     }
 
+    /** Reports the error, if there is one, to the service log */
     private suspend fun <T> Result<T, ShowcaseServiceError>.publishError(): Result<T, ShowcaseServiceError> =
         onErr { error -> serviceLog.recordError(error) }
 }

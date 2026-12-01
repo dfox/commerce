@@ -39,10 +39,20 @@ object AvroCodec {
 
     private val json = ObjectMapper()
 
-    /** The type that names [record]'s class, such as "io.dfox.commerce.avro.sales.SaleRecorded" */
+    /**
+     * Names a record's type, which is kept beside its bytes.
+     *
+     * @param record the record
+     * @return the type that names its class, such as "io.dfox.commerce.avro.sales.SaleRecorded"
+     */
     fun typeOf(record: SpecificRecord): String = record.schema.fullName
 
-    /** [record]'s bytes, without its type, which the caller keeps beside them */
+    /**
+     * Writes a record without its type, which the caller keeps beside the bytes.
+     *
+     * @param record the record
+     * @return its bytes, with its schema's fingerprint in front
+     */
     fun encode(record: SpecificRecord): ByteArray {
         val encoder = encoders.computeIfAbsent(record.schema) { schema ->
             BinaryMessageEncoder(SpecificData.getForSchema(schema), schema)
@@ -51,9 +61,13 @@ object AvroCodec {
     }
 
     /**
-     * The record in [bytes], as the generated class that [type] names. Bytes can come from outside
-     * the process, so an unknown or untrusted type, or bytes that aren't this encoding of a schema
-     * this reader has, are a failure to decode.
+     * Reads a record that [encode] wrote. Bytes can come from outside the process, so an unknown or
+     * untrusted type, or bytes that aren't this encoding of a schema this reader has, are a failure
+     * to decode.
+     *
+     * @param type the record's type, as [typeOf] named it
+     * @param bytes its bytes
+     * @return the record, as the generated class that [type] names, or why it can't be read
      */
     fun decode(type: String, bytes: ByteArray): Result<Any, EventDecodeFailed> {
         val decoder = decoderFor(type)
@@ -66,12 +80,20 @@ object AvroCodec {
     }
 
     /**
-     * [record] as one value, with its type in front of its bytes, for a store, which has nowhere
-     * else to keep the type
+     * Writes a record as one value, with its type in front of its bytes, for a store, which has
+     * nowhere else to keep the type.
+     *
+     * @param record the record
+     * @return its type and bytes
      */
     fun encodeValue(record: SpecificRecord): ByteArray = typeOf(record).toByteArray() + VALUE_SEPARATOR + encode(record)
 
-    /** The record in a value that [encodeValue] wrote, as [decode] reads it */
+    /**
+     * Reads a value that [encodeValue] wrote, as [decode] reads it.
+     *
+     * @param value the type and bytes
+     * @return the record, or why it can't be read
+     */
     fun decodeValue(value: ByteArray): Result<Any, EventDecodeFailed> {
         val separator = value.indexOf(VALUE_SEPARATOR)
         if (separator < 0) {

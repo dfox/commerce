@@ -14,9 +14,18 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.mapNotNull
 
 /**
- * The domain's events, read from each family's topic. Each flow starts with up to [recent] events
+ * The domain's events, read from each family's topic. Each flow starts with a few recent events
  * from each partition, as a live view needs. A record that can't be read is left out, and
- * reported to [serviceLog], since one bad record mustn't end the view.
+ * reported, since one bad record mustn't end the view.
+ *
+ * @param carts the carts' topic
+ * @param checkouts the checkouts' topic
+ * @param orders the orders' topic
+ * @param products the products' topic
+ * @param stock the stock's topic
+ * @param payments the payment processor's webhooks
+ * @param serviceLog where a record that can't be read is reported
+ * @param recent how many events each flow starts with from each partition
  */
 class TopicDomainEventFeed(
     private val carts: EventLog<CartEvent>,
@@ -29,18 +38,25 @@ class TopicDomainEventFeed(
     private val recent: Int = RECENT
 ) : DomainEventFeed {
 
+    /** Follows the carts' topic */
     override fun carts(): Flow<CartEvent> = follow(carts)
 
+    /** Follows the checkouts' topic */
     override fun checkouts(): Flow<CheckoutEvent> = follow(checkouts)
 
+    /** Follows the orders' topic */
     override fun orders(): Flow<OrderEvent> = follow(orders)
 
+    /** Follows the products' topic */
     override fun products(): Flow<ProductEvent> = follow(products)
 
+    /** Follows the stock topic */
     override fun stock(): Flow<InventoryEvent> = follow(stock)
 
+    /** Follows the payment processor's webhooks */
     override fun payments(): Flow<PaymentEvent> = follow(payments)
 
+    /** The events in [log], from a few recent ones on, leaving out and reporting what can't be read */
     private fun <E : Any> follow(log: EventLog<E>): Flow<E> =
         log.follow(recent).mapNotNull { record ->
             record.event.onErr { error -> serviceLog.recordError(error) }.get()

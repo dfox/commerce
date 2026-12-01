@@ -8,6 +8,10 @@ import io.dfox.commerce.service.ServiceError
  * that can't be recorded now, such as after a version conflict, is handled again later.
  */
 sealed interface ReturnServiceError : ServiceError {
-    /** The order refused the return or a step of it, or wasn't found, as the domain reports it */
+    /**
+     * The order refused the return or a step of it, or wasn't found, as the domain reports it.
+     *
+     * @property error why
+     */
     data class OrderRefused(val error: OrderError): ReturnServiceError
 }

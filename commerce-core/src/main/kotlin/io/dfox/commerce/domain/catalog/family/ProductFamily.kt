@@ -15,12 +15,17 @@ import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import kotlin.time.Instant
 
 /**
- * Products that are versions of one thing, such as a dog lead in four colours, with the text the
- * shop shows for them together. [attributes] are what the products differ by, in the order a
- * shopper chooses them. It lists its products with their values, so that it can refuse a second
- * one with the same values itself. A product names its family too, and it's only in the family
- * once both say so, since they're saved one after the other. Families, like products, are never
- * deleted. [version] is the sequence number of its latest event.
+ * Products that are versions of one thing, such as a dog lead in four colours, which the shop shows
+ * as one. A product names its family too, and it's only in the family once both say so, since
+ * they're saved one after the other, as [has] checks. Families, like products, are never deleted.
+ *
+ * @property id the family's ID
+ * @property version the sequence number of its latest event
+ * @property createdAt when it was made
+ * @property translations the text the shop shows for its products together
+ * @property attributes what its products differ by, in the order a shopper chooses them
+ * @property products its products, in its order, each with its values, which it keeps so that it can
+ * refuse a second product with the same values itself
  */
 @ConsistentCopyVisibility
 data class ProductFamily private constructor(
@@ -44,10 +49,24 @@ data class ProductFamily private constructor(
         }
     }
 
+    /** Makes families, from their events or from what a store kept */
     companion object {
+        /** The most attributes a family's products can differ by */
         const val MAX_ATTRIBUTES = 4
+
+        /** The most products a family can have */
         const val MAX_PRODUCTS = 100
 
+        /**
+         * Makes a new family, with no products.
+         *
+         * @param id the family's ID
+         * @param texts its text for each language tag
+         * @param attributes what its products will differ by, in the order a shopper chooses them
+         * @param createdAt when it was made
+         * @return the event that makes it, or [InvalidProductFamilyText] or
+         * [InvalidProductFamilyAttributes]
+         */
         fun create(
             id: ProductFamilyId,
             texts: Map<String, ProductTextInput>,
@@ -68,6 +87,12 @@ data class ProductFamily private constructor(
                 Err(InvalidProductFamilyAttributes(attributes, MAX_ATTRIBUTES))
             }
 
+        /**
+         * Turns a family's creation into the family.
+         *
+         * @param event the family's creation
+         * @return the family it makes
+         */
         fun applyCreate(event: ProductFamilyCreated): ProductFamily =
             ProductFamily(
                 id = event.familyId,
@@ -79,9 +104,10 @@ data class ProductFamily private constructor(
             )
 
         /**
-         * The family as [events] leave it, which is how a past version is loaded. Null if there
-         * are no events.
+         * Rebuilds a family from its events, which is how a past version is loaded.
          *
+         * @param events the family's events, from its creation, in order
+         * @return the family as [events] leave it, or null if there are none
          * @throws IllegalStateException if the events don't start with [ProductFamilyCreated] and follow on
          */
         fun replay(events: List<ProductFamilyEvent>): ProductFamily? {
@@ -93,8 +119,19 @@ data class ProductFamily private constructor(
         }
 
         /**
-         * A family a store kept, from the properties of one it saved. Only stores may call this
-         * (enforced by SourceRulesTest), since everything else changes a family through its events.
+         * Rebuilds a family that a store kept, from the properties of the one it saved. Only stores
+         * may call this (enforced by SourceRulesTest), since everything else changes a family
+         * through its events.
+         *
+         * @param id the family's ID
+         * @param version the sequence number of its latest event
+         * @param createdAt when it was made
+         * @param translations its text
+         * @param attributes what its products differ by
+         * @param products its products, with their values
+         * @return the family
+         * @throws IllegalArgumentException if what was kept isn't a valid family, which only
+         * corrupted state could cause
          */
         fun restore(
             id: ProductFamilyId,
@@ -124,14 +161,31 @@ data class ProductFamily private constructor(
             ProductTranslations.parse(texts).mapError(::InvalidProductFamilyText)
     }
 
-    /** Whether [product] is in the family, which takes both of them saying so */
+    /**
+     * Says whether a product is in the family, which takes both of them saying so.
+     *
+     * @param product the product
+     * @return true if [product] names the family and the family lists it
+     */
     fun has(product: Product): Boolean = product.familyId == id && valuesOf(product.id) != null
 
-    /** The values the family lists [productId] with, or null if it doesn't list it */
+    /**
+     * Finds the values the family lists a product with.
+     *
+     * @param productId the product
+     * @return its values, or null if the family doesn't list it
+     */
     fun valuesOf(productId: ProductId): VariantValues? =
         products.find { it.productId == productId }?.values
 
-    /** Changes the family's text, or gives no event, as null, if it's what it has already */
+    /**
+     * Changes the family's text, in every language at once.
+     *
+     * @param texts its text for each language tag, which replaces all it has
+     * @param updatedAt when it changed
+     * @return [ProductFamilyTextUpdated], or null if it's the text it has already, or
+     * [InvalidProductFamilyText]
+     */
     fun updateText(
         texts: Map<String, ProductTextInput>,
         updatedAt: Instant
@@ -151,9 +205,15 @@ data class ProductFamily private constructor(
         }
 
     /**
-     * Lists [productId] after the family's other products, as long as none of them has the same
-     * [values]. Gives no event, as null, if it's listed with those values already, so that adding
-     * a product can be tried again after it stopped part way.
+     * Lists a product after the family's other products, as long as none of them has the same
+     * values.
+     *
+     * @param productId the product
+     * @param values its value for each attribute the family's products differ by
+     * @param addedAt when it was added
+     * @return [ProductFamilyProductAdded], or null if it's listed with [values] already, so that
+     * adding a product can be tried again after it stopped part way, or a [ProductFamilyError]
+     * saying why it can't be added
      */
     fun addProduct(
         productId: ProductId,
@@ -181,8 +241,13 @@ data class ProductFamily private constructor(
     }
 
     /**
-     * Gives one of the family's products other [values], as long as no other has them, or gives no
-     * event, as null, if they're what it has already
+     * Gives one of the family's products other values, as long as no other product has them.
+     *
+     * @param productId the product
+     * @param values its new values
+     * @param changedAt when they changed
+     * @return [ProductFamilyValuesChanged], or null if they're the values it has already, or a
+     * [ProductFamilyError] saying why they can't change
      */
     fun changeValues(
         productId: ProductId,
@@ -209,10 +274,15 @@ data class ProductFamily private constructor(
     }
 
     /**
-     * Makes the family's products differ by [attributes], in that order, or gives no event, as
-     * null, if they do already. A product keeps its values for those it differs by now, and takes
-     * the rest from [productAttributes], its own attributes, where it must have exactly one value
-     * for each. No two can end up the same.
+     * Changes what the family's products differ by. A product keeps its values for the attributes
+     * it differs by now, and takes the rest from its own attributes, where it must have exactly one
+     * value for each. No two can end up the same.
+     *
+     * @param attributes what the products will differ by, in the order a shopper chooses them
+     * @param productAttributes each product's own attributes
+     * @param changedAt when they changed
+     * @return [ProductFamilyAttributesChanged], or null if the products differ by [attributes]
+     * already, or a [ProductFamilyError] saying why they can't
      */
     fun changeAttributes(
         attributes: List<AttributeId>,
@@ -255,7 +325,13 @@ data class ProductFamily private constructor(
             }
         }
 
-    /** Stops listing [productId], such as when it turns out to be in another family */
+    /**
+     * Stops listing a product, such as when it turns out to be in another family.
+     *
+     * @param productId the product
+     * @param removedAt when it was removed
+     * @return [ProductFamilyProductRemoved], or [ProductNotInFamily]
+     */
     fun removeProduct(productId: ProductId, removedAt: Instant): Result<ProductFamilyProductRemoved, ProductFamilyError> =
         if (valuesOf(productId) != null) {
             Ok(ProductFamilyProductRemoved(id, sequenceNumber = version + 1, createdAt = removedAt, productId))
@@ -264,6 +340,14 @@ data class ProductFamily private constructor(
             Err(ProductNotInFamily(id, productId))
         }
 
+    /**
+     * Applies one of the family's events, which is how it changes, both live and when its events
+     * are replayed.
+     *
+     * @param event the event, which must be the family's next
+     * @return the family after the event
+     * @throws IllegalStateException if the event is another family's, or isn't the next
+     */
     fun applyEvent(event: ProductFamilyEvent): ProductFamily =
         if (event.familyId != id) {
             throw IllegalStateException(

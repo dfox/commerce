@@ -9,7 +9,7 @@ import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.stored.Product as AvroProduct
 
-/** A product's current state */
+/** The mapping for a product's current state */
 object StoredProductAvro : StoredMapping<Product> {
 
     override fun toAvro(value: Product): SpecificRecord =

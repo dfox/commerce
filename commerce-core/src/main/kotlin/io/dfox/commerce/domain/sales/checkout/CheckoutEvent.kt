@@ -9,16 +9,25 @@ import io.dfox.commerce.domain.sales.published.CheckoutPaid
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import kotlin.time.Instant
 
-/** A change to one checkout. A checkout's sequence numbers start at 0, with [CheckoutStarted]. */
+/** Something that happened to a checkout */
 sealed interface CheckoutEvent : DomainEvent {
+    /** The checkout it happened to */
     val checkoutId: CheckoutId
+
+    /** Where it comes in the checkout's events, starting at 0 for its start */
     val sequenceNumber: Int
+
+    /** When it happened */
     val createdAt: Instant
 
+    /** Says what other contexts hear of a checkout's events */
     companion object {
         /**
-         * What the other contexts hear of [event], or null if it's nothing they need. It's made
-         * from the event alone, since it's published after the event is saved.
+         * Finds what the other contexts hear of an event, which is published in the same
+         * transaction that saves it. It's made from the event alone.
+         *
+         * @param event the event
+         * @return the integration event, or null if it's nothing they need
          */
         fun integrationEventFor(event: CheckoutEvent): SalesIntegrationEvent? =
             when (event) {
@@ -29,8 +38,13 @@ sealed interface CheckoutEvent : DomainEvent {
 }
 
 /**
- * A checkout of the cart at [cartVersion] started, with its stock held under [reservationId] and
- * its prices fixed in [lines], until [expiresAt]
+ * A checkout of a cart started, with its stock held and its prices fixed.
+ *
+ * @property cartId the cart
+ * @property cartVersion the cart's version when it started
+ * @property reservationId the reservation that holds its stock
+ * @property lines what's being bought, at the prices fixed now
+ * @property expiresAt when it runs out
  */
 @ConsistentCopyVisibility
 data class CheckoutStarted private constructor(
@@ -43,6 +57,17 @@ data class CheckoutStarted private constructor(
     val lines: List<CheckoutLine>,
     val expiresAt: Instant
 ): CheckoutEvent {
+    /**
+     * Makes the event, which is always a checkout's first.
+     *
+     * @param checkoutId the new checkout's ID
+     * @param createdAt when it started
+     * @param cartId the cart
+     * @param cartVersion the cart's version
+     * @param reservationId the reservation that holds its stock
+     * @param lines what's being bought
+     * @param expiresAt when it runs out
+     */
     constructor(
         checkoutId: CheckoutId,
         createdAt: Instant,
@@ -62,6 +87,7 @@ data class CheckoutStarted private constructor(
         expiresAt
     )
 
+    /** What the shopper pays */
     val total: Money
         get() = lines.map { it.lineTotal }.reduce(Money::plus)
 }
@@ -80,7 +106,12 @@ data class CheckoutCompletionAbandoned(
     override val createdAt: Instant
 ): CheckoutEvent
 
-/** The checkout's items were bought, so the stock held under [reservationId] is sold */
+/**
+ * The checkout's items were bought, so its held stock is sold. It's published to other contexts as
+ * [CheckoutPaid].
+ *
+ * @property reservationId the reservation that holds its stock
+ */
 data class CheckoutCompleted(
     override val checkoutId: CheckoutId,
     override val sequenceNumber: Int,
@@ -88,7 +119,11 @@ data class CheckoutCompleted(
     val reservationId: ReservationId
 ): CheckoutEvent
 
-/** The checkout ended without a sale, for [reason] */
+/**
+ * The checkout ended without a sale.
+ *
+ * @property reason why
+ */
 data class CheckoutEnded(
     override val checkoutId: CheckoutId,
     override val sequenceNumber: Int,

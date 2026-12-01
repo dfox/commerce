@@ -2,6 +2,8 @@ package io.dfox.commerce
 
 import com.lemonappdev.konsist.api.Konsist
 import com.lemonappdev.konsist.api.declaration.KoInterfaceDeclaration
+import com.lemonappdev.konsist.api.ext.provider.hasValidKDocParamTags
+import com.lemonappdev.konsist.api.ext.provider.hasValidKDocReturnTag
 import com.lemonappdev.konsist.api.verify.assertFalse
 import com.lemonappdev.konsist.api.verify.assertTrue
 import kotlin.test.Test
@@ -206,6 +208,24 @@ class SourceRulesTest {
             }
     }
 
+    /**
+     * The API docs describe every function a module shows, so that a developer can follow them
+     * without reading the code: what each parameter is, and what comes back. Dokka fails on a
+     * declaration with no KDoc in a module that reports it, and this checks the KDoc's tags. Private
+     * functions and overrides are left out, since Dokka doesn't show the one and the other takes
+     * its interface's KDoc. Each module joins [DOCUMENTED] once all of it is documented.
+     */
+    @Test
+    fun testDocumentedModulesDescribeEachFunctionsParametersAndResult() {
+        DOCUMENTED.map { module -> Konsist.scopeFromProduction(moduleName = module) }
+            .reduce { scope, module -> scope + module }
+            .functions()
+            .filterNot { function -> function.hasPrivateModifier || function.hasOverrideModifier }
+            .assertTrue(additionalMessage = "Give it a KDoc with @param for each parameter, and @return unless it returns Unit") {
+                it.hasKDoc && it.hasValidKDocParamTags() && it.hasValidKDocReturnTag()
+            }
+    }
+
     /** Packages follow the domain, so a file's package must say where it is */
     @Test
     fun testPackagesMatchDirectories() {
@@ -224,6 +244,19 @@ class SourceRulesTest {
         const val DOMAIN = "io.dfox.commerce.domain"
 
         const val MESSAGING_PACKAGE = "io.dfox.commerce.infrastructure.messaging"
+
+        /**
+         * The modules whose every function, class and property has KDoc, which Dokka's
+         * reportUndocumented, in each module's build file, and
+         * [testDocumentedModulesDescribeEachFunctionsParametersAndResult] hold them to
+         */
+        val DOCUMENTED = listOf(
+            "commerce-validation",
+            "commerce-core",
+            "commerce-messaging",
+            "commerce-avro",
+            "commerce-fakepayments"
+        )
 
         /** The package where a context puts what other contexts may use */
         const val PUBLISHED = "published"

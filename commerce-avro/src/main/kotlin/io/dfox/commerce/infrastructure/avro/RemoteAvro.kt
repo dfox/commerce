@@ -127,20 +127,42 @@ import io.dfox.commerce.avro.stored.ReservationStatus as AvroReservationStatus
 object RemoteAvro {
 
     /**
-     * [error] as bytes that carry their type
+     * Writes why a save or a stock change was refused.
      *
-     * @throws IllegalArgumentException if it isn't one that a save or a stock change returns, which indicates a bug
+     * @param error the refusal
+     * @return the refusal as bytes that carry their type
+     * @throws IllegalArgumentException if it isn't one that a save or a stock change returns, which
+     * indicates a bug
      */
     fun encodeRefusal(error: DomainError): ByteArray = AvroCodec.encodeValue(AvroRefusal(refusalOf(error)))
 
+    /**
+     * Reads a refusal that [encodeRefusal] wrote.
+     *
+     * @param bytes the refusal as bytes
+     * @return the refusal, or why it can't be read
+     */
     fun decodeRefusal(bytes: ByteArray): Result<DomainError, EventDecodeFailed> =
         AvroCodec.decodeValue(bytes).andThen { record ->
             if (record is AvroRefusal) toDomainError(record.error) else unknown(record)
         }
 
+    /**
+     * Writes a change to a product's stock, for the node that owns the product.
+     *
+     * @param productId the product
+     * @param change the change
+     * @return the change as bytes that carry their type
+     */
     fun encodeStockChange(productId: ProductId, change: StockChange): ByteArray =
         AvroCodec.encodeValue(AvroStockChangeRequest(productId.value.toAvro(), change.toAvro()))
 
+    /**
+     * Reads a change that [encodeStockChange] wrote.
+     *
+     * @param bytes the change as bytes
+     * @return the product and the change to its stock, or why they can't be read
+     */
     fun decodeStockChange(bytes: ByteArray): Result<Pair<ProductId, StockChange>, EventDecodeFailed> =
         AvroCodec.decodeValue(bytes).andThen { record ->
             if (record is AvroStockChangeRequest) {
@@ -151,15 +173,39 @@ object RemoteAvro {
             }
         }
 
+    /**
+     * Writes a call to the payment processor, for the node that owns what it's about.
+     *
+     * @param call the call
+     * @return the call as bytes that carry their type
+     */
     fun encodeCall(call: ProcessorCall): ByteArray = AvroCodec.encodeValue(AvroPaymentCall(call.toAvro()))
 
+    /**
+     * Reads a call that [encodeCall] wrote.
+     *
+     * @param bytes the call as bytes
+     * @return the call, or why it can't be read
+     */
     fun decodeCall(bytes: ByteArray): Result<ProcessorCall, EventDecodeFailed> =
         AvroCodec.decodeValue(bytes).andThen { record ->
             if (record is AvroPaymentCall) toProcessorCall(record.call) else unknown(record)
         }
 
+    /**
+     * Writes the payment processor's answer to a call, for the node that sent it.
+     *
+     * @param answer the answer
+     * @return the answer as bytes that carry their type
+     */
     fun encodeAnswer(answer: ProcessorAnswer): ByteArray = AvroCodec.encodeValue(AvroPaymentAnswer(answer.toAvro()))
 
+    /**
+     * Reads an answer that [encodeAnswer] wrote.
+     *
+     * @param bytes the answer as bytes
+     * @return the answer, or why it can't be read
+     */
     fun decodeAnswer(bytes: ByteArray): Result<ProcessorAnswer, EventDecodeFailed> =
         AvroCodec.decodeValue(bytes).andThen { record ->
             if (record is AvroPaymentAnswer) toProcessorAnswer(record.answer) else unknown(record)

@@ -7,10 +7,16 @@ import io.dfox.commerce.domain.catalog.published.ProductId
 import kotlin.time.Instant
 
 /**
- * Products the shop wants shoppers to see, in the order they show, such as on its home page. It's
- * one aggregate, rather than a flag on each product, so that the order and the limit of
- * [MAX_PRODUCTS] are its own rules. Products are never deleted, so every product it names exists.
- * [version] is the sequence number of its latest event.
+ * Products the shop puts in front of shoppers, in order, such as on its home page. It's one
+ * aggregate, rather than a flag on each product, so that the order and the limit of [MAX_PRODUCTS]
+ * are its own rules.
+ *
+ * @property id the showcase's ID
+ * @property version the sequence number of its latest event
+ * @property createdAt when it was made
+ * @property name what it's found by, such as `home`
+ * @property products the products it shows, in order. Products are never deleted, so every one it
+ * names exists.
  */
 @ConsistentCopyVisibility
 data class Showcase private constructor(
@@ -26,13 +32,22 @@ data class Showcase private constructor(
         }
     }
 
+    /** Makes showcases, from their events or from what a store kept */
     companion object {
+        /** The most products a showcase can show */
         const val MAX_PRODUCTS = 8
 
         /**
-         * A showcase that starts with [products], in that order, as long as it holds each once and
-         * no more than [MAX_PRODUCTS]. Starting with them, rather than adding them after, means a
-         * seed that stops part way can't leave a showcase holding only some of them.
+         * Makes a showcase that starts with some products. Starting with them, rather than adding
+         * them after, means a seed that stops part way can't leave a showcase holding only some of
+         * them.
+         *
+         * @param id the showcase's ID
+         * @param name what it's found by
+         * @param products the products it shows, in order, each once and no more than
+         * [MAX_PRODUCTS]
+         * @param createdAt when it was made
+         * @return the event that makes it, or [ProductAlreadyShown] or [ShowcaseFull]
          */
         fun create(
             id: ShowcaseId,
@@ -48,6 +63,12 @@ data class Showcase private constructor(
             }
         }
 
+        /**
+         * Turns a showcase's creation into the showcase.
+         *
+         * @param event the showcase's creation
+         * @return the showcase it makes
+         */
         fun applyCreate(event: ShowcaseCreated): Showcase =
             Showcase(
                 id = event.showcaseId,
@@ -58,9 +79,10 @@ data class Showcase private constructor(
             )
 
         /**
-         * The showcase as [events] leave it, which is how a past version is loaded. Null if there
-         * are no events.
+         * Rebuilds a showcase from its events, which is how a past version is loaded.
          *
+         * @param events the showcase's events, from its creation, in order
+         * @return the showcase as [events] leave it, or null if there are none
          * @throws IllegalStateException if the events don't start with [ShowcaseCreated] and follow on
          */
         fun replay(events: List<ShowcaseEvent>): Showcase? {
@@ -72,8 +94,18 @@ data class Showcase private constructor(
         }
 
         /**
-         * A showcase a store kept, from the properties of one it saved. Only stores may call this
-         * (enforced by SourceRulesTest), since everything else changes a showcase through its events.
+         * Rebuilds a showcase that a store kept, from the properties of the one it saved. Only
+         * stores may call this (enforced by SourceRulesTest), since everything else changes a
+         * showcase through its events.
+         *
+         * @param id the showcase's ID
+         * @param version the sequence number of its latest event
+         * @param createdAt when it was made
+         * @param name what it's found by
+         * @param products the products it shows, in order
+         * @return the showcase
+         * @throws IllegalArgumentException if what was kept isn't a valid showcase, which only
+         * corrupted state could cause
          */
         fun restore(
             id: ShowcaseId,
@@ -95,7 +127,13 @@ data class Showcase private constructor(
         }
     }
 
-    /** Shows [productId] after the showcase's other products, unless it shows it already or has [MAX_PRODUCTS] */
+    /**
+     * Shows a product after the showcase's other products.
+     *
+     * @param productId the product
+     * @param addedAt when it was added
+     * @return [ShowcaseProductAdded], or [ProductAlreadyShown] or [ShowcaseFull]
+     */
     fun addProduct(productId: ProductId, addedAt: Instant): Result<ShowcaseProductAdded, ShowcaseError> =
         when {
             productId in products -> Err(ProductAlreadyShown(id, productId))
@@ -103,6 +141,13 @@ data class Showcase private constructor(
             else -> Ok(ShowcaseProductAdded(id, sequenceNumber = version + 1, createdAt = addedAt, productId))
         }
 
+    /**
+     * Stops showing a product.
+     *
+     * @param productId the product
+     * @param removedAt when it was removed
+     * @return [ShowcaseProductRemoved], or [ProductNotShown]
+     */
     fun removeProduct(productId: ProductId, removedAt: Instant): Result<ShowcaseProductRemoved, ShowcaseError> =
         if (productId in products) {
             Ok(ShowcaseProductRemoved(id, sequenceNumber = version + 1, createdAt = removedAt, productId))
@@ -112,8 +157,12 @@ data class Showcase private constructor(
         }
 
     /**
-     * Shows the showcase's products in the order of [order], which must hold each of them once, or
-     * gives no event, as null, if that's the order they're in already
+     * Puts the showcase's products in a new order.
+     *
+     * @param order the products in their new order, which must hold each of them once
+     * @param reorderedAt when they were reordered
+     * @return [ShowcaseProductsReordered], or null if that's the order they're in already, or
+     * [ShowcaseOrderMismatch]
      */
     fun reorder(order: List<ProductId>, reorderedAt: Instant): Result<ShowcaseProductsReordered?, ShowcaseError> =
         when {
@@ -122,6 +171,14 @@ data class Showcase private constructor(
             else -> Ok(ShowcaseProductsReordered(id, sequenceNumber = version + 1, createdAt = reorderedAt, order))
         }
 
+    /**
+     * Applies one of the showcase's events, which is how it changes, both live and when its events
+     * are replayed.
+     *
+     * @param event the event, which must be the showcase's next
+     * @return the showcase after the event
+     * @throws IllegalStateException if the event is another showcase's, or isn't the next
+     */
     fun applyEvent(event: ShowcaseEvent): Showcase =
         if (event.showcaseId != id) {
             throw IllegalStateException(

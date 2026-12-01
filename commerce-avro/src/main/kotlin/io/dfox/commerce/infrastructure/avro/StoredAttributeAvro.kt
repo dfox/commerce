@@ -8,7 +8,7 @@ import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.stored.Attribute as AvroAttribute
 
-/** An attribute's current state */
+/** The mapping for an attribute's current state */
 object StoredAttributeAvro : StoredMapping<Attribute> {
 
     override fun toAvro(value: Attribute): SpecificRecord =

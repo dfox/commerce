@@ -24,7 +24,14 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
-/** A handler threw, which is a bug, and the record will be tried again */
+/**
+ * A subscription's handler threw, which is a bug, and the record will be tried again.
+ *
+ * @property createdAt when it threw
+ * @property subscription the subscription's name
+ * @property record the record it was handling
+ * @property cause what it threw
+ */
 data class SubscriptionHandlerFailed(
     override val createdAt: Instant,
     val subscription: String,
@@ -34,7 +41,11 @@ data class SubscriptionHandlerFailed(
 
 /**
  * Reading or acknowledging records threw, such as when the broker restarted, and the subscription
- * carries on after a pause, reading again whatever it hadn't acknowledged
+ * carries on after a pause, reading again whatever it hadn't acknowledged.
+ *
+ * @property createdAt when it threw
+ * @property subscription the subscription's name
+ * @property cause what it threw
  */
 data class SubscriptionRunFailed(
     override val createdAt: Instant,
@@ -42,7 +53,14 @@ data class SubscriptionRunFailed(
     override val cause: Exception
 ): ServiceFailure
 
-/** The log set a record aside, but recording it as a dead letter failed, which is a bug or an outage */
+/**
+ * The log set a record aside, but recording it as a dead letter failed, which is a bug or an outage.
+ *
+ * @property createdAt when recording it failed
+ * @property subscription the subscription's name
+ * @property record the record that was set aside
+ * @property cause what recording it threw
+ */
 data class DeadLetterRecordFailed(
     override val createdAt: Instant,
     val subscription: String,
@@ -51,14 +69,17 @@ data class DeadLetterRecordFailed(
 ): ServiceFailure
 
 /**
- * Hands each event in [log] to [handle], as the consumer group [name]. It says only what happened
- * to each record, handled or to be tried again, and the log decides how: when to retry, and when
- * to set one that keeps failing aside as a dead letter, which goes to [deadLetters] for a person to
- * look at. Every event can arrive more than once, or be replayed long after, so [handle] must be
- * safe to run twice and must check the current state. A handler that throws, and a record that
- * becomes a dead letter, are reported to [serviceLog]. Each record is handled with the
- * [CorrelationId] it was published with, so what the handler causes carries it too, or with a new
- * one if it has none.
+ * A consumer group that hands each event in a log to a handler, such as one context reacting to
+ * another's events.
+ *
+ * It says only what happened to each record, handled or to be tried again, and the log decides
+ * how: when to retry, and when to set one that keeps failing aside as a dead letter, for a person
+ * to look at. Every event can arrive more than once, or be replayed long after, so the handler must
+ * be safe to run twice and must check the current state. A handler that throws, and a record that
+ * becomes a dead letter, are reported. Each record is handled with the [CorrelationId] it was
+ * published with, so what the handler causes carries it too, or with a new one if it has none.
+ *
+ * @property name the consumer group's name, which the log remembers its place under
  */
 class Subscription<E : Any> private constructor(
     val name: String,
@@ -69,6 +90,18 @@ class Subscription<E : Any> private constructor(
     private val clock: () -> Instant,
     private val handle: suspend (LogRecord<E>, E) -> Result<Unit, ServiceError>
 ) {
+    /**
+     * Makes a subscription whose handler is given each event.
+     *
+     * @param name the consumer group's name
+     * @param log the log it reads
+     * @param serviceLog where a handler that throws, and a record set aside, are reported
+     * @param deadLetters where a record that keeps failing is recorded
+     * @param pollInterval how often it polls when the log hasn't woken it, and how long it pauses
+     * after a run that throws
+     * @param clock the time, which tests set
+     * @param handle what to do with each event, which must be safe to run twice
+     */
     constructor(
         name: String,
         log: EventLog<E>,
@@ -82,15 +115,25 @@ class Subscription<E : Any> private constructor(
     // Every node's subscription is a member of the same group, which shares the log's streams out between them
     private val consumer = log.consumer(name)
 
-    /** What a run did: how many events it handled, and whether one failed */
+    /**
+     * What a run of a subscription did.
+     *
+     * @property handled how many events it handled
+     * @property failed whether one failed
+     */
     data class Run(val handled: Int, val failed: Boolean)
 
     /**
-     * Handles what's ready, up to [batchSize] from each partition, waiting up to [wait] if nothing
-     * is. Partitions are handled at the same time, since a handler's saves mostly wait, and one
+     * Handles what's ready.
+     *
+     * Partitions are handled at the same time, since a handler's saves mostly wait, and one
      * partition at a time fell behind under load. Each partition's records are still handled in
      * order, and a failure stops the rest of its partition, so that records with the same key are
      * never handled out of order.
+     *
+     * @param batchSize the most records to handle from each partition
+     * @param wait how long to wait if nothing is ready
+     * @return how many events it handled, and whether one failed
      */
     suspend fun runOnce(batchSize: Int = 100, wait: Duration = Duration.ZERO): Run {
         val runs = coroutineScope {
@@ -115,8 +158,12 @@ class Subscription<E : Any> private constructor(
     }
 
     /**
-     * Reads the record at [position] in its log afresh and handles it once, for a person replaying
-     * a dead letter. It's neither retried nor acknowledged, since the group has moved past it.
+     * Reads a record in its log afresh and handles it once, for a person replaying a dead letter.
+     * It's neither retried nor acknowledged, since the group has moved past it.
+     *
+     * @param position where the record is, as [LogPosition.encoded] wrote it
+     * @return nothing if it was handled, or a [ReplayFailure] saying why it wasn't, such as the log
+     * no longer holding it
      */
     suspend fun replay(position: String): Result<Unit, ReplayFailure> {
         val record = log.read(log.positionOf(position)) ?: return Err(ReplayFailure("${log.name} no longer holds $position"))
@@ -127,13 +174,20 @@ class Subscription<E : Any> private constructor(
     val source: String
         get() = log.name
 
-    /** How far it has got through [source] */
+    /**
+     * Finds how far it has got through its log.
+     *
+     * @return its backlog, overall and in each partition
+     */
     suspend fun progress(): ConsumerProgress = consumer.progress()
 
     /**
-     * Keeps handling events until [scope] is cancelled. The log wakes it when a record arrives or
+     * Keeps handling events until a scope is cancelled. The log wakes it when a record arrives or
      * is due again, but that's only a hint: it polls every [pollInterval] as well. A run that
      * throws is reported as [SubscriptionRunFailed], and it tries again after [pollInterval].
+     *
+     * @param scope the scope it runs in
+     * @return the job it runs in
      */
     fun launchIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.Default) {
         keepRunning(
@@ -181,10 +235,19 @@ class Subscription<E : Any> private constructor(
             }
         }
 
+    /** Makes subscriptions in other ways than the constructor */
     companion object {
         /**
-         * A subscription whose [handle] is given each record with its event, for a handler that
-         * keeps track of where it has got to in [log], so that it can pass over what it has done
+         * Makes a subscription whose handler is given each record with its event, for a handler
+         * that keeps track of where it has got to in the log, so that it can pass over what it has
+         * done.
+         *
+         * @param name the consumer group's name
+         * @param log the log it reads
+         * @param serviceLog where a handler that throws, and a record set aside, are reported
+         * @param deadLetters where a record that keeps failing is recorded
+         * @param handle what to do with each record and its event, which must be safe to run twice
+         * @return the subscription
          */
         fun <E : Any> withRecords(
             name: String,

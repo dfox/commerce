@@ -27,7 +27,7 @@ import io.dfox.commerce.avro.sales.ReturnAccepted as AvroReturnAccepted
 import io.dfox.commerce.avro.sales.SaleRecorded as AvroSaleRecorded
 import io.dfox.commerce.avro.sales.SalesLine as AvroSalesLine
 
-/** Sales' integration events, which other contexts read */
+/** The mapping for sales' integration events, which other contexts read */
 object SalesAvro : AvroMapping<SalesIntegrationEvent> {
 
     override fun toAvro(event: SalesIntegrationEvent): SpecificRecord =

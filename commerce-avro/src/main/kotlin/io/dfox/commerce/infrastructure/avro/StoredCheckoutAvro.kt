@@ -13,7 +13,7 @@ import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.stored.Checkout as AvroCheckout
 import io.dfox.commerce.avro.stored.CheckoutStatus as AvroCheckoutStatus
 
-/** A checkout's current state */
+/** The mapping for a checkout's current state */
 object StoredCheckoutAvro : StoredMapping<Checkout> {
 
     override fun toAvro(value: Checkout): SpecificRecord =

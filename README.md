@@ -41,7 +41,7 @@ The first build downloads Gradle, the dependencies, Node and perhaps a JDK, so i
 | `./gradlew check` | Run every module's tests, the architecture rules and the frontend's tests and type check. The tests of the modules that implement Kafka, OpenSearch and SeaweedFS start them in Docker, so Docker must be running |
 | `./gradlew integrationTest` | Run the whole application on every server, every endpoint included, which `check` leaves out. See [Build and test](docs/operating/build-and-test.md#the-integrated-suite) |
 | `./gradlew build` | Build the project |
-| `./gradlew dokkaGenerate` | Write the API docs from the code's KDoc to `build/dokka/html`, to open in a browser. See [Build and test](docs/operating/build-and-test.md#api-docs) |
+| `./gradlew serveDocs` | Write the API docs from the code's KDoc to `build/dokka/html`, and serve them on http://localhost:8000 until you press Ctrl-C. `./gradlew dokkaGenerate` only writes them. See [Build and test](docs/operating/build-and-test.md#api-docs) |
 
 Gradle builds the frontend itself. If you're working on the frontend, [Build and test](docs/operating/build-and-test.md) explains how.
 

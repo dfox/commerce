@@ -10,19 +10,51 @@ import io.dfox.commerce.domain.payments.PaymentEvent
  * only reads records about its own payment, which are all in its partition.
  */
 interface PaymentRecords {
-    /** The webhook that answered the call with [idempotencyKey], or null if none has */
+    /**
+     * Finds the webhook that answered a call, so a repeated call gets the same answer.
+     *
+     * @param idempotencyKey the call's idempotency key
+     * @return the webhook, or null if no call with that key has been answered
+     */
     suspend fun findAnswer(idempotencyKey: String): PaymentEvent?
 
-    /** The latest webhook with [key], whose sequence number the next one with that key follows, or null if there's none */
+    /**
+     * Finds the latest webhook with a key, whose sequence number the next one with that key follows.
+     *
+     * @param key what the webhooks are about, as [FakeProcessorRules.keyOf] names it
+     * @return the webhook, or null if there's none
+     */
     suspend fun findLatest(key: String): PaymentEvent?
 
+    /**
+     * Finds an authorization.
+     *
+     * @param authorizationId the authorization's ID
+     * @return the webhook that made it, or null if there's none
+     */
     suspend fun findAuthorization(authorizationId: String): PaymentAuthorized?
 
-    /** What closed the authorization: its capture or its void, or null if it's still held */
+    /**
+     * Finds what closed an authorization.
+     *
+     * @param authorizationId the authorization's ID
+     * @return its capture or its void, or null if it's still held
+     */
     suspend fun findClosing(authorizationId: String): PaymentEvent?
 
+    /**
+     * Finds a capture.
+     *
+     * @param captureId the capture's ID
+     * @return the webhook that made it, or null if there's none
+     */
     suspend fun findCapture(captureId: String): PaymentCaptured?
 
-    /** How much of the capture has gone back, or null if none has */
+    /**
+     * Finds how much of a capture has been refunded.
+     *
+     * @param captureId the capture's ID
+     * @return the total refunded, or null if none has been
+     */
     suspend fun findRefunded(captureId: String): Money?
 }

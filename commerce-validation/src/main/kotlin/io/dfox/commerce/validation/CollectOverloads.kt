@@ -4,6 +4,15 @@ package io.dfox.commerce.validation
 
 import com.github.michaelbull.result.Result
 
+/**
+ * Runs two checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R>collect(
     r1: Result<R1, ValidationError>,
@@ -17,6 +26,16 @@ fun <R1, R2, R>collect(
         collector(params[0] as R1, params[1] as R2)
     }
 
+/**
+ * Runs three checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R>collect(
     r1: Result<R1, ValidationError>,
@@ -36,6 +55,17 @@ fun <R1, R2, R3, R>collect(
         )
     }
 
+/**
+ * Runs four checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R>collect(
     r1: Result<R1, ValidationError>,
@@ -58,6 +88,18 @@ fun <R1, R2, R3, R4, R>collect(
         )
     }
 
+/**
+ * Runs five checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R>collect(
     r1: Result<R1, ValidationError>,
@@ -83,6 +125,19 @@ fun <R1, R2, R3, R4, R5, R>collect(
         )
     }
 
+/**
+ * Runs six checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param r6 the sixth check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R6, R>collect(
     r1: Result<R1, ValidationError>,
@@ -111,6 +166,20 @@ fun <R1, R2, R3, R4, R5, R6, R>collect(
         )
     }
 
+/**
+ * Runs seven checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param r6 the sixth check
+ * @param r7 the seventh check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R6, R7, R>collect(
     r1: Result<R1, ValidationError>,
@@ -142,6 +211,21 @@ fun <R1, R2, R3, R4, R5, R6, R7, R>collect(
         )
     }
 
+/**
+ * Runs eight checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param r6 the sixth check
+ * @param r7 the seventh check
+ * @param r8 the eighth check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R6, R7, R8, R>collect(
     r1: Result<R1, ValidationError>,
@@ -176,6 +260,22 @@ fun <R1, R2, R3, R4, R5, R6, R7, R8, R>collect(
         )
     }
 
+/**
+ * Runs nine checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param r6 the sixth check
+ * @param r7 the seventh check
+ * @param r8 the eighth check
+ * @param r9 the ninth check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R>collect(
     r1: Result<R1, ValidationError>,
@@ -213,6 +313,23 @@ fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R>collect(
         )
     }
 
+/**
+ * Runs ten checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param r6 the sixth check
+ * @param r7 the seventh check
+ * @param r8 the eighth check
+ * @param r9 the ninth check
+ * @param r10 the tenth check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R>collect(
     r1: Result<R1, ValidationError>,
@@ -253,6 +370,24 @@ fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R>collect(
         )
     }
 
+/**
+ * Runs eleven checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param r6 the sixth check
+ * @param r7 the seventh check
+ * @param r8 the eighth check
+ * @param r9 the ninth check
+ * @param r10 the tenth check
+ * @param r11 the eleventh check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R>collect(
     r1: Result<R1, ValidationError>,
@@ -296,6 +431,25 @@ fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R>collect(
         )
     }
 
+/**
+ * Runs twelve checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param r6 the sixth check
+ * @param r7 the seventh check
+ * @param r8 the eighth check
+ * @param r9 the ninth check
+ * @param r10 the tenth check
+ * @param r11 the eleventh check
+ * @param r12 the twelfth check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R>collect(
     r1: Result<R1, ValidationError>,
@@ -342,6 +496,26 @@ fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R>collect(
         )
     }
 
+/**
+ * Runs thirteen checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param r6 the sixth check
+ * @param r7 the seventh check
+ * @param r8 the eighth check
+ * @param r9 the ninth check
+ * @param r10 the tenth check
+ * @param r11 the eleventh check
+ * @param r12 the twelfth check
+ * @param r13 the thirteenth check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R>collect(
     r1: Result<R1, ValidationError>,
@@ -391,6 +565,27 @@ fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R>collect(
         )
     }
 
+/**
+ * Runs fourteen checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param r6 the sixth check
+ * @param r7 the seventh check
+ * @param r8 the eighth check
+ * @param r9 the ninth check
+ * @param r10 the tenth check
+ * @param r11 the eleventh check
+ * @param r12 the twelfth check
+ * @param r13 the thirteenth check
+ * @param r14 the fourteenth check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R>collect(
     r1: Result<R1, ValidationError>,
@@ -443,6 +638,28 @@ fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R>collect(
         )
     }
 
+/**
+ * Runs fifteen checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param r6 the sixth check
+ * @param r7 the seventh check
+ * @param r8 the eighth check
+ * @param r9 the ninth check
+ * @param r10 the tenth check
+ * @param r11 the eleventh check
+ * @param r12 the twelfth check
+ * @param r13 the thirteenth check
+ * @param r14 the fourteenth check
+ * @param r15 the fifteenth check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R>collect(
     r1: Result<R1, ValidationError>,
@@ -498,6 +715,29 @@ fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R>collect
         )
     }
 
+/**
+ * Runs sixteen checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param r6 the sixth check
+ * @param r7 the seventh check
+ * @param r8 the eighth check
+ * @param r9 the ninth check
+ * @param r10 the tenth check
+ * @param r11 the eleventh check
+ * @param r12 the twelfth check
+ * @param r13 the thirteenth check
+ * @param r14 the fourteenth check
+ * @param r15 the fifteenth check
+ * @param r16 the sixteenth check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16, R>collect(
     r1: Result<R1, ValidationError>,
@@ -556,6 +796,30 @@ fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16, R>co
         )
     }
 
+/**
+ * Runs seventeen checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param r6 the sixth check
+ * @param r7 the seventh check
+ * @param r8 the eighth check
+ * @param r9 the ninth check
+ * @param r10 the tenth check
+ * @param r11 the eleventh check
+ * @param r12 the twelfth check
+ * @param r13 the thirteenth check
+ * @param r14 the fourteenth check
+ * @param r15 the fifteenth check
+ * @param r16 the sixteenth check
+ * @param r17 the seventeenth check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16, R17, R>collect(
     r1: Result<R1, ValidationError>,
@@ -617,6 +881,31 @@ fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16, R17,
         )
     }
 
+/**
+ * Runs eighteen checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param r6 the sixth check
+ * @param r7 the seventh check
+ * @param r8 the eighth check
+ * @param r9 the ninth check
+ * @param r10 the tenth check
+ * @param r11 the eleventh check
+ * @param r12 the twelfth check
+ * @param r13 the thirteenth check
+ * @param r14 the fourteenth check
+ * @param r15 the fifteenth check
+ * @param r16 the sixteenth check
+ * @param r17 the seventeenth check
+ * @param r18 the eighteenth check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16, R17, R18, R>collect(
     r1: Result<R1, ValidationError>,
@@ -681,6 +970,32 @@ fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16, R17,
         )
     }
 
+/**
+ * Runs nineteen checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param r6 the sixth check
+ * @param r7 the seventh check
+ * @param r8 the eighth check
+ * @param r9 the ninth check
+ * @param r10 the tenth check
+ * @param r11 the eleventh check
+ * @param r12 the twelfth check
+ * @param r13 the thirteenth check
+ * @param r14 the fourteenth check
+ * @param r15 the fifteenth check
+ * @param r16 the sixteenth check
+ * @param r17 the seventeenth check
+ * @param r18 the eighteenth check
+ * @param r19 the nineteenth check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R>collect(
     r1: Result<R1, ValidationError>,
@@ -748,6 +1063,33 @@ fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16, R17,
         )
     }
 
+/**
+ * Runs twenty checks and reports every problem they find at once, as the `collect` that takes a
+ * list does, for input with this many fields.
+ *
+ * @param r1 the first check
+ * @param r2 the second check
+ * @param r3 the third check
+ * @param r4 the fourth check
+ * @param r5 the fifth check
+ * @param r6 the sixth check
+ * @param r7 the seventh check
+ * @param r8 the eighth check
+ * @param r9 the ninth check
+ * @param r10 the tenth check
+ * @param r11 the eleventh check
+ * @param r12 the twelfth check
+ * @param r13 the thirteenth check
+ * @param r14 the fourteenth check
+ * @param r15 the fifteenth check
+ * @param r16 the sixteenth check
+ * @param r17 the seventeenth check
+ * @param r18 the eighteenth check
+ * @param r19 the nineteenth check
+ * @param r20 the twentieth check
+ * @param collector makes the result from each check's value, in order
+ * @return what [collector] makes, if every check passed, or every error the checks found
+ */
 @Suppress("UNCHECKED_CAST")
 fun <R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R>collect(
     r1: Result<R1, ValidationError>,

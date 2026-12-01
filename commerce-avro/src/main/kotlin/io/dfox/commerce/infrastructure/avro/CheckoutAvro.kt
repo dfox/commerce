@@ -26,7 +26,7 @@ import io.dfox.commerce.avro.checkouts.CheckoutLine as AvroCheckoutLine
 import io.dfox.commerce.avro.checkouts.CheckoutStarted as AvroCheckoutStarted
 import io.dfox.commerce.avro.checkouts.EndReason as AvroEndReason
 
-/** A checkout's events */
+/** The mapping for a checkout's events */
 object CheckoutAvro : AvroMapping<CheckoutEvent> {
 
     override fun toAvro(event: CheckoutEvent): SpecificRecord =
@@ -111,6 +111,11 @@ object CheckoutAvro : AvroMapping<CheckoutEvent> {
         }
 }
 
+/**
+ * Writes a checkout's line.
+ *
+ * @return the line's record
+ */
 internal fun CheckoutLine.toAvro(): AvroCheckoutLine =
     AvroCheckoutLine.newBuilder()
         .setProductId(productId.value.toAvro())
@@ -118,9 +123,19 @@ internal fun CheckoutLine.toAvro(): AvroCheckoutLine =
         .setUnitPrice(unitPrice.toAvro())
         .build()
 
+/**
+ * Reads a checkout's line.
+ *
+ * @return the line, or an [EventDecodeFailed] if the domain refuses its price
+ */
 internal fun AvroCheckoutLine.toCheckoutLine(): Result<CheckoutLine, EventDecodeFailed> =
     unitPrice.toMoney().map { price -> CheckoutLine(ProductId(productId.toUuid()), quantity, price) }
 
+/**
+ * Writes why a checkout ended.
+ *
+ * @return the reason, as the schema's enum
+ */
 internal fun EndReason.toAvro(): AvroEndReason =
     when (this) {
         EndReason.CANCELLED -> AvroEndReason.CANCELLED
@@ -128,6 +143,11 @@ internal fun EndReason.toAvro(): AvroEndReason =
         EndReason.CART_CHANGED -> AvroEndReason.CART_CHANGED
     }
 
+/**
+ * Reads why a checkout ended.
+ *
+ * @return the reason
+ */
 internal fun AvroEndReason.toEndReason(): EndReason =
     when (this) {
         AvroEndReason.CANCELLED -> EndReason.CANCELLED

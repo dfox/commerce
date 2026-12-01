@@ -5,15 +5,26 @@ import kotlin.time.Instant
 
 /** What happened to a record that a subscription couldn't handle */
 sealed interface DeadLetterEvent : DomainEvent {
+    /** The dead letter it happened to */
     val deadLetterId: DeadLetterId
+
+    /** Where it comes in the dead letter's events, starting at 0 when it's set aside */
     val sequenceNumber: Int
+
+    /** When it happened */
     val createdAt: Instant
 }
 
 /**
- * A subscription gave up on a record after [attempts] tries, for [reason], and moved past it. A
- * dead letter's first event, whose sequence number is always 0. [eventType] is null if the record
- * couldn't be read.
+ * A subscription gave up on a record and moved past it.
+ *
+ * @property subscription the subscription
+ * @property source the topic the record is in
+ * @property position where it is in [source]
+ * @property key the record's key
+ * @property eventType the type of event it holds, or null if it couldn't be read
+ * @property reason why the last attempt failed
+ * @property attempts how many times the subscription tried it
  */
 @ConsistentCopyVisibility
 data class DeadLettered private constructor(
@@ -28,6 +39,19 @@ data class DeadLettered private constructor(
     val reason: String,
     val attempts: Int
 ) : DeadLetterEvent {
+    /**
+     * Makes the event, which is always a dead letter's first.
+     *
+     * @param deadLetterId the new dead letter's ID
+     * @param createdAt when the subscription gave up
+     * @param subscription the subscription
+     * @param source the topic the record is in
+     * @param position where it is in [source]
+     * @param key the record's key
+     * @param eventType the type of event it holds, or null
+     * @param reason why the last attempt failed
+     * @param attempts how many times the subscription tried it
+     */
     constructor(
         deadLetterId: DeadLetterId,
         createdAt: Instant,
@@ -59,7 +83,11 @@ data class DeadLetterReplayed(
     override val createdAt: Instant
 ) : DeadLetterEvent
 
-/** A replay failed too, for [reason], so the dead letter is still waiting */
+/**
+ * A replay failed too, so the dead letter is still waiting.
+ *
+ * @property reason why
+ */
 data class DeadLetterReplayFailed(
     override val deadLetterId: DeadLetterId,
     override val sequenceNumber: Int,
@@ -67,7 +95,11 @@ data class DeadLetterReplayFailed(
     val reason: String
 ) : DeadLetterEvent
 
-/** A person decided, for [reason], that the record shouldn't be handled */
+/**
+ * A person decided that the record shouldn't be handled.
+ *
+ * @property reason why
+ */
 data class DeadLetterDismissed(
     override val deadLetterId: DeadLetterId,
     override val sequenceNumber: Int,

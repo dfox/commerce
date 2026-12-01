@@ -18,12 +18,23 @@ import io.dfox.commerce.service.backoffice.EntityHistoryServiceError.*
  * aggregate is its events. It's a tool for looking into one entity, so it reads the events from
  * where they're kept for good, through [entityEvents], rather than keeping a copy of them, and
  * rebuilds a version with the aggregate's own `replay`, as the application would.
+ *
+ * @param entityEvents where every entity's events are read from
+ * @param serviceLog where errors are reported
  */
 class EntityHistoryService(
     private val entityEvents: EntityEvents,
     private val serviceLog: ServiceLog
 ) {
-    /** A page of [entity]'s events, newest first, starting before [before] or from the latest */
+    /**
+     * Finds a page of an entity's events, newest first.
+     *
+     * @param entity the entity
+     * @param before the place to start before, or null to start with the latest
+     * @param size the most events the page holds
+     * @return a page of its events, with where the next page starts, or
+     * [EntityHistoryServiceError.EntityNotFound] if it has had none
+     */
     suspend fun findEvents(
         entity: EntityRef,
         before: EntityHistoryCursor? = null,
@@ -34,7 +45,14 @@ class EntityHistoryService(
             .map { history -> pageOf(history.events, before, size) }
             .publishError()
 
-    /** [entity] as it was straight after its event with sequence number [version] */
+    /**
+     * Rebuilds an entity as it was straight after one of its events.
+     *
+     * @param entity the entity
+     * @param version the event's sequence number
+     * @return the entity at [version], or an [EntityHistoryServiceError] if there's no such entity
+     * or version
+     */
     suspend fun findVersion(entity: EntityRef, version: Int): Result<EntityVersionView, EntityHistoryServiceError> =
         historyOf(entity)
             .toResultOr { EntityNotFound(entity) }
@@ -124,6 +142,7 @@ class EntityHistoryService(
     /** An entity's events, oldest first, and the entity at a version, or null if it never had that one */
     private class EntityHistory(val events: List<EntityEvent>, val versionAt: (Int) -> EntityVersionView?)
 
+    /** Reports the error, if there is one, to the service log */
     private suspend fun <T> Result<T, EntityHistoryServiceError>.publishError(): Result<T, EntityHistoryServiceError> =
         onErr { error -> serviceLog.recordError(error) }
 }

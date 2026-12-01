@@ -6,6 +6,11 @@ package io.dfox.commerce.infrastructure.messaging
  * can't be written in one step.
  */
 interface Outbox<E> {
-    /** Never suspends, so a repository can call it from inside its lock */
+    /**
+     * Adds an event for the relay to take. It never suspends, so a repository can call it from
+     * inside its lock.
+     *
+     * @param event the event
+     */
     fun append(event: E)
 }

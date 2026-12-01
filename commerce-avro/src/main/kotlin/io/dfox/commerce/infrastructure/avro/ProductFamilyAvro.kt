@@ -25,7 +25,7 @@ import io.dfox.commerce.avro.productfamilies.ProductFamilyProductAdded as AvroPr
 import io.dfox.commerce.avro.productfamilies.ProductFamilyProductRemoved as AvroProductFamilyProductRemoved
 import io.dfox.commerce.avro.productfamilies.ProductFamilyTextUpdated as AvroProductFamilyTextUpdated
 
-/** A product family's events */
+/** The mapping for a product family's events */
 object ProductFamilyAvro : AvroMapping<ProductFamilyEvent> {
 
     override fun toAvro(event: ProductFamilyEvent): SpecificRecord =
@@ -137,7 +137,17 @@ object ProductFamilyAvro : AvroMapping<ProductFamilyEvent> {
         }
 }
 
+/**
+ * Writes the attributes a family's variants differ by.
+ *
+ * @return each attribute's ID, in order
+ */
 @JvmName("attributeIdsToAvro")
 internal fun List<AttributeId>.toAvro(): List<java.util.UUID> = map { attribute -> attribute.value.toAvro() }
 
+/**
+ * Reads the attributes a family's variants differ by.
+ *
+ * @return each attribute's ID, in order
+ */
 internal fun List<java.util.UUID>.toAttributeIds(): List<AttributeId> = map { attribute -> AttributeId(attribute.toUuid()) }

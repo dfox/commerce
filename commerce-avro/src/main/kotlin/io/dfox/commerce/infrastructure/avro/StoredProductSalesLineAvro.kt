@@ -7,7 +7,7 @@ import io.dfox.commerce.service.reporting.ProductSalesLine
 import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.stored.ProductSalesLine as AvroProductSalesLine
 
-/** One product's sales, which a store keeps under the product's ID */
+/** The mapping for one product's sales, which a store keeps under the product's ID */
 object StoredProductSalesLineAvro : StoredMapping<ProductSalesLine> {
 
     override fun toAvro(value: ProductSalesLine): SpecificRecord =

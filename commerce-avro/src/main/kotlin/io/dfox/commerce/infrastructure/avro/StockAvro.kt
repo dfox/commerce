@@ -27,7 +27,7 @@ import io.dfox.commerce.avro.stock.StockRemoved as AvroStockRemoved
 import io.dfox.commerce.avro.stock.StockReserved as AvroStockReserved
 import io.dfox.commerce.avro.stock.StockReturned as AvroStockReturned
 
-/** A product's stock changing */
+/** The mapping for a product's stock events */
 object StockAvro : AvroMapping<InventoryEvent> {
 
     override fun toAvro(event: InventoryEvent): SpecificRecord =

@@ -9,13 +9,28 @@ import kotlin.time.Instant
 import io.dfox.commerce.domain.DomainEvent
 import io.dfox.commerce.domain.Money
 
-/** A change to one product. A product's sequence numbers start at 0, with [ProductCreated]. */
+/** Something that happened to a product */
 sealed interface ProductEvent : DomainEvent {
+    /** The product it happened to */
     val productId: ProductId
+
+    /** Where it comes in the product's events, starting at 0 for its creation */
     val sequenceNumber: Int
+
+    /** When it happened */
     val createdAt: Instant
 }
 
+/**
+ * A product was made.
+ *
+ * @property sku the code the shop knows it by
+ * @property translations its name and description in each language
+ * @property attributes its values for each attribute
+ * @property price what it costs
+ * @property photos photos it was made with, though nothing gives any, and they aren't saved or
+ * applied, so photos are added afterwards with [ProductPhotoAdded]
+ */
 @ConsistentCopyVisibility
 data class ProductCreated private constructor(
     override val productId: ProductId,
@@ -27,6 +42,17 @@ data class ProductCreated private constructor(
     val price: Money,
     val photos: List<PhotoId>
 ): ProductEvent {
+    /**
+     * Makes the event, which is always a product's first.
+     *
+     * @param productId the new product's ID
+     * @param createdAt when it was made
+     * @param sku its SKU
+     * @param translations its text
+     * @param attributes its values for each attribute
+     * @param price what it costs
+     * @param photos photos it was made with, which aren't saved or applied
+     */
     constructor(
         productId: ProductId,
         createdAt: Instant,
@@ -47,7 +73,13 @@ data class ProductCreated private constructor(
     )
 }
 
-/** Holds the product's values after the change. A SKU can't change, so it isn't included. */
+/**
+ * A product's text, attributes or price changed. A SKU can't change, so it isn't included.
+ *
+ * @property translations its text after the change
+ * @property attributes its attributes after the change
+ * @property price its price after the change
+ */
 data class ProductUpdated(
     override val productId: ProductId,
     override val sequenceNumber: Int,
@@ -57,7 +89,11 @@ data class ProductUpdated(
     val price: Money
 ): ProductEvent
 
-/** [photoId] was added after the product's other photos */
+/**
+ * A photo shows after the product's other photos.
+ *
+ * @property photoId the photo
+ */
 data class ProductPhotoAdded(
     override val productId: ProductId,
     override val sequenceNumber: Int,
@@ -65,7 +101,11 @@ data class ProductPhotoAdded(
     val photoId: PhotoId
 ): ProductEvent
 
-/** [photoId] no longer shows with the product, though its file is kept, for earlier versions */
+/**
+ * A photo no longer shows with the product, though its file is kept, for earlier versions.
+ *
+ * @property photoId the photo
+ */
 data class ProductPhotoRemoved(
     override val productId: ProductId,
     override val sequenceNumber: Int,
@@ -73,7 +113,11 @@ data class ProductPhotoRemoved(
     val photoId: PhotoId
 ): ProductEvent
 
-/** The product's photos are now in the order of [photos], which holds every one of them */
+/**
+ * The product's photos were put in a new order.
+ *
+ * @property photos every one of them, in their new order
+ */
 data class ProductPhotosReordered(
     override val productId: ProductId,
     override val sequenceNumber: Int,
@@ -81,7 +125,12 @@ data class ProductPhotosReordered(
     val photos: List<PhotoId>
 ): ProductEvent
 
-/** The product is in [familyId]. Holds all its attributes after the change, with the family's values for it. */
+/**
+ * The product joined a family, which it stays in.
+ *
+ * @property familyId the family
+ * @property attributes all its attributes after the change, with the family's values for it
+ */
 data class ProductJoinedFamily(
     override val productId: ProductId,
     override val sequenceNumber: Int,

@@ -27,7 +27,7 @@ import io.dfox.commerce.avro.reservations.ReservationReleased as AvroReservation
 import io.dfox.commerce.avro.reservations.ReservationRequested as AvroReservationRequested
 import io.dfox.commerce.avro.reservations.ReservationUnpinned as AvroReservationUnpinned
 
-/** How far a reservation across several products has got */
+/** The mapping for a reservation's events, which say how far it has got across its products */
 object ReservationAvro : AvroMapping<ReservationEvent> {
 
     override fun toAvro(event: ReservationEvent): SpecificRecord =
@@ -111,9 +111,19 @@ object ReservationAvro : AvroMapping<ReservationEvent> {
         }
 }
 
+/**
+ * Writes a reservation's line.
+ *
+ * @return the line's record
+ */
 internal fun ReservationLine.toAvro(): AvroReservationLine = AvroReservationLine(productId.value.toAvro(), quantity)
 
-// A line's quantity is checked as the domain checks it, since the bytes come from outside
+/**
+ * Reads a reservation's line, checking its quantity as the domain checks it, since the bytes come
+ * from outside.
+ *
+ * @return the line, or an [EventDecodeFailed] if its quantity is less than 1
+ */
 internal fun AvroReservationLine.toReservationLine(): Result<ReservationLine, EventDecodeFailed> =
     if (quantity < 1) {
         Err(EventDecodeFailed("A reservation line can't hold $quantity"))

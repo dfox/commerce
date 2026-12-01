@@ -9,7 +9,7 @@ import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.inventory.StockRestocked as AvroStockRestocked
 
-/** Inventory's integration events, which other contexts read */
+/** The mapping for inventory's integration events, which other contexts read */
 object InventoryAvro : AvroMapping<InventoryIntegrationEvent> {
 
     override fun toAvro(event: InventoryIntegrationEvent): SpecificRecord =

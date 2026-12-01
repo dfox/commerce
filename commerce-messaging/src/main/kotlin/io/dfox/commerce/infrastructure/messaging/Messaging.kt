@@ -19,7 +19,10 @@ import kotlin.time.TimeSource
 
 /**
  * Every subscription between contexts, so they can be started together, reported on with how many
- * of their [deadLetters] are waiting, and handed a dead letter to replay
+ * of their dead letters are waiting, and handed a dead letter to replay.
+ *
+ * @param subscriptions the subscriptions
+ * @param deadLetters the dead letters, which are counted for each subscription
  */
 class Messaging(
     private val subscriptions: List<Subscription<*>>,
@@ -32,6 +35,7 @@ class Messaging(
         val SETTLE_POLL = 5.milliseconds
     }
 
+    /** Finds each subscription's progress through its log, and how many of its dead letters are waiting */
     override suspend fun findStatus(): MessagingStatus {
         val waiting = deadLetters.countWaiting()
         return MessagingStatus(
@@ -49,12 +53,22 @@ class Messaging(
         )
     }
 
-    // A subscription can be renamed or removed by a later version, leaving its dead letters behind
+    /**
+     * Hands [deadLetter] to the subscription that gave up on it, or fails if there's none by that
+     * name, since a later version can rename or remove a subscription and leave its dead letters
+     * behind.
+     */
     override suspend fun replay(deadLetter: DeadLetter): Result<Unit, ReplayFailure> =
         subscriptions.firstOrNull { it.name == deadLetter.subscription }
             .toResultOr { ReplayFailure("No subscription is named ${deadLetter.subscription}") }
             .andThen { it.replay(deadLetter.position) }
 
+    /**
+     * Starts every subscription, each in its own coroutine.
+     *
+     * @param scope the scope they run in, until it's cancelled
+     * @return each subscription's job
+     */
     fun launchIn(scope: CoroutineScope): List<Job> = subscriptions.map { it.launchIn(scope) }
 
     /**

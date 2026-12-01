@@ -31,6 +31,25 @@ import java.math.BigDecimal
 import kotlin.time.Instant
 import io.dfox.commerce.domain.inventory.InsufficientStock as RepositoryInsufficientStock
 
+/**
+ * What the admin page does, across every context: it edits the catalog and the stock, and reads
+ * the orders, the sales, the product search and how far events have got between contexts. There's
+ * no authentication on it yet.
+ *
+ * @param productRepository the catalog's products
+ * @param productFamilyRepository the catalog's families, which a product's new values are checked
+ * against
+ * @param attributeRepository the catalog's attributes
+ * @param productSearch the read model products are listed from
+ * @param inventory each product's stock
+ * @param orderRepository where orders are saved
+ * @param productSales the sales report
+ * @param subscriptions how far the subscriptions between contexts have got
+ * @param photoStore where photos' files are kept, which a photo is checked against before it's
+ * added
+ * @param serviceLog where errors and events are reported
+ * @param clock the time, which tests set
+ */
 class AdminService(
     private val productRepository: ProductRepository,
     private val productFamilyRepository: ProductFamilyRepository,
@@ -45,9 +64,13 @@ class AdminService(
     private val clock: () -> Instant = ::now
 ) {
     /**
-     * A page of the products that [query] matches, in order of their names in [language], after
-     * [after] or from the first, each with its stock. The search can be a moment behind the
+     * Finds a page of the products, each with its stock. The search can be a moment behind the
      * catalog, so a product just created can take a moment to be listed.
+     *
+     * @param language the language whose names the list is in order of
+     * @param query what the admin typed, which matches every product if it's blank
+     * @param after the place to start after, or null to start with the first
+     * @return a page of products as an admin sees them, with where the next page starts
      */
     suspend fun findProducts(
         language: SortLanguage,
@@ -66,7 +89,13 @@ class AdminService(
         return products.map { product -> AdminProductView(product, stock.getValue(product.id), attributes) }
     }
 
-    /** One product with its stock, wherever it falls in the pages */
+    /**
+     * Finds one product with its stock, wherever it falls in the pages.
+     *
+     * @param id the product's ID
+     * @return the product as an admin sees it, or [ProductNotFound] inside
+     * [AdminServiceError.ProductRefused]
+     */
     suspend fun findProduct(id: ProductId): Result<AdminProductView, AdminServiceError> =
         loadProduct(id)
             .map { product -> withStock(product) }
@@ -76,6 +105,12 @@ class AdminService(
      * A page of the versions the product has had, newest first, each with what changed from the
      * one before, starting before [before] or from the latest. A page reads only its own events,
      * and the kept version before its oldest, so an old page costs no more than a new one.
+     *
+     * @param id the product's ID
+     * @param before the place to start before, or null to start with the latest
+     * @param size the most versions the page holds
+     * @return a page of versions, with where the next page starts, or [ProductNotFound] inside
+     * [AdminServiceError.ProductRefused]
      */
     suspend fun findProductHistory(
         id: ProductId,
@@ -87,8 +122,11 @@ class AdminService(
             .publishError()
 
     /**
-     * A page of what each product has sold, best seller first, after [after] or from the best, as
-     * the read model has it, which can lag the latest orders
+     * Finds a page of what each product has sold, best seller first, as the read model has it,
+     * which can lag the latest orders.
+     *
+     * @param after the place to start after, or null to start with the best seller
+     * @return a page of products' sales, with where the next page starts
      */
     suspend fun findSales(after: ProductSalesCursor? = null): Page<ProductSalesView, ProductSalesCursor> {
         val sales = productSales.findPage(after, Page.SIZE)
@@ -101,15 +139,27 @@ class AdminService(
         }
     }
 
-    /** How many orders the sales have counted, and the money made from them, which can lag as the sales do */
+    /**
+     * Finds how many orders the sales have counted, and the money made from them, which can lag as
+     * the sales do.
+     *
+     * @return the summary
+     */
     suspend fun findSalesSummary(): SalesSummary = productSales.findSummary()
 
-    /** The money made so far, less refunds, and then each new total. It lags the orders as the sales do. */
+    /**
+     * Follows the money made so far, less refunds. It lags the orders as the sales do.
+     *
+     * @return the total, and then each new total
+     */
     fun followRevenue(): Flow<Money> = productSales.followRevenue()
 
     /**
      * Builds the sales again from every order event, which gives the same result as keeping them
-     * up to date did, because a read model holds nothing that the events don't
+     * up to date did, because a read model holds nothing that the events don't. It's reported as
+     * [SalesRebuilt].
+     *
+     * @return the sales once they're built again
      */
     suspend fun rebuildSales(): SalesSummary {
         val summary = productSales.rebuild()
@@ -118,9 +168,11 @@ class AdminService(
     }
 
     /**
-     * Writes every product into the search again from the products topic, and returns how many
-     * there were. It's how a search that has fallen out of step is put right, since it holds
-     * nothing that the topic doesn't.
+     * Writes every product into the search again from the products topic. It's how a search that
+     * has fallen out of step is put right, since it holds nothing that the topic doesn't. It's
+     * reported as [SearchRebuilt].
+     *
+     * @return how many products were written
      */
     suspend fun rebuildSearch(): Int {
         val products = productSearch.rebuild()
@@ -128,16 +180,37 @@ class AdminService(
         return products
     }
 
-    /** How far events have got between contexts, which shows where any are stuck */
+    /**
+     * Finds how far events have got between contexts, which shows where any are stuck.
+     *
+     * @return each subscription's progress
+     */
     suspend fun findMessaging(): MessagingStatus = subscriptions.findStatus()
 
-    /** A page of orders, newest first, after [after] or from the newest */
+    /**
+     * Finds a page of the orders, newest first.
+     *
+     * @param after the place to start after, or null to start with the newest
+     * @return a page of orders, with where the next page starts
+     */
     suspend fun findOrders(after: OrderCursor? = null): Page<Order, OrderCursor> = orderRepository.findPage(after, Page.SIZE)
 
-    /** A page of attributes, oldest first, after [after] or from the oldest */
+    /**
+     * Finds a page of the attributes, oldest first.
+     *
+     * @param after the place to start after, or null to start with the oldest
+     * @return a page of attributes, with where the next page starts
+     */
     suspend fun findAttributes(after: AttributeCursor? = null): Page<Attribute, AttributeCursor> =
         attributeRepository.findPage(after, Page.SIZE)
 
+    /**
+     * Makes a new attribute.
+     *
+     * @param names its name for each language tag
+     * @return the attribute, or an [AdminServiceError] saying why it can't be made, such as
+     * [AdminServiceError.InvalidAttribute]
+     */
     suspend fun createAttribute(names: Map<String, String>): Result<Attribute, AdminServiceError> =
         Attribute.create(AttributeId.random(), names, createdAt = clock())
             .mapError(::InvalidAttribute)
@@ -148,7 +221,14 @@ class AdminService(
             }
             .publishError()
 
-    /** [version] is the one that the caller read, so that a stale change can't undo a newer one. */
+    /**
+     * Gives an attribute new names, in every language at once.
+     *
+     * @param id the attribute's ID
+     * @param version the version that the caller read, so that a stale change can't undo a newer one
+     * @param names its name for each language tag
+     * @return the attribute after the change, or an [AdminServiceError] saying why it can't
+     */
     suspend fun renameAttribute(
         id: AttributeId,
         version: Int,
@@ -172,6 +252,16 @@ class AdminService(
             .mapError(::AttributeRefused)
             .map { attribute.applyEvent(event) }
 
+    /**
+     * Makes a new product, sold on its own, with no stock.
+     *
+     * @param sku its SKU, which no other product may have
+     * @param texts its name and description for each language tag
+     * @param attributes its values for each attribute
+     * @param price what it costs, in dollars
+     * @return the product as an admin sees it, or an [AdminServiceError] saying why it can't be
+     * made, such as [AdminServiceError.InvalidProduct] listing every problem
+     */
     suspend fun createProduct(
         sku: String,
         texts: Map<String, ProductTextInput>,
@@ -196,7 +286,17 @@ class AdminService(
             }
             .publishError()
 
-    /** [version] is the one that the caller read, so that a stale change can't undo a newer one. */
+    /**
+     * Changes a product's text, attributes and price together, as the admin's form saves them. A
+     * product in a family gives the family its new values first, which refuses another product's.
+     *
+     * @param id the product's ID
+     * @param version the version that the caller read, so that a stale change can't undo a newer one
+     * @param texts its name and description for each language tag
+     * @param attributes its values for each attribute
+     * @param price what it costs, in dollars
+     * @return the product as an admin sees it after the change, or an [AdminServiceError] saying why it can't
+     */
     suspend fun updateProduct(
         id: ProductId,
         version: Int,
@@ -212,6 +312,7 @@ class AdminService(
             price
         ).publishError()
 
+    /** Updates the product, if it's still at [version], and its family's values first */
     private suspend fun tryToUpdateProduct(
         id: ProductId,
         version: Int,
@@ -254,19 +355,37 @@ class AdminService(
     }
 
     /**
-     * Adds [photoId], which must have been uploaded, after the product's other photos. [version]
-     * is the one that the caller read, as for [updateProduct].
+     * Shows a photo after the product's other photos.
+     *
+     * @param id the product's ID
+     * @param version the version that the caller read, as for [updateProduct]
+     * @param photoId the photo, which must have been uploaded
+     * @return the product as an admin sees it after the change, or an [AdminServiceError] saying why it can't
      */
     suspend fun addPhoto(id: ProductId, version: Int, photoId: PhotoId): Result<AdminProductView, AdminServiceError> =
         checkPhotoExists(photoId)
             .andThen { changePhotos(id, version) { product -> product.addPhoto(photoId, clock()) } }
             .publishError()
 
-    /** Stops showing [photoId] with the product. [version] is the one that the caller read. */
+    /**
+     * Stops showing a photo with the product. Its file is kept.
+     *
+     * @param id the product's ID
+     * @param version the version that the caller read
+     * @param photoId the photo
+     * @return the product as an admin sees it after the change, or an [AdminServiceError] saying why it can't
+     */
     suspend fun removePhoto(id: ProductId, version: Int, photoId: PhotoId): Result<AdminProductView, AdminServiceError> =
         changePhotos(id, version) { product -> product.removePhoto(photoId, clock()) }.publishError()
 
-    /** Shows the product's photos in the order of [order]. [version] is the one that the caller read. */
+    /**
+     * Puts the product's photos in a new order.
+     *
+     * @param id the product's ID
+     * @param version the version that the caller read
+     * @param order the photos in their new order
+     * @return the product as an admin sees it after the change, or an [AdminServiceError] saying why it can't
+     */
     suspend fun reorderPhotos(id: ProductId, version: Int, order: List<PhotoId>): Result<AdminProductView, AdminServiceError> =
         changePhotos(id, version) { product -> product.reorderPhotos(order, clock()) }.publishError()
 
@@ -293,21 +412,40 @@ class AdminService(
     private suspend fun checkPhotoExists(photoId: PhotoId): Result<Unit, AdminServiceError> =
         if (photoStore.contains(photoId)) Ok(Unit) else Err(PhotosNotFound(setOf(photoId)))
 
+    /**
+     * Adds stock that arrived, such as a delivery. An admin changes stock by an amount and never
+     * sets a total, so a change can't erase sales made since the form was read.
+     *
+     * @param id the product's ID
+     * @param quantity how many arrived
+     * @return the product as an admin sees it after the change, or an [AdminServiceError] saying why it can't
+     */
     suspend fun receiveStock(id: ProductId, quantity: Int): Result<AdminProductView, AdminServiceError> =
         changeStock(id) { inventory.receive(id, quantity, clock()) }
 
+    /**
+     * Removes stock that left without being sold, such as after a count. Only stock that isn't
+     * held can be removed.
+     *
+     * @param id the product's ID
+     * @param quantity how many left
+     * @return the product as an admin sees it after the change, or an [AdminServiceError] saying why it can't, such as [AdminServiceError.InsufficientStock]
+     */
     suspend fun removeStock(id: ProductId, quantity: Int): Result<AdminProductView, AdminServiceError> =
         changeStock(id) { inventory.remove(id, quantity, clock()) }
 
+    /** Makes the change to the product's stock, and reports any error */
     private suspend fun changeStock(
         id: ProductId,
         change: suspend () -> Result<Unit, InventoryError>
     ): Result<AdminProductView, AdminServiceError> =
         tryToChangeStock(id, change).publishError()
 
+    /** Reports the error, if there is one, to the service log */
     private suspend fun <T> Result<T, AdminServiceError>.publishError(): Result<T, AdminServiceError> =
         onErr { error -> serviceLog.recordError(error) }
 
+    /** Makes the change to the product's stock, if the product exists */
     private suspend fun tryToChangeStock(
         id: ProductId,
         change: suspend () -> Result<Unit, InventoryError>
@@ -319,8 +457,10 @@ class AdminService(
                 .map { withStock(product) }
         }
 
-    /** Each version with what's different from the one before it */
-    /** Up to [size] of [product]'s versions before [before], or from its latest, newest first */
+    /**
+     * Up to [size] of [product]'s versions before [before], or from its latest, newest first, each
+     * with what's different from the one before it
+     */
     private suspend fun historyOf(
         product: Product,
         before: ProductHistoryCursor?,
@@ -355,6 +495,7 @@ class AdminService(
                 ?: throw IllegalStateException("Product $id has no version ${version - 1}, though it has later ones")
         }
 
+    /** The product with [id] */
     private suspend fun loadProduct(id: ProductId): Result<Product, AdminServiceError> =
         productRepository.findById(id).toResultOr { ProductRefused(ProductNotFound(id)) }
 
@@ -367,6 +508,7 @@ class AdminService(
             ProductRefused(ProductVersionConflict(id, product.version, version + 1))
         }
 
+    /** The product with its stock and attributes */
     private suspend fun withStock(product: Product): AdminProductView {
         val stock = inventory.findStock(setOf(product.id), clock())
         return AdminProductView(product, stock.getValue(product.id), findAttributesOf(listOf(product)))

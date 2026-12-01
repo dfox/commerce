@@ -30,13 +30,25 @@ import io.dfox.commerce.service.payments.RefundServiceError.PaymentRefused
 /**
  * Payments' part in returns: it refunds what sales asks for, and records what came of it, which
  * publishes it back to sales. It reacts to sales' events rather than being called by sales.
+ *
+ * @param paymentProcessor what makes the refunds
+ * @param refundRepository where what came of each refund is recorded
+ * @param serviceLog where errors are reported
  */
 class RefundService(
     private val paymentProcessor: PaymentProcessor,
     private val refundRepository: RefundRepository,
     private val serviceLog: ServiceLog
 ) {
-    /** Handles one of sales' events, of which only a refund request matters here */
+    /**
+     * Handles one of sales' events, of which only a refund request matters here. The same request
+     * can arrive twice, or be replayed long after, so one that already has an outcome is left
+     * alone, and the processor's idempotency key keeps it from paying twice.
+     *
+     * @param event the event
+     * @return nothing if it's handled, or [RefundServiceError.PaymentRefused] if the refund can't
+     * be made now, so the event is handled again later
+     */
     suspend fun handle(event: SalesIntegrationEvent): Result<Unit, RefundServiceError> =
         when (event) {
             is RefundRequested -> refund(event)

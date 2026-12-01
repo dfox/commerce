@@ -7,9 +7,12 @@ import com.github.michaelbull.result.mapError
 sealed interface ValidationError
 
 /**
- * Says which field [error] is about. A field inside another is tagged at each level, so
+ * Says which field an error is about. A field inside another is tagged at each level, so
  * `FieldInvalid("translations", FieldInvalid("es", FieldInvalid("name", Required)))` is the Spanish
  * name.
+ *
+ * @property field the field's name
+ * @property error what was wrong with it
  */
 data class FieldInvalid(
     val field: String,
@@ -17,22 +20,42 @@ data class FieldInvalid(
 ): ValidationError
 
 /**
- * Several errors from one check, such as a field with fields of its own, so that the check can be
- * collected with others. `collect` reports each of them on its own, so this never reaches a result.
+ * Several errors from one check, such as a field with fields of its own, as one error, so that the
+ * check can be collected with others. `collect` reports each of them on its own, so this never
+ * reaches a result.
+ *
+ * @property errors each error the check found
  */
 data class ValidationErrors(
     val errors: List<ValidationError>
 ): ValidationError
 
+/**
+ * Says which field a check is about, by tagging its error with the field's name.
+ *
+ * @param field the field's name
+ * @return this result unchanged if it passed, or its error inside a [FieldInvalid] naming [field]
+ */
 fun <T> Result<T, ValidationError>.forField(field: String): Result<T, FieldInvalid> =
     mapError { error -> FieldInvalid(field, error) }
 
-/** Tags each of the errors with [field], as one error so that it can be collected */
+/**
+ * Says which field several errors are about, by tagging each with the field's name, and makes them
+ * one error, so that they can be collected with other checks.
+ *
+ * @param field the field's name
+ * @return this result unchanged if it passed, or its errors, each inside a [FieldInvalid] naming
+ * [field], as one [ValidationErrors]
+ */
 // Result is an inline class, so without this both forField functions would have the same JVM signature
 @JvmName("forFieldEach")
 fun <T> Result<T, List<ValidationError>>.forField(field: String): Result<T, ValidationErrors> =
     mapError { errors -> ValidationErrors(errors.map { error -> FieldInvalid(field, error) }) }
 
-/** The errors as one, so that they can be collected with other checks */
+/**
+ * Makes several errors one, so that they can be collected with other checks.
+ *
+ * @return this result unchanged if it passed, or its errors as one [ValidationErrors]
+ */
 fun <T> Result<T, List<ValidationError>>.asOneError(): Result<T, ValidationErrors> =
     mapError { errors -> ValidationErrors(errors) }

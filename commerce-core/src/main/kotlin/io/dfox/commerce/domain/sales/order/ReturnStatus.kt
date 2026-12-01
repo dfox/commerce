@@ -8,15 +8,22 @@ sealed interface ReturnStatus {
     /** The returned items are back in stock */
     data object Restocked : ReturnStatus
 
-    /** The money went back to the card under [refundId] */
+    /**
+     * The money went back to the card.
+     *
+     * @property refundId the payment processor's ID for the refund
+     */
     data class Refunded(val refundId: String) : ReturnStatus
 
     /** The processor refused the refund for good, so a person has to sort it out */
     data object RefundFailed : ReturnStatus
 
     /**
-     * Whether a return at this status has got further than one at [other]. Refunded and
+     * Says whether a return at this status has got further than one at another. Refunded and
      * RefundFailed are both the end, so neither is past the other.
+     *
+     * @param other the other status
+     * @return true if this comes after [other]
      */
     fun isPast(other: ReturnStatus): Boolean = step() > other.step()
 

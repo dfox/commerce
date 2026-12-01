@@ -9,12 +9,27 @@ import io.dfox.commerce.domain.catalog.published.PhotoId
  * still show it.
  */
 interface PhotoStore {
-    /** Keeps [photo] as [id], which must be new */
+    /**
+     * Keeps a photo.
+     *
+     * @param id the photo's ID, which must be new
+     * @param photo the photo
+     */
     suspend fun save(id: PhotoId, photo: Photo)
 
-    /** The photo kept as [id], or null if there's none */
+    /**
+     * Finds a photo.
+     *
+     * @param id the photo's ID
+     * @return the photo, or null if none is kept as [id]
+     */
     suspend fun find(id: PhotoId): Photo?
 
-    /** Whether a photo is kept as [id], without reading it */
+    /**
+     * Says whether a photo is kept, without reading it, such as before a product adds it.
+     *
+     * @param id the photo's ID
+     * @return true if a photo is kept as [id]
+     */
     suspend fun contains(id: PhotoId): Boolean
 }

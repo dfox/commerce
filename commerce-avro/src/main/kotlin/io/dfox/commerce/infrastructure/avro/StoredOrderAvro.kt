@@ -16,7 +16,7 @@ import io.dfox.commerce.avro.stored.Order as AvroOrder
 import io.dfox.commerce.avro.stored.OrderReturn as AvroOrderReturn
 import io.dfox.commerce.avro.stored.ReturnStatus as AvroReturnStatus
 
-/** An order's current state, with its returns */
+/** The mapping for an order's current state, with its returns */
 object StoredOrderAvro : StoredMapping<Order> {
 
     override fun toAvro(value: Order): SpecificRecord =

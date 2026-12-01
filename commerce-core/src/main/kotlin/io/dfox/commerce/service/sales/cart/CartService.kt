@@ -35,6 +35,22 @@ import io.dfox.commerce.service.catalog.search.SortLanguage
 import io.dfox.commerce.service.now
 import io.dfox.commerce.service.sales.checkout.releaseEndedCheckout
 
+/**
+ * What a shopper does in the shop: finding products and filling a cart. A change to a cart is
+ * checked against the stock available, though nothing is held until a checkout starts. Every error
+ * a method returns is also reported to [serviceLog].
+ *
+ * @param cartRepository where carts are saved
+ * @param productRepository the catalog's products
+ * @param productFamilyRepository the catalog's families, so a family is listed once
+ * @param attributeRepository the catalog's attributes, which name the facets and a family's options
+ * @param productSearch the read model that products are found through
+ * @param inventory how many of each product are available
+ * @param checkoutRepository the checkouts, for the prices one fixed and to let go of a cart whose
+ * checkout has ended
+ * @param serviceLog where errors and events are reported
+ * @param clock the time, which tests set
+ */
 class CartService(
     private val cartRepository: CartRepository,
     private val productRepository: ProductRepository,
@@ -53,10 +69,15 @@ class CartService(
     }
 
     /**
-     * A page of the listings that [query] and [filter] match, in order of their names in
-     * [language], after [after] or from the first. A family is one listing, which shows its first
-     * product that [filter] matches. The search can be a moment behind the catalog, but each
-     * listing is as the catalog has it now.
+     * Finds a page of the shop's list. A family is one listing, which shows its first product that
+     * [filter] matches. The search can be a moment behind the catalog, but each listing is as the
+     * catalog has it now.
+     *
+     * @param language the language whose names the list is in order of
+     * @param query what the shopper typed, which matches every product if it's blank
+     * @param filter the attribute values the shopper picked
+     * @param after the place to start after, or null to start with the first
+     * @return a page of [ListingView]s, with where the next page starts
      */
     suspend fun findListings(
         language: SortLanguage,
@@ -116,10 +137,14 @@ class CartService(
     }
 
     /**
-     * Each attribute that the products [query] matches have, with how many listings have each value, as
-     * [ProductSearch.countValues] counts them, so a shopper can see what picking one would give.
-     * Every value [filter] picks is listed, with 0 if no listing has it, so it can be unpicked. An
-     * attribute that doesn't exist, which only a made-up filter could name, is left out.
+     * Finds the attributes a shopper can narrow the list by, with how many listings have each value,
+     * as [ProductSearch.countValues] counts them, so a shopper can see what picking one would give.
+     * Every value [filter] picks is listed, with 0 if no listing has it, so it can be unpicked.
+     *
+     * @param query what the shopper typed
+     * @param filter the attribute values the shopper picked
+     * @return a [FacetView] for each attribute the matching products have, leaving out any that
+     * doesn't exist, which only a made-up filter could name
      */
     suspend fun findFacets(query: ProductQuery, filter: ProductFilter): List<FacetView> {
         val counts = productSearch.countValues(query, filter, limit = VALUES_PER_FACET)
@@ -136,7 +161,13 @@ class CartService(
         }
     }
 
-    /** One product as its own page shows it, with how many are available, its attributes and its family */
+    /**
+     * Finds one product as its own page shows it.
+     *
+     * @param id the product's ID
+     * @return the product with how many are available, its attributes and its family, or
+     * [CartServiceError.ProductNotFound]
+     */
     suspend fun findProduct(id: ProductId): Result<ProductDetailsView, CartServiceError> =
         productRepository.findById(id)
             .toResultOr { ProductNotFound(id) }
@@ -161,6 +192,8 @@ class CartService(
     /**
      * Makes an empty cart for a new shopper. Its ID is random, so only whoever is given it can
      * find the cart again.
+     *
+     * @return the new cart, or a [CartServiceError] saying why it couldn't be made
      */
     suspend fun createCart(): Result<CartView, CartServiceError> {
         val created = Cart.create(CartId.random(), clock())
@@ -170,6 +203,14 @@ class CartService(
             .publishError()
     }
 
+    /**
+     * Finds a cart, with its products as they are now and what's changed about each since it was
+     * added.
+     *
+     * @param cartId the cart's ID
+     * @return the cart, or a [CartServiceError] saying why it can't be shown, such as
+     * [CartNotFound] inside [CartServiceError.CartRefused] for one that doesn't exist or expired
+     */
     suspend fun findCart(cartId: CartId): Result<CartView, CartServiceError> =
         cartRepository.findCart(cartId)
             .toResultOr { CartRefused(CartNotFound(cartId)) }
@@ -177,9 +218,15 @@ class CartService(
             .publishError()
 
     /**
-     * Records the product's current version on the cart, so it can show what changes later. An
-     * unknown product is reported after the cart is found but before the cart's own checks, since
-     * the cart needs its version to handle the command.
+     * Puts some of a product in a cart, or adds to the item if it's already there, if there's
+     * enough stock. The product's current version is recorded, so the cart can show what changes
+     * later. An unknown product is reported after the cart is found but before the cart's own
+     * checks, since the cart needs its version to handle the command.
+     *
+     * @param cartId the cart's ID
+     * @param productId the product
+     * @param quantity how many to add
+     * @return the cart after the change, or a [CartServiceError] saying why it can't
      */
     suspend fun addItem(
         cartId: CartId,
@@ -199,6 +246,14 @@ class CartService(
                 }
         }
 
+    /**
+     * Sets how many of a product a cart holds, if there's enough stock for an increase.
+     *
+     * @param cartId the cart's ID
+     * @param productId the item's product
+     * @param quantity how many it should hold
+     * @return the cart after the change, or a [CartServiceError] saying why it can't
+     */
     suspend fun changeItemQuantity(
         cartId: CartId,
         productId: ProductId,
@@ -206,6 +261,13 @@ class CartService(
     ): Result<CartView, CartServiceError> =
         changeCart(cartId) { cart -> cart.updateQuantity(productId, quantity, clock()).mapError(::CartRefused) }
 
+    /**
+     * Takes a product out of a cart.
+     *
+     * @param cartId the cart's ID
+     * @param productId the item's product
+     * @return the cart after the change, or a [CartServiceError] saying why it can't
+     */
     suspend fun removeItem(
         cartId: CartId,
         productId: ProductId
@@ -213,8 +275,14 @@ class CartService(
         changeCart(cartId) { cart -> cart.removeItem(productId, clock()).mapError(::CartRefused) }
 
     /**
-     * Records that the shopper has seen the product as of [productVersion], which is the version
-     * they were shown rather than the latest, so a change made since then is still shown.
+     * Records that the shopper has seen what changed in an item's product, so the cart stops
+     * showing those changes.
+     *
+     * @param cartId the cart's ID
+     * @param productId the item's product
+     * @param productVersion the version the shopper was shown, rather than the latest, so a change
+     * made since then is still shown
+     * @return the cart after the change, or a [CartServiceError] saying why it can't
      */
     suspend fun acknowledgeChanges(
         cartId: CartId,
@@ -227,9 +295,12 @@ class CartService(
         }
 
     /**
-     * Reaps the carts that no one has changed for [Cart.EXPIRES_AFTER], so that carts that
-     * shoppers have left don't pile up. A failure is reported rather than thrown, and the next run
-     * tries again. What happened is reported as well as returned.
+     * Removes the carts that no one has changed for [Cart.EXPIRES_AFTER], so that carts that
+     * shoppers have left don't pile up. It's one run, which a periodic job repeats. A failure is
+     * reported rather than thrown, and the next run tries again.
+     *
+     * @return what happened, which is also reported: [CartsExpired] if any expired,
+     * [CartServiceError.CartExpiryFailed] if the run failed, or nothing if none was due
      */
     suspend fun expireCarts(): List<ServiceEvent> {
         val at = clock()
@@ -277,6 +348,7 @@ class CartService(
     ): Result<CartView, CartServiceError> =
         tryToChangeCart(cartId, change).andThen { cart -> viewOf(cart) }.publishError()
 
+    /** Reports the error, if there is one, to the service log */
     private suspend fun <T> Result<T, CartServiceError>.publishError(): Result<T, CartServiceError> =
         onErr { error -> serviceLog.recordError(error) }
 
@@ -321,6 +393,7 @@ class CartService(
                 }
             }
 
+    /** How many of each product can be added to a cart now */
     private suspend fun findAvailability(ids: Set<ProductId>): Map<ProductId, Int> =
         inventory.findAvailability(ids, clock())
 

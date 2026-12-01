@@ -24,7 +24,7 @@ import io.dfox.commerce.avro.products.ProductPhotoRemoved as AvroProductPhotoRem
 import io.dfox.commerce.avro.products.ProductPhotosReordered as AvroProductPhotosReordered
 import io.dfox.commerce.avro.products.ProductUpdated as AvroProductUpdated
 
-/** A product's events */
+/** The mapping for a product's events */
 object ProductAvro : AvroMapping<ProductEvent> {
 
     override fun toAvro(event: ProductEvent): SpecificRecord =
@@ -135,6 +135,16 @@ object ProductAvro : AvroMapping<ProductEvent> {
         }
 }
 
+/**
+ * Writes a product's photos.
+ *
+ * @return each photo's ID, in order
+ */
 internal fun List<PhotoId>.toAvro(): List<java.util.UUID> = map { photo -> photo.value.toAvro() }
 
+/**
+ * Reads a product's photos.
+ *
+ * @return each photo's ID, in order
+ */
 internal fun List<java.util.UUID>.toPhotoIds(): List<PhotoId> = map { photo -> PhotoId(photo.toUuid()) }

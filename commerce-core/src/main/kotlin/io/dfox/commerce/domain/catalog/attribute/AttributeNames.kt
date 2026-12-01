@@ -6,19 +6,26 @@ import io.dfox.commerce.validation.*
 import java.util.Locale
 
 /**
- * An attribute's name in each locale. Like a product's text, it always has a name in
- * [ProductTranslations.DEFAULT_LOCALE], and every locale has a language.
+ * An attribute's name in each language. Like a product's text, it always has a name in
+ * [ProductTranslations.DEFAULT_LOCALE].
+ *
+ * @property byLocale the name for each locale, every one of which has a language
  */
 @ConsistentCopyVisibility
 data class AttributeNames private constructor(
     val byLocale: Map<Locale, String>
 ) {
+    /** Makes names from input */
     companion object {
+        /** The most characters a name may have */
         const val MAX_LENGTH = 100
 
         /**
          * Reads each tag strictly and checks its name, reporting every problem under its tag as it
-         * was given, as [ProductTranslations.parse] does
+         * was given, as [ProductTranslations.parse] does.
+         *
+         * @param names the name for each language tag, such as `es`
+         * @return the names, or every [ValidationError] found, each under its tag
          */
         fun parse(names: Map<String, String>): Result<AttributeNames, List<ValidationError>> {
             val locales = names.keys.mapNotNull { tag -> languageTag(tag).get() }
@@ -35,6 +42,13 @@ data class AttributeNames private constructor(
                 .andThen { byLocale -> of(byLocale) }
         }
 
+        /**
+         * Makes names from ones already checked.
+         *
+         * @param byLocale the name for each locale
+         * @return the names, or every [ValidationError] found, such as no name in the default
+         * locale or a locale with no language
+         */
         fun of(byLocale: Map<Locale, String>): Result<AttributeNames, List<ValidationError>> {
             val errors = mutableListOf<ValidationError>()
 
@@ -50,9 +64,19 @@ data class AttributeNames private constructor(
         }
     }
 
+    /**
+     * Finds the name in the default locale, which every attribute has.
+     *
+     * @return the name in [ProductTranslations.DEFAULT_LOCALE]
+     */
     fun defaultName(): String = byLocale.getValue(ProductTranslations.DEFAULT_LOCALE)
 
-    /** The name for the best match to [preferences], or else in the default language, as for a product's text */
+    /**
+     * Finds the name a reader should see, as [ProductTranslations.textFor] finds a product's text.
+     *
+     * @param preferences the reader's languages, best first
+     * @return the name for the best match to [preferences], or else in the default locale
+     */
     fun nameFor(preferences: List<Locale.LanguageRange>): String =
         Locale.lookup(preferences, byLocale.keys)?.let { byLocale[it] } ?: defaultName()
 }

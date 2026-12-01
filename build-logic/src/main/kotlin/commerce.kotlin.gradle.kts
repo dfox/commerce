@@ -25,6 +25,16 @@ jacoco {
     toolVersion = "0.8.14"
 }
 
+// The root gathers every module's docs into one site, so a module doesn't write a site of its own,
+// which ./gradlew dokkaGenerate would otherwise do for each, beside the one worth reading
+tasks.named("dokkaGeneratePublicationHtml") {
+    enabled = false
+}
+
+tasks.named("logLinkDokkaGeneratePublicationHtml") {
+    enabled = false
+}
+
 dokka {
     // A KDoc link that doesn't resolve fails, as a compiler warning does
     dokkaPublications.configureEach {

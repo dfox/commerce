@@ -3,7 +3,13 @@ package io.dfox.commerce.domain.sales.order
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductId
 
-/** Some of an order line coming back, refunded at [unitPrice], which is what the order paid */
+/**
+ * Some of one product coming back from an order.
+ *
+ * @property productId the product
+ * @property quantity how many
+ * @property unitPrice what each is refunded at, which is what the order paid
+ */
 data class ReturnLine(
     val productId: ProductId,
     val quantity: Int,
@@ -15,6 +21,7 @@ data class ReturnLine(
         }
     }
 
+    /** What the line is worth */
     val lineTotal: Money
         get() = unitPrice * quantity
 }

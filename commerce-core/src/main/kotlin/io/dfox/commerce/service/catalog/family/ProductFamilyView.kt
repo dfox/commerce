@@ -6,9 +6,12 @@ import io.dfox.commerce.domain.catalog.family.ProductFamily
 import io.dfox.commerce.domain.catalog.product.Product
 
 /**
- * A family as an admin sees it, with each of the [products] it lists, in its order, and the
- * [attributes] they differ by, so that they can be named. A product it lists may not have joined
- * it, if adding it stopped part way.
+ * A family as an admin sees it.
+ *
+ * @property family the family
+ * @property products each product it lists, in its order. One may not have joined it, if adding it
+ * stopped part way.
+ * @property attributes the attributes its products differ by, so that they can be named
  */
 data class ProductFamilyView(
     val family: ProductFamily,

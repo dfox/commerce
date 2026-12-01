@@ -14,13 +14,30 @@ import com.github.michaelbull.result.Result
  * waits.
  */
 interface InventoryRepository {
-    /** The product's stock, or null if it has never had any */
+    /**
+     * Finds a product's stock.
+     *
+     * @param productId the product
+     * @return its stock, or null if it has never had any
+     */
     suspend fun findItem(productId: ProductId): InventoryItem?
 
-    /** The stock of each of [productIds] that has had any. One that never has is left out. */
+    /**
+     * Finds several products' stock at once.
+     *
+     * @param productIds the products
+     * @return the stock of each that has had any, leaving out any that never has
+     */
     suspend fun findItems(productIds: Set<ProductId>): Map<ProductId, InventoryItem>
 
-    /** The product's saved events from [fromSequenceNumber] onwards, in order. */
+    /**
+     * Finds a product's saved stock events.
+     *
+     * @param productId the product
+     * @param fromSequenceNumber the first event's sequence number
+     * @return the events from [fromSequenceNumber] onwards, in order, or an empty list if there are
+     * none
+     */
     suspend fun findEvents(productId: ProductId, fromSequenceNumber: Int): List<InventoryEvent>
 
     /**
@@ -28,6 +45,10 @@ interface InventoryRepository {
      * the event it makes, if any, before another change to the product is handled. What the change
      * refuses is returned, and nothing is saved. A [StockReturned] under a restock the product has
      * already taken back is refused with [StockAlreadyReturned].
+     *
+     * @param productId the product
+     * @param change what to do to its stock
+     * @return nothing if it's done, or was done already, or the [InventoryError] saying why it can't
      */
     suspend fun change(productId: ProductId, change: StockChange): Result<Unit, InventoryError>
 }

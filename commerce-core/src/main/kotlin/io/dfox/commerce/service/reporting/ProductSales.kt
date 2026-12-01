@@ -10,14 +10,16 @@ import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 
 /**
- * How much of each product in [byProduct] has sold, less what was refunded, with how many [orders]
- * there have been and the [revenue] from every product, folded from what sales publishes. It's a
- * read model, so it can be thrown away and built again from sales' log at any time.
+ * How much of each product has sold, less what was refunded, folded from what sales publishes. It's
+ * a read model, so it can be thrown away and built again from sales' log at any time. It counts
+ * every event it's given, so giving each event once is up to whatever keeps it, such as by
+ * remembering how far through the log it has got.
  *
- * [byProduct] needn't hold every product, only those the events to come change, as
- * [productsChangedBy] says, so a store can keep each product's line apart and read only those an
- * event needs. It counts every event it's given, so giving each event once is up to whatever keeps
- * it, such as by remembering how far through the log it has got.
+ * @property byProduct each product's sales. It needn't hold every product, only those the events to
+ * come change, as [productsChangedBy] says, so a store can keep each product's line apart and read
+ * only those an event needs.
+ * @property orders how many orders there have been
+ * @property revenue the money taken from every product, less refunds
  */
 @ConsistentCopyVisibility
 data class ProductSales private constructor(
@@ -25,11 +27,21 @@ data class ProductSales private constructor(
     val orders: Int,
     val revenue: Money
 ) {
+    /** Makes sales, empty or from what a store kept */
     companion object {
-        /** No sales, and no revenue, which is nothing before the first sale */
+        /** No sales, and no revenue, which is how things stand before the first sale */
         val EMPTY = ProductSales(emptyMap(), 0, Money.zero(Money.USD))
 
-        /** The sales of the products in [byProduct], after [orders] orders that made [revenue], such as part of what a store keeps */
+        /**
+         * Makes sales from counts already made, such as part of what a store keeps.
+         *
+         * @param byProduct the sales of some products
+         * @param orders how many orders there have been
+         * @param revenue the money taken, less refunds
+         * @return the sales
+         * @throws IllegalArgumentException if [orders] is negative, which only corrupted state
+         * could cause
+         */
         fun of(byProduct: Map<ProductId, ProductSalesLine>, orders: Int, revenue: Money): ProductSales {
             if (orders < 0) {
                 throw IllegalArgumentException("Invalid number of orders: $orders")
@@ -37,7 +49,13 @@ data class ProductSales private constructor(
             return ProductSales(byProduct, orders, revenue)
         }
 
-        /** The products that [event] changes the sales of, which are all that [apply] needs to hold */
+        /**
+         * Finds the products an event changes the sales of, which are all that [apply] needs to
+         * hold.
+         *
+         * @param event the event
+         * @return the products, or an empty set if it changes no sales
+         */
         fun productsChangedBy(event: SalesIntegrationEvent): Set<ProductId> =
             when (event) {
                 is SaleRecorded -> event.lines.map { it.productId }.toSet()
@@ -46,6 +64,15 @@ data class ProductSales private constructor(
             }
     }
 
+    /**
+     * Counts one of sales' events. A sale adds to each product and to the orders, and a refund
+     * takes off what it gave back. Other events change nothing.
+     *
+     * @param event the event
+     * @return the sales after counting it
+     * @throws IllegalStateException if a refund names a product that never sold, which only a bug
+     * could cause
+     */
     // The revenue changes by each line's total, so it always agrees with the figures for each product
     fun apply(event: SalesIntegrationEvent): ProductSales =
         when (event) {

@@ -17,7 +17,7 @@ import io.dfox.commerce.avro.showcases.ShowcaseProductAdded as AvroShowcaseProdu
 import io.dfox.commerce.avro.showcases.ShowcaseProductRemoved as AvroShowcaseProductRemoved
 import io.dfox.commerce.avro.showcases.ShowcaseProductsReordered as AvroShowcaseProductsReordered
 
-/** A showcase's events */
+/** The mapping for a showcase's events */
 object ShowcaseAvro : AvroMapping<ShowcaseEvent> {
 
     override fun toAvro(event: ShowcaseEvent): SpecificRecord =
@@ -86,7 +86,17 @@ object ShowcaseAvro : AvroMapping<ShowcaseEvent> {
         }
 }
 
+/**
+ * Writes the products a showcase shows.
+ *
+ * @return each product's ID, in order
+ */
 @JvmName("productIdsToAvro")
 internal fun List<ProductId>.toAvro(): List<java.util.UUID> = map { product -> product.value.toAvro() }
 
+/**
+ * Reads the products a showcase shows.
+ *
+ * @return each product's ID, in order
+ */
 internal fun List<java.util.UUID>.toProductIds(): List<ProductId> = map { product -> ProductId(product.toUuid()) }

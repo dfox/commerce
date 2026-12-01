@@ -38,7 +38,7 @@ import io.dfox.commerce.avro.paymentwebhooks.PaymentVoided as AvroPaymentVoided
 import io.dfox.commerce.avro.paymentwebhooks.RefundExceedsCapture as AvroRefundExceedsCapture
 import io.dfox.commerce.avro.paymentwebhooks.RefundRefused as AvroRefundRefused
 
-/** What the payment processor did, and each call it refused with why */
+/** The mapping for what the payment processor did, and each call it refused with why */
 object PaymentWebhookAvro : AvroMapping<PaymentEvent> {
 
     override fun toAvro(event: PaymentEvent): SpecificRecord =
@@ -144,6 +144,11 @@ object PaymentWebhookAvro : AvroMapping<PaymentEvent> {
             else -> unknown(record)
         }
 
+    /**
+     * Writes why the processor refused a call.
+     *
+     * @return the error's own record
+     */
     internal fun PaymentError.toAvro(): SpecificRecord =
         when (this) {
             is PaymentDeclined -> AvroPaymentDeclined.newBuilder().setReason(reason.toAvro()).build()
@@ -160,7 +165,12 @@ object PaymentWebhookAvro : AvroMapping<PaymentEvent> {
             is RefundRefused -> AvroRefundRefused.newBuilder().setCaptureId(captureId).build()
         }
 
-    /** The error is a union in the schema, so it's read back as whichever record it holds */
+    /**
+     * Reads why the processor refused a call. The error is a union in the schema, so it's read back as
+     * whichever record it holds.
+     *
+     * @return the error, or an [EventDecodeFailed] if it isn't one or the domain refuses it
+     */
     internal fun Any.toPaymentError(): Result<PaymentError, EventDecodeFailed> =
         when (this) {
             is AvroPaymentDeclined -> Ok(PaymentDeclined(reason.toDeclineReason()))

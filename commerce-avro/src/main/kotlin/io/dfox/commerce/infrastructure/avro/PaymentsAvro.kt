@@ -11,7 +11,7 @@ import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.payments.RefundRejected as AvroRefundRejected
 import io.dfox.commerce.avro.payments.RefundSucceeded as AvroRefundSucceeded
 
-/** Payments' integration events, which other contexts read */
+/** The mapping for payments' integration events, which other contexts read */
 object PaymentsAvro : AvroMapping<PaymentsIntegrationEvent> {
 
     override fun toAvro(event: PaymentsIntegrationEvent): SpecificRecord =

@@ -25,21 +25,35 @@ import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /**
- * How the fake processor answers each call. Like a vendor's test mode, it decides each payment
- * from the token, which is named after one of Stripe's test payment methods, and moves no real
- * money. Each call it answers sends exactly one webhook, which is how its records are kept, and a
- * call repeated with the same idempotency key is answered with the webhook the first one sent.
+ * The rules the fake payment processor answers each call by. Like a vendor's test mode, it decides
+ * each payment from the token, which is named after one of Stripe's test payment methods, and moves
+ * no real money.
  *
- * [idWith] makes an ID from [random][idWith]'s that goes to the same partition as a key, so a
- * payment's webhooks are all in one partition: an authorization's ID goes with its reference, and
- * a capture's with its authorization.
+ * Each call it answers sends exactly one webhook, which is how its records are kept, and a call
+ * repeated with the same idempotency key is answered with the webhook the first one sent.
+ *
+ * @param idWith makes an ID, from what its second argument makes, that goes to the same partition
+ * as a key, so a payment's webhooks are all in one partition: an authorization's ID goes with its
+ * reference, and a capture's with its authorization
  */
 class FakeProcessorRules(private val idWith: (key: String, random: () -> String) -> String) {
 
-    /** A webhook that answers a call, and whether it's new, and so is to be sent, or answered an earlier call */
+    /**
+     * A webhook that answers a call.
+     *
+     * @property event the webhook
+     * @property isNew true if it's new, and so is to be sent, or false if it answered an earlier call
+     */
     data class Webhook(val event: PaymentEvent, val isNew: Boolean)
 
-    /** The webhook that answers [call], made at [at] if it's new, from what [records] holds */
+    /**
+     * Answers a call.
+     *
+     * @param call the call
+     * @param records what the processor has recorded
+     * @param at the time, for a webhook that's new
+     * @return the webhook that answers it, which is the one the first call sent if it's a repeat
+     */
     suspend fun webhookFor(call: ProcessorCall, records: PaymentRecords, at: Instant): Webhook {
         val answered = records.findAnswer(idempotencyKeyOf(call))
         if (answered != null) {
@@ -73,6 +87,7 @@ class FakeProcessorRules(private val idWith: (key: String, random: () -> String)
         return Webhook(event, isNew = true)
     }
 
+    /** Authorizes or declines a payment, by its token */
     private fun authorize(call: ProcessorCall.Authorize, sequenceNumber: Int, at: Instant): PaymentEvent {
         val decline = DECLINES[call.method.token]
         return when {
@@ -137,6 +152,7 @@ class FakeProcessorRules(private val idWith: (key: String, random: () -> String)
         }
     }
 
+    /** The webhook for a refused call */
     private fun failed(
         sequenceNumber: Int,
         reference: String?,
@@ -144,7 +160,7 @@ class FakeProcessorRules(private val idWith: (key: String, random: () -> String)
         idempotencyKey: String,
         error: PaymentError,
         at: Instant
-    ) =
+    ): PaymentFailed =
         PaymentFailed(
             sequenceNumber,
             createdAt = at,
@@ -154,7 +170,9 @@ class FakeProcessorRules(private val idWith: (key: String, random: () -> String)
             error
         )
 
+    /** The test tokens, and what the processor on Kafka Streams needs to send each call where it goes */
     companion object {
+        /** The token of a card that pays */
         const val SUCCEEDS = "pm_card_visa"
 
         /** Pays like [SUCCEEDS], but every refund of the payment is refused */
@@ -168,9 +186,12 @@ class FakeProcessorRules(private val idWith: (key: String, random: () -> String)
         )
 
         /**
-         * What [call] is about, which is the key of the webhook it sends, so calls about the same
-         * thing take turns: authorizing is about the payment's reference, capturing or voiding
-         * about the authorization, and refunding about the capture
+         * Finds what a call is about, which is the key of the webhook it sends, so calls about the same
+         * thing take turns: authorizing is about the payment's reference, capturing or voiding about the
+         * authorization, and refunding about the capture.
+         *
+         * @param call the call
+         * @return its key
          */
         fun keyOf(call: ProcessorCall): String =
             when (call) {
@@ -180,7 +201,12 @@ class FakeProcessorRules(private val idWith: (key: String, random: () -> String)
                 is ProcessorCall.Refund -> call.captureId
             }
 
-        /** The key that makes a repeat of [call] answered by its first webhook */
+        /**
+         * Finds the key that makes a repeat of a call answered by its first webhook.
+         *
+         * @param call the call
+         * @return its idempotency key
+         */
         fun idempotencyKeyOf(call: ProcessorCall): String =
             when (call) {
                 is ProcessorCall.Authorize -> call.idempotencyKey
@@ -189,7 +215,12 @@ class FakeProcessorRules(private val idWith: (key: String, random: () -> String)
                 is ProcessorCall.Refund -> call.idempotencyKey
             }
 
-        /** The answer that [webhook] recorded, as the call that sent it returned it */
+        /**
+         * Turns a webhook back into the answer the call that sent it returned.
+         *
+         * @param webhook the webhook
+         * @return the answer
+         */
         fun answerOf(webhook: PaymentEvent): ProcessorAnswer =
             when (webhook) {
                 is PaymentAuthorized -> ProcessorAnswer.Authorized(Authorization(webhook.authorizationId, webhook.amount, webhook.reference))
@@ -199,6 +230,12 @@ class FakeProcessorRules(private val idWith: (key: String, random: () -> String)
                 is PaymentFailed -> ProcessorAnswer.Refused(webhook.error)
             }
 
-        fun captureOf(webhook: PaymentCaptured) = Capture(webhook.captureId, webhook.authorizationId, webhook.amount)
+        /**
+         * Turns a capture's webhook into the capture.
+         *
+         * @param webhook the webhook
+         * @return the capture it made
+         */
+        fun captureOf(webhook: PaymentCaptured): Capture = Capture(webhook.captureId, webhook.authorizationId, webhook.amount)
     }
 }

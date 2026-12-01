@@ -8,7 +8,7 @@ import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.stored.Showcase as AvroShowcase
 
-/** A showcase's current state */
+/** The mapping for a showcase's current state */
 object StoredShowcaseAvro : StoredMapping<Showcase> {
 
     override fun toAvro(value: Showcase): SpecificRecord =

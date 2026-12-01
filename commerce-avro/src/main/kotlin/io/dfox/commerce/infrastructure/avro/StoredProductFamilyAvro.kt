@@ -11,7 +11,7 @@ import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.stored.FamilyProduct as AvroFamilyProduct
 import io.dfox.commerce.avro.stored.ProductFamily as AvroProductFamily
 
-/** A product family's current state */
+/** The mapping for a product family's current state */
 object StoredProductFamilyAvro : StoredMapping<ProductFamily> {
 
     override fun toAvro(value: ProductFamily): SpecificRecord =

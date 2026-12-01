@@ -12,15 +12,29 @@ import org.apache.avro.specific.SpecificRecord
  * family exhaustively, so a new event doesn't build until it has a schema.
  */
 interface AvroMapping<E : Any> {
+    /**
+     * Writes an event as its record.
+     *
+     * @param event the event
+     * @return its record, of the event's own type
+     */
     fun toAvro(event: E): SpecificRecord
 
     /**
-     * [record] as an event of this family, or why it can't be one, such as a type the family
-     * doesn't have or a value the domain refuses
+     * Reads a record as an event of this family.
+     *
+     * @param record the record, as [AvroCodec.decode] read it
+     * @return the event, or why it can't be one, such as a type the family doesn't have or a value
+     * the domain refuses
      */
     fun fromAvro(record: Any): Result<E, EventDecodeFailed>
 }
 
-/** A record of a type that the family doesn't have, such as one a newer writer added */
+/**
+ * Refuses a record of a type that a family doesn't have, such as one a newer writer added.
+ *
+ * @param record the record
+ * @return an [EventDecodeFailed] naming its type
+ */
 fun unknown(record: Any): Result<Nothing, EventDecodeFailed> =
     Err(EventDecodeFailed("Unknown event ${(record as? GenericContainer)?.schema?.fullName ?: record.javaClass.name}"))

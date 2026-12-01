@@ -36,6 +36,11 @@ import kotlinx.coroutines.coroutineScope
  *
  * Its methods return the domain's errors without reporting them, so that the service calling it
  * reports each error once, as its own.
+ *
+ * @param items where each product's stock is saved
+ * @param reservations where reservations are saved
+ * @param restocks where finished restocks are recorded
+ * @param clock the time, which tests set
  */
 class Inventory(
     private val items: InventoryRepository,
@@ -43,39 +48,88 @@ class Inventory(
     private val restocks: RestockRepository,
     private val clock: () -> Instant = ::now
 ) {
-    /** An ID for a new reservation for [holder], which inventory keeps with the holder's others */
+    /**
+     * Chooses an ID for a new reservation, which inventory keeps with the holder's others.
+     *
+     * @param holder whoever will hold it, such as a cart's ID
+     * @return the ID
+     */
     fun newReservationId(holder: String): ReservationId = reservations.newId(holder)
 
     /**
-     * How many of each product can be bought at [at], which is 0 for a product that has never had
-     * stock. Stock held by a hold that has run out counts as available, even before it's released.
+     * Counts how many of each product can be bought. Stock held by a hold that has run out counts
+     * as available, even before it's released.
+     *
+     * @param productIds the products
+     * @param at the time to judge the holds by
+     * @return how many of each can be bought, which is 0 for a product that has never had stock
      */
     suspend fun findAvailability(productIds: Set<ProductId>, at: Instant): Map<ProductId, Int> =
         findStock(productIds, at).mapValues { (_, stock) -> stock.available }
 
-    /** Each product's stock at [at], counting holds as [findAvailability] does */
+    /**
+     * Finds each product's stock, counting holds as [findAvailability] does.
+     *
+     * @param productIds the products
+     * @param at the time to judge the holds by
+     * @return each product's stock level, with none for a product that has never had stock
+     */
     suspend fun findStock(productIds: Set<ProductId>, at: Instant): Map<ProductId, StockLevel> {
         val found = items.findItems(productIds)
         return productIds.associateWith { id -> (found[id] ?: InventoryItem.create(id)).stockAt(at) }
     }
 
-    /** The product's saved events from [fromSequenceNumber] onwards, in order */
+    /**
+     * Finds a product's saved stock events.
+     *
+     * @param productId the product
+     * @param fromSequenceNumber the first event's sequence number
+     * @return the events from [fromSequenceNumber] onwards, in order
+     */
     suspend fun findEvents(productId: ProductId, fromSequenceNumber: Int): List<InventoryEvent> =
         items.findEvents(productId, fromSequenceNumber)
 
+    /**
+     * Finds a reservation as it is now.
+     *
+     * @param id the reservation's ID
+     * @return the reservation, or null if there's no such reservation
+     */
     suspend fun findReservation(id: ReservationId): Reservation? = reservations.findReservation(id)
 
+    /**
+     * Adds stock that arrived, such as a delivery.
+     *
+     * @param productId the product
+     * @param quantity how many
+     * @param at when it arrived
+     * @return nothing if it's received, or the [InventoryError] saying why it can't be
+     */
     suspend fun receive(productId: ProductId, quantity: Int, at: Instant): Result<Unit, InventoryError> =
         changeItem(productId, StockChange.Receive(quantity, at))
 
     /**
-     * Receives [quantity] as the product's first stock, and does nothing if it has had stock
-     * before, as a seed does, so that seeding again, or from two nodes at once, never receives it twice
+     * Receives a product's first stock, and does nothing if it has had stock before, as a seed
+     * does, so that seeding again, or from two nodes at once, never receives it twice.
+     *
+     * @param productId the product
+     * @param quantity how many
+     * @param at when it arrived
+     * @return nothing if it's received, or was before, or the [InventoryError] saying why it can't
+     * be
      */
     suspend fun receiveFirst(productId: ProductId, quantity: Int, at: Instant): Result<Unit, InventoryError> =
         changeItem(productId, StockChange.ReceiveFirst(quantity, at))
 
-    /** Removes stock that isn't held. Stock held by a hold that has run out can be removed. */
+    /**
+     * Removes stock that isn't held. Stock held by a hold that has run out can be removed.
+     *
+     * @param productId the product
+     * @param quantity how many
+     * @param at when it left
+     * @return nothing if it's removed, or the [InventoryError] saying why it can't be, such as
+     * [InsufficientStock]
+     */
     suspend fun remove(productId: ProductId, quantity: Int, at: Instant): Result<Unit, InventoryError> =
         changeItem(productId, StockChange.Remove(quantity, at))
 
@@ -84,6 +138,12 @@ class Inventory(
      * part before any is changed, so a part that can't come back changes nothing. A product that
      * already took its part back is passed over, so a return that stopped part way finishes when
      * it's tried again. Once it has finished, trying again is refused with [StockAlreadyReturned].
+     *
+     * @param restockId the name the stock comes back under
+     * @param quantities how many of each product come back
+     * @param at when it came back
+     * @return nothing if every product took its part back, or the [InventoryError] saying why one
+     * can't
      */
     suspend fun returnStock(
         restockId: RestockId,
@@ -104,7 +164,10 @@ class Inventory(
             .andThen { restocks.save(StockRestocked(restockId)) }
     }
 
-    /** Takes back each product's part of [restockId], passing over one that took it back already, until one refuses */
+    /**
+     * Takes back each product's part of [restockId], passing over one that took it back already,
+     * until one refuses
+     */
     private suspend fun returnEach(restockId: RestockId, quantities: Map<ProductId, Int>, at: Instant): Result<Unit, InventoryError> {
         for ((productId, quantity) in quantities) {
             val returned = changeItem(productId, StockChange.Return(quantity, restockId, at))
@@ -121,6 +184,11 @@ class Inventory(
      * before any is held, so a shortage names every product that's short. If another request
      * takes the stock in between, the holds already taken are given back. A holder with an open
      * reservation already is refused with [ActiveReservationExists].
+     *
+     * @param request what to hold, and for whom
+     * @param at when it was asked for
+     * @return the reservation, held, or the [InventoryError] saying why it can't be, such as
+     * [InsufficientStock] naming each product that's short
      */
     suspend fun reserve(request: ReservationRequest, at: Instant): Result<Reservation, InventoryError> {
         val requested = Reservation.request(request, at)
@@ -151,6 +219,10 @@ class Inventory(
      * Stops a held reservation from expiring, while it's bought. One whose time has run out at
      * [at] is released, and refused as closed. So is one that a product finds has run out, which
      * happens when [at] was read just before it did, and the product has moved on since.
+     *
+     * @param id the reservation's ID
+     * @param at when it was asked for
+     * @return the reservation as it is now, or the [InventoryError] saying why it can't
      */
     suspend fun pin(id: ReservationId, at: Instant): Result<Reservation, InventoryError> {
         val reservation = reservations.findReservation(id) ?: return Err(ReservationNotFound(id))
@@ -160,7 +232,10 @@ class Inventory(
         return changeReservation(id) { it.pin(at) }.andThen { pinned -> pinProducts(id, pinned, at) }
     }
 
-    /** Pins the holds of [pinned], which is [id]. If a product finds its hold has run out, the reservation is released and refused as closed. */
+    /**
+     * Pins the holds of [pinned], which is [id]. If a product finds its hold has run out, the
+     * reservation is released and refused as closed.
+     */
     private suspend fun pinProducts(id: ReservationId, pinned: Reservation, at: Instant): Result<Reservation, InventoryError> {
         val products = pinned.productIds.sortedBy { it.value }
         val results = changeEach(products) { productId -> changeItem(productId, StockChange.Pin(id, at)) }
@@ -180,6 +255,8 @@ class Inventory(
      * Lets a pinned reservation expire again, still holding its stock, such as when a payment
      * didn't go through.
      *
+     * @param id the reservation's ID
+     * @return the reservation as it is now, or the [InventoryError] saying why it can't
      * @throws IllegalStateException if the reservation isn't pinned, which indicates a bug because
      * [pin] must succeed first
      */
@@ -193,6 +270,9 @@ class Inventory(
     /**
      * Turns a pinned reservation's holds into a sale. Does nothing if it's already committed.
      *
+     * @param id the reservation's ID
+     * @param at when it was sold
+     * @return the reservation as it is now, or the [InventoryError] saying why it can't
      * @throws IllegalStateException if the reservation isn't pinned, which indicates a bug because
      * [pin] must succeed first
      */
@@ -214,6 +294,10 @@ class Inventory(
      * Gives back the reservation's stock. Releasing one that's released already gives back any
      * stock still held, in case a release stopped part way, and keeps the first reason. A pinned
      * reservation can't be released, because it may already have been paid for.
+     *
+     * @param id the reservation's ID
+     * @param at when it was let go
+     * @return the reservation as it is now, or the [InventoryError] saying why it can't
      */
     suspend fun release(id: ReservationId, at: Instant): Result<Reservation, InventoryError> =
         release(id, ReleaseReason.REQUESTED, at)
@@ -223,6 +307,10 @@ class Inventory(
      * that stopped part way: a pinned reservation's holds are pinned, an active one's unpinned, and
      * a released one's released. A product whose part is already done is left as it is, and so is
      * a pinned reservation's product that has sold its hold, since a commit may be under way.
+     *
+     * @param id the reservation's ID
+     * @param at the time
+     * @return the reservation, or the [InventoryError] a product refused with
      */
     suspend fun finishStep(id: ReservationId, at: Instant): Result<Reservation, InventoryError> {
         val reservation = reservations.findReservation(id) ?: return Err(ReservationNotFound(id))
@@ -252,8 +340,11 @@ class Inventory(
         items.findItem(productId)?.holds?.containsKey(id) == false
 
     /**
-     * Releases the reservations that have run out at [at], including any that stopped part way
-     * through being held, a batch at a time, and returns how many
+     * Releases the reservations that have run out, including any that stopped part way through
+     * being held, a batch at a time.
+     *
+     * @param at the time to judge them by
+     * @return how many were released
      */
     suspend fun expireReservations(at: Instant): Int {
         var expired = 0
@@ -266,6 +357,7 @@ class Inventory(
         return expired
     }
 
+    /** Releases the reservation for [reason], then gives back each product's hold, under the reason it kept */
     private suspend fun release(id: ReservationId, reason: ReleaseReason, at: Instant): Result<Reservation, InventoryError> =
         changeReservation(id) { it.release(reason, at) }.onOk { released ->
             val givenBack = (released.status as? ReservationStatus.Released)?.reason ?: reason
@@ -284,17 +376,17 @@ class Inventory(
     }
 
     /**
-     * Handles [change] to one product and saves its event, taking turns with any other change to
-     * the product. A change that makes no event saves nothing. Unpinning, selling and releasing a hold can't
-     * be refused, so for those this can't fail, and their callers discard it.
-     */
-    /**
      * [change] for each of [each], all at once, since each product's stock is its own aggregate and
      * a save waits for a round trip, giving each one's result in the same order
      */
     private suspend fun <T> changeEach(each: List<T>, change: suspend (T) -> Result<Unit, InventoryError>): List<Result<Unit, InventoryError>> =
         coroutineScope { each.map { item -> async { change(item) } }.awaitAll() }
 
+    /**
+     * Handles [change] to one product and saves its event, taking turns with any other change to
+     * the product. A change that makes no event saves nothing. Unpinning, selling and releasing a
+     * hold can't be refused, so for those this can't fail, and their callers discard it.
+     */
     private suspend fun changeItem(productId: ProductId, change: StockChange): Result<Unit, InventoryError> =
         items.change(productId, change)
 

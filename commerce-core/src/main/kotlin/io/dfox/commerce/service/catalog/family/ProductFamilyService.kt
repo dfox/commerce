@@ -45,6 +45,12 @@ import kotlin.time.Instant
 /**
  * Products shown together as versions of one thing. Putting a product in a family changes both, as
  * two saves, the family's first, since it's the one that can refuse the product's values.
+ *
+ * @param familyRepository where families are saved
+ * @param productRepository the catalog's products, which join families
+ * @param attributeRepository the catalog's attributes, which a family's products differ by
+ * @param serviceLog where errors are reported
+ * @param clock the time, which tests set
  */
 class ProductFamilyService(
     private val familyRepository: ProductFamilyRepository,
@@ -53,12 +59,24 @@ class ProductFamilyService(
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now
 ) {
+    /**
+     * Finds a family as an admin sees it.
+     *
+     * @param id the family's ID
+     * @return the family, or [ProductFamilyNotFound] inside [ProductFamilyServiceError.FamilyRefused]
+     */
     suspend fun find(id: ProductFamilyId): Result<ProductFamilyView, ProductFamilyServiceError> =
         loadFamily(id)
             .map { family -> viewOf(family) }
             .publishError()
 
-    /** A new family, with no products yet, which will differ by [attributes] */
+    /**
+     * Makes a new family, with no products yet.
+     *
+     * @param texts its text for each language tag
+     * @param attributes what its products will differ by, in the order a shopper chooses them
+     * @return the family as it is now, or a [ProductFamilyServiceError] saying why it can't
+     */
     suspend fun create(
         texts: Map<String, ProductTextInput>,
         attributes: List<AttributeId>
@@ -71,6 +89,10 @@ class ProductFamilyService(
      * Makes a family from [productId], with its text, and puts it in as the first product, with
      * [values] for the attributes the family's products will differ by, in that order. If it stops
      * after the family is made, the family is left with no products, which nobody sees.
+     *
+     * @param productId the product
+     * @param values its value for each attribute the family's products will differ by, in order
+     * @return the family as it is now, or a [ProductFamilyServiceError] saying why it can't
      */
     suspend fun createFrom(
         productId: ProductId,
@@ -89,9 +111,14 @@ class ProductFamilyService(
             .publishError()
 
     /**
-     * Puts [productId] in the family, with [values] for the attributes its products differ by.
-     * [version] is the family's that the caller read. If it stops after the family's save, the
-     * family lists a product that hasn't joined it, and adding it again finishes the job.
+     * Puts a product in a family. If it stops after the family's save, the family lists a product
+     * that hasn't joined it, and adding it again finishes the job.
+     *
+     * @param id the family's ID
+     * @param version the family's version that the caller read
+     * @param productId the product
+     * @param values its value for each attribute the family's products differ by
+     * @return the family as it is now, or a [ProductFamilyServiceError] saying why it can't
      */
     suspend fun addProduct(
         id: ProductFamilyId,
@@ -101,7 +128,15 @@ class ProductFamilyService(
     ): Result<ProductFamilyView, ProductFamilyServiceError> =
         addTo(id, version, values) { loadProduct(productId) }
 
-    /** Puts the product with [sku] in the family, as [addProduct] does */
+    /**
+     * Puts a product in a family by its SKU, as [addProduct] does.
+     *
+     * @param id the family's ID
+     * @param version the family's version that the caller read
+     * @param sku the product's SKU
+     * @param values its value for each attribute the family's products differ by
+     * @return the family as it is now, or a [ProductFamilyServiceError] saying why it can't
+     */
     suspend fun addProductWithSku(
         id: ProductFamilyId,
         version: Int,
@@ -116,6 +151,11 @@ class ProductFamilyService(
      * Makes a new product and puts it in the family. The family is asked first, so that values it
      * refuses don't leave a product behind. If it stops after the product is saved, the product is
      * sold on its own, and [addProductWithSku] finishes the job.
+     *
+     * @param id the family's ID
+     * @param version the family's version that the caller read
+     * @param variant the new product, with its values
+     * @return the family as it is now, or a [ProductFamilyServiceError] saying why it can't
      */
     suspend fun addNewProduct(
         id: ProductFamilyId,
@@ -138,7 +178,14 @@ class ProductFamilyService(
             .map { family -> viewOf(family) }
             .publishError()
 
-    /** [version] is the one that the caller read, so that a stale change can't undo a newer one. */
+    /**
+     * Changes a family's text, in every language at once.
+     *
+     * @param id the family's ID
+     * @param version the version that the caller read, so that a stale change can't undo a newer one
+     * @param texts its text for each language tag
+     * @return the family as it is now, or a [ProductFamilyServiceError] saying why it can't
+     */
     suspend fun updateText(
         id: ProductFamilyId,
         version: Int,
@@ -154,9 +201,13 @@ class ProductFamilyService(
             .publishError()
 
     /**
-     * Makes the family's products differ by [attributes], in that order. A product's value for one
-     * they didn't differ by before is its own for that attribute. [version] is the one that the
-     * caller read.
+     * Changes what a family's products differ by. A product's value for an attribute they didn't
+     * differ by before is its own for that attribute.
+     *
+     * @param id the family's ID
+     * @param version the version that the caller read
+     * @param attributes what the products will differ by, in the order a shopper chooses them
+     * @return the family as it is now, or a [ProductFamilyServiceError] saying why it can't
      */
     suspend fun changeAttributes(
         id: ProductFamilyId,
@@ -176,6 +227,7 @@ class ProductFamilyService(
             .map { family -> viewOf(family) }
             .publishError()
 
+    /** Puts the product that [product] finds in the family, if it's still at [version] */
     private suspend fun addTo(
         id: ProductFamilyId,
         version: Int,
@@ -191,9 +243,11 @@ class ProductFamilyService(
             .map { family -> viewOf(family) }
             .publishError()
 
+    /** The values, checked */
     private fun parse(values: Map<AttributeId, String>): Result<VariantValues, ProductFamilyServiceError> =
         VariantValues.parse(values).mapError(::InvalidValues)
 
+    /** Makes and saves a new family, once its attributes are known to exist */
     private suspend fun createFamily(
         texts: Map<String, ProductTextInput>,
         attributes: List<AttributeId>
@@ -217,6 +271,7 @@ class ProductFamilyService(
             createdAt = clock()
         ).mapError(::InvalidProduct)
 
+    /** The product, if it's in no family yet */
     private fun checkInNoFamily(product: Product): Result<Product, ProductFamilyServiceError> =
         product.familyId?.let { familyId -> Err(ProductRefused(ProductInAnotherFamily(product.id, familyId))) } ?: Ok(product)
 
@@ -232,6 +287,7 @@ class ProductFamilyService(
         )
     }
 
+    /** Lists the product in the family, then saves that it joined, or stops listing one that can't */
     private suspend fun add(
         family: ProductFamily,
         product: Product,
@@ -270,9 +326,11 @@ class ProductFamilyService(
                 .andThen { event -> save(family, event) }
         }
 
+    /** Saves the family's event, and gives the family after it */
     private suspend fun save(family: ProductFamily, event: ProductFamilyEvent): Result<ProductFamily, ProductFamilyServiceError> =
         familyRepository.save(event).mapError(::FamilyRefused).map { family.applyEvent(event) }
 
+    /** The family with [id] */
     private suspend fun loadFamily(id: ProductFamilyId): Result<ProductFamily, ProductFamilyServiceError> =
         familyRepository.findById(id).toResultOr { FamilyRefused(ProductFamilyNotFound(id)) }
 
@@ -283,6 +341,7 @@ class ProductFamilyService(
                 FamilyRefused(ProductFamilyVersionConflict(id, family.version, version + 1))
             }
 
+    /** The product with [id] */
     private suspend fun loadProduct(id: ProductId): Result<Product, ProductFamilyServiceError> =
         productRepository.findById(id).toResultOr { ProductRefused(ProductNotFound(id)) }
 
@@ -292,6 +351,7 @@ class ProductFamilyService(
         return if (missing.isEmpty()) Ok(Unit) else Err(AttributesNotFound(missing))
     }
 
+    /** Reports the error, if there is one, to the service log */
     private suspend fun <T> Result<T, ProductFamilyServiceError>.publishError(): Result<T, ProductFamilyServiceError> =
         onErr { error -> serviceLog.recordError(error) }
 }

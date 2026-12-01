@@ -14,18 +14,26 @@ import io.dfox.commerce.domain.sales.published.SaleRecorded
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import io.dfox.commerce.domain.sales.published.SalesLine
 
-/** A change to one order. An order's sequence numbers start at 0, with [OrderPlaced]. */
+/** Something that happened to an order */
 sealed interface OrderEvent : DomainEvent {
+    /** The order it happened to */
     val orderId: OrderId
+
+    /** Where it comes in the order's events, starting at 0 for its placing */
     val sequenceNumber: Int
+
+    /** When it happened */
     val createdAt: Instant
 
+    /** Says what other contexts hear of an order's events */
     companion object {
         /**
-         * What the other contexts hear of [event], or null if it's nothing they need. It's made
-         * from the event alone, since it's published after the event is saved, when the order may
-         * have moved on. A return's restock is named after the return, so inventory can't take the
-         * same return back twice.
+         * Finds what the other contexts hear of an event, which is published in the same
+         * transaction that saves it. It's made from the event alone. A return's restock is named
+         * after the return, so inventory can't take the same return back twice.
+         *
+         * @param event the event
+         * @return the integration event, or null if it's nothing they need
          */
         fun integrationEventFor(event: OrderEvent): SalesIntegrationEvent? =
             when (event) {
@@ -64,7 +72,13 @@ sealed interface OrderEvent : DomainEvent {
     }
 }
 
-/** [captureId] is the payment that took the money, which a refund goes back through */
+/**
+ * An order was placed, for a checkout that was paid for.
+ *
+ * @property cartId the cart it was bought from
+ * @property lines what was bought
+ * @property captureId the payment that took the money, which a refund goes back through
+ */
 @ConsistentCopyVisibility
 data class OrderPlaced private constructor(
     override val orderId: OrderId,
@@ -74,6 +88,15 @@ data class OrderPlaced private constructor(
     val lines: List<OrderLine>,
     val captureId: String
 ): OrderEvent {
+    /**
+     * Makes the event, which is always an order's first.
+     *
+     * @param orderId the new order's ID
+     * @param createdAt when it was placed
+     * @param cartId the cart it was bought from
+     * @param lines what was bought
+     * @param captureId the payment that took the money
+     */
     constructor(
         orderId: OrderId,
         createdAt: Instant,
@@ -89,11 +112,17 @@ data class OrderPlaced private constructor(
         captureId
     )
 
+    /** What the shopper paid */
     val total: Money
         get() = lines.map { it.lineTotal }.reduce(Money::plus)
 }
 
-/** The order accepted a return of [lines], which is worth [amount] at the prices the order paid */
+/**
+ * The order accepted a return.
+ *
+ * @property returnId the return
+ * @property lines what's coming back, at the prices the order paid
+ */
 data class ReturnStarted(
     override val orderId: OrderId,
     override val sequenceNumber: Int,
@@ -101,14 +130,18 @@ data class ReturnStarted(
     val returnId: ReturnId,
     val lines: List<ReturnLine>
 ): OrderEvent {
+    /** What the return is worth */
     val amount: Money
         get() = lines.map { it.lineTotal }.reduce(Money::plus)
 }
 
 /**
- * The return's items are back in stock, so [amount] should go back through [captureId], the
- * payment the order was taken with. It carries both so that payments can be asked for the refund
- * from this event alone.
+ * A return's items are back in stock, so its money should go back to the card. It carries the
+ * payment and the amount so that payments can be asked for the refund from this event alone.
+ *
+ * @property returnId the return
+ * @property captureId the payment the order was taken with
+ * @property amount how much to refund
  */
 data class ReturnRestocked(
     override val orderId: OrderId,
@@ -120,8 +153,12 @@ data class ReturnRestocked(
 ): OrderEvent
 
 /**
- * The return's money went back to the card. It repeats the [lines], so that a projection of
- * sales can take them off without looking the return up.
+ * A return's money went back to the card.
+ *
+ * @property returnId the return
+ * @property refundId the payment processor's ID for the refund
+ * @property lines what came back, repeated so that a projection of sales can take them off without
+ * looking the return up
  */
 data class ReturnRefunded(
     override val orderId: OrderId,
@@ -131,11 +168,16 @@ data class ReturnRefunded(
     val refundId: String,
     val lines: List<ReturnLine>
 ): OrderEvent {
+    /** How much was refunded */
     val amount: Money
         get() = lines.map { it.lineTotal }.reduce(Money::plus)
 }
 
-/** The processor refused the return's refund for good, so a person has to sort it out */
+/**
+ * The payment processor refused a return's refund for good, so a person has to sort it out.
+ *
+ * @property returnId the return
+ */
 data class ReturnRefundFailed(
     override val orderId: OrderId,
     override val sequenceNumber: Int,

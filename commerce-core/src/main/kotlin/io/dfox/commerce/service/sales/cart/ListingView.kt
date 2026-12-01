@@ -7,9 +7,12 @@ import io.dfox.commerce.domain.catalog.family.ProductFamily
 import io.dfox.commerce.domain.catalog.product.Product
 
 /**
- * One entry of the shop's list: a family, or a product that's in none, which [family] is null for.
- * [product] is the one it shows, with its photos, and [available] is how many can still be added
- * to a cart of every product it stands for.
+ * One entry of the shop's list: a family, or a product that's in none.
+ *
+ * @property product the product it shows, with its photos, which for a family is the first that
+ * matches what the shopper picked
+ * @property available how many can still be added to a cart, of every product it stands for
+ * @property family the family, or null for a product that's in none
  */
 data class ListingView(
     val product: Product,
@@ -17,7 +20,13 @@ data class ListingView(
     val family: FamilyListing?
 )
 
-/** A family with its [products], in its order, and each attribute they differ by with the values they have for it */
+/**
+ * A family as the shop lists it.
+ *
+ * @property family the family
+ * @property products its products, in its order
+ * @property options each attribute its products differ by, with the values they have for it
+ */
 data class FamilyListing(
     val family: ProductFamily,
     val products: List<Product>,
@@ -32,5 +41,11 @@ data class FamilyListing(
         get() = products.any { it.price != lowestPrice }
 }
 
-/** Each of the values a family's products have for [attribute], such as Black and Red for Color, in the order its products first have them */
+/**
+ * An attribute a family's products differ by.
+ *
+ * @property attribute the attribute, such as Color
+ * @property values the values its products have for it, such as Black and Red, in the order its
+ * products first have them
+ */
 data class FamilyOption(val attribute: Attribute, val values: List<AttributeValue>)

@@ -8,7 +8,19 @@ import io.dfox.commerce.domain.Money
  * compared in every language at once, because which language matters depends on who's reading.
  */
 sealed interface ProductChange {
+    /**
+     * The price changed.
+     *
+     * @property from what it was
+     * @property to what it is now
+     */
     data class PriceChanged(val from: Money, val to: Money): ProductChange
 
+    /**
+     * The text changed, in one language or more.
+     *
+     * @property from what it was
+     * @property to what it is now
+     */
     data class TranslationsChanged(val from: ProductTranslations, val to: ProductTranslations): ProductChange
 }

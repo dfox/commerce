@@ -29,7 +29,17 @@ import kotlinx.coroutines.flow.toList
  * events are all in the stream its ID goes to, so only that one is read, but it's read from the
  * start, since a topic can't be read by key. That's fine for looking into one entity, and is why
  * nothing else reads this way. Fenced records are left out, as every read leaves them out, and a
- * record that can't be read is left out and reported to [serviceLog].
+ * record that can't be read is left out and reported.
+ *
+ * @param products the products' topic
+ * @param attributes the attributes' topic
+ * @param productFamilies the product families' topic
+ * @param showcases the showcases' topic
+ * @param carts the carts' topic
+ * @param checkouts the checkouts' topic
+ * @param orders the orders' topic
+ * @param reservations the reservations' topic
+ * @param serviceLog where a record that can't be read is reported
  */
 class TopicEntityEvents(
     private val products: EventLog<ProductEvent>,
@@ -43,21 +53,29 @@ class TopicEntityEvents(
     private val serviceLog: ServiceLog
 ) : EntityEvents {
 
+    /** Reads a product's events from its topic, in the one stream they're in */
     override suspend fun findProductEvents(id: ProductId): List<ProductEvent> = eventsOf(products, id.toString())
 
+    /** Reads an attribute's events from its topic, in the one stream they're in */
     override suspend fun findAttributeEvents(id: AttributeId): List<AttributeEvent> = eventsOf(attributes, id.toString())
 
+    /** Reads a family's events from its topic, in the one stream they're in */
     override suspend fun findProductFamilyEvents(id: ProductFamilyId): List<ProductFamilyEvent> =
         eventsOf(productFamilies, id.toString())
 
+    /** Reads a showcase's events from its topic, in the one stream they're in */
     override suspend fun findShowcaseEvents(id: ShowcaseId): List<ShowcaseEvent> = eventsOf(showcases, id.toString())
 
+    /** Reads a cart's events from its topic, in the one stream they're in */
     override suspend fun findCartEvents(id: CartId): List<CartEvent> = eventsOf(carts, id.toString())
 
+    /** Reads a checkout's events from its topic, in the one stream they're in */
     override suspend fun findCheckoutEvents(id: CheckoutId): List<CheckoutEvent> = eventsOf(checkouts, id.toString())
 
+    /** Reads an order's events from its topic, in the one stream they're in */
     override suspend fun findOrderEvents(id: OrderId): List<OrderEvent> = eventsOf(orders, id.toString())
 
+    /** Reads a reservation's events from its topic, in the one stream they're in */
     override suspend fun findReservationEvents(id: ReservationId): List<ReservationEvent> = eventsOf(reservations, id.toString())
 
     /** The events in [log] with [key], in the order they were written */

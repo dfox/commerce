@@ -2,5 +2,10 @@ package io.dfox.commerce.service.reporting
 
 import io.dfox.commerce.domain.Money
 
-/** [unitsSold] and [revenue] are less any refunds. Revenue is at the prices each order paid. */
+/**
+ * One product's sales.
+ *
+ * @property unitsSold how many it has sold, less those refunded
+ * @property revenue the money it has taken, at the prices each order paid, less refunds
+ */
 data class ProductSalesLine(val unitsSold: Int, val revenue: Money)

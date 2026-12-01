@@ -36,6 +36,11 @@ import kotlin.time.Instant
  * must for a record that arrives twice, so a record that no longer fits is refused rather than
  * applied. Nothing is undone or made up for here: if the business needs putting right, that's a
  * change of its own.
+ *
+ * @param deadLetterRepository where dead letters are saved
+ * @param replayer what hands a record to its subscription again
+ * @param serviceLog where errors and events are reported
+ * @param clock the time, which tests set
  */
 class DeadLetterService(
     private val deadLetterRepository: DeadLetterRepository,
@@ -44,8 +49,17 @@ class DeadLetterService(
     private val clock: () -> Instant = ::now
 ) {
     /**
-     * Records that [subscription] gave up on the record at [position] in [source] after [attempts]
-     * tries, for [reason]. [eventType] is null if the record couldn't be read.
+     * Records that a subscription gave up on a record.
+     *
+     * @param subscription the subscription
+     * @param source the topic the record is in
+     * @param position where it is in [source]
+     * @param key the record's key
+     * @param eventType the type of event it holds, or null if it couldn't be read
+     * @param reason why the last attempt failed
+     * @param attempts how many times the subscription tried it
+     * @return the dead letter, or [DeadLetterServiceError.DeadLetterRefused] if it couldn't be
+     * saved
      */
     suspend fun record(
         subscription: String,
@@ -73,20 +87,32 @@ class DeadLetterService(
             .publishError()
     }
 
-    /** A page of the dead letters that are waiting, oldest first, after [after] or from the oldest */
+    /**
+     * Finds a page of the dead letters that are waiting, oldest first.
+     *
+     * @param after the place to start after, or null to start with the oldest
+     * @return a page of dead letters, with where the next page starts
+     */
     suspend fun findWaiting(after: DeadLetterCursor? = null): Page<DeadLetter, DeadLetterCursor> =
         deadLetterRepository.findWaiting(after = after, size = Page.SIZE)
 
     /**
      * Hands the dead letter's record to its subscription again. A replay that fails is recorded,
      * and the dead letter keeps waiting.
+     *
+     * @param id the dead letter's ID
+     * @return the dead letter, replayed, or a [DeadLetterServiceError] saying why it wasn't, such
+     * as [DeadLetterServiceError.ReplayFailed]
      */
     suspend fun replay(id: DeadLetterId): Result<DeadLetter, DeadLetterServiceError> = tryToReplay(id).publishError()
 
     /**
      * Replays every dead letter waiting from [subscription], oldest first, such as after an outage
      * or once a fix for why they failed is deployed. One that fails holds back the rest with its
-     * key, so they're skipped, and stay waiting.
+     * key, so they're skipped, and stay waiting. What came of it is reported as well as returned.
+     *
+     * @param subscription the subscription
+     * @return how many were replayed, failed again or were skipped
      */
     suspend fun replayWaiting(subscription: String): ReplayRunView {
         var run = ReplayRunView(replayed = 0, failed = 0, skipped = 0)
@@ -110,7 +136,14 @@ class DeadLetterService(
         return run
     }
 
-    /** Sets the dead letter aside for good, for [reason], without handling its record */
+    /**
+     * Sets a dead letter aside for good, without handling its record.
+     *
+     * @param id the dead letter's ID
+     * @param reason why a person decided not to handle it
+     * @return the dead letter, dismissed, or a [DeadLetterServiceError] saying why it can't be,
+     * such as [DeadLetterServiceError.InvalidDismissalReason]
+     */
     suspend fun dismiss(id: DeadLetterId, reason: String): Result<DeadLetter, DeadLetterServiceError> =
         field("reason", DismissalReason.of(reason))
             .mapError(::InvalidDismissalReason)
@@ -123,6 +156,7 @@ class DeadLetterService(
             }
             .publishError()
 
+    /** Replays the dead letter, if it's the first waiting with its key */
     private suspend fun tryToReplay(id: DeadLetterId): Result<DeadLetter, DeadLetterServiceError> =
         load(id).andThen { deadLetter ->
             // Handled first, so that one that's closed, or waiting behind another, isn't handed over
@@ -162,6 +196,7 @@ class DeadLetterService(
             }
         )
 
+    /** The dead letter with [id] */
     private suspend fun load(id: DeadLetterId): Result<DeadLetter, DeadLetterServiceError> =
         deadLetterRepository.findDeadLetter(id).toResultOr { DeadLetterRefused(DeadLetterNotFound(id)) }
 
@@ -174,6 +209,7 @@ class DeadLetterService(
             .map { deadLetter.applyEvent(event) }
             .mapError(::DeadLetterRefused)
 
+    /** Reports the error, if there is one, to the service log */
     private suspend fun <T> Result<T, DeadLetterServiceError>.publishError(): Result<T, DeadLetterServiceError> =
         onErr { error -> serviceLog.recordError(error) }
 }

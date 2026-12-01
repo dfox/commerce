@@ -15,23 +15,35 @@ interface LogPosition {
      */
     val stream: String
 
-    /** This position as text, which only its log can read */
+    /**
+     * Writes the position as text, for its log to read back with [EventLog.positionOf].
+     *
+     * @return the position as text, which only its log can read
+     */
     fun encoded(): String
 
     /**
-     * Whether this is [other], or comes after it, in the same stream, such as a reader's place
-     * having got as far as a record. Streams aren't in order with each other, so it's false for a
-     * position in another stream.
+     * Says whether this position has got as far as another in the same stream, such as a reader's
+     * place having got as far as a record. Streams aren't in order with each other.
+     *
+     * @param other the position to compare with
+     * @return true if this is [other], or comes after it, and false if it comes before it or is in
+     * another stream
      */
     fun reaches(other: LogPosition): Boolean
 }
 
 /**
- * One record in [log], under [key]. Its [event] is an error if the log couldn't read it, such as
- * one of a type this reader doesn't know, so that the consumer can retry it and then set it aside as a dead letter like
- * any other failure, rather than the log dropping it. [correlationId] ties it to the work it was
- * published for, such as a request, or is null if it was published outside any, such as before the
- * log kept them.
+ * One record in a log.
+ *
+ * @property log the name of the log it's in
+ * @property position where it is in the log
+ * @property key the key it was published under, which it's kept in order by
+ * @property event its event, or [EventDecodeFailed] if the log couldn't read it, such as one of a
+ * type this reader doesn't know, so that the consumer can retry it and then set it aside as a dead
+ * letter like any other failure, rather than the log dropping it
+ * @property correlationId what ties it to the work it was published for, such as a request, or
+ * null if it was published outside any, such as before the log kept them
  */
 data class LogRecord<out E : Any>(
     val log: String,

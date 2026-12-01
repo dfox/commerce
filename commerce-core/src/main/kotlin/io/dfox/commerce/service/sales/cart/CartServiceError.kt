@@ -13,21 +13,51 @@ import io.dfox.commerce.service.ServiceFailure
  * rest are what only the service knows, such as whether there's enough stock.
  */
 sealed interface CartServiceError : ServiceError {
-    /** The cart refused the change, or wasn't found, as the domain reports it */
+    /**
+     * The cart refused the change, or wasn't found, as the domain reports it.
+     *
+     * @property error why
+     */
     data class CartRefused(val error: CartError): CartServiceError
 
+    /**
+     * A product asked for doesn't exist.
+     *
+     * @property productId the product
+     */
     data class ProductNotFound(val productId: ProductId): CartServiceError
 
-    /** The product has no [productVersion] yet, so the shopper can't have seen it */
+    /**
+     * The product hasn't reached a version yet, so the shopper can't have seen it.
+     *
+     * @property productId the product
+     * @property productVersion the version asked for
+     */
     data class ProductVersionNotFound(val productId: ProductId, val productVersion: Int): CartServiceError
 
+    /**
+     * There isn't enough of a product for the quantity asked for.
+     *
+     * @property shortages each product that's short, with how many were asked for and are available
+     */
     data class InsufficientStock(val shortages: List<ProductShortage>): CartServiceError {
+        /**
+         * Makes the error from each shortage.
+         *
+         * @param shortages each product that's short
+         */
         constructor(vararg shortages: ProductShortage): this(shortages.toList())
     }
 
-    /** Products that the cart holds are gone, unlike [ProductNotFound], which is one being added */
+    /**
+     * Products that the cart holds are gone, unlike [ProductNotFound], which is one being added.
+     *
+     * @property cartId the cart
+     * @property productIds each product it holds that's gone
+     */
     data class ProductsNotFound(val cartId: CartId, val productIds: Set<ProductId>): CartServiceError
 
+    /** A run of [CartService.expireCarts] failed, and the next will try again */
     data class CartExpiryFailed(
         override val createdAt: Instant,
         override val cause: Exception

@@ -12,7 +12,7 @@ import kotlin.time.Instant
 import io.dfox.commerce.avro.stored.DeadLetter as AvroDeadLetter
 import io.dfox.commerce.avro.stored.DeadLetterStatus as AvroDeadLetterStatus
 
-/** A dead letter's current state */
+/** The mapping for a dead letter's current state */
 object StoredDeadLetterAvro : StoredMapping<DeadLetter> {
 
     override fun toAvro(value: DeadLetter): SpecificRecord =

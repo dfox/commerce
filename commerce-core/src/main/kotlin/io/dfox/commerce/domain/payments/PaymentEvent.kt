@@ -5,21 +5,34 @@ import io.dfox.commerce.domain.Money
 import kotlin.time.Instant
 
 /**
- * What the processor did, as a vendor's event feed or webhooks report it. [sequenceNumber] counts
- * in order the events about the same thing, which is the payment for an authorization, the
- * authorization for a capture or void, and the capture for a refund. [reference] is the caller's
- * name for the payment. Each call
- * the processor answers sends exactly one, naming the call's [idempotencyKey], as Stripe's events
- * name the request that caused them, so the events are a complete record of what it answered.
+ * What the payment processor did, as a vendor's webhooks report it. Each call the processor answers
+ * sends exactly one, naming the call's [idempotencyKey], as Stripe's events name the request that
+ * caused them, so the events are a complete record of what it answered.
  */
 sealed interface PaymentEvent : DomainEvent {
+    /**
+     * Where it comes among the events about the same thing, which is the payment for an
+     * authorization, the authorization for a capture or void, and the capture for a refund
+     */
     val sequenceNumber: Int
+
+    /** When it happened */
     val createdAt: Instant
+
+    /** The caller's name for the payment, such as a checkout's ID, or null if it isn't known */
     val reference: String?
+
+    /** The key of the call it answers */
     val idempotencyKey: String
 }
 
-/** [method] is the card it was held on, which decides what can happen to the payment later */
+/**
+ * Money is held on the shopper's card.
+ *
+ * @property authorizationId the processor's ID for the hold
+ * @property amount how much
+ * @property method the card it was held on, which decides what can happen to the payment later
+ */
 data class PaymentAuthorized(
     override val sequenceNumber: Int,
     override val createdAt: Instant,
@@ -30,6 +43,13 @@ data class PaymentAuthorized(
     val method: PaymentMethod
 ): PaymentEvent
 
+/**
+ * Money held on the card was taken.
+ *
+ * @property authorizationId the hold it was taken from
+ * @property captureId the processor's ID for what was taken
+ * @property amount how much
+ */
 data class PaymentCaptured(
     override val sequenceNumber: Int,
     override val createdAt: Instant,
@@ -40,6 +60,11 @@ data class PaymentCaptured(
     val amount: Money
 ): PaymentEvent
 
+/**
+ * Money held on the card was let go, without being taken.
+ *
+ * @property authorizationId the hold that was let go
+ */
 data class PaymentVoided(
     override val sequenceNumber: Int,
     override val createdAt: Instant,
@@ -48,7 +73,13 @@ data class PaymentVoided(
     val authorizationId: String
 ): PaymentEvent
 
-/** [amount] went back to the card out of what [captureId] took. [reference] names the refund. */
+/**
+ * Money went back to the card, out of what a capture took. Its [reference] names the refund.
+ *
+ * @property captureId the capture it came out of
+ * @property refundId the processor's ID for the refund
+ * @property amount how much
+ */
 data class PaymentRefunded(
     override val sequenceNumber: Int,
     override val createdAt: Instant,
@@ -60,8 +91,11 @@ data class PaymentRefunded(
 ): PaymentEvent
 
 /**
- * A call that the processor refused or couldn't complete. Its [reference] and [authorizationId]
- * are only known if the call named an authorization that exists, or was an authorization.
+ * The processor refused a call, or couldn't complete it. Its [reference] and [authorizationId] are
+ * only known if the call named an authorization that exists, or was an authorization.
+ *
+ * @property authorizationId the authorization the call was about, or null if it isn't known
+ * @property error why
  */
 data class PaymentFailed(
     override val sequenceNumber: Int,

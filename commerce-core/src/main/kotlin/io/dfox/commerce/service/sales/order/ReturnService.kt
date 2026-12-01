@@ -28,6 +28,10 @@ import kotlin.uuid.Uuid
  * inventory takes the items back and says so, and payments refunds and says so. This service
  * records each of those on the order as it hears of it, and the order publishes what comes next.
  * Every event can arrive twice, so a step that's already recorded is left alone.
+ *
+ * @param orderRepository where orders are saved
+ * @param serviceLog where errors are reported
+ * @param clock the time, which tests set
  */
 class ReturnService(
     private val orderRepository: OrderRepository,
@@ -41,6 +45,11 @@ class ReturnService(
      * timeout, returns the order rather than starting a second return. If the order changed while
      * the command was being handled, it's handled once more on the order as it is now, so a copy of
      * the request sent at the same time finds the return its twin started.
+     *
+     * @param orderId the order
+     * @param requestId the caller's key for the request
+     * @param quantities how many of each product come back
+     * @return the order with the return started, or a [ReturnServiceError] saying why it can't be
      */
     suspend fun startReturn(
         orderId: OrderId,
@@ -59,8 +68,14 @@ class ReturnService(
             .publishError()
 
     /**
-     * Inventory took a return's items back. Sales names a return's restock after the return, so a
-     * restock that isn't a return's is someone else's, and left alone.
+     * Records that inventory took a return's items back, which asks payments for the refund. Sales
+     * names a return's restock after the return, so a restock that isn't a return's is someone
+     * else's, and left alone.
+     *
+     * @param event inventory's event
+     * @return nothing if it's handled, or left alone, or [ReturnServiceError.OrderRefused] if the
+     * return hasn't reached that step yet, or the order changed meanwhile, so the event is handled
+     * again later
      */
     suspend fun handle(event: InventoryIntegrationEvent): Result<Unit, ReturnServiceError> =
         when (event) {
@@ -73,7 +88,15 @@ class ReturnService(
                 }
         }.publishError()
 
-    /** Payments refunded a return, or couldn't. A refund whose reference isn't a return isn't sales'. */
+    /**
+     * Records that payments refunded a return, or couldn't. A refund whose reference isn't a return
+     * isn't sales', and is left alone.
+     *
+     * @param event payments' event
+     * @return nothing if it's handled, or left alone, or [ReturnServiceError.OrderRefused] if the
+     * return hasn't reached that step yet, or the order changed meanwhile, so the event is handled
+     * again later
+     */
     suspend fun handle(event: PaymentsIntegrationEvent): Result<Unit, ReturnServiceError> =
         ReturnId.of(event.reference).mapBoth(
             success = { returnId ->
@@ -101,6 +124,7 @@ class ReturnService(
                     .recoverIf({ error -> error == OrderRefused(ReturnAlreadyStarted(returnId)) }) { order }
             }
 
+    /** Reports the error, if there is one, to the service log */
     private suspend fun <T> Result<T, ReturnServiceError>.publishError(): Result<T, ReturnServiceError> =
         onErr { error -> serviceLog.recordError(error) }
 

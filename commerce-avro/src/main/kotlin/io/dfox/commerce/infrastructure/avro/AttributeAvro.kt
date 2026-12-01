@@ -11,7 +11,7 @@ import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.attributes.AttributeCreated as AvroAttributeCreated
 import io.dfox.commerce.avro.attributes.AttributeRenamed as AvroAttributeRenamed
 
-/** An attribute's events */
+/** The mapping for an attribute's events */
 object AttributeAvro : AvroMapping<AttributeEvent> {
 
     override fun toAvro(event: AttributeEvent): SpecificRecord =

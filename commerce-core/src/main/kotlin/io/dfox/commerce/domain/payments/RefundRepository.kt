@@ -8,9 +8,20 @@ import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
  * the same step, which is how sales hears of it.
  */
 interface RefundRepository {
-    /** The outcome recorded for [reference], or null if there's none yet */
+    /**
+     * Finds what came of a refund.
+     *
+     * @param reference the caller's name for the refund
+     * @return the outcome, or null if there's none yet
+     */
     suspend fun findByReference(reference: String): PaymentsIntegrationEvent?
 
-    /** Records [event], an outcome, unless its reference has one already, which a repeated handler can find */
+    /**
+     * Records what came of a refund, which publishes it.
+     *
+     * @param event the outcome
+     * @return nothing if it's recorded, or [RefundAlreadyRecorded] if its reference has one
+     * already, which a repeated handler can find
+     */
     suspend fun save(event: PaymentsIntegrationEvent): Result<Unit, RefundRepositoryError>
 }

@@ -10,9 +10,11 @@ import io.dfox.commerce.validation.collect
 import io.dfox.commerce.validation.forField
 
 /**
- * A product's values for each attribute it has, such as Cotton and Leather for Material. An
- * attribute it has no values for isn't kept, so every set here has at least one value. That the
+ * A product's values for each attribute it has, such as Cotton and Leather for Material. That the
  * attributes exist is checked by whoever saves the product, since they're other aggregates.
+ *
+ * @property byAttribute the values for each attribute. An attribute with no values isn't kept, so
+ * every set has at least one.
  */
 @ConsistentCopyVisibility
 data class ProductAttributes private constructor(
@@ -24,16 +26,22 @@ data class ProductAttributes private constructor(
         }
     }
 
+    /** The attributes it has values for */
     val ids: Set<AttributeId>
         get() = byAttribute.keys
 
+    /** Makes attributes from input */
     companion object {
+        /** No attributes at all */
         val NONE = ProductAttributes(emptyMap())
 
         /**
-         * Checks each value, reporting a problem under its attribute and place, such as
-         * `<attributeId>.1` for the second value. An attribute given no values is left out, and a
-         * value given twice is kept once.
+         * Makes attributes from input. An attribute given no values is left out, and a value given
+         * twice is kept once.
+         *
+         * @param values the values for each attribute
+         * @return the attributes, or every [ValidationError] found, each under its attribute and
+         * place, such as `<attributeId>.1` for the second value
          */
         fun parse(values: Map<AttributeId, List<String>>): Result<ProductAttributes, List<ValidationError>> =
             collect(
@@ -45,11 +53,20 @@ data class ProductAttributes private constructor(
             ) { pairs -> ProductAttributes(pairs.filter { (_, valid) -> valid.isNotEmpty() }.toMap()) }
     }
 
-    /** These with each of [values] as the only one for its attribute */
+    /**
+     * Gives the product a family's values, each as the only one for its attribute.
+     *
+     * @param values the family's values for the product
+     * @return these attributes, with each of [values] replacing what it had for that attribute
+     */
     fun withValues(values: VariantValues): ProductAttributes =
         ProductAttributes(byAttribute + values.byAttribute.mapValues { (_, value) -> setOf(value) })
 
-    /** The values as they'd be given, for a product to check again */
+    /**
+     * Turns the attributes back into input, for a product to check again.
+     *
+     * @return the values for each attribute, as text
+     */
     fun toInput(): Map<AttributeId, List<String>> =
         byAttribute.mapValues { (_, values) -> values.map { it.value } }
 }
