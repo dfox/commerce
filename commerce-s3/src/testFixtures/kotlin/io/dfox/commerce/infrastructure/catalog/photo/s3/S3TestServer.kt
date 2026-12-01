@@ -16,7 +16,10 @@ object S3TestServer {
 
     private val seaweed = GenericContainer(DockerImageName.parse(DOCKER_IMAGE_NAME))
         .withExposedPorts(PORT)
-        .withCommand("server", "-dir=/data", "-s3", "-master.volumeSizeLimitMB=64")
+        // Each test's bucket takes 7 volumes of its own. By default the limit on volumes is the free disk
+        // divided by their size, which on a CI runner's small disk runs out partway through the run, and
+        // every save after that fails. An empty volume takes almost no disk, so the limit is set instead
+        .withCommand("server", "-dir=/data", "-s3", "-master.volumeSizeLimitMB=64", "-volume.max=1000")
         // Only requests signed with these keys are let in, so the tests check the signing too
         .withEnv("AWS_ACCESS_KEY_ID", ACCESS_KEY)
         .withEnv("AWS_SECRET_ACCESS_KEY", SECRET_KEY)
