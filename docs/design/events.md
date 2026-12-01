@@ -1,6 +1,6 @@
 # Events, logging and projections
 
-[← README](../README.md)
+[← README](../../README.md)
 
 In most applications, logging is something code does as it goes along. A service writes "order placed" to a log file, and if anything else needs to know, it gets told some other way. Here, application code doesn't log at all. Everything it does goes to a topic, as it would on Kafka or Pulsar. Everything that needs to see it reads the topics: the logs, the event log in the UI, the other contexts and the read models. [Processes across contexts](processes.md) describes the topics themselves, and the consumer groups that read them.
 
@@ -57,7 +57,7 @@ An operation's level is decided when it's reported, and an event's when it's log
 
 The route reads `DomainEventFeed`, a port in `service` with one flow per family, so that each family's mapping stays exhaustive. `TopicDomainEventFeed` follows each topic with `EventLog.follow`, which doesn't belong to any consumer group. It starts with the newest 5 records in each partition and then gets each new one, which is what a live view needs. A record it can't read is left out and reported to the operations topic.
 
-On Kafka, following a topic takes a consumer and a thread of its own. If every browser tab had its own followers, a handful of tabs would tie up a lot of threads. So every client of `/events` shares one follower for each topic, which runs while any client is connected. A client that connects later starts with the latest records the follower holds, up to 5 for each partition. A client that falls more than 1000 records behind misses what it fell behind on, so one slow client can't hold up the others. If the follower's consumer fails, it starts again a second later from the newest records. The event log in the UI already drops events whose ID it has seen, so the overlap doesn't show.
+Following a topic ties up a consumer on the broker, so every client of `/events` shares one follower for each topic, rather than each browser tab having its own, which runs while any client is connected. A client that connects later starts with the latest records the follower holds, up to 5 for each partition. A client that falls more than 1000 records behind misses what it fell behind on, so one slow client can't hold up the others. If the follower's consumer fails, it starts again a second later from the newest records. The event log in the UI already drops events whose ID it has seen, so the overlap doesn't show.
 
 SSE fits here because the data only flows from server to client, and it works over plain HTTP with reconnection handled by the browser *(inferred)*. A few details of how it's used:
 
@@ -75,44 +75,18 @@ Most of the reads in this application come straight from the repositories. `Prod
 
 First, it can be thrown away and built again. It's built from sales' log, which holds every `SaleRecorded` and `RefundIssued`, each order's in the order they were published. The admin page's "Rebuild from events" button, `POST /admin/sales/rebuild`, counts them all again from nothing. The result is the same as keeping up live, because a read model holds nothing the events don't. A rebuild reports `SalesRebuilt` to the operations topic, so it's logged.
 
-Second, each sale is counted once. A sale is published exactly once, in the transaction that saves its order, and the report is a Kafka Streams topology, which commits a task's place in its input, its stores and what it writes in one transaction. So a sale is never counted twice, even when a node stops part way through counting it.
+Second, each sale is counted once. A sale is published exactly once, in the transaction that saves its order, and the report counts it in one transaction with its place in sales' log. So a sale is never counted twice, even when a node stops part way through counting it.
 
-Third, it can lag. The report hears of a sale after it's saved, so `GET /admin/sales` can be a moment behind. Its Kafka Streams reports how far it is behind sales' log, which Grafana's dashboard shows beside the subscriptions' lag, as [Telemetry](telemetry.md) explains. This is the eventual consistency that a separate read model brings.
+Third, it can lag. The report hears of a sale after it's saved, so `GET /admin/sales` can be a moment behind. It reports how far it is behind sales' log, which Grafana's dashboard shows beside the subscriptions' lag, as [Telemetry](../operating/telemetry.md) explains. This is the eventual consistency that a separate read model brings.
 
 The revenue total comes from the same sales. `ProductSales.revenue` is the money made from orders less refunds, and each sale or refund changes it by its lines' totals, as it changes each product's revenue. `ProductSalesReport.followRevenue` gives the current total and then each change, and `GET /admin/revenue` streams it to the admin page through `AdminService.followRevenue`. A sale's total is the sum of its lines, so the total always agrees with the figures for each product, and a rebuild resets both.
 
-The pure fold and the interface, `ProductSalesReport`, are in `service.reporting`, so `AdminService` reads the sales the same way it reads a repository. The implementation, `StreamsProductSalesReport`, is in `commerce-kafka`.
+The pure fold and the interface, `ProductSalesReport`, are in `service.reporting`, so `AdminService` reads the sales the same way it reads a repository. The implementation, `StreamsProductSalesReport`, is in `commerce-kafka`, and [Kafka Streams](../infrastructure/kafka-streams.md#the-sales-report) explains how it counts.
 
-`ProductSalesTopology` is the counting. Each partition of sales' log goes through `Admit`, which leaves out what changes no sales, and then through a topic of one partition, so that one task, `Count`, counts every sale, since the totals and the order of the best sellers span them all. `Count` keeps each product's line and the totals in Streams' own stores, which Kafka backs up in topics of their own, and writes each change to a compacted report topic. Every node reads that topic into a `GlobalKTable`, so any node answers a read from its own copy. A `ProductSales` only holds the products that the event being counted changes, so counting a sale reads a few lines, however big the catalog.
+The list on the admin page is the best seller first, and it's read a page at a time. Each product's place in it is its units sold and its ID, so counting a sale moves the product along. `GET /admin/sales` reads a page of places and the lines they name, and `GET /admin/sales/summary` reads the orders and the revenue.
 
-The list on the admin page is the best seller first, and it's read a page at a time. The report is keyed so that a range read gives the best sellers in order: each product's place is its units sold and its ID, written so they sort the best first, and counting a sale moves the product along. `GET /admin/sales` reads a page of places and the lines they name, and `GET /admin/sales/summary` reads the orders and the revenue.
+A rebuild counts into a new report beside the one being read, so reads carry on while it runs, and every node moves over to it once its own copy has caught up.
 
-A rebuild is a new generation. `rebuild` starts the topology again under a new application ID, beside the one being read, so reads carry on while it runs, and waits until its report has got as far through each partition as the log had when it began. That's what `Count`'s positions in the report are for: every record goes on to `Count`, with its value only if it counts, so the position moves on past what changes nothing. Offsets alone couldn't say, since the topic between the two steps is written in transactions, and each transaction's marker takes an offset of its own. Then the new report is marked ready, this node reads it, and the generation goes in a topic that every node follows, moving once its own copy is ready. The topics of the generation it replaced are left for `reset.sh`, which is [#71 in the plan](../PLAN.md#71-a-rebuilt-streams-sales-report-leaves-its-old-generations-topics).
+## Events on the wire
 
-There's a cost to running it. Each node keeps the stores of the tasks it runs on disk, under a directory of its own, and a node that takes a task over rebuilds its stores from their topics before it counts again. A brand new generation reads the whole of sales' log before it's ready.
-
-`ProductSalesTopologyTest` runs the topology without a broker, with `TopologyTestDriver`, and `StreamsProductSalesReportTest` runs the report on a real one, including a rebuild that a second node moves to. The service tests read the same topology in-process, through `DrivenProductSalesReport`, which takes in sales' log before each read. `ClusterOnKafkaTest` runs two whole nodes and checks that each counts a purchase.
-
-## Integration events on the wire
-
-A broker needs bytes. So on Kafka, `KafkaEventLog` writes every event as Avro with `AvroCodec`. It uses Avro's single-object encoding, which puts a fingerprint of the writer's schema in front of the bytes, and names the record's type in a `commerce.type` header, so a reader knows which generated class to read it as. A reader knows the schemas it was built with, plus every earlier version of them, and a record written with any other schema fails to decode.
-
-There's no schema registry. Every context runs in one process, built from the same IDL, so a registry would add a server without adding a check. If the contexts were deployed separately, that would change. They'd want a registry to share schemas and to refuse an incompatible change.
-
-The schemas are the contract. Each topic's records are declared in Avro IDL in `commerce-avro/src/main/avro`, one file per topic, such as `sales.avdl`, with shared types such as `Money` in `common.avdl`. `GenerateAvro`, a task in `build-logic`, turns them into Java classes under `io.dfox.commerce.avro`. Changing a schema changes what other readers can read, so it shows up as a schema change in review, where a renamed Kotlin property could slip by unnoticed.
-
-Each event is its own record type, so its schema can change on its own, and a topic holds several types, as a sealed family does.
-
-A mapping for each family converts both ways. `SalesAvro` and the others are in `commerce-avro`, which only Kafka's log and Kafka Streams' topologies use. Writing matches the sealed family exhaustively, so a new event doesn't build until it has a record. Reading checks each value as the domain does, with `Money.of` and `Sku.of` for example, and returns `EventDecodeFailed` for a value it refuses or a type the family doesn't have.
-
-Values keep their meaning. IDs use Avro's `uuid` type and times its `timestamp-nanos`, so nothing is rounded. Money is a record of a decimal string and a currency, such as `{"amount": "20.00", "currency": "USD"}`. Avro's own decimals fix their number of places in the schema, and the number of places depends on the currency, so they don't fit. Product text is a map keyed by language tag, such as `es-MX`.
-
-Operations share one schema. `OperationRecord` carries a JSON payload, so a new service error doesn't need a schema change.
-
-Avro only builds classes it trusts when it reads a record, so that bytes from a topic can't name any class they like. `trustEventClasses()` adds the generated package, and `AvroCodec` only loads a class named in a header if it's in that package.
-
-Every schema an event was ever written with stays readable. The topics keep events for good, so `commerce-avro/src/main/resources/avro-history` holds every released version of each record, one file per record. `./gradlew :commerce-avro:recordSchemas` adds the current ones, and `AvroCodec` reads a record written with any of them as the current class. `SchemaHistoryTest` fails if a schema has changed without being recorded, or if the current schema can't read an earlier version, which is what happens when a field is added without a default.
-
-`AvroMappingTest` writes every event as Avro bytes and reads it back. It checks that each family has an example of every type, and that every enum value and payment error is covered.
-
-Stored state uses the same encoding. Kafka Streams keeps each aggregate's current state as a record in `stored.avdl`, such as `stored.Cart`, in its stores and its state topics, so a repository doesn't have to replay its topic. A `StoredMapping` for each kind, such as `StoredCartAvro`, converts both ways, and each value keeps the record's type in front of its bytes, since a store's values have no headers. Reading checks values as the domain checks input, and rebuilds the aggregate with its `restore` factory, which only infrastructure may call (`SourceRulesTest` enforces this). If an aggregate's own invariants fail, it throws, since only corrupted state could cause that. The stored records go through the same history as events, and `StoredMappingTest` reads every status back.
+The topics keep events for good, so an event written years ago has to stay readable by the code that runs today. Each event's shape is declared in a schema, separate from its Kotlin class, so a change to what other readers can read shows up as a schema change in review. Every earlier version of each schema is kept, and the build refuses a change that can't read them, such as a new field without a default. How the log writes events down, and the history that keeps them readable, are in [Kafka](../infrastructure/kafka.md#avro).

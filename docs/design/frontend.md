@@ -1,6 +1,6 @@
 # Frontend
 
-[← README](../README.md)
+[← README](../../README.md)
 
 Frontends tend to collect libraries: a router, a state library, a data-fetching library, each with its own way of doing things. This one has six simple pages, the shop, a product's page, the cart, the admin page, the event log and the entity log, so it doesn't need any of them. It's React 19 with TypeScript in strict mode, bundled by esbuild, and styled with Tailwind. `useState`, `useEffect` and `fetch` are enough. The pages are separate bundles and link to each other with plain links. The server serves them all, so there's one origin and no CORS or proxy to set up.
 
@@ -18,7 +18,7 @@ As on the server, a context uses only what another publishes. Sales shows a prod
 
 Components come in two kinds. A UI component, in `ui` or beside its area, such as `CartItems` or `CheckoutPanel`, shows what it's given and says what was pressed, and keeps only visual state, such as whether a panel is open or what's typed in a field, with `useState`. A logic component, such as a page, gets the server's state from hooks and arranges UI components. That state goes in a reducer, which the sections below describe. Passing props down a level or two is fine. Where it goes deeper, passing rendered elements as `children` comes first, and context for something the whole page shares.
 
-`sourceRules.test.ts` checks the folders' imports and that only the API modules make requests, as [Build and test](build-and-test.md#architecture-rules) explains.
+`sourceRules.test.ts` checks the folders' imports and that only the API modules make requests, as [Build and test](../operating/build-and-test.md#architecture-rules) explains.
 
 Each test sits beside the file it tests, so it moves with it.
 
@@ -76,7 +76,7 @@ A Dismiss button under the list sends the item's `productVersion` to `/acknowled
 
 ## Errors
 
-Each failed action or load is shown in its own band, in a stack at the top of the window, until it's dismissed or 10 seconds pass. `frontend/src/types.ts` mirrors `ApiError`, and `apiError.ts` turns each code into a translated message. `FrontendMirrorTest` checks that the two match, as [Build and test](build-and-test.md#tests) explains.
+Each failed action or load is shown in its own band, in a stack at the top of the window, until it's dismissed or 10 seconds pass. `frontend/src/types.ts` mirrors `ApiError`, and `apiError.ts` turns each code into a translated message. `FrontendMirrorTest` checks that the two match, as [Build and test](../operating/build-and-test.md#tests) explains.
 
 ## Styles
 
@@ -120,7 +120,7 @@ The sales view can rebuild its read model. "Rebuild from events" asks the server
 
 The dead letters view is where a person deals with the records a subscription gave up on. Dead letters can be dealt with one at a time, or a whole subscription's at once. `DeadLettersView` lists each subscription that has some waiting, with how many and a "Replay all" button, and reads the counts again every 5 seconds. Under them, `DeadLettersTable` lists those waiting, oldest first, with why each one failed. "Replay" hands one to its subscription again, and "Dismiss" opens a field for the reason, which takes focus. The list reloads after every action and whenever the count waiting changes, and what an action did is announced in a `role="status"` region. There's more in [Dead letters](processes.md#dead-letters).
 
-How far each subscription has got isn't on the admin page. It's on Grafana's dashboard, with everything else that can lag, as [Telemetry](telemetry.md) explains.
+How far each subscription has got isn't on the admin page. It's on Grafana's dashboard, with everything else that can lag, as [Telemetry](../operating/telemetry.md) explains.
 
 ## Event log
 

@@ -241,7 +241,7 @@ class Dependencies(
         onSweeper { val _ = checkoutService.expireReservations() }
     }
 
-    /** Runs [sweep] if this node is the one that sweeps, as [Sweeper] explains */
+    /** Runs [sweep] if this node is the one that sweeps, as [Sweeper][io.dfox.commerce.infrastructure.messaging.Sweeper] explains */
     private suspend fun onSweeper(sweep: suspend () -> Unit) {
         if (topics.sweeper.sweepsHere()) {
             sweep()

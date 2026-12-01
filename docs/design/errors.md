@@ -1,6 +1,6 @@
 # Errors
 
-[← README](../README.md)
+[← README](../../README.md)
 
 ## The core rule
 

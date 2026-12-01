@@ -1,6 +1,6 @@
 # Build and test
 
-[← README](../README.md)
+[← README](../../README.md)
 
 ## The build
 
@@ -16,9 +16,30 @@ No dependency is allowed to run an install script. npm blocks them unless `allow
 
 The build is also cached. Parallel builds, the build cache and the configuration cache are turned on, and the npm tasks declare their inputs and outputs. So when nothing has changed, `./gradlew check` takes a second or two.
 
+## API docs
+
+The documents in `docs/` explain the design, and the code's own KDoc explains each class. Dokka turns the KDoc into a site, the [API docs](https://dfox.github.io/commerce/), which the documents link to when a reader wants the detail of one class. Every module applies Dokka through `commerce.kotlin`, and the root project gathers them with `commerce.docs`, so `./gradlew dokkaGenerate` writes the whole site to `build/dokka/html`. The Docs workflow publishes it to GitHub Pages on every push to `main`.
+
+Internal declarations are documented as well as public ones, since much of what the documents explain, such as `KafkaEventLog` and the topologies, is internal to its module. The classes generated from the Avro IDL are left out, since the IDL is their documentation. Each declaration links to its source on GitHub. A KDoc link that doesn't resolve fails the build, as a compiler warning does, so a renamed parameter can't leave a link pointing nowhere.
+
 ## Working on the frontend
 
 Run `./start.sh` in one terminal and `./gradlew -t :commerce-http:processResources` in another. Whenever a frontend file changes, Gradle rebuilds the app without restarting the server, and you refresh the browser to see it. That works because `./start.sh` runs the server with `./gradlew :commerce-app:run`, which puts `commerce-http`'s resources directory ahead of its jar on the classpath. There's no dev server, which gives up hot reloading in exchange for fewer tools *(inferred)*.
+
+## Testing a layer at a time
+
+Ask most teams about test coverage and they'll tell you the last few percent cost more than they're worth. Much of that cost comes from testing several layers at once. Say a test wants to check what happens when a shopper's card is declined after their stock is held. Through the HTTP API, it has to start the servers, make a product, give it stock, fill a cart and start a checkout before it gets anywhere near the line it's about. Every branch on the way multiplies the cases, and the tests get slow and hard to follow long before they reach the corners.
+
+Ports and adapters give each layer a boundary of its own, so each can be tested on its own. That's what keeps the tests small enough to cover nearly everything, as [#91](../../PLAN.md#91-test-coverage-close-to-100) aims to.
+
+| Layer | How it's tested |
+|---|---|
+| Domain | Aggregates and value objects are immutable and their methods are pure, so a test makes one in some state, calls a method, and checks what it returned. Nothing needs mocking |
+| Services | A service only reaches the outside through its ports, so a test mocks them. It runs in milliseconds, and it can hand the service an error that's hard to cause on a real server, such as a version conflict at just the wrong moment |
+| Adapters | Each port's implementation is tested on its real server, against a contract that every implementation must pass, which shows that the mocks above answer as the real thing does |
+| The whole application | Every layer below is already covered, so the integrated suite only follows green paths: a request that succeeds for each endpoint, which shows the parts are wired together |
+
+The sections that follow go through each of them.
 
 ## Tests
 

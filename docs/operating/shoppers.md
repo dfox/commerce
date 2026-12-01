@@ -1,6 +1,6 @@
 # Shoppers
 
-[← README](../README.md)
+[← README](../../README.md)
 
 Clicking through the shop shows one cart at a time. That's fine for seeing how a checkout works, but it never shows what the shop does when hundreds of people use it at once: whether the revenue keeps up, how far the subscriptions fall behind, or which request gets slow first. `./shoppers.sh` sends simulated shoppers to a running shop, along with an admin who looks after it, so you can watch that happen.
 
@@ -91,9 +91,9 @@ POST /cart/{id}/items                           11993      0     46ms    106ms  
 POST /checkout/{id}/complete                     5901      0    227ms    504ms    682ms    935ms
 ```
 
-The shop took between 550 and 780 requests a second, and every request got an answer. Completing a checkout was the slowest route, at half a second at the 95th percentile, and about 110 shoppers were in the shop at once. The subscriptions' backlog grew to about 1,200 events half a minute in, and was down to about 200 by the end. Every one of the 3,906 orders was counted by the sales, so the shop added up. A run straight after the cluster starts is much slower, as #64 in [the plan](../PLAN.md) says, which is why this one followed a warm-up.
+The shop took between 550 and 780 requests a second, and every request got an answer. Completing a checkout was the slowest route, at half a second at the 95th percentile, and about 110 shoppers were in the shop at once. The subscriptions' backlog grew to about 1,200 events half a minute in, and was down to about 200 by the end. Every one of the 3,906 orders was counted by the sales, so the shop added up. A run straight after the cluster starts is much slower, as #64 in [the plan](../../PLAN.md) says, which is why this one followed a warm-up.
 
-The reasons we'd expect a heavy run to find are these *(inferred)*. Completing is the slowest route, since it makes the most saves, and two of them are payment calls. Every save goes through Kafka Streams and waits for its reply, as [Processes](processes.md#how-a-save-works) explains. A popular product's stock changes take turns in the task that owns its partition. One task counts every sale, so the sales report would fall behind before the subscriptions do.
+The reasons we'd expect a heavy run to find are these *(inferred)*. Completing is the slowest route, since it makes the most saves, and two of them are payment calls. Every save goes through Kafka Streams and waits for its reply, as [Kafka Streams](../infrastructure/kafka-streams.md#how-a-save-works) explains. A popular product's stock changes take turns in the task that owns its partition. One task counts every sale, so the sales report would fall behind before the subscriptions do.
 
 ## Seeing what requests wait on
 

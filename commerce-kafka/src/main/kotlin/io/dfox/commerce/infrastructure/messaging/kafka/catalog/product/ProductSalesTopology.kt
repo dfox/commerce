@@ -41,8 +41,8 @@ import org.apache.kafka.streams.state.Stores
  * since the totals and the order of the best sellers span them all. A record that changes nothing
  * goes on without its value, so that [Count] still writes how far through each partition of sales'
  * log the report has got, which is how a rebuild knows it has caught up. [Count] keeps its state in
- * stores that Kafka backs up, and writes each change to [reportTopic]. Every node reads that topic
- * into [REPORT_STORE], so any node can answer a read without asking another.
+ * stores that Kafka backs up, and writes each change to the report topic [build] is given. Every
+ * node reads that topic into [REPORT_STORE], so any node can answer a read without asking another.
  *
  * Streams commits each task's place in its input, its stores and what it wrote together, in one
  * transaction, so nothing is counted twice and a node that lost a task can't write over the one

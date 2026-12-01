@@ -2,7 +2,7 @@
 # Runs the application as a cluster of three servers on Kafka, OpenSearch and SeaweedFS: starts them from
 # compose.yaml, builds the application, starts a server on each of ports 8081 to 8083, and puts a
 # balancer in front of them on port 8080. Kafka shares the topics' partitions out between the
-# servers, for Kafka Streams and for each consumer group (see docs/cluster.md). Their logs are in
+# servers, for Kafka Streams and for each consumer group (see docs/operating/cluster.md). Their logs are in
 # build/cluster. Ctrl-C, or TERM, stops the servers and the balancer, and leaves the rest running.
 # COMMERCE_INSTALL runs an install that's already built, rather than building this one, and
 # COMMERCE_NODE_OPTS adds JVM options to each server's, which is how ./bench.sh runs its settings.

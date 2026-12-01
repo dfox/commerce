@@ -1,6 +1,6 @@
 # Returns
 
-[← README](../README.md)
+[← README](../../README.md)
 
 Returns look simple from the outside. A customer sends something back, it goes back on the shelf, and they get their money. Under the hood, though, a return touches the order, the stock and the payment processor, and those share no transaction. If the processor is down halfway through, the return can't just roll back.
 

@@ -1,6 +1,6 @@
 # Telemetry
 
-[← README](../README.md)
+[← README](../../README.md)
 
 The shoppers' report tells you how the shop looks from outside: which route was slow, and how many requests failed. It can't tell you why. When completing a checkout takes 170 milliseconds, is that a dozen saves of 15 each, or two slow payment calls and some quick saves? Is the sales report keeping up, or falling further behind every second? Each server knows, so each one publishes metrics, Prometheus collects them, and Grafana shows them on a dashboard as they happen.
 
@@ -37,9 +37,9 @@ The timers publish buckets, as well as a count and a sum. A percentile can't be 
 
 Kafka reports a consumer's lag as the records it hasn't fetched yet. A poll fetches more than it hands over, though, so a subscription with a hundred records fetched and waiting to be handled would show a lag of none. So each consumer works out its own backlog after every poll, without asking the broker: what it hasn't fetched, as the last fetch said, and what it has fetched but not yet had acknowledged. Each node reports only the partitions it has, so adding up every node's gives the whole group's.
 
-Kafka Streams fetches ahead in the same way, and keeps what it fetches until it's processed, so its lag on the dashboard is only what's left to fetch. For the sales report that leaves out up to a thousand records a partition that it has fetched but not yet counted, so its figure is lower than how far behind it really is ([#78 in the plan](../PLAN.md#78-the-sales-reports-lag-leaves-out-what-streams-has-buffered)).
+Kafka Streams fetches ahead in the same way, and keeps what it fetches until it's processed, so its lag on the dashboard is only what's left to fetch. For the sales report that leaves out up to a thousand records a partition that it has fetched but not yet counted, so its figure is lower than how far behind it really is ([#78 in the plan](../../PLAN.md#78-the-sales-reports-lag-leaves-out-what-streams-has-buffered)).
 
-A save's time runs until this node's copy shows the change, rather than until the reply comes. That's what a request waits for, as [Processes](processes.md#how-a-save-works) explains, so it's the figure to compare with a route's time.
+A save's time runs until this node's copy shows the change, rather than until the reply comes. That's what a request waits for, as [Kafka Streams](../infrastructure/kafka-streams.md#how-a-save-works) explains, so it's the figure to compare with a route's time.
 
 ## The metrics port
 

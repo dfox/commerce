@@ -29,7 +29,7 @@ interface CheckoutRepository {
     suspend fun findDue(at: Instant, after: CheckoutCursor?, size: Int): Page<Checkout, CheckoutCursor>
 
     /**
-     * The checkouts that have been being paid for since before [at]. Only a checkout that's being
+     * The checkouts that have been being paid for since before [since]. Only a checkout that's being
      * paid for right now is completing, so there are only ever a few.
      */
     suspend fun findCompleting(since: Instant): List<Checkout>

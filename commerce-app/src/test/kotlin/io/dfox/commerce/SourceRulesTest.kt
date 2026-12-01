@@ -154,7 +154,7 @@ class SourceRulesTest {
      * Each bounded context's domain is a package under domain, and uses only its own packages, the
      * shared root such as Money, and what other contexts put in their published packages. So a
      * context can change without the others noticing, and making something available to another
-     * context is a visible move. docs/contexts.md has the map.
+     * context is a visible move. docs/design/contexts.md has the map.
      */
     @Test
     fun testDomainContextsUseOnlyWhatOthersPublish() {

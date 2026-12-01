@@ -9,7 +9,7 @@
 # for it to settle, warms it up with a run that isn't counted, and sends the shoppers with one seed.
 # The cluster runs with Prometheus, which is asked afterwards for what the servers saw during the
 # run. Every run's report, CPU and server-side figures go in build/bench/<time>, and a table at the
-# end has a row for each run. See docs/shoppers.md#comparing-settings.
+# end has a row for each run. See docs/operating/shoppers.md#comparing-settings.
 #
 # Options, before the settings:
 #   --rounds <n>      How many times to run each setting (default 2)

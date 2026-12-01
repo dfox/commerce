@@ -1,6 +1,6 @@
 # Domain model
 
-[← README](../README.md)
+[← README](../../README.md)
 
 The domain is where the business rules live, and it's the part of the code you'd most want to read first. Before we look at how it works, here are the things it models.
 
@@ -28,21 +28,21 @@ So an aggregate only ever changes through events, and replaying a log uses exact
 
 ## How aggregates are stored
 
-Every aggregate is saved as its events in its topic, and the topic is the record of truth. Kafka Streams keeps each aggregate as it is, in the store of the task that saves it, and every node has a copy, read from its state topic. What that holds depends on the aggregate:
+Every aggregate is saved as its events in its topic, and the topic is the record of truth. Each aggregate's single writer also keeps it as it is, and every node has a copy, so nothing is loaded by replaying its events. [Kafka Streams](../infrastructure/kafka-streams.md) explains how a save works. What the copy holds depends on the aggregate:
 
 | Aggregate | Stored as |
 |---|---|
-| `Cart` | Its current state and its events, with a copy of every cart in use on every node, listed by when each last changed. A save is a command, as [Processes](processes.md#how-a-save-works) explains |
-| `Product` | Its events, its current state, and every version it has had, so `findVersion` reads a past version in one go. Every node has a copy, and a save is a command, as [Processes](processes.md#how-a-save-works) explains |
-| `InventoryItem` | One product's stock: its events, which are the product's ledger, and its current stock and holds, with a copy on every node. A change is a command the task runs, as [Processes](processes.md#how-a-save-works) explains |
-| `Reservation` | Its current state, listed by when it expires while it's holding or held, with a copy on every node. A save is a command |
-| `Order` | Its current state, listed newest first, with each return naming its order, with a copy on every node. A save is a command, as [Processes](processes.md#how-a-save-works) explains |
-| `Checkout` | Its current state, listed under its cart while it's open, by when it expires while it's active, and among those being paid for, with a copy on every node. A save is a command |
-| `Attribute` | Its current state, with a copy of every attribute on every node, listed by when it was created. Its events are in the `attributes` topic, which a save writes through a command, as [Processes](processes.md#how-a-save-works) explains |
-| `ProductFamily` | Its current state, with a copy on every node. A save is a command, and its events are in the `product-families` topic |
-| `Showcase` | Its current state, with a copy on every node, found by its name. A save is a command, and its events are in the `showcases` topic |
+| `Cart` | Its current state and its events, with a copy of every cart in use on every node, listed by when each last changed |
+| `Product` | Its events, its current state, and every version it has had, so `findVersion` reads a past version in one go. Every node has a copy |
+| `InventoryItem` | One product's stock: its events, which are the product's ledger, and its current stock and holds, with a copy on every node |
+| `Reservation` | Its current state, listed by when it expires while it's holding or held, with a copy on every node |
+| `Order` | Its current state, listed newest first, with each return naming its order, with a copy on every node |
+| `Checkout` | Its current state, listed under its cart while it's open, by when it expires while it's active, and among those being paid for, with a copy on every node |
+| `Attribute` | Its current state, with a copy of every attribute on every node, listed by when it was created. Its events are in the `attributes` topic |
+| `ProductFamily` | Its current state, with a copy on every node, and its events are in the `product-families` topic |
+| `Showcase` | Its current state, with a copy on every node, found by its name, and its events are in the `showcases` topic |
 
-A cart is read on every request, so it's kept as it is. The task that saves a cart's commands applies each event as it's saved, and every node's copy has the cart after it, so a read replays nothing. The cart's events are kept beside it, for `findEvents`.
+A cart is read on every request, so it's kept as it is. Its writer applies each event as it's saved, and every node's copy has the cart after it, so a read replays nothing. The cart's events are kept beside it, for `findEvents`.
 
 The other aggregates keep their current state as well, so reading them doesn't replay anything. Products and stock keep their events too, each under its aggregate and sequence number, for the things that need history in a hurry: a product's past versions, and the stock ledger. The admin's log of an entity, which comes next, needs history too, but it isn't in a hurry, so it reads the topics instead of a copy. The sales are rebuilt from sales' own log, as [Events](events.md) explains.
 
@@ -75,9 +75,9 @@ There are no users yet, but each shopper still needs a cart of their own. So eve
 
 Anyone can make a cart, and most shoppers never come back to theirs. Left alone, carts would pile up in every node's copy for good. So a cart that no one has changed for 30 days (`Cart.EXPIRES_AFTER`) expires. `Cart` knows when its latest event happened, as `updatedAt`, and `Cart.expire` refuses with `CartNotExpired` until the time is up. A checkout holding the cart keeps it too, since the shopper is still using it. A sweep, `CartService.expireCarts`, runs once an hour and records `CartExpired` for each cart that's due. A cart can sit for 30 days, so it doesn't matter if one is reaped up to an hour late, and the sweep doesn't keep reading the index for nothing. Carts are listed by when they last changed, so the sweep only reads carts that have been left long enough, a page at a time. A cart a shopper changes after the sweep read it has a newer version, so its expiry conflicts and it's passed over.
 
-An expired cart is gone. When the task that saves it accepts `CartExpired`, it takes the cart, its place in the list and its events out of every node's copy, and keeps only that its ID was used, in its own store. That's there so the ID can't be used for a new cart, and a save of any other event for it is `CartNotFound`. The shop gets a 404 for its saved ID and quietly makes a new cart.
+An expired cart is gone. When `CartExpired` is saved, the cart, its place in the list and its events are taken out of every node's copy, and only that its ID was used is kept. That's there so the ID can't be used for a new cart, and a save of any other event for it is `CartNotFound`. The shop gets a 404 for its saved ID and quietly makes a new cart.
 
-The carts topic still keeps the expired cart's events, as every topic keeps everything. Kafka can't drop one cart's records from a topic: compaction keeps the latest record for each key, which would leave each cart with only its last event, and a time limit would also drop the first events of carts that are still in use. So the copy stays the size of the carts in use, while the topic grows with every cart ever made, which is also why an expired cart's [log](#an-entitys-log) can still be read.
+The carts topic still keeps the expired cart's events, as every topic keeps everything, and [Kafka](../infrastructure/kafka.md#what-a-topic-keeps) explains why one cart's can't be dropped. So the copy stays the size of the carts in use, while the topic grows with every cart ever made, which is also why an expired cart's [log](#an-entitys-log) can still be read.
 
 ## Objects are always valid
 
@@ -212,15 +212,13 @@ A shop's list is far easier to scan with a picture of each product. But a photo 
 
 The file is a `Photo`, in `domain.catalog.photo`. Its ID, `PhotoId`, is in `domain.catalog.published`, since an order keeps one too. `Photo.of` accepts only a JPEG, PNG or WebP of at most 5 MB, and it judges the type by the file's first bytes rather than by what the upload says it is, which a browser guesses from the file's name. A photo never changes. Showing another picture means adding another photo and removing the old one, so an ID always means the same file, and a browser can keep it for good.
 
-Uploading a photo and adding it are separate steps. `PhotoService.upload` checks a file and keeps it in the `PhotoStore` under a new ID, and then the admin adds that ID to a product with `AdminService.addPhoto`. A product can't check that a photo exists, any more than it can an attribute, so the service asks the store first and refuses one that was never uploaded with `PhotosNotFound`. Photos are never deleted, so one that's there when it's checked is still there when the product is saved. Removing a photo from a product leaves its file, since an earlier version of the product, which the entity log shows, still names it. An upload that no product ever adds stays in the store too, which is [#82 in the plan](../PLAN.md#82-a-photo-thats-uploaded-but-never-added-stays-in-the-store).
+Uploading a photo and adding it are separate steps. `PhotoService.upload` checks a file and keeps it in the `PhotoStore` under a new ID, and then the admin adds that ID to a product with `AdminService.addPhoto`. A product can't check that a photo exists, any more than it can an attribute, so the service asks the store first and refuses one that was never uploaded with `PhotosNotFound`. Photos are never deleted, so one that's there when it's checked is still there when the product is saved. Removing a photo from a product leaves its file, since an earlier version of the product, which the entity log shows, still names it. An upload that no product ever adds stays in the store too, which is [#82 in the plan](../../PLAN.md#82-a-photo-thats-uploaded-but-never-added-stays-in-the-store).
 
 A photo carries no text. Its alt text is the product's name in the reader's language, which the API adds, so it's translated with the name. Like attributes, photos aren't compared by `changesSince`, since they're how a product is shown rather than what a shopper is buying.
 
-The store is SeaweedFS, which speaks S3. `S3PhotoStore`, in `commerce-s3`, talks to it over S3's REST API with the JDK's own HTTP client, and signs each request itself, as AWS Signature Version 4 says, so each request is plain to see, and any store that speaks S3 would do. Each photo is an object in the `commerce-photos` bucket named by its ID, and the first save makes the bucket. `main` finds the store from `S3_URL`, `S3_ACCESS_KEY` and `S3_SECRET_KEY`, and refuses to start without them. Unlike the search, the files can't be built again from the topics, so they're kept in a volume, and `./reset.sh` deletes the bucket along with the topics.
+The `PhotoStore` port only saves a photo under its ID, finds it, and says whether it's there. Unlike the search, the files can't be built again from the topics, so the store keeps them for good. [SeaweedFS](../infrastructure/seaweedfs.md) explains where.
 
-The seeded products need pictures, and the shop has no real photos it may use, so seeding draws them. `PlaceholderPhotos` makes a PNG in one colour, which comes from the product's SKU, with the first letters of its name. Each picture's ID comes from that SKU too, so a later seed finds it already in the store and on the product. It's added with the same `ProductPhotoAdded` an admin's change makes.
-
-A placeholder only says which product it is, so you can give the seeded products generated images instead. When `COMMERCE_GENERATED_IMAGES` names a directory, which `./start.sh` and `./start-cluster.sh` set to the project's `generated-images`, the seed writes a prompt for each product to `prompts/<sku>`, from its name and description, and `generate-images.sh` draws each prompt it has no image for into `images/<sku>.png`, with an image model served on your own machine. Each prompt ends with the shop's look, `GeneratedImages.STYLE`: the product alone on a plain, very light warm grey, like the theme's surface colour, with a soft drop shadow, so a grid of them reads as one catalogue rather than a pile of pictures from different places. The name comes first, as what the photograph is of, since the descriptions' jokes aren't meant to be drawn. The next seed adds the image to its product and then removes the placeholder, so the product shows a photo all the way through. A browser keeps a photo for good once it's seen it, so a new image can't go under an old ID. An image's ID comes from its bytes as well as the SKU, so drawing a product again gives it a new photo. A server started any other way, such as in the tests, has no directory and seeds placeholders only.
+The seeded products get pictures too, drawn as placeholders or generated, as [Seeded photos](../operating/cluster.md#seeded-photos) explains.
 
 ## Showcases
 
@@ -291,11 +289,11 @@ Each step is recorded on the reservation first, so a step that stopped partway c
 
 Every product's part can be repeated. Holding for the same reservation again, or releasing or selling a hold that's already gone, does nothing.
 
-The products are held and pinned at once, since each is its own aggregate and every save waits for a round trip through Kafka Streams, so a checkout of three products waits for one round trip where it would wait for three. There's a price. Two checkouts that both want the last of the same two products can each hold one and come up short on the other, so both are refused, where one after the other, in the same order, one of them would have had both. Each shopper can try again, and the race needs two carts after the last units of the same products at the same moment *(inferred: not seen)*.
+The products are held and pinned at once, since each is its own aggregate and every save waits for a round trip to its writer, so a checkout of three products waits for one round trip where it would wait for three. There's a price. Two checkouts that both want the last of the same two products can each hold one and come up short on the other, so both are refused, where one after the other, in the same order, one of them would have had both. Each shopper can try again, and the race needs two carts after the last units of the same products at the same moment *(inferred: not seen)*.
 
 A crash partway through doesn't strand stock for long. Each hold runs out at the reservation's time, and the sweep releases reservations that are due, including one that stopped while `Holding`.
 
-A holder may only have one open reservation, and no single reservation can check that. So a holder's reservations are given IDs in the holder's partition, and the Kafka Streams task that saves them notes each holder's latest reservation, and refuses a new one while that one is open, the same way it refuses a product whose SKU is taken. A pinned reservation is being bought, so it doesn't count. [Running as a cluster](cluster.md#keys-kept-in-one-partition) explains why.
+A holder may only have one open reservation, and no single reservation can check that. So a holder's reservations all go to one writer, which notes each holder's latest reservation, and refuses a new one while that one is open, the same way a product whose SKU is taken is refused. A pinned reservation is being bought, so it doesn't count. [Kafka Streams](../infrastructure/kafka-streams.md#keys-kept-in-one-partition) explains how.
 
 Returns put stock back product by product under the restock ID, skipping any product that already took its part back. They record `StockRestocked` once at the end, in the `inventory` topic, which is also what tells sales. A return that stopped partway finishes when it's tried again.
 

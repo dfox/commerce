@@ -24,7 +24,7 @@ class FixtureAttribute(val key: String, val name: String, val spanishName: Strin
  * A product to seed. It has no ID of its own, since the catalog chooses one when it's seeded, to
  * keep it with any other product with the same SKU. [attributes] are its values by each
  * attribute's key, and every product is in the department its SKU starts with as well. Its photo
- * is a placeholder for [photo], which products that share one, such as a mug's glazes, share.
+ * is a placeholder drawn from its SKU by [PlaceholderPhotos].
  */
 class FixtureProduct(
     val sku: String,

@@ -1,6 +1,6 @@
 # Bounded contexts
 
-[← README](../README.md)
+[← README](../../README.md)
 
 In a store, "product" means different things to different people. To the catalog it's a name, a description and a price. To the warehouse it's a count on a shelf. If one model tries to be both, every change to one side risks breaking the other. So the domain is split into bounded contexts. Each one has its own model and its own language, and changes for its own reasons. Each context only uses what the context map below allows from the others, and `SourceRulesTest` checks that it does.
 
@@ -17,9 +17,9 @@ Domain Driven Design is an extremely complex topic which this tutorial will not 
 | Sales | `sales.cart`, `sales.checkout`, `sales.order` | Shopping, buying and returning: carts, the `Checkout` that fixes prices and decides whether a purchase can go ahead, and orders with their returns |
 | Payments | `payments` | Taking and refunding money, in the language of card processors' APIs |
 
-Each context is a package under `domain`, and the same names group `service`, such as `service.sales.checkout`, and the infrastructure that belongs to one context, such as the product search in `infrastructure.catalog.search`. The repositories are in `commerce-kafka`, beside the Kafka Streams topology they save through.
+Each context is a package under `domain`, and the same names group `service`, such as `service.sales.checkout`, and the infrastructure that belongs to one context, such as the product search in `infrastructure.catalog.search`. The repositories are in `commerce-kafka`, beside the [Kafka Streams](../infrastructure/kafka-streams.md) topology they save through.
 
-A few things sit outside the contexts. Reporting, such as revenue and product sales, is a read side built from sales' events, in `service.reporting`, counted by a Kafka Streams topology in `commerce-kafka`. `AdminService` serves the admin page, which spans every context, so it lives in `service.backoffice`. Dead letters, in `domain.operations.deadletter`, are about running the application and not about the business. So operations isn't a context either, and no context depends on it. There's more on that in [Dead letters](processes.md#dead-letters).
+A few things sit outside the contexts. Reporting, such as revenue and product sales, is a read side built from sales' events, in `service.reporting`, and counted in `commerce-kafka`. `AdminService` serves the admin page, which spans every context, so it lives in `service.backoffice`. Dead letters, in `domain.operations.deadletter`, are about running the application and not about the business. So operations isn't a context either, and no context depends on it. There's more on that in [Dead letters](processes.md#dead-letters).
 
 ## The map
 
@@ -59,6 +59,6 @@ Payments is upstream of sales, and sales conforms to it. `PaymentProcessor` spea
 
 `testDomainContextsUseOnlyWhatOthersPublish` in `SourceRulesTest` reads every import in `commerce-core`'s domain packages. A context may import its own packages, the shared root (such as `Money`) and other contexts' `published` packages. Anything else fails the build. The rule has no list of exceptions. If another context needs something, you move it into the `published` package, and that move shows up in the file tree and in review.
 
-However, the rule only covers the domain. Services still use other contexts' repositories directly: `CartService` reads the catalog and inventory, and `CheckoutService` coordinates all four contexts. Closing that gap would mean sales owning ports, such as "what's available", with adapters in infrastructure that call the other contexts. That's a translation layer for every call between contexts, so for now it's left as [#33 in the plan](../PLAN.md#33-services-still-use-other-contexts-repositories).
+However, the rule only covers the domain. Services still use other contexts' repositories directly: `CartService` reads the catalog and inventory, and `CheckoutService` coordinates all four contexts. Closing that gap would mean sales owning ports, such as "what's available", with adapters in infrastructure that call the other contexts. That's a translation layer for every call between contexts, so for now it's left as [#33 in the plan](../../PLAN.md#33-services-still-use-other-contexts-repositories).
 
 [Checkout](checkout.md) shows how sales and inventory work together in practice.

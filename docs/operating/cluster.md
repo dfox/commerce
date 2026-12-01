@@ -1,0 +1,49 @@
+# Running as a cluster
+
+[← README](../../README.md)
+
+One server is easy to reason about. Every save goes through one process, so a lock in memory is enough to keep two requests from clashing. The moment you run a second copy, that's no longer true. The application gets that guarantee back without a lock, by leaving it to Kafka.
+
+Several copies of the server can run against one Kafka, one OpenSearch and one SeaweedFS, and `./start-cluster.sh` runs three of them behind a balancer. A single server works exactly the same way, as a cluster of one. [#30 in the plan](../../PLAN.md#30-several-servers-can-run-with-some-limits) lists what's still open.
+
+How it does that is in the infrastructure documents. [Kafka](../infrastructure/kafka.md) explains partitions and how consumer groups share them out between the nodes, and [Kafka Streams](../infrastructure/kafka-streams.md) how any node saves anything, how a node that has lost its work is fenced off, and why some IDs are chosen to share a partition. This document is about running the nodes.
+
+## Seeding
+
+Fixtures have no IDs of their own. Each product is given an ID with its SKU, and a later start's seed is refused as a duplicate SKU. If a start stopped between saving a product and receiving its stock, the product has never had stock, so the next seed finds it by its SKU and gives it its stock.
+
+The node that sweeps, which the next section explains, seeds with the `Seeder` in `commerce-seed`, and so does a node that takes the sweeping over. Say three nodes start together for the first time, and the one seeding is stopped half way through the catalog. The node that takes over finds it hasn't seeded since it became the sweeper, so it seeds, as a periodic job checks every few seconds, and everything the first saved is passed over. A node that stops sweeping part way stops seeding.
+
+For a moment, two nodes can both be seeding, such as when the old sweeper hasn't yet heard it has lost the sweeping. That's safe, because a product's first stock is the stock command `ReceiveFirst`, which receives it only if the product has never had stock. The product's task runs its commands one at a time, so of two seeds that both send it, the second does nothing. The other nodes read what's seeded from their own copy of every aggregate, and shoppers can reach any node while it seeds, so on a first start the products show up as they're saved. `CommerceNode.start` starts the server, seeds, and only then starts the subscriptions, the logger and the sweeps, since the search is built before its subscription runs.
+
+A node's server answers within a second of starting, but its Kafka Streams and sales report take a while longer, about 15 seconds when the whole cluster starts at once. A request answered meanwhile would fail part way, such as an admin reading the sales before they're being counted. So until both run, the node answers every request with 503 and `Retry-After: 5`. The balancer tries a read on another node, and a client, such as the shoppers' script, waits and asks again.
+
+When every node is starting, the balancer has no node left to try, so it passes on the last one's answer. If that answer were empty, someone opening the shop would see a blank page, and nothing would reload it. So a request that names HTML in its `Accept` header, as a browser's request for a page does, gets the same page the balancer shows before any node answers, which reloads itself every 5 seconds. The build copies `cluster/unavailable.html` into the server, so there's one page. The shop's own requests, and the shoppers', accept any type without naming HTML, so they still get an empty 503. A single server from `./start.sh` works the same way, with no balancer in front.
+
+### Seeded photos
+
+The seeded products need pictures, and the shop has no real photos it may use, so seeding draws them. `PlaceholderPhotos` makes a PNG in one colour, which comes from the product's SKU, with the first letters of its name. Each picture's ID comes from that SKU too, so a later seed finds it already in the store and on the product. It's added with the same `ProductPhotoAdded` an admin's change makes.
+
+A placeholder only says which product it is, so you can give the seeded products generated images instead. When `COMMERCE_GENERATED_IMAGES` names a directory, which `./start.sh` and `./start-cluster.sh` set to the project's `generated-images`, the seed writes a prompt for each product to `prompts/<sku>`, from its name and description, and `generate-images.sh` draws each prompt it has no image for into `images/<sku>.png`, with an image model served on your own machine. Each prompt ends with the shop's look, `GeneratedImages.STYLE`: the product alone on a plain, very light warm grey, like the theme's surface colour, with a soft drop shadow, so a grid of them reads as one catalogue rather than a pile of pictures from different places. The name comes first, as what the photograph is of, since the descriptions' jokes aren't meant to be drawn. The next seed adds the image to its product and then removes the placeholder, so the product shows a photo all the way through. A browser keeps a photo for good once it's seen it, so a new image can't go under an old ID. An image's ID comes from its bytes as well as the SKU, so drawing a product again gives it a new photo. A server started any other way, such as in the tests, has no directory and seeds placeholders only.
+
+## Background work
+
+Each subscription, and the logger, is a consumer group with a member on every node, so every event is handled by one node, and every record is logged once. A node that crashes keeps its partitions until its session runs out, after 10 seconds. [Kafka](../infrastructure/kafka.md#consumer-groups) explains how the groups share the partitions out.
+
+Each node reports its own consumers' lag in each partition it has, so Grafana's dashboard, which reads every node's, shows every partition, whichever node handles it. See [Telemetry](telemetry.md).
+
+Only one node sweeps, and it's the one a group on the `sweeper` topic chooses, as [Kafka](../infrastructure/kafka.md#consumer-groups) explains. A sweep reads lists that span every partition, from the node's own copy, and two nodes sweeping at once would only do the same work twice.
+
+The sales are counted by Kafka Streams, which shares the counting between the nodes and gives every node a copy of the report, as [Kafka Streams](../infrastructure/kafka-streams.md#the-sales-report) explains.
+
+No server clears the topics. One that did when it started would delete them from under the others, so only `reset.sh` resets.
+
+## Running three servers
+
+`./start-cluster.sh` runs three servers on ports 8081 to 8083 on this machine, built once with `installDist`, and an nginx container from `compose.yaml` in front of them on port 8080, so the shop is where it always is. The servers run on the host, not in containers, because the broker tells clients to find it at `localhost:9092`, and a container couldn't reach that without another listener. Each server gets two GC threads, where the JVM would give it one for every core. Three servers on one machine would otherwise have three times as many GC threads as it has cores, all wanting them at once when they collect. That mattered when the machine was short of CPU and a collection took hundreds of milliseconds. Now that collections are short, two threads and eight gave the same times under heavy load, as [Comparing settings](shoppers.md#comparing-settings) shows, so two is a safe choice rather than a faster one. The balancer, in `cluster/nginx.conf`, has room for thousands of connections and keeps its connections to the servers open, since a stress test keeps hundreds of requests open at once and nginx's defaults would close new ones. It doesn't buffer the event stream, and tries another server when one has stopped, or for a read when one answers 503 because it's still starting. It never sends a POST again, since a 503 for one could be a payment that a server refused as unavailable. When none of them answers, as in the half minute or so before the servers are listening, it shows `cluster/unavailable.html` with a 503 instead of its own 502, the page the servers show a browser while they start. That page reloads every 5 seconds, so the shop turns up by itself once a server does. It only starts with compose's `cluster` profile, so `./start.sh` still runs one server on its own. `COMMERCE_INSTALL` runs an install that's already built instead of building one, and `COMMERCE_NODE_OPTS` adds JVM options to every server, which is how `./bench.sh` compares settings, as [Shoppers](shoppers.md#comparing-settings) explains.
+
+A crash costs a pause, not errors *(inferred)*. A crashed node's tasks and partitions move once its sessions run out, after 10 seconds, and a save waits up to 30 seconds for its reply, so a save to one of its partitions waits for the new owner rather than failing.
+
+## Tests
+
+The log's and the saves' own tests on more than one node are in [Kafka](../infrastructure/kafka.md#tests) and [Kafka Streams](../infrastructure/kafka-streams.md#tests). The whole cluster has one more. `ClusterOnKafkaTest`, in `commerce-app`'s integrated suite, runs nodes as `main` starts them, each a whole server from `commerceNode` on a port of its own, sharing one broker in a container. A purchase through one node of a cart and stock on both is paid for and its stock sold, a node that stops hands its tasks and partitions to the other, which carries on with its carts, and both nodes count a purchase in the sales report. Two nodes selling the last unit at once sell it once, which `StreamsInventoryRepositoryTest` shows in `commerce-kafka`, since a product's stock changes are run in turn whichever node sends them. The broker's container comes from `KafkaTestServer` in `commerce-kafka`'s test fixtures.

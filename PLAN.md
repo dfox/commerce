@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#107**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#108**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -37,6 +37,34 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
+### #107. Documentation read in phases
+
+**In progress** · Documentation
+
+The README and `docs/` have grown large, and the design is hard to follow because it's mixed in with how Kafka, OpenSearch and SeaweedFS do it. The README's list of concepts wasn't tied to its design decisions, and many of the docs' tables are reference for one class each, which reads better beside the code.
+
+**Decisions**
+
+- *2026-12-01:* The README is the first phase: each concept it covers has a section with the design decisions that show it, in place of the separate list and "Design at a glance".
+- *2026-12-01:* "Consistency without distributed transactions" is a concept of its own, holding the decisions about holds, expiry, locking and the source of truth, and the comparison of orchestration with choreography.
+- *2026-12-01:* Functional programming, parse don't validate, railway oriented programming and error handling are one concept.
+- *2026-12-01:* The docs go in subfolders by phase: `docs/design/`, which describes the design without naming a broker or a server, `docs/infrastructure/`, one document for each adapter, such as `kafka.md`, and `docs/operating/`, for building, testing, running and measuring.
+- *2026-12-01:* The API docs are published to GitHub Pages, at https://dfox.github.io/commerce/, by a workflow on each push to `main`.
+- *2026-12-01:* Dokka generates the API docs from KDoc. Tables that describe one class each move into that class's KDoc, and the docs link to the generated pages.
+
+**Steps**
+
+- [x] README: a section for each concept, with its design decisions
+- [x] Move the docs into `design/`, `infrastructure/` and `operating/`, and fix every link to them, including `PLAN.md`, `CLAUDE.md` and code comments
+- [x] `docs/infrastructure/kafka.md` and `kafka-streams.md`, from what `processes.md`, `cluster.md`, `events.md`, `domain.md`, `concurrency.md` and the README say about Kafka, leaving the design in place
+- [x] `docs/infrastructure/opensearch.md`, from `search.md`
+- [x] `docs/infrastructure/seaweedfs.md`, from `domain.md`, with the seeded photos moved to `cluster.md`
+- [x] Fold `docs/testing.md` into `build-and-test.md`, as "Testing a layer at a time"
+- [x] Add Dokka to `build-logic`, and say in `build-and-test.md` how to generate the docs
+- [ ] Publish the API docs to GitHub Pages, from the Docs workflow, once Pages is turned on for the repository with GitHub Actions as its source
+- [ ] Move tables that describe one class each into KDoc, and link to the generated pages
+- [ ] Update the README's reading list and `CLAUDE.md` to the new layout
+
 ### #91. Test coverage close to 100%
 
 **In progress** · Build, tests
@@ -59,7 +87,7 @@ On 2026-11-17, `./gradlew integrationTest testCodeCoverageReport` measured 95.8%
 - [ ] `commerce-kafka`: the repositories' guards, `KafkaEventLog`, the topologies, the sales report
 - [ ] `commerce-seed` and `commerce-app`, leaving out `main.kt`
 - [ ] Review what's left, and record each branch that can't be reached
-- [ ] Add the verification task and run it in CI, and describe it in `docs/build-and-test.md#coverage`, then delete this item
+- [ ] Add the verification task and run it in CI, and describe it in `docs/operating/build-and-test.md#coverage`, then delete this item
 
 ## Planned and proposed
 
@@ -67,7 +95,7 @@ On 2026-11-17, `./gradlew integrationTest testCodeCoverageReport` measured 95.8%
 
 **Proposed** · Operations
 
-Nothing records who or what acted, which we'll want once there are users. The actor would go beside the correlation ID, in each record's headers, as [Following a request](docs/processes.md#following-a-request) describes, in steps. Before there are users, we can already record what kind of thing acted: a shopper holding a cart, the admin page, a periodic job, the processor's webhook or a subscription. Without authentication, "the admin page" says which routes were used, not who used them. When users come (#3), the edge fills in who, and nothing after it changes. An actor the business cares about, such as who approved a refund, would be a field on that event instead, since then it describes the change. Topics are kept for good, so an actor would be an opaque user ID, never an email or a name.
+Nothing records who or what acted, which we'll want once there are users. The actor would go beside the correlation ID, in each record's headers, as [Following a request](docs/design/processes.md#following-a-request) describes, in steps. Before there are users, we can already record what kind of thing acted: a shopper holding a cart, the admin page, a periodic job, the processor's webhook or a subscription. Without authentication, "the admin page" says which routes were used, not who used them. When users come (#3), the edge fills in who, and nothing after it changes. An actor the business cares about, such as who approved a refund, would be a field on that event instead, since then it describes the change. Topics are kept for good, so an actor would be an opaque user ID, never an email or a name.
 
 ## Out of scope
 
@@ -117,7 +145,7 @@ A checkout's total is its unit prices times its quantities, in USD.
 
 **To confirm** · Seed
 
-Seeding removes a product's placeholder once its generated image is added, since the placeholder's ID comes from the SKU alone. An earlier generated image's ID comes from bytes that are gone once the image is drawn again, so the seed can't tell it from a photo an admin added, and the product keeps both. Removing it would need the seed to remember which photos it added, such as in a note on the product or a file beside the images. See [Domain](docs/domain.md).
+Seeding removes a product's placeholder once its generated image is added, since the placeholder's ID comes from the SKU alone. An earlier generated image's ID comes from bytes that are gone once the image is drawn again, so the seed can't tell it from a photo an admin added, and the product keeps both. Removing it would need the seed to remember which photos it added, such as in a note on the product or a file beside the images. See [Domain](docs/design/domain.md).
 
 ### Catalog
 
@@ -125,7 +153,7 @@ Seeding removes a product's placeholder once its generated image is added, since
 
 **Accepted** · Catalog
 
-Making a family from a product saves the family, then lists the product, then joins it. If it stops after the first, the family has no products, and trying again makes another. Two admins making variants of one product at the same moment can leave one too, listing a product that's in the other family. Nothing shows either of them, except an entity's log. See [Product families](docs/domain.md#product-families).
+Making a family from a product saves the family, then lists the product, then joins it. If it stops after the first, the family has no products, and trying again makes another. Two admins making variants of one product at the same moment can leave one too, listing a product that's in the other family. Nothing shows either of them, except an entity's log. See [Product families](docs/design/domain.md#product-families).
 
 #### #100. A product can't leave its family
 
@@ -145,7 +173,7 @@ The forms in `FamilyControls` show what the server refused in the page's error b
 
 **Accepted** · Payments
 
-When paying fails, checkout asks the processor whether money was taken and voids any hold left on the card. If the money was taken after all, its capture's webhook finishes the sale at once. But if the processor can't answer, the checkout stays completing until recovery settles it, 5 minutes later as in #8, so the shopper can't try again until then. That's the price of never forgetting a hold. A processor that stays down longer keeps the hold until it's back. See [Checkout](docs/checkout.md).
+When paying fails, checkout asks the processor whether money was taken and voids any hold left on the card. If the money was taken after all, its capture's webhook finishes the sale at once. But if the processor can't answer, the checkout stays completing until recovery settles it, 5 minutes later as in #8, so the shopper can't try again until then. That's the price of never forgetting a hold. A processor that stays down longer keeps the hold until it's back. See [Checkout](docs/design/checkout.md).
 
 #### #8. A checkout that stops before its money is taken takes 5 minutes to recover
 
@@ -163,7 +191,7 @@ The loser of a race to reserve finds the winner's checkout once it's recorded, b
 
 **Accepted** · Sales
 
-A cart left for 30 days expires, and it's removed from every node's copy. But the carts topic keeps its events, since Kafka can't drop one key's records, so the topic grows with every cart ever made. The task that saves carts also keeps that each expired cart's ID was used, so it can't be used again, which is one small value per expired cart. See [Guest carts](docs/domain.md#guest-carts-and-how-they-expire).
+A cart left for 30 days expires, and it's removed from every node's copy. But the carts topic keeps its events, since Kafka can't drop one key's records, so the topic grows with every cart ever made. The task that saves carts also keeps that each expired cart's ID was used, so it can't be used again, which is one small value per expired cart. See [Guest carts](docs/design/domain.md#guest-carts-and-how-they-expire).
 
 **Direction.** If the topic's size mattered, carts could be written to a compacted topic as their whole state, rather than as events, at the cost of carts no longer being event sourced.
 
@@ -173,7 +201,7 @@ A cart left for 30 days expires, and it's removed from every node's copy. But th
 
 **Accepted** · Inventory
 
-A reservation holds product by product, so another shopper can see stock held for a moment by a reservation that's about to find a shortage and give it back. A reservation that stops part way gives its stock back when its holds run out, and the sweep records it. See [Concurrency](docs/concurrency.md).
+A reservation holds product by product, so another shopper can see stock held for a moment by a reservation that's about to find a shortage and give it back. A reservation that stops part way gives its stock back when its holds run out, and the sweep records it. See [Concurrency](docs/design/concurrency.md).
 
 #### #12. A release that stops part way leaves holds behind
 
@@ -187,7 +215,7 @@ The sweep only reads reservations that are holding or held, so one recorded as r
 
 **Accepted** · Returns
 
-`ReturnRefundFailed` ends a return with its items back in stock and no money returned. Nothing alerts anyone beyond the order's status and the logged event. See [Returns](docs/returns.md).
+`ReturnRefundFailed` ends a return with its items back in stock and no money returned. Nothing alerts anyone beyond the order's status and the logged event. See [Returns](docs/design/returns.md).
 
 #### #14. Returned items go straight back on sale
 
@@ -215,7 +243,7 @@ The repositories aren't written against a port. They're in `commerce-kafka`, sin
 
 **Open** · Operations
 
-Every record a request causes carries its correlation ID, as [Following a request](docs/processes.md#following-a-request) explains, and so does each line `EventLogger` writes. But Kafka can't find records by a header, so finding what one request caused means searching the logs. A support view would need an index of records by correlation ID, likely in OpenSearch, built by a subscription to every topic. One request's ID also covers only one click: a shopper's whole visit is closer to their cart's ID, which a view could start from instead.
+Every record a request causes carries its correlation ID, as [Following a request](docs/design/processes.md#following-a-request) explains, and so does each line `EventLogger` writes. But Kafka can't find records by a header, so finding what one request caused means searching the logs. A support view would need an index of records by correlation ID, likely in OpenSearch, built by a subscription to every topic. One request's ID also covers only one click: a shopper's whole visit is closer to their cart's ID, which a view could start from instead.
 
 Two reports don't carry the ID yet: `PeriodicJobFailed`, which is reported outside the run, and Ktor's own errors, which aren't on any topic (#28).
 
@@ -225,7 +253,7 @@ Two reports don't carry the ID yet: `PeriodicJobFailed`, which is reported outsi
 
 **Open** · Search
 
-A product's document holds its family's name too, and its version is the product's and the family's added together. If both change at once, and the nodes handling the two events each have a copy that's behind on the other, they write two different documents with the same version, and the last one written stays. The product is then found or ordered by its old text, or its family's, until either changes again or the search is rebuilt. What's shown is always right, since it's loaded from the catalog. Fixing it would need the index to keep both versions and refuse a document that's behind on either, with the refused write tried again. See [Product search](docs/search.md#listing-a-family-once).
+A product's document holds its family's name too, and its version is the product's and the family's added together. If both change at once, and the nodes handling the two events each have a copy that's behind on the other, they write two different documents with the same version, and the last one written stays. The product is then found or ordered by its old text, or its family's, until either changes again or the search is rebuilt. What's shown is always right, since it's loaded from the catalog. Fixing it would need the index to keep both versions and refuse a document that's behind on either, with the refused write tried again. See [Product search](docs/design/search.md#listing-a-family-once).
 
 #### #15. A search index ahead of its topics isn't noticed
 
@@ -237,7 +265,7 @@ An OpenSearch index kept while Kafka's topics are deleted still finds products f
 
 **Accepted** · Messaging
 
-An event that fails 10 times is set aside so the rest can go on, and recorded as a `DeadLetter` on the dead-letters topic, which the Subscriptions view lists. Nothing replays one on its own, since a record that failed ten times would most likely fail again, so it waits until someone replays or dismisses it, and nothing alerts anyone beyond the count. A consumer's attempts at a record are kept in memory, so they start again after a restart. See [Dead letters](docs/processes.md#dead-letters).
+An event that fails 10 times is set aside so the rest can go on, and recorded as a `DeadLetter` on the dead-letters topic, which the Subscriptions view lists. Nothing replays one on its own, since a record that failed ten times would most likely fail again, so it waits until someone replays or dismisses it, and nothing alerts anyone beyond the count. A consumer's attempts at a record are kept in memory, so they start again after a restart. See [Dead letters](docs/design/processes.md#dead-letters).
 
 #### #17. A long outage makes dead letters
 
@@ -326,7 +354,7 @@ The dashboard's and `bench.sh`'s `sales-lag` is Kafka Streams' own lag for the s
 
 **Accepted** · Cluster
 
-Kafka Streams shares the aggregates' partitions out between the nodes, and each consumer group the subscriptions'. See [Running as a cluster](docs/cluster.md). What's left open:
+Kafka Streams shares the aggregates' partitions out between the nodes, and each consumer group the subscriptions'. See [Running as a cluster](docs/operating/cluster.md). What's left open:
 
 - **One node sweeps.** Expiry and recovery run on whichever node the sweeper group gives its one partition, which is enough while one node keeps up with them.
 - **The sales report is counted by one task**, since the totals and the order of the best sellers span every sale.
@@ -337,7 +365,7 @@ Kafka Streams shares the aggregates' partitions out between the nodes, and each 
 
 **Open** · Load testing
 
-`./bench.sh` makes runs repeat, as [Comparing settings](docs/shoppers.md#comparing-settings) explains: every run starts afresh and warms up, and the settings take turns over rounds. On 2026-11-15, four heavy runs of two settings were within about 3% of each other, where two runs of one build had differed by twice. That's on a laptop with nothing else busy, though. The shoppers, the three nodes, Kafka and OpenSearch still share its ten cores, which are about 87% busy at `--profile heavy`, so a heavier load or something else running would bring the noise back *(inferred)*. And the script only sees whether macOS recorded a thermal warning, not how long the CPU was held back for heat, which needs `sudo powermetrics`.
+`./bench.sh` makes runs repeat, as [Comparing settings](docs/operating/shoppers.md#comparing-settings) explains: every run starts afresh and warms up, and the settings take turns over rounds. On 2026-11-15, four heavy runs of two settings were within about 3% of each other, where two runs of one build had differed by twice. That's on a laptop with nothing else busy, though. The shoppers, the three nodes, Kafka and OpenSearch still share its ten cores, which are about 87% busy at `--profile heavy`, so a heavier load or something else running would bring the noise back *(inferred)*. And the script only sees whether macOS recorded a thermal warning, not how long the CPU was held back for heat, which needs `sudo powermetrics`.
 
 **Direction.** Run the shoppers, or the shop, on another machine, which would also show how much of the laptop's CPU they take. Run more rounds where a difference is small.
 
@@ -366,7 +394,7 @@ The seed saves one product at a time, its product and then its stock, and each s
 
 The shoppers plan their visits from the products there are as they start, so a run that starts before the seed has finished finds nothing. That's why load tests wait for the cluster.
 
-A node now answers 503 until its Kafka Streams and sales report run, so nothing gets a 500 from a node that's half started, as [Running as a cluster](docs/cluster.md#seeding) explains. What's left is the seed's minute and a half, and the slower minute after it.
+A node now answers 503 until its Kafka Streams and sales report run, so nothing gets a 500 from a node that's half started, as [Running as a cluster](docs/operating/cluster.md#seeding) explains. What's left is the seed's minute and a half, and the slower minute after it.
 
 **Direction.** Seed several products at once, which is safe since a product's first stock can't be received twice and each SKU is checked in its own partition. Warming a node up before it takes traffic would shorten the slow minute, at the cost of a start that takes longer.
 
@@ -378,7 +406,7 @@ A node now answers 503 until its Kafka Streams and sales report run, so nothing 
 
 **Accepted** · Services
 
-`SourceRulesTest` keeps each context's domain to what [the context map](docs/contexts.md) allows, but `CartService` and `CheckoutService` read the catalog and inventory directly.
+`SourceRulesTest` keeps each context's domain to what [the context map](docs/design/contexts.md) allows, but `CartService` and `CheckoutService` read the catalog and inventory directly.
 
 **Direction.** Ports owned by sales, such as "what's available", with adapters in infrastructure, would close this, at the cost of a translation layer for every cross-context call.
 
@@ -388,7 +416,7 @@ A node now answers 503 until its Kafka Streams and sales report run, so nothing 
 
 **Open** · Frontend
 
-Once on 2026-11-30, the shop's products failed to load while the cart was still loading, and the shop stayed that way until the page was reloaded. It couldn't be made to happen again, so the cause isn't known. The likeliest is a node that's still starting, which answers the shop's own requests with an empty 503 and `Retry-After: 5`, as [Cluster](docs/cluster.md) describes, though that doesn't explain why the cart came up when the products didn't. Whatever the cause, nothing reads a list again after its first load fails: `usePages`, `usePagedList` and `useLoad` keep the error until an action or a reload. The status in the error band, such as "(503)", would say which it was.
+Once on 2026-11-30, the shop's products failed to load while the cart was still loading, and the shop stayed that way until the page was reloaded. It couldn't be made to happen again, so the cause isn't known. The likeliest is a node that's still starting, which answers the shop's own requests with an empty 503 and `Retry-After: 5`, as [Cluster](docs/operating/cluster.md) describes, though that doesn't explain why the cart came up when the products didn't. Whatever the cause, nothing reads a list again after its first load fails: `usePages`, `usePagedList` and `useLoad` keep the error until an action or a reload. The status in the error band, such as "(503)", would say which it was.
 
 **Direction.** If it's the 503, `apiFetch` could wait as `Retry-After` says and ask again, a few times and only for reads, since a 503 for a POST can be a payment the processor refused as unavailable. That fixes every request in one place, where retrying in each list would also retry errors that won't go away.
 

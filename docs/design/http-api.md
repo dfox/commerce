@@ -1,6 +1,6 @@
 # HTTP API
 
-[← README](../README.md)
+[← README](../../README.md)
 
 ## Routes
 
@@ -139,6 +139,6 @@ Both seed the same attributes, so the shop has something to narrow by: Departmen
 
 A base product with variants is seeded as a [family](domain.md#product-families) too, with the base's own name and description, so the shop lists the mug once rather than six times. The families come after the products. The `Seeder` saves each one, then lists its products and has each join, as an admin's change would. A family's ID comes from its base's SKU, so a later seed finds it and carries on where it stopped, and a shop seeded before there were families gets them on its next start, except where its products have no value for what a family differs by, which a seed never gives to a product that's there already. A product's values are its own as they are by then, since an admin may have changed them, and a product that's in another family, or that this one refuses, is left as it is. An attribute's ID comes from its key, so seeding it again on a later start, or on another node, finds it there already, as a product is found by its SKU.
 
-A product's ID is drawn at random the first time it's seeded, in its SKU's partition, as [Running as a cluster](cluster.md#keys-kept-in-one-partition) explains, and kept from then on. So tests find a seeded product by its SKU, not its ID.
+A product's ID is drawn at random the first time it's seeded, in its SKU's partition, as [Kafka Streams](../infrastructure/kafka-streams.md#keys-kept-in-one-partition) explains, and kept from then on. So tests find a seeded product by its SKU, not its ID.
 
 Each seed also says which products the home page features, in order. The small shop features three that are in stock, and `catalog.json` lists eight in `featured`, from a lamp to a watering can, which take the small shop's place when both are seeded, since together they'd be more than a showcase holds. The `Seeder` creates the `home` showcase with them once the products are saved, in one event, so a seed that stops part way leaves it whole or not there. A later seed finds it there and leaves it as it is, since an admin may have changed it since.

@@ -2,7 +2,7 @@
 # Sends simulated shoppers, and an admin, to a shop that's already running, such as one that
 # ./start.sh started: ./shoppers.sh --target http://localhost:8080 --profile heavy. Run it with no
 # options to see them all. The shoppers buy things, so only point it at a shop you started.
-# See docs/shoppers.md.
+# See docs/operating/shoppers.md.
 set -euo pipefail
 
 cd "$(dirname "$0")"

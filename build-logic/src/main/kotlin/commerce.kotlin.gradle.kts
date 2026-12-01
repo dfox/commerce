@@ -1,9 +1,12 @@
+import org.jetbrains.dokka.gradle.engine.parameters.VisibilityModifier
+
 // What every module shares. Each module declares its own dependencies, so that it can only use
 // what it says it does, and api is for what its public types expose to the modules above it.
 plugins {
     `java-library`
     id("org.jetbrains.kotlin.jvm")
     jacoco
+    id("org.jetbrains.dokka")
 }
 
 group = "io.dfox.commerce"
@@ -20,6 +23,27 @@ kotlin {
 
 jacoco {
     toolVersion = "0.8.14"
+}
+
+dokka {
+    // A KDoc link that doesn't resolve fails, as a compiler warning does
+    dokkaPublications.configureEach {
+        failOnWarning = true
+    }
+    dokkaSourceSets.configureEach {
+        // Much of what the docs explain is internal, such as KafkaEventLog and the topologies
+        documentedVisibilities(VisibilityModifier.Public, VisibilityModifier.Protected, VisibilityModifier.Internal)
+        sourceLink {
+            localDirectory = layout.projectDirectory.dir("src")
+            remoteUrl("https://github.com/dfox/commerce/tree/main/${project.name}/src")
+            remoteLineSuffix = "#L"
+        }
+        // The classes generated from the Avro IDL have no KDoc, and the IDL is their documentation
+        perPackageOption {
+            matchingRegex = """io\.dfox\.commerce\.avro(\..*)?"""
+            suppress = true
+        }
+    }
 }
 
 dependencies {
