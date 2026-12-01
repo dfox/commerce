@@ -21,14 +21,23 @@ import io.dfox.commerce.infrastructure.messaging.kafka.StateKeys
 internal object ReservationSpec {
     private const val UNBOUGHT_BY_EXPIRY = "unbought-by-expiry"
 
+    /** The note naming [holder]'s latest reservation */
     private fun latestOf(holder: String) = "latest/$holder"
 
-    /** The place among the reservations holding or held, by when it expires, of one at [cursor] */
-    fun unboughtPlaceOf(cursor: ReservationCursor) = StateKeys.soonestFirst(UNBOUGHT_BY_EXPIRY, cursor.expiresAt, cursor.reservationId.toString())
+    /**
+     * Finds a reservation's place among those holding or held, by when it expires.
+     *
+     * @param cursor where the reservation is in the list
+     * @return its place
+     */
+    fun unboughtPlaceOf(cursor: ReservationCursor): String = StateKeys.soonestFirst(UNBOUGHT_BY_EXPIRY, cursor.expiresAt, cursor.reservationId.toString())
 
+    /** Below every reservation holding or held */
     val firstUnbought = StateKeys.firstOf(UNBOUGHT_BY_EXPIRY)
+    /** Above every reservation holding or held */
     val lastUnbought = StateKeys.lastOf(UNBOUGHT_BY_EXPIRY)
 
+    /** How reservations are saved */
     val spec = AggregateSpec<ReservationEvent, Reservation>(
         name = TopicSpecs.reservations.name,
         events = ReservationAvro,

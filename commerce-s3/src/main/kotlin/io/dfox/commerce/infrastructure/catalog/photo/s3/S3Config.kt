@@ -1,10 +1,14 @@
 package io.dfox.commerce.infrastructure.catalog.photo.s3
 
 /**
- * Where the object store is, such as `http://localhost:8333`, the keys that sign requests to it,
- * and the bucket the photos go in, so that one application's photos never meet another's.
- * [region] is part of what's signed, and a store that has no regions, such as SeaweedFS, takes
- * any.
+ * Where the object store is, how to sign requests to it, and which bucket the photos go in.
+ *
+ * @property url the store's address, such as `http://localhost:8333`
+ * @property accessKey the key that names who's signing
+ * @property secretKey the key that signs
+ * @property bucket the bucket's name, so that one application's photos never meet another's
+ * @property region the store's region, which is part of what's signed, where a store that has no
+ * regions, such as SeaweedFS, takes any
  */
 data class S3Config(
     val url: String,

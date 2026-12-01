@@ -20,8 +20,10 @@ import io.dfox.commerce.infrastructure.messaging.TopicSpecs
  * taken back is a note, so the same restock can't come back twice.
  */
 internal object StockSpec {
+    /** The note that [event]'s restock came back to its product */
     private fun returnedOf(event: StockReturned) = "returned/${event.productId}/${event.restockId}"
 
+    /** How products' stock are saved */
     val spec = AggregateSpec<InventoryEvent, InventoryItem>(
         name = TopicSpecs.stock.name,
         events = StockAvro,
@@ -39,6 +41,7 @@ internal object StockSpec {
         notesOf = { event -> if (event is StockReturned) mapOf(returnedOf(event) to "") else emptyMap() }
     )
 
+    /** How changes to a product's stock are run as commands */
     val commands = CommandSpec<Pair<ProductId, StockChange>, InventoryEvent, InventoryItem>(
         aggregate = spec,
         encode = { (productId, change) -> RemoteAvro.encodeStockChange(productId, change) },

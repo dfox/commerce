@@ -23,15 +23,20 @@ import kotlin.time.Instant
  * Reservations saved through Kafka Streams. The task that owns a reservation's partition checks
  * its version, and since a holder's reservations share a partition, that one task also checks
  * that the holder has no other open. Reads come from this node's copy of every reservation.
+ *
+ * @param aggregates the aggregates' topology, which runs the saves and holds this node's copy
  */
 class StreamsReservationRepository(private val aggregates: StreamsAggregates) : ReservationRepository {
 
     private val spec = ReservationSpec.spec
 
+    /** Makes an ID in [holder]'s partition, so one task sees every reservation the holder has */
     override fun newId(holder: String): ReservationId = aggregates.idWith(holder, ReservationId.Companion::random)
 
+    /** Reads the reservation from this node's copy */
     override suspend fun findReservation(id: ReservationId): Reservation? = aggregates.find(spec, id.toString())
 
+    /** Reads the list of those holding or held, by when they expire, up to the first not yet due */
     override suspend fun findDue(at: Instant, after: ReservationCursor?, size: Int): Page<Reservation, ReservationCursor> {
         // Just past the cursor's place, since a range includes both ends
         val from = after?.let { cursor -> StateKeys.indexOf(ReservationSpec.unboughtPlaceOf(cursor)) + "\u0000" } ?: ReservationSpec.firstUnbought
@@ -39,6 +44,10 @@ class StreamsReservationRepository(private val aggregates: StreamsAggregates) : 
         return Page.Companion.of(reservations.asSequence().takeWhile { it.isExpiredAt(at) }, size, ReservationCursor.Companion::of)
     }
 
+    /**
+     * Proposes the event as a command, which the task that owns the reservation's partition checks
+     * and saves, along with the holder having no other open.
+     */
     override suspend fun save(event: ReservationEvent): Result<Unit, ReservationRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)

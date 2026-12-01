@@ -20,8 +20,8 @@ import java.net.http.HttpResponse
 /**
  * An index on OpenSearch. Each document keeps its keywords and words as [SearchText] made them,
  * as keyword fields, which OpenSearch compares as they are, without analysing them, so a query
- * finds exactly what [SearchText]'s words match. Matching is by prefix, and each order is a keyword field
- * under `sorts`, which OpenSearch sorts by its bytes. A document's rank is its score: each way of
+ * finds exactly what [SearchText]'s words match. Matching is by prefix, and each order is a keyword
+ * field under `sorts`, which OpenSearch sorts by its bytes. A document's rank is its score: each way of
  * matching is a constant score of its rank, and a document takes the best of them, so a list is
  * sorted by score, then by the order's field.
  *
@@ -42,6 +42,9 @@ import java.net.http.HttpResponse
  * The index is made the first time it's used, with a mapping that refuses any field it doesn't
  * list. Its orders are added to the mapping each time, so a new one can be added, though the
  * documents written before it have no key for it until the index is rebuilt.
+ *
+ * @param config where OpenSearch is, and the index's name
+ * @property sorts the orders the index lists documents in
  */
 class OpenSearchIndex(
     config: OpenSearchConfig,
@@ -56,9 +59,13 @@ class OpenSearchIndex(
 
     private val creating = Mutex()
 
-    // Only touched under the lock, once the index is known to exist
+    /** Whether the index is known to exist, which is only touched under the lock */
     private var created = false
 
+    /**
+     * Writes the documents in one bulk request, each with its version as an external version, so
+     * OpenSearch itself refuses one older than it has.
+     */
     override suspend fun putAll(documents: Collection<SearchDocument>) {
         documents.forEach { document ->
             if (document.sortKeys.keys != sorts) {
@@ -88,28 +95,10 @@ class OpenSearchIndex(
         }
     }
 
-    override suspend fun findAll(limit: Int): SearchPage {
-        ensureCreated()
-
-        val search = json.createObjectNode()
-            .set<ObjectNode>(
-                "query", json.createObjectNode().set<ObjectNode>("match_all", json.createObjectNode())
-            )
-
-        val hits = send("POST", "/_search", json.writeValueAsString(search)).path("hits").path("hits")
-            .map { hit ->
-                val (score, key, id) = hit.path("sort").toList()
-                SearchCursor(rank = score.asDouble().toInt(), sortKey = key.asText(), id = id.asText())
-            }
-
-        return if (hits.size > limit) {
-            SearchPage(hits.take(limit).map { it.id }, hits[limit - 1])
-        }
-        else {
-            SearchPage(hits.map { it.id }, null)
-        }
-    }
-
+    /**
+     * Searches with a query that scores each document by its rank, sorted by score, then by the
+     * order's field, then by ID.
+     */
     override suspend fun find(
         text: String,
         sort: String,
@@ -272,24 +261,27 @@ class OpenSearchIndex(
         return (unfiltered + filtered).filterValues { it.isNotEmpty() }
     }
 
-    // Kept in the mapping's _meta, which no query reads, so the mark is never found as a document
+    /** Reads the mark from the mapping's `_meta`, which no query reads, so the mark is never found as a document */
     override suspend fun isBuilt(): Boolean {
         ensureCreated()
         return send("GET", "/_mapping", body = null).elements().asSequence()
             .any { index -> index.path("mappings").path("_meta").path(BUILT).asBoolean(false) }
     }
 
+    /** Writes the mark to the mapping's `_meta` */
     override suspend fun markBuilt() {
         ensureCreated()
         val meta = json.createObjectNode().set<ObjectNode>("_meta", json.createObjectNode().put(BUILT, true))
         val _ = send("PUT", "/_mapping", json.writeValueAsString(meta))
     }
 
+    /** Asks OpenSearch to refresh the index now */
     override suspend fun refresh() {
         ensureCreated()
         val _ = send("POST", "/_refresh", body = null)
     }
 
+    /** Closes the HTTP client */
     override fun close() = client.close()
 
     /**

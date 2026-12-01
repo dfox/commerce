@@ -15,9 +15,11 @@ import java.net.http.HttpResponse
 import kotlin.time.Instant
 
 /**
- * Photos as objects in a bucket on an S3-compatible store, each named by its ID, with requests
- * signed by [RequestSigner] at the time [clock] gives. The bucket is made the first time a photo
- * is saved, by whichever node gets there first.
+ * Photos as objects in a bucket on an S3-compatible store, each named by its ID. The bucket is made
+ * the first time a photo is saved, by whichever node gets there first.
+ *
+ * @param config where the store is, how to sign requests to it, and the bucket
+ * @param clock the time, which requests are signed at
  */
 class S3PhotoStore(
     private val config: S3Config,
@@ -32,9 +34,10 @@ class S3PhotoStore(
 
     private val creating = Mutex()
 
-    // Only touched under the lock, once the bucket is known to exist
+    /** Whether the bucket is known to exist, which is only touched under the lock */
     private var created = false
 
+    /** Puts the photo in the bucket under its ID, making the bucket first if this store hasn't seen it */
     override suspend fun save(id: PhotoId, photo: Photo) {
         ensureCreated()
         val response = send("PUT", "/$id", photo.bytes(), contentType = photo.type.mediaType)
@@ -43,6 +46,7 @@ class S3PhotoStore(
         }
     }
 
+    /** Gets the photo from the bucket, where no bucket yet means no photo, since nothing has been saved */
     override suspend fun find(id: PhotoId): Photo? {
         val response = send("GET", "/$id", body = null)
         return when (response.statusCode()) {
@@ -53,6 +57,7 @@ class S3PhotoStore(
         }
     }
 
+    /** Asks the store whether the bucket has the photo, without reading it */
     override suspend fun contains(id: PhotoId): Boolean {
         val response = send("HEAD", "/$id", body = null)
         return when (response.statusCode()) {
@@ -74,6 +79,7 @@ class S3PhotoStore(
         }
     }
 
+    /** Sends a request to the bucket, signed now */
     private suspend fun send(method: String, path: String, body: ByteArray?, contentType: String? = null): HttpResponse<ByteArray> {
         val uri = URI.create(base + path)
         val request = HttpRequest.newBuilder(uri)
@@ -84,5 +90,6 @@ class S3PhotoStore(
         return client.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray()).await()
     }
 
+    /** Closes the HTTP client */
     override fun close() = client.close()
 }

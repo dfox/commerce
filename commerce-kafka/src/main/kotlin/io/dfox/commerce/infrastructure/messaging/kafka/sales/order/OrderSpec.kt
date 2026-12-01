@@ -20,14 +20,28 @@ import io.dfox.commerce.infrastructure.messaging.kafka.salesPublication
 internal object OrderSpec {
     private const val NEWEST_FIRST = "newest-first"
 
-    /** The place, newest first, of an order at [cursor] */
-    fun placeOf(cursor: OrderCursor) = StateKeys.newestFirst(NEWEST_FIRST, cursor.placedAt, cursor.orderId.toString())
+    /**
+     * Finds an order's place in the list, newest first.
+     *
+     * @param cursor where the order is in the list
+     * @return its place
+     */
+    fun placeOf(cursor: OrderCursor): String = StateKeys.newestFirst(NEWEST_FIRST, cursor.placedAt, cursor.orderId.toString())
 
-    fun placeOf(returnId: ReturnId) = "return/$returnId"
+    /**
+     * Finds a return's place, which names its order.
+     *
+     * @param returnId the return
+     * @return its place
+     */
+    fun placeOf(returnId: ReturnId): String = "return/$returnId"
 
+    /** Below every order */
     val first = StateKeys.firstOf(NEWEST_FIRST)
+    /** Above every order */
     val last = StateKeys.lastOf(NEWEST_FIRST)
 
+    /** How orders are saved */
     val spec = AggregateSpec<OrderEvent, Order>(
         name = TopicSpecs.orders.name,
         events = OrderAvro,

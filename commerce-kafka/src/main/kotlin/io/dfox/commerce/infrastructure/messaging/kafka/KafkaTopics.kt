@@ -43,26 +43,42 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Every topic, on Kafka. This is all the rest of the application sees of Kafka and Avro: each
- * property is an [EventLog] like any other, and [sweeper] says whether this node sweeps.
+ * property is an [EventLog] like any other, and [sweeper] says whether this node sweeps. It's made
+ * with [open].
  */
 class KafkaTopics private constructor(private val connection: KafkaConnection) : AutoCloseable {
 
     private val logs = mutableListOf<KafkaEventLog<*>>()
 
+    /** The sales context's integration events */
     val sales: EventLog<SalesIntegrationEvent> = log(TopicSpecs.sales)
+    /** The inventory context's integration events */
     val inventory: EventLog<InventoryIntegrationEvent> = log(TopicSpecs.inventory)
+    /** The payments context's integration events */
     val payments: EventLog<PaymentsIntegrationEvent> = log(TopicSpecs.payments)
+    /** The carts' events */
     val carts: EventLog<CartEvent> = log(TopicSpecs.carts)
+    /** The checkouts' events */
     val checkouts: EventLog<CheckoutEvent> = log(TopicSpecs.checkouts)
+    /** The orders' events */
     val orders: EventLog<OrderEvent> = log(TopicSpecs.orders)
+    /** The products' events */
     val products: EventLog<ProductEvent> = log(TopicSpecs.products)
+    /** The attributes' events */
     val attributes: EventLog<AttributeEvent> = log(TopicSpecs.attributes)
+    /** The product families' events */
     val productFamilies: EventLog<ProductFamilyEvent> = log(TopicSpecs.productFamilies)
+    /** The showcases' events */
     val showcases: EventLog<ShowcaseEvent> = log(TopicSpecs.showcases)
+    /** Each product's stock events */
     val stock: EventLog<InventoryEvent> = log(TopicSpecs.stock)
+    /** The reservations' events */
     val reservations: EventLog<ReservationEvent> = log(TopicSpecs.reservations)
+    /** The payment processor's webhooks */
     val paymentWebhooks: EventLog<PaymentEvent> = log(TopicSpecs.paymentWebhooks)
+    /** The dead letters' events */
     val deadLetters: EventLog<DeadLetterEvent> = log(TopicSpecs.deadLetters)
+    /** What services did and the errors they returned */
     val operations: EventLog<OperationRecord> = log(TopicSpecs.operations)
 
     private val kafkaSweeper = KafkaSweeper(connection, connection.topicName(KafkaConnection.SWEEPER))
@@ -70,18 +86,23 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
     /** Whether this node is the one that sweeps and seeds */
     val sweeper: Sweeper = kafkaSweeper
 
+    /** Opens [spec]'s log, to be closed with the others */
     private fun <E : Any> log(spec: TopicSpec<E>): EventLog<E> =
         KafkaEventLog(spec, mappingOf(spec), connection).also { logs.add(it) }
 
-    // Leaving the groups first hands this node's partitions on before its connection closes
+    /**
+     * Leaves every group, which hands this node's partitions on before its connection closes, and
+     * closes the connection
+     */
     override fun close() {
         kafkaSweeper.close()
         logs.forEach { it.close() }
         connection.close()
     }
 
+    /** Opens the topics */
     companion object {
-        // How each topic's events are written, by its name
+        /** How each topic's events are written, by its name */
         private val MAPPINGS: Map<String, AvroMapping<*>> = mapOf(
             TopicSpecs.sales.name to SalesAvro,
             TopicSpecs.inventory.name to InventoryAvro,
@@ -100,27 +121,35 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
             TopicSpecs.operations.name to OperationAvro
         )
 
-        /** How [spec]'s events are written, for one of the application's topics */
+        /**
+         * Finds how a topic's events are written.
+         *
+         * @param spec the topic, which must be one of the application's
+         * @return its mapping
+         * @throws IllegalArgumentException if it isn't one of the application's topics
+         */
         @Suppress("UNCHECKED_CAST")
         internal fun <E : Any> mappingOf(spec: TopicSpec<E>): AvroMapping<E> =
             MAPPINGS[spec.name] as AvroMapping<E>? ?: throw IllegalArgumentException("${spec.name} isn't one of the application's topics")
 
-        // Every refused request adds to it, so it keeps only the last week
+        /** How long the operations topic keeps records: every refused request adds to it, so only the last week */
         private val OPERATIONS_RETENTION = 7.days
 
-        // The other topics are where the application's state is kept, so they keep every record
+        /** The other topics are where the application's state is kept, so they keep every record */
         private const val KEEP_FOREVER = "-1"
 
         /**
-         * Connects to the broker in [config], makes any topic that's missing, and returns once this
-         * node has joined the group that picks the sweeper. With
-         * [reset], it first deletes every topic and consumer group under the config's prefix, for a
-         * fresh start. Each group's consumer, such as a subscription's, reports how far behind it is
-         * to [meters].
+         * Connects to the broker, makes any topic that's missing, and returns once this node has joined the
+         * group that picks the sweeper.
          *
-         * @throws IllegalStateException if a topic has a different number of partitions from
-         * [config]'s, such as one made before that changed, since its keys would be in other
-         * partitions from where they belong now
+         * @param config where the broker is, and how topics are named and made
+         * @param reset whether to delete every topic and consumer group under the config's prefix first,
+         * for a fresh start
+         * @param meters where each group's consumer, such as a subscription's, reports how far behind it is
+         * @return the topics
+         * @throws IllegalStateException if a topic has a different number of partitions from [config]'s,
+         * such as one made before that changed, since its keys would be in other partitions from where they
+         * belong now
          */
         fun open(config: KafkaConfig, reset: Boolean, meters: MeterRegistry = CompositeMeterRegistry()): KafkaTopics {
             val connection = KafkaConnection(config, meters)
@@ -150,9 +179,13 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
             return KafkaTopics(connection).also { topics -> topics.kafkaSweeper.awaitAssignment(ASSIGNMENT_WAIT) }
         }
 
-        // A rebalance takes a few seconds, and longer with nodes joining together
+        /**
+         * How long to wait to join the sweeper's group: a rebalance takes a few seconds, and longer with
+         * nodes joining together
+         */
         private val ASSIGNMENT_WAIT = 60.seconds
 
+        /** Every topic but the sweeper's */
         private val ALL = listOf(
             TopicSpecs.sales,
             TopicSpecs.inventory,

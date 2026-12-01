@@ -32,13 +32,16 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * What every log on one broker shares: a producer, an admin client, and how to make consumers.
- * Records travel as bytes, and each log turns them into events itself, so that one
- * that can't be read still reaches its consumer as a failure to decode rather than an exception
- * inside Kafka's client.
+ * Records travel as bytes, and each log turns them into events itself, so that one that can't be
+ * read still reaches its consumer as a failure to decode rather than an exception inside Kafka's
+ * client.
+ *
+ * @param config where the broker is, and how topics are named and made
+ * @property meters where its clients' metrics go, which records nothing unless a node hands in a
+ * registry, as tests needn't
  */
 internal class KafkaConnection(
     private val config: KafkaConfig,
-    // Records nothing unless a node hands in a registry, as tests needn't
     val meters: MeterRegistry = CompositeMeterRegistry()
 ) : AutoCloseable {
 
@@ -46,9 +49,13 @@ internal class KafkaConnection(
     val partitionCount: Int
         get() = config.partitions
 
+    /** The client that makes, configures and deletes topics and groups */
     val admin: Admin = Admin.create(mapOf(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers))
 
-    // Idempotent and waiting for every replica, so a record is only counted as saved once it's safe, and a retry never writes it twice
+    /**
+     * The producer every log sends with: idempotent and waiting for every replica, so a record is only
+     * counted as saved once it's safe, and a retry never writes it twice
+     */
     private val producer = KafkaProducer(
         mapOf(
             ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
@@ -63,17 +70,30 @@ internal class KafkaConnection(
         ByteArraySerializer()
     )
 
-    /** The broker's name for [name], such as "commerce.sales" */
+    /**
+     * Names a topic as the broker knows it.
+     *
+     * @param name the topic's own name, such as "sales"
+     * @return its name on the broker, such as "commerce.sales"
+     */
     fun topicName(name: String): String = config.prefix + name
 
-    /** The broker's name for consumer group [group] */
+    /**
+     * Names a consumer group as the broker knows it.
+     *
+     * @param group the group's own name
+     * @return its name on the broker
+     */
     fun groupId(group: String): String = config.prefix + group
 
     /**
-     * A consumer in [group], or in none if it's null, as following needs. It commits only when
-     * told to, and a group with nothing committed starts at the beginning. It reads only committed
-     * records, since Kafka Streams writes in transactions. A rebalance moves only the partitions
-     * that have to move, so a node keeps the rest while another joins or leaves.
+     * Makes a consumer that commits only when told to, where a group with nothing committed starts at
+     * the beginning. It reads only committed records, since Kafka Streams writes in transactions. A
+     * rebalance moves only the partitions that have to move, so a node keeps the rest while another
+     * joins or leaves.
+     *
+     * @param group the group it's in, or null for none, as following needs
+     * @return the consumer
      */
     fun consumer(group: String?): KafkaConsumer<String, ByteArray> =
         KafkaConsumer(
@@ -92,11 +112,13 @@ internal class KafkaConnection(
         )
 
     /**
-     * A consumer in no group, for reading up to an end it has already looked up. As a poll returns
-     * records, the consumer sends its next fetch, so the poll that reaches the end leaves a fetch
-     * for records that aren't there yet. The broker answers one connection's requests in turn, so
-     * the next read's request for the end would wait behind it for as long as the broker holds it,
-     * which is why the broker is asked not to hold fetches at all.
+     * Makes a consumer in no group, for reading up to an end it has already looked up. As a poll
+     * returns records, the consumer sends its next fetch, so the poll that reaches the end leaves a fetch
+     * for records that aren't there yet. The broker answers one connection's requests in turn, so the
+     * next read's request for the end would wait behind it for as long as the broker holds it, which is
+     * why the broker is asked not to hold fetches at all.
+     *
+     * @return the consumer
      */
     fun reader(): KafkaConsumer<String, ByteArray> =
         KafkaConsumer(
@@ -111,9 +133,12 @@ internal class KafkaConnection(
         )
 
     /**
-     * A consumer in [group], which hands out the partitions of a topic between nodes. It commits
-     * nothing, since it only takes part in the group. A rebalance moves only the partitions that
-     * have to move, so a node keeps the rest while another joins or leaves.
+     * Makes a consumer that only takes part in a group, which hands out the partitions of a topic
+     * between nodes, so it commits nothing. A rebalance moves only the partitions that have to move, so a
+     * node keeps the rest while another joins or leaves.
+     *
+     * @param group the group
+     * @return the consumer
      */
     fun groupMemberConsumer(group: String): KafkaConsumer<String, ByteArray> =
         KafkaConsumer(
@@ -130,7 +155,13 @@ internal class KafkaConnection(
             ByteArrayDeserializer()
         )
 
-    /** Returns once the broker has [record], or throws if it refused it */
+    /**
+     * Sends a record, and returns once the broker has it.
+     *
+     * @param record the record
+     * @return where the broker put it
+     * @throws Exception whatever the producer gives if the broker refused it
+     */
     @IgnorableReturnValue
     suspend fun send(record: ProducerRecord<String, ByteArray>): RecordMetadata =
         suspendCancellableCoroutine { continuation ->
@@ -145,8 +176,12 @@ internal class KafkaConnection(
         }
 
     /**
-     * Every partition of [topic], which must exist. A topic that was only just made can take a
-     * moment to be described, so that's retried until [timeout].
+     * Lists a topic's partitions. A topic that was only just made can take a moment to be described,
+     * so that's retried until a timeout.
+     *
+     * @param topic the topic, which must exist
+     * @param timeout how long to keep trying
+     * @return every partition of the topic
      */
     fun partitionsOf(topic: String, timeout: Duration = 30.seconds): List<TopicPartition> {
         val deadline = System.nanoTime() + timeout.inWholeNanoseconds
@@ -164,8 +199,14 @@ internal class KafkaConnection(
     }
 
     /**
-     * Makes [topic] unless it's there already. Just after a reset, the broker may still be deleting
-     * a topic of the same name, so making it is retried until [timeout].
+     * Makes a topic unless it's there already. Just after a reset, the broker may still be deleting a
+     * topic of the same name, so making it is retried until a timeout.
+     *
+     * @param topic the topic's name on the broker
+     * @param configs its settings, such as how long it keeps records
+     * @param timeout how long to keep trying
+     * @param partitions how many partitions it has
+     * @throws IllegalStateException if a topic of the same name is still being deleted at the timeout
      */
     fun createTopic(topic: String, configs: Map<String, String> = emptyMap(), timeout: Duration = 30.seconds, partitions: Int = config.partitions) {
         val newTopic = NewTopic(topic, partitions, config.replicationFactor).configs(configs)
@@ -190,14 +231,24 @@ internal class KafkaConnection(
         }
     }
 
-    /** Sets [configs] on [topic], such as how long it keeps records, whether it was just made or not */
+    /**
+     * Sets a topic's settings, whether it was just made or not.
+     *
+     * @param topic the topic's name on the broker
+     * @param configs the settings, such as how long it keeps records
+     */
     fun configureTopic(topic: String, configs: Map<String, String>) {
         val resource = ConfigResource(ConfigResource.Type.TOPIC, topic)
         val changes = configs.map { (name, value) -> AlterConfigOp(ConfigEntry(name, value), AlterConfigOp.OpType.SET) }
         admin.incrementalAlterConfigs(mapOf(resource to changes)).all().get()
     }
 
-    /** Deletes every topic and consumer group under the prefix, and waits until they're gone */
+    /**
+     * Deletes every topic and consumer group under the prefix, and waits until they're gone.
+     *
+     * @param timeout how long to wait for the topics to go
+     * @throws IllegalStateException if they're still being deleted at the timeout
+     */
     fun reset(timeout: Duration = 30.seconds) {
         val topics = admin.listTopics().names().get().filter { it.startsWith(config.prefix) }
         if (topics.isNotEmpty()) {
@@ -218,15 +269,18 @@ internal class KafkaConnection(
         }
     }
 
+    /** Closes the producer and the admin client */
     override fun close() {
         producer.close()
         admin.close()
     }
 
+    /** The names and timings every connection shares */
     companion object {
         /** The topic, of one partition, and group that pick the node that sweeps */
         const val SWEEPER = "sweeper"
 
+        /** How long to wait before trying to make or find a topic again */
         private val CREATE_RETRY = 200.milliseconds
 
         /**

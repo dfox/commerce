@@ -14,9 +14,15 @@ import io.dfox.commerce.infrastructure.messaging.kafka.AggregateSpec
  * since a showcase's ID is made to go to its name's partition, as a product's is to its SKU's.
  */
 internal object ShowcaseSpec {
-    /** The place that [name] has, which is also the unique key it claims */
-    fun placeOf(name: ShowcaseName) = "name/${name.value}"
+    /**
+     * Finds a name's place, which is also the unique key it claims.
+     *
+     * @param name the showcase's name
+     * @return its place
+     */
+    fun placeOf(name: ShowcaseName): String = "name/${name.value}"
 
+    /** How showcases are saved */
     val spec = AggregateSpec<ShowcaseEvent, Showcase>(
         name = TopicSpecs.showcases.name,
         events = ShowcaseAvro,

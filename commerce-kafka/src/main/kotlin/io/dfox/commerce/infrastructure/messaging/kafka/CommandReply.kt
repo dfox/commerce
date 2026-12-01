@@ -8,33 +8,63 @@ import java.util.Base64
 
 /** What came of a command, as its processor replies, which a repository reads as its own errors */
 internal sealed interface CommandReply {
+    /** The event was saved */
     data object Accepted : CommandReply
 
+    /** The event creates an aggregate that exists already, or once did */
     data object AlreadyExists : CommandReply
 
+    /** The event follows on from an aggregate that doesn't exist */
     data object NotFound : CommandReply
 
-    /** The aggregate is at [current], which the command didn't follow on from */
+    /**
+     * The event didn't follow on from the aggregate's version.
+     *
+     * @property current the version the aggregate is at
+     */
     data class Conflict(val current: Int) : CommandReply
 
-    /** Another aggregate has [key], one of the unique keys a creation claims */
+    /**
+     * Another aggregate has one of the unique keys a creation claims.
+     *
+     * @property key the key
+     */
     data class Duplicate(val key: String) : CommandReply
 
     /**
-     * The aggregate refused the event for [reason], which only a bug causes, since a service only
-     * proposes what a command on the aggregate made
+     * The aggregate refused the event, which only a bug causes, since a service only proposes what
+     * a command on the aggregate made.
+     *
+     * @property reason why
      */
     data class Refused(val reason: String) : CommandReply
 
-    /** The domain refused the command with [error], as the repository would have */
+    /**
+     * The domain refused the command, as the repository would have.
+     *
+     * @property error why
+     */
     data class Rejected(val error: DomainError) : CommandReply
 
-    /** A command was handled, saving the event at [sequenceNumber], or nothing if it's null */
+    /**
+     * A command was handled.
+     *
+     * @property sequenceNumber the sequence number of the event it saved, or null if it saved none
+     */
     data class Handled(val sequenceNumber: Int?) : CommandReply
 
-    /** The payment processor answered a call with [answer] */
+    /**
+     * The payment processor answered a call.
+     *
+     * @property answer its answer
+     */
     data class Answered(val answer: ProcessorAnswer) : CommandReply
 
+    /**
+     * Writes the reply as text, for the replies topic.
+     *
+     * @return the reply, which [parse] reads back
+     */
     fun encoded(): String =
         when (this) {
             Accepted -> ACCEPTED
@@ -49,6 +79,7 @@ internal sealed interface CommandReply {
             is Answered -> "$ANSWERED:" + Base64.getEncoder().encodeToString(RemoteAvro.encodeAnswer(answer))
         }
 
+    /** Reads replies back */
     companion object {
         private const val ACCEPTED = "accepted"
         private const val ALREADY_EXISTS = "already-exists"
@@ -60,7 +91,14 @@ internal sealed interface CommandReply {
         private const val HANDLED = "handled"
         private const val ANSWERED = "answered"
 
-        /** The reply in [text], which only a processor wrote, so one that can't be read is a bug */
+        /**
+         * Reads a reply that [encoded] wrote.
+         *
+         * @param text the reply as text
+         * @return the reply
+         * @throws IllegalStateException if it can't be read, which is a bug, since only a processor
+         * writes them
+         */
         fun parse(text: String): CommandReply =
             when {
                 text == ACCEPTED -> Accepted

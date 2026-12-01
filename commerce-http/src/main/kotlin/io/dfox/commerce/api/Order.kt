@@ -7,8 +7,16 @@ import io.dfox.commerce.domain.sales.order.Order as DomainOrder
 import io.dfox.commerce.domain.sales.order.OrderLine as DomainOrderLine
 
 /**
- * [returnable] is how many can still be returned. [photo] is the product's main photo when the
- * order was placed, or null if it had none.
+ * One product an order bought.
+ *
+ * @property productId the product
+ * @property sku the code the shop knew it by
+ * @property name its name when the order was placed, in the language the client asked for
+ * @property quantity how many
+ * @property unitPrice what the order paid for one
+ * @property lineTotal what the order paid for them all
+ * @property returnable how many can still be returned
+ * @property photo the product's main photo when the order was placed, or null if it had none
  */
 data class OrderLine(
     val productId: Uuid,
@@ -21,7 +29,16 @@ data class OrderLine(
     val photo: Photo?
 )
 
-/** [returns] are in the order they were started. [total] is what was paid, before any refund. */
+/**
+ * An order that a shopper placed.
+ *
+ * @property id the order's ID
+ * @property cartId the cart it was bought from
+ * @property placedAt when it was placed
+ * @property lines what was bought
+ * @property total what was paid, before any refund
+ * @property returns its returns, in the order they were started
+ */
 data class Order(
     val id: Uuid,
     val cartId: Uuid,
@@ -31,6 +48,13 @@ data class Order(
     val returns: List<OrderReturn>
 )
 
+/**
+ * Maps one of an order's lines for clients.
+ *
+ * @param languages the languages the client asked for, in order of preference
+ * @param returnable how many can still be returned
+ * @return its [OrderLine], named in the first of [languages] the product had
+ */
 fun DomainOrderLine.toApi(languages: List<Locale.LanguageRange>, returnable: Int): OrderLine {
     val name = translations.textFor(languages).name
     return OrderLine(
@@ -45,6 +69,12 @@ fun DomainOrderLine.toApi(languages: List<Locale.LanguageRange>, returnable: Int
     )
 }
 
+/**
+ * Maps an order for clients.
+ *
+ * @param languages the languages the client asked for, in order of preference
+ * @return its [Order], with each product named in the first of [languages] it had
+ */
 fun DomainOrder.toApi(languages: List<Locale.LanguageRange>): Order =
     Order(
         id = id.value,

@@ -48,11 +48,21 @@ import io.ktor.server.util.*
 import java.util.Locale
 import kotlin.uuid.Uuid
 
-/** The path parameter [name] as an ID made by [id]. One that isn't a UUID fails the request with 400. */
+/**
+ * Reads an ID from the path. One that isn't a UUID fails the request with 400.
+ *
+ * @param name the path parameter
+ * @param id makes the ID from its UUID
+ * @return the ID
+ */
 internal fun <T> RoutingCall.pathId(name: String, id: (Uuid) -> T): T =
     id(pathParameters.getOrFail<Uuid>(name))
 
-/** The languages that the client asked for. A header that can't be read asks for nothing. */
+/**
+ * Reads the languages that the client asked for, from `Accept-Language`.
+ *
+ * @return the languages, in order of preference, which is none if the header is missing or can't be read
+ */
 internal fun RoutingCall.languages(): List<Locale.LanguageRange> {
     val header = request.headers[HttpHeaders.AcceptLanguage] ?: return emptyList()
     return try {
@@ -63,15 +73,22 @@ internal fun RoutingCall.languages(): List<Locale.LanguageRange> {
 }
 
 /**
- * Answers with [respond] for the showcase that the `name` path parameter names, or with 404 for a
- * name that no showcase could have, since it can't be one that exists
+ * Answers for the showcase that the `name` path parameter names, or with 404 for a name that no
+ * showcase could have, since it can't be one that exists.
+ *
+ * @param respond answers for the showcase
  */
-internal suspend fun RoutingCall.withShowcaseName(respond: suspend (ShowcaseName) -> Unit) =
+internal suspend fun RoutingCall.withShowcaseName(respond: suspend (ShowcaseName) -> Unit): Unit =
     ShowcaseName.of(pathParameters.getOrFail("name")).mapBoth(
         success = { name -> respond(name) },
         failure = { respond(HttpStatusCode.NotFound) }
     )
 
+/**
+ * Answers with a showcase, or with what went wrong.
+ *
+ * @param result what the service returned
+ */
 internal suspend fun RoutingCall.respondShowcase(result: Result<ShowcaseView, ShowcaseServiceError>) {
     result.mapBoth(
         success = { showcase -> respond(showcase.toApi(languages())) },
@@ -79,6 +96,7 @@ internal suspend fun RoutingCall.respondShowcase(result: Result<ShowcaseView, Sh
     )
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondShowcaseServiceError(error: ShowcaseServiceError) {
     when (error) {
         is ShowcaseServiceError.ShowcaseNotFound ->
@@ -91,6 +109,7 @@ private suspend fun RoutingCall.respondShowcaseServiceError(error: ShowcaseServi
     }
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondShowcaseError(error: ShowcaseError) {
     when (error) {
         is ShowcaseVersionConflict ->
@@ -111,15 +130,20 @@ private suspend fun RoutingCall.respondShowcaseError(error: ShowcaseError) {
 }
 
 /**
- * Where the page asked for starts, from the `after` query parameter read by [cursor], or null for
- * the first page. One that can't be read fails the request with 400, as a malformed ID does.
+ * Reads where the page asked for starts, from the `after` query parameter. One that can't be read
+ * fails the request with 400, as a malformed ID does.
+ *
+ * @param cursor reads the place from the parameter, or gives null if it can't
+ * @return the place, or null for the first page
  */
 internal fun <C> RoutingCall.after(cursor: (String) -> C?): C? =
     request.queryParameters["after"]?.let { after -> cursor(after) ?: throw BadRequestException("Unreadable cursor: $after") }
 
 /**
- * What the `q` query parameter asks to find, or every product if there's none. One that can't be
- * a query gives its problems, which the route answers with 400.
+ * Reads what the `q` query parameter asks to find.
+ *
+ * @return the query, which is every product if there's no parameter, or its problems, which the route
+ * answers with 400
  */
 internal fun RoutingCall.productQuery(): Result<ProductQuery, ApiError.InvalidQuery> =
     ProductQuery.of(request.queryParameters["q"].orEmpty()).mapError { error ->
@@ -127,9 +151,11 @@ internal fun RoutingCall.productQuery(): Result<ProductQuery, ApiError.InvalidQu
     }
 
 /**
- * The attribute values the `attribute` query parameters pick, each given as the attribute's ID, a
- * colon and the value, such as `attribute=<id>:Blue`, or nothing picked if there are none. One that
- * can't be read gives its problems, which the route answers with 400.
+ * Reads the attribute values the `attribute` query parameters pick, each given as the attribute's
+ * ID, a colon and the value, such as `attribute=<id>:Blue`.
+ *
+ * @return the filter, which picks nothing if there are no parameters, or the problems with one that
+ * can't be read, which the route answers with 400
  */
 internal fun RoutingCall.productFilter(): Result<ProductFilter, ApiError.InvalidQuery> {
     val picked = request.queryParameters.getAll("attribute").orEmpty().map { parameter ->
@@ -146,6 +172,20 @@ internal fun RoutingCall.productFilter(): Result<ProductFilter, ApiError.Invalid
     }
 }
 
+/**
+ * Serves the API and the React app's pages.
+ *
+ * @param cartService for shoppers' carts
+ * @param checkoutService for checking carts out
+ * @param adminService for the admin's catalog, stock and reports
+ * @param returnService for orders and their returns
+ * @param deadLetterService for records that subscriptions gave up on
+ * @param entityHistoryService for each entity's log
+ * @param photoService for products' photos
+ * @param showcaseService for showcases
+ * @param productFamilyService for families of products
+ * @param eventFeed the domain's events, for the event log
+ */
 fun Application.configureRouting(
     cartService: CartService,
     checkoutService: CheckoutService,
@@ -172,6 +212,12 @@ fun Application.configureRouting(
     }
 }
 
+/**
+ * Maps the products that haven't enough stock for clients.
+ *
+ * @param languages the languages the client asked for, in order of preference
+ * @return an [ApiError.InsufficientStock], with each product named in the first of [languages] it has
+ */
 internal fun List<ProductShortage>.toApiError(languages: List<Locale.LanguageRange>): ApiError =
     ApiError.InsufficientStock(
         map { shortage ->

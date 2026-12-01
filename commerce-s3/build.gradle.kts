@@ -13,3 +13,10 @@ dependencies {
     // The store is tested against a real server, in a container, which other modules' tests can use too
     testFixturesImplementation(libs.testcontainers)
 }
+
+dokka {
+    dokkaSourceSets.configureEach {
+        // Every declaration is documented, so one without KDoc fails the API docs
+        reportUndocumented = true
+    }
+}

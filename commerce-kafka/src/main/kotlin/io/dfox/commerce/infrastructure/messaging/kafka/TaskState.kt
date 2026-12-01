@@ -6,9 +6,19 @@ package io.dfox.commerce.infrastructure.messaging.kafka
  * since their IDs are made to, so the one task holds them all.
  */
 internal interface TaskState<S : Any> {
-    /** The aggregate with [key], or null if there's none */
+    /**
+     * Finds an aggregate in the task's partition.
+     *
+     * @param key the aggregate's key
+     * @return the aggregate, or null if there's none
+     */
     fun aggregate(key: String): S?
 
-    /** The note an earlier save left under [name], or null if there's none */
+    /**
+     * Finds a note an earlier save left.
+     *
+     * @param name the note's name
+     * @return the note, or null if there's none
+     */
     fun note(name: String): String?
 }

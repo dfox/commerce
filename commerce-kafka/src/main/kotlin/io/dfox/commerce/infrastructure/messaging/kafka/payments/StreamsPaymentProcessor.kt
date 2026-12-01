@@ -20,19 +20,27 @@ import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
 
 /**
- * Stands in for a card processor, answering each call as [io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules] says, through Kafka
- * Streams. Each call is answered by the task that owns its payment's partition, and its webhook
- * is its record, as the processor on the store keeps them. Reads come from this node's copy.
+ * The fake payment processor on Kafka Streams, which stands in for a card processor, answering each
+ * call as [FakeProcessorRules][io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules]
+ * says. Each call is answered by the task that owns its payment's partition, and its webhook is its
+ * record. Reads come from this node's copy.
+ *
+ * @param aggregates the aggregates' topology, which runs the processor's calls and holds this
+ * node's copy of its records
  */
 class StreamsPaymentProcessor(private val aggregates: StreamsAggregates) : PaymentProcessor {
 
     /** What has happened to an authorization, as a vendor's dashboard would show it */
     enum class Status {
+        /** The amount is held */
         AUTHORIZED,
+        /** The amount was taken */
         CAPTURED,
+        /** The amount was let go of */
         VOIDED
     }
 
+    /** Sends the call to the task that owns the reference's partition, and waits for its answer */
     override suspend fun authorize(
         amount: Money,
         method: PaymentMethod,
@@ -45,6 +53,7 @@ class StreamsPaymentProcessor(private val aggregates: StreamsAggregates) : Payme
             else -> throw IllegalStateException("Authorizing was answered with $answer")
         }
 
+    /** Sends the call to the task that owns the authorization's partition, and waits for its answer */
     override suspend fun capture(authorizationId: String, idempotencyKey: String): Result<Capture, PaymentError> =
         when (val answer = aggregates.call(ProcessorCall.Capture(authorizationId, idempotencyKey))) {
             is ProcessorAnswer.Captured -> Ok(answer.capture)
@@ -52,6 +61,7 @@ class StreamsPaymentProcessor(private val aggregates: StreamsAggregates) : Payme
             else -> throw IllegalStateException("Capturing was answered with $answer")
         }
 
+    /** Sends the call to the task that owns the authorization's partition, and waits for its answer */
     override suspend fun void(authorizationId: String, idempotencyKey: String): Result<Unit, PaymentError> =
         when (val answer = aggregates.call(ProcessorCall.Void(authorizationId, idempotencyKey))) {
             ProcessorAnswer.Done -> Ok(Unit)
@@ -59,6 +69,7 @@ class StreamsPaymentProcessor(private val aggregates: StreamsAggregates) : Payme
             else -> throw IllegalStateException("Voiding was answered with $answer")
         }
 
+    /** Sends the call to the task that owns the capture's partition, and waits for its answer */
     override suspend fun refund(
         captureId: String,
         amount: Money,
@@ -71,6 +82,7 @@ class StreamsPaymentProcessor(private val aggregates: StreamsAggregates) : Payme
             else -> throw IllegalStateException("Refunding was answered with $answer")
         }
 
+    /** Reads the payment's capture from this node's copy */
     override suspend fun findCapture(reference: String): Result<Capture?, PaymentError> =
         Ok(
             (aggregates.findWebhook(PaymentCallsTopology.captureFor(reference)) as PaymentCaptured?)?.let(
@@ -78,7 +90,10 @@ class StreamsPaymentProcessor(private val aggregates: StreamsAggregates) : Payme
             )
         )
 
-    // Only a few are ever held for one payment, so one read finds them all
+    /**
+     * Reads the authorizations still held from this node's copy, in one read, since only a few are
+     * ever held for one payment.
+     */
     override suspend fun findAuthorizations(reference: String): Result<List<Authorization>, PaymentError> {
         val (from, to) = PaymentCallsTopology.heldFor(reference)
         return Ok(
@@ -94,7 +109,12 @@ class StreamsPaymentProcessor(private val aggregates: StreamsAggregates) : Payme
         )
     }
 
-    /** What has happened to the authorization, or null if there's no such authorization */
+    /**
+     * Finds what has happened to an authorization, as a vendor's dashboard would show it.
+     *
+     * @param authorizationId the authorization's ID
+     * @return its status, or null if there's no such authorization
+     */
     fun findStatus(authorizationId: String): Status? =
         when (aggregates.findWebhook(PaymentCallsTopology.closingOf(authorizationId))) {
             is PaymentCaptured -> Status.CAPTURED

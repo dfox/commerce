@@ -16,17 +16,27 @@ import io.dfox.commerce.domain.sales.checkout.Checkout as DomainCheckout
 import io.dfox.commerce.domain.sales.order.Order as DomainOrder
 
 /**
- * An entity as it was at one [version], for the admin's log of it. A stable [type] says which kind
- * it is, and each holds the aggregate's own state, with any text in the language the client asked
- * for. frontend/src/events/types.ts mirrors this.
+ * An entity as it was at one [version], for the admin's log of it. Each holds the aggregate's own
+ * state, with any text in the language the client asked for. frontend/src/events/types.ts mirrors
+ * this.
+ *
+ * @property type a stable name for which kind of entity it is
  */
 sealed class EntityVersion(val type: String) {
+    /** The entity's ID */
     abstract val id: Uuid
+    /** The sequence number of its latest event at this point */
     abstract val version: Int
 
     /**
-     * [attributes] are each attribute's values, by the attribute's ID, and [familyId] is the family
-     * it joined, or null if it hasn't
+     * A product.
+     *
+     * @property sku the code the shop knows it by
+     * @property name its name
+     * @property description its description
+     * @property price what it costs
+     * @property attributes each attribute's values, by the attribute's ID
+     * @property familyId the family it joined, or null if it hasn't
      */
     data class Product(
         override val id: Uuid,
@@ -39,7 +49,13 @@ sealed class EntityVersion(val type: String) {
         val familyId: Uuid?
     ): EntityVersion("Product")
 
-    /** [names] are keyed by language tag */
+    /**
+     * An attribute that products can have values for.
+     *
+     * @property createdAt when it was made
+     * @property name its name
+     * @property names its name in each language, by language tag
+     */
     data class Attribute(
         override val id: Uuid,
         override val version: Int,
@@ -49,8 +65,13 @@ sealed class EntityVersion(val type: String) {
     ): EntityVersion("Attribute")
 
     /**
-     * [attributes] are what its products differ by, and each of [products] has a value for each of
-     * them, by the attribute's ID
+     * A family of products that differ only by some attributes.
+     *
+     * @property createdAt when it was made
+     * @property name its name
+     * @property description its description
+     * @property attributes what its products differ by
+     * @property products its products, with their values
      */
     data class ProductFamily(
         override val id: Uuid,
@@ -61,10 +82,22 @@ sealed class EntityVersion(val type: String) {
         val attributes: List<Uuid>,
         val products: List<FamilyProduct>
     ): EntityVersion("ProductFamily") {
+        /**
+         * A product in a family.
+         *
+         * @property productId the product
+         * @property values its value for each of the family's attributes, by the attribute's ID
+         */
         data class FamilyProduct(val productId: Uuid, val values: Map<Uuid, String>)
     }
 
-    /** [products] are in the order they show */
+    /**
+     * Products the shop puts in front of shoppers, in order, such as on its home page.
+     *
+     * @property createdAt when it was made
+     * @property name what it's found by
+     * @property products its products, in the order they show
+     */
     data class Showcase(
         override val id: Uuid,
         override val version: Int,
@@ -73,7 +106,13 @@ sealed class EntityVersion(val type: String) {
         val products: List<Uuid>
     ): EntityVersion("Showcase")
 
-    /** [checkoutId] is the checkout holding the cart, or null if none is */
+    /**
+     * A shopper's cart.
+     *
+     * @property updatedAt when it last changed
+     * @property items what it holds
+     * @property checkoutId the checkout holding the cart, or null if none is
+     */
     data class Cart(
         override val id: Uuid,
         override val version: Int,
@@ -81,6 +120,14 @@ sealed class EntityVersion(val type: String) {
         val items: List<Item>,
         val checkoutId: Uuid?
     ): EntityVersion("Cart") {
+        /**
+         * One product in a cart.
+         *
+         * @property productId the product
+         * @property productVersion the product's version the shopper last saw
+         * @property quantity how many
+         * @property updatedAt when it last changed
+         */
         data class Item(
             val productId: Uuid,
             val productVersion: Int,
@@ -90,8 +137,17 @@ sealed class EntityVersion(val type: String) {
     }
 
     /**
-     * [status] is one of ACTIVE, COMPLETING, COMPLETED or ENDED, and [endReason] is CANCELLED,
-     * EXPIRED or CART_CHANGED when it ended
+     * A checkout of a cart.
+     *
+     * @property cartId the cart
+     * @property cartVersion the cart's version when it started
+     * @property reservationId the reservation that holds its stock
+     * @property lines what's being bought, at fixed prices
+     * @property total what the shopper pays
+     * @property expiresAt when it runs out, unless it's being paid for
+     * @property status ACTIVE, COMPLETING, COMPLETED or ENDED
+     * @property endReason CANCELLED, EXPIRED or CART_CHANGED when it ended, or null otherwise
+     * @property completionBeganAt when paying for it began, or null if it isn't being paid for
      */
     data class Checkout(
         override val id: Uuid,
@@ -106,6 +162,14 @@ sealed class EntityVersion(val type: String) {
         val endReason: String?,
         val completionBeganAt: Instant?
     ): EntityVersion("Checkout") {
+        /**
+         * One product being bought in a checkout.
+         *
+         * @property productId the product
+         * @property quantity how many
+         * @property unitPrice what one costs
+         * @property lineTotal what they all cost
+         */
         data class Line(
             val productId: Uuid,
             val quantity: Int,
@@ -114,6 +178,16 @@ sealed class EntityVersion(val type: String) {
         )
     }
 
+    /**
+     * An order that a shopper placed.
+     *
+     * @property cartId the cart it was bought from
+     * @property placedAt when it was placed
+     * @property captureId the payment that took the money, which a refund goes back through
+     * @property lines what was bought
+     * @property total what the shopper paid
+     * @property returns the items that have come back since, in the order they were started
+     */
     data class Order(
         override val id: Uuid,
         override val version: Int,
@@ -126,8 +200,14 @@ sealed class EntityVersion(val type: String) {
     ): EntityVersion("Order")
 
     /**
-     * [status] is one of HOLDING, ACTIVE, PINNED, COMMITTED or RELEASED, and [releaseReason] is
-     * REQUESTED or EXPIRED when it was released
+     * Stock held for a holder, across products.
+     *
+     * @property holder whatever the caller chose, such as a cart's ID
+     * @property requestedAt when it was asked for
+     * @property expiresAt when its holds run out
+     * @property lines what it holds
+     * @property status HOLDING, ACTIVE, PINNED, COMMITTED or RELEASED
+     * @property releaseReason REQUESTED or EXPIRED when it was released, or null otherwise
      */
     data class Reservation(
         override val id: Uuid,
@@ -141,6 +221,12 @@ sealed class EntityVersion(val type: String) {
     ): EntityVersion("Reservation")
 }
 
+/**
+ * Maps an entity's version for the admin's log of it.
+ *
+ * @param languages the languages the client asked for, in order of preference
+ * @return its [EntityVersion]
+ */
 fun EntityVersionView.toApi(languages: List<Locale.LanguageRange>): EntityVersion =
     when (this) {
         is EntityVersionView.Product -> product.toEntityVersion(languages)
@@ -153,6 +239,7 @@ fun EntityVersionView.toApi(languages: List<Locale.LanguageRange>): EntityVersio
         is EntityVersionView.Reservation -> reservation.toEntityVersion()
     }
 
+/** A product's version, with its text in the first of [languages] it has */
 private fun DomainProduct.toEntityVersion(languages: List<Locale.LanguageRange>): EntityVersion =
     translations.textFor(languages).let { text ->
         EntityVersion.Product(
@@ -167,6 +254,7 @@ private fun DomainProduct.toEntityVersion(languages: List<Locale.LanguageRange>)
         )
     }
 
+/** An attribute's version, named in the first of [languages] it has */
 private fun DomainAttribute.toEntityVersion(languages: List<Locale.LanguageRange>): EntityVersion =
     EntityVersion.Attribute(
         id = id.value,
@@ -176,6 +264,7 @@ private fun DomainAttribute.toEntityVersion(languages: List<Locale.LanguageRange
         names = names.byLocale.entries.associate { (locale, name) -> locale.toLanguageTag() to name }
     )
 
+/** A family's version, with its text in the first of [languages] it has */
 private fun DomainProductFamily.toEntityVersion(languages: List<Locale.LanguageRange>): EntityVersion =
     translations.textFor(languages).let { text ->
         EntityVersion.ProductFamily(
@@ -191,6 +280,7 @@ private fun DomainProductFamily.toEntityVersion(languages: List<Locale.LanguageR
         )
     }
 
+/** A showcase's version */
 private fun DomainShowcase.toEntityVersion(): EntityVersion =
     EntityVersion.Showcase(
         id = id.value,
@@ -200,6 +290,7 @@ private fun DomainShowcase.toEntityVersion(): EntityVersion =
         products = products.map { it.value }
     )
 
+/** A cart's version */
 private fun DomainCart.toEntityVersion(): EntityVersion =
     EntityVersion.Cart(
         id = id.value,
@@ -216,6 +307,7 @@ private fun DomainCart.toEntityVersion(): EntityVersion =
         checkoutId = checkoutId?.value
     )
 
+/** A checkout's version */
 private fun DomainCheckout.toEntityVersion(): EntityVersion =
     EntityVersion.Checkout(
         id = id.value,
@@ -243,6 +335,7 @@ private fun DomainCheckout.toEntityVersion(): EntityVersion =
         completionBeganAt
     )
 
+/** An order's version, with its products named in the first of [languages] each has */
 private fun DomainOrder.toEntityVersion(languages: List<Locale.LanguageRange>): EntityVersion =
     EntityVersion.Order(
         id = id.value,
@@ -255,6 +348,7 @@ private fun DomainOrder.toEntityVersion(languages: List<Locale.LanguageRange>): 
         returns = returns.map { it.toApi() }
     )
 
+/** A reservation's version */
 private fun DomainReservation.toEntityVersion(): EntityVersion =
     EntityVersion.Reservation(
         id = id.value,

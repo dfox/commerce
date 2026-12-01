@@ -10,13 +10,19 @@ import io.dfox.commerce.domain.payments.RefundRepositoryError
 import io.dfox.commerce.infrastructure.messaging.kafka.CommandReply
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 
-/** Each refund's outcome, saved through Kafka Streams to payments' topic, which is publishing it */
+/**
+ * Each refund's outcome, saved through Kafka Streams to payments' topic, which is publishing it.
+ *
+ * @param aggregates the aggregates' topology, which runs the saves and holds this node's copy
+ */
 class StreamsRefundRepository(private val aggregates: StreamsAggregates) : RefundRepository {
 
     private val spec = RefundSpec.spec
 
+    /** Reads the outcome from this node's copy */
     override suspend fun findByReference(reference: String): PaymentsIntegrationEvent? = aggregates.find(spec, reference)
 
+    /** Proposes the outcome as a command, which is refused if one for the reference is saved already */
     override suspend fun save(event: PaymentsIntegrationEvent): Result<Unit, RefundRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)

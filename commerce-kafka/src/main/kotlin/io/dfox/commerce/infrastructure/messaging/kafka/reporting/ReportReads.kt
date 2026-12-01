@@ -10,7 +10,14 @@ import org.apache.kafka.streams.state.ReadOnlyKeyValueStore
 
 /** Reads the sales report that [ProductSalesTopology] writes, from a copy of it, keyed as [ReportKeys] says */
 internal object ReportReads {
-    /** Up to [size] products in [report], best sellers first, starting after [after], or with the best if it's null */
+    /**
+     * Reads a page of the best sellers, the most sold first.
+     *
+     * @param report a copy of the report
+     * @param after where the last page ended, or null to start with the best
+     * @param size the most products on the page
+     * @return the page
+     */
     fun findPage(report: ReadOnlyKeyValueStore<String, ByteArray>, after: ProductSalesCursor?, size: Int): Page<SoldProduct, ProductSalesCursor> {
         // Just past the cursor's place, since a range includes both ends
         val from = after?.let { ReportKeys.rankOf(it.productId, it.unitsSold) + "\u0000" } ?: ReportKeys.FIRST_RANK
@@ -25,7 +32,12 @@ internal object ReportReads {
         return Page.of(sold, size, ProductSalesCursor::of)
     }
 
-    /** The orders and revenue in [report], which are none before anything is counted */
+    /**
+     * Reads the orders and revenue.
+     *
+     * @param report a copy of the report
+     * @return the summary, which is none before anything is counted
+     */
     fun summaryOf(report: ReadOnlyKeyValueStore<String, ByteArray>): SalesSummary =
         SalesSummary(
             orders = report.get(ReportKeys.ORDERS)?.let { String(it).toInt() } ?: 0,

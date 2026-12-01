@@ -59,25 +59,32 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * The sales report on Kafka Streams. [io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.ProductSalesTopology] does the counting. This runs it, and answers reads from the report it
- * writes, which every node keeps a copy of.
+ * The sales report on Kafka Streams.
+ * [ProductSalesTopology][io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.ProductSalesTopology]
+ * does the counting. This runs it, and answers reads from the report it writes, which every node
+ * keeps a copy of.
  *
  * A rebuild runs the topology again under a new application ID, a generation, which reads sales'
  * log from the start into a report of its own, beside the one being read. Once its report has got
  * as far through every partition as the log had when it began, it's marked ready, this node reads
  * it instead, and the generation is recorded in a topic of its own. Every node follows that topic
- * and moves to the new generation once its copy is ready. Streams keeps each generation's place, its state and its fencing.
- * The topics of a generation that's been replaced are left for `reset.sh`.
+ * and moves to the new generation once its copy is ready. Streams keeps each generation's place,
+ * its state and its fencing. The topics of a generation that's been replaced are left for
+ * `reset.sh`.
  *
- * Each node runs every generation it reads, with its stores under [stateDirectory], and the
- * nodes share each generation's work as Streams assigns it. Each generation's Streams metrics,
- * such as how far it is behind sales' log, go to [meters], labelled `client=sales-report`.
+ * Each node runs every generation it reads, and the nodes share each generation's work as Streams
+ * assigns it.
+ *
+ * @param config where the broker is, and how topics are named and made
+ * @param stateDirectory where each generation keeps its stores on this node
+ * @param waitLimit how long a rebuild waits to catch up, and a generation to start
+ * @param meters where each generation's Streams metrics go, such as how far it is behind sales'
+ * log, labelled `client=sales-report`, which records nothing unless a node hands in a registry
  */
 class StreamsProductSalesReport(
     private val config: KafkaConfig,
     private val stateDirectory: Path = createTempDirectory("commerce-product-sales"),
     private val waitLimit: Duration = 5.minutes,
-    // Records nothing unless a node hands in a registry, as tests needn't
     private val meters: MeterRegistry = CompositeMeterRegistry()
 ) : ProductSalesReport, AutoCloseable {
 
@@ -98,18 +105,27 @@ class StreamsProductSalesReport(
 
     private val current = AtomicReference<Generation?>(null)
 
-    // Moving to another generation, by a rebuild here or one followed from another node, one at a time
+    /**
+     * Held while moving to another generation, by a rebuild here or one followed from another node,
+     * so one moves at a time.
+     */
     private val moving = Mutex()
 
     /** One run of the topology, with its own application ID and report, and its metrics */
     private class Generation(val number: Int, val streams: KafkaStreams, private val metrics: KafkaStreamsMetrics) {
-        // Stale reads are allowed, so a node reads its copy even while Streams moves tasks between nodes
+        /**
+         * Reads this node's copy of the generation's report, allowing stale reads, so a node reads
+         * its copy even while Streams moves tasks between nodes.
+         *
+         * @return the copy
+         */
         fun report(): ReadOnlyKeyValueStore<String, ByteArray> =
             streams.store(
                 StoreQueryParameters.fromNameAndType(ProductSalesTopology.REPORT_STORE, QueryableStoreTypes.keyValueStore<String, ByteArray>())
                     .enableStaleStores()
             )
 
+        /** Stops the generation on this node */
         fun close() {
             metrics.close()
             val _ = streams.close(CLOSE_WAIT)
@@ -117,8 +133,11 @@ class StreamsProductSalesReport(
     }
 
     /**
-     * Starts the generation the nodes read now, waiting until it runs, and follows the generation
-     * topic in [scope] for one a rebuild makes on another node
+     * Starts the generation the nodes read now, waiting until it runs, and follows the generation topic
+     * for one a rebuild makes on another node.
+     *
+     * @param scope the scope it follows in
+     * @return the job that follows the generation topic
      */
     suspend fun start(scope: CoroutineScope): Job {
         withContext(Dispatchers.IO) { createTopic(generationTopic) }
@@ -132,11 +151,17 @@ class StreamsProductSalesReport(
         }
     }
 
+    /** Reads a page of the best sellers from this node's copy of the current generation's report */
     override suspend fun findPage(after: ProductSalesCursor?, size: Int): Page<SoldProduct, ProductSalesCursor> =
         withContext(Dispatchers.IO) { ReportReads.findPage(generation().report(), after, size) }
 
+    /** Reads the orders and revenue from this node's copy of the current generation's report */
     override suspend fun findSummary(): SalesSummary = withContext(Dispatchers.IO) { summaryOf(generation()) }
 
+    /**
+     * Counts sales' log again from the start in a new generation, and moves every node to it once it
+     * has caught up
+     */
     override suspend fun rebuild(): SalesSummary {
         moving.withLock {
             val number = generation().number + 1
@@ -155,7 +180,10 @@ class StreamsProductSalesReport(
         return findSummary()
     }
 
-    // Most events change no revenue, so it's read now and then and only passed on when it changes
+    /**
+     * Reads the revenue now and then, since most events change none, and passes it on only when it
+     * changes
+     */
     override fun followRevenue(): Flow<Money> =
         flow {
             while (true) {
@@ -177,10 +205,12 @@ class StreamsProductSalesReport(
         }
     }
 
+    /** Reads [next] instead, and stops the generation read before */
     private fun moveTo(next: Generation) {
         current.getAndSet(next)?.close()
     }
 
+    /** The generation this node reads */
     private fun generation(): Generation = current.get() ?: throw IllegalStateException("The sales report hasn't started")
 
     /** The generation this node reads, which tests watch for a rebuild */
@@ -311,6 +341,7 @@ class StreamsProductSalesReport(
             )
         }
 
+    /** Stops the generation this node reads, and closes its clients */
     override fun close() {
         current.getAndSet(null)?.close()
         producer.close()

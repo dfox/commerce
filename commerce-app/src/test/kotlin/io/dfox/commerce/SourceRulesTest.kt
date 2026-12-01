@@ -255,7 +255,13 @@ class SourceRulesTest {
             "commerce-core",
             "commerce-messaging",
             "commerce-avro",
-            "commerce-fakepayments"
+            "commerce-fakepayments",
+            "commerce-kafka",
+            "commerce-search",
+            "commerce-opensearch",
+            "commerce-s3",
+            "commerce-infrastructure",
+            "commerce-http"
         )
 
         /** The package where a context puts what other contexts may use */

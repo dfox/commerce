@@ -10,6 +10,7 @@ import io.dfox.commerce.infrastructure.messaging.kafka.AggregateSpec
 
 /** Product families as commands. A family lists its own products, so it needs no check across aggregates. */
 internal object ProductFamilySpec {
+    /** How product families are saved */
     val spec = AggregateSpec<ProductFamilyEvent, ProductFamily>(
         name = TopicSpecs.productFamilies.name,
         events = ProductFamilyAvro,

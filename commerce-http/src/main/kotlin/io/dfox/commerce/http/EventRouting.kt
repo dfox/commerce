@@ -16,7 +16,11 @@ import kotlinx.coroutines.flow.map
 import kotlin.time.Duration.Companion.seconds
 import io.dfox.commerce.api.Event as ApiEvent
 
-/** The domain's events, from every context, for the event log in the UI */
+/**
+ * Serves the domain's events, from every context, for the event log in the UI.
+ *
+ * @param eventFeed the events
+ */
 fun Route.eventRoutes(eventFeed: DomainEventFeed) {
     sse("/events") {
         heartbeat {
@@ -39,18 +43,28 @@ fun Route.eventRoutes(eventFeed: DomainEventFeed) {
 
 // The ID's prefix stops the streams from colliding. The type is in the data rather than the SSE
 // event field, so that a client gets every event without having to list their names.
+
+/** Sends a cart's event, with an ID that names its stream and place in it */
 private fun CartEvent.toServerSentEvent() = serverSentEvent(toApi(), "$id:$sequenceNumber")
 
+/** Sends a product's stock event, with an ID that names its stream and place in it */
 private fun InventoryEvent.toServerSentEvent() = serverSentEvent(toApi(), "inventory:$productId:$sequenceNumber")
 
+/** Sends a checkout's event, with an ID that names its stream and place in it */
 private fun CheckoutEvent.toServerSentEvent() = serverSentEvent(toApi(), "checkout:$checkoutId:$sequenceNumber")
 
+/** Sends a product's event, with an ID that names its stream and place in it */
 private fun ProductEvent.toServerSentEvent() = serverSentEvent(toApi(), "product:$productId:$sequenceNumber")
 
+/** Sends an order's event, with an ID that names its stream and place in it */
 private fun OrderEvent.toServerSentEvent() = serverSentEvent(toApi(), "order:$orderId:$sequenceNumber")
 
-// A webhook's sequence number only counts those about the same thing, but each answers its own call
+/**
+ * Sends a webhook, with an ID that names its call. A webhook's sequence number only counts those
+ * about the same thing, but each answers its own call.
+ */
 private fun PaymentEvent.toServerSentEvent() = serverSentEvent(toApi(), "payment:$idempotencyKey")
 
+/** Sends [event] as JSON, with [id] */
 private fun serverSentEvent(event: ApiEvent, id: String): ServerSentEvent =
     ServerSentEvent(data = commerceObjectMapper.writeValueAsString(event), id = id)

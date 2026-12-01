@@ -64,9 +64,9 @@ The API docs that Dokka builds should be complete enough for a developer to foll
 - [x] `commerce-core`: the rest of the domain
 - [x] `commerce-core`: the rest of the services, and a description of each package in `module.md`. The whole module now reports what's undocumented, and `DOCUMENTED` takes in `domain..` and `service..`
 - [x] `commerce-messaging`, `commerce-avro`, `commerce-fakepayments`
-- [ ] `commerce-kafka`
-- [ ] `commerce-search`, `commerce-opensearch`, `commerce-s3`, `commerce-infrastructure`
-- [ ] `commerce-http`
+- [x] `commerce-kafka`
+- [x] `commerce-search`, `commerce-opensearch`, `commerce-s3`, `commerce-infrastructure`
+- [x] `commerce-http`
 - [ ] `commerce-shoppers`, `commerce-seed`, `commerce-app`
 - [ ] Turn on `reportUndocumented` in `commerce.kotlin` for every module, and update the comments rules in `CLAUDE.md`
 
@@ -425,6 +425,14 @@ A node now answers 503 until its Kafka Streams and sales report run, so nothing 
 
 ### Frontend and API
 
+#### #112. A paid checkout's status is COMMITTED on one endpoint and COMPLETED on another
+
+**Open** · API
+
+`api.Checkout` writes a paid checkout's status as `COMMITTED`, while the entity log's `EntityVersion.Checkout` writes the same status as `COMPLETED`, which is also the domain's name for it and what `ApiError.CheckoutCompleted` says. A client reading both has to know they're the same. `ServerTest` and the simulated shoppers expect `COMMITTED`.
+
+**Direction.** Write `COMPLETED` in `api.Checkout` too, and update `ServerTest` and `Shopper` with it.
+
 #### #106. A list that fails its first load stays failed until the page is reloaded
 
 **Open** · Frontend
@@ -465,13 +473,13 @@ The cart and availability only refresh after the user's own actions or on page l
 
 It may be because `commerce-app` applies the Ktor plugin and `commerce-http` the Node plugin, so each subproject gets its own plugin classpath *(inferred)*. Nothing has broken from it so far.
 
-#### #111. One package in `commerce-kafka` is capitalised
+#### #111. Two of `commerce-kafka`'s packages are misnamed
 
 **Open** · Build
 
-Inventory's Streams repositories and specs are in `infrastructure.messaging.kafka.Inventory`, in a folder of the same name, while every other package is lowercase. `SourceRulesTest` checks that a package matches its folder, but not its case. A case-insensitive file system, such as macOS's by default, hides a mismatch until a build on Linux.
+Inventory's Streams repositories and specs are in `infrastructure.messaging.kafka.Inventory`, in a folder of the same name, while every other package is lowercase. `SourceRulesTest` checks that a package matches its folder, but not its case. A case-insensitive file system, such as macOS's by default, hides a mismatch until a build on Linux. And `ProductSalesTopology`, which counts the sales report, is in `kafka.catalog.product`, while the report's keys and reads are in `kafka.reporting`, where the report belongs.
 
-**Direction.** Rename it to `inventory`, folder and package together, and add a Konsist rule that package names are lowercase.
+**Direction.** Rename `Inventory` to `inventory`, folder and package together, add a Konsist rule that package names are lowercase, and move `ProductSalesTopology` to `kafka.reporting`.
 
 ### Documentation
 

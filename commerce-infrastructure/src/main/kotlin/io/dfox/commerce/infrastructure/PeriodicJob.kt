@@ -18,7 +18,14 @@ import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import kotlin.time.Instant
 
-/** A run of the periodic job [job] threw, which is a bug or an outage, and it runs again at its next interval */
+/**
+ * A run of a periodic job threw, which is a bug or an outage, and it runs again at its next
+ * interval.
+ *
+ * @property createdAt when it threw
+ * @property job the job's name
+ * @property cause what it threw
+ */
 data class PeriodicJobFailed(
     override val createdAt: Instant,
     val job: String,
@@ -26,9 +33,15 @@ data class PeriodicJobFailed(
 ) : ServiceFailure
 
 /**
- * Runs [run] every [interval], as [name], reporting a run that throws to [serviceLog]. Each run is
- * timed on [meters], labelled by the job and whether it `ran` or `failed`. No request starts a
- * run, so each is given a [CorrelationId] of its own, which ties together what it does.
+ * Background work that runs on a timer, such as expiring carts. No request starts a run, so each is
+ * given a [CorrelationId] of its own, which ties together what it does.
+ *
+ * @param name the job's name, which its failures and timings are labelled with
+ * @param interval how long it waits before each run
+ * @param serviceLog where a run that throws is reported
+ * @param clock the time, which a failure is reported at
+ * @param meters where each run is timed, labelled by the job and whether it `ran` or `failed`
+ * @param run the work
  */
 class PeriodicJob(
     private val name: String,
@@ -38,9 +51,15 @@ class PeriodicJob(
     private val meters: MeterRegistry = CompositeMeterRegistry(),
     private val run: suspend () -> Unit
 ) {
+    /**
+     * Starts running the job, until a scope is cancelled. Each run waits its interval first, so a
+     * failed run needs no pause of its own.
+     *
+     * @param scope the scope it runs in
+     * @return the job it runs in
+     */
     fun launchIn(scope: CoroutineScope): Job =
         scope.launch(Dispatchers.Default) {
-            // Each step waits its interval first, so a failed run needs no pause of its own
             keepRunning(
                 pause = Duration.ZERO,
                 report = { e -> serviceLog.recordEvent(PeriodicJobFailed(clock(), name, cause = e)) }
@@ -59,6 +78,7 @@ class PeriodicJob(
             }
         }
 
+    /** Times a run that started at [started], labelled with its [outcome] */
     private fun record(outcome: String, started: Long) =
         Timer.builder(RUNS).tags("job", name, "outcome", outcome).register(meters).record(System.nanoTime() - started, TimeUnit.NANOSECONDS)
 

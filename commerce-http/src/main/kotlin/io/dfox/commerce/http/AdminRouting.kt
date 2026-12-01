@@ -144,7 +144,18 @@ import io.ktor.server.util.*
 import io.ktor.sse.*
 import kotlin.time.Duration.Companion.seconds
 
-/** Every route that changes the catalog or stock, in one place for when authentication is added */
+/**
+ * Serves every route that changes the catalog or stock, in one place for when authentication is
+ * added.
+ *
+ * @param adminService for the catalog, stock and reports
+ * @param photoService for products' photos
+ * @param showcaseService for showcases
+ * @param productFamilyService for families of products
+ * @param returnService for orders and their returns
+ * @param deadLetterService for records that subscriptions gave up on
+ * @param entityHistoryService for each entity's log
+ */
 fun Route.adminRoutes(
     adminService: AdminService,
     photoService: PhotoService,
@@ -476,6 +487,7 @@ private fun RoutingCall.entityRef(): EntityRef {
     }
 }
 
+/** Answers with the product, with [status], or with what went wrong */
 private suspend fun RoutingCall.respondProduct(
     result: Result<AdminProductView, AdminServiceError>,
     status: HttpStatusCode = HttpStatusCode.OK
@@ -486,6 +498,7 @@ private suspend fun RoutingCall.respondProduct(
     )
 }
 
+/** Answers with the attribute, with [status], or with what went wrong */
 private suspend fun RoutingCall.respondAttribute(
     result: Result<DomainAttribute, AdminServiceError>,
     status: HttpStatusCode = HttpStatusCode.OK
@@ -496,6 +509,7 @@ private suspend fun RoutingCall.respondAttribute(
     )
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondAdminServiceError(error: AdminServiceError) {
     when (error) {
         is AdminServiceError.ProductRefused ->
@@ -521,6 +535,7 @@ private suspend fun RoutingCall.respondAdminServiceError(error: AdminServiceErro
     }
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondPhotoServiceError(error: PhotoServiceError) {
     when (error) {
         is PhotoServiceError.PhotoRefused ->
@@ -531,6 +546,7 @@ private suspend fun RoutingCall.respondPhotoServiceError(error: PhotoServiceErro
     }
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondEntityHistoryServiceError(error: EntityHistoryServiceError) {
     when (error) {
         is EntityHistoryServiceError.EntityNotFound, is EntityHistoryServiceError.VersionNotFound ->
@@ -538,6 +554,7 @@ private suspend fun RoutingCall.respondEntityHistoryServiceError(error: EntityHi
     }
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondProductError(error: ProductError) {
     when (error) {
         is ProductNotFound ->
@@ -563,6 +580,7 @@ private suspend fun RoutingCall.respondProductError(error: ProductError) {
     }
 }
 
+/** Answers with the family, with [status], or with what went wrong */
 private suspend fun RoutingCall.respondFamily(
     result: Result<ProductFamilyView, ProductFamilyServiceError>,
     status: HttpStatusCode = HttpStatusCode.OK
@@ -573,6 +591,7 @@ private suspend fun RoutingCall.respondFamily(
     )
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondFamilyServiceError(error: ProductFamilyServiceError) {
     when (error) {
         is ProductFamilyServiceError.FamilyRefused ->
@@ -594,6 +613,7 @@ private suspend fun RoutingCall.respondFamilyServiceError(error: ProductFamilySe
     }
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondFamilyError(error: ProductFamilyError) {
     when (error) {
         is ProductFamilyNotFound ->
@@ -623,6 +643,7 @@ private suspend fun RoutingCall.respondFamilyError(error: ProductFamilyError) {
     }
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondAttributeError(error: AttributeError) {
     when (error) {
         is AttributeNotFound ->
@@ -635,6 +656,7 @@ private suspend fun RoutingCall.respondAttributeError(error: AttributeError) {
     }
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondStockChangeError(error: InventoryError) {
     when (error) {
         is InvalidStockQuantity ->
@@ -649,6 +671,7 @@ private suspend fun RoutingCall.respondStockChangeError(error: InventoryError) {
     }
 }
 
+/** Answers with the dead letter, or with what went wrong */
 private suspend fun RoutingCall.respondDeadLetter(result: Result<DeadLetter, DeadLetterServiceError>) {
     result.mapBoth(
         success = { deadLetter -> respond(deadLetter.toApi()) },
@@ -656,6 +679,7 @@ private suspend fun RoutingCall.respondDeadLetter(result: Result<DeadLetter, Dea
     )
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondDeadLetterServiceError(error: DeadLetterServiceError) {
     when (error) {
         is DeadLetterServiceError.DeadLetterRefused ->
@@ -668,6 +692,7 @@ private suspend fun RoutingCall.respondDeadLetterServiceError(error: DeadLetterS
     }
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondDeadLetterError(error: DeadLetterError) {
     when (error) {
         is DeadLetterNotFound ->
@@ -692,6 +717,7 @@ private suspend fun RoutingCall.respondReturnServiceError(error: ReturnServiceEr
     }
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondOrderError(error: OrderError) {
     when (error) {
         is OrderNotFound, is ProductNotInOrder ->

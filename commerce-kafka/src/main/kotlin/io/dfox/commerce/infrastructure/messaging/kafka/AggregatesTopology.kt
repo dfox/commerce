@@ -35,26 +35,58 @@ import org.apache.kafka.streams.state.Stores
  * answers a read from its own copy.
  */
 internal object AggregatesTopology {
-    // The request a command answers, which its reply is keyed by
+    /** The header naming the request a command answers, which its reply is keyed by */
     const val REQUEST_HEADER = "commerce.request"
 
-    // The topic each record the processor writes goes to
+    /** The header naming the topic each record the processor writes goes to */
     private const val TARGET_HEADER = "commerce.target"
 
-    fun commandsTopic(prefix: String, name: String) = "$prefix$name-commands"
+    /**
+     * Names an aggregate's commands topic.
+     *
+     * @param prefix what every topic is named with
+     * @param name the aggregate's name
+     * @return the topic's name
+     */
+    fun commandsTopic(prefix: String, name: String): String = "$prefix$name-commands"
 
-    fun stateTopic(prefix: String, name: String) = "$prefix$name-state"
+    /**
+     * Names an aggregate's state topic.
+     *
+     * @param prefix what every topic is named with
+     * @param name the aggregate's name
+     * @return the topic's name
+     */
+    fun stateTopic(prefix: String, name: String): String = "$prefix$name-state"
 
-    fun repliesTopic(prefix: String) = "${prefix}replies"
+    /**
+     * Names the topic every command's reply goes to.
+     *
+     * @param prefix what every topic is named with
+     * @return the topic's name
+     */
+    fun repliesTopic(prefix: String): String = "${prefix}replies"
 
-    /** Where every node reads [name]'s aggregates and lists */
-    fun stateStore(name: String) = "$name-state"
+    /**
+     * Names the global table where every node reads an aggregate's state topic.
+     *
+     * @param name the aggregate's name
+     * @return the table's store's name
+     */
+    fun stateStore(name: String): String = "$name-state"
 
+    /** The store where the task that owns a partition keeps [name]'s aggregates, unique keys, notes and counts */
     private fun aggregatesStore(name: String) = "$name-aggregates"
 
     /**
-     * The topology for [specs] and [commands], with whatever else [also] adds to it, keeping its
-     * stores as [stores] makes them: on disk, as a node keeps them, unless it says otherwise
+     * Builds the topology.
+     *
+     * @param prefix what every topic is named with
+     * @param specs the aggregates saved as events a service proposes
+     * @param commands the aggregates that take commands
+     * @param stores makes each store, on disk, as a node keeps them, unless a test says otherwise
+     * @param also adds anything else to the topology, such as the payment processor's calls
+     * @return the topology
      */
     fun build(
         prefix: String,
@@ -71,9 +103,16 @@ internal object AggregatesTopology {
     }
 
     /**
-     * Reads [name]'s commands into [processor], which takes them one at a time for each partition,
-     * with [stores], and sends what it writes to the topic each record names, as [written] says,
-     * and reads [name]'s state topic into a global table on every node
+     * Adds what takes an aggregate's commands: its processor, which takes them one at a time for each
+     * partition and sends what it writes to the topic each record names, as [written] says, and the
+     * global table on every node of its state topic.
+     *
+     * @param builder the topology being built
+     * @param prefix what every topic is named with
+     * @param name the aggregate's name
+     * @param stores the stores the processor uses
+     * @param storeOf makes each store
+     * @param processor makes the processor, once for each task
      */
     fun addCommands(
         builder: StreamsBuilder,
@@ -100,9 +139,15 @@ internal object AggregatesTopology {
     }
 
     /**
-     * [value] under [key], going to [topic], or deleting [key] there if it's null, at the time of
-     * the command it follows from, and with the same correlation ID, so that everything a request
-     * caused can be found by it
+     * Makes a record for a processor to write, at the time of the command it follows from, and with
+     * the same correlation ID, so that everything a request caused can be found by it.
+     *
+     * @param command the command the record follows from
+     * @param topic the topic it goes to
+     * @param key its key
+     * @param value its value, or null to delete [key] there
+     * @param headers any other headers, such as its type
+     * @return the record
      */
     fun written(command: Record<String, ByteArray>, topic: String, key: String, value: ByteArray?, vararg headers: Pair<String, String>): Record<String, ByteArray> {
         val written = RecordHeaders().add(TARGET_HEADER, topic.toByteArray())
@@ -111,11 +156,19 @@ internal object AggregatesTopology {
         return Record(key, value, command.timestamp(), written)
     }
 
-    /** The request [command] asks for a reply to */
+    /**
+     * Finds the request a command asks for a reply to.
+     *
+     * @param command the command
+     * @param name the aggregate's name, for the error
+     * @return the request
+     * @throws IllegalStateException if it names none, which is a bug
+     */
     fun requestOf(command: Record<String, ByteArray>, name: String): String =
         command.headers().lastHeader(REQUEST_HEADER)?.value()?.let { String(it) }
             ?: throw IllegalStateException("A command to $name has no request to reply to")
 
+    /** Adds what takes [spec]'s commands, with its one store */
     private fun add(
         builder: StreamsBuilder,
         prefix: String,
@@ -124,7 +177,10 @@ internal object AggregatesTopology {
         processor: () -> Processor<String, ByteArray, String, ByteArray>
     ) = addCommands(builder, prefix, spec.name, listOf(aggregatesStore(spec.name)), storeOf, processor)
 
-    /** Checks each event a save proposes against its aggregate, saves the ones that follow on, and replies to every one */
+    /**
+     * Checks each event a save proposes against its aggregate, saves the ones that follow on, and
+     * replies to every one
+     */
     private class Decide<E : Any, S : Any>(spec: AggregateSpec<E, S>, prefix: String) : Saving<E, S>(spec, prefix) {
         override fun process(record: Record<String, ByteArray>) {
             val type = typeIn(record.headers()) ?: throw IllegalStateException("A command to ${spec.name} has no type")
@@ -170,7 +226,10 @@ internal object AggregatesTopology {
         }
     }
 
-    /** What both kinds of processor do to save an event and reply, in the transaction Streams commits for the command */
+    /**
+     * What both kinds of processor do to save an event and reply, in the transaction Streams commits
+     * for the command
+     */
     private abstract class Saving<E : Any, S : Any>(
         protected val spec: AggregateSpec<E, S>,
         private val prefix: String
@@ -190,21 +249,37 @@ internal object AggregatesTopology {
             aggregates = context.getStateStore(aggregatesStore(spec.name))
         }
 
-        /** The aggregate with [key] as this task holds it, or null if there's none */
+        /**
+         * Finds an aggregate as this task holds it.
+         *
+         * @param key the aggregate's key
+         * @return the aggregate, or null if there's none
+         */
         protected fun current(key: String): S? =
             aggregates.get(key)?.let { bytes ->
                 spec.state.decode(bytes).getOrThrow { error -> IllegalStateException("$key can't be read: ${error.reason}") }
             }
 
-        /** Writes [reply] to the replies topic, keyed by the request the command answers */
-        protected fun reply(record: Record<String, ByteArray>, reply: CommandReply) =
+        /**
+         * Writes a reply to the replies topic, keyed by the request the command answers.
+         *
+         * @param record the command
+         * @param reply the reply
+         */
+        protected fun reply(record: Record<String, ByteArray>, reply: CommandReply): Unit =
             write(record, repliesTopic(prefix), requestOf(record, spec.name), reply.encoded().toByteArray())
 
         /**
-         * Saves [event] and gives [saved], unless the domain refuses it, from what the task holds,
-         * or the aggregate does. The aggregate refusing it is a bug, but it's replied to rather
-         * than thrown, since a throw here would stop the whole topology, every aggregate's saves
-         * with it.
+         * Saves an event, unless the domain refuses it, from what the task holds, or the aggregate
+         * does. The aggregate refusing it is a bug, but it's replied to rather than thrown, since a
+         * throw here would stop the whole topology, every aggregate's saves with it.
+         *
+         * @param record the command
+         * @param key the aggregate's key
+         * @param event the event
+         * @param current the aggregate as the task holds it, or null if there's none
+         * @param saved the reply if it's saved
+         * @return [saved], or why it was refused
          */
         protected fun applied(record: Record<String, ByteArray>, key: String, event: E, current: S?, saved: CommandReply): CommandReply {
             val refusal = spec.refusalOf(event, held)
@@ -258,7 +333,10 @@ internal object AggregatesTopology {
             }
         }
 
-        /** Writes the event to its topic, and the aggregate after it, with its places in its lists, to the state topic */
+        /**
+         * Writes the event to its topic, and the aggregate after it, with its places in its lists, to the
+         * state topic
+         */
         private fun save(record: Record<String, ByteArray>, key: String, avro: SpecificRecord, event: E, before: S?, after: S) {
             val state = spec.state.encode(after)
             aggregates.put(key, state)
@@ -278,7 +356,10 @@ internal object AggregatesTopology {
             places.forEach { place -> write(record, stateTopic, StateKeys.indexOf(place), key.toByteArray()) }
         }
 
-        /** Moves the aggregate from the counts [before] is in to those [after] is in, writing each count that changed */
+        /**
+         * Moves the aggregate from the counts [before] is in to those [after] is in, writing each count
+         * that changed
+         */
         private fun count(record: Record<String, ByteArray>, before: S?, after: S?) {
             val left = before?.let(spec.countsOf).orEmpty().groupingBy { it }.eachCount()
             val joined = after?.let(spec.countsOf).orEmpty().groupingBy { it }.eachCount()

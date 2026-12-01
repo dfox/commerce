@@ -12,6 +12,7 @@ import io.dfox.commerce.infrastructure.messaging.kafka.StoredEvent
  * second is refused as an aggregate that exists.
  */
 internal object RefundSpec {
+    /** How refunds' outcomes are saved */
     val spec = AggregateSpec<PaymentsIntegrationEvent, PaymentsIntegrationEvent>(
         name = TopicSpecs.payments.name,
         events = PaymentsAvro,

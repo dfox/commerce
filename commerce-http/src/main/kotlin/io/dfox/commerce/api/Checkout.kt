@@ -6,6 +6,17 @@ import java.util.Locale
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
+/**
+ * One product being bought in a checkout.
+ *
+ * @property productId the product
+ * @property sku its SKU, or empty if the product no longer exists
+ * @property name its name, in the language the client asked for, or empty if the product no longer
+ * exists
+ * @property quantity how many
+ * @property unitPrice what one costs, as fixed when the checkout started
+ * @property lineTotal what they all cost, as fixed when the checkout started
+ */
 data class CheckoutItem(
     val productId: Uuid,
     val sku: String,
@@ -16,9 +27,15 @@ data class CheckoutItem(
 )
 
 /**
- * [status] is one of ACTIVE, COMPLETING or COMMITTED. A checkout that was released has the reason
- * as its status instead: CANCELLED, EXPIRED or CART_CHANGED. Prices are those fixed when the
- * checkout started, not the products' current ones.
+ * A checkout of a cart. Prices are those fixed when it started, not the products' current ones.
+ *
+ * @property id the checkout's ID
+ * @property cartId the cart
+ * @property status ACTIVE, COMPLETING or COMMITTED, or for a checkout that ended, why: CANCELLED,
+ * EXPIRED or CART_CHANGED
+ * @property expiresAt when it runs out, unless it's being paid for
+ * @property items what's being bought
+ * @property total what the shopper pays
  */
 data class Checkout(
     val id: Uuid,
@@ -29,6 +46,12 @@ data class Checkout(
     val total: Money
 )
 
+/**
+ * Maps a checkout for clients.
+ *
+ * @param languages the languages the client asked for, in order of preference
+ * @return its [Checkout], with each product named in the first of [languages] it has
+ */
 fun CheckoutView.toApi(languages: List<Locale.LanguageRange>): Checkout {
     val apiItems = checkout.lines.map { line ->
         val product = products[line.productId]
@@ -51,6 +74,7 @@ fun CheckoutView.toApi(languages: List<Locale.LanguageRange>): Checkout {
     ) }
 }
 
+/** The stable code for the status */
 private fun CheckoutStatus.toApi(): String =
     when (this) {
         CheckoutStatus.Active -> "ACTIVE"

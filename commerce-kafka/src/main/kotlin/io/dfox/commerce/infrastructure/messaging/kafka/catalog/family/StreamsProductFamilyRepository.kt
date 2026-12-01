@@ -16,17 +16,22 @@ import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 
 /**
  * Product families saved through Kafka Streams: a save is a command, which the task that owns the
- * family's partition checks and saves, and reads come from this node's copy of every family
+ * family's partition checks and saves, and reads come from this node's copy of every family.
+ *
+ * @param aggregates the aggregates' topology, which runs the saves and holds this node's copy
  */
 class StreamsProductFamilyRepository(private val aggregates: StreamsAggregates) : ProductFamilyRepository {
 
     private val spec = ProductFamilySpec.spec
 
+    /** Reads the family from this node's copy */
     override suspend fun findById(id: ProductFamilyId): ProductFamily? = aggregates.find(spec, id.toString())
 
+    /** Reads each family from this node's copy */
     override suspend fun findByIds(ids: Set<ProductFamilyId>): Map<ProductFamilyId, ProductFamily> =
         ids.mapNotNull { id -> aggregates.find(spec, id.toString()) }.associateBy { it.id }
 
+    /** Proposes the event as a command, which the task that owns the family's partition checks and saves */
     override suspend fun save(event: ProductFamilyEvent): Result<Unit, ProductFamilyRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)

@@ -82,19 +82,37 @@ import kotlin.uuid.Uuid
 
 /**
  * A domain event for clients, with any product text in the default language, because this is a
- * diagnostic stream rather than something shown to shoppers. A stable [type] says which one it is, and each holds only the values
- * that it has. The client owns how they're shown, and frontend/src/events/types.ts mirrors this.
+ * diagnostic stream rather than something shown to shoppers. Each holds only the values that it
+ * has. The client owns how they're shown, and frontend/src/events/types.ts mirrors this.
+ *
+ * @property type a stable name for which event it is
  */
 sealed class Event(val type: String) {
+    /** Where it comes among the events about the same thing */
     abstract val sequenceNumber: Int
+    /** When it happened */
     abstract val createdAt: Instant
 
+    /**
+     * A cart was made, empty.
+     *
+     * @property cartId the cart
+     */
     data class CartCreated(
         val cartId: Uuid,
         override val sequenceNumber: Int,
         override val createdAt: Instant
     ): Event("CartCreated")
 
+    /**
+     * A product was put in the cart.
+     *
+     * @property cartId the cart
+     * @property productId the product
+     * @property productVersion the product's version when it was added, so the cart can show what's
+     * changed since
+     * @property quantity how many
+     */
     data class CartItemAdded(
         val cartId: Uuid,
         override val sequenceNumber: Int,
@@ -104,6 +122,13 @@ sealed class Event(val type: String) {
         val quantity: Int
     ): Event("CartItemAdded")
 
+    /**
+     * An item's quantity changed, by the shopper setting it or adding more of the product.
+     *
+     * @property cartId the cart
+     * @property productId the item's product
+     * @property quantity how many it holds now
+     */
     data class CartItemQuantityUpdated(
         val cartId: Uuid,
         override val sequenceNumber: Int,
@@ -112,6 +137,13 @@ sealed class Event(val type: String) {
         val quantity: Int
     ): Event("CartItemQuantityUpdated")
 
+    /**
+     * The shopper saw what changed in an item's product, so only changes made after this are shown.
+     *
+     * @property cartId the cart
+     * @property productId the item's product
+     * @property productVersion the version the item records now
+     */
     data class CartItemProductVersionChanged(
         val cartId: Uuid,
         override val sequenceNumber: Int,
@@ -120,6 +152,12 @@ sealed class Event(val type: String) {
         val productVersion: Int
     ): Event("CartItemProductVersionChanged")
 
+    /**
+     * A product was taken out of the cart.
+     *
+     * @property cartId the cart
+     * @property productId the product
+     */
     data class CartItemRemoved(
         val cartId: Uuid,
         override val sequenceNumber: Int,
@@ -127,6 +165,12 @@ sealed class Event(val type: String) {
         val productId: Uuid
     ): Event("CartItemRemoved")
 
+    /**
+     * A checkout of the cart started, so its items can't change until it ends.
+     *
+     * @property cartId the cart
+     * @property checkoutId the checkout
+     */
     data class CartCheckoutStarted(
         val cartId: Uuid,
         override val sequenceNumber: Int,
@@ -134,6 +178,13 @@ sealed class Event(val type: String) {
         val checkoutId: Uuid
     ): Event("CartCheckoutStarted")
 
+    /**
+     * The cart's checkout ended without a sale, such as by being cancelled or expiring, so the cart
+     * can change again.
+     *
+     * @property cartId the cart
+     * @property checkoutId the checkout
+     */
     data class CartCheckoutEnded(
         val cartId: Uuid,
         override val sequenceNumber: Int,
@@ -141,6 +192,12 @@ sealed class Event(val type: String) {
         val checkoutId: Uuid
     ): Event("CartCheckoutEnded")
 
+    /**
+     * The cart's checkout bought its items, which leaves the cart empty and ready to use again.
+     *
+     * @property cartId the cart
+     * @property checkoutId the checkout
+     */
     data class CartCheckedOut(
         val cartId: Uuid,
         override val sequenceNumber: Int,
@@ -148,12 +205,23 @@ sealed class Event(val type: String) {
         val checkoutId: Uuid
     ): Event("CartCheckedOut")
 
+    /**
+     * No one changed the cart for long enough that it was removed, and its ID can't be used again.
+     *
+     * @property cartId the cart
+     */
     data class CartExpired(
         val cartId: Uuid,
         override val sequenceNumber: Int,
         override val createdAt: Instant
     ): Event("CartExpired")
 
+    /**
+     * Stock arrived, such as a delivery.
+     *
+     * @property productId the product
+     * @property quantity how many
+     */
     data class StockReceived(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -161,6 +229,12 @@ sealed class Event(val type: String) {
         val quantity: Int
     ): Event("StockReceived")
 
+    /**
+     * Stock left the business without being sold, such as a correction after a count.
+     *
+     * @property productId the product
+     * @property quantity how many
+     */
     data class StockRemoved(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -168,7 +242,14 @@ sealed class Event(val type: String) {
         val quantity: Int
     ): Event("StockRemoved")
 
-    /** [expiresAt] is when the hold runs out unless it's pinned */
+    /**
+     * Stock is held for a reservation.
+     *
+     * @property productId the product
+     * @property quantity how many
+     * @property reservationId the reservation
+     * @property expiresAt when the hold runs out, unless it's pinned
+     */
     data class StockReserved(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -178,6 +259,13 @@ sealed class Event(val type: String) {
         val expiresAt: Instant
     ): Event("StockReserved")
 
+    /**
+     * A reservation's hold stops running out, because its holder is buying it.
+     *
+     * @property productId the product
+     * @property quantity how many
+     * @property reservationId the reservation
+     */
     data class StockPinned(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -186,6 +274,13 @@ sealed class Event(val type: String) {
         val reservationId: Uuid
     ): Event("StockPinned")
 
+    /**
+     * A reservation's hold can run out again, such as after a payment that didn't go through.
+     *
+     * @property productId the product
+     * @property quantity how many
+     * @property reservationId the reservation
+     */
     data class StockUnpinned(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -194,7 +289,14 @@ sealed class Event(val type: String) {
         val reservationId: Uuid
     ): Event("StockUnpinned")
 
-    /** [reason] is REQUESTED or EXPIRED */
+    /**
+     * A reservation's hold was given back.
+     *
+     * @property productId the product
+     * @property quantity how many
+     * @property reservationId the reservation
+     * @property reason REQUESTED or EXPIRED
+     */
     data class StockReleased(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -204,6 +306,13 @@ sealed class Event(val type: String) {
         val reason: String
     ): Event("StockReleased")
 
+    /**
+     * A reservation's pinned hold was sold, so its stock has left.
+     *
+     * @property productId the product
+     * @property quantity how many
+     * @property reservationId the reservation
+     */
     data class StockCommitted(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -212,6 +321,14 @@ sealed class Event(val type: String) {
         val reservationId: Uuid
     ): Event("StockCommitted")
 
+    /**
+     * An order was placed, for a checkout that was paid for.
+     *
+     * @property orderId the order
+     * @property cartId the cart it was bought from
+     * @property lines what was bought
+     * @property total what the shopper paid
+     */
     data class OrderPlaced(
         val orderId: Uuid,
         override val sequenceNumber: Int,
@@ -221,6 +338,15 @@ sealed class Event(val type: String) {
         val total: Money
     ): Event("OrderPlaced")
 
+    /**
+     * A checkout of a cart started, with its stock held and its prices fixed.
+     *
+     * @property checkoutId the checkout
+     * @property cartId the cart
+     * @property reservationId the reservation that holds its stock
+     * @property total what the shopper pays
+     * @property expiresAt when it runs out
+     */
     data class CheckoutStarted(
         val checkoutId: Uuid,
         override val sequenceNumber: Int,
@@ -231,25 +357,45 @@ sealed class Event(val type: String) {
         val expiresAt: Instant
     ): Event("CheckoutStarted")
 
+    /**
+     * Paying for the checkout began, so it can't expire or be cancelled until that's over.
+     *
+     * @property checkoutId the checkout
+     */
     data class CheckoutCompletionBegan(
         val checkoutId: Uuid,
         override val sequenceNumber: Int,
         override val createdAt: Instant
     ): Event("CheckoutCompletionBegan")
 
+    /**
+     * The payment didn't go through, so the checkout is active again.
+     *
+     * @property checkoutId the checkout
+     */
     data class CheckoutCompletionAbandoned(
         val checkoutId: Uuid,
         override val sequenceNumber: Int,
         override val createdAt: Instant
     ): Event("CheckoutCompletionAbandoned")
 
+    /**
+     * The checkout's items were bought, so its held stock is sold.
+     *
+     * @property checkoutId the checkout
+     */
     data class CheckoutCompleted(
         val checkoutId: Uuid,
         override val sequenceNumber: Int,
         override val createdAt: Instant
     ): Event("CheckoutCompleted")
 
-    /** [reason] is CANCELLED, EXPIRED or CART_CHANGED */
+    /**
+     * The checkout ended without a sale.
+     *
+     * @property checkoutId the checkout
+     * @property reason CANCELLED, EXPIRED or CART_CHANGED
+     */
     data class CheckoutEnded(
         val checkoutId: Uuid,
         override val sequenceNumber: Int,
@@ -257,6 +403,14 @@ sealed class Event(val type: String) {
         val reason: String
     ): Event("CheckoutEnded")
 
+    /**
+     * The order accepted a return.
+     *
+     * @property orderId the order
+     * @property returnId the return
+     * @property lines what's coming back, at the prices the order paid
+     * @property amount what the return is worth
+     */
     data class ReturnStarted(
         val orderId: Uuid,
         override val sequenceNumber: Int,
@@ -266,6 +420,12 @@ sealed class Event(val type: String) {
         val amount: Money
     ): Event("ReturnStarted")
 
+    /**
+     * A return's items are back in stock, so its money should go back to the card.
+     *
+     * @property orderId the order
+     * @property returnId the return
+     */
     data class ReturnRestocked(
         val orderId: Uuid,
         override val sequenceNumber: Int,
@@ -273,6 +433,14 @@ sealed class Event(val type: String) {
         val returnId: Uuid
     ): Event("ReturnRestocked")
 
+    /**
+     * A return's money went back to the card.
+     *
+     * @property orderId the order
+     * @property returnId the return
+     * @property refundId the payment processor's ID for the refund
+     * @property amount how much
+     */
     data class ReturnRefunded(
         val orderId: Uuid,
         override val sequenceNumber: Int,
@@ -282,6 +450,12 @@ sealed class Event(val type: String) {
         val amount: Money
     ): Event("ReturnRefunded")
 
+    /**
+     * The payment processor refused a return's refund for good, so a person has to sort it out.
+     *
+     * @property orderId the order
+     * @property returnId the return
+     */
     data class ReturnRefundFailed(
         val orderId: Uuid,
         override val sequenceNumber: Int,
@@ -289,6 +463,13 @@ sealed class Event(val type: String) {
         val returnId: Uuid
     ): Event("ReturnRefundFailed")
 
+    /**
+     * Stock came back, such as from a customer's return, so it's back on hand.
+     *
+     * @property productId the product
+     * @property quantity how many
+     * @property restockId the name it came back under, so it can't come back twice
+     */
     data class StockReturned(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -297,6 +478,14 @@ sealed class Event(val type: String) {
         val restockId: Uuid
     ): Event("StockReturned")
 
+    /**
+     * Money went back to the card, out of what a capture took.
+     *
+     * @property reference the caller's name for the refund
+     * @property captureId the capture it came out of
+     * @property refundId the processor's ID for the refund
+     * @property amount how much
+     */
     data class PaymentRefunded(
         override val sequenceNumber: Int,
         override val createdAt: Instant,
@@ -306,7 +495,13 @@ sealed class Event(val type: String) {
         val amount: Money
     ): Event("PaymentRefunded")
 
-    /** [reference] is the checkout that the payment is for */
+    /**
+     * Money is held on the shopper's card.
+     *
+     * @property reference the checkout that the payment is for
+     * @property authorizationId the processor's ID for the hold
+     * @property amount how much
+     */
     data class PaymentAuthorized(
         override val sequenceNumber: Int,
         override val createdAt: Instant,
@@ -315,6 +510,14 @@ sealed class Event(val type: String) {
         val amount: Money
     ): Event("PaymentAuthorized")
 
+    /**
+     * Money held on the card was taken.
+     *
+     * @property reference the checkout that the payment is for
+     * @property authorizationId the hold it was taken from
+     * @property captureId the processor's ID for what was taken
+     * @property amount how much
+     */
     data class PaymentCaptured(
         override val sequenceNumber: Int,
         override val createdAt: Instant,
@@ -324,6 +527,12 @@ sealed class Event(val type: String) {
         val amount: Money
     ): Event("PaymentCaptured")
 
+    /**
+     * Money held on the card was let go, without being taken.
+     *
+     * @property reference the checkout that the payment is for
+     * @property authorizationId the hold that was let go
+     */
     data class PaymentVoided(
         override val sequenceNumber: Int,
         override val createdAt: Instant,
@@ -331,7 +540,18 @@ sealed class Event(val type: String) {
         val authorizationId: String
     ): Event("PaymentVoided")
 
-    /** [error] is a stable code, and [reason] is a domain DeclineReason when a card was declined */
+    /**
+     * The processor refused a call, or couldn't complete it.
+     *
+     * @property reference the checkout that the payment is for, or null if the call didn't name an
+     * authorization that exists, and wasn't one
+     * @property authorizationId the authorization the call was about, or null if it isn't known
+     * @property error why, as a stable code: DECLINED, INVALID_PAYMENT_METHOD, UNAVAILABLE,
+     * AUTHORIZATION_NOT_FOUND, AUTHORIZATION_CLOSED, CAPTURE_NOT_FOUND, REFUND_EXCEEDS_CAPTURE or
+     * REFUND_REFUSED
+     * @property reason the [DeclineReason][io.dfox.commerce.domain.payments.DeclineReason] when a card
+     * was declined, or null otherwise
+     */
     data class PaymentFailed(
         override val sequenceNumber: Int,
         override val createdAt: Instant,
@@ -341,6 +561,15 @@ sealed class Event(val type: String) {
         val reason: String?
     ): Event("PaymentFailed")
 
+    /**
+     * A product was made.
+     *
+     * @property productId the product
+     * @property sku the code the shop knows it by
+     * @property name its name, in the default language
+     * @property description its description, in the default language
+     * @property price what it costs
+     */
     data class ProductCreated(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -351,6 +580,14 @@ sealed class Event(val type: String) {
         val price: Money
     ): Event("ProductCreated")
 
+    /**
+     * A product's text, attributes or price changed.
+     *
+     * @property productId the product
+     * @property name its name after the change, in the default language
+     * @property description its description after the change, in the default language
+     * @property price its price after the change
+     */
     data class ProductUpdated(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -360,6 +597,12 @@ sealed class Event(val type: String) {
         val price: Money
     ): Event("ProductUpdated")
 
+    /**
+     * A photo shows after the product's other photos.
+     *
+     * @property productId the product
+     * @property photoId the photo
+     */
     data class ProductPhotoAdded(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -367,6 +610,12 @@ sealed class Event(val type: String) {
         val photoId: Uuid
     ): Event("ProductPhotoAdded")
 
+    /**
+     * A photo no longer shows with the product, though its file is kept, for earlier versions.
+     *
+     * @property productId the product
+     * @property photoId the photo
+     */
     data class ProductPhotoRemoved(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -374,7 +623,12 @@ sealed class Event(val type: String) {
         val photoId: Uuid
     ): Event("ProductPhotoRemoved")
 
-    /** [photos] are every one of the product's photos, in their new order */
+    /**
+     * The product's photos were put in a new order.
+     *
+     * @property productId the product
+     * @property photos every one of the product's photos, in their new order
+     */
     data class ProductPhotosReordered(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -382,7 +636,13 @@ sealed class Event(val type: String) {
         val photos: List<Uuid>
     ): Event("ProductPhotosReordered")
 
-    /** [attributes] are each of its attributes' values after the change, by the attribute's ID */
+    /**
+     * The product joined a family, which it stays in.
+     *
+     * @property productId the product
+     * @property familyId the family
+     * @property attributes each of its attributes' values after the change, by the attribute's ID
+     */
     data class ProductJoinedFamily(
         val productId: Uuid,
         override val sequenceNumber: Int,
@@ -392,6 +652,12 @@ sealed class Event(val type: String) {
     ): Event("ProductJoinedFamily")
 
     // Attribute and reservation events aren't on the stream, only in an entity's log
+    /**
+     * An attribute was made.
+     *
+     * @property attributeId the attribute
+     * @property name its name, in the default language
+     */
     data class AttributeCreated(
         val attributeId: Uuid,
         override val sequenceNumber: Int,
@@ -399,6 +665,12 @@ sealed class Event(val type: String) {
         val name: String
     ): Event("AttributeCreated")
 
+    /**
+     * An attribute's names changed.
+     *
+     * @property attributeId the attribute
+     * @property name its new name, in the default language
+     */
     data class AttributeRenamed(
         val attributeId: Uuid,
         override val sequenceNumber: Int,
@@ -407,7 +679,14 @@ sealed class Event(val type: String) {
     ): Event("AttributeRenamed")
 
     // Like an attribute's, a family's events are only in its entity's log
-    /** [attributes] are what its products will differ by */
+    /**
+     * A family was made, with no products.
+     *
+     * @property familyId the family
+     * @property name its name, in the default language
+     * @property description its description, in the default language
+     * @property attributes what its products will differ by, in the order a shopper chooses them
+     */
     data class ProductFamilyCreated(
         val familyId: Uuid,
         override val sequenceNumber: Int,
@@ -417,6 +696,13 @@ sealed class Event(val type: String) {
         val attributes: List<Uuid>
     ): Event("ProductFamilyCreated")
 
+    /**
+     * The family's text changed.
+     *
+     * @property familyId the family
+     * @property name its new name, in the default language
+     * @property description its new description, in the default language
+     */
     data class ProductFamilyTextUpdated(
         val familyId: Uuid,
         override val sequenceNumber: Int,
@@ -425,7 +711,13 @@ sealed class Event(val type: String) {
         val description: String
     ): Event("ProductFamilyTextUpdated")
 
-    /** [values] are the product's value for each attribute, by the attribute's ID */
+    /**
+     * The family lists a product after its other products.
+     *
+     * @property familyId the family
+     * @property productId the product
+     * @property values the product's value for each attribute, by the attribute's ID
+     */
     data class ProductFamilyProductAdded(
         val familyId: Uuid,
         override val sequenceNumber: Int,
@@ -434,7 +726,13 @@ sealed class Event(val type: String) {
         val values: Map<Uuid, String>
     ): Event("ProductFamilyProductAdded")
 
-    /** [values] are the product's new ones, as in [ProductFamilyProductAdded] */
+    /**
+     * One of the family's products has other values.
+     *
+     * @property familyId the family
+     * @property productId the product
+     * @property values its new values, as in [ProductFamilyProductAdded]
+     */
     data class ProductFamilyValuesChanged(
         val familyId: Uuid,
         override val sequenceNumber: Int,
@@ -443,7 +741,13 @@ sealed class Event(val type: String) {
         val values: Map<Uuid, String>
     ): Event("ProductFamilyValuesChanged")
 
-    /** [products] are every one of the family's, with their values for [attributes] */
+    /**
+     * The family's products differ by other attributes.
+     *
+     * @property familyId the family
+     * @property attributes what they differ by now, in the order a shopper chooses them
+     * @property products every one of the family's products, with their values for [attributes]
+     */
     data class ProductFamilyAttributesChanged(
         val familyId: Uuid,
         override val sequenceNumber: Int,
@@ -452,6 +756,12 @@ sealed class Event(val type: String) {
         val products: List<EntityVersion.ProductFamily.FamilyProduct>
     ): Event("ProductFamilyAttributesChanged")
 
+    /**
+     * The family no longer lists a product, so another product can have its values.
+     *
+     * @property familyId the family
+     * @property productId the product
+     */
     data class ProductFamilyProductRemoved(
         val familyId: Uuid,
         override val sequenceNumber: Int,
@@ -460,7 +770,13 @@ sealed class Event(val type: String) {
     ): Event("ProductFamilyProductRemoved")
 
     // Like an attribute's, a showcase's events are only in its entity's log
-    /** [products] are the ones it starts with, in the order they show */
+    /**
+     * A showcase was made.
+     *
+     * @property showcaseId the showcase
+     * @property name what it's found by
+     * @property products the products it starts with, in the order they show, which can be none
+     */
     data class ShowcaseCreated(
         val showcaseId: Uuid,
         override val sequenceNumber: Int,
@@ -469,6 +785,12 @@ sealed class Event(val type: String) {
         val products: List<Uuid>
     ): Event("ShowcaseCreated")
 
+    /**
+     * A product shows after the showcase's other products.
+     *
+     * @property showcaseId the showcase
+     * @property productId the product
+     */
     data class ShowcaseProductAdded(
         val showcaseId: Uuid,
         override val sequenceNumber: Int,
@@ -476,6 +798,12 @@ sealed class Event(val type: String) {
         val productId: Uuid
     ): Event("ShowcaseProductAdded")
 
+    /**
+     * A product no longer shows.
+     *
+     * @property showcaseId the showcase
+     * @property productId the product
+     */
     data class ShowcaseProductRemoved(
         val showcaseId: Uuid,
         override val sequenceNumber: Int,
@@ -483,7 +811,12 @@ sealed class Event(val type: String) {
         val productId: Uuid
     ): Event("ShowcaseProductRemoved")
 
-    /** [products] are every one of the showcase's products, in their new order */
+    /**
+     * The showcase's products were put in a new order.
+     *
+     * @property showcaseId the showcase
+     * @property products every one of the showcase's products, in their new order
+     */
     data class ShowcaseProductsReordered(
         val showcaseId: Uuid,
         override val sequenceNumber: Int,
@@ -491,7 +824,14 @@ sealed class Event(val type: String) {
         val products: List<Uuid>
     ): Event("ShowcaseProductsReordered")
 
-    /** [holder] is whatever the caller chose, such as a cart's ID */
+    /**
+     * A reservation was asked for. Each product then holds its part.
+     *
+     * @property reservationId the reservation
+     * @property holder whatever the caller chose, such as a cart's ID
+     * @property lines what to hold
+     * @property expiresAt when the holds run out
+     */
     data class ReservationRequested(
         val reservationId: Uuid,
         override val sequenceNumber: Int,
@@ -501,31 +841,56 @@ sealed class Event(val type: String) {
         val expiresAt: Instant
     ): Event("ReservationRequested")
 
+    /**
+     * Every product holds its part, so the reservation is complete.
+     *
+     * @property reservationId the reservation
+     */
     data class ReservationHeld(
         val reservationId: Uuid,
         override val sequenceNumber: Int,
         override val createdAt: Instant
     ): Event("ReservationHeld")
 
+    /**
+     * The reservation stops expiring, because its holder is buying it.
+     *
+     * @property reservationId the reservation
+     */
     data class ReservationPinned(
         val reservationId: Uuid,
         override val sequenceNumber: Int,
         override val createdAt: Instant
     ): Event("ReservationPinned")
 
+    /**
+     * The reservation can expire again, such as after a payment that didn't go through.
+     *
+     * @property reservationId the reservation
+     */
     data class ReservationUnpinned(
         val reservationId: Uuid,
         override val sequenceNumber: Int,
         override val createdAt: Instant
     ): Event("ReservationUnpinned")
 
+    /**
+     * The reservation's stock was sold.
+     *
+     * @property reservationId the reservation
+     */
     data class ReservationCommitted(
         val reservationId: Uuid,
         override val sequenceNumber: Int,
         override val createdAt: Instant
     ): Event("ReservationCommitted")
 
-    /** [reason] is REQUESTED or EXPIRED */
+    /**
+     * The reservation's stock was given back.
+     *
+     * @property reservationId the reservation
+     * @property reason REQUESTED or EXPIRED
+     */
     data class ReservationReleased(
         val reservationId: Uuid,
         override val sequenceNumber: Int,
@@ -536,6 +901,12 @@ sealed class Event(val type: String) {
 
 // Each family is mapped on its own, which keeps every mapping exhaustive, because only each
 // family is sealed
+
+/**
+ * Maps a cart's event for clients.
+ *
+ * @return its [Event]
+ */
 fun CartEvent.toApi(): Event =
     when (this) {
         is CartCreated ->
@@ -601,6 +972,11 @@ fun CartEvent.toApi(): Event =
             )
     }
 
+/**
+ * Maps a product's stock event for clients.
+ *
+ * @return its [Event]
+ */
 fun InventoryEvent.toApi(): Event =
     when (this) {
         is StockReceived ->
@@ -669,6 +1045,11 @@ fun InventoryEvent.toApi(): Event =
             )
     }
 
+/**
+ * Maps a checkout's event for clients.
+ *
+ * @return its [Event]
+ */
 fun CheckoutEvent.toApi(): Event =
     when (this) {
         is CheckoutStarted ->
@@ -691,6 +1072,11 @@ fun CheckoutEvent.toApi(): Event =
             Event.CheckoutEnded(checkoutId = checkoutId.value, sequenceNumber, createdAt, reason = reason.name)
     }
 
+/**
+ * Maps a product's event for clients.
+ *
+ * @return its [Event]
+ */
 fun ProductEvent.toApi(): Event =
     when (this) {
         is ProductCreated ->
@@ -732,6 +1118,11 @@ fun ProductEvent.toApi(): Event =
             )
     }
 
+/**
+ * Maps an order's event for clients.
+ *
+ * @return its [Event]
+ */
 fun OrderEvent.toApi(): Event =
     when (this) {
         is OrderPlaced ->
@@ -778,6 +1169,11 @@ fun OrderEvent.toApi(): Event =
             )
     }
 
+/**
+ * Maps the payment processor's webhook for clients.
+ *
+ * @return its [Event]
+ */
 fun PaymentEvent.toApi(): Event =
     when (this) {
         is PaymentAuthorized ->
@@ -824,6 +1220,7 @@ fun PaymentEvent.toApi(): Event =
             )
     }
 
+/** The stable code for the error */
 private fun PaymentError.code(): String =
     when (this) {
         is PaymentDeclined -> "DECLINED"
@@ -836,6 +1233,11 @@ private fun PaymentError.code(): String =
         is RefundRefused -> "REFUND_REFUSED"
     }
 
+/**
+ * Maps an attribute's event for clients.
+ *
+ * @return its [Event]
+ */
 fun AttributeEvent.toApi(): Event =
     when (this) {
         is AttributeCreated ->
@@ -844,6 +1246,11 @@ fun AttributeEvent.toApi(): Event =
             Event.AttributeRenamed(attributeId = attributeId.value, sequenceNumber, createdAt, name = names.defaultName())
     }
 
+/**
+ * Maps a family's event for clients.
+ *
+ * @return its [Event]
+ */
 fun ProductFamilyEvent.toApi(): Event =
     when (this) {
         is ProductFamilyCreated ->
@@ -895,10 +1302,19 @@ fun ProductFamilyEvent.toApi(): Event =
             Event.ProductFamilyProductRemoved(familyId = familyId.value, sequenceNumber, createdAt, productId = productId.value)
     }
 
-/** Each value, by its attribute's ID */
+/**
+ * Maps a product's values in its family for clients.
+ *
+ * @return each value, by its attribute's ID
+ */
 internal fun VariantValues.toApi(): Map<Uuid, String> =
     byAttribute.entries.associate { (attributeId, value) -> attributeId.value to value.value }
 
+/**
+ * Maps a showcase's event for clients.
+ *
+ * @return its [Event]
+ */
 fun ShowcaseEvent.toApi(): Event =
     when (this) {
         is ShowcaseCreated ->
@@ -911,6 +1327,11 @@ fun ShowcaseEvent.toApi(): Event =
             Event.ShowcaseProductsReordered(showcaseId = showcaseId.value, sequenceNumber, createdAt, products = products.map { it.value })
     }
 
+/**
+ * Maps a reservation's event for clients.
+ *
+ * @return its [Event]
+ */
 fun ReservationEvent.toApi(): Event =
     when (this) {
         is ReservationRequested ->
@@ -930,6 +1351,11 @@ fun ReservationEvent.toApi(): Event =
             Event.ReservationReleased(reservationId = reservationId.value, sequenceNumber, createdAt, reason = reason.name)
     }
 
+/**
+ * Maps an event from an entity's log for clients.
+ *
+ * @return its [Event]
+ */
 fun EntityEvent.toApi(): Event =
     when (this) {
         is EntityEvent.Product -> event.toApi()

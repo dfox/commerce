@@ -19,13 +19,22 @@ import kotlin.time.Instant
 internal object CartSpec {
     private const val BY_LAST_CHANGE = "last-change"
 
-    /** The place in the list by last change of the cart [id], last changed [at] */
-    fun placeOf(at: Instant, id: String) = StateKeys.soonestFirst(BY_LAST_CHANGE, at, id)
+    /**
+     * Finds a cart's place in the list by when it last changed.
+     *
+     * @param at when it last changed
+     * @param id the cart's ID
+     * @return its place
+     */
+    fun placeOf(at: Instant, id: String): String = StateKeys.soonestFirst(BY_LAST_CHANGE, at, id)
 
+    /** Below every cart */
     val first = StateKeys.firstOf(BY_LAST_CHANGE)
 
+    /** Above every cart */
     val last = StateKeys.lastOf(BY_LAST_CHANGE)
 
+    /** How carts are saved */
     val spec = AggregateSpec<CartEvent, Cart>(
         name = TopicSpecs.carts.name,
         events = CartAvro,

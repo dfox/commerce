@@ -12,6 +12,7 @@ import io.dfox.commerce.infrastructure.messaging.kafka.StoredEvent
  * recorded already is refused as an aggregate that exists.
  */
 internal object RestockSpec {
+    /** How finished restocks are saved */
     val spec = AggregateSpec<InventoryIntegrationEvent, InventoryIntegrationEvent>(
         name = TopicSpecs.inventory.name,
         events = InventoryAvro,

@@ -50,12 +50,18 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /**
- * Runs [topology] on Kafka Streams, as each node does. Every node runs the same application, and
- * Streams shares its tasks out between them, as it does its partitions. A command goes to the
- * partition its key goes to, and every node reads the replies topic and hands each reply to
- * whichever of its commands is waiting for it. The commands and state topics of each of [names]
- * are made before it starts. Kafka Streams' own metrics, such as each task's lag and how long
- * its commits take, go to [meters].
+ * Runs the aggregates' topology on Kafka Streams, as each node does. Every node runs the same
+ * application, and Streams shares its tasks out between them, as it does its partitions. A command
+ * goes to the partition its key goes to, and every node reads the replies topic and hands each
+ * reply to whichever of its commands is waiting for it.
+ *
+ * @param config where the broker is, and how topics are named and made
+ * @param stateDirectory where Kafka Streams keeps its stores on this node
+ * @param waitLimit how long a command waits for its reply, and starting waits for topics to show
+ * @param topology the topology
+ * @param names the aggregates whose commands and state topics are made before it starts
+ * @param meters where Kafka Streams' own metrics go, such as each task's lag and how long its
+ * commits take
  */
 internal class KafkaCommandRunner(
     private val config: KafkaConfig,
@@ -68,7 +74,7 @@ internal class KafkaCommandRunner(
 
     private val admin = Admin.create(mapOf(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers))
 
-    // Commands go to their aggregate's partition, as its events do, by the same hash of the key
+    /** The producer commands go with, to their aggregate's partition, as its events do, by the same hash of the key */
     private val producer = KafkaProducer(
         mapOf(
             ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
@@ -80,7 +86,10 @@ internal class KafkaCommandRunner(
         ByteArraySerializer()
     )
 
-    // Only what a committed transaction wrote, so a reply always comes after what it replies to
+    /**
+     * The consumer of replies, reading only what a committed transaction wrote, so a reply always
+     * comes after what it replies to.
+     */
     private val replies = KafkaConsumer(
         mapOf(
             ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
@@ -90,7 +99,7 @@ internal class KafkaCommandRunner(
         ByteArrayDeserializer()
     )
 
-    // Each command waiting for its reply, by its request
+    /** Each command waiting for its reply, by its request */
     private val waiting = ConcurrentHashMap<String, CompletableDeferred<CommandReply>>()
 
     private var streams: KafkaStreams? = null
@@ -147,7 +156,10 @@ internal class KafkaCommandRunner(
         }
     }
 
-    // Stale reads are allowed, so a node reads its copy even while Streams moves tasks between nodes
+    /**
+     * Reads this node's copy, allowing stale reads, so a node reads its copy even while Streams
+     * moves tasks between nodes.
+     */
     override fun stateOf(name: String): ReadOnlyKeyValueStore<String, ByteArray> =
         checkNotNull(streams) { "The aggregates haven't started" }.store(
             StoreQueryParameters.fromNameAndType(AggregatesTopology.stateStore(name), QueryableStoreTypes.keyValueStore<String, ByteArray>())
@@ -194,6 +206,7 @@ internal class KafkaCommandRunner(
             }
     }
 
+    /** Kafka Streams' settings for the aggregates */
     private fun properties(): Properties =
         Properties().apply {
             putAll(
@@ -215,12 +228,15 @@ internal class KafkaCommandRunner(
 
     private val closed = AtomicBoolean()
 
+    /**
+     * Stops Kafka Streams, leaving the group, which hands this node's tasks on at once, where Streams
+     * would otherwise wait for the session to time out, as it does to save a rebalance on a quick
+     * restart
+     */
     override fun close() {
         if (closed.getAndSet(true)) {
             return
         }
-        // Leaving the group hands this node's tasks on at once, where Streams would otherwise
-        // wait for the session to time out, as it does to save a rebalance on a quick restart
         streamsMetrics?.close()
         val _ = streams?.close(CloseOptions.groupMembershipOperation(CloseOptions.GroupMembershipOperation.LEAVE_GROUP).withTimeout(CLOSE_WAIT))
         replies.wakeup()

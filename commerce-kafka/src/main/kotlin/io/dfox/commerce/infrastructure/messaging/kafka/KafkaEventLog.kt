@@ -65,13 +65,20 @@ internal const val TYPE_HEADER = "commerce.type"
 internal const val CORRELATION_ID_HEADER = "commerce.correlation-id"
 
 /**
- * [spec]'s topic on Kafka, with each event written as Avro by [mapping] and [AvroCodec]. The topic
- * must already exist.
+ * A topic on Kafka, with each event written as Avro. The topic must already exist.
  *
- * Kafka has no retries of its own, so each consumer keeps them: a
- * record that fails is tried again after [retryDelay], doubling up to [maxRetryDelay], and after
- * [maxAttempts] the group moves past it, leaving it in the topic, which keeps every record, for a
- * replay to read. Attempts are only counted in memory, so a restart starts them again.
+ * Kafka has no retries of its own, so each consumer keeps them: a record that fails is tried again
+ * after a delay that doubles each time, up to a limit, and after enough attempts the group moves
+ * past it, leaving it in the topic, which keeps every record, for a replay to read. Attempts are
+ * only counted in memory, so a restart starts them again.
+ *
+ * @param spec the topic's name and key
+ * @param mapping how its events are written as Avro
+ * @param connection the broker
+ * @param retryDelay how long a record that failed waits to be tried again the first time
+ * @param maxRetryDelay the longest it waits
+ * @param maxAttempts how many times it's tried before the group moves past it
+ * @param clock the time, which retries are due at
  */
 internal class KafkaEventLog<E : Any>(
     private val spec: TopicSpec<E>,
@@ -83,6 +90,7 @@ internal class KafkaEventLog<E : Any>(
     private val clock: () -> Instant = ::now
 ) : EventLog<E> {
 
+    /** The topic's own name, without the prefix */
     override val name: String = spec.name
 
     private val topic = connection.topicName(spec.name)
@@ -105,18 +113,23 @@ internal class KafkaEventLog<E : Any>(
     // Each group's consumer, which this node is one member of, and which it closes as it closes
     private val consumers = ConcurrentHashMap<String, Consumer>()
 
+    /** Sends the event to the partition its key goes to, with its type and correlation ID in its headers */
     @IgnorableReturnValue
     override suspend fun publish(event: E): LogPosition {
         val sent = connection.send(recordOf(event, currentCoroutineContext()[CorrelationId]))
         return PartitionOffset(sent.partition(), sent.offset())
     }
 
+    /** Reads a [PartitionOffset] */
     override fun positionOf(encoded: String): LogPosition = PartitionOffset.parse(encoded)
 
+    /** Finds the partition the event's key goes to, as a stream */
     override fun streamOf(event: E): String = streamOfKey(spec.key(event))
 
+    /** Finds the partition the key goes to, by the same hash as Kafka's, as a stream */
     override fun streamOfKey(key: String): String = PartitionOffset.streamOf(partitionOf(key))
 
+    /** Lists the topic's partitions, as streams */
     override fun streams(): List<String> = partitions.map { PartitionOffset.streamOf(it.partition()) }
 
     /**
@@ -137,7 +150,10 @@ internal class KafkaEventLog<E : Any>(
         return ProducerRecord(topic, partitionOf(key), key, value, headers)
     }
 
-    // Its own consumer, since a replay is rare, and the kept reader may be part way through a read
+    /**
+     * Reads the record with a consumer of its own, since a replay is rare, and the kept reader may
+     * be part way through a read.
+     */
     override suspend fun read(position: LogPosition): LogRecord<E>? =
         withContext(Dispatchers.IO) {
             val (partition, offset) = partitionOffsetOf(position)

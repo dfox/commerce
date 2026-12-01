@@ -24,17 +24,32 @@ internal object CheckoutSpec {
     private const val ACTIVE_BY_EXPIRY = "active-by-expiry"
     private const val COMPLETING = "completing"
 
-    /** Below and above the places of the open checkouts of the cart [cartId] */
-    fun openOf(cartId: String) = StateKeys.indexOf("$OPEN_BY_CART/$cartId/") to StateKeys.indexOf("$OPEN_BY_CART/$cartId/\uffff")
+    /**
+     * Finds the range of a cart's open checkouts.
+     *
+     * @param cartId the cart
+     * @return the keys below and above the places of its open checkouts
+     */
+    fun openOf(cartId: String): Pair<String, String> = StateKeys.indexOf("$OPEN_BY_CART/$cartId/") to StateKeys.indexOf("$OPEN_BY_CART/$cartId/\uffff")
 
-    /** The place among the active checkouts, by when it expires, of a checkout at [cursor] */
-    fun activePlaceOf(cursor: CheckoutCursor) = StateKeys.soonestFirst(ACTIVE_BY_EXPIRY, cursor.expiresAt, cursor.checkoutId.toString())
+    /**
+     * Finds a checkout's place among the active checkouts, by when it expires.
+     *
+     * @param cursor where the checkout is in the list
+     * @return its place
+     */
+    fun activePlaceOf(cursor: CheckoutCursor): String = StateKeys.soonestFirst(ACTIVE_BY_EXPIRY, cursor.expiresAt, cursor.checkoutId.toString())
 
+    /** Below every active checkout */
     val firstActive = StateKeys.firstOf(ACTIVE_BY_EXPIRY)
+    /** Above every active checkout */
     val lastActive = StateKeys.lastOf(ACTIVE_BY_EXPIRY)
+    /** Below every checkout being paid for */
     val firstCompleting = StateKeys.firstOf(COMPLETING)
+    /** Above every checkout being paid for */
     val lastCompleting = StateKeys.lastOf(COMPLETING)
 
+    /** How checkouts are saved */
     val spec = AggregateSpec<CheckoutEvent, Checkout>(
         name = TopicSpecs.checkouts.name,
         events = CheckoutAvro,

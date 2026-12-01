@@ -18,23 +18,54 @@ import io.dfox.commerce.infrastructure.messaging.TopicSpecs
 internal object DeadLetterSpec {
     private const val WAITING = "waiting"
 
+    /** The list of dead letters waiting from [subscription] */
     private fun waitingFrom(subscription: String) = "waiting-from/$subscription"
 
-    // A subscription's name never holds a space, so the two parts can't run together
+    /**
+     * The list of dead letters waiting from [subscription] with [key]. A subscription's name never
+     * holds a space, so the two parts can't run together.
+     */
     private fun waitingWith(subscription: String, key: String) = "waiting-with/$subscription $key"
 
+    /** The place in [list] of a dead letter at [cursor] */
     private fun placeIn(list: String, cursor: DeadLetterCursor) = StateKeys.soonestFirst(list, cursor.deadLetteredAt, cursor.deadLetterId.toString())
 
-    /** The list of those waiting from [subscription], or every one waiting if it's null */
-    fun waitingIn(subscription: String?) = subscription?.let(::waitingFrom) ?: WAITING
+    /**
+     * Names a list of dead letters waiting.
+     *
+     * @param subscription the subscription they're from, or null for every one waiting
+     * @return the list
+     */
+    fun waitingIn(subscription: String?): String = subscription?.let(::waitingFrom) ?: WAITING
 
-    /** The place of a dead letter at [cursor] in [list] */
-    fun placeOf(list: String, cursor: DeadLetterCursor) = StateKeys.indexOf(placeIn(list, cursor))
+    /**
+     * Finds a dead letter's place in a list.
+     *
+     * @param list the list, as [waitingIn] names it
+     * @param cursor where the dead letter is in the list
+     * @return its place
+     */
+    fun placeOf(list: String, cursor: DeadLetterCursor): String = StateKeys.indexOf(placeIn(list, cursor))
 
-    fun firstWith(subscription: String, key: String) = StateKeys.firstOf(waitingWith(subscription, key))
+    /**
+     * Finds the start of the dead letters waiting from a subscription with a key.
+     *
+     * @param subscription the subscription
+     * @param key the key their records were published under
+     * @return a key below every one of them
+     */
+    fun firstWith(subscription: String, key: String): String = StateKeys.firstOf(waitingWith(subscription, key))
 
-    fun lastWith(subscription: String, key: String) = StateKeys.lastOf(waitingWith(subscription, key))
+    /**
+     * Finds the end of the dead letters waiting from a subscription with a key.
+     *
+     * @param subscription the subscription
+     * @param key the key their records were published under
+     * @return a key above every one of them
+     */
+    fun lastWith(subscription: String, key: String): String = StateKeys.lastOf(waitingWith(subscription, key))
 
+    /** How dead letters are saved */
     val spec = AggregateSpec<DeadLetterEvent, DeadLetter>(
         name = TopicSpecs.deadLetters.name,
         events = DeadLetterAvro,

@@ -22,13 +22,17 @@ import kotlin.time.Instant
  * Carts saved through Kafka Streams: a save is a command, which the task that owns the cart's
  * partition checks and saves, and reads come from this node's copy of every cart in use. The copy
  * is each cart as it is, so a read replays nothing, and there are no snapshots to bring up to date.
+ *
+ * @param aggregates the aggregates' topology, which runs the saves and holds this node's copy
  */
 class StreamsCartRepository(private val aggregates: StreamsAggregates) : CartRepository {
 
     private val spec = CartSpec.spec
 
+    /** Reads the cart from this node's copy */
     override suspend fun findCart(id: CartId): Cart? = aggregates.find(spec, id.toString())
 
+    /** Reads the list of carts by when they last changed, up to the first not yet due */
     override suspend fun findDue(at: Instant, after: CartCursor?, size: Int): Page<Cart, CartCursor> {
         // Just past the cursor's place, since a range includes both ends
         val from = after?.let { cursor -> StateKeys.indexOf(CartSpec.placeOf(cursor.updatedAt, cursor.cartId.toString())) + "\u0000" }
@@ -37,9 +41,11 @@ class StreamsCartRepository(private val aggregates: StreamsAggregates) : CartRep
         return Page.of(carts.asSequence().takeWhile { it.isExpiredAt(at) }, size, CartCursor::of)
     }
 
+    /** Reads the events from the history this node's copy keeps */
     override suspend fun findEvents(cartId: CartId, fromSequenceNumber: Int): List<CartEvent> =
         aggregates.findEvents(spec, cartId.toString(), fromSequenceNumber.coerceAtLeast(0), Int.MAX_VALUE)
 
+    /** Proposes the event as a command, which the task that owns the cart's partition checks and saves */
     override suspend fun save(event: CartEvent): Result<Unit, CartRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)

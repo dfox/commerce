@@ -19,17 +19,22 @@ import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 
 /**
  * Attributes saved through Kafka Streams: a save is a command, which the task that owns the
- * attribute's partition checks and saves, and reads come from this node's copy of every attribute
+ * attribute's partition checks and saves, and reads come from this node's copy of every attribute.
+ *
+ * @param aggregates the aggregates' topology, which runs the saves and holds this node's copy
  */
 class StreamsAttributeRepository(private val aggregates: StreamsAggregates) : AttributeRepository {
 
     private val spec = AttributeSpec.spec
 
+    /** Reads the attribute from this node's copy */
     override suspend fun findById(id: AttributeId): Attribute? = aggregates.find(spec, id.toString())
 
+    /** Reads each attribute from this node's copy */
     override suspend fun findByIds(ids: Set<AttributeId>): Map<AttributeId, Attribute> =
         ids.mapNotNull { id -> aggregates.find(spec, id.toString()) }.associateBy { it.id }
 
+    /** Reads a page of the list of attributes, oldest first, from this node's copy */
     override suspend fun findPage(after: AttributeCursor?, size: Int): Page<Attribute, AttributeCursor> {
         // Just past the cursor's place, since a range includes both ends
         val from = after?.let { cursor ->
@@ -39,6 +44,7 @@ class StreamsAttributeRepository(private val aggregates: StreamsAggregates) : At
         return Page.Companion.of(attributes.asSequence(), size, AttributeCursor.Companion::of)
     }
 
+    /** Proposes the event as a command, which the task that owns the attribute's partition checks and saves */
     override suspend fun save(event: AttributeEvent): Result<Unit, AttributeRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)

@@ -51,13 +51,22 @@ import kotlin.uuid.Uuid
  * A family's products are a group in the index, which is how a listing stands for all of them, and
  * a product's document has its family's text as well as its own. So a family's events write its
  * products again, and a document's version is the product's and the family's together. Neither
- * ever goes down, so the later of two writes has the higher. Two writes can have the same one, from a product
- * and its family changing at once, and then either can be kept.
+ * ever goes down, so the later of two writes has the higher. Two writes can have the same one, from
+ * a product and its family changing at once, and then either can be kept.
  *
  * Products are never deleted, so a rebuild writes each one over the index as it is, and leaves
  * nothing behind that should have gone. It reads the whole topic on the node it was asked of, but
  * only acts on each product's creation, loading products a batch at a time, so it holds no more
  * than a batch.
+ *
+ * @param products the products topic, which the subscription follows and a rebuild reads
+ * @param families the product families topic, which the family subscription follows
+ * @param productRepository the products, as each is now
+ * @param familyRepository the families, as each is now
+ * @param index the index, which must sort by [SORTS]
+ * @param serviceLog where the subscriptions report what fails
+ * @param deadLetters where the subscriptions record an event that keeps failing
+ * @throws IllegalArgumentException if [index] doesn't sort by [SORTS]
  */
 class IndexedProductSearch(
     private val products: EventLog<ProductEvent>,
@@ -74,14 +83,17 @@ class IndexedProductSearch(
         }
     }
 
+    /** The subscription that writes each product an event changed */
     val subscription = Subscription("product-search", products, serviceLog, deadLetters) { event ->
         indexChanged(event)
     }
 
+    /** The subscription that writes each product of a family an event changed */
     val familySubscription = Subscription("product-search-families", families, serviceLog, deadLetters) { event ->
         indexFamily(event)
     }
 
+    /** Finds a page of products in the index, by the name in the language asked for */
     override suspend fun search(
         query: ProductQuery,
         filter: ProductFilter,
@@ -102,6 +114,7 @@ class IndexedProductSearch(
         )
     }
 
+    /** Finds a page of listings in the index, one for each family's group, by the name in the language asked for */
     override suspend fun searchListings(
         query: ProductQuery,
         filter: ProductFilter,
@@ -123,6 +136,7 @@ class IndexedProductSearch(
         )
     }
 
+    /** Counts each attribute's values among the products the index finds */
     override suspend fun countValues(
         query: ProductQuery,
         filter: ProductFilter,
@@ -137,6 +151,10 @@ class IndexedProductSearch(
                 .map { AttributeValueCount(valueOf(it.value), it.count) }
         }
 
+    /**
+     * Writes every product the topic has created over the index, a batch at a time, then marks the index
+     * built, and refreshes it, so the admin who asked for it sees every product as soon as it's done
+     */
     override suspend fun rebuild(): Int {
         var indexed = 0
         val created = mutableListOf<ProductId>()
@@ -152,7 +170,6 @@ class IndexedProductSearch(
         }
         indexed += indexAll(created)
         index.markBuilt()
-        // So the admin who asked for it sees every product as soon as it's done
         index.refresh()
         return indexed
     }
@@ -249,6 +266,7 @@ class IndexedProductSearch(
             IllegalStateException("${record.log} ${record.position} can't be read: ${error.reason}")
         }
 
+    /** The product whose ID an index gave */
     private fun productIdOf(id: String) = ProductId(Uuid.parse(id))
 
     /** Each attribute is a facet named by its ID, so renaming one changes nothing in the index */
@@ -259,6 +277,7 @@ class IndexedProductSearch(
                 .toSet()
         }
 
+    /** The attribute a facet is named by */
     private fun attributeIdOf(facet: String) = AttributeId(Uuid.parse(facet))
 
     /** Only products' values are indexed, so one that isn't a value means the index is corrupt */
@@ -268,14 +287,18 @@ class IndexedProductSearch(
                 IllegalStateException("The index has an attribute value a product can't have: $value, $error")
             }
 
+    /** The orders an index must keep, and how a product is placed in them */
     companion object {
         /** The orders an index must keep, for products and for listings in each language */
         val SORTS: Set<String> = SortLanguage.entries.flatMap { listOf(sortKey(it), listingSortKey(it)) }.toSet()
 
+        /** The order of products by the name in [language] */
         private fun sortKey(language: SortLanguage): String = language.locale.toLanguageTag()
 
+        /** The order of listings by the name in [language] */
         private fun listingSortKey(language: SortLanguage): String = "listing-${sortKey(language)}"
 
+        /** [product]'s key in the order by the name in [language], its SKU breaking a tie */
         private fun sortValue(product: Product, language: SortLanguage): String =
             sortValue(product.translations, product.sku.value, language)
 
@@ -283,9 +306,10 @@ class IndexedProductSearch(
         private fun sortValue(translations: ProductTranslations, tieBreak: String, language: SortLanguage): String =
             SearchText.normalize(language.nameIn(translations)) + TIE_SEPARATOR + tieBreak
 
-        // Sorts before any character a name has, so "Lamp" comes before "Lamp shade"
+        /** What comes between a name and what breaks a tie, which sorts below every character a name has */
         private const val TIE_SEPARATOR = "\u0001"
 
+        /** How many products a rebuild loads at once */
         private const val BATCH_SIZE = 100
     }
 }

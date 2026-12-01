@@ -18,11 +18,16 @@ import io.dfox.commerce.infrastructure.messaging.kafka.CommandReply
 import io.dfox.commerce.infrastructure.messaging.kafka.StateKeys
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 
-/** Orders saved through Kafka Streams, read from this node's copy of every order */
+/**
+ * Orders saved through Kafka Streams, read from this node's copy of every order.
+ *
+ * @param aggregates the aggregates' topology, which runs the saves and holds this node's copy
+ */
 class StreamsOrderRepository(private val aggregates: StreamsAggregates) : OrderRepository {
 
     private val spec = OrderSpec.spec
 
+    /** Reads a page of the list of orders, newest first, from this node's copy */
     override suspend fun findPage(after: OrderCursor?, size: Int): Page<Order, OrderCursor> {
         // Just past the cursor's place, since a range includes both ends
         val from = after?.let { cursor -> StateKeys.indexOf(OrderSpec.placeOf(cursor)) + "\u0000" } ?: OrderSpec.first
@@ -30,10 +35,13 @@ class StreamsOrderRepository(private val aggregates: StreamsAggregates) : OrderR
         return Page.of(orders.asSequence(), size, OrderCursor::of)
     }
 
+    /** Reads the order from this node's copy */
     override suspend fun findById(id: OrderId): Order? = aggregates.find(spec, id.toString())
 
+    /** Reads the order that the return's place names, from this node's copy */
     override suspend fun findByReturn(returnId: ReturnId): Order? = aggregates.findAt(spec, OrderSpec.placeOf(returnId))
 
+    /** Proposes the event as a command, which the task that owns the order's partition checks and saves */
     override suspend fun save(event: OrderEvent): Result<Unit, OrderRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)

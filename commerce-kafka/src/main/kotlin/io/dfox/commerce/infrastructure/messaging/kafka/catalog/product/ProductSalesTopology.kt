@@ -36,9 +36,9 @@ import org.apache.kafka.streams.state.Stores
 /**
  * The sales report as a Kafka Streams topology. Each partition of sales' log goes through
  * [Admit], which leaves out what changes no sales. A sale is published once, in the transaction
- * that saves the order it's from, so nothing else needs leaving out. Every
- * record goes on to a topic of one partition, so that one task counts every sale with [ProductSales],
- * since the totals and the order of the best sellers span them all. A record that changes nothing
+ * that saves the order it's from, so nothing else needs leaving out. Every record goes on to a
+ * topic of one partition, so that one task counts every sale with [ProductSales], since the totals
+ * and the order of the best sellers span them all. A record that changes nothing
  * goes on without its value, so that [Count] still writes how far through each partition of sales'
  * log the report has got, which is how a rebuild knows it has caught up. [Count] keeps its state in
  * stores that Kafka backs up, and writes each change to the report topic [build] is given. Every
@@ -46,23 +46,31 @@ import org.apache.kafka.streams.state.Stores
  *
  * Streams commits each task's place in its input, its stores and what it wrote together, in one
  * transaction, so nothing is counted twice and a node that lost a task can't write over the one
- * that has it. That's what the store-based report does by hand with positions and fencing.
+ * that has it.
  */
 internal object ProductSalesTopology {
     /** Where every node reads the report, as keyed by [ReportKeys] */
     const val REPORT_STORE = "product-sales-report"
 
-    // Each product's line, and the orders and revenue, as the counting task keeps them
+    /** The store where the counting task keeps each product's line */
     private const val LINES = "sales-lines"
+    /** The store where the counting task keeps the orders and revenue */
     private const val TOTALS = "sales-totals"
 
-    // Everything is counted by one task, so it all goes under one key
+    /** The key everything is counted under, since one task counts it all */
     private const val COUNTED_KEY = "sales"
 
-    // Which partition and offset of sales' log a record came from, as "partition:offset"
+    /** The header naming which partition and offset of sales' log a record came from, as "partition:offset" */
     private const val POSITION_HEADER = "commerce.sales-position"
 
-    /** The topology, keeping its stores as [stores] makes them: on disk, as a node keeps them, unless it says otherwise */
+    /**
+     * Builds the topology.
+     *
+     * @param salesTopic sales' log, on the broker
+     * @param reportTopic the topic the report is written to, on the broker
+     * @param stores makes each store, on disk, as a node keeps them, unless a test says otherwise
+     * @return the topology
+     */
     fun build(
         salesTopic: String,
         reportTopic: String,
@@ -131,6 +139,7 @@ internal object ProductSalesTopology {
             write(record, ReportKeys.positionOf(partition.toInt()), offset.toByteArray())
         }
 
+        /** Counts [record]'s sale or refund, and writes each line and total it changed to the report */
         private fun count(record: Record<String, ByteArray>) {
             val event = eventOf(record)
             val before = ProductSales.productsChangedBy(event)
@@ -177,10 +186,24 @@ internal object ProductSalesTopology {
             .getOrThrow { error -> IllegalStateException("A record of sales' log can't be read: ${error.reason}") }
     }
 
-    /** The report wrote every value, so one that can't be read means it's corrupt */
+    /**
+     * Reads a product's line from the report.
+     *
+     * @param bytes the line
+     * @return the line
+     * @throws IllegalStateException if it can't be read, which means the report is corrupt, since it
+     * wrote every value
+     */
     fun lineOf(bytes: ByteArray): ProductSalesLine =
         StoredProductSalesLineAvro.decode(bytes).getOrThrow { error -> IllegalStateException("A product's sales can't be read: ${error.reason}") }
 
+    /**
+     * Reads the revenue from the report.
+     *
+     * @param bytes the revenue
+     * @return the amount
+     * @throws IllegalStateException if it can't be read, which means the report is corrupt
+     */
     fun moneyOf(bytes: ByteArray): Money =
         StoredMoneyAvro.decode(bytes).getOrThrow { error -> IllegalStateException("The revenue can't be read: ${error.reason}") }
 }

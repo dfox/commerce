@@ -11,17 +11,23 @@ import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.infrastructure.messaging.kafka.CommandReply
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 
-/** Each finished restock, saved through Kafka Streams to inventory's topic, which is publishing it */
+/**
+ * Each finished restock, saved through Kafka Streams to inventory's topic, which is publishing it.
+ *
+ * @param aggregates the aggregates' topology, which runs the saves and holds this node's copy
+ */
 class StreamsRestockRepository(private val aggregates: StreamsAggregates) : RestockRepository {
 
     private val spec = RestockSpec.spec
 
+    /** Reads the restock from this node's copy */
     override suspend fun findRestock(restockId: RestockId): StockRestocked? =
         when (val restocked = aggregates.find(spec, restockId.toString())) {
             is StockRestocked -> restocked
             null -> null
         }
 
+    /** Proposes the restock as a command, which is refused if it's saved already */
     override suspend fun save(restocked: StockRestocked): Result<Unit, RestockRepositoryError> =
         when (val reply = aggregates.propose(spec, restocked)) {
             CommandReply.Accepted -> Ok(Unit)

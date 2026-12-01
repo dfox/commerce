@@ -51,7 +51,14 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.util.*
 
-/** What a shopper does: browse products, fill a cart and check it out */
+/**
+ * Serves what a shopper does: browse products, fill a cart and check it out.
+ *
+ * @param cartService for their carts
+ * @param checkoutService for checking carts out
+ * @param photoService for products' photos
+ * @param showcaseService for showcases
+ */
 fun Route.shopRoutes(
     cartService: CartService,
     checkoutService: CheckoutService,
@@ -190,6 +197,7 @@ fun Route.shopRoutes(
     }
 }
 
+/** Answers with the cart, or with what went wrong */
 private suspend fun RoutingCall.respondCart(result: Result<CartView, CartServiceError>) {
     result.mapBoth(
         success = { cart -> respond(cart.toApi(languages())) },
@@ -197,6 +205,7 @@ private suspend fun RoutingCall.respondCart(result: Result<CartView, CartService
     )
 }
 
+/** Answers with the checkout, or with what went wrong */
 private suspend fun RoutingCall.respondCheckout(result: Result<CheckoutView, CheckoutServiceError>) {
     result.mapBoth(
         success = { checkout -> respond(checkout.toApi(languages())) },
@@ -204,6 +213,7 @@ private suspend fun RoutingCall.respondCheckout(result: Result<CheckoutView, Che
     )
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondCheckoutServiceError(error: CheckoutServiceError) {
     when (error) {
         is CheckoutServiceError.CartRefused ->
@@ -229,6 +239,7 @@ private suspend fun RoutingCall.respondCheckoutServiceError(error: CheckoutServi
     }
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondCheckoutError(error: CheckoutError) {
     when (error) {
         is CheckoutNotFound ->
@@ -244,6 +255,7 @@ private suspend fun RoutingCall.respondCheckoutError(error: CheckoutError) {
     }
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondPaymentError(error: PaymentError) {
     when (error) {
         // A decline is the shopper's to fix with another card, as card processors such as Stripe
@@ -261,6 +273,7 @@ private suspend fun RoutingCall.respondPaymentError(error: PaymentError) {
     }
 }
 
+/** The error for a request to a checkout that's closed with this status */
 private fun CheckoutStatus.toClosedError(): ApiError =
     when (this) {
         CheckoutStatus.Completed -> ApiError.CheckoutCompleted
@@ -273,6 +286,7 @@ private fun CheckoutStatus.toClosedError(): ApiError =
             throw IllegalStateException("Checkout isn't closed: $this")
     }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError) {
     when (error) {
         is CartServiceError.CartRefused ->
@@ -290,6 +304,7 @@ private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError)
     }
 }
 
+/** Answers with the status and body for [error] */
 private suspend fun RoutingCall.respondCartError(error: CartError) {
     when (error) {
         is InvalidQuantity ->

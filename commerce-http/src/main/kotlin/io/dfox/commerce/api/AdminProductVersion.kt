@@ -5,8 +5,15 @@ import java.util.Locale
 import kotlin.time.Instant
 
 /**
- * One version of a product, with [name] and [description] in the language the client asked for.
- * [changes] are what's different from the version before, which is empty for the first version.
+ * One version of a product, for the admin.
+ *
+ * @property version the version
+ * @property changedAt when it was made
+ * @property sku the code the shop knows it by
+ * @property name its name, in the language the client asked for
+ * @property description its description, in the language the client asked for
+ * @property price what it cost
+ * @property changes what's different from the version before, which is empty for the first version
  */
 data class AdminProductVersion(
     val version: Int,
@@ -18,6 +25,12 @@ data class AdminProductVersion(
     val changes: List<ProductChange>
 )
 
+/**
+ * Maps a product's version for the admin.
+ *
+ * @param languages the languages the client asked for, in order of preference
+ * @return its [AdminProductVersion], with its text in the first of [languages] it has
+ */
 fun ProductVersionView.toApi(languages: List<Locale.LanguageRange>): AdminProductVersion {
     val text = product.translations.textFor(languages)
     return AdminProductVersion(

@@ -30,45 +30,102 @@ import kotlin.time.Instant
 
 /**
  * The fake payment processor's calls, on Kafka Streams. A call goes to the partition of what it's
- * about, keyed as its webhook will be, and the task that owns it answers it as [io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules]
- * says, from the records in its store, one call at a time, so calls about the same payment take
- * turns. A new webhook goes to its topic, which is the processor's record, in the same transaction
- * as the records it changes and the answer, so a call is answered and recorded once.
+ * about, keyed as its webhook will be, and the task that owns it answers it as
+ * [FakeProcessorRules][io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules] says, from
+ * the records in its store, one call at a time, so calls about the same payment take turns. A new
+ * webhook goes to its topic, which is the processor's record, in the same transaction as the
+ * records it changes and the answer, so a call is answered and recorded once.
  *
  * What the processor's reads need goes to the state topic, which every node reads: each answer,
  * each payment's capture, the authorizations still held for each payment, and each
  * authorization with what closed it.
  */
 internal object PaymentCallsTopology {
-    val name = TopicSpecs.paymentWebhooks.name
+    /** The name its commands and state topics are made from, which is the webhooks topic's */
+    val name: String = TopicSpecs.paymentWebhooks.name
 
+    /** The store where each task keeps its records */
     private fun recordsStore(name: String) = "$name-records"
 
-    fun answerOf(idempotencyKey: String) = "answer/$idempotencyKey"
+    /**
+     * Keys the answer to a call, in the state topic.
+     *
+     * @param idempotencyKey the call's idempotency key
+     * @return the key of the webhook that answered it
+     */
+    fun answerOf(idempotencyKey: String): String = "answer/$idempotencyKey"
 
-    fun captureFor(reference: String) = "capture-by-reference/$reference"
+    /**
+     * Keys a payment's capture, in the state topic.
+     *
+     * @param reference the payment's reference
+     * @return the key of its capture's webhook
+     */
+    fun captureFor(reference: String): String = "capture-by-reference/$reference"
 
-    /** Below and above the places of the authorizations still held for the payment [reference] */
-    fun heldFor(reference: String) = "held/$reference/" to "held/$reference/￿"
+    /**
+     * Finds the range of the authorizations still held for a payment, in the state topic.
+     *
+     * @param reference the payment's reference
+     * @return the keys below and above their places
+     */
+    fun heldFor(reference: String): Pair<String, String> = "held/$reference/" to "held/$reference/￿"
 
-    fun authorizationOf(authorizationId: String) = "authorization/$authorizationId"
+    /**
+     * Keys an authorization, in the state topic and a task's store.
+     *
+     * @param authorizationId the authorization's ID
+     * @return the key of its webhook
+     */
+    fun authorizationOf(authorizationId: String): String = "authorization/$authorizationId"
 
-    fun closingOf(authorizationId: String) = "closing/$authorizationId"
+    /**
+     * Keys what closed an authorization, in the state topic and a task's store.
+     *
+     * @param authorizationId the authorization's ID
+     * @return the key of its capture's or void's webhook
+     */
+    fun closingOf(authorizationId: String): String = "closing/$authorizationId"
 
+    /** The latest webhook with [key], in a task's store */
     private fun latestOf(key: String) = "latest/$key"
 
+    /** A capture, in a task's store */
     private fun captureOf(captureId: String) = "capture/$captureId"
 
+    /** How much of a capture has been refunded, in a task's store */
     private fun refundedOf(captureId: String) = "refunded/$captureId"
 
+    /**
+     * Writes a webhook for the state topic or a store.
+     *
+     * @param webhook the webhook
+     * @return its bytes, which carry their type
+     */
     fun encode(webhook: PaymentEvent): ByteArray = AvroCodec.encodeValue(PaymentWebhookAvro.toAvro(webhook))
 
+    /**
+     * Reads a webhook that [encode] wrote.
+     *
+     * @param bytes its bytes
+     * @return the webhook
+     * @throws IllegalStateException if it can't be read, which is a bug, since only a task writes them
+     */
     fun decode(bytes: ByteArray): PaymentEvent =
         AvroCodec.decodeValue(bytes)
             .andThen(PaymentWebhookAvro::fromAvro)
             .getOrThrow { error -> IllegalStateException("A payment's webhook can't be read: ${error.reason}") }
 
-    fun add(builder: StreamsBuilder, prefix: String, rules: FakeProcessorRules, clock: () -> Instant, stores: (String) -> KeyValueBytesStoreSupplier) =
+    /**
+     * Adds the processor's calls to the aggregates' topology.
+     *
+     * @param builder the topology being built
+     * @param prefix what every topic is named with
+     * @param rules how the processor answers each call
+     * @param clock the time, which a new webhook is made at
+     * @param stores makes each store
+     */
+    fun add(builder: StreamsBuilder, prefix: String, rules: FakeProcessorRules, clock: () -> Instant, stores: (String) -> KeyValueBytesStoreSupplier): Unit =
         AggregatesTopology.addCommands(builder, prefix, name, listOf(recordsStore(name)), stores) { Answer(prefix, rules, clock) }
 
     /** Answers each call, saving the webhook it sends, if it's new, and replies with the answer */
@@ -149,8 +206,10 @@ internal object PaymentCallsTopology {
             share(record, heldFor(authorized.reference).first + authorizationId, null)
         }
 
+        /** The webhook under [key] in the task's store, or null if there's none */
         private fun webhook(key: String): PaymentEvent? = store.get(key)?.let(::decode)
 
+        /** How much of [captureId] has been refunded, or null if none has */
         private fun refunded(captureId: String): Money? =
             store.get(refundedOf(captureId))?.let { bytes ->
                 StoredMoneyAvro.decode(bytes).getOrThrow { error -> IllegalStateException("$captureId's refunds can't be read: ${error.reason}") }
@@ -163,6 +222,7 @@ internal object PaymentCallsTopology {
         private fun share(record: Record<String, ByteArray>, key: String, value: ByteArray?) =
             write(record, AggregatesTopology.stateTopic(prefix, name), key, value)
 
+        /** Writes [value] under [key] to [topic], or deletes [key] there if it's null */
         private fun write(record: Record<String, ByteArray>, topic: String, key: String, value: ByteArray?, vararg headers: Pair<String, String>) =
             context.forward(AggregatesTopology.written(record, topic, key, value, *headers))
     }

@@ -12,10 +12,13 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.toJavaDuration
 
 /**
- * This node's membership of the group that picks the sweeper, on [topic], which has one
- * partition. The group assigns it to one node, which sweeps, and if that node goes, Kafka assigns
- * it to another. A Kafka consumer must poll to stay in its group, so it polls on a thread of its
- * own, and the group's rebalances run there.
+ * This node's membership of the group that picks the sweeper, on a topic with one partition. The
+ * group assigns it to one node, which sweeps, and if that node goes, Kafka assigns it to another. A
+ * Kafka consumer must poll to stay in its group, so it polls on a thread of its own, and the
+ * group's rebalances run there.
+ *
+ * @param connection the broker
+ * @param topic the topic, of one partition, whose partition the group assigns
  */
 internal class KafkaSweeper(connection: KafkaConnection, private val topic: String) : Sweeper, AutoCloseable {
 
@@ -62,12 +65,15 @@ internal class KafkaSweeper(connection: KafkaConnection, private val topic: Stri
         }
     }
 
+    /** Says whether the group has assigned this node the topic's partition */
     override fun sweepsHere(): Boolean = sweeps
 
     /**
-     * Returns once the group has first said whether this node sweeps
+     * Returns once the group has first said whether this node sweeps.
      *
-     * @throws IllegalStateException if it hasn't within [timeout], such as when the broker is unreachable
+     * @param timeout how long to wait
+     * @throws IllegalStateException if it hasn't said within [timeout], such as when the broker is
+     * unreachable
      */
     fun awaitAssignment(timeout: Duration) {
         if (!assigned.await(timeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)) {
@@ -83,6 +89,7 @@ internal class KafkaSweeper(connection: KafkaConnection, private val topic: Stri
     }
 
     private companion object {
+        /** How long each poll waits, which is how long leaving can take */
         val POLL = 500.milliseconds
     }
 }

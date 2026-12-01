@@ -6,6 +6,13 @@ import io.dfox.commerce.domain.inventory.StockLevel
 import io.dfox.commerce.service.backoffice.AdminProductView
 import kotlin.uuid.Uuid
 
+/**
+ * A product's stock, with holds that have run out counted as available.
+ *
+ * @property onHand how many the shop has
+ * @property reserved how many of them are held for reservations
+ * @property available how many can still be held or removed
+ */
 data class Stock(
     val onHand: Int,
     val reserved: Int,
@@ -13,10 +20,19 @@ data class Stock(
 )
 
 /**
- * What an admin sees of a product. [name] and [description] are for showing it, in the language
- * that the client asked for, and [translations] holds the text in every language for editing it.
- * [attributes] are in the order of their names, and [photos] in the order they show. [version] is
- * sent back with a change to it. [familyId] is the family it's in, or null if it's in none.
+ * What an admin sees of a product.
+ *
+ * @property id the product's ID
+ * @property version what a change to it sends back
+ * @property sku the code the shop knows it by
+ * @property name its name for showing it, in the language that the client asked for
+ * @property description its description for showing it, in the same language as [name]
+ * @property translations its text in every language, by language tag, for editing it
+ * @property attributes its attributes' values, in the order of the attributes' names
+ * @property price what it costs
+ * @property stock its stock
+ * @property photos its photos, in the order they show
+ * @property familyId the family it's in, or null if it's in none
  */
 data class AdminProduct(
     val id: Uuid,
@@ -33,9 +49,14 @@ data class AdminProduct(
 )
 
 /**
- * [translations] is keyed by language tag. [attributes] are each attribute's values, and an
- * attribute that isn't listed, or has no values, isn't one the product has. [price] is in the
- * store currency's main unit, such as `"19.99"`, and a JSON number is read exactly too.
+ * A request to make a product.
+ *
+ * @property sku the code the shop will know it by
+ * @property translations its text in each language, by language tag
+ * @property attributes each attribute's values, where an attribute that isn't listed, or has no
+ * values, isn't one the product has
+ * @property price what it costs, in the store currency's main unit, such as `"19.99"`, which a JSON
+ * number is read exactly as too
  */
 data class CreateProduct(
     val sku: String,
@@ -44,7 +65,14 @@ data class CreateProduct(
     val price: BigDecimal
 )
 
-/** [version] is the one that was read, and the rest are as in [CreateProduct]. */
+/**
+ * A request to change a product.
+ *
+ * @property version the product's version that was read
+ * @property translations as in [CreateProduct]
+ * @property attributes as in [CreateProduct]
+ * @property price as in [CreateProduct]
+ */
 data class UpdateProduct(
     val version: Int,
     val translations: Map<String, ProductText>,
@@ -52,10 +80,26 @@ data class UpdateProduct(
     val price: BigDecimal
 )
 
+/**
+ * A request to receive or remove a product's stock.
+ *
+ * @property quantity how many
+ */
 data class ChangeStock(val quantity: Int)
 
+/**
+ * Maps a product's stock for the admin.
+ *
+ * @return its [Stock]
+ */
 fun StockLevel.toApi(): Stock = Stock(onHand, reserved, available)
 
+/**
+ * Maps a product for the admin.
+ *
+ * @param languages the languages the client asked for, in order of preference
+ * @return its [AdminProduct], with its text for showing in the first of [languages] it has
+ */
 fun AdminProductView.toApi(languages: List<Locale.LanguageRange>): AdminProduct {
     val text = product.translations.textFor(languages)
     return AdminProduct(

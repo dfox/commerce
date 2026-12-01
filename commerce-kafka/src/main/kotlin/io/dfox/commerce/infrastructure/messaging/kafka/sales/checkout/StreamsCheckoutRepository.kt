@@ -23,21 +23,26 @@ import kotlin.time.Instant
  * Checkouts saved through Kafka Streams. The task that owns a checkout's partition checks its
  * version, which is still what lets only one request begin paying for it. Reads come from this
  * node's copy of every checkout.
+ *
+ * @param aggregates the aggregates' topology, which runs the saves and holds this node's copy
  */
 class StreamsCheckoutRepository(private val aggregates: StreamsAggregates) : CheckoutRepository {
 
     private val spec = CheckoutSpec.spec
 
-    // In the cart's partition, as its cart is, so one task holds a cart and its checkouts
+    /** Makes an ID in the cart's partition, as its cart is, so one task holds a cart and its checkouts */
     override fun newId(cartId: CartId): CheckoutId = aggregates.idWith(cartId.toString(), CheckoutId::random)
 
+    /** Reads the checkout from this node's copy */
     override suspend fun findById(id: CheckoutId): Checkout? = aggregates.find(spec, id.toString())
 
+    /** Reads the cart's open checkout from this node's copy */
     override suspend fun findOpen(cartId: CartId): Checkout? {
         val (from, to) = CheckoutSpec.openOf(cartId.toString())
         return aggregates.findBetween(spec, from, to, 1).firstOrNull()
     }
 
+    /** Reads the list of active checkouts, by when they expire, up to the first not yet due */
     override suspend fun findDue(at: Instant, after: CheckoutCursor?, size: Int): Page<Checkout, CheckoutCursor> {
         // Just past the cursor's place, since a range includes both ends
         val from = after?.let { cursor -> StateKeys.indexOf(CheckoutSpec.activePlaceOf(cursor)) + "\u0000" } ?: CheckoutSpec.firstActive
@@ -45,11 +50,12 @@ class StreamsCheckoutRepository(private val aggregates: StreamsAggregates) : Che
         return Page.of(checkouts.asSequence().takeWhile { it.isExpiredAt(at) }, size, CheckoutCursor::of)
     }
 
-    // Only a few are ever being paid for at once, so one read finds them all
+    /** Reads every checkout being paid for in one read, since only a few ever are at once */
     override suspend fun findCompleting(since: Instant): List<Checkout> =
         aggregates.findBetween(spec, CheckoutSpec.firstCompleting, CheckoutSpec.lastCompleting, Int.MAX_VALUE)
             .filter { it.isCompletingSince(since) }
 
+    /** Proposes the event as a command, which the task that owns the checkout's partition checks and saves */
     override suspend fun save(event: CheckoutEvent): Result<Unit, CheckoutRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)

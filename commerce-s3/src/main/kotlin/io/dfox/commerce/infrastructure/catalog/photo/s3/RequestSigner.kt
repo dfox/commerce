@@ -13,15 +13,27 @@ import kotlin.time.toJavaInstant
 /**
  * Signs requests to an S3 store as AWS Signature Version 4 says, which every S3-compatible store
  * checks. The request is written out in a fixed form, hashed, and signed with a key derived from
- * [secretKey] for the day, [region] and service, so a signature can't be reused for another
+ * the secret key for the day, region and service, so a signature can't be reused for another
  * request, and is only good for a few minutes either side of when it was made.
+ *
+ * @param accessKey the key that names who's signing
+ * @param secretKey the key that signs
+ * @param region the store's region, which is part of what's signed
  */
 internal class RequestSigner(
     private val accessKey: String,
     private val secretKey: String,
     private val region: String
 ) {
-    /** The headers that sign [method] to [uri] with [body], made at [at] */
+    /**
+     * Signs a request.
+     *
+     * @param method the request's method, such as "PUT"
+     * @param uri where it goes
+     * @param body what it sends, which is empty for none
+     * @param at when it's made
+     * @return the headers to send with it, which sign it
+     */
     fun headersFor(method: String, uri: URI, body: ByteArray, at: Instant): List<Pair<String, String>> {
         val time = at.toJavaInstant().atOffset(ZoneOffset.UTC)
         val dateTime = time.format(DATE_TIME)
@@ -53,7 +65,7 @@ internal class RequestSigner(
         )
     }
 
-    // The JDK's client sends the port in the Host header only when the URI has one
+    /** The Host header as the JDK's client sends it, with the port only when the URI has one */
     private fun hostOf(uri: URI): String = if (uri.port == -1) uri.host else "${uri.host}:${uri.port}"
 
     private fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)

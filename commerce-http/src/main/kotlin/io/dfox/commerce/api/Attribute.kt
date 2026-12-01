@@ -8,9 +8,12 @@ import kotlin.uuid.Uuid
 import io.dfox.commerce.domain.catalog.attribute.Attribute as DomainAttribute
 
 /**
- * An attribute, such as Color, as an admin sees it. [name] is in the language the client asked
- * for, and [names] holds it in every language, keyed by language tag, for editing it. [version] is
- * sent back with a change to it.
+ * An attribute, such as Color, as an admin sees it.
+ *
+ * @property id the attribute's ID
+ * @property version what a change to it sends back
+ * @property name its name, in the language the client asked for
+ * @property names its name in every language, keyed by language tag, for editing it
  */
 data class Attribute(
     val id: Uuid,
@@ -19,12 +22,27 @@ data class Attribute(
     val names: Map<String, String>
 )
 
-/** [names] is keyed by language tag, and needs one in English */
+/**
+ * A request to make an attribute.
+ *
+ * @property names its name in each language, keyed by language tag, which needs one in English
+ */
 data class CreateAttribute(val names: Map<String, String>)
 
-/** [version] is the one that was read, and [names] are as in [CreateAttribute] */
+/**
+ * A request to change an attribute's names.
+ *
+ * @property version the attribute's version that was read
+ * @property names as in [CreateAttribute]
+ */
 data class RenameAttribute(val version: Int, val names: Map<String, String>)
 
+/**
+ * Maps an attribute for the admin.
+ *
+ * @param languages the languages the client asked for, in order of preference
+ * @return its [Attribute], named in the first of [languages] it has
+ */
 fun DomainAttribute.toApi(languages: List<Locale.LanguageRange>): Attribute =
     Attribute(
         id = id.value,
@@ -33,9 +51,19 @@ fun DomainAttribute.toApi(languages: List<Locale.LanguageRange>): Attribute =
         names = names.byLocale.entries.associate { (locale, name) -> locale.toLanguageTag() to name }
     )
 
+/**
+ * Writes an attribute's place in a list for clients, which [attributeCursor] reads back.
+ *
+ * @return the cursor, which the client treats as opaque
+ */
 fun AttributeCursor.toApi(): String = encode("$createdAt $attributeId")
 
-/** The attribute's place in [cursor], or null if it can't be read */
+/**
+ * Reads an attribute's place in a list.
+ *
+ * @param cursor the cursor, as the client sent it
+ * @return the place, or null if it can't be read
+ */
 fun attributeCursor(cursor: String): AttributeCursor? =
     decode(cursor)?.split(" ")?.takeIf { it.size == 2 }?.let { (createdAt, attributeId) ->
         try {

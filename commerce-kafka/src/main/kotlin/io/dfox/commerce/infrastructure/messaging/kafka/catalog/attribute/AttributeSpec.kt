@@ -11,8 +11,10 @@ import io.dfox.commerce.infrastructure.messaging.kafka.StateKeys
 
 /** Attributes as commands, kept in a list oldest first, for the admin's page of them */
 internal object AttributeSpec {
+    /** The list of attributes, oldest first */
     const val OLDEST_FIRST = "oldest-first"
 
+    /** How attributes are saved */
     val spec = AggregateSpec<AttributeEvent, Attribute>(
         name = TopicSpecs.attributes.name,
         events = AttributeAvro,

@@ -15,9 +15,15 @@ import io.dfox.commerce.infrastructure.messaging.kafka.AggregateSpec
  * cart shows each product as it was when it was added, and the admin reads a product's history.
  */
 internal object ProductSpec {
-    /** The place in the list of SKUs that [sku] has, which is also the unique key it claims */
-    fun placeOf(sku: Sku) = "sku/${sku.value}"
+    /**
+     * Finds a SKU's place in the list of SKUs, which is also the unique key it claims.
+     *
+     * @param sku the SKU
+     * @return its place
+     */
+    fun placeOf(sku: Sku): String = "sku/${sku.value}"
 
+    /** How products are saved */
     val spec = AggregateSpec<ProductEvent, Product>(
         name = TopicSpecs.products.name,
         events = ProductAvro,

@@ -42,19 +42,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.withContext
 
 /**
  * The aggregates whose saves go through Kafka Streams as commands, as each node runs them, which
- * each Streams repository, and the fake payment processor, is built on. Every
- * node runs the same topology, [AggregatesTopology], on Kafka Streams. A save on any node sends
+ * each Streams repository, and the fake payment processor, is built on.
+ *
+ * Every node runs the same topology, [AggregatesTopology], on Kafka Streams. A save on any node sends
  * its command to the partition its aggregate's key goes to, and waits for the reply. It then waits
- * until this node's copy of the aggregate shows it, so a read straight after it sees the change,
- * as it would have from the store. What runs the topology is the runner [runnerFor] makes, which
- * for a node is Kafka Streams on the broker, with topics named from [prefix] in [partitions] partitions,
- * and its stores as [stores] makes them. Each save and payment call is timed on [meters].
+ * until this node's copy of the aggregate shows it, so a read straight after it sees the change, as
+ * it would have from the store. Each save and payment call is timed.
  */
 class StreamsAggregates internal constructor(
     private val prefix: String,
@@ -67,6 +64,16 @@ class StreamsAggregates internal constructor(
     runnerFor: (topology: Topology, names: List<String>) -> CommandRunner
 ) : AutoCloseable {
 
+    /**
+     * Runs the topology on Kafka Streams on the broker.
+     *
+     * @param config where the broker is, and how many partitions the topics have
+     * @param stateDirectory where Kafka Streams keeps its stores on this node
+     * @param waitLimit how long a save waits for its reply, and for this node's copy to show it
+     * @param clock the time, which the payment processor's webhooks are made at
+     * @param meters where saves and payment calls are timed, which records nothing unless a node hands
+     * in a registry
+     */
     constructor(
         config: KafkaConfig,
         stateDirectory: Path = createTempDirectory("commerce-aggregates"),
@@ -94,9 +101,11 @@ class StreamsAggregates internal constructor(
     }
 
     /**
-     * Starts running the topology, in [scope], and returns once this node's saves can be answered.
-     * From then on, [meters] also show how many dead letters are waiting, which every node reads
-     * from its own copy, so each gives the same number.
+     * Starts running the topology, and returns once this node's saves can be answered. From then on,
+     * the meters also show how many dead letters are waiting, which every node reads from its own copy,
+     * so each gives the same number.
+     *
+     * @param scope the scope it runs in
      */
     suspend fun start(scope: CoroutineScope) {
         runner.start(scope)
@@ -104,12 +113,15 @@ class StreamsAggregates internal constructor(
     }
 
     /**
-     * Sends [event] as a command and waits for its reply, and if it was saved, until this node's
-     * copy shows it. One that conflicts waits until this node's copy shows the version it
-     * conflicted with, so a caller that reads the aggregate to see what beat it finds it.
+     * Sends an event as a command and waits for its reply, and if it was saved, until this node's copy
+     * shows it. One that conflicts waits until this node's copy shows the version it conflicted with, so
+     * a caller that reads the aggregate to see what beat it finds it.
      *
-     * @throws IllegalStateException if no reply comes in time, since the command may or may not
-     * have been saved, which only a person can sort out
+     * @param spec the aggregate's spec
+     * @param event the event the save proposes
+     * @return the reply
+     * @throws IllegalStateException if no reply comes in time, since the command may or may not have
+     * been saved, which only a person can sort out
      */
     internal suspend fun <E : Any, S : Any> propose(spec: AggregateSpec<E, S>, event: E): CommandReply {
         val started = System.nanoTime()
@@ -132,9 +144,12 @@ class StreamsAggregates internal constructor(
     }
 
     /**
-     * Sends [command] to be run on its aggregate and waits for its reply, and if it saved an
-     * event, until this node's copy shows it
+     * Sends a command to be run on its aggregate and waits for its reply, and if it saved an event,
+     * until this node's copy shows it.
      *
+     * @param command the aggregate's command spec
+     * @param change the command
+     * @return the reply
      * @throws IllegalStateException if no reply comes in time, as for [propose]
      */
     internal suspend fun <C : Any, S : Any> handle(command: CommandSpec<C, *, S>, change: C): CommandReply {
@@ -149,9 +164,11 @@ class StreamsAggregates internal constructor(
     }
 
     /**
-     * Sends [call] to the payment processor, and waits for its answer, and until this node's copy
-     * of its records shows it
+     * Sends a call to the payment processor, and waits for its answer, and until this node's copy of
+     * its records shows it.
      *
+     * @param call the call
+     * @return the processor's answer
      * @throws IllegalStateException if no answer comes in time, as for [propose]
      */
     internal suspend fun call(call: ProcessorCall): ProcessorAnswer {
@@ -177,11 +194,22 @@ class StreamsAggregates internal constructor(
             .publishPercentileHistogram()
             .register(meters)
 
-    /** The payment processor's record under [key], as this node's copy has it, or null if there's none */
+    /**
+     * Finds one of the payment processor's records in this node's copy.
+     *
+     * @param key the record's key
+     * @return the webhook, or null if there's none
+     */
     internal fun findWebhook(key: String): PaymentEvent? = stateOf(PaymentCallsTopology.name).get(key)?.let(
         PaymentCallsTopology::decode)
 
-    /** The payment processor's records under the keys from [from] to [to], in order */
+    /**
+     * Finds a range of the payment processor's records in this node's copy.
+     *
+     * @param from the first key
+     * @param to the last key
+     * @return the webhooks under the keys between them, in order
+     */
     internal fun findWebhooks(from: String, to: String): List<PaymentEvent> =
         stateOf(PaymentCallsTopology.name).range(from, to).use { webhooks ->
             webhooks.asSequence().map { webhook -> PaymentCallsTopology.decode(webhook.value) }.toList()
@@ -200,32 +228,50 @@ class StreamsAggregates internal constructor(
     private suspend fun <S : Any> awaitVersion(spec: AggregateSpec<*, S>, key: String, version: Int) =
         await("$key to be at $version") { (find(spec, key)?.let(spec.versionOf) ?: -1) >= version }
 
-    /** The aggregate with [key], as this node's copy has it, or null if there's none */
+    /**
+     * Finds an aggregate in this node's copy.
+     *
+     * @param spec the aggregate's spec
+     * @param key the aggregate's key
+     * @return the aggregate, or null if there's none
+     */
     internal fun <S : Any> find(spec: AggregateSpec<*, S>, key: String): S? =
         stateOf(spec.name).get(StateKeys.aggregateOf(key))?.let { bytes ->
             spec.state.decode(bytes).getOrThrow { error -> IllegalStateException("$key can't be read: ${error.reason}") }
         }
 
-    /** The aggregate at [place] in one of [spec]'s lists, or null if none is there */
+    /**
+     * Finds the aggregate at a place in one of its lists, in this node's copy.
+     *
+     * @param spec the aggregate's spec
+     * @param place the place
+     * @return the aggregate, or null if none is there
+     */
     internal fun <S : Any> findAt(spec: AggregateSpec<*, S>, place: String): S? =
         stateOf(spec.name).get(StateKeys.indexOf(place))?.let { key -> find(spec, String(key)) }
 
-    /** The aggregate with [key] as it was at [version], for one that keeps its history, or null if it never was */
+    /**
+     * Finds an aggregate as it was, for one that keeps its history, in this node's copy.
+     *
+     * @param spec the aggregate's spec
+     * @param key the aggregate's key
+     * @param version the version
+     * @return the aggregate at that version, or null if it never was
+     */
     internal fun <S : Any> findVersion(spec: AggregateSpec<*, S>, key: String, version: Int): S? =
         stateOf(spec.name).get(StateKeys.versionOf(key, version))?.let { bytes ->
             spec.state.decode(bytes).getOrThrow { error -> IllegalStateException("$key at $version can't be read: ${error.reason}") }
         }
 
-    internal fun <E : Any> findAll(spec: AggregateSpec<E, *>): Flow<E> =
-        stateOf(spec.name).all().use { events ->
-            events.asSequence().map { event ->
-                AvroCodec.decodeValue(event.value)
-                    .andThen(spec.events::fromAvro)
-                    .getOrThrow { error -> IllegalStateException("${event.key} can't be read: ${error.reason}") }
-            }.asFlow()
-        }
-
-    /** [key]'s events from [from] to [to], in order, for one that keeps its history. Empty if it has none. */
+    /**
+     * Finds an aggregate's events, for one that keeps its history, in this node's copy.
+     *
+     * @param spec the aggregate's spec
+     * @param key the aggregate's key
+     * @param from the first sequence number
+     * @param to the last sequence number
+     * @return the events between them, in order, or an empty list if it has none
+     */
     internal fun <E : Any> findEvents(spec: AggregateSpec<E, *>, key: String, from: Int, to: Int): List<E> =
         stateOf(spec.name).range(StateKeys.eventOf(key, from), StateKeys.eventOf(key, to)).use { events ->
             events.asSequence().map { event ->
@@ -236,24 +282,45 @@ class StreamsAggregates internal constructor(
         }
 
     /**
-     * An ID from [random] whose key goes to the same partition as [key], so that the task that
-     * checks [key] is the one that saves it. About one ID in as many as there are partitions does.
+     * Makes an ID whose key goes to the same partition as another key, so that the task that checks
+     * that key is the one that saves it. About one ID in as many as there are partitions does, so it
+     * makes IDs until one does.
+     *
+     * @param key the key to share a partition with
+     * @param random makes an ID
+     * @return the first ID that shares its partition
      */
     internal fun <I : Any> idWith(key: String, random: () -> I): I {
         val partition = partitionOf(key)
         return generateSequence(random).first { id -> partitionOf(id.toString()) == partition }
     }
 
-    // The same hash as the producer's, and the log's, so a key's commands and events share a partition number
+    /**
+     * The partition [key] goes to, by the same hash as the producer's, and the log's, so a key's
+     * commands and events share a partition number
+     */
     private fun partitionOf(key: String): Int = Utils.toPositive(Utils.murmur2(key.toByteArray())) % partitions
 
-    /** Every count [spec]'s aggregates are in, by name. One with none in it isn't there. */
+    /**
+     * Finds every count an aggregate's tasks keep, in this node's copy.
+     *
+     * @param spec the aggregate's spec
+     * @return each count by name, leaving out any with none in it
+     */
     internal fun findCounts(spec: AggregateSpec<*, *>): Map<String, Int> =
         stateOf(spec.name).range(StateKeys.countOf(""), StateKeys.countOf("\uffff")).use { counts ->
             counts.asSequence().associate { count -> count.key.removePrefix(StateKeys.countOf("")) to String(count.value).toInt() }
         }
 
-    /** Up to [limit] of the aggregates at places in [spec]'s lists from [from] to [to], in order */
+    /**
+     * Finds the aggregates at places in a range of one of its lists, in this node's copy.
+     *
+     * @param spec the aggregate's spec
+     * @param from the first place
+     * @param to the last place
+     * @param limit the most to find
+     * @return the aggregates, in the order of their places
+     */
     internal fun <S : Any> findBetween(spec: AggregateSpec<*, S>, from: String, to: String, limit: Int): List<S> {
         val keys = stateOf(spec.name).range(from, to).use { places ->
             places.asSequence().take(limit).map { place -> String(place.value) }.toList()
@@ -261,6 +328,7 @@ class StreamsAggregates internal constructor(
         return keys.mapNotNull { key -> find(spec, key) }
     }
 
+    /** This node's copy of [name]'s state topic */
     private fun stateOf(name: String): ReadOnlyKeyValueStore<String, ByteArray> = runner.stateOf(name)
 
     /** Waits up to [limit] until [done], which can block, checking again every [CHECK_EVERY] */
@@ -274,9 +342,11 @@ class StreamsAggregates internal constructor(
         }
     }
 
+    /** Stops running the topology on this node */
     override fun close() = runner.close()
 
     private companion object {
+        /** How often a wait checks again */
         val CHECK_EVERY = 10.milliseconds
 
         /** How long a save took, from sending its command until this node's copy shows it */

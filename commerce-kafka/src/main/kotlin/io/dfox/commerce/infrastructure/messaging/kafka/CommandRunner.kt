@@ -9,12 +9,29 @@ import org.apache.kafka.streams.state.ReadOnlyKeyValueStore
  * topology and hands back the reply, and gives this node's copy of each state topic.
  */
 internal interface CommandRunner : AutoCloseable {
-    /** Starts running the topology, in [scope], and returns once commands can be answered */
+    /**
+     * Starts running the topology, and returns once commands can be answered.
+     *
+     * @param scope the scope it runs in
+     */
     suspend fun start(scope: CoroutineScope)
 
-    /** Sends [value] to the commands of what's [name]d, keyed by [key], with [headers], and waits for its reply */
+    /**
+     * Sends a command and waits for its reply.
+     *
+     * @param name the aggregate's name, such as "carts"
+     * @param key the aggregate's key
+     * @param value the command
+     * @param headers the record's headers, such as its correlation ID
+     * @return the reply
+     */
     suspend fun send(name: String, key: String, value: ByteArray, headers: List<Pair<String, String>>): CommandReply
 
-    /** This node's copy of what's [name]d's state topic */
+    /**
+     * Gives this node's copy of an aggregate's state topic.
+     *
+     * @param name the aggregate's name
+     * @return the copy, keyed as [StateKeys] says
+     */
     fun stateOf(name: String): ReadOnlyKeyValueStore<String, ByteArray>
 }

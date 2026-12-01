@@ -19,19 +19,27 @@ import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 
 /**
  * Showcases saved through Kafka Streams: a save is a command, which the task that owns the
- * showcase's partition checks and saves, and reads come from this node's copy of every showcase
+ * showcase's partition checks and saves, and reads come from this node's copy of every showcase.
+ *
+ * @param aggregates the aggregates' topology, which runs the saves and holds this node's copy
  */
 class StreamsShowcaseRepository(private val aggregates: StreamsAggregates) : ShowcaseRepository {
 
     private val spec = ShowcaseSpec.spec
 
-    // In the name's partition, so the task that checks the name is the one that saves the showcase
+    /** Makes an ID in the name's partition, so the task that checks the name is the one that saves the showcase */
     override fun newId(name: ShowcaseName): ShowcaseId = aggregates.idWith(name.value, ShowcaseId::random)
 
+    /** Reads the showcase from this node's copy */
     override suspend fun findById(id: ShowcaseId): Showcase? = aggregates.find(spec, id.toString())
 
+    /** Reads the showcase that the name's place names, from this node's copy */
     override suspend fun findByName(name: ShowcaseName): Showcase? = aggregates.findAt(spec, ShowcaseSpec.placeOf(name))
 
+    /**
+     * Proposes the event as a command, which the task that owns the showcase's partition checks and
+     * saves, along with a new showcase's name being unique.
+     */
     override suspend fun save(event: ShowcaseEvent): Result<Unit, ShowcaseRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)
