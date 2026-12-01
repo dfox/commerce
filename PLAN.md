@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#108**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#109**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -36,34 +36,6 @@ Statuses were first given when this file was made from the README's list of gaps
 - **Decisions**, if any have been made.
 
 ## In progress
-
-### #107. Documentation read in phases
-
-**In progress** · Documentation
-
-The README and `docs/` have grown large, and the design is hard to follow because it's mixed in with how Kafka, OpenSearch and SeaweedFS do it. The README's list of concepts wasn't tied to its design decisions, and many of the docs' tables are reference for one class each, which reads better beside the code.
-
-**Decisions**
-
-- *2026-12-01:* The README is the first phase: each concept it covers has a section with the design decisions that show it, in place of the separate list and "Design at a glance".
-- *2026-12-01:* "Consistency without distributed transactions" is a concept of its own, holding the decisions about holds, expiry, locking and the source of truth, and the comparison of orchestration with choreography.
-- *2026-12-01:* Functional programming, parse don't validate, railway oriented programming and error handling are one concept.
-- *2026-12-01:* The docs go in subfolders by phase: `docs/design/`, which describes the design without naming a broker or a server, `docs/infrastructure/`, one document for each adapter, such as `kafka.md`, and `docs/operating/`, for building, testing, running and measuring.
-- *2026-12-01:* The API docs are published to GitHub Pages, at https://dfox.github.io/commerce/, by a workflow on each push to `main`.
-- *2026-12-01:* Dokka generates the API docs from KDoc. Tables that describe one class each move into that class's KDoc, and the docs link to the generated pages.
-
-**Steps**
-
-- [x] README: a section for each concept, with its design decisions
-- [x] Move the docs into `design/`, `infrastructure/` and `operating/`, and fix every link to them, including `PLAN.md`, `CLAUDE.md` and code comments
-- [x] `docs/infrastructure/kafka.md` and `kafka-streams.md`, from what `processes.md`, `cluster.md`, `events.md`, `domain.md`, `concurrency.md` and the README say about Kafka, leaving the design in place
-- [x] `docs/infrastructure/opensearch.md`, from `search.md`
-- [x] `docs/infrastructure/seaweedfs.md`, from `domain.md`, with the seeded photos moved to `cluster.md`
-- [x] Fold `docs/testing.md` into `build-and-test.md`, as "Testing a layer at a time"
-- [x] Add Dokka to `build-logic`, and say in `build-and-test.md` how to generate the docs
-- [ ] Publish the API docs to GitHub Pages, from the Docs workflow, once Pages is turned on for the repository with GitHub Actions as its source
-- [ ] Move tables that describe one class each into KDoc, and link to the generated pages
-- [ ] Update the README's reading list and `CLAUDE.md` to the new layout
 
 ### #91. Test coverage close to 100%
 
@@ -451,3 +423,13 @@ The cart and availability only refresh after the user's own actions or on page l
 **To confirm** · Build
 
 It may be because `commerce-app` applies the Ktor plugin and `commerce-http` the Node plugin, so each subproject gets its own plugin classpath *(inferred)*. Nothing has broken from it so far.
+
+### Documentation
+
+#### #108. Two documents each list every topic
+
+**Open** · Documentation
+
+[Topics](docs/design/processes.md#topics) in `processes.md` lists the topics by kind, with their keys and readers, and [Every change goes to a topic](docs/design/events.md#every-change-goes-to-a-topic) in `events.md` lists them again, with what writes each. A new topic has to be added to both, and they can drift apart.
+
+**Direction.** Keep one table, probably in `events.md` with both what writes and what reads each topic, and have `processes.md` link to it.

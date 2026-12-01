@@ -47,7 +47,11 @@ class InventoryService(
             .recoverIf({ error -> error is StockAlreadyReturned }) { }
             .mapError(::InventoryRefused)
 
-    /** Committing a committed reservation does nothing, so this is safe to repeat */
+    /**
+     * Committing a committed reservation does nothing, so this is safe to repeat. A paid checkout's
+     * reservation is pinned, which can't be released or expire, so it's still there to commit
+     * however late this comes, such as from a dead letter's replay.
+     */
     private suspend fun commit(event: CheckoutPaid): Result<Unit, InventoryServiceError> =
         inventory.commit(event.reservationId, clock())
             .map { }

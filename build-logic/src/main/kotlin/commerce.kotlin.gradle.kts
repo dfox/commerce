@@ -31,6 +31,8 @@ dokka {
         failOnWarning = true
     }
     dokkaSourceSets.configureEach {
+        // Each module's page says what it is and what's in it
+        includes.from("module.md")
         // Much of what the docs explain is internal, such as KafkaEventLog and the topologies
         documentedVisibilities(VisibilityModifier.Public, VisibilityModifier.Protected, VisibilityModifier.Internal)
         sourceLink {

@@ -28,3 +28,5 @@ jobs:
       - run: ./gradlew check
       # The whole application on Kafka, OpenSearch and SeaweedFS, which check leaves out
       - run: ./gradlew integrationTest
+      # The API docs, which fail on a KDoc link that doesn't resolve, and which nothing else builds
+      - run: ./gradlew :dokkaGenerate

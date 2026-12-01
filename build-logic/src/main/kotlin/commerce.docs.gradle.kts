@@ -1,4 +1,4 @@
-// Gathers every module's API docs into one site, which the Docs workflow publishes to GitHub Pages
+// Gathers every module's API docs into one site, to browse locally
 plugins {
     id("org.jetbrains.dokka")
 }

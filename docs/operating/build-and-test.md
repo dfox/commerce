@@ -18,9 +18,9 @@ The build is also cached. Parallel builds, the build cache and the configuration
 
 ## API docs
 
-The documents in `docs/` explain the design, and the code's own KDoc explains each class. Dokka turns the KDoc into a site, the [API docs](https://dfox.github.io/commerce/), which the documents link to when a reader wants the detail of one class. Every module applies Dokka through `commerce.kotlin`, and the root project gathers them with `commerce.docs`, so `./gradlew dokkaGenerate` writes the whole site to `build/dokka/html`. The Docs workflow publishes it to GitHub Pages on every push to `main`.
+The documents in `docs/` explain the design, and the code's own KDoc explains each class. When a document needs the detail of one class, it links to the class's source file, where the KDoc is. Dokka also turns the KDoc into a site you can browse. Every module applies Dokka through `commerce.kotlin`, and the root project gathers them with `commerce.docs`, so `./gradlew dokkaGenerate` writes the whole site to `build/dokka/html`, and you open its `index.html`. It isn't published anywhere, since the repository is private.
 
-Internal declarations are documented as well as public ones, since much of what the documents explain, such as `KafkaEventLog` and the topologies, is internal to its module. The classes generated from the Avro IDL are left out, since the IDL is their documentation. Each declaration links to its source on GitHub. A KDoc link that doesn't resolve fails the build, as a compiler warning does, so a renamed parameter can't leave a link pointing nowhere.
+Internal declarations are documented as well as public ones, since much of what the documents explain, such as `KafkaEventLog` and the topologies, is internal to its module. The classes generated from the Avro IDL are left out, since the IDL is their documentation. Each declaration links to its source on GitHub. A KDoc link that doesn't resolve fails the build, as a compiler warning does, so a renamed parameter can't leave a link pointing nowhere. CI builds the site on every change, after the integrated suite, so that's caught before it's merged.
 
 ## Working on the frontend
 

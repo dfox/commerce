@@ -41,7 +41,7 @@ The first build downloads Gradle, the dependencies, Node and perhaps a JDK, so i
 | `./gradlew check` | Run every module's tests, the architecture rules and the frontend's tests and type check. The tests of the modules that implement Kafka, OpenSearch and SeaweedFS start them in Docker, so Docker must be running |
 | `./gradlew integrationTest` | Run the whole application on every server, every endpoint included, which `check` leaves out. See [Build and test](docs/operating/build-and-test.md#the-integrated-suite) |
 | `./gradlew build` | Build the project |
-| `./gradlew dokkaGenerate` | Write the [API docs](https://dfox.github.io/commerce/) from the code's KDoc to `build/dokka/html`. CI publishes them to GitHub Pages. See [Build and test](docs/operating/build-and-test.md#api-docs) |
+| `./gradlew dokkaGenerate` | Write the API docs from the code's KDoc to `build/dokka/html`, to open in a browser. See [Build and test](docs/operating/build-and-test.md#api-docs) |
 
 Gradle builds the frontend itself. If you're working on the frontend, [Build and test](docs/operating/build-and-test.md) explains how.
 
@@ -156,22 +156,24 @@ A shop is easy to reason about with one shopper. Simulated shoppers show what ha
 
 Layering rules tend to erode when the only thing holding them up is convention. Sooner or later someone imports a repository into a route because it's the quickest fix. So the application is split into Gradle modules, and each layer can only use what its build file declares. If a layer reaches for something it shouldn't, the build fails.
 
-| Module | Packages | Depends on |
+| Module | What it is | Depends on |
 |---|---|---|
-| `commerce-validation` | `validation`: validation functions and their errors | `kotlin-result` |
-| `commerce-core` | `domain`: aggregates, events, errors, and repository and payment interfaces<br>`service`: `CartService`, `CheckoutService`, `AdminService` | `commerce-validation`, `kotlin-result`, coroutines |
-| `commerce-messaging` | `infrastructure.messaging`: the broker-neutral port, `EventLog` and `EventConsumer`, and what runs on it: `Topics`, the subscriptions, dead letters and `TopicServiceLog`. Its test fixtures hold `EventLogContract`, which every log must pass | `commerce-core`, Jackson |
-| `commerce-avro` | `infrastructure.avro`: events and stored state as Avro, from the IDL in `src/main/avro`, with each schema's history and `AvroCodec` | `commerce-messaging`, Avro |
-| `commerce-fakepayments` | `infrastructure.payments.fake`: `FakeProcessorRules`, how the fake payment processor answers each call, from the `PaymentRecords` its processor keeps | `commerce-core`, `commerce-avro` |
-| `commerce-kafka` | `infrastructure.messaging.kafka`: `KafkaTopics`, a `KafkaEventLog` for each topic, `StreamsAggregates`, which runs the aggregates that have moved to Kafka Streams as commands, so far every aggregate, a `StreamsXRepository` for each, such as `StreamsCartRepository`, and `StreamsPaymentProcessor`, the fake payment processor answering its calls through Streams, which `Dependencies` builds on it, and `StreamsProductSalesReport`, the sales report on Kafka Streams. Its test fixtures hold `TestLogs`, which gives a test its own topics and the aggregates' topology | `commerce-messaging`, `commerce-avro`, `commerce-fakepayments`, Kafka, Kafka Streams |
-| `commerce-search` | `infrastructure.search`: the `SearchIndex` port, where read models keep documents to be searched, and `SearchText`, which every index reads text with. Its test fixtures hold `SearchIndexContract`, which every index must pass | coroutines |
-| `commerce-opensearch` | `infrastructure.search.opensearch`: `OpenSearchIndex`, the search index on OpenSearch, spoken to over its REST API, which `OPENSEARCH_URL` locates. Its test fixtures hold `OpenSearchTestServer` | `commerce-search`, Jackson |
-| `commerce-s3` | `infrastructure.catalog.photo.s3`: `S3PhotoStore`, where photos' files are kept, on SeaweedFS or any store that speaks S3, signing its own requests, which `S3_URL` locates. Its test fixtures hold `S3TestServer` | `commerce-core` |
-| `commerce-http` | `http`: routes and serialization<br>`api`: wire types and domain-to-wire mapping<br>the React frontend's build | `commerce-core`, Ktor, Jackson |
-| `commerce-infrastructure` | `infrastructure`: periodic jobs, and `IndexedProductSearch`, which keeps products in a search index | `commerce-messaging`, `commerce-search` |
-| `commerce-shoppers` | `shoppers`: simulated shoppers and an admin who use the shop over HTTP, for a demo or a stress test, and the report of how it kept up | `commerce-http`, for its wire types, Ktor's client |
-| `commerce-seed` | `seed`: `Seeder`, which seeds the shop through the repositories, and what it seeds, `Fixtures` and `Catalog`, with the placeholder photos it draws | `commerce-infrastructure`, Jackson |
-| `commerce-app` | `Dependencies`, `EventLogger`, `main`, and the integrated suite, which tests them all together on every server | All of the above, Netty, logback, Jackson |
+| [`commerce-validation`](commerce-validation/module.md) | Validation functions and their errors | `kotlin-result` |
+| [`commerce-core`](commerce-core/module.md) | The domain and the services, with no framework or infrastructure | `commerce-validation`, `kotlin-result`, coroutines |
+| [`commerce-messaging`](commerce-messaging/module.md) | The broker-neutral messaging port, and the topics, subscriptions and dead letters that run on it | `commerce-core`, Jackson |
+| [`commerce-avro`](commerce-avro/module.md) | Events and stored state as Avro, with each schema's history | `commerce-messaging`, Avro |
+| [`commerce-fakepayments`](commerce-fakepayments/module.md) | How the fake payment processor answers each call | `commerce-core`, `commerce-avro` |
+| [`commerce-kafka`](commerce-kafka/module.md) | The event logs on Kafka, and the aggregates, payment calls and sales report on Kafka Streams | `commerce-messaging`, `commerce-avro`, `commerce-fakepayments`, Kafka, Kafka Streams |
+| [`commerce-search`](commerce-search/module.md) | The search index port, and how text is matched | coroutines |
+| [`commerce-opensearch`](commerce-opensearch/module.md) | The search index on OpenSearch | `commerce-search`, Jackson |
+| [`commerce-s3`](commerce-s3/module.md) | The photo store on SeaweedFS, or any store that speaks S3 | `commerce-core` |
+| [`commerce-http`](commerce-http/module.md) | The routes, the wire types and the React frontend's build | `commerce-core`, Ktor, Jackson |
+| [`commerce-infrastructure`](commerce-infrastructure/module.md) | The periodic jobs and the product search | `commerce-messaging`, `commerce-search` |
+| [`commerce-shoppers`](commerce-shoppers/module.md) | Simulated shoppers and an admin, for a demo or a stress test | `commerce-http`, for its wire types, Ktor's client |
+| [`commerce-seed`](commerce-seed/module.md) | What the shop is seeded with, and the `Seeder` that saves it | `commerce-infrastructure`, Jackson |
+| [`commerce-app`](commerce-app/module.md) | `Dependencies`, `EventLogger`, `main`, and the integrated suite | All of the above, Netty, logback, Jackson |
+
+Each module's `module.md` says what's in it, and is its page in the [API docs](docs/operating/build-and-test.md#api-docs).
 
 The most important module is `commerce-core`, because it holds the business logic, and it has no framework or infrastructure at all. It can't log, use Ktor, see how a repository is implemented or schedule work. It only uses coroutines because its functions suspend and its events are flows. The one place it reads the clock is `now()` in `service/Clock.kt`.
 

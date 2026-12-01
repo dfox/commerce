@@ -1,4 +1,5 @@
-// The event logs on Kafka, with events written as Avro
+// The event logs on Kafka, and the aggregates, the fake payment processor's calls and the sales
+// report on Kafka Streams
 plugins {
     id("commerce.kotlin")
     `java-test-fixtures`
