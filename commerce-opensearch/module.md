@@ -4,4 +4,4 @@
 
 # Package io.dfox.commerce.infrastructure.search.opensearch
 
-The search index on OpenSearch, which keeps what `SearchText` makes as keyword fields and compares them as they are.
+The search index on OpenSearch, which reads each language's text with OpenSearch's analyzers for it.

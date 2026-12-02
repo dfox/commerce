@@ -37,6 +37,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import java.util.Locale
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -60,6 +61,7 @@ class IndexedProductSearchTest {
     private val familyRepository = mockk<ProductFamilyRepository>()
     private val index = mockk<SearchIndex>(relaxed = true)
     private val serviceLog = mockk<ServiceLog>(relaxed = true)
+    private val spanishLocale = Locale.forLanguageTag("es")
     private val color = AttributeId.random()
     // Where each record is in the topic, which no test here reads
     private val position = mockk<LogPosition>()
@@ -147,7 +149,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun `a product is written as a document found by its SKU names and descriptions with its values as facets`() = runBlocking {
+    fun `a product is written as a document found by its SKU and its names and descriptions in each language with its values as facets`() = runBlocking {
         val (created, lamp) = product(
             sku = "LAMP-1",
             english = "Desk lamp",
@@ -162,8 +164,8 @@ class IndexedProductSearchTest {
         assertEquals(lamp.id.toString(), document.id)
         assertEquals(0L, document.version)
         assertEquals(listOf("LAMP-1"), document.keywords)
-        assertEquals(setOf("Desk lamp", "Lámpara"), document.text.toSet())
-        assertEquals(setOf("A product", "Un producto"), document.body.toSet())
+        assertEquals(mapOf(Locale.ENGLISH to listOf("Desk lamp"), spanishLocale to listOf("Lámpara")), document.text)
+        assertEquals(mapOf(Locale.ENGLISH to listOf("A product"), spanishLocale to listOf("Un producto")), document.body)
         assertEquals(mapOf(color.toString() to setOf("Blue")), document.facets)
         assertEquals(IndexedProductSearch.SORTS, document.sortKeys.keys)
     }
@@ -212,7 +214,7 @@ class IndexedProductSearchTest {
         val document = indexed(created).single()
 
         assertEquals(1L, document.version)
-        assertEquals(listOf("Floor lamp"), document.text)
+        assertEquals(mapOf(Locale.ENGLISH to listOf("Floor lamp")), document.text)
     }
 
     @Test
@@ -320,8 +322,8 @@ class IndexedProductSearchTest {
         assertEquals(family.id.toString(), document.group)
         // The product's version and the family's, which are both 1
         assertEquals(2L, document.version)
-        assertEquals(listOf("Lead, Black", "Dog Lead"), document.text)
-        assertEquals(listOf("A product", "For dogs"), document.body)
+        assertEquals(mapOf(Locale.ENGLISH to listOf("Lead, Black", "Dog Lead")), document.text)
+        assertEquals(mapOf(Locale.ENGLISH to listOf("A product", "For dogs")), document.body)
         assertEquals("lead, black\u0001LEAD-BLK", document.sortKeys["en"])
         assertEquals("dog lead\u0001${family.id}", document.sortKeys["listing-en"])
         assertEquals(mapOf(color.toString() to setOf("Black")), document.facets)
@@ -428,7 +430,10 @@ class IndexedProductSearchTest {
 
         assertEquals(2, search.rebuild())
 
-        assertEquals(setOf(listOf("Desk lamp"), listOf("Armchair")), written.captured.map { it.text }.toSet())
+        assertEquals(
+            setOf(mapOf(Locale.ENGLISH to listOf("Desk lamp")), mapOf(Locale.ENGLISH to listOf("Armchair"))),
+            written.captured.map { it.text }.toSet()
+        )
         coVerifyCalled { index.markBuilt() }
         coVerifyCalled { index.refresh() }
     }

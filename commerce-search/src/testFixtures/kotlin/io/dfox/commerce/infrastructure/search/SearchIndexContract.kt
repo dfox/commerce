@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.search
 
+import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,7 +21,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun `finds a document by the start of a word ignoring case and accents`() = runBlocking {
-        put(document("1", text = listOf("Lámpara de mesa")))
+        put(document("1", text = spanish("Lámpara de mesa")))
 
         assertEquals(listOf("1"), find("LAMP"))
         assertEquals(listOf("1"), find("mesa"))
@@ -29,22 +30,22 @@ abstract class SearchIndexContract {
 
     @Test
     fun `each word of the query must start a word of the text`() = runBlocking {
-        put(document("1", text = listOf("Desk lamp")))
+        put(document("1", text = english("Desk lamp")))
 
         assertEquals(listOf("1"), find("la de"))
         assertEquals(emptyList(), find("desk chair"))
     }
 
     @Test
-    fun `the words can come from any of a documents texts`() = runBlocking {
-        put(document("1", text = listOf("Desk lamp", "Lámpara de escritorio")))
+    fun `the words can come from any of a documents texts in any language`() = runBlocking {
+        put(document("1", text = english("Desk lamp") + spanish("Lámpara de escritorio")))
 
         assertEquals(listOf("1"), find("desk lámpara"))
     }
 
     @Test
     fun `a keyword matches when the whole query starts it`() = runBlocking {
-        put(document("1", keywords = listOf("LAMP-001"), text = listOf("Desk lamp")))
+        put(document("1", keywords = listOf("LAMP-001"), text = english("Desk lamp")))
 
         assertEquals(listOf("1"), find("lamp-00"))
         assertEquals(emptyList(), find("001"))
@@ -61,7 +62,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun `a query with no words only matches keywords`() = runBlocking {
-        putAll(listOf(document("1", keywords = listOf("-X")), document("2", text = listOf("anything"))))
+        putAll(listOf(document("1", keywords = listOf("-X")), document("2", text = english("anything"))))
 
         assertEquals(listOf("1"), find("-"))
     }
@@ -70,9 +71,9 @@ abstract class SearchIndexContract {
     fun `a document the query only matches by its body comes after those it matches by text`() = runBlocking {
         putAll(
             listOf(
-                document("1", text = listOf("Reading light"), body = listOf("A lamp for your bedside")),
-                document("2", text = listOf("Desk lamp")),
-                document("3", text = listOf("Chair"), body = listOf("Sits under a lamp"))
+                document("1", text = english("Reading light"), body = english("A lamp for your bedside")),
+                document("2", text = english("Desk lamp")),
+                document("3", text = english("Chair"), body = english("Sits under a lamp"))
             )
         )
 
@@ -81,7 +82,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun `a body matches the start of a word ignoring case and accents`() = runBlocking {
-        put(document("1", body = listOf("Cuatro LÁMPARAS")))
+        put(document("1", body = spanish("Cuatro LÁMPARAS")))
 
         assertEquals(listOf("1"), find("lampara"))
         assertEquals(emptyList(), find("ampara"))
@@ -89,7 +90,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun `a short word only matches a whole word of a body`() = runBlocking {
-        putAll(listOf(document("1", body = listOf("Fits a tv")), document("2", body = listOf("Two lamps"))))
+        putAll(listOf(document("1", body = english("Fits a tv")), document("2", body = english("Two lamps"))))
 
         assertEquals(listOf("1"), find("tv"))
         assertEquals(emptyList(), find("tw"))
@@ -97,17 +98,32 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun `stop words never match a body`() = runBlocking {
-        put(document("1", body = listOf("The lamp you'll keep, de verdad")))
+    fun `a language's stop words never match its body`() = runBlocking {
+        putAll(listOf(document("1", body = english("The lamp for you")), document("2", body = spanish("La lámpara de verdad"))))
 
         assertEquals(emptyList(), find("the"))
-        assertEquals(emptyList(), find("de ll"))
-        assertEquals(listOf("1"), find("the lamp"))
+        assertEquals(emptyList(), find("de la"))
+        assertEquals(listOf("1", "2"), find("the lamp"))
+    }
+
+    @Test
+    fun `a word matches another form of it by its language's stems`() = runBlocking {
+        putAll(
+            listOf(
+                document("1", text = english("Desk lamp")),
+                document("2", text = spanish("Lámpara")),
+                document("3", body = english("Holds a book"))
+            )
+        )
+
+        assertEquals(listOf("1"), find("lamps"))
+        assertEquals(listOf("2"), find("lámparas"))
+        assertEquals(listOf("3"), find("books"))
     }
 
     @Test
     fun `a body match can take some words from the text`() = runBlocking {
-        put(document("1", text = listOf("Desk lamp"), body = listOf("Brass and glass")))
+        put(document("1", text = english("Desk lamp"), body = english("Brass and glass")))
 
         assertEquals(listOf("1"), find("brass lamp"))
         assertEquals(emptyList(), find("brass chair"))
@@ -115,7 +131,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun `pages run from the text matches on to the body matches`() = runBlocking {
-        putAll((1..4).map { id -> if (id % 2 == 0) document("$id", text = listOf("lamp")) else document("$id", body = listOf("lamp")) })
+        putAll((1..4).map { id -> if (id % 2 == 0) document("$id", text = english("lamp")) else document("$id", body = english("lamp")) })
 
         val first = index.find("lamp", BY_NAME, after = null, limit = 2)
         val second = index.find("lamp", BY_NAME, first.next, limit = 2)
@@ -143,7 +159,7 @@ abstract class SearchIndexContract {
 
     @Test
     fun `reads a page at a time from after the last one's place`() = runBlocking {
-        putAll((1..5).map { document("$it", text = listOf("lamp")) } + document("6", text = listOf("chair")))
+        putAll((1..5).map { document("$it", text = english("lamp")) } + document("6", text = english("chair")))
 
         val first = index.find("lamp", BY_NAME, after = null, limit = 2)
         val second = index.find("lamp", BY_NAME, first.next, limit = 2)
@@ -165,9 +181,9 @@ abstract class SearchIndexContract {
 
     @Test
     fun `a later version replaces a document and moves it in the order`() = runBlocking {
-        putAll(listOf(document("1", text = listOf("Desk lamp")), document("2")))
+        putAll(listOf(document("1", text = english("Desk lamp")), document("2")))
 
-        put(document("1", version = 1, text = listOf("Floor lamp"), sortKeys = keys("key 3")))
+        put(document("1", version = 1, text = english("Floor lamp"), sortKeys = keys("key 3")))
 
         assertEquals(emptyList(), find("desk"))
         assertEquals(listOf("1"), find("floor"))
@@ -176,9 +192,9 @@ abstract class SearchIndexContract {
 
     @Test
     fun `an earlier version is passed over`() = runBlocking {
-        put(document("1", version = 2, text = listOf("Floor lamp")))
+        put(document("1", version = 2, text = english("Floor lamp")))
 
-        put(document("1", version = 1, text = listOf("Desk lamp")))
+        put(document("1", version = 1, text = english("Desk lamp")))
 
         assertEquals(listOf("1"), find("floor"))
         assertEquals(emptyList(), find("desk"))
@@ -186,9 +202,9 @@ abstract class SearchIndexContract {
 
     @Test
     fun `the same version is written again so a rebuild can rewrite it`() = runBlocking {
-        put(document("1", version = 1, text = listOf("Desk lamp")))
+        put(document("1", version = 1, text = english("Desk lamp")))
 
-        put(document("1", version = 1, text = listOf("Floor lamp")))
+        put(document("1", version = 1, text = english("Floor lamp")))
 
         assertEquals(listOf("1"), find("floor"))
         assertEquals(emptyList(), find("desk"))
@@ -255,9 +271,9 @@ abstract class SearchIndexContract {
     fun `filters and text narrow the search together`() = runBlocking {
         putAll(
             listOf(
-                document("1", text = listOf("Desk lamp"), facets = mapOf(COLOR to setOf("Blue"))),
-                document("2", text = listOf("Desk chair"), facets = mapOf(COLOR to setOf("Blue"))),
-                document("3", text = listOf("Desk lamp"), facets = mapOf(COLOR to setOf("Red")))
+                document("1", text = english("Desk lamp"), facets = mapOf(COLOR to setOf("Blue"))),
+                document("2", text = english("Desk chair"), facets = mapOf(COLOR to setOf("Blue"))),
+                document("3", text = english("Desk lamp"), facets = mapOf(COLOR to setOf("Red")))
             )
         )
 
@@ -300,8 +316,8 @@ abstract class SearchIndexContract {
     fun `counts only the documents the text matches`() = runBlocking {
         putAll(
             listOf(
-                document("1", text = listOf("Desk lamp"), facets = mapOf(COLOR to setOf("Blue"))),
-                document("2", text = listOf("Chair"), facets = mapOf(COLOR to setOf("Red")))
+                document("1", text = english("Desk lamp"), facets = mapOf(COLOR to setOf("Blue"))),
+                document("2", text = english("Chair"), facets = mapOf(COLOR to setOf("Red")))
             )
         )
 
@@ -312,8 +328,8 @@ abstract class SearchIndexContract {
     fun `counts the documents the text matches by their body`() = runBlocking {
         putAll(
             listOf(
-                document("1", body = listOf("A lamp"), facets = mapOf(COLOR to setOf("Blue"))),
-                document("2", body = listOf("A chair"), facets = mapOf(COLOR to setOf("Red")))
+                document("1", body = english("A lamp"), facets = mapOf(COLOR to setOf("Blue"))),
+                document("2", body = english("A chair"), facets = mapOf(COLOR to setOf("Red")))
             )
         )
 
@@ -380,8 +396,8 @@ abstract class SearchIndexContract {
     fun `a group is found by the document that matches`() = runBlocking {
         putAll(
             listOf(
-                member("1", "lead", text = listOf("Lead, black"), facets = mapOf(COLOR to setOf("Black"))),
-                member("2", "lead", text = listOf("Lead, red"), facets = mapOf(COLOR to setOf("Red")))
+                member("1", "lead", text = english("Lead, black"), facets = mapOf(COLOR to setOf("Black"))),
+                member("2", "lead", text = english("Lead, red"), facets = mapOf(COLOR to setOf("Red")))
             )
         )
 
@@ -420,10 +436,10 @@ abstract class SearchIndexContract {
         putAll(
             (1..4).flatMap { group ->
                 listOf(
-                    member("$group-text", "group $group", text = listOf("lamp")),
-                    member("$group-body", "group $group", body = listOf("A lamp"))
+                    member("$group-text", "group $group", text = english("lamp")),
+                    member("$group-body", "group $group", body = english("A lamp"))
                 )
-            } + (5..7).map { group -> member("$group-body", "group $group", body = listOf("A lamp")) }
+            } + (5..7).map { group -> member("$group-body", "group $group", body = english("A lamp")) }
         )
 
         val pages = groupedPages("lamp", size = 2)
@@ -476,8 +492,8 @@ abstract class SearchIndexContract {
     private fun member(
         id: String,
         group: String,
-        text: List<String> = emptyList(),
-        body: List<String> = emptyList(),
+        text: Map<Locale, List<String>> = emptyMap(),
+        body: Map<Locale, List<String>> = emptyMap(),
         facets: Map<String, Set<String>> = emptyMap()
     ) = document(
         id,
@@ -503,10 +519,10 @@ abstract class SearchIndexContract {
         id: String,
         version: Long = 0,
         keywords: List<String> = emptyList(),
-        text: List<String> = emptyList(),
+        text: Map<Locale, List<String>> = emptyMap(),
         sortKeys: Map<String, String> = keys("key $id"),
         facets: Map<String, Set<String>> = emptyMap(),
-        body: List<String> = emptyList()
+        body: Map<Locale, List<String>> = emptyMap()
     ) = SearchDocument(
         id,
         version,
@@ -518,6 +534,10 @@ abstract class SearchIndexContract {
     )
 
     private fun keys(key: String) = mapOf(BY_NAME to key, BY_PRICE to key)
+
+    private fun english(vararg texts: String) = mapOf(Locale.ENGLISH to texts.toList())
+
+    private fun spanish(vararg texts: String) = mapOf(Locale.forLanguageTag("es") to texts.toList())
 
     protected companion object {
         const val BY_NAME = "by-name"

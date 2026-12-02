@@ -20,6 +20,7 @@ import io.dfox.commerce.domain.catalog.product.ProductEvent
 import io.dfox.commerce.domain.catalog.product.ProductJoinedFamily
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.catalog.published.ProductText
 import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.infrastructure.messaging.DeadLetterRecorder
 import io.dfox.commerce.infrastructure.messaging.EventLog
@@ -28,7 +29,6 @@ import io.dfox.commerce.infrastructure.messaging.Subscription
 import io.dfox.commerce.infrastructure.search.SearchCursor
 import io.dfox.commerce.infrastructure.search.SearchDocument
 import io.dfox.commerce.infrastructure.search.SearchIndex
-import io.dfox.commerce.infrastructure.search.SearchText
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.catalog.search.AttributeValueCount
@@ -38,6 +38,8 @@ import io.dfox.commerce.service.catalog.search.ProductFilter
 import io.dfox.commerce.service.catalog.search.ProductQuery
 import io.dfox.commerce.service.catalog.search.ProductSearch
 import io.dfox.commerce.service.catalog.search.SortLanguage
+import java.text.Normalizer
+import java.util.Locale
 import kotlin.uuid.Uuid
 
 /**
@@ -247,8 +249,8 @@ class IndexedProductSearch(
             id = product.id.toString(),
             version = product.version.toLong() + (family?.version ?: 0),
             keywords = listOf(product.sku.value),
-            text = translations.flatMap { it.byLocale.values }.map { it.name },
-            body = translations.flatMap { it.byLocale.values }.map { it.description },
+            text = byLocale(translations) { it.name },
+            body = byLocale(translations) { it.description },
             facets = facetsOf(product.attributes.byAttribute),
             sortKeys = SortLanguage.entries.associate { language ->
                 sortKey(language) to sortValue(product, language)
@@ -259,6 +261,13 @@ class IndexedProductSearch(
             group = joined?.id?.toString() ?: product.id.toString()
         )
     }
+
+    /** What [part] picks from each of [translations]' text, in each locale, where several have one */
+    private fun byLocale(translations: List<ProductTranslations>, part: (ProductText) -> String): Map<Locale, List<String>> =
+        translations.flatMap { it.byLocale.entries }.groupBy(
+            keySelector = { (locale, _) -> locale },
+            valueTransform = { (_, text) -> part(text) }
+        )
 
     /** Every reader knows products' events, so a record that can't be read means the log is corrupt */
     private fun eventOf(record: LogRecord<ProductEvent>): ProductEvent =
@@ -304,7 +313,21 @@ class IndexedProductSearch(
 
         /** By the name in [language], then [tieBreak] */
         private fun sortValue(translations: ProductTranslations, tieBreak: String, language: SortLanguage): String =
-            SearchText.normalize(language.nameIn(translations)) + TIE_SEPARATOR + tieBreak
+            normalize(language.nameIn(translations)) + TIE_SEPARATOR + tieBreak
+
+        /**
+         * [name] without its case and accents, and with compatibility characters such as `ﬁ` spelled
+         * out, so that `Lámpara` sorts with `lampara`. Case is folded without a locale, so it's the
+         * same on every machine.
+         */
+        private fun normalize(name: String): String =
+            Normalizer.normalize(name, Normalizer.Form.NFKD)
+                .replace(ACCENTS, "")
+                .lowercase(Locale.ROOT)
+                .trim()
+
+        /** The marks that decomposing a letter leaves, such as an accent */
+        private val ACCENTS = Regex("\\p{M}+")
 
         /** What comes between a name and what breaks a tie, which sorts below every character a name has */
         private const val TIE_SEPARATOR = "\u0001"

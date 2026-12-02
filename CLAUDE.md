@@ -22,7 +22,7 @@ The rules here come from the code, `README.md` and `docs/`, `SourceRulesTest.kt`
 > | `commerce-avro` | `infrastructure.avro`: events and stored state as Avro | `commerce-messaging`, Avro |
 > | `commerce-fakepayments` | `infrastructure.payments.fake`: the fake payment processor's rules, and the `PaymentRecords` they read | `commerce-core`, `commerce-avro` |
 > | `commerce-kafka` | `infrastructure.messaging.kafka`: the log on Kafka, the aggregates saved as commands on Kafka Streams, the fake payment processor's calls on Kafka Streams, and the sales report on Kafka Streams | `commerce-messaging`, `commerce-avro`, `commerce-fakepayments` |
-> | `commerce-search` | `infrastructure.search`: the `SearchIndex` port that read models are searched through, and `SearchText` | coroutines |
+> | `commerce-search` | `infrastructure.search`: the `SearchIndex` port that read models are searched through | coroutines |
 > | `commerce-opensearch` | `infrastructure.search.opensearch`: the search index on OpenSearch | `commerce-search`, Jackson |
 > | `commerce-s3` | `infrastructure.catalog.photo.s3`: the photo store on an S3-compatible store, such as SeaweedFS | `commerce-core` |
 > | `commerce-infrastructure` | `infrastructure`: periodic jobs, the product search | `commerce-messaging`, `commerce-search` |

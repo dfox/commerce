@@ -60,8 +60,9 @@ for group in $groups; do
   kafka kafka-consumer-groups.sh --delete --group "$group"
 done
 
-echo "Deleting the OpenSearch index commerce-products"
-compose exec -T opensearch curl -s -o /dev/null -X DELETE localhost:9200/commerce-products
+# Every index the search has had, so one from before a change of its shape goes too
+echo "Deleting the OpenSearch indexes commerce-products*"
+compose exec -T opensearch curl -s -o /dev/null -X DELETE "localhost:9200/commerce-products*"
 
 # The photos belong to products that are being cleared, and seeding makes new ones
 echo "Deleting the photos' bucket commerce-photos"

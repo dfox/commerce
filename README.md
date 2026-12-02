@@ -164,7 +164,7 @@ Layering rules tend to erode when the only thing holding them up is convention. 
 | [`commerce-avro`](commerce-avro/module.md) | Events and stored state as Avro, with each schema's history | `commerce-messaging`, Avro |
 | [`commerce-fakepayments`](commerce-fakepayments/module.md) | How the fake payment processor answers each call | `commerce-core`, `commerce-avro` |
 | [`commerce-kafka`](commerce-kafka/module.md) | The event logs on Kafka, and the aggregates, payment calls and sales report on Kafka Streams | `commerce-messaging`, `commerce-avro`, `commerce-fakepayments`, Kafka, Kafka Streams |
-| [`commerce-search`](commerce-search/module.md) | The search index port, and how text is matched | coroutines |
+| [`commerce-search`](commerce-search/module.md) | The search index port | coroutines |
 | [`commerce-opensearch`](commerce-opensearch/module.md) | The search index on OpenSearch | `commerce-search`, Jackson |
 | [`commerce-s3`](commerce-s3/module.md) | The photo store on SeaweedFS, or any store that speaks S3 | `commerce-core` |
 | [`commerce-http`](commerce-http/module.md) | The routes, the wire types and the React frontend's build | `commerce-core`, Ktor, Jackson |

@@ -10,9 +10,15 @@ There can be several nodes, and each node's search subscription only handles the
 
 `OpenSearchIndex` talks to OpenSearch's REST API with the JDK's `HttpClient`, rather than through a client library, so every request is plain to see in the code.
 
-## Matching without OpenSearch's analysis
+## Reading each language
 
-OpenSearch would normally analyse text itself, with its own idea of words, and probably stemming too. We don't let it. Each document is written with the words `SearchText` made, as keyword fields that OpenSearch compares exactly, and a search is a prefix query on them. That gives up stemming and scoring by relevance, and in return which products a search finds is decided by `SearchText`, in our own code, where you can see it.
+OpenSearch reads text with analyzers. An analyzer splits text into words, then runs them through filters, each of which changes the words or drops some. `OpenSearchIndex` sets up its own analyzers when it makes the index. Every one splits words with OpenSearch's standard tokenizer, lowercases them and folds their accents away, so `Lámpara` and `LAMPARA` are the same word. A language's filters come in between: English and Spanish each have a stop filter with OpenSearch's list of their stop words, and a stemmer, `english` for English and `light_spanish` for Spanish, which only cuts off endings such as plurals. The stop words and stems are made before the accents go, since Spanish's list has "más" in it, not "mas".
+
+The text and the body each have a field for English, one for Spanish, and one for every other language, which has no stop words or stemmer. A locale goes in its language's field, so `es-MX` text is read as Spanish. You can see what any of them makes of some text by asking OpenSearch's `_analyze` API with the analyzer's name, such as `es-body-stems`.
+
+Stems and typing don't get along. A shopper who types `lampara` has typed all of "Lámpara", but the Spanish stemmer turns "Lámpara" into `lampar`, which `lampara` isn't the start of. So each field is kept twice. Its main field keeps the start of every word, from an `edge_ngram` filter, so "lamp" is kept as `l`, `la`, `lam` and `lamp`, and a word typed is compared with those whole. A `stems` field beside it keeps each word's stem, and the word typed is stemmed the same way. A word of a description keeps only starts of at least three letters, along with the whole word, which is how a short word such as `tv` only matches a whole word.
+
+A search builds its query word by word, splitting what was typed at its spaces. Each word is a `match` query on every field, and only has to match one, so the words of a query can come from different names and languages. A word with no letter or digit is dropped before it's sent, since an analyzer makes nothing of it. A stop word leaves a `match` on a body's field with nothing to look for. There it's told to match everything, with `zero_terms_query`, so a stop word never stops a product being found by its description, and a separate clause asks that at least one word matches a description, so a query of only stop words finds nothing that way. A SKU is still a keyword field, compared whole by a prefix query, with a normalizer that lowercases it and folds its accents.
 
 Ranks still use OpenSearch's scores, but only as constants. Each way of matching is a `constant_score` query that scores its rank, they're put together in a `dis_max`, which takes the best rather than adding them up, and the list is sorted by score, then by the order's key.
 
@@ -38,9 +44,9 @@ A count is of listings, not products, so each value counts the distinct groups a
 
 The search is rebuilt when a node starts, unless the index says it has been built, as [Building it again](../design/search.md#building-it-again) explains. `OpenSearchIndex` keeps that mark in the index mapping's `_meta`, where no query sees it.
 
-OpenSearch in `compose.yaml` has no volume, since the index holds nothing the products topic doesn't. If its container is removed, the next start builds the index again from the topic. `./reset.sh` deletes the index along with the topics, since a rebuild only writes, and an index kept across a reset would still find the products from before it.
+OpenSearch in `compose.yaml` has no volume, since the index holds nothing the products topic doesn't. If its container is removed, the next start builds the index again from the topic. `./reset.sh` deletes the index along with the topics, since a rebuild only writes, and an index kept across a reset would still find the products from before it. It deletes every index whose name starts `commerce-products`, so one left from before a change of shape goes too.
 
-An index changes shape as the search learns new things. An index built before documents had groups has another mark for being built, so the next start builds it again. An index made before attributes or descriptions were searched gets the new field the next time it's used, since the mapping is added to each time. Its documents have no facets, or can't be found by their descriptions, until they're written again, by a change or by a rebuild.
+An index changes shape as the search learns new things. A new field can be added to an index that's there, since the mapping is added to each time it's used, and its documents have nothing in the field until they're written again, by a change or by a rebuild. A field's type or analyzer can't change, though, and nor can the analyzers themselves. So the index's name, `commerce-products-2` unless `OpenSearchConfig` says otherwise, has a number that goes up with each such change. The next start finds no index by the new name, makes it, and builds it from the topic. The old one is left until a reset.
 
 ## Tests
 

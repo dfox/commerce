@@ -5,10 +5,10 @@ package io.dfox.commerce.infrastructure.search
  * finding one needn't read them all. It's built from a topic, which stays the record of truth, so
  * it can be thrown away and built again.
  *
- * Text is matched by [SearchText] here rather than by the server's own analysis, so that every
- * index finds the same documents for the same query, in the same order. That gives up stemming and
- * scoring by relevance. Instead, a document ranks higher if the query matches its keywords or
- * text than if it needs its body, and documents that rank the same are in the order asked for.
+ * Each index reads text by its own rules for each language, such as which words are its stop words
+ * and how its plurals end, so two indexes needn't find quite the same documents. They don't score
+ * them by relevance, though. A document ranks higher if the query matches its keywords or text
+ * than if it needs its body, and documents that rank the same are in the order asked for.
  *
  * Documents are never removed, since nothing kept in one is ever deleted.
  */
@@ -46,11 +46,14 @@ interface SearchIndex {
      *
      * A blank [text] matches every document, at [TEXT_RANK]. Otherwise a document matches at
      * [TEXT_RANK] if the whole of [text] starts one of its [SearchDocument.keywords], or if each of
-     * the words of [text] starts a word of its [SearchDocument.text]. If not, it matches at
-     * [BODY_RANK] if [text] has words other than stop words, and each of those starts a word of its
-     * text or matches a word of its [SearchDocument.body], as [SearchText.matchesBodyWord] says.
-     * All of it ignores case and accents. A document matches [filters] if, for each facet, it has
-     * one of the facet's values, and a facet given no values doesn't narrow anything.
+     * the words of [text], where it has spaces, matches a word of its [SearchDocument.text], by the
+     * word's start or by another form of it, such as its plural. If not, it matches at
+     * [BODY_RANK] if each word of [text] matches a word of its text or of its
+     * [SearchDocument.body], or is a stop word, and one word matches its body. A word of a body
+     * is only matched by its start if what was typed has at least [MIN_BODY_PREFIX] letters. All of
+     * it ignores case and accents. A word with no letter or digit, such as `-`, matches nothing
+     * but a keyword. A document matches [filters] if, for each facet, it has one of the facet's
+     * values, and a facet given no values doesn't narrow anything.
      *
      * If it's [grouped], it gives one of each group's documents that match, at the best rank any of
      * them has, and a group that one page gave is never given again by a later one. Which of them
@@ -101,12 +104,18 @@ interface SearchIndex {
     /** Records that the index has been built from everything, which it keeps until it's thrown away */
     suspend fun markBuilt()
 
-    /** The ranks a document can match at */
+    /** The ranks a document can match at, and the shortest start of a word of a body that matches */
     companion object {
         /** The rank of a document that a query matches by its keywords or text */
         const val TEXT_RANK = 2
 
         /** The rank of a document that a query only matches with the help of its body */
         const val BODY_RANK = 1
+
+        /**
+         * The fewest letters that match the start of a word of a body, such as `pan` in `pans`. A
+         * shorter word, such as `tv`, must be the whole word, or almost every body would match.
+         */
+        const val MIN_BODY_PREFIX = 3
     }
 }
