@@ -374,9 +374,9 @@ A node now answers 503 until its Kafka Streams and sales report run, so nothing 
 
 **Open** · Frontend
 
-Once on 2026-11-30, the shop's products failed to load while the cart was still loading, and the shop stayed that way until the page was reloaded. It couldn't be made to happen again, so the cause isn't known. The likeliest is a node that's still starting, which answers the shop's own requests with an empty 503 and `Retry-After: 5`, as [Cluster](docs/operating/cluster.md) describes, though that doesn't explain why the cart came up when the products didn't. Whatever the cause, nothing reads a list again after its first load fails: `usePages`, `usePagedList` and `useLoad` keep the error until an action or a reload. The status in the error band, such as "(503)", would say which it was.
+Once on 2026-11-30, the shop's products failed to load while the cart was still loading, and the shop stayed that way until the page was reloaded. It couldn't be made to happen again, so the cause isn't known. The likeliest was a node that was still starting, which answers with an empty 503, and `apiFetch` now waits as its `Retry-After` says and asks again for a read, so that cause is handled. A list whose first load fails any other way, such as a network error or a 500, still keeps the error until an action or a reload, since `usePages`, `usePagedList` and `useLoad` never read it again. The status in the error band, such as "(503)", would say which it was if it happens again.
 
-**Direction.** If it's the 503, `apiFetch` could wait as `Retry-After` says and ask again, a few times and only for reads, since a 503 for a POST can be a payment the processor refused as unavailable. That fixes every request in one place, where retrying in each list would also retry errors that won't go away.
+**Direction.** Wait for it to happen again and read the status. A list that offered to try again, beside its error, would cover any cause without retrying an error that won't go away.
 
 #### #82. A photo that's uploaded but never added stays in the store
 
