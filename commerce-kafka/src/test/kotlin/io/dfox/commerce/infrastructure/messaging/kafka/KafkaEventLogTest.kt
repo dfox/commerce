@@ -17,6 +17,12 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import org.apache.kafka.clients.producer.ProducerRecord
+import com.github.michaelbull.result.Ok
+import io.dfox.commerce.infrastructure.messaging.LogPosition
+import io.dfox.commerce.infrastructure.messaging.LogRecord
+import io.dfox.commerce.infrastructure.messaging.PartitionOffset
+import io.mockk.mockk
+import kotlin.test.assertNull
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
@@ -175,6 +181,41 @@ class KafkaEventLogTest : EventLogContract() {
 
         assertNotNull(before.read(position)?.event?.getError())
         assertEquals(TestMessage("a", "a1"), after.read(position)?.event?.unwrap())
+    }
+
+    @Test
+    fun `a record with no value arrives as an empty record`() = runBlocking {
+        val log = log(topicName)
+
+        connection.send(ProducerRecord<String, ByteArray>(connection.topicName(topicName), "a", null))
+
+        assertEquals(EventDecodeFailed("Empty record"), log.readAll().toList().single().event.getError())
+    }
+
+    @Test
+    fun `a position past the end of its partition has no record`() = runBlocking {
+        val log = log(topicName)
+        val position = log.publish(TestMessage("a", "a1")) as PartitionOffset
+
+        assertNull(log.read(PartitionOffset(position.partition, position.offset + 100)))
+    }
+
+    @Test
+    fun `a position from another kind of log is a bug`() = runBlocking {
+        val log = log(topicName)
+        val foreign = LogRecord(log.name, mockk<LogPosition>(), "a", Ok(TestMessage("a", "a1")), correlationId = null)
+
+        val _ = assertFailsWith<IllegalArgumentException> { log.read(foreign.position) }
+        val _ = assertFailsWith<IllegalStateException> { log.consumer("test").acknowledge(foreign) }
+    }
+
+    @Test
+    fun `a consumer that holds no partitions yet passes over a record it's asked to try again`() = runBlocking {
+        val log = log(topicName)
+        val record = LogRecord(log.name, PartitionOffset(0, 0), "a", Ok(TestMessage("a", "a1")), correlationId = null)
+
+        // It joins its group and is given partitions on its first poll
+        assertNull(log.consumer("test").retryLater(record, "Refused"))
     }
 
     /** Simulates a reader that doesn't know a record's schema, as an older version wouldn't */

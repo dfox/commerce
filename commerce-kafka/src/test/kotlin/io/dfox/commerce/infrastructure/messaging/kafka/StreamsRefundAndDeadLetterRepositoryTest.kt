@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterAlreadyExists
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterNotFound
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterVersionConflict
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.minutes
@@ -96,5 +99,19 @@ class StreamsRefundAndDeadLetterRepositoryTest {
         assertEquals(mapOf("stock" to 1), deadLetters.countWaiting())
         assertEquals(newer.deadLetterId, deadLetters.findOldestWaiting("stock", "a")?.id)
         assertEquals(5, deadLettersLog.readAll().toList().size)
+    }
+
+    @Test
+    fun `a dead letter saved twice, one that isn't there, or a change to an older version is refused`() = runBlocking {
+        val deadLetters = StreamsDeadLetterRepository(node())
+        val created = deadLettered(deadLetters, "stock", key = "a", minutesAfter = 1)
+        val unknown = deadLettered(deadLetters, "stock", key = "b", minutesAfter = 2)
+        deadLetters.save(created).unwrap()
+        val replayed = DeadLetter.applyCreate(created).replayed(at).unwrap()
+        deadLetters.save(replayed).unwrap()
+
+        assertEquals(DeadLetterAlreadyExists(created.deadLetterId), deadLetters.save(created).getError())
+        assertEquals(DeadLetterNotFound(unknown.deadLetterId), deadLetters.save(DeadLetter.applyCreate(unknown).replayed(at).unwrap()).getError())
+        assertEquals(DeadLetterVersionConflict(created.deadLetterId, 1, 1), deadLetters.save(replayed).getError())
     }
 }

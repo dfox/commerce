@@ -12,6 +12,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.toList
 import org.apache.kafka.common.config.ConfigResource
 import org.apache.kafka.common.config.TopicConfig
+import io.dfox.commerce.infrastructure.messaging.TopicSpec
+import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import org.apache.kafka.clients.admin.NewTopic
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.withTimeoutOrNull
@@ -108,5 +113,20 @@ class KafkaTopicsTest {
         assertEquals("-1", retentionOf("carts", expected = "-1"))
         val week = 7.days.inWholeMilliseconds.toString()
         assertEquals(week, retentionOf("operations", expected = week))
+    }
+
+    @Test
+    fun `a topic with another number of partitions stops the application opening`() {
+        // As a broker would have it if the number of partitions changed without a reset
+        KafkaTestBroker.connection.admin.createTopics(listOf(NewTopic(config.prefix + TopicSpecs.sales.name, 1, 1))).all().get()
+
+        val error = assertFailsWith<IllegalStateException> { KafkaTopics.open(config, reset = false) }
+
+        assertTrue(error.message.orEmpty().contains("has 1 partitions, where every topic needs ${config.partitions}"), error.message)
+    }
+
+    @Test
+    fun `a topic that isn't one of the application's has no mapping`() {
+        val _ = assertFailsWith<IllegalArgumentException> { KafkaTopics.mappingOf(TopicSpec<String>("nothing") { it }) }
     }
 }

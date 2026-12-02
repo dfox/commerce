@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.awaitAll
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -244,6 +245,30 @@ abstract class EventLogContract {
         val read = log.readAll(streams = { it == stream }).toList()
 
         assertEquals(messages.filter { log.streamOf(it) == stream }.map { it.key }, read.map { it.key })
+    }
+
+    @Test
+    fun `every stream a record can go to is listed`() = runBlocking {
+        val messages = ('a'..'z').map { key -> TestMessage(key.toString(), "text") }
+
+        assertTrue(log.streams().containsAll(messages.map { log.streamOf(it) }))
+    }
+
+    @Test
+    fun `reading no streams reads nothing`() = runBlocking {
+        publish("a1")
+
+        assertEquals(emptyList(), log.readAll(streams = { false }).toList())
+    }
+
+    @Test
+    fun `two reads at once each read every record`() = runBlocking {
+        publish("a1", "a2")
+        publish("b1", key = "b")
+
+        val reads = listOf(async { log.readAll().toList() }, async { log.readAll().toList() }).awaitAll()
+
+        reads.forEach { read -> assertEquals(setOf("a1", "a2", "b1"), read.map { it.event.unwrap().text }.toSet()) }
     }
 
     @Test

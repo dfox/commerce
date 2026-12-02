@@ -20,6 +20,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlin.test.assertFailsWith
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.milliseconds
@@ -112,5 +116,25 @@ class StreamsProductSalesReportTest {
         eventually { second.generationNumber == 1 }
         val _ = sales.publish(sale(1, productB))
         eventually { second.bestSellers() == listOf(productA to 2, productB to 1) }
+    }
+
+    @Test
+    fun `the revenue is followed as it changes`() = runBlocking {
+        val report = report()
+        val revenues = async { withTimeout(1.minutes) { report.followRevenue().take(2).toList() } }
+
+        val _ = sales.publish(sale(2, productA))
+
+        assertEquals(listOf(Money.usd(0).unwrap(), Money.usd(2000).unwrap()), revenues.await())
+    }
+
+    @Test
+    fun `a report read before it starts is a bug`() = runBlocking {
+        val report = StreamsProductSalesReport(logs.config, createTempDirectory("product-sales-report-test"), waitLimit = 1.minutes)
+        reports.add(report)
+
+        val error = assertFailsWith<IllegalStateException> { report.findSummary() }
+
+        assertEquals("The sales report hasn't started", error.message)
     }
 }

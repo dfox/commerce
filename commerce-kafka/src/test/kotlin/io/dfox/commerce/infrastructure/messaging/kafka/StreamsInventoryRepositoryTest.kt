@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
+import io.dfox.commerce.domain.inventory.ReservationVersionConflict
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.minutes
@@ -135,5 +136,16 @@ class StreamsInventoryRepositoryTest {
         assertEquals(StockAlreadyReturned(restocked.restockId), restocks.save(restocked).getError())
         assertEquals(restocked, restocks.findRestock(restocked.restockId))
         assertEquals(listOf(restocked), inventoryLog.readAll().toList().map { it.event.unwrap() })
+    }
+
+    @Test
+    fun `a change to a reservation from an older version is refused`() = runBlocking {
+        val reservations = StreamsReservationRepository(node())
+        val requested = requested(reservations, "cart-1")
+        reservations.save(requested).unwrap()
+        val held = Reservation.applyRequested(requested).held(at).unwrap()
+        reservations.save(held).unwrap()
+
+        assertEquals(ReservationVersionConflict(requested.reservationId, 1, 1), reservations.save(held).getError())
     }
 }
