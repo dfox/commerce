@@ -60,7 +60,7 @@ abstract class EventLogContract {
     private fun List<List<LogRecord<TestMessage>>>.texts() = map { records -> records.map { it.event.unwrap().text } }
 
     @Test
-    fun testKeepsRecordsWithTheSameKeyInOrderAndTogether() = runBlocking {
+    fun `keeps records with the same key in order and together`() = runBlocking {
         publish("a1")
         publish("b1", key = "b")
         publish("a2")
@@ -72,7 +72,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testEachGroupStartsAtTheBeginningAndKeepsItsOwnPlace() = runBlocking {
+    fun `each group starts at the beginning and keeps its own place`() = runBlocking {
         publish("a1", "a2")
         val first = log.consumer("first")
 
@@ -83,7 +83,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testAConsumerMadeAgainCarriesOnWhereItsGroupLeftOff() = runBlocking {
+    fun `a consumer made again carries on where its group left off`() = runBlocking {
         publish("a1", "a2")
         val consumer = log.consumer("test")
         consumer.acknowledge(consumer.ready(2).single().first())
@@ -92,7 +92,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testARecordThatIsNeitherAcknowledgedNorRetriedComesAgain() = runBlocking {
+    fun `a record that is neither acknowledged nor retried comes again`() = runBlocking {
         publish("a1", "a2")
         val consumer = log.consumer("test")
         val _ = consumer.ready(2)
@@ -101,7 +101,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testARecordToBeTriedAgainWaitsLongerAfterEachFailure() = runBlocking {
+    fun `a record to be tried again waits longer after each failure`() = runBlocking {
         publish("a1")
         val consumer = log.consumer("test")
         val failing = consumer.ready(1).single().single()
@@ -120,7 +120,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testAcknowledgingARetriedRecordClearsTheError() = runBlocking {
+    fun `acknowledging a retried record clears the error`() = runBlocking {
         publish("a1")
         val consumer = log.consumer("test")
         val failing = consumer.ready(1).single().single()
@@ -134,7 +134,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testARecordFailingTooOftenBecomesADeadLetterAndTheLogMovesPastIt() = runBlocking {
+    fun `a record failing too often becomes a dead letter and the log moves past it`() = runBlocking {
         publish("a1", "a2")
         val consumer = log.consumer("test")
         val poison = consumer.ready(2).single().first()
@@ -154,7 +154,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testReadingAPositionGivesItsRecordWithoutMovingAnyGroup() = runBlocking {
+    fun `reading a position gives its record without moving any group`() = runBlocking {
         val first = log.publish(TestMessage("a", "a1"))
         publish("a2")
         val consumer = log.consumer("test")
@@ -164,7 +164,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testProgressCountsWhatsLeft() = runBlocking {
+    fun `progress counts what's left`() = runBlocking {
         publish("a1", "a2")
         publish("b1", key = "b")
         val consumer = log.consumer("test")
@@ -178,7 +178,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testAcknowledgingARecordOutOfOrderIsABug() = runBlocking {
+    fun `acknowledging a record out of order is a bug`() = runBlocking {
         publish("a1", "a2")
         val consumer = log.consumer("test")
 
@@ -188,7 +188,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testReadsEveryRecord() = runBlocking {
+    fun `reads every record`() = runBlocking {
         publish("a1")
         publish("b1", key = "b")
 
@@ -196,7 +196,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testReadingEveryRecordStopsAtTheEndTheLogHadWhenItBegan() = runBlocking {
+    fun `reading every record stops at the end the log had when it began`() = runBlocking {
         publish("a1", "a2")
         publish("b1", key = "b")
 
@@ -212,7 +212,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testAConsumerThatHandledEveryRecordedChangeHasNoBacklog() = runBlocking {
+    fun `a consumer that handled every recorded change has no backlog`() = runBlocking {
         log.publish(TestMessage("a", "placed"))
         val consumer = log.consumer("test")
 
@@ -227,7 +227,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testARecordGoesToTheStreamTheLogSaysItWill() = runBlocking {
+    fun `a record goes to the stream the log says it will`() = runBlocking {
         val messages = ('a'..'z').map { key -> TestMessage(key.toString(), "text") }
 
         val streams = messages.map { message -> log.publish(message).stream }
@@ -236,7 +236,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testReadingOnlySomeStreamsLeavesTheOthersOut() = runBlocking {
+    fun `reading only some streams leaves the others out`() = runBlocking {
         val messages = ('a'..'z').map { key -> TestMessage(key.toString(), "text") }
         messages.forEach { log.publish(it) }
         val stream = log.streamOf(messages.first())
@@ -247,7 +247,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testPublishingSaysWhereTheRecordWent() = runBlocking {
+    fun `publishing says where the record went`() = runBlocking {
         val first = log.publish(TestMessage("a", "a1"))
         val second = log.publish(TestMessage("a", "a2"))
 
@@ -256,14 +256,14 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testAPositionKeptAsTextIsReadBackAsTheSamePosition() = runBlocking {
+    fun `a position kept as text is read back as the same position`() = runBlocking {
         val position = log.publish(TestMessage("a", "a1"))
 
         assertEquals(position, log.positionOf(position.encoded()))
     }
 
     @Test
-    fun testAPositionReachesItselfAndEarlierPositionsInItsStreamOnly() = runBlocking {
+    fun `a position reaches itself and earlier positions in its stream only`() = runBlocking {
         val a1 = log.publish(TestMessage("a", "a1"))
         val a2 = log.publish(TestMessage("a", "a2"))
         val b1 = log.publish(TestMessage("b", "b1"))
@@ -276,7 +276,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testReadingAfterPositionsReadsOnlyWhatCameAfterThemAndAStreamWithNoneFromItsStart() = runBlocking {
+    fun `reading after positions reads only what came after them and a stream with none from its start`() = runBlocking {
         val a1 = log.publish(TestMessage("a", "a1"))
         val _ = log.publish(TestMessage("a", "a2"))
         val _ = log.publish(TestMessage("b", "b1"))
@@ -288,7 +288,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testAPollWaitsForARecordToArrive() = runBlocking {
+    fun `a poll waits for a record to arrive`() = runBlocking {
         val consumer = log.consumer("test")
         val polled = async(start = CoroutineStart.UNDISPATCHED) { consumer.poll(max = 10, wait = 10.seconds) }
 
@@ -298,12 +298,12 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testAPollWithNothingToReadReturnsEmptyAfterItsWait() = runBlocking {
+    fun `a poll with nothing to read returns empty after its wait`() = runBlocking {
         assertEquals(emptyList(), log.consumer("test").poll(max = 10, wait = 100.milliseconds))
     }
 
     @Test
-    fun testFollowingStartsWithTheMostRecentAndThenGetsEachNewRecord() = runBlocking {
+    fun `following starts with the most recent and then gets each new record`() = runBlocking {
         publish("a1", "a2", "a3")
 
         // a4 is published once following has begun, so it can't be counted among the most recent
@@ -318,7 +318,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testAPublishedEventIsReadBackEqual() = runBlocking {
+    fun `a published event is read back equal`() = runBlocking {
         val message = TestMessage("a", "Ünïcödé ✓")
 
         log.publish(message)
@@ -327,7 +327,7 @@ abstract class EventLogContract {
     }
 
     @Test
-    fun testARecordCarriesTheCorrelationIdItWasPublishedWithHoweverItIsRead() = runBlocking {
+    fun `a record carries the correlation ID it was published with however it is read`() = runBlocking {
         val correlationId = CorrelationId.random()
         val position = withContext(correlationId) { log.publish(TestMessage("a", "a1")) }
         publish("a2")

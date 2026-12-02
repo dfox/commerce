@@ -39,12 +39,12 @@ class PlanTest {
     private fun plans(seed: Long) = (1..500).map { index -> Plan.draw(Random(seed + index), catalog, "en") }
 
     @Test
-    fun testTheSameSeedDrawsTheSamePlans() {
+    fun `the same seed draws the same plans`() {
         assertEquals(plans(seed = 42), plans(seed = 42))
     }
 
     @Test
-    fun testAPlanOnlyChoosesProductsThatWereAvailable() {
+    fun `a plan only chooses products that were available`() {
         val chosen = plans(seed = 42).flatMap { plan -> plan.items.map { it.productId } }.toSet()
 
         assertTrue(chosen.isNotEmpty())
@@ -52,7 +52,7 @@ class PlanTest {
     }
 
     @Test
-    fun testAPlansDemandCountsTheExtraOneItAddsToAQuantity() {
+    fun `a plans demand counts the extra one it adds to a quantity`() {
         val plan = plans(seed = 42).first { it.changeQuantity != null }
         val changed = plan.items[plan.changeQuantity!!]
 

@@ -30,7 +30,7 @@ class ProductSalesTest {
     private fun replay(vararg events: SalesIntegrationEvent): ProductSales = events.fold(ProductSales.EMPTY, ProductSales::apply)
 
     @Test
-    fun testAddsUpUnitsAndRevenueForEachProductAcrossSales() {
+    fun `adds up units and revenue for each product across sales`() {
         val sales = replay(
             sale(line(lamp, 2, 1000), line(desk, 1, 25000)),
             sale(line(lamp, 1, 1200))
@@ -43,7 +43,7 @@ class ProductSalesTest {
     }
 
     @Test
-    fun testOnlyHoldsWhatTheProductsAnEventChangesNeed() {
+    fun `only holds what the products an event changes need`() {
         val sale = sale(line(lamp, 2, 1000))
         // The desk sold too, so the revenue is more than the lamp's
         val earlier = ProductSales.of(
@@ -61,13 +61,13 @@ class ProductSalesTest {
     }
 
     @Test
-    fun testHasNothingWithNoEvents() {
+    fun `has nothing with no events`() {
         assertEquals(emptyMap(), ProductSales.EMPTY.byProduct)
         assertEquals(Money.zero(Money.USD), ProductSales.EMPTY.revenue)
     }
 
     @Test
-    fun testTakesOffWhatWasRefunded() {
+    fun `takes off what was refunded`() {
         val sale = sale(line(lamp, 3, 1000))
         val refunded = line(lamp, 1, 1000)
         val refund = RefundIssued(sale.orderId, ReturnId.random(), lines = listOf(refunded), amount = refunded.lineTotal)

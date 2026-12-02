@@ -56,7 +56,7 @@ class PaymentProcessorTest {
     ).unwrap()
 
     @Test
-    fun testAuthorizesTheSucceedingCardThenCapturesIt() = runBlocking {
+    fun `authorizes the succeeding card then captures it`() = runBlocking {
         val authorization = authorized()
 
         assertEquals(amount, authorization.amount)
@@ -70,7 +70,7 @@ class PaymentProcessorTest {
     }
 
     @Test
-    fun testDeclinesEachTestCardForItsReason() = runBlocking {
+    fun `declines each test card for its reason`() = runBlocking {
         mapOf(
             "pm_card_chargeDeclined" to DeclineReason.CARD_DECLINED,
             "pm_card_chargeDeclinedInsufficientFunds" to DeclineReason.INSUFFICIENT_FUNDS,
@@ -91,7 +91,7 @@ class PaymentProcessorTest {
     }
 
     @Test
-    fun testRejectsATokenItDoesNotKnow() = runBlocking {
+    fun `rejects a token it does not know`() = runBlocking {
         assertEquals(
             InvalidPaymentMethod("pm_card_unknown"),
             processor.authorize(
@@ -104,7 +104,7 @@ class PaymentProcessorTest {
     }
 
     @Test
-    fun testTheSameKeyReturnsTheFirstResultRatherThanHoldingAgain() = runBlocking {
+    fun `the same key returns the first result rather than holding again`() = runBlocking {
         val first = authorized()
 
         assertEquals(first, authorized())
@@ -123,7 +123,7 @@ class PaymentProcessorTest {
     }
 
     @Test
-    fun testAHoldCanOnlyBeClosedOnce() = runBlocking {
+    fun `a hold can only be closed once`() = runBlocking {
         val authorization = authorized()
 
         processor.void(authorization.id, "void").unwrap()
@@ -134,7 +134,7 @@ class PaymentProcessorTest {
     }
 
     @Test
-    fun testFindsOnlyTheAuthorizationsStillHoldingMoneyForAPayment() = runBlocking {
+    fun `finds only the authorizations still holding money for a payment`() = runBlocking {
         val captured = authorized()
         val voided = processor.authorize(amount, succeedingCard, REFERENCE, idempotencyKey = "authorize 2").unwrap()
         val held = processor.authorize(amount, succeedingCard, REFERENCE, idempotencyKey = "authorize 3").unwrap()
@@ -147,14 +147,14 @@ class PaymentProcessorTest {
     }
 
     @Test
-    fun testAnUnknownAuthorizationIsNotFound() = runBlocking {
+    fun `an unknown authorization is not found`() = runBlocking {
         assertEquals(AuthorizationNotFound("auth_unknown"), processor.capture("auth_unknown", "capture").getError())
         assertEquals(AuthorizationNotFound("auth_unknown"), processor.void("auth_unknown", "void").getError())
         assertNull(processor.findStatus("auth_unknown"))
     }
 
     @Test
-    fun testPublishesWhatItDidUnderTheCallersReference() = runBlocking {
+    fun `publishes what it did under the caller's reference`() = runBlocking {
         val authorization = authorized()
         val capture = processor.capture(authorization.id, "capture").unwrap()
 
@@ -185,7 +185,7 @@ class PaymentProcessorTest {
     }
 
     @Test
-    fun testARepeatedCallPublishesNothing() = runBlocking {
+    fun `a repeated call publishes nothing`() = runBlocking {
         val authorization = authorized()
         val _ = authorized()
         processor.void(authorization.id, "void").unwrap()
@@ -197,7 +197,7 @@ class PaymentProcessorTest {
     }
 
     @Test
-    fun testPublishesEachFailureAsAnError() = runBlocking {
+    fun `publishes each failure as an error`() = runBlocking {
         val authorization = authorized()
         processor.void(authorization.id, "void").unwrap()
 
@@ -244,7 +244,7 @@ class PaymentProcessorTest {
     }
 
     @Test
-    fun testRefundsPartOfACaptureAndPublishesIt() = runBlocking {
+    fun `refunds part of a capture and publishes it`() = runBlocking {
         val capture = processor.paid(amount)
         val part = Money.usd(500).unwrap()
 
@@ -266,7 +266,7 @@ class PaymentProcessorTest {
     }
 
     @Test
-    fun testARepeatedRefundReturnsTheFirstAndPaysOnce() = runBlocking {
+    fun `a repeated refund returns the first and pays once`() = runBlocking {
         val capture = processor.paid(amount)
 
         val first = processor.refund(capture.id, amount, reference = "return-1", idempotencyKey = "refund").unwrap()
@@ -277,7 +277,7 @@ class PaymentProcessorTest {
     }
 
     @Test
-    fun testRefusesToRefundMoreThanIsLeftOfTheCapture() = runBlocking {
+    fun `refuses to refund more than is left of the capture`() = runBlocking {
         val capture = processor.paid(amount)
         val _ = processor.refund(capture.id, Money.usd(1500).unwrap(), reference = "return-1", idempotencyKey = "first").unwrap()
 
@@ -288,7 +288,7 @@ class PaymentProcessorTest {
     }
 
     @Test
-    fun testTheRefundFailingCardPaysButRefusesRefunds() = runBlocking {
+    fun `the refund failing card pays but refuses refunds`() = runBlocking {
         val capture = processor.paid(amount, refundFailingCard)
 
         assertEquals(
@@ -302,7 +302,7 @@ class PaymentProcessorTest {
     }
 
     @Test
-    fun testKeepsEveryWebhookOfAPaymentInOnePartition() = runBlocking {
+    fun `keeps every webhook of a payment in one partition`() = runBlocking {
         // Enough partitions that a payment's webhooks would spread across them if they weren't kept together
         TestLogs(partitions = 8).use { eight ->
             val partitioned = eight.log(TopicSpecs.paymentWebhooks)

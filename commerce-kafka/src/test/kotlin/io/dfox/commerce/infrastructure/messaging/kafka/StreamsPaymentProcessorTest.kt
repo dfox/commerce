@@ -58,7 +58,7 @@ class StreamsPaymentProcessorTest {
             .let(::StreamsPaymentProcessor)
 
     @Test
-    fun testARepeatedCallIsAnsweredAsTheFirstWasAndACaptureClosesItsAuthorization() = runBlocking {
+    fun `a repeated call is answered as the first was and a capture closes its authorization`() = runBlocking {
         val processor = node()
         val authorization = processor.authorize(amount, succeedingCard, "checkout-1", "authorize").unwrap()
 
@@ -76,7 +76,7 @@ class StreamsPaymentProcessorTest {
     }
 
     @Test
-    fun testRefundsUpToTheCaptureAndEachTestCardDoesAsItsNameSays() = runBlocking {
+    fun `refunds up to the capture and each test card does as its name says`() = runBlocking {
         val processor = node()
         val capture = processor.capture(processor.authorize(amount, succeedingCard, "checkout-1", "authorize").unwrap().id, "capture").unwrap()
         val half = Money.usd(1000).unwrap()
@@ -97,7 +97,7 @@ class StreamsPaymentProcessorTest {
     }
 
     @Test
-    fun testTwoNodesCapturingOneAuthorizationAtOnceCaptureItOnce() = runBlocking {
+    fun `two nodes capturing one authorization at once capture it once`() = runBlocking {
         val first = node()
         val second = node()
         val authorization = first.authorize(amount, succeedingCard, "checkout-1", "authorize").unwrap()

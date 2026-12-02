@@ -91,7 +91,7 @@ class StreamsCheckoutAndOrderRepositoryTest {
         )
 
     @Test
-    fun testAPaidCheckoutIsNoLongerItsCartsOpenOneAndSalesToldOfItOnce() = runBlocking {
+    fun `a paid checkout is no longer its cart's open one and sales told of it once`() = runBlocking {
         val node = node()
         val checkouts = StreamsCheckoutRepository(node)
         val started = started(node)
@@ -112,7 +112,7 @@ class StreamsCheckoutAndOrderRepositoryTest {
     }
 
     @Test
-    fun testOnlyOneOfTwoRequestsCanBeginPayingForACheckout() = runBlocking {
+    fun `only one of two requests can begin paying for a checkout`() = runBlocking {
         val firstNode = node()
         val first = StreamsCheckoutRepository(firstNode)
         val second = StreamsCheckoutRepository(node())
@@ -131,7 +131,7 @@ class StreamsCheckoutAndOrderRepositoryTest {
     }
 
     @Test
-    fun testActiveCheckoutsComeDueSoonestFirst() = runBlocking {
+    fun `active checkouts come due soonest first`() = runBlocking {
         val node = node()
         val checkouts = StreamsCheckoutRepository(node)
         val later = started(node, expiresAt = at + 20.minutes)
@@ -144,7 +144,7 @@ class StreamsCheckoutAndOrderRepositoryTest {
     }
 
     @Test
-    fun testOrdersComeNewestFirstAndAReturnFindsItsOrderAndSalesToldOfEach() = runBlocking {
+    fun `orders come newest first and a return finds its order and sales told of each`() = runBlocking {
         val orders = StreamsOrderRepository(node())
         val older = placed(placedAt = at)
         val newer = placed(placedAt = at + 1.minutes)

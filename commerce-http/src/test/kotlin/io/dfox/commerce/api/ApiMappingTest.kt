@@ -46,7 +46,7 @@ class ApiMappingTest {
     private val productId = ProductId.random()
 
     @Test
-    fun testCartItemChangesKeepTheirFields() {
+    fun `cart item changes keep their fields`() {
         assertEquals(
             Event.CartItemQuantityUpdated(
                 cartId = cartId.value,
@@ -96,7 +96,7 @@ class ApiMappingTest {
     }
 
     @Test
-    fun testAVoidedPaymentNamesItsAuthorization() {
+    fun `a voided payment names its authorization`() {
         assertEquals(
             Event.PaymentVoided(
                 sequenceNumber = 4,
@@ -115,7 +115,7 @@ class ApiMappingTest {
     }
 
     @Test
-    fun testAFailedPaymentHasACodeAndOnlyADeclineHasAReason() {
+    fun `a failed payment has a code and only a decline has a reason`() {
         fun failed(error: PaymentError) = PaymentFailed(
             sequenceNumber = 1,
             createdAt = at,
@@ -134,7 +134,7 @@ class ApiMappingTest {
     }
 
     @Test
-    fun testACheckoutShowsWhetherItIsCompletingAndKeepsALineForAMissingProduct() {
+    fun `a checkout shows whether it is completing and keeps a line for a missing product`() {
         val price = DomainMoney.usd(250).unwrap()
         val started = Checkout.applyStarted(
             Checkout.create(
@@ -166,7 +166,7 @@ class ApiMappingTest {
     }
 
     @Test
-    fun testFieldProblemsWriteKeysAndLocalesAsText() {
+    fun `field problems write keys and locales as text`() {
         assertEquals(
             listOf(
                 FieldProblem.MissingKey("translations", "en"),
@@ -182,7 +182,7 @@ class ApiMappingTest {
     }
 
     @Test
-    fun testATextChangeIsOnlyAChangeInTheReadersLanguage() {
+    fun `a text change is only a change in the reader's language`() {
         fun translations(spanishName: String) = ProductTranslations.of(
             mapOf(
                 Locale.ENGLISH to DomainProductText.of("Lamp", "A lamp").unwrap(),
@@ -199,7 +199,7 @@ class ApiMappingTest {
     }
 
     @Test
-    fun testACursorIsReadBackAsThePlaceItWasMadeFrom() {
+    fun `a cursor is read back as the place it was made from`() {
         val order = OrderCursor(Instant.parse("2026-01-01T12:00:00.123456789Z"), OrderId.random())
         // A key holds spaces, and characters that sort before them
         val product = ProductCursor(rank = 2, key = "desk lamp\u0001LAMP-01", productId = ProductId.random())
@@ -211,7 +211,7 @@ class ApiMappingTest {
     }
 
     @Test
-    fun testACursorThatWasntMadeByTheServerIsntRead() {
+    fun `a cursor that wasn't made by the server isn't read`() {
         listOf("not base64!", "", "bm8gc3BhY2U").forEach { cursor ->
             assertNull(orderCursor(cursor), cursor)
             // The last decodes as "no space", whose first word isn't a rank

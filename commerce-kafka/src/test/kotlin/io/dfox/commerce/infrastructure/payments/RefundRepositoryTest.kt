@@ -25,7 +25,7 @@ class RefundRepositoryTest {
     private val repository = StreamsRefundRepository(aggregates)
 
     @Test
-    fun testRecordsAndPublishesAnOutcomeOnlyOnce() = runBlocking {
+    fun `records and publishes an outcome only once`() = runBlocking {
         val outcome = RefundRejected("return-1")
 
         repository.save(outcome).unwrap()

@@ -56,7 +56,7 @@ class ProductTest {
     private fun problems(result: Result<*, List<ValidationError>>) = result.getError()
 
     @Test
-    fun testCreateStartsAtVersionZero() {
+    fun `create starts at version zero`() {
         val product = product()
 
         assertEquals(0, created().sequenceNumber)
@@ -68,7 +68,7 @@ class ProductTest {
     }
 
     @Test
-    fun testCreateReportsEveryProblem() {
+    fun `create reports every problem`() {
         assertEquals(
             listOf(FieldInvalid("sku", PatternMismatch("\\S+", "")), FieldInvalid("price", Negative(BigDecimal("-0.01")))),
             problems(
@@ -85,7 +85,7 @@ class ProductTest {
     }
 
     @Test
-    fun testSkuCannotContainSpacesOrBeTooLong() {
+    fun `SKU cannot contain spaces or be too long`() {
         val tooLong = "x".repeat(Sku.MAX_LENGTH + 1)
 
         assertEquals(listOf(FieldInvalid("sku", PatternMismatch("\\S+", "has space"))), problems(
@@ -114,7 +114,7 @@ class ProductTest {
     }
 
     @Test
-    fun testPriceRules() {
+    fun `price rules`() {
         val _ = Product.create(
             id,
             sku = "SKU",
@@ -156,7 +156,7 @@ class ProductTest {
     }
 
     @Test
-    fun testUpdateAppliesTheNewValuesAndKeepsTheSku() {
+    fun `update applies the new values and keeps the SKU`() {
         val product = product()
 
         val updated = product.applyEvent(product.edit(ProductTranslations.default("Desk Lamp", "New").unwrap().toInput(), cents(2500)))
@@ -169,12 +169,12 @@ class ProductTest {
     }
 
     @Test
-    fun testUpdateRejectsAnInvalidPrice() {
+    fun `update rejects an invalid price`() {
         assertEquals(listOf(FieldInvalid("price", Negative(BigDecimal("-0.01")))), problems(product().update(lamp.toInput(), attributes = emptyMap(), price = cents(-1), updatedAt = at)))
     }
 
     @Test
-    fun testCreateReportsTheTranslationsWithTheSkuAndPrice() {
+    fun `create reports the translations with the SKU and price`() {
         val texts = mapOf("en" to ProductTextInput(" ", "A description"), "en_US" to ProductTextInput("Lamp", "A description"))
 
         assertEquals(
@@ -205,7 +205,7 @@ class ProductTest {
     }
 
     @Test
-    fun testUpdateReportsTheTranslationsWithThePrice() {
+    fun `update reports the translations with the price`() {
         val texts = mapOf("es" to ProductTextInput("Lámpara", "A description"))
 
         assertEquals(
@@ -220,7 +220,7 @@ class ProductTest {
     private val spanish = Locale.forLanguageTag("es")
 
     @Test
-    fun testKeepsTheTranslationsItIsGiven() {
+    fun `keeps the translations it is given`() {
         val translations = ProductTranslations.of(
             mapOf(
                 ProductTranslations.DEFAULT_LOCALE to ProductText.of("Lamp", "A lamp").unwrap(),
@@ -247,7 +247,7 @@ class ProductTest {
     }
 
     @Test
-    fun testRejectsEventWithWrongSequenceNumber() {
+    fun `rejects event with wrong sequence number`() {
         assertFailsWith<IllegalStateException> {
             product().applyEvent(
                 ProductUpdated(
@@ -263,7 +263,7 @@ class ProductTest {
     }
 
     @Test
-    fun testRejectsEventForAnotherProduct() {
+    fun `rejects event for another product`() {
         assertFailsWith<IllegalStateException> {
             product().applyEvent(
                 ProductUpdated(
@@ -279,14 +279,14 @@ class ProductTest {
     }
 
     @Test
-    fun testRejectsCreatingAnExistingProduct() {
+    fun `rejects creating an existing product`() {
         assertFailsWith<IllegalStateException> {
             product().applyEvent(created())
         }
     }
 
     @Test
-    fun testReplayRebuildsTheProductAsItsEventsLeaveIt() {
+    fun `replay rebuilds the product as its events leave it`() {
         val updated = product().edit(lamp.toInput(), cents(2499))
 
         assertEquals(product(), Product.replay(listOf(created())))
@@ -295,14 +295,14 @@ class ProductTest {
     }
 
     @Test
-    fun testReplayRejectsHistoryThatDoesNotStartWithCreation() {
+    fun `replay rejects history that does not start with creation`() {
         val updated = product().edit(lamp.toInput(), cents(2499))
 
         assertFailsWith<IllegalStateException> { Product.replay(listOf(updated)) }
     }
 
     @Test
-    fun testVersionsGivesEveryVersionOldestFirst() {
+    fun `versions gives every version oldest first`() {
         val updated = product().edit(lamp.toInput(), cents(2499))
         val second = product().applyEvent(updated)
 
@@ -312,7 +312,7 @@ class ProductTest {
     }
 
     @Test
-    fun testChangesSinceReportsTheOldAndNewPriceAndText() {
+    fun `changes since reports the old and new price and text`() {
         val deskLamp = ProductTranslations.default("Desk Lamp", "A lamp").unwrap()
         val changed = product().applyEvent(product().edit(deskLamp.toInput(), cents(2499)))
 
@@ -326,12 +326,12 @@ class ProductTest {
     }
 
     @Test
-    fun testUpdateThatChangesNothingDecidesNothing() {
+    fun `update that changes nothing decides nothing`() {
         assertNull(product().update(lamp.toInput(), attributes = emptyMap(), price = cents(1999), updatedAt = at).unwrap())
     }
 
     @Test
-    fun testChangesSinceIgnoresAnEditThatChangedNothing() {
+    fun `changes since ignores an edit that changed nothing`() {
         // Such an edit could be recorded before an unchanged update gave no event
         val unchanged = ProductUpdated(
             id,
@@ -348,14 +348,14 @@ class ProductTest {
     }
 
     @Test
-    fun testChangesSinceMeasuresThePriceToTheOneGiven() {
+    fun `changes since measures the price to the one given`() {
         val raised = product().applyEvent(product().edit(lamp.toInput(), cents(2499)))
 
         assertEquals(emptyList(), raised.changesSince(product(), Money.usd(1999).unwrap()))
     }
 
     @Test
-    fun testChangesSinceRejectsAnotherProduct() {
+    fun `changes since rejects another product`() {
         val other = Product.applyCreate(
             Product.create(
                 id = ProductId.random(),
@@ -371,7 +371,7 @@ class ProductTest {
     }
 
     @Test
-    fun testUpdateChangesTheAttributes() {
+    fun `update changes the attributes`() {
         val color = AttributeId.random()
         val event = assertNotNull(
             product().update(
@@ -389,7 +389,7 @@ class ProductTest {
     }
 
     @Test
-    fun testUpdateGivesNoEventWhenTheAttributesAreTheSameInAnotherOrder() {
+    fun `update gives no event when the attributes are the same in another order`() {
         val color = AttributeId.random()
         val colored = product().applyEvent(
             assertNotNull(
@@ -413,7 +413,7 @@ class ProductTest {
     }
 
     @Test
-    fun testCreateReportsABlankAttributeValueUnderItsAttributeAndPlace() {
+    fun `create reports a blank attribute value under its attribute and place`() {
         val color = AttributeId.random()
 
         assertEquals(
@@ -436,7 +436,7 @@ class ProductTest {
         photos.fold(product()) { product, photo -> product.applyEvent(product.addPhoto(photo, at).unwrap()) }
 
     @Test
-    fun testAPhotoIsAddedAfterTheOthersSoTheFirstStaysTheMainOne() {
+    fun `a photo is added after the others so the first stays the main one`() {
         val first = PhotoId.random()
         val second = PhotoId.random()
 
@@ -447,21 +447,21 @@ class ProductTest {
     }
 
     @Test
-    fun testAPhotoCannotBeAddedTwice() {
+    fun `a photo cannot be added twice`() {
         val photo = PhotoId.random()
 
         assertEquals(PhotoAlreadyAdded(id, photo), withPhotos(listOf(photo)).addPhoto(photo, at).getError())
     }
 
     @Test
-    fun testAProductHoldsAtMostItsLimitOfPhotos() {
+    fun `a product holds at most its limit of photos`() {
         val full = withPhotos(List(Product.MAX_PHOTOS) { PhotoId.random() })
 
         assertEquals(PhotoLimitReached(id, Product.MAX_PHOTOS), full.addPhoto(PhotoId.random(), at).getError())
     }
 
     @Test
-    fun testRemovingAPhotoKeepsTheOthersInOrder() {
+    fun `removing a photo keeps the others in order`() {
         val first = PhotoId.random()
         val second = PhotoId.random()
         val third = PhotoId.random()
@@ -474,14 +474,14 @@ class ProductTest {
     }
 
     @Test
-    fun testOnlyAPhotoTheProductHasCanBeRemoved() {
+    fun `only a photo the product has can be removed`() {
         val photo = PhotoId.random()
 
         assertEquals(PhotoNotOnProduct(id, photo), product().removePhoto(photo, at).getError())
     }
 
     @Test
-    fun testReorderingShowsThePhotosInTheNewOrder() {
+    fun `reordering shows the photos in the new order`() {
         val first = PhotoId.random()
         val second = PhotoId.random()
         val product = withPhotos(listOf(first, second))
@@ -492,7 +492,7 @@ class ProductTest {
     }
 
     @Test
-    fun testReorderingIntoTheSameOrderDecidesNothing() {
+    fun `reordering into the same order decides nothing`() {
         val first = PhotoId.random()
         val second = PhotoId.random()
 
@@ -500,7 +500,7 @@ class ProductTest {
     }
 
     @Test
-    fun testANewOrderMustHoldEachPhotoOnceAndNothingElse() {
+    fun `a new order must hold each photo once and nothing else`() {
         val first = PhotoId.random()
         val second = PhotoId.random()
         val other = PhotoId.random()

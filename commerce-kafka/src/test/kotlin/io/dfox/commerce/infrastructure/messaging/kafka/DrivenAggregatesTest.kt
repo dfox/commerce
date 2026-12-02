@@ -41,7 +41,7 @@ class DrivenAggregatesTest {
     fun close() = logs.close()
 
     @Test
-    fun testASaveIsCheckedAsOnTheBrokerAndWhatItPublishesReachesTheTestsTopics() = runBlocking {
+    fun `a save is checked as on the broker and what it publishes reaches the test's topics`() = runBlocking {
         val checkouts = StreamsCheckoutRepository(aggregates)
         val cartId = CartId.random()
         val started = Checkout.create(
@@ -66,7 +66,7 @@ class DrivenAggregatesTest {
     }
 
     @Test
-    fun testStockIsChangedByCommandsAndThePaymentProcessorAnswersCalls() = runBlocking {
+    fun `stock is changed by commands and the payment processor answers calls`() = runBlocking {
         val inventory = StreamsInventoryRepository(aggregates)
         inventory.change(productId, StockChange.Receive(quantity = 1, at)).unwrap()
         inventory.change(productId, StockChange.Hold(ReservationId.random(), 1, at + 10.minutes, at)).unwrap()
@@ -86,7 +86,7 @@ class DrivenAggregatesTest {
     }
 
     @Test
-    fun testWhatASaveAndAPaymentCallWriteCarriesTheCorrelationIdTheyWereMadeWith() = runBlocking {
+    fun `what a save and a payment call write carries the correlation ID they were made with`() = runBlocking {
         val correlationId = CorrelationId.random()
         val checkouts = StreamsCheckoutRepository(aggregates)
         val cartId = CartId.random()

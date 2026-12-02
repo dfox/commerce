@@ -11,22 +11,22 @@ import kotlin.test.assertEquals
 class CollectTest {
 
     @Test
-    fun testPassesEveryValueInOrder() {
+    fun `passes every value in order`() {
         assertEquals(listOf("a", "b"), collect(listOf(Ok("a"), Ok("b"))) { it }.unwrap())
     }
 
     @Test
-    fun testPassesNothingForNoResults() {
+    fun `passes nothing for no results`() {
         assertEquals(emptyList(), collect(emptyList<Result<String, ValidationError>>()) { it }.unwrap())
     }
 
     @Test
-    fun testPassesANullValue() {
+    fun `passes a null value`() {
         assertEquals(listOf(null, "b"), collect(listOf<Result<String?, ValidationError>>(Ok(null), Ok("b"))) { it }.unwrap())
     }
 
     @Test
-    fun testReportsEveryErrorInOrderWithoutCollecting() {
+    fun `reports every error in order without collecting`() {
         var collected = false
 
         val result = collect(listOf(Err(Required), Ok("b"), Err(MaxLengthExceeded(1, 2)))) { collected = true }
@@ -36,7 +36,7 @@ class CollectTest {
     }
 
     @Test
-    fun testReportsEachOfSeveralErrorsFromOneCheckOnItsOwn() {
+    fun `reports each of several errors from one check on its own`() {
         val several = ValidationErrors(listOf(FieldInvalid("a", Required), FieldInvalid("b", Required)))
 
         assertEquals(
@@ -46,7 +46,7 @@ class CollectTest {
     }
 
     @Test
-    fun testOverloadsPassEachValueToItsParameter() {
+    fun `overloads pass each value to its parameter`() {
         assertEquals("a1", collect(Ok("a"), Ok(1)) { a, b -> "$a$b" }.unwrap())
         assertEquals(listOf(Required), collect(Ok("a"), Err(Required), Ok(true)) { _, _, _ -> Unit }.getError())
     }

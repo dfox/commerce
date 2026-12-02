@@ -46,13 +46,13 @@ class ShowcaseRepositoryTest {
         ShowcaseProductAdded(id, sequenceNumber, createdAt = at, productId)
 
     @Test
-    fun testFindReturnsNullForAnUnknownShowcase() = runBlocking {
+    fun `find returns null for an unknown showcase`() = runBlocking {
         assertNull(repository.findById(ShowcaseId.random()))
         assertNull(repository.findByName(ShowcaseName.HOME))
     }
 
     @Test
-    fun testFindReflectsSavedEventsWhichReachTheTopic() = runBlocking {
+    fun `find reflects saved events which reach the topic`() = runBlocking {
         val productId = ProductId.random()
         val created = created()
         val added = added(created.showcaseId, 1, productId)
@@ -67,7 +67,7 @@ class ShowcaseRepositoryTest {
     }
 
     @Test
-    fun testFindByNameFindsOnlyTheShowcaseWithThatName() = runBlocking {
+    fun `find by name finds only the showcase with that name`() = runBlocking {
         val summer = ShowcaseName.of("summer").unwrap()
         repository.save(created()).unwrap()
         repository.save(created(summer)).unwrap()
@@ -77,7 +77,7 @@ class ShowcaseRepositoryTest {
     }
 
     @Test
-    fun testSaveRefusesAStaleChange() = runBlocking {
+    fun `save refuses a stale change`() = runBlocking {
         val created = created()
         repository.save(created).unwrap()
         repository.save(added(created.showcaseId, 1)).unwrap()
@@ -89,14 +89,14 @@ class ShowcaseRepositoryTest {
     }
 
     @Test
-    fun testSaveRefusesAChangeToAShowcaseThatDoesNotExist() = runBlocking {
+    fun `save refuses a change to a showcase that does not exist`() = runBlocking {
         val id = ShowcaseId.random()
 
         assertEquals(ShowcaseNotFound(id), repository.save(added(id, 1)).getError())
     }
 
     @Test
-    fun testSaveRefusesCreatingAShowcaseTwice() = runBlocking {
+    fun `save refuses creating a showcase twice`() = runBlocking {
         val created = created()
         repository.save(created).unwrap()
 
@@ -104,7 +104,7 @@ class ShowcaseRepositoryTest {
     }
 
     @Test
-    fun testADuplicateNameFailsAndSavesNothing() = runBlocking {
+    fun `a duplicate name fails and saves nothing`() = runBlocking {
         val first = created()
         val second = created()
         repository.save(first).unwrap()
@@ -115,7 +115,7 @@ class ShowcaseRepositoryTest {
     }
 
     @Test
-    fun testOnlyOneOfManyConcurrentCreatesGetsTheName() = runBlocking {
+    fun `only one of many concurrent creates gets the name`() = runBlocking {
         val results = (1..20).map {
             async(Dispatchers.Default) { repository.save(created()) }
         }.awaitAll()

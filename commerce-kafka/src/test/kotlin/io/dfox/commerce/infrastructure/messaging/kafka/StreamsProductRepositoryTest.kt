@@ -69,7 +69,7 @@ class StreamsProductRepositoryTest {
         ).unwrap()
 
     @Test
-    fun testKeepsEveryVersionAndEventAndFindsAProductByItsSku() = runBlocking {
+    fun `keeps every version and event and finds a product by its SKU`() = runBlocking {
         val products = node()
         val created = created(products, "KIT-1")
         products.save(created).unwrap()
@@ -86,7 +86,7 @@ class StreamsProductRepositoryTest {
     }
 
     @Test
-    fun testASecondProductWithTheSameSkuIsRefused() = runBlocking {
+    fun `a second product with the same SKU is refused`() = runBlocking {
         val products = node()
         products.save(created(products, "KIT-1")).unwrap()
 
@@ -94,7 +94,7 @@ class StreamsProductRepositoryTest {
     }
 
     @Test
-    fun testAChangeThatDoesntFollowOnIsAConflict() = runBlocking {
+    fun `a change that doesn't follow on is a conflict`() = runBlocking {
         val products = node()
         val created = created(products, "KIT-1")
         products.save(created).unwrap()
@@ -111,7 +111,7 @@ class StreamsProductRepositoryTest {
     }
 
     @Test
-    fun testTwoNodesCreatingTheSameSkuAtOnceCreateOne() = runBlocking {
+    fun `two nodes creating the same SKU at once create one`() = runBlocking {
         val first = node()
         val second = node()
 
@@ -125,7 +125,7 @@ class StreamsProductRepositoryTest {
     }
 
     @Test
-    fun testSavesNewProductsWithTheTestHelperToo() = runBlocking {
+    fun `saves new products with the test helper too`() = runBlocking {
         val products = node()
         val id = products.newId(sku("sku-helper"))
 

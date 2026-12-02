@@ -31,7 +31,7 @@ class DeadLetterReplayTest {
     private val serviceLog = RecordingServiceLog()
 
     @Test
-    fun testARecordASubscriptionGaveUpOnIsHandledWhenReplayedOnceItCanBe() = runBlocking {
+    fun `a record a subscription gave up on is handled when replayed once it can be`() = runBlocking {
         // A log of its own, which gives up on a record after one attempt
         TestLogs(retryDelay = Duration.ZERO, maxAttempts = 1, clock = { at }).use { logs ->
             val inventory = logs.log(TopicSpecs.inventory)

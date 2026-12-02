@@ -40,7 +40,7 @@ class OrderTest {
         )
 
     @Test
-    fun testPlacingStartsAtSequenceZero() {
+    fun `placing starts at sequence zero`() {
         assertEquals(
             0,
             Order.place(
@@ -54,7 +54,7 @@ class OrderTest {
     }
 
     @Test
-    fun testAppliesWhatWasPlaced() {
+    fun `applies what was placed`() {
         val lines = listOf(line(2, 1000), line(3, 250))
 
         val placed = Order.place(
@@ -76,7 +76,7 @@ class OrderTest {
     }
 
     @Test
-    fun testRejectsAnOrderWithNoLines() {
+    fun `rejects an order with no lines`() {
         assertFailsWith<IllegalArgumentException> {
             Order.applyPlaced(
                 Order.place(
@@ -91,7 +91,7 @@ class OrderTest {
     }
 
     @Test
-    fun testRejectsALineWithAnInvalidQuantity() {
+    fun `rejects a line with an invalid quantity`() {
         assertFailsWith<IllegalArgumentException> { line(0, 100) }
     }
 
@@ -116,7 +116,7 @@ class OrderTest {
         placed().let { order -> order.applyEvent(order.startReturn(returnId, mapOf(lamp.productId to 1), at).unwrap()) }
 
     @Test
-    fun testStartingAReturnRefundsAtThePricesTheOrderPaid() {
+    fun `starting a return refunds at the prices the order paid`() {
         val event = placed().startReturn(returnId, mapOf(lamp.productId to 2, desk.productId to 1), at).unwrap()
 
         assertEquals(
@@ -136,7 +136,7 @@ class OrderTest {
     }
 
     @Test
-    fun testAReturnIsRefusedWhenItReturnsNothingOrSomethingThatWasNotBought() {
+    fun `a return is refused when it returns nothing or something that was not bought`() {
         val other = ProductId.random()
 
         assertEquals(NothingToReturn(id), placed().startReturn(returnId, emptyMap(), at).getError())
@@ -148,7 +148,7 @@ class OrderTest {
     }
 
     @Test
-    fun testOnlyWhatHasNotAlreadyComeBackCanBeReturned() {
+    fun `only what has not already come back can be returned`() {
         val order = returning()
 
         assertEquals(1, order.returnableQuantity(lamp.productId))
@@ -159,7 +159,7 @@ class OrderTest {
     }
 
     @Test
-    fun testAReturnStartedAgainIsRecognisedOnlyWithTheSameItems() {
+    fun `a return started again is recognised only with the same items`() {
         val order = returning()
 
         assertEquals(ReturnAlreadyStarted(returnId), order.startReturn(returnId, mapOf(lamp.productId to 1), at).getError())
@@ -167,7 +167,7 @@ class OrderTest {
     }
 
     @Test
-    fun testARequestGetsTheSameReturnIdEachTimeAndNoOtherOrdersOne() {
+    fun `a request gets the same return ID each time and no other orders one`() {
         val requestId = Uuid.random()
         val other = Order.applyPlaced(Order.place(OrderId.random(), CartId.random(), lines = listOf(lamp), captureId = "cap_other", placedAt = at))
 
@@ -177,7 +177,7 @@ class OrderTest {
     }
 
     @Test
-    fun testAReturnMovesThroughItsStepsInOrder() {
+    fun `a return moves through its steps in order`() {
         val started = returning()
         val restocked = started.applyEvent(started.recordRestocked(returnId, at).unwrap())
         val refunded = restocked.applyEvent(restocked.recordRefunded(returnId, "re_1", at).unwrap())
@@ -189,7 +189,7 @@ class OrderTest {
     }
 
     @Test
-    fun testAStepThatIsOutOfOrderIsRefused() {
+    fun `a step that is out of order is refused`() {
         val started = returning()
 
         assertEquals(
@@ -200,7 +200,7 @@ class OrderTest {
     }
 
     @Test
-    fun testAReturnsStepsComeInOrderAndBothWaysOfEndingAreTheEnd() {
+    fun `a returns steps come in order and both ways of ending are the end`() {
         val refunded = ReturnStatus.Refunded("re_1")
 
         assertEquals(true, ReturnStatus.Restocked.isPast(ReturnStatus.Started))
@@ -212,7 +212,7 @@ class OrderTest {
     }
 
     @Test
-    fun testARefusedRefundEndsTheReturnButItsItemsStillCountAsReturned() {
+    fun `a refused refund ends the return but its items still count as returned`() {
         val started = returning()
         val restocked = started.applyEvent(started.recordRestocked(returnId, at).unwrap())
         val failed = restocked.applyEvent(restocked.recordRefundFailed(returnId, at).unwrap())
@@ -223,7 +223,7 @@ class OrderTest {
     }
 
     @Test
-    fun testRefundedAddsUpOnlyTheReturnsThatWereRefunded() {
+    fun `refunded adds up only the returns that were refunded`() {
         val started = returning()
         val restocked = started.applyEvent(started.recordRestocked(returnId, at).unwrap())
         val refunded = restocked.applyEvent(restocked.recordRefunded(returnId, "re_1", at).unwrap())
@@ -233,7 +233,7 @@ class OrderTest {
     }
 
     @Test
-    fun testApplyEventRejectsAStepThatSkipsOneOrAnEventForAnotherOrder() {
+    fun `apply event rejects a step that skips one or an event for another order`() {
         val started = returning()
 
         assertFailsWith<IllegalStateException> {
@@ -255,7 +255,7 @@ class OrderTest {
     }
 
     @Test
-    fun testPublishesASaleWithWhatEachLineCost() {
+    fun `publishes a sale with what each line cost`() {
         val placed = Order.place(id, cartId, lines = listOf(lamp, desk), captureId = "cap_test", placedAt = at)
 
         assertEquals(
@@ -272,7 +272,7 @@ class OrderTest {
     }
 
     @Test
-    fun testPublishesEachStepOfAReturnForTheContextThatTakesTheNextOne() {
+    fun `publishes each step of a return for the context that takes the next one`() {
         val started = placed().startReturn(returnId, mapOf(lamp.productId to 1), at).unwrap()
         val returning = placed().applyEvent(started)
         val restocked = returning.recordRestocked(returnId, at).unwrap()

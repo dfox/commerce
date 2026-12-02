@@ -18,7 +18,7 @@ import kotlin.test.assertContains
 class CoroutineDumpTest {
 
     @Test
-    fun testCoroutinesWaitingInTheSamePlaceAreCountedTogether() {
+    fun `coroutines waiting in the same place are counted together`() {
         DebugProbes.install()
         try {
             runBlocking {

@@ -29,7 +29,7 @@ The version check is what makes sure only one request can begin paying for a che
 
 ## Stock
 
-Stock is where optimistic locking stops working well. A popular product can be held by many checkouts at once, and if they all saved optimistically they'd conflict over and over, and one might give up. So `InventoryRepository.change` sends the command itself, and the product's writer runs it on the stock as it is, and saves the event it makes, so the checkouts take turns. That way a product never oversells. `testConcurrentReservationsNeverOversell` checks this with 50 checkouts at once. Only that one product waits, so checkouts of different products don't get in each other's way.
+Stock is where optimistic locking stops working well. A popular product can be held by many checkouts at once, and if they all saved optimistically they'd conflict over and over, and one might give up. So `InventoryRepository.change` sends the command itself, and the product's writer runs it on the stock as it is, and saves the event it makes, so the checkouts take turns. That way a product never oversells. The test `concurrent reservations never oversell` checks this with 50 checkouts at once. Only that one product waits, so checkouts of different products don't get in each other's way.
 
 ## Reservations
 

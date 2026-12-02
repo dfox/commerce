@@ -177,7 +177,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testReadsBackEverySalesEvent() {
+    fun `reads back every sales event`() {
         assertReadsBack(
             SalesAvro,
             SalesIntegrationEvent::class,
@@ -192,7 +192,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testReadsBackEveryInventoryAndPaymentsEvent() {
+    fun `reads back every inventory and payments event`() {
         assertReadsBack(InventoryAvro, InventoryIntegrationEvent::class, listOf(StockRestocked(restockId)))
         assertReadsBack(
             PaymentsAvro,
@@ -202,7 +202,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testReadsBackEveryCartEvent() {
+    fun `reads back every cart event`() {
         assertReadsBack(
             CartAvro,
             CartEvent::class,
@@ -221,7 +221,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testReadsBackEveryCheckoutEventAndEndReason() {
+    fun `reads back every checkout event and end reason`() {
         val started = CheckoutStarted(
             checkoutId,
             createdAt = at,
@@ -248,7 +248,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testReadsBackEveryOrderEventWithEachTranslation() {
+    fun `reads back every order event with each translation`() {
         val placed = OrderPlaced(
             orderId,
             createdAt = at,
@@ -278,7 +278,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testReadsBackEveryProductEvent() {
+    fun `reads back every product event`() {
         assertReadsBack(
             ProductAvro,
             ProductEvent::class,
@@ -308,7 +308,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testReadsBackEveryAttributeEvent() {
+    fun `reads back every attribute event`() {
         val names = AttributeNames.parse(mapOf("en" to "Color", "es-MX" to "Color")).unwrap()
 
         assertReadsBack(
@@ -322,7 +322,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testReadsBackEveryProductFamilyEvent() {
+    fun `reads back every product family event`() {
         val familyId = ProductFamilyId.random()
         val values = VariantValues.parse(mapOf(attributeId to "Black", AttributeId.random() to "M")).unwrap()
 
@@ -347,7 +347,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testReadsBackEveryShowcaseEventWithItsProductsInOrder() {
+    fun `reads back every showcase event with its products in order`() {
         val showcaseId = ShowcaseId.random()
         val otherProductId = ProductId.random()
 
@@ -364,7 +364,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testReadsBackEveryStockEventAndReleaseReason() {
+    fun `reads back every stock event and release reason`() {
         val released = ReleaseReason.entries.map { reason ->
             StockReleased(productId, sequenceNumber = 4, createdAt = at, quantity = 1, reservationId, reason)
         }
@@ -385,7 +385,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testReadsBackEveryReservationEventAndReleaseReason() {
+    fun `reads back every reservation event and release reason`() {
         val released = ReleaseReason.entries.map { reason ->
             ReservationReleased(reservationId, sequenceNumber = 5, createdAt = at, reason)
         }
@@ -413,7 +413,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testReadsBackEveryDeadLetterEventWithOrWithoutTheEventsType() {
+    fun `reads back every dead letter event with or without the events type`() {
         val deadLetterId = DeadLetterId.random()
         // A record that couldn't be read has no type
         val deadLettered = listOf("ReturnAccepted", null).map { eventType ->
@@ -442,7 +442,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testReadsBackEveryPaymentEventAndEachReasonForFailing() {
+    fun `reads back every payment event and each reason for failing`() {
         val errors: List<PaymentError> = DeclineReason.entries.map(::PaymentDeclined) + listOf(
             InvalidPaymentMethod("tok_bad"),
             PaymentUnavailable,
@@ -480,7 +480,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testReadsBackAnOperationWithOrWithoutAStackTrace() {
+    fun `reads back an operation with or without a stack trace`() {
         val reported = OperationRecord(type = "CartRefused", level = "WARN", source = "cart", payload = "{}", stackTrace = null)
         val failed = reported.copy(type = "CheckoutExpiryFailed", level = "ERROR", stackTrace = "java.lang.IllegalStateException")
 
@@ -489,7 +489,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testKeepsMoneyToItsCurrencysPlaces() {
+    fun `keeps money to its currency's places`() {
         val record = SalesAvro.toAvro(SaleRecorded(orderId, salesLines, total = twenty)) as io.dfox.commerce.avro.sales.SaleRecorded
 
         assertEquals("20.00", record.total.amount)
@@ -497,7 +497,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testRefusesMoneyTheDomainWouldRefuse() {
+    fun `refuses money the domain would refuse`() {
         val record = AvroRefundSucceeded.newBuilder()
             .setReference("ref_1")
             .setRefundId("re_1")
@@ -508,7 +508,7 @@ class AvroMappingTest {
     }
 
     @Test
-    fun testRefusesARecordOfAnotherFamily() {
+    fun `refuses a record of another family`() {
         val record = InventoryAvro.toAvro(StockRestocked(restockId))
 
         assertEquals(

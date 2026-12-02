@@ -19,7 +19,7 @@ abstract class SearchIndexContract {
     private val index by lazy { index(setOf(BY_NAME, BY_PRICE)) }
 
     @Test
-    fun testFindsADocumentByTheStartOfAWordIgnoringCaseAndAccents() = runBlocking {
+    fun `finds a document by the start of a word ignoring case and accents`() = runBlocking {
         put(document("1", text = listOf("Lámpara de mesa")))
 
         assertEquals(listOf("1"), find("LAMP"))
@@ -28,7 +28,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testEachWordOfTheQueryMustStartAWordOfTheText() = runBlocking {
+    fun `each word of the query must start a word of the text`() = runBlocking {
         put(document("1", text = listOf("Desk lamp")))
 
         assertEquals(listOf("1"), find("la de"))
@@ -36,14 +36,14 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testTheWordsCanComeFromAnyOfADocumentsTexts() = runBlocking {
+    fun `the words can come from any of a documents texts`() = runBlocking {
         put(document("1", text = listOf("Desk lamp", "Lámpara de escritorio")))
 
         assertEquals(listOf("1"), find("desk lámpara"))
     }
 
     @Test
-    fun testAKeywordMatchesWhenTheWholeQueryStartsIt() = runBlocking {
+    fun `a keyword matches when the whole query starts it`() = runBlocking {
         put(document("1", keywords = listOf("LAMP-001"), text = listOf("Desk lamp")))
 
         assertEquals(listOf("1"), find("lamp-00"))
@@ -52,7 +52,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testABlankQueryFindsEveryDocument() = runBlocking {
+    fun `a blank query finds every document`() = runBlocking {
         putAll(listOf(document("1"), document("2")))
 
         assertEquals(listOf("1", "2"), find(""))
@@ -60,14 +60,14 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testAQueryWithNoWordsOnlyMatchesKeywords() = runBlocking {
+    fun `a query with no words only matches keywords`() = runBlocking {
         putAll(listOf(document("1", keywords = listOf("-X")), document("2", text = listOf("anything"))))
 
         assertEquals(listOf("1"), find("-"))
     }
 
     @Test
-    fun testADocumentTheQueryOnlyMatchesByItsBodyComesAfterThoseItMatchesByText() = runBlocking {
+    fun `a document the query only matches by its body comes after those it matches by text`() = runBlocking {
         putAll(
             listOf(
                 document("1", text = listOf("Reading light"), body = listOf("A lamp for your bedside")),
@@ -80,7 +80,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testABodyMatchesTheStartOfAWordIgnoringCaseAndAccents() = runBlocking {
+    fun `a body matches the start of a word ignoring case and accents`() = runBlocking {
         put(document("1", body = listOf("Cuatro LÁMPARAS")))
 
         assertEquals(listOf("1"), find("lampara"))
@@ -88,7 +88,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testAShortWordOnlyMatchesAWholeWordOfABody() = runBlocking {
+    fun `a short word only matches a whole word of a body`() = runBlocking {
         putAll(listOf(document("1", body = listOf("Fits a tv")), document("2", body = listOf("Two lamps"))))
 
         assertEquals(listOf("1"), find("tv"))
@@ -97,7 +97,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testStopWordsNeverMatchABody() = runBlocking {
+    fun `stop words never match a body`() = runBlocking {
         put(document("1", body = listOf("The lamp you'll keep, de verdad")))
 
         assertEquals(emptyList(), find("the"))
@@ -106,7 +106,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testABodyMatchCanTakeSomeWordsFromTheText() = runBlocking {
+    fun `a body match can take some words from the text`() = runBlocking {
         put(document("1", text = listOf("Desk lamp"), body = listOf("Brass and glass")))
 
         assertEquals(listOf("1"), find("brass lamp"))
@@ -114,7 +114,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testPagesRunFromTheTextMatchesOnToTheBodyMatches() = runBlocking {
+    fun `pages run from the text matches on to the body matches`() = runBlocking {
         putAll((1..4).map { id -> if (id % 2 == 0) document("$id", text = listOf("lamp")) else document("$id", body = listOf("lamp")) })
 
         val first = index.find("lamp", BY_NAME, after = null, limit = 2)
@@ -127,7 +127,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testListsInTheOrderOfTheSortItsAskedForComparingBytesAndThenIds() = runBlocking {
+    fun `lists in the order of the sort it's asked for comparing bytes and then IDs`() = runBlocking {
         putAll(
             listOf(
                 document("1", sortKeys = mapOf(BY_NAME to "b", BY_PRICE to "1")),
@@ -142,7 +142,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testReadsAPageAtATimeFromAfterTheLastOnesPlace() = runBlocking {
+    fun `reads a page at a time from after the last one's place`() = runBlocking {
         putAll((1..5).map { document("$it", text = listOf("lamp")) } + document("6", text = listOf("chair")))
 
         val first = index.find("lamp", BY_NAME, after = null, limit = 2)
@@ -157,14 +157,14 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testAPageThatHoldsTheLastMatchExactlyHasNoNext() = runBlocking {
+    fun `a page that holds the last match exactly has no next`() = runBlocking {
         putAll(listOf(document("1"), document("2")))
 
         assertNull(index.find("", BY_NAME, after = null, limit = 2).next)
     }
 
     @Test
-    fun testALaterVersionReplacesADocumentAndMovesItInTheOrder() = runBlocking {
+    fun `a later version replaces a document and moves it in the order`() = runBlocking {
         putAll(listOf(document("1", text = listOf("Desk lamp")), document("2")))
 
         put(document("1", version = 1, text = listOf("Floor lamp"), sortKeys = keys("key 3")))
@@ -175,7 +175,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testAnEarlierVersionIsPassedOver() = runBlocking {
+    fun `an earlier version is passed over`() = runBlocking {
         put(document("1", version = 2, text = listOf("Floor lamp")))
 
         put(document("1", version = 1, text = listOf("Desk lamp")))
@@ -185,7 +185,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testTheSameVersionIsWrittenAgainSoARebuildCanRewriteIt() = runBlocking {
+    fun `the same version is written again so a rebuild can rewrite it`() = runBlocking {
         put(document("1", version = 1, text = listOf("Desk lamp")))
 
         put(document("1", version = 1, text = listOf("Floor lamp")))
@@ -195,7 +195,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testIsOnlyBuiltOnceMarkedEvenWithDocumentsInIt() = runBlocking {
+    fun `is only built once marked even with documents in it`() = runBlocking {
         assertFalse(index.isBuilt())
 
         put(document("1"))
@@ -206,7 +206,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testTheMarkIsNotADocument() = runBlocking {
+    fun `the mark is not a document`() = runBlocking {
         index.markBuilt()
         put(document("1"))
 
@@ -214,7 +214,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testADocumentWithoutAKeyForEachSortIsRefused() = runBlocking {
+    fun `a document without a key for each sort is refused`() = runBlocking {
         val _ = assertFailsWith<IllegalArgumentException> {
             put(document("1", sortKeys = mapOf(BY_NAME to "a")))
         }
@@ -222,14 +222,14 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testASortTheIndexDoesNotHaveIsRefused() = runBlocking {
+    fun `a sort the index does not have is refused`() = runBlocking {
         val _ = assertFailsWith<IllegalArgumentException> {
             index.find("", sort = "by-colour", after = null, limit = 10)
         }
     }
 
     @Test
-    fun testFiltersMatchAnyValueOfAFacetAndEveryFacet() = runBlocking {
+    fun `filters match any value of a facet and every facet`() = runBlocking {
         putAll(
             listOf(
                 document("1", facets = mapOf(COLOR to setOf("Blue"), MATERIAL to setOf("Cotton"))),
@@ -245,14 +245,14 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testAFacetWithNoValuesDoesNotNarrowTheSearch() = runBlocking {
+    fun `a facet with no values does not narrow the search`() = runBlocking {
         putAll(listOf(document("1", facets = mapOf(COLOR to setOf("Blue"))), document("2")))
 
         assertEquals(listOf("1", "2"), find("", filters = mapOf(COLOR to emptySet())))
     }
 
     @Test
-    fun testFiltersAndTextNarrowTheSearchTogether() = runBlocking {
+    fun `filters and text narrow the search together`() = runBlocking {
         putAll(
             listOf(
                 document("1", text = listOf("Desk lamp"), facets = mapOf(COLOR to setOf("Blue"))),
@@ -265,7 +265,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testAFilteredSearchPagesFromItsCursor() = runBlocking {
+    fun `a filtered search pages from its cursor`() = runBlocking {
         putAll((1..5).map { id -> document("$id", facets = mapOf(COLOR to setOf(if (id % 2 == 1) "Blue" else "Red"))) })
         val filters = mapOf(COLOR to setOf("Blue"))
 
@@ -278,7 +278,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testCountsTheDocumentsWithEachValueOfEachFacet() = runBlocking {
+    fun `counts the documents with each value of each facet`() = runBlocking {
         putAll(
             listOf(
                 document("1", facets = mapOf(COLOR to setOf("Blue"), MATERIAL to setOf("Cotton"))),
@@ -297,7 +297,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testCountsOnlyTheDocumentsTheTextMatches() = runBlocking {
+    fun `counts only the documents the text matches`() = runBlocking {
         putAll(
             listOf(
                 document("1", text = listOf("Desk lamp"), facets = mapOf(COLOR to setOf("Blue"))),
@@ -309,7 +309,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testCountsTheDocumentsTheTextMatchesByTheirBody() = runBlocking {
+    fun `counts the documents the text matches by their body`() = runBlocking {
         putAll(
             listOf(
                 document("1", body = listOf("A lamp"), facets = mapOf(COLOR to setOf("Blue"))),
@@ -321,7 +321,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testEachFacetsCountsIgnoreItsOwnFilterButNotTheOthers() = runBlocking {
+    fun `each facet's counts ignore its own filter but not the others`() = runBlocking {
         putAll(
             listOf(
                 document("1", facets = mapOf(COLOR to setOf("Blue"), MATERIAL to setOf("Cotton"))),
@@ -341,7 +341,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testCountsUpToTheLimitWithTheMostDocumentsFirstThenByBytes() = runBlocking {
+    fun `counts up to the limit with the most documents first then by bytes`() = runBlocking {
         putAll(
             listOf(
                 document("1", facets = mapOf(COLOR to setOf("Red", "blue", "Blue"))),
@@ -356,14 +356,14 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testCountingWithNoRoomForAValueIsRefused() = runBlocking {
+    fun `counting with no room for a value is refused`() = runBlocking {
         val _ = assertFailsWith<IllegalArgumentException> {
             index.countFacets("", filters = emptyMap(), limit = 0)
         }
     }
 
     @Test
-    fun testAGroupedSearchGivesOneDocumentOfEachGroup() = runBlocking {
+    fun `a grouped search gives one document of each group`() = runBlocking {
         putAll(listOf(member("1", "lead"), member("2", "lead"), document("3"), member("4", "hoodie")))
 
         val found = index.find("", BY_NAME, after = null, limit = 10, grouped = true).ids
@@ -377,7 +377,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testAGroupIsFoundByTheDocumentThatMatches() = runBlocking {
+    fun `a group is found by the document that matches`() = runBlocking {
         putAll(
             listOf(
                 member("1", "lead", text = listOf("Lead, black"), facets = mapOf(COLOR to setOf("Black"))),
@@ -393,7 +393,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testAGroupMustHaveOneDocumentThatMatchesEveryFilter() = runBlocking {
+    fun `a group must have one document that matches every filter`() = runBlocking {
         putAll(
             listOf(
                 member("1", "hoodie", facets = mapOf(COLOR to setOf("Black"), MATERIAL to setOf("Cotton"))),
@@ -406,7 +406,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testGroupedPagesGiveEachGroupOnceAndCountGroupsInThem() = runBlocking {
+    fun `grouped pages give each group once and count groups in them`() = runBlocking {
         putAll((1..5).flatMap { group -> (1..3).map { member("$group-$it", "group $group") } })
 
         val pages = groupedPages("", size = 2)
@@ -416,7 +416,7 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testAGroupMatchedByItsTextIsNotGivenAgainByItsBody() = runBlocking {
+    fun `a group matched by its text is not given again by its body`() = runBlocking {
         putAll(
             (1..4).flatMap { group ->
                 listOf(
@@ -435,14 +435,14 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun testGroupsWithTheSameKeyArePagedByTheirIds() = runBlocking {
+    fun `groups with the same key are paged by their IDs`() = runBlocking {
         putAll((1..4).map { document("$it", sortKeys = keys("same")) })
 
         assertEquals(listOf(listOf("1", "2", "3"), listOf("4")), groupedPages("", size = 3))
     }
 
     @Test
-    fun testAGroupCountsOnceForEachValueOneOfItsDocumentsHas() = runBlocking {
+    fun `a group counts once for each value one of its documents has`() = runBlocking {
         putAll(
             listOf(
                 member("1", "hoodie", facets = mapOf(COLOR to setOf("Black"), MATERIAL to setOf("Cotton"))),

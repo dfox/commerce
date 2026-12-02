@@ -62,7 +62,7 @@ class TopicEntityEventsTest {
         LogRecord(log = "carts", position = mockk(), key, Ok(event), correlationId = null)
 
     @Test
-    fun testReadsOnlyTheStreamTheEntitysEventsAreInAndOnlyItsOwnFromThere() = runBlocking {
+    fun `reads only the stream the entity's events are in and only its own from there`() = runBlocking {
         val other = CartId.random()
         val readsStream = slot<(String) -> Boolean>()
         every { carts.streamOfKey(cartId.toString()) } returns "carts-1"
@@ -79,7 +79,7 @@ class TopicEntityEventsTest {
     }
 
     @Test
-    fun testARecordThatCantBeReadIsLeftOutAndReported() = runBlocking {
+    fun `a record that can't be read is left out and reported`() = runBlocking {
         val product = newProduct(ProductId.random())
         every { products.streamOfKey(product.id.toString()) } returns "products-0"
         every { products.readAll(emptyList(), any()) } returns flowOf(
@@ -91,7 +91,7 @@ class TopicEntityEventsTest {
     }
 
     @Test
-    fun testAnEntityWithNoEventsHasNone() = runBlocking {
+    fun `an entity with no events has none`() = runBlocking {
         val unknown = CartId.random()
         every { carts.streamOfKey(unknown.toString()) } returns "carts-0"
         every { carts.readAll(emptyList(), any()) } returns flowOf()

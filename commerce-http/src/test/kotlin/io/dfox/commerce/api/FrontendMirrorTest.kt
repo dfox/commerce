@@ -466,7 +466,7 @@ class FrontendMirrorTest {
     }
 
     @Test
-    fun testThereIsAnExampleOfEveryWireTypeTheFrontendMirrors() {
+    fun `there is an example of every wire type the frontend mirrors`() {
         assertCoversEveryCase(ApiError::class, apiErrors)
         assertCoversEveryCase(FieldProblem::class, fieldProblems)
         assertCoversEveryCase(ProductChange::class, productChanges)
@@ -475,7 +475,7 @@ class FrontendMirrorTest {
     }
 
     @Test
-    fun testWritesTheExamplesForTheFrontendToTypeCheck() {
+    fun `writes the examples for the frontend to type check`() {
         val file = Path.of(checkNotNull(System.getProperty(EXAMPLES)) { "Gradle sets $EXAMPLES to where the examples go" })
         val frontend = Path.of(checkNotNull(System.getProperty(FRONTEND)) { "Gradle sets $FRONTEND to the frontend's sources" })
         val sources = file.parent.relativize(frontend).invariantSeparatorsPathString

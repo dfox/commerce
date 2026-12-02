@@ -26,7 +26,7 @@ class KafkaTopicsTest {
     private val config = KafkaTestBroker.config()
 
     @Test
-    fun testAnEventGoesThroughTheBrokerAndComesBackAsItWas() = runBlocking {
+    fun `an event goes through the broker and comes back as it was`() = runBlocking {
         val productId = ProductId.random()
         val sale = SaleRecorded(
             OrderId.random(),
@@ -52,7 +52,7 @@ class KafkaTopicsTest {
     }
 
     @Test
-    fun testResettingDeletesWhatEachTopicAndGroupHadBefore() = runBlocking {
+    fun `resetting deletes what each topic and group had before`() = runBlocking {
         val sale = SaleRecorded(OrderId.random(), lines = emptyList(), total = Money.usd(0).unwrap())
         KafkaTopics.open(config, reset = true).use { topics ->
             topics.sales.publish(sale)
@@ -66,7 +66,7 @@ class KafkaTopicsTest {
     }
 
     @Test
-    fun testOpeningWithoutAResetKeepsWhatWasThere() = runBlocking {
+    fun `opening without a reset keeps what was there`() = runBlocking {
         val sale = SaleRecorded(OrderId.random(), lines = emptyList(), total = Money.usd(0).unwrap())
         KafkaTopics.open(config, reset = true).use { topics -> topics.sales.publish(sale) }
 
@@ -97,7 +97,7 @@ class KafkaTopicsTest {
     }
 
     @Test
-    fun testTheStateTopicsKeepEveryRecordAndOperationsKeepsAWeek() = runBlocking {
+    fun `the state topics keep every record and operations keeps a week`() = runBlocking {
         KafkaTopics.open(config, reset = true).close()
         // A topic from before keeps what it had, so opening again must set its retention as well
         KafkaTestBroker.connection.configureTopic(config.prefix + "sales", mapOf(TopicConfig.RETENTION_MS_CONFIG to "1000"))

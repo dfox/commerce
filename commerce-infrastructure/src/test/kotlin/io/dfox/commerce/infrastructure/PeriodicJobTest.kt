@@ -19,7 +19,7 @@ import kotlin.time.Duration.Companion.seconds
 class PeriodicJobTest {
 
     @Test
-    fun testRunsRepeatedlyUntilCancelled() = runBlocking {
+    fun `runs repeatedly until cancelled`() = runBlocking {
         val runs = AtomicInteger()
         val ranAgain = CompletableDeferred<Unit>()
         val periodic = PeriodicJob("test", 1.milliseconds, RecordingServiceLog()) {
@@ -37,7 +37,7 @@ class PeriodicJobTest {
     }
 
     @Test
-    fun testARunThatThrowsIsReportedAndItRunsAgain() = runBlocking {
+    fun `a run that throws is reported and it runs again`() = runBlocking {
         val runs = AtomicInteger()
         val ranAgain = CompletableDeferred<Unit>()
         val serviceLog = RecordingServiceLog()
@@ -57,7 +57,7 @@ class PeriodicJobTest {
         assertEquals("test", failure.job)
     }
     @Test
-    fun testEachRunHasACorrelationIdOfItsOwn() = runBlocking {
+    fun `each run has a correlation ID of its own`() = runBlocking {
         val correlationIds = CopyOnWriteArrayList<CorrelationId?>()
         val ranTwice = CompletableDeferred<Unit>()
         val periodic = PeriodicJob("test", 1.milliseconds, RecordingServiceLog()) {

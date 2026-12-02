@@ -56,12 +56,12 @@ class ProductFamilyRepositoryTest {
         )
 
     @Test
-    fun testFindReturnsNullForAnUnknownFamily() = runBlocking {
+    fun `find returns null for an unknown family`() = runBlocking {
         assertNull(repository.findById(ProductFamilyId.random()))
     }
 
     @Test
-    fun testFindReflectsSavedEventsWhichReachTheTopic() = runBlocking {
+    fun `find reflects saved events which reach the topic`() = runBlocking {
         val productId = ProductId.random()
         val created = created()
         val added = added(created.familyId, productId)
@@ -75,7 +75,7 @@ class ProductFamilyRepositoryTest {
     }
 
     @Test
-    fun testFindByIdsLeavesOutAFamilyThatDoesNotExist() = runBlocking {
+    fun `find by IDs leaves out a family that does not exist`() = runBlocking {
         val created = created()
         repository.save(created).unwrap()
 
@@ -83,7 +83,7 @@ class ProductFamilyRepositoryTest {
     }
 
     @Test
-    fun testOnlyOneOfManyConcurrentProductsGetsTheSameValues() = runBlocking {
+    fun `only one of many concurrent products gets the same values`() = runBlocking {
         val created = created()
         repository.save(created).unwrap()
 
@@ -99,14 +99,14 @@ class ProductFamilyRepositoryTest {
     }
 
     @Test
-    fun testSaveRefusesAChangeToAFamilyThatDoesNotExist() = runBlocking {
+    fun `save refuses a change to a family that does not exist`() = runBlocking {
         val id = ProductFamilyId.random()
 
         assertEquals(ProductFamilyNotFound(id), repository.save(added(id)).getError())
     }
 
     @Test
-    fun testSaveRefusesCreatingAFamilyTwice() = runBlocking {
+    fun `save refuses creating a family twice`() = runBlocking {
         val created = created()
         repository.save(created).unwrap()
 

@@ -64,7 +64,7 @@ class StreamsAttributeRepositoryTest {
         checkNotNull(Attribute.applyCreate(created).rename(mapOf("en" to name), at).unwrap())
 
     @Test
-    fun testASavedAttributeCanBeReadStraightAwayAndItsEventIsInItsTopic() = runBlocking {
+    fun `a saved attribute can be read straight away and its event is in its topic`() = runBlocking {
         val attributes = node()
         val created = created()
         val renamed = renamed(created, "Colour")
@@ -80,7 +80,7 @@ class StreamsAttributeRepositoryTest {
     }
 
     @Test
-    fun testAConsumerOfTheTopicAcknowledgesEveryEventThoughEachTransactionLeavesAMarker() = runBlocking {
+    fun `a consumer of the topic acknowledges every event though each transaction leaves a marker`() = runBlocking {
         val attributes = node()
         val created = created()
         attributes.save(created).unwrap()
@@ -102,7 +102,7 @@ class StreamsAttributeRepositoryTest {
     }
 
     @Test
-    fun testASaveThatDoesntFollowOnIsRefusedAsTheRepositoryWouldRefuseIt() = runBlocking {
+    fun `a save that doesn't follow on is refused as the repository would refuse it`() = runBlocking {
         val attributes = node()
         val created = created()
         attributes.save(created).unwrap()
@@ -115,7 +115,7 @@ class StreamsAttributeRepositoryTest {
     }
 
     @Test
-    fun testListsTheAttributesOldestFirstAPageAtATime() = runBlocking {
+    fun `lists the attributes oldest first a page at a time`() = runBlocking {
         val attributes = node()
         val first = created(name = "Size", createdAt = at)
         val second = created(name = "Color", createdAt = at + 1.seconds)
@@ -131,7 +131,7 @@ class StreamsAttributeRepositoryTest {
     }
 
     @Test
-    fun testAnotherNodeReadsWhatOneSavedAndCanChangeIt() = runBlocking {
+    fun `another node reads what one saved and can change it`() = runBlocking {
         val first = node()
         val second = node()
         val created = created()

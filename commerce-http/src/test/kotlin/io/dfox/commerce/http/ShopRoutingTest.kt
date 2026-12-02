@@ -162,7 +162,7 @@ class ShopRoutingTest {
     private suspend fun HttpResponse.toCheckout(): ApiCheckout = commerceObjectMapper.readValue(bodyAsText(), ApiCheckout::class.java)
 
     @Test
-    fun testAPhotoIsServedAsItsTypeToBeKeptForGood() = routeTest {
+    fun `a photo is served as its type to be kept for good`() = routeTest {
         val id = PhotoId.random()
         val bytes = pngBytes()
         coEvery { services.photoService.findPhoto(id) } returns Photo.of(bytes).unwrap()
@@ -176,7 +176,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAnUnknownPhotoIsNotFound() = routeTest {
+    fun `an unknown photo is not found`() = routeTest {
         val id = PhotoId.random()
         coEvery { services.photoService.findPhoto(id) } returns null
 
@@ -184,7 +184,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testCreatingACartAnswersCreatedWithIt() = routeTest {
+    fun `creating a cart answers created with it`() = routeTest {
         coEvery { services.cartService.createCart() } returns Ok(cartView)
 
         val response = client.post("/carts")
@@ -194,7 +194,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testACartIsGivenWithItsItemsNamedInTheReadersLanguage() = routeTest {
+    fun `a cart is given with its items named in the reader's language`() = routeTest {
         coEvery { services.cartService.findCart(cart.id) } returns Ok(cartView)
 
         val response = client.get("/cart/${cart.id}") { header(HttpHeaders.AcceptLanguage, "es") }
@@ -207,7 +207,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAnUnknownCartIsNotFoundWithNoBody() = routeTest {
+    fun `an unknown cart is not found with no body`() = routeTest {
         coEvery { services.cartService.findCart(cart.id) } returns Err(CartServiceError.CartRefused(CartNotFound(cart.id)))
 
         val response = client.get("/cart/${cart.id}")
@@ -217,12 +217,12 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAnIdThatIsntOneIsABadRequest() = routeTest {
+    fun `an ID that isn't one is a bad request`() = routeTest {
         assertEquals(HttpStatusCode.BadRequest, client.get("/cart/not-a-uuid").status)
     }
 
     @Test
-    fun testProductsAreFoundInTheReadersOrderWithWhatTheyAskedFor() = routeTest {
+    fun `products are found in the reader's order with what they asked for`() = routeTest {
         val query = ProductQuery.of("lamp").unwrap()
         coEvery { services.cartService.findListings(SortLanguage.SPANISH, query, ProductFilter.NONE, null) } returns
             Page(listOf(ListingView(lamp, available = 3, family = null)), next = null)
@@ -235,7 +235,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAFamilyIsListedByItsOwnNameWithItsLowestPriceAndOptions() = routeTest {
+    fun `a family is listed by its own name with its lowest price and options`() = routeTest {
         val color = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Color", "es" to "Tono"), at).unwrap())
         val dear = newProduct(ProductId.random(), "Lamp, Black", priceMinorUnits = 1500)
         val cheap = newProduct(ProductId.random(), "Lamp, Red", priceMinorUnits = 1250)
@@ -274,7 +274,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAProductInAFamilyIsFoundWithTheFamilysOtherProductsToChoose() = routeTest {
+    fun `a product in a family is found with the family's other products to choose`() = routeTest {
         val color = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Color", "es" to "Tono"), at).unwrap())
         val familyId = ProductFamilyId.random()
         val black = VariantValues.parse(mapOf(color.id to "Black")).unwrap()
@@ -301,7 +301,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAProductIsFoundWithItsAttributesNamedInTheReadersLanguage() = routeTest {
+    fun `a product is found with its attributes named in the reader's language`() = routeTest {
         val color = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Color", "es" to "Color"), at).unwrap())
         val blueLamp = Product.applyCreate(
             Product.create(
@@ -324,7 +324,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAProductThatDoesNotExistIsNotFound() = routeTest {
+    fun `a product that does not exist is not found`() = routeTest {
         val unknown = ProductId.random()
         coEvery { services.cartService.findProduct(unknown) } returns Err(CartServiceError.ProductNotFound(unknown))
 
@@ -332,7 +332,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAShowcaseIsFoundWithItsProductsInTheReadersLanguage() = routeTest {
+    fun `a showcase is found with its products in the reader's language`() = routeTest {
         val showcase = Showcase.applyCreate(Showcase.create(ShowcaseId.random(), ShowcaseName.HOME, emptyList(), at).unwrap())
             .let { created -> created.applyEvent(created.addProduct(lamp.id, at).unwrap()) }
         coEvery { services.showcaseService.findShowcase(ShowcaseName.HOME) } returns
@@ -348,7 +348,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAShowcaseThatDoesNotExistOrCouldNotIsNotFound() = routeTest {
+    fun `a showcase that does not exist or could not is not found`() = routeTest {
         val summer = ShowcaseName.of("summer").unwrap()
         coEvery { services.showcaseService.findShowcase(summer) } returns Err(ShowcaseServiceError.ShowcaseNotFound(summer))
 
@@ -358,7 +358,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAQueryThatCantBeSearchedForIsABadRequestSayingWhy() = routeTest {
+    fun `a query that can't be searched for is a bad request saying why`() = routeTest {
         val response = client.get("/products?q=${"x".repeat(ProductQuery.MAX_LENGTH + 1)}")
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
@@ -366,14 +366,14 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testTimestampsAreSentInUtc() = routeTest {
+    fun `timestamps are sent in UTC`() = routeTest {
         coEvery { services.cartService.findCart(cart.id) } returns Ok(cartView)
 
         assertTrue(client.get("/cart/${cart.id}").bodyAsText().contains("\"updatedAt\":\"2026-01-01T12:00:00Z\""))
     }
 
     @Test
-    fun testAMalformedAcceptLanguageHeaderFallsBackToTheDefaultRatherThanFailing() = routeTest {
+    fun `a malformed accept language header falls back to the default rather than failing`() = routeTest {
         coEvery { services.cartService.findListings(SortLanguage.ENGLISH, ProductQuery.EVERY, ProductFilter.NONE, null) } returns
             Page(listOf(ListingView(lamp, available = 3, family = null)), next = null)
 
@@ -384,7 +384,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAnAttributeFilterThatIsntAnIdAndAValueIsABadRequestNamingIt() = routeTest {
+    fun `an attribute filter that isn't an ID and a value is a bad request naming it`() = routeTest {
         assertErrorBody(
             HttpStatusCode.BadRequest,
             """{"code":"INVALID_QUERY","problems":[{"field":"attribute","error":"INVALID_UUID","actual":"color"}]}""",
@@ -393,12 +393,12 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testACursorThatCantBeReadIsABadRequest() = routeTest {
+    fun `a cursor that can't be read is a bad request`() = routeTest {
         assertEquals(HttpStatusCode.BadRequest, client.get("/products?after=not%20a%20cursor!").status)
     }
 
     @Test
-    fun testABodyThatCantBeReadIsABadRequest() = routeTest {
+    fun `a body that can't be read is a bad request`() = routeTest {
         listOf(
             "{}",
             "not json",
@@ -412,7 +412,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAddingAnItemAsksForItAndGivesTheCart() = routeTest {
+    fun `adding an item asks for it and gives the cart`() = routeTest {
         coEvery { services.cartService.addItem(cart.id, lamp.id, 2) } returns Ok(cartView)
 
         val response = sendJson("/cart/${cart.id}/items", """{"productId":"${lamp.id}","quantity":2}""")
@@ -422,14 +422,14 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAQuantityThatIsntAWholeNumberIsABadRequest() = routeTest {
+    fun `a quantity that isn't a whole number is a bad request`() = routeTest {
         val response = sendJson("/cart/${cart.id}/items", """{"productId":"${lamp.id}","quantity":1.5}""")
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
     }
 
     @Test
-    fun testCartRefusalsAreAnsweredWithTheirStatusAndError() = routeTest {
+    fun `cart refusals are answered with their status and error`() = routeTest {
         val refusals = listOf(
             CartServiceError.CartRefused(InvalidQuantity(0)) to (HttpStatusCode.BadRequest to """{"code":"INVALID_QUANTITY","quantity":0}"""),
             CartServiceError.CartRefused(QuantityLimitExceeded(lamp.id, 2, 99)) to
@@ -451,7 +451,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAnUnknownProductOrItemIsNotFound() = routeTest {
+    fun `an unknown product or item is not found`() = routeTest {
         coEvery { services.cartService.addItem(cart.id, lamp.id, 2) } returns Err(CartServiceError.ProductNotFound(lamp.id))
         coEvery { services.cartService.removeItem(cart.id, lamp.id) } returns Err(CartServiceError.CartRefused(ItemNotInCart(lamp.id)))
 
@@ -460,7 +460,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAShortageNamesEachProductInTheReadersLanguage() = routeTest {
+    fun `a shortage names each product in the reader's language`() = routeTest {
         val shortage = ProductShortage(lamp.id, lamp.translations, requested = 5, available = 1)
         coEvery { services.cartService.changeItemQuantity(cart.id, lamp.id, 5) } returns
             Err(CartServiceError.InsufficientStock(listOf(shortage)))
@@ -480,7 +480,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testChangingAQuantityAcknowledgingChangesAndRemovingAnItemEachAskForTheirChange() = routeTest {
+    fun `changing a quantity acknowledging changes and removing an item each ask for their change`() = routeTest {
         coEvery { services.cartService.changeItemQuantity(cart.id, lamp.id, 3) } returns Ok(cartView)
         coEvery { services.cartService.acknowledgeChanges(cart.id, lamp.id, 1) } returns Ok(cartView)
         coEvery { services.cartService.removeItem(cart.id, lamp.id) } returns Ok(cartView)
@@ -494,7 +494,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testStartingACheckoutGivesIt() = routeTest {
+    fun `starting a checkout gives it`() = routeTest {
         coEvery { services.checkoutService.start(cart.id) } returns Ok(checkoutView)
 
         val response = client.post("/cart/${cart.id}/checkout")
@@ -504,7 +504,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testACartsCheckoutIsGivenOrNoContentIfItHasNone() = routeTest {
+    fun `a cart's checkout is given or no content if it has none`() = routeTest {
         coEvery { services.checkoutService.findActive(cart.id) } returns Ok(checkoutView) andThen Ok(null)
 
         assertEquals(checkout.id.value, client.get("/cart/${cart.id}/checkout").toCheckout().id)
@@ -512,7 +512,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testCompletingPaysWithTheMethodGiven() = routeTest {
+    fun `completing pays with the method given`() = routeTest {
         coEvery { services.checkoutService.complete(checkout.id, PaymentMethod("pm_card_visa")) } returns Ok(checkoutView)
 
         val response = sendJson("/checkout/${checkout.id}/complete", """{"paymentMethod":"pm_card_visa"}""")
@@ -521,7 +521,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testCheckoutRefusalsAreAnsweredWithTheirStatusAndError() = routeTest {
+    fun `checkout refusals are answered with their status and error`() = routeTest {
         val refusals = listOf(
             CheckoutServiceError.PaymentRefused(PaymentDeclined(DeclineReason.INSUFFICIENT_FUNDS)) to
                 (HttpStatusCode.PaymentRequired to """{"code":"PAYMENT_DECLINED","reason":"INSUFFICIENT_FUNDS"}"""),
@@ -551,7 +551,7 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testStartingRefusalsAreAnsweredWithTheirStatusAndError() = routeTest {
+    fun `starting refusals are answered with their status and error`() = routeTest {
         val refusals = listOf(
             CheckoutServiceError.CartEmpty(cart.id) to (HttpStatusCode.Conflict to """{"code":"CART_EMPTY"}"""),
             CheckoutServiceError.CheckoutStarting(cart.id) to (HttpStatusCode.Conflict to """{"code":"CHECKOUT_IN_PROGRESS"}"""),
@@ -566,14 +566,14 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun testAnUnknownCheckoutIsNotFound() = routeTest {
+    fun `an unknown checkout is not found`() = routeTest {
         coEvery { services.checkoutService.cancel(checkout.id) } returns Err(CheckoutServiceError.CheckoutRefused(CheckoutNotFound(checkout.id)))
 
         assertEquals(HttpStatusCode.NotFound, client.post("/checkout/${checkout.id}/cancel").status)
     }
 
     @Test
-    fun testCancellingGivesTheEndedCheckout() = routeTest {
+    fun `cancelling gives the ended checkout`() = routeTest {
         val cancelled = checkout.applyEvent(checkout.cancel(at).unwrap())
         coEvery { services.checkoutService.cancel(checkout.id) } returns Ok(CheckoutView(cancelled, mapOf(lamp.id to lamp)))
 

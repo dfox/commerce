@@ -33,7 +33,7 @@ class EventLoggerOnKafkaTest {
     fun closeServers() = servers.close()
 
     @Test
-    fun testLogsWhatReachesATopicWithWhereItIs() = runBlocking {
+    fun `logs what reaches a topic with where it is`() = runBlocking {
         val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger") as Logger
         val appender = ListAppender<ILoggingEvent>().apply { start() }
         logger.addAppender(appender)

@@ -92,7 +92,7 @@ class ClusterOnKafkaTest {
     private val paying = PaymentMethod(FakeProcessorRules.SUCCEEDS)
 
     @Test
-    fun testAPurchaseThroughOneNodeOfACartAndStockOnBothIsPaidForAndItsStockSold() = runBlocking {
+    fun `a purchase through one node of a cart and stock on both is paid for and its stock sold`() = runBlocking {
         val (first, second) = twoNodes()
         val cartId = newCart(through = first)
         val products = Fixtures.products.take(4).map { first.dependencies.seededProductId(it.sku) }
@@ -113,7 +113,7 @@ class ClusterOnKafkaTest {
     }
 
     @Test
-    fun testNodesReadingTheSalesReportOnKafkaStreamsEachCountAPurchase() = runBlocking {
+    fun `nodes reading the sales report on Kafka Streams each count a purchase`() = runBlocking {
         val (first, second) = twoNodes()
         val cartId = newCart(through = first)
         val product = first.dependencies.seededProductId(Fixtures.products.first().sku)
@@ -131,7 +131,7 @@ class ClusterOnKafkaTest {
     }
 
     @Test
-    fun testANodeThatLeavesHandsItsPartitionsToTheOtherWhichCarriesOnWithItsCarts() = runBlocking {
+    fun `a node that leaves hands its partitions to the other which carries on with its carts`() = runBlocking {
         val (first, second) = twoNodes()
         val cartId = newCart(through = second)
         val lamp = first.dependencies.seededProductId("KIT-1001")

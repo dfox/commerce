@@ -8,7 +8,7 @@ import kotlin.time.Duration.Companion.milliseconds
 class StatsTest {
 
     @Test
-    fun testPercentilesAreTheNearestRank() {
+    fun `percentiles are the nearest rank`() {
         val sorted = LongArray(100) { (it + 1) * 1_000_000L }
 
         assertEquals(50.milliseconds, Stats.percentile(sorted, 50))
@@ -18,7 +18,7 @@ class StatsTest {
     }
 
     @Test
-    fun testEachRouteAndEveryRequestTogetherAreCounted() {
+    fun `each route and every request together are counted`() {
         val stats = Stats()
         stats.record("GET /products", 10.milliseconds, 200)
         stats.record("GET /products", 30.milliseconds, 200)
@@ -36,7 +36,7 @@ class StatsTest {
     }
 
     @Test
-    fun testAnIntervalHoldsOnlyWhatCameSinceTheLast() {
+    fun `an interval holds only what came since the last`() {
         val stats = Stats()
         stats.record("GET /products", 10.milliseconds, 200)
         val _ = stats.takeInterval()
@@ -51,7 +51,7 @@ class StatsTest {
     }
 
     @Test
-    fun testEachStepOfARampIsCountedApart() {
+    fun `each step of a ramp is counted apart`() {
         val stats = Stats()
         stats.record("GET /products", 10.milliseconds, 200)
         stats.nextStep()

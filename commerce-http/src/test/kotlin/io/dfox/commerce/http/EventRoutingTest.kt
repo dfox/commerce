@@ -29,7 +29,7 @@ class EventRoutingTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
     @Test
-    fun testEveryFamilysEventsAreSentEachWithItsTypeAndAnIdThatKeepsItsStreamApart() = testApplication {
+    fun `every family's events are sent each with its type and an ID that keeps its stream apart`() = testApplication {
         val cartId = CartId.random()
         val productId = ProductId.random()
         val created = Product.create(
@@ -60,7 +60,7 @@ class EventRoutingTest {
     }
 
     @Test
-    fun testProductsAreNamedInTheDefaultLanguageWhateverTheReaderAsks() = testApplication {
+    fun `products are named in the default language whatever the reader asks`() = testApplication {
         val created = Product.create(
             ProductId.random(),
             sku = "LAMP-1",

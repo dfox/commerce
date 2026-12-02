@@ -142,7 +142,7 @@ class ReturnChoreographyTest {
     private suspend fun refunds() = webhooks.sent().filterIsInstance<PaymentRefunded>()
 
     @Test
-    fun testStartingAReturnOnlyRecordsItAndTheOtherContextsFinishIt() = runBlocking {
+    fun `starting a return only records it and the other contexts finish it`() = runBlocking {
         val orderId = placeOrder()
 
         val order = service.startReturn(orderId, Uuid.random(), mapOf(lamp to 2)).unwrap()
@@ -158,7 +158,7 @@ class ReturnChoreographyTest {
     }
 
     @Test
-    fun testAReturnWaitsForAnUnavailableProcessorAndFinishesWhenItIsBack() = runBlocking {
+    fun `a return waits for an unavailable processor and finishes when it is back`() = runBlocking {
         val orderId = placeOrder()
         unreachable.down = true
         val _ = service.startReturn(orderId, Uuid.random(), mapOf(lamp to 1)).unwrap()
@@ -178,7 +178,7 @@ class ReturnChoreographyTest {
     }
 
     @Test
-    fun testEveryEventDeliveredAgainChangesNothing() = runBlocking {
+    fun `every event delivered again changes nothing`() = runBlocking {
         val orderId = placeOrder()
         val _ = service.startReturn(orderId, Uuid.random(), mapOf(lamp to 2)).unwrap()
         running.runUntilSettled()
@@ -192,7 +192,7 @@ class ReturnChoreographyTest {
     }
 
     @Test
-    fun testARefusedRefundEndsTheReturnForAPersonToSortOut() = runBlocking {
+    fun `a refused refund ends the return for a person to sort out`() = runBlocking {
         val orderId = placeOrder(refundFailingCard)
         val _ = service.startReturn(orderId, Uuid.random(), mapOf(lamp to 1)).unwrap()
 

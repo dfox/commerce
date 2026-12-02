@@ -70,7 +70,7 @@ class MetricsTest {
     }
 
     @Test
-    fun testMetricsHaveEveryMeterTheDashboardAndBenchmarkRead() = runBlocking {
+    fun `metrics have every meter the dashboard and benchmark read`() = runBlocking {
         val _ = metrics.start(wait = false)
         node.start()
         buyOneOfTheFirstProduct()
@@ -91,7 +91,7 @@ class MetricsTest {
     }
 
     @Test
-    fun testMetricsAreServedOnTheirOwnPortAndNotTheShops() = runBlocking {
+    fun `metrics are served on their own port and not the shop's`() = runBlocking {
         val _ = metrics.start(wait = false)
         node.start()
 

@@ -59,7 +59,7 @@ class TopicSpecsTest {
     private fun <E : Any> assertKey(spec: TopicSpec<E>, event: E, key: String) = assertEquals(key, spec.key(event))
 
     @Test
-    fun testKeysSalesEventsByTheirOrderOrCheckout() {
+    fun `keys sales events by their order or checkout`() {
         val events: List<SalesIntegrationEvent> = listOf(
             SaleRecorded(orderId, lines, total = twenty),
             ReturnAccepted(orderId, returnId, RestockId.random(), lines),
@@ -73,7 +73,7 @@ class TopicSpecsTest {
     }
 
     @Test
-    fun testKeysInventoryAndPaymentsEventsByTheirOwnKey() {
+    fun `keys inventory and payments events by their own key`() {
         val restockId = RestockId.random()
 
         assertKey(TopicSpecs.inventory, StockRestocked(restockId), key = restockId.toString())
@@ -82,7 +82,7 @@ class TopicSpecsTest {
     }
 
     @Test
-    fun testKeysDomainEventsByTheirAggregate() {
+    fun `keys domain events by their aggregate`() {
         val checkoutId = CheckoutId.random()
         val started = CheckoutStarted(
             checkoutId,
@@ -121,7 +121,7 @@ class TopicSpecsTest {
     }
 
     @Test
-    fun testKeysEachWebhookByWhatItsCallWasAbout() {
+    fun `keys each webhook by what its call was about`() {
         val usd = Money.usd(1999).unwrap()
         val authorized = PaymentAuthorized(
             sequenceNumber = 1,
@@ -181,7 +181,7 @@ class TopicSpecsTest {
     }
 
     @Test
-    fun testKeysAnOperationByTheServiceThatReportedIt() {
+    fun `keys an operation by the service that reported it`() {
         val operation = OperationRecord(type = "CartRefused", level = "WARN", source = "cart", payload = "{}", stackTrace = null)
 
         assertKey(TopicSpecs.operations, operation, key = "cart")

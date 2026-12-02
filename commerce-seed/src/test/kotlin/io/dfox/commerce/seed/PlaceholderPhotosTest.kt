@@ -14,7 +14,7 @@ import kotlin.test.assertNotNull
 class PlaceholderPhotosTest {
 
     @Test
-    fun testAPlaceholderIsAPhotoThatCanBeRead() {
+    fun `a placeholder is a photo that can be read`() {
         val bytes = PlaceholderPhotos.of(
             "KIT-1001",
             "Ceramic Pour-Over Coffee Dripper"
@@ -28,7 +28,7 @@ class PlaceholderPhotosTest {
     }
 
     @Test
-    fun testTheSameKeyAlwaysGivesTheSamePictureAndAnotherKeyAnotherColour() {
+    fun `the same key always gives the same picture and another key another colour`() {
         val first = PlaceholderPhotos.of("KIT-1001", "Lamp")
 
         assertContentEquals(first, PlaceholderPhotos.of("KIT-1001", "Lamp"))

@@ -94,7 +94,7 @@ class RemoteAvroTest {
     }
 
     @Test
-    fun testSendsEveryRefusalOfASave() {
+    fun `sends every refusal of a save`() {
         assertSendsEvery(
             CartRepositoryError::class,
             CartId.random().let { id -> listOf(CartAlreadyExists(id), CartNotFound(id), CartVersionConflict(id, 3, 5)) }
@@ -123,7 +123,7 @@ class RemoteAvroTest {
     }
 
     @Test
-    fun testSendsEveryRefusalOfAStockChangeAndEachReservationStatus() {
+    fun `sends every refusal of a stock change and each reservation status`() {
         val closed = listOf(
             ReservationStatus.Holding,
             ReservationStatus.Active,
@@ -148,7 +148,7 @@ class RemoteAvroTest {
     }
 
     @Test
-    fun testSendsEveryStockChange() {
+    fun `sends every stock change`() {
         val changes = listOf(
             StockChange.Receive(5, at),
             StockChange.ReceiveFirst(5, at),
@@ -168,7 +168,7 @@ class RemoteAvroTest {
     }
 
     @Test
-    fun testSendsEveryCallToTheProcessorAndEveryAnswer() {
+    fun `sends every call to the processor and every answer`() {
         val calls = listOf(
             ProcessorCall.Authorize(twenty, PaymentMethod("pm_card_visa"), reference = "ref_1", idempotencyKey = "key_1"),
             ProcessorCall.Capture("auth_1", "key_2"),
@@ -192,7 +192,7 @@ class RemoteAvroTest {
     }
 
     @Test
-    fun testAnErrorThatNoSaveReturnsIsABug() {
+    fun `an error that no save returns is a bug`() {
         val _ = assertFailsWith<IllegalArgumentException> { RemoteAvro.encodeRefusal(PaymentUnavailable) }
     }
 }

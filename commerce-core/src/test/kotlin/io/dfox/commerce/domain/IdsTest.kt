@@ -17,7 +17,7 @@ class IdsTest {
     private val uuid = Uuid.parse(string)
 
     @Test
-    fun testOfParsesAUuid() {
+    fun `of parses a UUID`() {
         assertEquals(CartId(uuid), CartId.of(string).unwrap())
         assertEquals(ProductId(uuid), ProductId.of(string).unwrap())
         assertEquals(ReservationId(uuid), ReservationId.of(string).unwrap())
@@ -25,7 +25,7 @@ class IdsTest {
     }
 
     @Test
-    fun testOfRejectsWhatIsNotAUuid() {
+    fun `of rejects what is not a UUID`() {
         val expected = InvalidUuid("not a uuid")
 
         assertEquals(expected, CartId.of("not a uuid").getError())
@@ -35,7 +35,7 @@ class IdsTest {
     }
 
     @Test
-    fun testToStringIsTheBareUuid() {
+    fun `to string is the bare UUID`() {
         assertEquals(string, CartId(uuid).toString())
         assertEquals(string, ProductId(uuid).toString())
         assertEquals(string, ReservationId(uuid).toString())

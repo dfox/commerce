@@ -88,7 +88,7 @@ class EntityHistoryServiceTest {
     }
 
     @Test
-    fun testFindEventsGivesAPageAtATimeNewestFirst() = runBlocking {
+    fun `find events gives a page at a time newest first`() = runBlocking {
         productWithFiveVersions()
         val product = EntityRef.Product(productId)
 
@@ -104,7 +104,7 @@ class EntityHistoryServiceTest {
     }
 
     @Test
-    fun testFindVersionGivesTheProductAsItWasAfterThatEvent() = runBlocking {
+    fun `find version gives the product as it was after that event`() = runBlocking {
         productWithFiveVersions()
 
         val product = assertIs<EntityVersionView.Product>(service.findVersion(EntityRef.Product(productId), 2).unwrap()).product
@@ -114,7 +114,7 @@ class EntityHistoryServiceTest {
     }
 
     @Test
-    fun testACartIsRebuiltFromItsEventsAtEachVersion() = runBlocking {
+    fun `a cart is rebuilt from its events at each version`() = runBlocking {
         cartWithThreeVersions()
         val cart = EntityRef.Cart(cartId)
 
@@ -124,7 +124,7 @@ class EntityHistoryServiceTest {
     }
 
     @Test
-    fun testEachKindOfEntityIsRebuiltAsItsOwnAggregate() = runBlocking {
+    fun `each kind of entity is rebuilt as its own aggregate`() = runBlocking {
         val attribute = Attribute.create(AttributeId.random(), mapOf("en" to "Colour"), at).unwrap()
         coEvery { entityEvents.findAttributeEvents(attribute.attributeId) } returns listOf(attribute)
         val showcaseCreated = Showcase.create(ShowcaseId.random(), ShowcaseName.HOME, emptyList(), at).unwrap()
@@ -171,7 +171,7 @@ class EntityHistoryServiceTest {
     }
 
     @Test
-    fun testAnEntityWithNoEventsIsNotFoundAndReported() = runBlocking {
+    fun `an entity with no events is not found and reported`() = runBlocking {
         val unknown = EntityRef.Order(OrderId.random())
 
         assertEquals(EntityNotFound(unknown), service.findEvents(unknown).getError())
@@ -180,7 +180,7 @@ class EntityHistoryServiceTest {
     }
 
     @Test
-    fun testAnExpiredCartHasNothingAtItsLastVersionButEachEarlierOneCanStillBeSeen() = runBlocking {
+    fun `an expired cart has nothing at its last version but each earlier one can still be seen`() = runBlocking {
         val created = Cart.create(cartId, at)
         val added = Cart.applyCreate(created).addItem(productId, productVersion = 0, quantity = 1, at).unwrap()
         val expired = Cart.applyCreate(created).applyEvent(added).expire(at + Cart.EXPIRES_AFTER).unwrap()
@@ -193,7 +193,7 @@ class EntityHistoryServiceTest {
     }
 
     @Test
-    fun testAVersionTheEntityNeverHadIsNotFound() = runBlocking {
+    fun `a version the entity never had is not found`() = runBlocking {
         cartWithThreeVersions()
         val cart = EntityRef.Cart(cartId)
 

@@ -26,12 +26,12 @@ class ProductFamilyMembershipTest {
     private val joined = assertNotNull(lead.joinFamily(familyId, black, at).unwrap())
 
     @Test
-    fun testANewProductIsInNoFamily() {
+    fun `a new product is in no family`() {
         assertNull(lead.familyId)
     }
 
     @Test
-    fun testJoiningAFamilyGivesTheProductItsValuesAndKeepsItsOtherAttributes() {
+    fun `joining a family gives the product its values and keeps its other attributes`() {
         val inFamily = lead.applyEvent(joined)
         val attributes = ProductAttributes.parse(mapOf(color to listOf("Black"), material to listOf("Rope"))).unwrap()
 
@@ -42,12 +42,12 @@ class ProductFamilyMembershipTest {
     }
 
     @Test
-    fun testJoiningTheSameFamilyAgainChangesNothing() {
+    fun `joining the same family again changes nothing`() {
         assertNull(lead.applyEvent(joined).joinFamily(familyId, black, at).unwrap())
     }
 
     @Test
-    fun testAProductInAFamilyCannotJoinAnother() {
+    fun `a product in a family cannot join another`() {
         assertEquals(
             ProductInAnotherFamily(lead.id, familyId),
             lead.applyEvent(joined).joinFamily(ProductFamilyId.random(), black, at).getError()
@@ -55,7 +55,7 @@ class ProductFamilyMembershipTest {
     }
 
     @Test
-    fun testALaterChangeKeepsTheProductInItsFamily() {
+    fun `a later change keeps the product in its family`() {
         assertEquals(familyId, lead.applyEvent(joined).withPrice(2000).familyId)
     }
 }

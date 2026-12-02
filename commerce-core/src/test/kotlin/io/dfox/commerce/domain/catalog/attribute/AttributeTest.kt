@@ -23,7 +23,7 @@ class AttributeTest {
     private fun color() = Attribute.applyCreate(Attribute.create(id, mapOf("en" to "Color", "es" to "Color"), at).unwrap())
 
     @Test
-    fun testCreateStartsAtVersionZeroWithItsNames() {
+    fun `create starts at version zero with its names`() {
         val attribute = color()
 
         assertEquals(0, attribute.version)
@@ -33,7 +33,7 @@ class AttributeTest {
     }
 
     @Test
-    fun testCreateNeedsANameInTheDefaultLanguage() {
+    fun `create needs a name in the default language`() {
         assertEquals(
             listOf(FieldInvalid("names", ValidationErrors(listOf(MissingKey(Locale.ENGLISH))))),
             Attribute.create(id, mapOf("es" to "Color"), at).getError()
@@ -41,7 +41,7 @@ class AttributeTest {
     }
 
     @Test
-    fun testCreateReportsABlankNameUnderItsTag() {
+    fun `create reports a blank name under its tag`() {
         assertEquals(
             listOf(FieldInvalid("names", ValidationErrors(listOf(FieldInvalid("es", Required))))),
             Attribute.create(id, mapOf("en" to "Color", "es" to " "), at).getError()
@@ -49,7 +49,7 @@ class AttributeTest {
     }
 
     @Test
-    fun testRenameGivesTheNewNamesAsTheNextVersion() {
+    fun `rename gives the new names as the next version`() {
         val event = assertNotNull(color().rename(mapOf("en" to "Color"), at).unwrap())
         val renamed = color().applyEvent(event)
 
@@ -58,19 +58,19 @@ class AttributeTest {
     }
 
     @Test
-    fun testRenameGivesNoEventWhenTheNamesAreTheSame() {
+    fun `rename gives no event when the names are the same`() {
         assertNull(color().rename(mapOf("en" to "Color ", "es" to "Color"), at).unwrap())
     }
 
     @Test
-    fun testApplyEventRejectsAnEventOutOfSequence() {
+    fun `apply event rejects an event out of sequence`() {
         val event = AttributeRenamed(id, sequenceNumber = 2, createdAt = at, names = color().names)
 
         assertFailsWith<IllegalStateException> { color().applyEvent(event) }
     }
 
     @Test
-    fun testApplyEventRejectsAnotherAttributesEvent() {
+    fun `apply event rejects another attribute's event`() {
         val event = AttributeRenamed(AttributeId.random(), sequenceNumber = 1, createdAt = at, names = color().names)
 
         assertFailsWith<IllegalStateException> { color().applyEvent(event) }

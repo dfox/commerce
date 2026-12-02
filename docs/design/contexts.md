@@ -57,7 +57,7 @@ Payments is upstream of sales, and sales conforms to it. `PaymentProcessor` spea
 
 ## What enforces it
 
-`testDomainContextsUseOnlyWhatOthersPublish` in `SourceRulesTest` reads every import in `commerce-core`'s domain packages. A context may import its own packages, the shared root (such as `Money`) and other contexts' `published` packages. Anything else fails the build. The rule has no list of exceptions. If another context needs something, you move it into the `published` package, and that move shows up in the file tree and in review.
+The rule `domain contexts use only what others publish` in `SourceRulesTest` reads every import in `commerce-core`'s domain packages. A context may import its own packages, the shared root (such as `Money`) and other contexts' `published` packages. Anything else fails the build. The rule has no list of exceptions. If another context needs something, you move it into the `published` package, and that move shows up in the file tree and in review.
 
 However, the rule only covers the domain. Services still use other contexts' repositories directly: `CartService` reads the catalog and inventory, and `CheckoutService` coordinates all four contexts. Closing that gap would mean sales owning ports, such as "what's available", with adapters in infrastructure that call the other contexts. That's a translation layer for every call between contexts, so for now it's left as [#33 in the plan](../../PLAN.md#33-services-still-use-other-contexts-repositories).
 

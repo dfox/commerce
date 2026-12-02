@@ -64,7 +64,7 @@ class InventoryServiceTest {
     private val paid = CheckoutPaid(CheckoutId.random(), reservation.id)
 
     @Test
-    fun testTakesAReturnBack() = runBlocking {
+    fun `takes a return back`() = runBlocking {
         coEvery { inventory.returnStock(accepted.restockId, mapOf(lamp to 2), at) } returns Ok(Unit)
 
         service.handle(accepted).unwrap()
@@ -73,14 +73,14 @@ class InventoryServiceTest {
     }
 
     @Test
-    fun testAReturnTakenBackAlreadyIsDoneSoHearingOfItAgainIsNoError() = runBlocking {
+    fun `a return taken back already is done so hearing of it again is no error`() = runBlocking {
         coEvery { inventory.returnStock(accepted.restockId, mapOf(lamp to 2), at) } returns Err(StockAlreadyReturned(accepted.restockId))
 
         service.handle(accepted).unwrap()
     }
 
     @Test
-    fun testAReturnThatInventoryRefusesIsAnErrorAndReported() = runBlocking {
+    fun `a return that inventory refuses is an error and reported`() = runBlocking {
         coEvery { inventory.returnStock(accepted.restockId, mapOf(lamp to 2), at) } returns Err(InvalidStockQuantity(0))
 
         assertEquals(InventoryRefused(InvalidStockQuantity(0)), service.handle(accepted).getError())
@@ -88,7 +88,7 @@ class InventoryServiceTest {
     }
 
     @Test
-    fun testSellsWhatAPaidCheckoutHeld() = runBlocking {
+    fun `sells what a paid checkout held`() = runBlocking {
         coEvery { inventory.commit(reservation.id, at) } returns Ok(reservation)
 
         service.handle(paid).unwrap()
@@ -97,7 +97,7 @@ class InventoryServiceTest {
     }
 
     @Test
-    fun testACommitThatInventoryRefusesIsAnErrorAndReported() = runBlocking {
+    fun `a commit that inventory refuses is an error and reported`() = runBlocking {
         coEvery { inventory.commit(reservation.id, at) } returns Err(ReservationNotFound(reservation.id))
 
         assertEquals(InventoryRefused(ReservationNotFound(reservation.id)), service.handle(paid).getError())
@@ -105,7 +105,7 @@ class InventoryServiceTest {
     }
 
     @Test
-    fun testSalesEventsThatDontConcernInventoryAreLeftAlone() = runBlocking {
+    fun `sales events that don't concern inventory are left alone`() = runBlocking {
         service.handle(SaleRecorded(OrderId.random(), lines = emptyList(), total = Money.usd(0).unwrap())).unwrap()
 
         coVerifyCalled(times = 0) { inventory.commit(any(), any()) }

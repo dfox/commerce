@@ -3,7 +3,6 @@ package io.dfox.commerce.service.sales.checkout
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
-import com.github.michaelbull.result.getOrThrow
 import com.github.michaelbull.result.map
 import com.github.michaelbull.result.onErr
 import io.dfox.commerce.domain.sales.cart.Cart
@@ -55,15 +54,11 @@ internal suspend fun releaseEndedCheckout(
         is CheckoutStatus.Ended -> Unit
     }
 
-    if (checkout.isExpiredAt(at)) {
-        val expired = checkout.expire(at).getOrThrow { error ->
-            IllegalStateException("Could not expire checkout ${checkout.id}, which is due: $error")
-        }
+    val expired = checkout.expiredAt(at)
 
-        // Another request changed the checkout first, such as by beginning to pay for it
-        if (checkoutRepository.save(expired).isErr) {
-            return Err(CheckoutInProgress(checkout.id))
-        }
+    // Another request changed the checkout first, such as by beginning to pay for it
+    if (expired != null && checkoutRepository.save(expired).isErr) {
+        return Err(CheckoutInProgress(checkout.id))
     }
 
     // Releasing again does nothing, so this is also right for stock that the sweep released. An

@@ -25,7 +25,7 @@ class ShowcaseTest {
         products.fold(showcase()) { showcase, productId -> showcase.applyEvent(showcase.addProduct(productId, at).unwrap()) }
 
     @Test
-    fun testCreateStartsEmptyAtVersionZero() {
+    fun `create starts empty at version zero`() {
         val showcase = showcase()
 
         assertEquals(id, showcase.id)
@@ -36,7 +36,7 @@ class ShowcaseTest {
     }
 
     @Test
-    fun testCreateCanStartWithProductsInOrder() {
+    fun `create can start with products in order`() {
         val first = ProductId.random()
         val second = ProductId.random()
 
@@ -46,7 +46,7 @@ class ShowcaseTest {
     }
 
     @Test
-    fun testCreateRefusesAProductTwiceOrMoreThanTheLimit() {
+    fun `create refuses a product twice or more than the limit`() {
         val repeated = ProductId.random()
         val tooMany = List(Showcase.MAX_PRODUCTS + 1) { ProductId.random() }
 
@@ -55,7 +55,7 @@ class ShowcaseTest {
     }
 
     @Test
-    fun testAProductIsAddedAfterTheOthersSoTheFirstStaysFirst() {
+    fun `a product is added after the others so the first stays first`() {
         val first = ProductId.random()
         val second = ProductId.random()
 
@@ -66,21 +66,21 @@ class ShowcaseTest {
     }
 
     @Test
-    fun testAProductCannotBeShownTwice() {
+    fun `a product cannot be shown twice`() {
         val productId = ProductId.random()
 
         assertEquals(ProductAlreadyShown(id, productId), showing(listOf(productId)).addProduct(productId, at).getError())
     }
 
     @Test
-    fun testAShowcaseHoldsAtMostItsLimitOfProducts() {
+    fun `a showcase holds at most its limit of products`() {
         val full = showing(List(Showcase.MAX_PRODUCTS) { ProductId.random() })
 
         assertEquals(ShowcaseFull(id, Showcase.MAX_PRODUCTS), full.addProduct(ProductId.random(), at).getError())
     }
 
     @Test
-    fun testRemovingAProductKeepsTheOthersInOrder() {
+    fun `removing a product keeps the others in order`() {
         val first = ProductId.random()
         val second = ProductId.random()
         val third = ProductId.random()
@@ -93,14 +93,14 @@ class ShowcaseTest {
     }
 
     @Test
-    fun testOnlyAProductTheShowcaseShowsCanBeRemoved() {
+    fun `only a product the showcase shows can be removed`() {
         val productId = ProductId.random()
 
         assertEquals(ProductNotShown(id, productId), showcase().removeProduct(productId, at).getError())
     }
 
     @Test
-    fun testReorderingShowsTheProductsInTheNewOrder() {
+    fun `reordering shows the products in the new order`() {
         val first = ProductId.random()
         val second = ProductId.random()
         val showcase = showing(listOf(first, second))
@@ -112,7 +112,7 @@ class ShowcaseTest {
     }
 
     @Test
-    fun testReorderingIntoTheSameOrderDecidesNothing() {
+    fun `reordering into the same order decides nothing`() {
         val first = ProductId.random()
         val second = ProductId.random()
 
@@ -120,7 +120,7 @@ class ShowcaseTest {
     }
 
     @Test
-    fun testANewOrderMustHoldEachProductOnceAndNothingElse() {
+    fun `a new order must hold each product once and nothing else`() {
         val first = ProductId.random()
         val second = ProductId.random()
         val other = ProductId.random()
@@ -132,7 +132,7 @@ class ShowcaseTest {
     }
 
     @Test
-    fun testReplayLeavesTheShowcaseAsItsEventsDo() {
+    fun `replay leaves the showcase as its events do`() {
         val productId = ProductId.random()
         val added = showcase().addProduct(productId, at).unwrap()
 
@@ -142,26 +142,26 @@ class ShowcaseTest {
     }
 
     @Test
-    fun testReplayRejectsAHistoryThatDoesNotStartWithItsCreation() {
+    fun `replay rejects a history that does not start with its creation`() {
         val added = showcase().addProduct(ProductId.random(), at).unwrap()
 
         assertFailsWith<IllegalStateException> { Showcase.replay(listOf(added)) }
     }
 
     @Test
-    fun testRestoreKeepsWhatAStoreSaved() {
+    fun `restore keeps what a store saved`() {
         val products = listOf(ProductId.random(), ProductId.random())
 
         assertEquals(showing(products), Showcase.restore(id, version = 2, createdAt = at, ShowcaseName.HOME, products))
     }
 
     @Test
-    fun testRestoreRejectsANegativeVersion() {
+    fun `restore rejects a negative version`() {
         assertFailsWith<IllegalArgumentException> { Showcase.restore(id, version = -1, createdAt = at, ShowcaseName.HOME, emptyList()) }
     }
 
     @Test
-    fun testAShowcaseCannotHoldAProductTwiceOrMoreThanItsLimit() {
+    fun `a showcase cannot hold a product twice or more than its limit`() {
         val productId = ProductId.random()
         val tooMany = List(Showcase.MAX_PRODUCTS + 1) { ProductId.random() }
 
@@ -171,21 +171,21 @@ class ShowcaseTest {
     }
 
     @Test
-    fun testApplyEventRejectsAnEventOutOfSequence() {
+    fun `apply event rejects an event out of sequence`() {
         val event = ShowcaseProductAdded(id, sequenceNumber = 2, createdAt = at, ProductId.random())
 
         assertFailsWith<IllegalStateException> { showcase().applyEvent(event) }
     }
 
     @Test
-    fun testApplyEventRejectsAnotherShowcasesEvent() {
+    fun `apply event rejects another showcase's event`() {
         val event = ShowcaseProductAdded(ShowcaseId.random(), sequenceNumber = 1, createdAt = at, ProductId.random())
 
         assertFailsWith<IllegalStateException> { showcase().applyEvent(event) }
     }
 
     @Test
-    fun testApplyEventRejectsASecondCreation() {
+    fun `apply event rejects a second creation`() {
         val event = created()
 
         assertFailsWith<IllegalStateException> { showcase().applyEvent(event) }

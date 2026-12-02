@@ -34,7 +34,7 @@ class DeadLetterTest {
     private val reason = DismissalReason.of("Refunded by hand").unwrap()
 
     @Test
-    fun testANewDeadLetterIsWaitingWithWhereItsRecordIsAndWhyItFailed() {
+    fun `a new dead letter is waiting with where its record is and why it failed`() {
         val deadLetter = deadLettered()
 
         assertEquals(DeadLetterStatus.Waiting, deadLetter.status)
@@ -44,7 +44,7 @@ class DeadLetterTest {
     }
 
     @Test
-    fun testAReplayThatFailsKeepsItWaitingWithTheNewReason() {
+    fun `a replay that fails keeps it waiting with the new reason`() {
         val deadLetter = deadLettered()
 
         val failed = deadLetter.applyEvent(deadLetter.replayFailed("Unknown type", later).unwrap())
@@ -56,7 +56,7 @@ class DeadLetterTest {
     }
 
     @Test
-    fun testOnceReplayedOrDismissedItCanBeNeitherAgain() {
+    fun `once replayed or dismissed it can be neither again`() {
         val deadLetter = deadLettered()
         val replayed = deadLetter.applyEvent(deadLetter.replayed(later).unwrap())
         val dismissed = deadLetter.applyEvent(deadLetter.dismiss(reason, later).unwrap())
@@ -71,7 +71,7 @@ class DeadLetterTest {
     }
 
     @Test
-    fun testADismissalNeedsAReasonThatIsntTooLong() {
+    fun `a dismissal needs a reason that isn't too long`() {
         assertEquals(Required, DismissalReason.of("  ").getError())
         assertEquals(
             MaxLengthExceeded(DismissalReason.MAX_LENGTH, DismissalReason.MAX_LENGTH + 1),
@@ -81,7 +81,7 @@ class DeadLetterTest {
     }
 
     @Test
-    fun testApplyingAnotherDeadLettersEventOrOneOutOfOrderIsABug() {
+    fun `applying another dead letter's event or one out of order is a bug`() {
         val deadLetter = deadLettered()
 
         val _ = assertFailsWith<IllegalStateException> {

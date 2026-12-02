@@ -15,7 +15,7 @@ class ProductFilterTest {
     private fun attributes(vararg values: Pair<AttributeId, List<String>>) = ProductAttributes.parse(mapOf(*values)).unwrap()
 
     @Test
-    fun testMatchesAnyValuePickedForEachAttribute() {
+    fun `matches any value picked for each attribute`() {
         val filter = ProductFilter.of(mapOf(color to listOf("Blue", "Red"), material to listOf("Cotton"))).unwrap()
 
         assertTrue(filter.matches(attributes(color to listOf("Red"), material to listOf("Cotton", "Wool"))))
@@ -24,7 +24,7 @@ class ProductFilterTest {
     }
 
     @Test
-    fun testNothingPickedMatchesEveryProduct() {
+    fun `nothing picked matches every product`() {
         assertTrue(ProductFilter.NONE.matches(ProductAttributes.NONE))
     }
 }

@@ -64,7 +64,7 @@ class StreamsRefundAndDeadLetterRepositoryTest {
         )
 
     @Test
-    fun testARefundsFirstOutcomeStandsAndIsPublishedOnce() = runBlocking {
+    fun `a refund's first outcome stands and is published once`() = runBlocking {
         val refunds = StreamsRefundRepository(node())
         val rejected = RefundRejected("return-1")
 
@@ -76,7 +76,7 @@ class StreamsRefundAndDeadLetterRepositoryTest {
     }
 
     @Test
-    fun testDeadLettersWaitOldestFirstAndEachSubscriptionCountsThoseWaiting() = runBlocking {
+    fun `dead letters wait oldest first and each subscription counts those waiting`() = runBlocking {
         val deadLetters = StreamsDeadLetterRepository(node())
         val older = deadLettered(deadLetters, "stock", key = "a", minutesAfter = 1)
         val newer = deadLettered(deadLetters, "stock", key = "a", minutesAfter = 2)

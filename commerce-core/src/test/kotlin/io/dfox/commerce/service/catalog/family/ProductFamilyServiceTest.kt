@@ -133,7 +133,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testCreatesAFamilyOfAttributesThatExist() = runBlocking {
+    fun `creates a family of attributes that exist`() = runBlocking {
         val created = service.create(texts, listOf(color.id)).unwrap().family
 
         assertEquals(listOf<Any>(ProductFamilyCreated(created.id, at, family.translations, listOf(color.id))), saves)
@@ -141,7 +141,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAFamilyOfAnAttributeThatDoesNotExistIsRefused() = runBlocking {
+    fun `a family of an attribute that does not exist is refused`() = runBlocking {
         val missing = AttributeId.random()
         coEvery { attributeRepository.findByIds(setOf(color.id, missing)) } returns mapOf(color.id to color)
 
@@ -150,7 +150,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAnInvalidFamilyIsRefused() = runBlocking {
+    fun `an invalid family is refused`() = runBlocking {
         assertRefused(
             FamilyRefused(InvalidProductFamilyAttributes(emptyList(), ProductFamily.MAX_ATTRIBUTES)),
             service.create(texts, emptyList()).getError()
@@ -159,7 +159,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAddingAProductSavesTheFamilyThenTheProduct() = runBlocking {
+    fun `adding a product saves the family then the product`() = runBlocking {
         val added = service.addProduct(family.id, version = 0, lead.id, given).unwrap().family
 
         assertEquals(listOf<Any>(listed, joined), saves)
@@ -167,7 +167,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAddingAProductAgainFinishesWhatStoppedAfterTheFamilysSave() = runBlocking {
+    fun `adding a product again finishes what stopped after the family's save`() = runBlocking {
         stored(withLead)
 
         assertEquals(withLead, service.addProduct(family.id, version = 1, lead.id, given).unwrap().family)
@@ -175,7 +175,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAddingAProductThatIsInTheFamilyChangesNothing() = runBlocking {
+    fun `adding a product that is in the family changes nothing`() = runBlocking {
         stored(withLead)
         stored(lead.applyEvent(joined))
 
@@ -184,7 +184,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testASecondProductWithTheSameValuesIsRefusedAndDoesNotJoin() = runBlocking {
+    fun `a second product with the same values is refused and does not join`() = runBlocking {
         stored(withLead)
 
         assertRefused(
@@ -195,7 +195,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAProductInAnotherFamilyIsRefused() = runBlocking {
+    fun `a product in another family is refused`() = runBlocking {
         val otherFamily = ProductFamilyId.random()
         stored(lead.applyEvent(assertNotNull(lead.joinFamily(otherFamily, black, at).unwrap())))
 
@@ -207,7 +207,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAFamilyStopsListingAProductThatJoinedAnotherAfterItWasListed() = runBlocking {
+    fun `a family stops listing a product that joined another after it was listed`() = runBlocking {
         val otherFamily = ProductFamilyId.random()
         stored(withLead)
         stored(lead.applyEvent(assertNotNull(lead.joinFamily(otherFamily, black, at).unwrap())))
@@ -220,7 +220,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAProductThatChangedSinceItWasReadIsLeftListedForAnotherTry() = runBlocking {
+    fun `a product that changed since it was read is left listed for another try`() = runBlocking {
         val conflict = ProductVersionConflict(lead.id, currentVersion = 1, sequenceNumber = 1)
         coEvery { productRepository.save(joined) } returns Err(conflict)
 
@@ -229,7 +229,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAProductDoesNotJoinWhenTheFamilysSaveIsRefused() = runBlocking {
+    fun `a product does not join when the family's save is refused`() = runBlocking {
         val conflict = ProductFamilyVersionConflict(family.id, currentVersion = 1, sequenceNumber = 1)
         coEvery { familyRepository.save(listed) } returns Err(conflict)
 
@@ -238,7 +238,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAStaleChangeIsRefused() = runBlocking {
+    fun `a stale change is refused`() = runBlocking {
         stored(withLead)
 
         assertRefused(
@@ -249,7 +249,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAnUnknownFamilyOrProductIsNotFound() = runBlocking {
+    fun `an unknown family or product is not found`() = runBlocking {
         val unknownFamily = ProductFamilyId.random()
         val unknownProduct = ProductId.random()
 
@@ -265,7 +265,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testInvalidValuesAreRefused() = runBlocking {
+    fun `invalid values are refused`() = runBlocking {
         assertRefused(
             InvalidValues(listOf(FieldInvalid(color.id.toString(), Required))),
             service.addProduct(family.id, version = 0, lead.id, mapOf(color.id to " ")).getError()
@@ -274,7 +274,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testFindGivesTheFamilyWithItsProductsAndAttributesOrIsNotFound() = runBlocking {
+    fun `find gives the family with its products and attributes or is not found`() = runBlocking {
         val unknown = ProductFamilyId.random()
         stored(withLead)
 
@@ -283,7 +283,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAFamilyIsMadeFromAProductWithItsTextAndTheProductInIt() = runBlocking {
+    fun `a family is made from a product with its text and the product in it`() = runBlocking {
         val made = service.createFrom(lead.id, given).unwrap().family
 
         val created = ProductFamilyCreated(made.id, at, lead.translations, listOf(color.id))
@@ -298,7 +298,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAFamilyIsNotMadeFromAProductInOne() = runBlocking {
+    fun `a family is not made from a product in one`() = runBlocking {
         stored(lead.applyEvent(joined))
 
         assertRefused(ProductRefused(ProductInAnotherFamily(lead.id, family.id)), service.createFrom(lead.id, given).getError())
@@ -306,19 +306,19 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAProductIsAddedByItsSku() = runBlocking {
+    fun `a product is added by its SKU`() = runBlocking {
         assertEquals(withLead, service.addProductWithSku(family.id, version = 0, lead.sku.value, given).unwrap().family)
         assertEquals(listOf<Any>(listed, joined), saves)
     }
 
     @Test
-    fun testASkuNoProductHasIsRefused() = runBlocking {
+    fun `a SKU no product has is refused`() = runBlocking {
         assertRefused(SkuNotFound("NONE"), service.addProductWithSku(family.id, version = 0, "NONE", given).getError())
         assertEquals(emptyList(), saves)
     }
 
     @Test
-    fun testANewVariantIsSavedThenListedThenJoins() = runBlocking {
+    fun `a new variant is saved then listed then joins`() = runBlocking {
         val red = VariantValues.parse(variant.values).unwrap()
 
         val added = service.addNewProduct(family.id, version = 0, variant).unwrap()
@@ -335,7 +335,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAVariantWhoseValuesTheFamilyRefusesIsNotMade() = runBlocking {
+    fun `a variant whose values the family refuses is not made`() = runBlocking {
         stored(withLead)
 
         assertRefused(
@@ -346,7 +346,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testAnInvalidOrTakenVariantIsRefusedAndNotListed() = runBlocking {
+    fun `an invalid or taken variant is refused and not listed`() = runBlocking {
         coEvery { productRepository.save(newLeadCreated) } returns Err(DuplicateSku(newLeadCreated.sku))
 
         assertRefused(ProductRefused(DuplicateSku(newLeadCreated.sku)), service.addNewProduct(family.id, version = 0, variant).getError())
@@ -355,7 +355,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testUpdatingTheTextSavesItAndTheSameTextSavesNothing() = runBlocking {
+    fun `updating the text saves it and the same text saves nothing`() = runBlocking {
         val renamed = mapOf("en" to ProductTextInput("Rope Lead", "A lead"))
         val event = assertNotNull(family.updateText(renamed, at).unwrap())
 
@@ -365,7 +365,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testChangingAttributesTakesEachProductsOwnValues() = runBlocking {
+    fun `changing attributes takes each product's own values`() = runBlocking {
         val size = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Size"), at).unwrap())
         val sized = newProduct(lead.id, attributes = mapOf(size.id to listOf("M")))
         stored(withLead)
@@ -379,7 +379,7 @@ class ProductFamilyServiceTest {
     }
 
     @Test
-    fun testChangingToAnAttributeThatDoesNotExistIsRefused() = runBlocking {
+    fun `changing to an attribute that does not exist is refused`() = runBlocking {
         val missing = AttributeId.random()
         coEvery { attributeRepository.findByIds(setOf(missing)) } returns emptyMap()
 

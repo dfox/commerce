@@ -41,7 +41,7 @@ class ProductFamilyTest {
     private fun values(value: String): VariantValues = VariantValues.parse(mapOf(color to value)).unwrap()
 
     @Test
-    fun testANewFamilyHasItsTextAndAttributesAndNoProducts() {
+    fun `a new family has its text and attributes and no products`() {
         assertEquals(ProductFamilyCreated(id, at, translations, listOf(color)), created)
         assertEquals(0, family.version)
         assertEquals(at, family.createdAt)
@@ -51,14 +51,14 @@ class ProductFamilyTest {
     }
 
     @Test
-    fun testAFamilyNeedsTextInTheDefaultLanguage() {
+    fun `a family needs text in the default language`() {
         val error = ProductFamily.create(id, emptyMap(), listOf(color), at).getError()
 
         assertEquals(1, assertIs<InvalidProductFamilyText>(error).errors.size)
     }
 
     @Test
-    fun testAFamilyNeedsAtLeastOneAttributeEachOnceAndNoMoreThanTheLimit() {
+    fun `a family needs at least one attribute each once and no more than the limit`() {
         listOf(emptyList(), listOf(color, color), List(ProductFamily.MAX_ATTRIBUTES + 1) { AttributeId.random() }).forEach { attributes ->
             assertEquals(
                 InvalidProductFamilyAttributes(attributes, ProductFamily.MAX_ATTRIBUTES),
@@ -68,7 +68,7 @@ class ProductFamilyTest {
     }
 
     @Test
-    fun testAnAddedProductIsListedAfterTheOthersWithItsValues() {
+    fun `an added product is listed after the others with its values`() {
         assertEquals(blackAdded, family.addProduct(lead, black, at).unwrap())
 
         val both = withBlack.applyEvent(assertNotNull(withBlack.addProduct(otherLead, red, at).unwrap()))
@@ -79,12 +79,12 @@ class ProductFamilyTest {
     }
 
     @Test
-    fun testTwoProductsCannotHaveTheSameValues() {
+    fun `two products cannot have the same values`() {
         assertEquals(DuplicateVariant(id, lead, black), withBlack.addProduct(otherLead, black, at).getError())
     }
 
     @Test
-    fun testProductsThatShareOnlySomeValuesAreDifferent() {
+    fun `products that share only some values are different`() {
         val hoodies = ProductFamily.applyCreate(ProductFamily.create(id, texts, listOf(color, size), at).unwrap())
         val blackM = VariantValues.parse(mapOf(color to "Black", size to "M")).unwrap()
         val blackL = VariantValues.parse(mapOf(color to "Black", size to "L")).unwrap()
@@ -94,17 +94,17 @@ class ProductFamilyTest {
     }
 
     @Test
-    fun testAddingAProductAgainWithTheSameValuesChangesNothing() {
+    fun `adding a product again with the same values changes nothing`() {
         assertNull(withBlack.addProduct(lead, black, at).unwrap())
     }
 
     @Test
-    fun testAddingAProductAgainWithOtherValuesIsRefused() {
+    fun `adding a product again with other values is refused`() {
         assertEquals(ProductAlreadyInFamily(id, lead, black), withBlack.addProduct(lead, red, at).getError())
     }
 
     @Test
-    fun testAProductNeedsAValueForEachAttributeAndNoOther() {
+    fun `a product needs a value for each attribute and no other`() {
         listOf(emptyMap(), mapOf(size to "M"), mapOf(color to "Red", size to "M")).forEach { given ->
             assertEquals(
                 VariantAttributesMismatch(id, listOf(color), given.keys),
@@ -114,7 +114,7 @@ class ProductFamilyTest {
     }
 
     @Test
-    fun testAFullFamilyTakesNoMoreProducts() {
+    fun `a full family takes no more products`() {
         val full = (1..ProductFamily.MAX_PRODUCTS).fold(family) { current, number ->
             current.applyEvent(assertNotNull(current.addProduct(ProductId.random(), values("Color $number"), at).unwrap()))
         }
@@ -123,7 +123,7 @@ class ProductFamilyTest {
     }
 
     @Test
-    fun testAProductIsInTheFamilyOnlyWhenBothSaySo() {
+    fun `a product is in the family only when both say so`() {
         val product = newProduct(lead)
         val joined = product.applyEvent(assertNotNull(product.joinFamily(id, black, at).unwrap()))
 
@@ -133,7 +133,7 @@ class ProductFamilyTest {
     }
 
     @Test
-    fun testARemovedProductFreesItsValues() {
+    fun `a removed product frees its values`() {
         val removed = withBlack.removeProduct(lead, at).unwrap()
         assertEquals(ProductFamilyProductRemoved(id, sequenceNumber = 2, createdAt = at, lead), removed)
 
@@ -144,12 +144,12 @@ class ProductFamilyTest {
     }
 
     @Test
-    fun testAProductThatIsNotListedCannotBeRemoved() {
+    fun `a product that is not listed cannot be removed`() {
         assertEquals(ProductNotInFamily(id, otherLead), withBlack.removeProduct(otherLead, at).getError())
     }
 
     @Test
-    fun testUpdatingTheTextKeepsTheProducts() {
+    fun `updating the text keeps the products`() {
         val renamed = mapOf("en" to ProductTextInput("Rope Lead", "A lead"))
         val event = assertNotNull(withBlack.updateText(renamed, at).unwrap())
         val updated = withBlack.applyEvent(event)
@@ -160,17 +160,17 @@ class ProductFamilyTest {
     }
 
     @Test
-    fun testUpdatingTheTextToWhatItIsChangesNothing() {
+    fun `updating the text to what it is changes nothing`() {
         assertNull(withBlack.updateText(texts, at).unwrap())
     }
 
     @Test
-    fun testInvalidTextIsRefused() {
+    fun `invalid text is refused`() {
         val _ = assertIs<InvalidProductFamilyText>(withBlack.updateText(emptyMap(), at).getError())
     }
 
     @Test
-    fun testChangedValuesReplaceTheProductsInItsPlace() {
+    fun `changed values replace the products in its place`() {
         val both = withBlack.applyEvent(assertNotNull(withBlack.addProduct(otherLead, red, at).unwrap()))
         val event = assertNotNull(both.changeValues(lead, values("Navy"), at).unwrap())
 
@@ -182,7 +182,7 @@ class ProductFamilyTest {
     }
 
     @Test
-    fun testValuesCannotBecomeAnotherProductsOrBeForOtherAttributes() {
+    fun `values cannot become another products or be for other attributes`() {
         val both = withBlack.applyEvent(assertNotNull(withBlack.addProduct(otherLead, red, at).unwrap()))
         val medium = VariantValues.parse(mapOf(size to "M")).unwrap()
 
@@ -192,12 +192,12 @@ class ProductFamilyTest {
     }
 
     @Test
-    fun testChangingValuesToWhatTheyAreChangesNothing() {
+    fun `changing values to what they are changes nothing`() {
         assertNull(withBlack.changeValues(lead, black, at).unwrap())
     }
 
     @Test
-    fun testAnAddedAttributesValuesAreEachProductsOwnAndTheRestAreTheFamilys() {
+    fun `an added attribute's values are each product's own and the rest are the family's`() {
         // The product's own color is out of step, so the family's stays
         val own = ProductAttributes.parse(mapOf(color to listOf("Navy"), size to listOf("M"))).unwrap()
         val event = assertNotNull(withBlack.changeAttributes(listOf(size, color), mapOf(lead to own), at).unwrap())
@@ -209,7 +209,7 @@ class ProductFamilyTest {
     }
 
     @Test
-    fun testAnAddedAttributeNeedsExactlyOneValueOfEachProduct() {
+    fun `an added attribute needs exactly one value of each product`() {
         listOf(emptyList(), listOf("M", "L")).forEach { values ->
             val own = ProductAttributes.parse(mapOf(size to values)).unwrap()
             assertEquals(
@@ -220,7 +220,7 @@ class ProductFamilyTest {
     }
 
     @Test
-    fun testAnAttributeCannotBeRemovedIfItsWhatSetsTwoProductsApart() {
+    fun `an attribute cannot be removed if it's what sets two products apart`() {
         val hoodies = ProductFamily.applyCreate(ProductFamily.create(id, texts, listOf(color, size), at).unwrap())
         val withBoth = listOf(lead to "M", otherLead to "L").fold(hoodies) { current, (product, sizeValue) ->
             val values = VariantValues.parse(mapOf(color to "Black", size to sizeValue)).unwrap()
@@ -232,7 +232,7 @@ class ProductFamilyTest {
     }
 
     @Test
-    fun testChangingAttributesToWhatTheyAreOrToAnInvalidListIsNoChange() {
+    fun `changing attributes to what they are or to an invalid list is no change`() {
         assertNull(withBlack.changeAttributes(listOf(color), emptyMap(), at).unwrap())
         assertEquals(
             InvalidProductFamilyAttributes(emptyList(), ProductFamily.MAX_ATTRIBUTES),
@@ -241,25 +241,25 @@ class ProductFamilyTest {
     }
 
     @Test
-    fun testReplayGivesTheFamilyAsItsEventsLeaveIt() {
+    fun `replay gives the family as its events leave it`() {
         assertNull(ProductFamily.replay(emptyList()))
         assertEquals(withBlack, ProductFamily.replay(listOf(created, blackAdded)))
     }
 
     @Test
-    fun testAHistoryThatDoesNotStartWithItsCreationIsCorrupt() {
+    fun `a history that does not start with its creation is corrupt`() {
         val _ = assertFailsWith<IllegalStateException> { ProductFamily.replay(listOf(blackAdded)) }
     }
 
     @Test
-    fun testAnEventThatIsNotNextOrIsAnotherFamilysCannotBeApplied() {
+    fun `an event that is not next or is another family's cannot be applied`() {
         val _ = assertFailsWith<IllegalStateException> { withBlack.applyEvent(blackAdded) }
         val _ = assertFailsWith<IllegalStateException> { family.applyEvent(blackAdded.copy(familyId = ProductFamilyId.random())) }
         val _ = assertFailsWith<IllegalStateException> { family.applyEvent(created) }
     }
 
     @Test
-    fun testAStoredFamilyThatBreaksItsRulesCannotBeRestored() {
+    fun `a stored family that breaks its rules cannot be restored`() {
         fun restore(
             version: Int = 1,
             attributes: List<AttributeId> = listOf(color),

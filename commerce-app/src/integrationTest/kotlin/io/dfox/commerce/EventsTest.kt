@@ -49,7 +49,7 @@ class EventsTest {
         }
 
     @Test
-    fun testEveryRepositorysEventsReachItsTopic() = runBlocking {
+    fun `every repository's events reach its topic`() = runBlocking {
         val dependencies = servers.dependencies().seeded()
         val _ = dependencies.cartService.createCart().unwrap()
 
@@ -61,7 +61,7 @@ class EventsTest {
     }
 
     @Test
-    fun testOrderEventsReachTheirTopicAndSalesTopic() = runBlocking {
+    fun `order events reach their topic and sales topic`() = runBlocking {
         val dependencies = servers.dependencies().seeded()
         val placed = Order.place(
             id = OrderId.random(),
@@ -88,7 +88,7 @@ class EventsTest {
     }
 
     @Test
-    fun testEventsFromBackgroundJobsReachTheOperationsTopic() = runBlocking {
+    fun `events from background jobs reach the operations topic`() = runBlocking {
         val dependencies = Dependencies(
             topics = servers.topics(),
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
@@ -106,7 +106,7 @@ class EventsTest {
     }
 
     @Test
-    fun testABurstOfEventsIsNotLost() = runBlocking {
+    fun `a burst of events is not lost`() = runBlocking {
         val dependencies = servers.dependencies().seeded()
         val productId = ProductId.random()
         val burst = 1000
@@ -120,7 +120,7 @@ class EventsTest {
     }
 
     @Test
-    fun testTheFeedStartsWithRecentEventsFromItsTopic() = runBlocking {
+    fun `the feed starts with recent events from its topic`() = runBlocking {
         val dependencies = servers.dependencies().seeded()
         val _ = dependencies.cartService.createCart().unwrap()
 

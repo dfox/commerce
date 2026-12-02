@@ -55,12 +55,12 @@ class ProductRepositoryTest {
         )
 
     @Test
-    fun testFindByIdReturnsNullForUnknownProduct() = runBlocking {
+    fun `find by ID returns null for unknown product`() = runBlocking {
         assertNull(repository.findById(id))
     }
 
     @Test
-    fun testFindReflectsSavedEvents() = runBlocking {
+    fun `find reflects saved events`() = runBlocking {
         repository.save(created()).unwrap()
         repository.save(updated(1, "Desk Lamp")).unwrap()
 
@@ -72,7 +72,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    fun testFindEventsReturnsHistoryFromTheSequenceNumber() = runBlocking {
+    fun `find events returns history from the sequence number`() = runBlocking {
         val created = created()
         val first = updated(1)
         val second = updated(2, "Desk Lamp")
@@ -86,20 +86,20 @@ class ProductRepositoryTest {
     }
 
     @Test
-    fun testSavingAProductTwiceFails() = runBlocking {
+    fun `saving a product twice fails`() = runBlocking {
         repository.save(created()).unwrap()
 
         assertEquals(ProductAlreadyExists(id), repository.save(created(sku = "OTHER")).getError())
     }
 
     @Test
-    fun testUpdatingAnUnknownProductFails() = runBlocking {
+    fun `updating an unknown product fails`() = runBlocking {
         assertEquals(ProductNotFound(id), repository.save(updated(1)).getError())
         assertNull(repository.findById(id))
     }
 
     @Test
-    fun testStaleUpdateFailsAndChangesNothing() = runBlocking {
+    fun `stale update fails and changes nothing`() = runBlocking {
         repository.save(created()).unwrap()
         repository.save(updated(1, "Newer")).unwrap()
 
@@ -112,7 +112,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    fun testDuplicateSkuFailsAndSavesNothing() = runBlocking {
+    fun `duplicate SKU fails and saves nothing`() = runBlocking {
         repository.save(created()).unwrap()
         val other = ProductId.random()
 
@@ -122,7 +122,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    fun testOnlyOneOfManyConcurrentCreatesGetsTheSku() = runBlocking {
+    fun `only one of many concurrent creates gets the SKU`() = runBlocking {
         val results = (1..50).map {
             async(Dispatchers.Default) { repository.save(created(ProductId.random())) }
         }.awaitAll()
@@ -132,7 +132,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    fun testOnlyOneOfManyConcurrentUpdatesWins() = runBlocking {
+    fun `only one of many concurrent updates wins`() = runBlocking {
         repository.save(created()).unwrap()
 
         val results = (1..50).map {
@@ -144,7 +144,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    fun testPutsOnlySavedEventsInItsOutbox() = runBlocking {
+    fun `puts only saved events in its outbox`() = runBlocking {
         val created = created()
         repository.save(created).unwrap()
         val _ = repository.save(created(ProductId.random())).getError()
@@ -156,7 +156,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    fun testFindVersionRebuildsEachPastVersion() = runBlocking {
+    fun `find version rebuilds each past version`() = runBlocking {
         repository.save(created()).unwrap()
         repository.save(updated(1, "Desk Lamp")).unwrap()
 
@@ -167,7 +167,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    fun testFindVersionReturnsNullForAVersionOrProductThatNeverExisted() = runBlocking {
+    fun `find version returns null for a version or product that never existed`() = runBlocking {
         repository.save(created()).unwrap()
 
         assertNull(repository.findVersion(id, 1))

@@ -21,12 +21,12 @@ class CatalogTest {
     private val catalog = Catalog.load()
 
     @Test
-    fun testTheCatalogHasEnoughProductsToMakeSearchingWorthIt() {
+    fun `the catalog has enough products to make searching worth it`() {
         assertTrue(catalog.products.size in 500..1000, "${catalog.products.size} products")
     }
 
     @Test
-    fun testEveryProductIsOneTheCatalogWouldAccept() {
+    fun `every product is one the catalog would accept`() {
         catalog.products.forEach { product ->
             val created = Product.create(
                 id = ProductId.random(),
@@ -41,7 +41,7 @@ class CatalogTest {
     }
 
     @Test
-    fun testTheFeaturedProductsAreInTheCatalogAndFillTheShowcase() {
+    fun `the featured products are in the catalog and fill the showcase`() {
         val skus = catalog.products.map { it.sku }.toSet()
 
         assertEquals(Showcase.MAX_PRODUCTS, catalog.featuredSkus.toSet().size)
@@ -50,14 +50,14 @@ class CatalogTest {
     }
 
     @Test
-    fun testEverySkuIsUniqueIncludingAgainstTheSmallShop() {
+    fun `every SKU is unique including against the small shop`() {
         val skus = (Fixtures.products + catalog.products).map { it.sku }
 
         assertEquals(skus.distinct(), skus)
     }
 
     @Test
-    fun testAVariantIsNamedAfterItsBaseAndCostsWhatItDoesUnlessItsOwnPriceIsGiven() {
+    fun `a variant is named after its base and costs what it does unless its own price is given`() {
         val products = catalog.products.associateBy { it.sku }
 
         val mug = products.getValue("KIT-1101-SAG")
@@ -70,7 +70,7 @@ class CatalogTest {
     }
 
     @Test
-    fun testAVariantHasTheValuesItsNameGivesAndEveryProductHasItsDepartment() {
+    fun `a variant has the values its name gives and every product has its department`() {
         val products = catalog.products.associateBy { it.sku }
         fun valuesOf(sku: String, key: String) = products.getValue(sku).attributeValues[Fixtures.attribute(key).id]
 
@@ -84,7 +84,7 @@ class CatalogTest {
     }
 
     @Test
-    fun testEveryFamilyIsOneTheCatalogWouldAcceptWithEachOfItsProducts() {
+    fun `every family is one the catalog would accept with each of its products`() {
         val products = catalog.products.associateBy { it.sku }
 
         catalog.families.forEach { fixture ->
@@ -98,7 +98,7 @@ class CatalogTest {
     }
 
     @Test
-    fun testAFamilyHasItsBasesNameAndEachOfItsVariants() {
+    fun `a family has its base's name and each of its variants`() {
         val mug = catalog.families.single { it.sku == "KIT-1101" }
 
         assertEquals("Speckled Stoneware Mug", mug.texts.getValue("en").name)
@@ -109,7 +109,7 @@ class CatalogTest {
     }
 
     @Test
-    fun testStockIsOnlyForProductsInTheCatalogAndSomeAreLowOrSoldOut() {
+    fun `stock is only for products in the catalog and some are low or sold out`() {
         val skus = catalog.products.map { it.sku }.toSet()
 
         assertTrue(skus.containsAll(catalog.stockBySku.keys))

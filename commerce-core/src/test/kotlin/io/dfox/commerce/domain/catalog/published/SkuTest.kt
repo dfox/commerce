@@ -10,7 +10,7 @@ import kotlin.test.assertEquals
 class SkuTest {
 
     @Test
-    fun testHoldsAValidSku() {
+    fun `holds a valid SKU`() {
         val longest = "x".repeat(Sku.MAX_LENGTH)
 
         assertEquals("KIT-1001", Sku.of("KIT-1001").unwrap().value)
@@ -19,21 +19,21 @@ class SkuTest {
     }
 
     @Test
-    fun testRejectsATooLongSku() {
+    fun `rejects a too long SKU`() {
         val tooLong = "x".repeat(Sku.MAX_LENGTH + 1)
 
         assertEquals(MaxLengthExceeded(Sku.MAX_LENGTH, tooLong.length), Sku.of(tooLong).getError())
     }
 
     @Test
-    fun testRejectsAnEmptySkuOrOneWithSpaces() {
+    fun `rejects an empty SKU or one with spaces`() {
         listOf("", " ", "has space", " KIT-1001", "KIT\t1001").forEach { value ->
             assertEquals(PatternMismatch("\\S+", value), Sku.of(value).getError(), value)
         }
     }
 
     @Test
-    fun testSkusWithTheSameValueAreEqual() {
+    fun `SKUs with the same value are equal`() {
         assertEquals(Sku.of("KIT-1001").unwrap(), Sku.of("KIT-1001").unwrap())
     }
 }

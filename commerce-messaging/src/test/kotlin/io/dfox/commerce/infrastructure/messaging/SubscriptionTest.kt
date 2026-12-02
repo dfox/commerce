@@ -97,7 +97,7 @@ class SubscriptionTest {
     }
 
     @Test
-    fun testHandlesEachRecordAndAcknowledgesIt() = runBlocking {
+    fun `handles each record and acknowledges it`() = runBlocking {
         val first = record()
         val second = record()
         polls(listOf(first, second))
@@ -110,7 +110,7 @@ class SubscriptionTest {
     }
 
     @Test
-    fun testHandlesEachEventWithTheCorrelationIdItWasPublishedWithOrANewOneIfItHasNone() = runBlocking {
+    fun `handles each event with the correlation ID it was published with or a new one if it has none`() = runBlocking {
         val correlationId = CorrelationId.random()
         val requested = record(correlationId = correlationId)
         val unrequested = record()
@@ -126,7 +126,7 @@ class SubscriptionTest {
     }
 
     @Test
-    fun testStopsAtAFailingRecordAndAsksForItAgainWithoutHandlingTheRestOfItsPartition() = runBlocking {
+    fun `stops at a failing record and asks for it again without handling the rest of its partition`() = runBlocking {
         val stuck = record()
         val after = record()
         failing.add(stuck.event.unwrap())
@@ -140,7 +140,7 @@ class SubscriptionTest {
     }
 
     @Test
-    fun testAFailureHoldsUpOnlyItsOwnPartition() = runBlocking {
+    fun `a failure holds up only its own partition`() = runBlocking {
         val stuck = record()
         val other = record()
         failing.add(stuck.event.unwrap())
@@ -153,7 +153,7 @@ class SubscriptionTest {
     }
 
     @Test
-    fun testASlowEventHoldsUpOnlyItsOwnPartition() = runBlocking {
+    fun `a slow event holds up only its own partition`() = runBlocking {
         val slow = record()
         val other = record()
         // Each waits for the other: the other event until the slow one has begun, and the slow one
@@ -181,7 +181,7 @@ class SubscriptionTest {
     }
 
     @Test
-    fun testEachPartitionsEventsAreHandledInOrderWhilePartitionsRunTogether() = runBlocking {
+    fun `each partition's events are handled in order while partitions run together`() = runBlocking {
         val first = List(5) { record() }
         val second = List(5) { record() }
         // Each waits a moment, so the partitions' events interleave as they're handled
@@ -195,7 +195,7 @@ class SubscriptionTest {
     }
 
     @Test
-    fun testARecordTheLogSetsAsideIsReportedAndRecordedAsADeadLetter() = runBlocking {
+    fun `a record the log sets aside is reported and recorded as a dead letter`() = runBlocking {
         val poison = record()
         failing.add(poison.event.unwrap())
         val setAside = EventDeadLettered(at, group = "test", poison, attempts = 3, lastError = "Refused")
@@ -209,7 +209,7 @@ class SubscriptionTest {
     }
 
     @Test
-    fun testADeadLetterThatCantBeRecordedIsStillReported() = runBlocking {
+    fun `a dead letter that can't be recorded is still reported`() = runBlocking {
         val poison = record()
         failing.add(poison.event.unwrap())
         val setAside = EventDeadLettered(at, group = "test", poison, attempts = 3, lastError = "Refused")
@@ -224,7 +224,7 @@ class SubscriptionTest {
     }
 
     @Test
-    fun testReplayingHandlesTheRecordAtAPositionAgainWithoutTouchingTheGroup() = runBlocking {
+    fun `replaying handles the record at a position again without touching the group`() = runBlocking {
         val replayed = record()
         every { log.positionOf("p0@3") } returns replayed.position
         coEvery { log.read(replayed.position) } returns replayed
@@ -237,7 +237,7 @@ class SubscriptionTest {
     }
 
     @Test
-    fun testAReplayThatFailsSaysWhyAndIsntTriedAgain() = runBlocking {
+    fun `a replay that fails says why and isn't tried again`() = runBlocking {
         val replayed = record()
         failing.add(replayed.event.unwrap())
         every { log.positionOf("p0@3") } returns replayed.position
@@ -248,7 +248,7 @@ class SubscriptionTest {
     }
 
     @Test
-    fun testReplayingARecordTheLogNoLongerHoldsSaysSo() = runBlocking {
+    fun `replaying a record the log no longer holds says so`() = runBlocking {
         val position = mockk<LogPosition>()
         every { log.positionOf("p0@3") } returns position
         coEvery { log.read(position) } returns null
@@ -257,7 +257,7 @@ class SubscriptionTest {
     }
 
     @Test
-    fun testARecordThatCantBeReadIsTriedAgainLikeAnyFailure() = runBlocking {
+    fun `a record that can't be read is tried again like any failure`() = runBlocking {
         val unreadable = record(unreadable = "Unknown event StockVanished")
         polls(listOf(unreadable))
 
@@ -268,7 +268,7 @@ class SubscriptionTest {
     }
 
     @Test
-    fun testAHandlerThatThrowsIsReportedAndTriedAgain() = runBlocking {
+    fun `a handler that throws is reported and tried again`() = runBlocking {
         val thrown = record()
         val bug = IllegalStateException("Bug")
         polls(listOf(thrown))
@@ -281,7 +281,7 @@ class SubscriptionTest {
     }
 
     @Test
-    fun testWhenRunningAFailedPollIsReportedAndItCarriesOn() = runBlocking {
+    fun `when running a failed poll is reported and it carries on`() = runBlocking {
         val arrived = record()
         val restarting = IllegalStateException("The broker is restarting")
         coEvery { consumer.poll(any(), any()) } throws restarting andThen listOf(listOf(arrived)) andThen emptyList()

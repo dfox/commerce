@@ -147,7 +147,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testAProductIsWrittenAsADocumentFoundByItsSkuNamesAndDescriptionsWithItsValuesAsFacets() = runBlocking {
+    fun `a product is written as a document found by its SKU names and descriptions with its values as facets`() = runBlocking {
         val (created, lamp) = product(
             sku = "LAMP-1",
             english = "Desk lamp",
@@ -169,7 +169,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testEachLanguagesOrderIsByNameIgnoringCaseAndAccentsThenBySku() = runBlocking {
+    fun `each language's order is by name ignoring case and accents then by SKU`() = runBlocking {
         val products = listOf(
             product("S-1", "lamp shade"),
             product("L-2", "Lámpara"),
@@ -193,7 +193,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testAProductWithNoNameInALanguageIsOrderedThereByItsDefaultName() = runBlocking {
+    fun `a product with no name in a language is ordered there by its default name`() = runBlocking {
         val products = listOf(product("A-1", "Apple", spanish = "Manzana"), product("C-1", "Cherry"))
         products.forEach { (_, product) -> coEvery { productRepository.findById(product.id) } returns product }
 
@@ -204,7 +204,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testAnEventIsWrittenAsTheProductIsNowSoAnEarlierOneCantUndoALaterOne() = runBlocking {
+    fun `an event is written as the product is now so an earlier one can't undo a later one`() = runBlocking {
         val (created, lamp) = product("LAMP-1", "Desk lamp")
         val (_, floorLamp) = renamed(lamp, "Floor lamp")
         coEvery { productRepository.findById(lamp.id) } returns floorLamp
@@ -216,7 +216,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testAnEventTheCopyDoesNotHaveYetIsReportedAndTriedAgain() = runBlocking {
+    fun `an event the copy does not have yet is reported and tried again`() = runBlocking {
         val (_, lamp) = product("LAMP-1", "Desk lamp")
         val (rename, _) = renamed(lamp, "Floor lamp")
         // The copy hasn't read the rename yet
@@ -228,7 +228,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testSearchingAsksTheIndexInTheLanguagesOrderWithThePickedValuesAndGivesItsPageAsProducts() = runBlocking {
+    fun `searching asks the index in the language's order with the picked values and gives its page as products`() = runBlocking {
         val lamp = ProductId.random()
         val chair = ProductId.random()
 
@@ -301,7 +301,7 @@ class IndexedProductSearchTest {
         LogRecord("product-families", position, event.familyId.toString(), Ok(event), correlationId = null)
 
     @Test
-    fun testAProductInNoFamilyIsAGroupOfItsOwnListedByItsName() = runBlocking {
+    fun `a product in no family is a group of its own listed by its name`() = runBlocking {
         coEvery { productRepository.findById(blackLead.id) } returns blackLead
 
         val document = indexed(blackCreated.first).single()
@@ -311,7 +311,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testAProductThatJoinedAFamilyIsInItsGroupFoundAndListedByTheFamilysName() = runBlocking {
+    fun `a product that joined a family is in its group found and listed by the family's name`() = runBlocking {
         coEvery { productRepository.findById(blackLead.id) } returns familyLead
         coEvery { familyRepository.findById(family.id) } returns family
 
@@ -328,7 +328,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testAProductThatJoinedIsTriedAgainUntilTheFamilysCopyListsIt() = runBlocking {
+    fun `a product that joined is tried again until the family's copy lists it`() = runBlocking {
         coEvery { productRepository.findById(blackLead.id) } returns familyLead
         coEvery { familyRepository.findById(family.id) } returns newFamily
 
@@ -338,7 +338,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testAFamilysChangeWritesItsProductsAgain() = runBlocking {
+    fun `a family's change writes its products again`() = runBlocking {
         val rename = checkNotNull(family.updateText(mapOf("en" to ProductTextInput("Rope Lead", "For dogs")), at).unwrap())
         coEvery { familyRepository.findById(family.id) } returns family.applyEvent(rename)
         coEvery { productRepository.findByIds(setOf(blackLead.id)) } returns mapOf(blackLead.id to familyLead)
@@ -350,7 +350,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testAProductThatHasNotJoinedYetIsLeftForWhenItDoes() = runBlocking {
+    fun `a product that has not joined yet is left for when it does`() = runBlocking {
         coEvery { familyRepository.findById(family.id) } returns family
         coEvery { productRepository.findByIds(setOf(blackLead.id)) } returns mapOf(blackLead.id to blackLead)
 
@@ -358,7 +358,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testAFamilysEventTheCopyDoesNotHaveYetIsTriedAgain() = runBlocking {
+    fun `a family's event the copy does not have yet is tried again`() = runBlocking {
         coEvery { familyRepository.findById(family.id) } returns newFamily
 
         assertEquals(emptyList(), indexedFamily(listed))
@@ -366,7 +366,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testARebuildWritesAFamilysProductsInItsGroup() = runBlocking {
+    fun `a rebuild writes a family's products in its group`() = runBlocking {
         every { products.readAll(emptyList(), any()) } returns listOf(recordOf(blackCreated.first)).asFlow()
         coEvery { productRepository.findByIds(setOf(blackLead.id)) } returns mapOf(blackLead.id to familyLead)
         coEvery { familyRepository.findByIds(setOf(family.id)) } returns mapOf(family.id to family)
@@ -379,7 +379,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testSearchingListingsAsksForOneOfEachGroupInTheirOrder() = runBlocking {
+    fun `searching listings asks for one of each group in their order`() = runBlocking {
         val after = ListingCursor(rank = 2, key = "dog lead", listingId = family.id.value)
         val filter = ProductFilter.of(mapOf(color to listOf("Black"))).unwrap()
         coEvery {
@@ -405,7 +405,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testCountingValuesNamesEachFacetsAttribute() = runBlocking {
+    fun `counting values names each facet's attribute`() = runBlocking {
         coEvery { index.countFacets(ProductQuery.EVERY.text, emptyMap(), limit = 10) } returns mapOf(color.toString() to listOf(FacetCount("Red", 2), FacetCount("Blue", 1)))
 
         val counts = search.countValues(ProductQuery.EVERY, ProductFilter.NONE, limit = 10)
@@ -417,7 +417,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testARebuildWritesEveryCreatedProductAsItIsNowAndMarksTheIndexBuilt() = runBlocking {
+    fun `a rebuild writes every created product as it is now and marks the index built`() = runBlocking {
         val (lampCreated, lamp) = product("LAMP-1", "Desk lamp")
         val (chairCreated, chair) = product("CHAIR-1", "Office chair")
         val (rename, armchair) = renamed(chair, "Armchair")
@@ -434,7 +434,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testARebuildWritesABatchAtATime() = runBlocking {
+    fun `a rebuild writes a batch at a time`() = runBlocking {
         val created = (1..150).map { product("SKU-%03d".format(it), "Product %03d".format(it)) }
         every { products.readAll(emptyList(), any()) } returns created.map { (event, _) -> recordOf(event) }.asFlow()
         coEvery { productRepository.findByIds(any()) } answers {
@@ -450,7 +450,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testARebuildOfAProductWithNoCopyIsABug() = runBlocking {
+    fun `a rebuild of a product with no copy is a bug`() = runBlocking {
         val (created, _) = product("LAMP-1", "Desk lamp")
         every { products.readAll(emptyList(), any()) } returns listOf(recordOf(created)).asFlow()
         coEvery { productRepository.findByIds(setOf(created.productId)) } returns emptyMap()
@@ -459,7 +459,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testBuildsOnlyAnIndexThatHasNotBeenBuilt() = runBlocking {
+    fun `builds only an index that has not been built`() = runBlocking {
         coEvery { index.isBuilt() } returns true
 
         search.buildIfNew()
@@ -475,7 +475,7 @@ class IndexedProductSearchTest {
     }
 
     @Test
-    fun testAnIndexWithoutAnOrderForEachLanguageIsRefused() {
+    fun `an index without an order for each language is refused`() {
         val english = mockk<SearchIndex>()
         every { english.sorts } returns setOf("en")
 

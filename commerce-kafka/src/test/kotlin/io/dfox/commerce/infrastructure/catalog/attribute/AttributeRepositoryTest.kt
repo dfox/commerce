@@ -39,12 +39,12 @@ class AttributeRepositoryTest {
         )
 
     @Test
-    fun testFindByIdReturnsNullForAnUnknownAttribute() = runBlocking {
+    fun `find by ID returns null for an unknown attribute`() = runBlocking {
         assertNull(repository.findById(AttributeId.random()))
     }
 
     @Test
-    fun testFindReflectsSavedEventsWhichReachTheTopic() = runBlocking {
+    fun `find reflects saved events which reach the topic`() = runBlocking {
         val event = created()
         repository.save(event).unwrap()
         repository.save(renamed(event.attributeId, 1, "Color")).unwrap()
@@ -55,7 +55,7 @@ class AttributeRepositoryTest {
     }
 
     @Test
-    fun testFindByIdsLeavesOutAnAttributeThatDoesNotExist() = runBlocking {
+    fun `find by IDs leaves out an attribute that does not exist`() = runBlocking {
         val event = created()
         repository.save(event).unwrap()
 
@@ -63,7 +63,7 @@ class AttributeRepositoryTest {
     }
 
     @Test
-    fun testSaveRefusesAStaleChange() = runBlocking {
+    fun `save refuses a stale change`() = runBlocking {
         val event = created()
         repository.save(event).unwrap()
         repository.save(renamed(event.attributeId, 1, "Color")).unwrap()
@@ -75,14 +75,14 @@ class AttributeRepositoryTest {
     }
 
     @Test
-    fun testSaveRefusesAChangeToAnAttributeThatDoesNotExist() = runBlocking {
+    fun `save refuses a change to an attribute that does not exist`() = runBlocking {
         val id = AttributeId.random()
 
         assertEquals(AttributeNotFound(id), repository.save(renamed(id, 1, "Color")).getError())
     }
 
     @Test
-    fun testSaveRefusesCreatingAnAttributeTwice() = runBlocking {
+    fun `save refuses creating an attribute twice`() = runBlocking {
         val event = created()
         repository.save(event).unwrap()
 
@@ -90,7 +90,7 @@ class AttributeRepositoryTest {
     }
 
     @Test
-    fun testFindPageListsAttributesOldestFirstFromAfterTheCursor() = runBlocking {
+    fun `find page lists attributes oldest first from after the cursor`() = runBlocking {
         // Created a minute apart, so Color is the oldest
         val names = listOf("Color", "Material", "Size")
         names.forEachIndexed { index, name -> repository.save(created(name = name, createdAt = at + index.minutes)).unwrap() }

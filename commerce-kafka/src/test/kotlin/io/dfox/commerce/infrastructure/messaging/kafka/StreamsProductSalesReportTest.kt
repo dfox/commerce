@@ -69,7 +69,7 @@ class StreamsProductSalesReportTest {
         findPage(after = null, size = 50).items.map { it.productId to it.unitsSold }
 
     @Test
-    fun testCountsWhatSalesPublishesBestSellerFirst() = runBlocking {
+    fun `counts what sales publishes best seller first`() = runBlocking {
         val big = sale(5, productA)
         val _ = sales.publish(big)
         val _ = sales.publish(sale(2, productB))
@@ -84,7 +84,7 @@ class StreamsProductSalesReportTest {
     }
 
     @Test
-    fun testAPageStartsAfterTheCursorItWasGiven() = runBlocking {
+    fun `a page starts after the cursor it was given`() = runBlocking {
         val _ = sales.publish(sale(3, productA))
         val _ = sales.publish(sale(1, productB))
         val report = report()
@@ -99,7 +99,7 @@ class StreamsProductSalesReportTest {
     }
 
     @Test
-    fun testARebuildGivesTheSameSalesUnderANewGenerationThatAnotherNodeMovesTo() = runBlocking {
+    fun `a rebuild gives the same sales under a new generation that another node moves to`() = runBlocking {
         val _ = sales.publish(sale(2, productA))
         val first = report()
         val second = report()

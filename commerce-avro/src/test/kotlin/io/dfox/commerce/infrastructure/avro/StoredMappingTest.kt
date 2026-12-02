@@ -101,7 +101,7 @@ class StoredMappingTest {
         )
 
     @Test
-    fun testAProductIsReadBackWithEveryTranslationAttributeAndPhotoInOrder() {
+    fun `a product is read back with every translation attribute and photo in order`() {
         val attributes = ProductAttributes.parse(
             mapOf(AttributeId.random() to listOf("Blue", "Red"), AttributeId.random() to listOf("Cotton"))
         ).unwrap()
@@ -120,7 +120,7 @@ class StoredMappingTest {
     }
 
     @Test
-    fun testAnAttributeIsReadBackWithEveryName() {
+    fun `an attribute is read back with every name`() {
         val names = AttributeNames.parse(mapOf("en" to "Color", "es" to "Color")).unwrap()
         val attribute = Attribute.restore(
             AttributeId.random(),
@@ -133,14 +133,14 @@ class StoredMappingTest {
     }
 
     @Test
-    fun testAProductThatIsInNoFamilyIsReadBack() {
+    fun `a product that is in no family is read back`() {
         val product = newProduct(productId)
 
         assertEquals(product, StoredProductAvro.read(product))
     }
 
     @Test
-    fun testAProductFamilyIsReadBackWithItsProductsInOrder() {
+    fun `a product family is read back with its products in order`() {
         val color = AttributeId.random()
         fun values(value: String) = VariantValues.parse(mapOf(color to value)).unwrap()
         val family = ProductFamily.restore(
@@ -156,7 +156,7 @@ class StoredMappingTest {
     }
 
     @Test
-    fun testAShowcaseIsReadBackWithItsProductsInOrder() {
+    fun `a showcase is read back with its products in order`() {
         val showcase = Showcase.restore(
             ShowcaseId.random(),
             version = 2,
@@ -169,7 +169,7 @@ class StoredMappingTest {
     }
 
     @Test
-    fun testACartIsReadBackWithItsItemsWhenItLastChangedAndTheCheckoutHoldingIt() {
+    fun `a cart is read back with its items when it last changed and the checkout holding it`() {
         val items = listOf(
             Cart.StoredItem(productId, productVersion = 1, quantity = 2, updatedAt = at),
             Cart.StoredItem(otherProductId, productVersion = 3, quantity = 1, updatedAt = at + 1.minutes)
@@ -197,7 +197,7 @@ class StoredMappingTest {
     }
 
     @Test
-    fun testADeadLetterIsReadBackAtEveryStatus() {
+    fun `a dead letter is read back at every status`() {
         val statuses = listOf(
             DeadLetterStatus.Waiting,
             DeadLetterStatus.Replayed(at),
@@ -224,7 +224,7 @@ class StoredMappingTest {
     }
 
     @Test
-    fun testACheckoutIsReadBackAtEveryStatus() {
+    fun `a checkout is read back at every status`() {
         val checkouts = listOf(
             checkout(CheckoutStatus.Active, completionBeganAt = null),
             checkout(CheckoutStatus.Completing, completionBeganAt = at),
@@ -235,7 +235,7 @@ class StoredMappingTest {
     }
 
     @Test
-    fun testAnOrderIsReadBackWithItsReturnsAtEveryStatus() {
+    fun `an order is read back with its returns at every status`() {
         val returnLines = listOf(ReturnLine(productId, quantity = 1, unitPrice = twenty))
         val statuses = listOf(
             ReturnStatus.Started,
@@ -259,7 +259,7 @@ class StoredMappingTest {
     }
 
     @Test
-    fun testAnInventoryItemIsReadBackWithItsHolds() {
+    fun `an inventory item is read back with its holds`() {
         val item = InventoryItem.restore(
             productId,
             version = 6,
@@ -275,7 +275,7 @@ class StoredMappingTest {
     }
 
     @Test
-    fun testAReservationIsReadBackAtEveryStatus() {
+    fun `a reservation is read back at every status`() {
         val statuses = listOf(
             ReservationStatus.Holding,
             ReservationStatus.Active,
@@ -287,19 +287,19 @@ class StoredMappingTest {
     }
 
     @Test
-    fun testAProductsSalesAreReadBack() {
+    fun `a product's sales are read back`() {
         val line = ProductSalesLine(unitsSold = 3, revenue = twenty)
 
         assertEquals(line, StoredProductSalesLineAvro.read(line))
     }
 
     @Test
-    fun testAnAmountIsReadBack() {
+    fun `an amount is read back`() {
         assertEquals(twenty, StoredMoneyAvro.read(twenty))
     }
 
     @Test
-    fun testAValueTheDomainRefusesCantBeRead() {
+    fun `a value the domain refuses can't be read`() {
         val record = AvroProductSalesLine.newBuilder()
             .setUnitsSold(1)
             .setRevenue(AvroMoney.newBuilder().setAmount("1.234").setCurrency("USD").build())
@@ -311,7 +311,7 @@ class StoredMappingTest {
     }
 
     @Test
-    fun testAValueOfAnotherKindCantBeRead() {
+    fun `a value of another kind can't be read`() {
         val bytes = StoredProductSalesLineAvro.encode(ProductSalesLine(unitsSold = 1, revenue = twenty))
 
         val error = assertNotNull(StoredCartAvro.decode(bytes).getError())

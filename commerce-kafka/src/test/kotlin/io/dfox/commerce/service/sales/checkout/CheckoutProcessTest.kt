@@ -197,7 +197,7 @@ class CheckoutProcessTest {
     private suspend fun status(id: CheckoutId) = checkoutRepository.findById(id)?.status
 
     @Test
-    fun testStartThatLosesARaceReturnsTheWinnersPrices() = runBlocking {
+    fun `start that loses a race returns the winner's prices`() = runBlocking {
         saveCart()
         val racingService = serviceRacing(winnerRecorded = true)
 
@@ -205,7 +205,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testStartThatLosesARaceBeforeTheWinnerRecordsItsCheckoutAsksToTryAgain() = runBlocking {
+    fun `start that loses a race before the winner records its checkout asks to try again`() = runBlocking {
         saveCart()
         val racingService = serviceRacing(winnerRecorded = false)
 
@@ -226,7 +226,7 @@ class CheckoutProcessTest {
         ).unwrap()
 
     @Test
-    fun testAStartThatStoppedBeforeRecordingItsCheckoutIsReplacedOnTheNextStart() = runBlocking {
+    fun `a start that stopped before recording its checkout is replaced on the next start`() = runBlocking {
         saveCart()
         val stranded = strandedReservation()
         time += 2.minutes
@@ -240,7 +240,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testAReservationWithoutACheckoutIsLeftWhileItsStartMayStillBeRecordingIt() = runBlocking {
+    fun `a reservation without a checkout is left while its start may still be recording it`() = runBlocking {
         saveCart()
         val reserving = strandedReservation()
         time += 10.seconds
@@ -259,7 +259,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testACheckoutLeftWithoutHoldingItsCartHoldsItOnTheNextStart() = runBlocking {
+    fun `a checkout left without holding its cart holds it on the next start`() = runBlocking {
         saveCart()
         val stranded = strandedCheckout()
         time += 2.minutes
@@ -270,7 +270,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testACheckoutLeftWithoutHoldingItsCartEndsIfTheCartChangedAndTheNextStartReplacesIt() = runBlocking {
+    fun `a checkout left without holding its cart ends if the cart changed and the next start replaces it`() = runBlocking {
         saveCart()
         val stranded = strandedCheckout()
         val cart = assertNotNull(cartRepository.findCart(cartId))
@@ -288,7 +288,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testACheckoutLeftWithoutHoldingItsCartCantBePaidForOnceTheCartChanged() = runBlocking {
+    fun `a checkout left without holding its cart can't be paid for once the cart changed`() = runBlocking {
         saveCart()
         val stranded = strandedCheckout()
         val cart = assertNotNull(cartRepository.findCart(cartId))
@@ -304,7 +304,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testACheckoutWithoutItsCartIsntPaidForWhileItsStartMayStillBeHoldingIt() = runBlocking {
+    fun `a checkout without its cart isn't paid for while its start may still be holding it`() = runBlocking {
         saveCart()
         val stranded = strandedCheckout()
         time += 10.seconds
@@ -364,7 +364,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testCompleteBuysTheItemsAndEmptiesTheCart() = runBlocking {
+    fun `complete buys the items and empties the cart`() = runBlocking {
         saveCart()
         val checkout = service.start(cartId).unwrap().checkout
 
@@ -402,7 +402,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testCartCanCheckOutAgainAfterCompleting() = runBlocking {
+    fun `cart can check out again after completing`() = runBlocking {
         saveCart()
         val _ = service.complete(service.start(cartId).unwrap().checkout.id, succeedingCard).unwrap().checkout
         cartRepository.save(
@@ -428,7 +428,7 @@ class CheckoutProcessTest {
         CartService(cartRepository, productRepository, StreamsProductFamilyRepository(aggregates), StreamsAttributeRepository(aggregates), productSearch, inventory, checkouts, serviceLog) { at }
 
     @Test
-    fun testCompleteFailsAfterACartChangeLetGoOfTheExpiredCheckout() = runBlocking {
+    fun `complete fails after a cart change let go of the expired checkout`() = runBlocking {
         saveCart()
         val checkout = service.start(cartId).unwrap().checkout
         val _ = cartService(at = checkout.expiresAt).changeItemQuantity(cartId, productA, 1).unwrap()
@@ -462,7 +462,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testACartChangeKeepsTheHoldIfCompletingBeganFirst() = runBlocking {
+    fun `a cart change keeps the hold if completing began first`() = runBlocking {
         saveCart()
         val checkout = service.start(cartId).unwrap().checkout
         // As if paying began just before the expiry was recorded, having read the clock before expiry
@@ -482,7 +482,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testCompleteGoesAheadIfAnotherRequestBeganAndAbandonedPayingAfterItReadTheCheckout() = runBlocking {
+    fun `complete goes ahead if another request began and abandoned paying after it read the checkout`() = runBlocking {
         saveCart()
         val checkout = service.start(cartId).unwrap().checkout
         val checkouts = InterleavingCheckoutRepository(checkoutRepository)
@@ -508,7 +508,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testCheckoutCannotBeCompletedCancelledOrExpiredWhileCompleting() = runBlocking {
+    fun `checkout cannot be completed cancelled or expired while completing`() = runBlocking {
         saveCart()
         val checkout = service.start(cartId).unwrap().checkout
         val inProgress = CheckoutRefused(CheckoutCompleting(checkout.id))
@@ -524,7 +524,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testCompleteFinishesEvenIfTheCallerIsCancelled() = runBlocking {
+    fun `complete finishes even if the caller is cancelled`() = runBlocking {
         saveCart()
         val checkout = service.start(cartId).unwrap().checkout
         lateinit var caller: Job
@@ -550,7 +550,7 @@ class CheckoutProcessTest {
     private suspend fun paymentEvents() = webhooks.sent().filterNot { it is PaymentFailed }
 
     @Test
-    fun testCompletingAgainTakesNoMoreMoney() = runBlocking {
+    fun `completing again takes no more money`() = runBlocking {
         saveCart()
         val checkout = service.start(cartId).unwrap().checkout
 
@@ -590,7 +590,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testRecoveryFinishesASaleWhoseRequestStoppedAfterTakingTheMoney() = runBlocking {
+    fun `recovery finishes a sale whose request stopped after taking the money`() = runBlocking {
         val checkout = stoppedWhilePaying(paid = true)
         time += 6.minutes
 
@@ -612,7 +612,7 @@ class CheckoutProcessTest {
     private suspend fun paidCheckouts(): List<CheckoutPaid> = salesLog.events().filterIsInstance<CheckoutPaid>()
 
     @Test
-    fun testTheCaptureWebhookFinishesASaleWhoseRequestStoppedAfterTakingTheMoneyWithoutWaitingForRecovery() = runBlocking {
+    fun `the capture webhook finishes a sale whose request stopped after taking the money without waiting for recovery`() = runBlocking {
         val checkout = stoppedWhilePaying(paid = true)
 
         // No time has passed, so recovery would leave it alone
@@ -626,7 +626,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testTheRequestAndTheWebhookFinishingASaleAtOnceRecordItOnce() = runBlocking {
+    fun `the request and the webhook finishing a sale at once record it once`() = runBlocking {
         saveCart()
         val checkout = service.start(cartId).unwrap().checkout
         // The webhook is handled just as the request, having paid, is about to check out the cart
@@ -642,7 +642,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testRecoveryFinishesPinningStockThatStoppedPartWayBeforeSellingIt() = runBlocking {
+    fun `recovery finishes pinning stock that stopped part way before selling it`() = runBlocking {
         val checkout = stoppedWhilePaying(paid = true, pinnedProducts = false)
         time += 6.minutes
 
@@ -653,7 +653,7 @@ class CheckoutProcessTest {
     }
 
     @Test
-    fun testRecoveryReopensACheckoutWhoseRequestStoppedBeforePaying() = runBlocking {
+    fun `recovery reopens a checkout whose request stopped before paying`() = runBlocking {
         val checkout = stoppedWhilePaying(paid = false)
         time += 6.minutes
 

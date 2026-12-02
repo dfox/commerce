@@ -146,7 +146,7 @@ class AdminServiceTest {
         ).unwrap()
 
     @Test
-    fun testFindProductFindsOneWithItsStockAndReportsAnUnknownOne() = runBlocking {
+    fun `find product finds one with its stock and reports an unknown one`() = runBlocking {
         val unknown = ProductId.random()
 
         assertEquals(AdminProductView(lamp, StockLevel(10, 3), emptyMap()), service.findProduct(id).unwrap())
@@ -155,7 +155,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testFindProductsGivesWhatTheSearchFoundWithStockAndZeroForNoStock() = runBlocking {
+    fun `find products gives what the search found with stock and zero for no stock`() = runBlocking {
         val unstocked = newProduct(ProductId.random(), "Unstocked")
         coEvery { productRepository.findByIds(setOf(id, unstocked.id)) } returns mapOf(id to lamp, unstocked.id to unstocked)
         coEvery { productSearch.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, null, Page.SIZE) } returns
@@ -168,7 +168,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testFindProductsAsksTheSearchInTheReadersLanguageWithoutNarrowing() = runBlocking {
+    fun `find products asks the search in the reader's language without narrowing`() = runBlocking {
         val query = ProductQuery.of("lamp").unwrap()
         coEvery { productRepository.findByIds(emptySet()) } returns emptyMap()
         coEvery { productSearch.search(query, ProductFilter.NONE, SortLanguage.SPANISH, null, Page.SIZE) } returns Page(emptyList(), next = null)
@@ -179,7 +179,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testFindProductsLeavesOutAProductTheSearchHasButTheCatalogDoesNot() = runBlocking {
+    fun `find products leaves out a product the search has but the catalog does not`() = runBlocking {
         val gone = ProductId.random()
         coEvery { productRepository.findByIds(setOf(gone, id)) } returns mapOf(id to lamp)
         coEvery { productSearch.search(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, null, Page.SIZE) } returns
@@ -189,7 +189,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testCreateProductSavesItWithTheIdTheCatalogGives() = runBlocking {
+    fun `create product saves it with the ID the catalog gives`() = runBlocking {
         val newId = ProductId.random()
         every { productRepository.newId(sku("SKU-1")) } returns newId
 
@@ -204,7 +204,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testCreateProductReportsEveryProblemAndSavesNothing() = runBlocking {
+    fun `create product reports every problem and saves nothing`() = runBlocking {
         val error = InvalidProduct(listOf(FieldInvalid("sku", PatternMismatch("\\S+", "")), FieldInvalid("price", Negative(BigDecimal("-0.01")))))
 
         assertEquals(error, service.createProduct(sku = "", texts = texts("Lamp"), attributes = emptyMap(), price = cents(-1)).getError())
@@ -213,7 +213,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testCreateProductReportsDuplicateSku() = runBlocking {
+    fun `create product reports duplicate SKU`() = runBlocking {
         val newId = ProductId.random()
         every { productRepository.newId(sku("SKU-1")) } returns newId
         coEvery { productRepository.save(creating(newId)) } returns Err(DuplicateSku(sku("SKU-1")))
@@ -225,7 +225,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testCreateProductNamesTheAttributesItHasValuesFor() = runBlocking {
+    fun `create product names the attributes it has values for`() = runBlocking {
         val newId = ProductId.random()
         every { productRepository.newId(sku("SKU-1")) } returns newId
 
@@ -242,7 +242,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testCreateProductRefusesAnAttributeThatDoesNotExistAndSavesNothing() = runBlocking {
+    fun `create product refuses an attribute that does not exist and saves nothing`() = runBlocking {
         every { productRepository.newId(sku("SKU-1")) } returns ProductId.random()
         val unknown = AttributeId.random()
 
@@ -254,7 +254,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testAddingAnUploadedPhotoSavesItAfterTheOthers() = runBlocking {
+    fun `adding an uploaded photo saves it after the others`() = runBlocking {
         val first = PhotoId.random()
         val second = PhotoId.random()
         val withFirst = stored(lamp, lamp.addPhoto(first, at).unwrap())
@@ -268,7 +268,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testAPhotoThatWasNeverUploadedCannotBeAdded() = runBlocking {
+    fun `a photo that was never uploaded cannot be added`() = runBlocking {
         val missing = PhotoId.random()
         coEvery { photoStore.contains(missing) } returns false
 
@@ -278,7 +278,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testAPhotoChangeFromAStaleVersionIsRefused() = runBlocking {
+    fun `a photo change from a stale version is refused`() = runBlocking {
         val photo = PhotoId.random()
         val _ = stored(lamp, lamp.addPhoto(photo, at).unwrap())
 
@@ -287,7 +287,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testRemovingAndReorderingPhotosSavesTheChange() = runBlocking {
+    fun `removing and reordering photos saves the change`() = runBlocking {
         val first = PhotoId.random()
         val second = PhotoId.random()
         val withFirst = lamp.applyEvent(lamp.addPhoto(first, at).unwrap())
@@ -306,7 +306,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testReorderingIntoTheSameOrderSavesNothing() = runBlocking {
+    fun `reordering into the same order saves nothing`() = runBlocking {
         val photo = PhotoId.random()
         val withPhoto = stored(lamp, lamp.addPhoto(photo, at).unwrap())
 
@@ -315,14 +315,14 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testAPhotoChangeTheProductRefusesIsPassedOn() = runBlocking {
+    fun `a photo change the product refuses is passed on`() = runBlocking {
         val missing = PhotoId.random()
 
         assertEquals(ProductRefused(PhotoNotOnProduct(id, missing)), service.removePhoto(id, version = 0, missing).getError())
     }
 
     @Test
-    fun testUpdateProductSavesTheChange() = runBlocking {
+    fun `update product saves the change`() = runBlocking {
         val updated = service.updateProduct(id, version = 0, texts = texts("Desk Lamp"), attributes = emptyMap(), price = cents(2500)).unwrap()
 
         assertEquals(1, updated.product.version)
@@ -367,7 +367,7 @@ class AdminServiceTest {
         )
 
     @Test
-    fun testAVariantsNewValuesAreSavedOnItsFamilyFirst() = runBlocking {
+    fun `a variants new values are saved on its family first`() = runBlocking {
         val (product, saves) = lampInFamily()
 
         val _ = updateAttributes(product, listOf("Navy")).unwrap()
@@ -382,7 +382,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testAVariantThatKeepsItsValuesLeavesItsFamilyAlone() = runBlocking {
+    fun `a variant that keeps its values leaves its family alone`() = runBlocking {
         val (product, saves) = lampInFamily()
 
         val _ = updateAttributes(product, listOf("Blue")).unwrap()
@@ -391,7 +391,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testAVariantCannotTakeAnothersValuesOrGoWithout() = runBlocking {
+    fun `a variant cannot take another's values or go without`() = runBlocking {
         val (product, saves) = lampInFamily()
 
         assertEquals(
@@ -406,7 +406,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testUpdateProductThatChangesNothingSavesNothing() = runBlocking {
+    fun `update product that changes nothing saves nothing`() = runBlocking {
         val updated = service.updateProduct(id, version = 0, texts = lamp.translations.toInput(), attributes = emptyMap(), price = cents(1000)).unwrap()
 
         assertEquals(lamp, updated.product)
@@ -414,7 +414,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testUpdateProductReportsUnknownProduct() = runBlocking {
+    fun `update product reports unknown product`() = runBlocking {
         val unknown = ProductId.random()
 
         assertEquals(
@@ -424,7 +424,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testUpdateProductRejectsAStaleVersionBeforeInvalidValues() = runBlocking {
+    fun `update product rejects a stale version before invalid values`() = runBlocking {
         val _ = stored(lamp, lamp.update(texts("Newer"), emptyMap(), cents(1), at).unwrap())
 
         assertEquals(
@@ -435,7 +435,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testUpdateProductReportsAChangeSavedAfterItsCheck() = runBlocking {
+    fun `update product reports a change saved after its check`() = runBlocking {
         val conflict = ProductVersionConflict(id, 1, 1)
         coEvery { productRepository.save(checkNotNull(lamp.update(texts("Stale"), emptyMap(), cents(2), at).unwrap())) } returns Err(conflict)
 
@@ -447,7 +447,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testUpdateProductRefusesAnAttributeThatDoesNotExist() = runBlocking {
+    fun `update product refuses an attribute that does not exist`() = runBlocking {
         val unknown = AttributeId.random()
 
         assertEquals(
@@ -458,7 +458,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testReceiveStockGivesTheStockAfterwards() = runBlocking {
+    fun `receive stock gives the stock afterwards`() = runBlocking {
         coEvery { inventory.receive(id, 5, at) } returns Ok(Unit)
         stock(id to StockLevel(15, 3))
 
@@ -468,7 +468,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testRemoveStockGivesTheStockAfterwards() = runBlocking {
+    fun `remove stock gives the stock afterwards`() = runBlocking {
         coEvery { inventory.remove(id, 3, at) } returns Ok(Unit)
         stock(id to StockLevel(7, 3))
 
@@ -476,7 +476,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testStockChangesReportUnknownProductAndChangeNothing() = runBlocking {
+    fun `stock changes report unknown product and change nothing`() = runBlocking {
         val unknown = ProductId.random()
 
         assertEquals(ProductRefused(ProductNotFound(unknown)), service.receiveStock(unknown, 5).getError())
@@ -486,7 +486,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testAStockChangeInventoryRefusesIsPassedOnAndReported() = runBlocking {
+    fun `a stock change inventory refuses is passed on and reported`() = runBlocking {
         coEvery { inventory.receive(id, 0, at) } returns Err(InvalidStockQuantity(0))
 
         assertEquals(InventoryRefused(InvalidStockQuantity(0)), service.receiveStock(id, 0).getError())
@@ -494,7 +494,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testRemovingMoreThanIsAvailableNamesTheProduct() = runBlocking {
+    fun `removing more than is available names the product`() = runBlocking {
         coEvery { inventory.remove(id, 8, at) } returns
             Err(RepositoryInsufficientStock(listOf(StockShortage(id, requested = 8, available = 7))))
 
@@ -531,7 +531,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testFindProductHistoryGivesEachVersionWithWhatChanged() = runBlocking {
+    fun `find product history gives each version with what changed`() = runBlocking {
         val _ = historyOf(versions = 2)
 
         val history = service.findProductHistory(id).unwrap()
@@ -543,7 +543,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testFindProductHistoryGivesAPageAtATimeLatestFirstWithTheChangeAtEachPagesEdge() = runBlocking {
+    fun `find product history gives a page at a time latest first with the change at each pages edge`() = runBlocking {
         val _ = historyOf(versions = 5)
 
         val first = service.findProductHistory(id, size = 2).unwrap()
@@ -561,14 +561,14 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testFindProductHistoryReportsAnUnknownProduct() = runBlocking {
+    fun `find product history reports an unknown product`() = runBlocking {
         val unknown = ProductId.random()
 
         assertEquals(ProductRefused(ProductNotFound(unknown)), service.findProductHistory(unknown).getError())
     }
 
     @Test
-    fun testFindSalesGivesEachProductThatSoldInTheReportsOrder() = runBlocking {
+    fun `find sales gives each product that sold in the reports order`() = runBlocking {
         val desk = newProduct(ProductId.random(), "Desk")
         coEvery { productSales.findPage(null, Page.SIZE) } returns Page(
             listOf(SoldProduct(desk.id, 3, Money.usd(3000).unwrap()), SoldProduct(id, 1, Money.usd(1000).unwrap())),
@@ -583,7 +583,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testRebuildSalesReportsThatItRebuilt() = runBlocking {
+    fun `rebuild sales reports that it rebuilt`() = runBlocking {
         val summary = SalesSummary(orders = 2, revenue = Money.usd(4000).unwrap())
         coEvery { productSales.rebuild() } returns summary
 
@@ -592,7 +592,7 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testRebuildSearchReportsHowManyProductsItWrote() = runBlocking {
+    fun `rebuild search reports how many products it wrote`() = runBlocking {
         coEvery { productSearch.rebuild() } returns 2
 
         assertEquals(2, service.rebuildSearch())
@@ -600,14 +600,14 @@ class AdminServiceTest {
     }
 
     @Test
-    fun testCreateAttributeSavesIt() = runBlocking {
+    fun `create attribute saves it`() = runBlocking {
         val created = service.createAttribute(mapOf("en" to "Color", "es" to "Color")).unwrap()
 
         assertEquals(listOf<AttributeEvent>(Attribute.create(created.id, mapOf("en" to "Color", "es" to "Color"), at).unwrap()), attributeSaves)
     }
 
     @Test
-    fun testRenameAttributeRefusesAStaleVersionAndReportsIt() = runBlocking {
+    fun `rename attribute refuses a stale version and reports it`() = runBlocking {
         val renamed = color.applyEvent(checkNotNull(color.rename(mapOf("en" to "Shade"), at).unwrap()))
         coEvery { attributeRepository.findById(color.id) } returns renamed
 

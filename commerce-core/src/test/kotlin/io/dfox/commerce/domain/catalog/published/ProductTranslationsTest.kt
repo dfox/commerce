@@ -30,37 +30,37 @@ class ProductTranslationsTest {
     private fun textFor(header: String) = translations.textFor(Locale.LanguageRange.parse(header))
 
     @Test
-    fun testFindsTheExactLocale() {
+    fun `finds the exact locale`() {
         assertEquals(spanish, textFor("es"))
         assertEquals(mexican, textFor("es-MX"))
     }
 
     @Test
-    fun testTagsIgnoreCase() {
+    fun `tags ignore case`() {
         assertEquals(Locale.forLanguageTag("es-MX"), Locale.forLanguageTag("ES-mx"))
         assertEquals(mexican, textFor("ES-mx"))
     }
 
     @Test
-    fun testFallsBackFromARegionToItsLanguage() {
+    fun `falls back from a region to its language`() {
         assertEquals(spanish, textFor("es-AR"))
     }
 
     @Test
-    fun testFallsBackToTheDefaultLanguage() {
+    fun `falls back to the default language`() {
         assertEquals(english, textFor("fr"))
         assertEquals(english, textFor("*"))
         assertEquals(english, translations.textFor(emptyList()))
     }
 
     @Test
-    fun testUsesTheMostPreferredMatch() {
+    fun `uses the most preferred match`() {
         assertEquals(spanish, textFor("fr, es;q=0.8, en;q=0.5"))
         assertEquals(english, textFor("es;q=0.5, en;q=0.9"))
     }
 
     @Test
-    fun testANameCannotBeBlankOrTooLong() {
+    fun `a name cannot be blank or too long`() {
         val tooLong = "x".repeat(Product.MAX_NAME_LENGTH + 1)
 
         assertEquals(listOf(FieldInvalid("name", Required)), ProductText.of(" ", "A description").getError())
@@ -71,7 +71,7 @@ class ProductTranslationsTest {
     }
 
     @Test
-    fun testTextIsTrimmedBeforeItsLengthIsChecked() {
+    fun `text is trimmed before its length is checked`() {
         val longest = "x".repeat(Product.MAX_NAME_LENGTH)
 
         val text = ProductText.of("  Lamp  ", " $longest ").unwrap()
@@ -82,7 +82,7 @@ class ProductTranslationsTest {
     }
 
     @Test
-    fun testReportsTheNameAndDescriptionTogether() {
+    fun `reports the name and description together`() {
         val tooLong = "x".repeat(Product.MAX_DESCRIPTION_LENGTH + 1)
 
         assertEquals(
@@ -95,7 +95,7 @@ class ProductTranslationsTest {
     }
 
     @Test
-    fun testTheDefaultLanguageIsRequired() {
+    fun `the default language is required`() {
         assertEquals(
             listOf(MissingKey(ProductTranslations.DEFAULT_LOCALE)),
             ProductTranslations.of(mapOf(Locale.forLanguageTag("es") to spanish)).getError()
@@ -103,7 +103,7 @@ class ProductTranslationsTest {
     }
 
     @Test
-    fun testRejectsALocaleWithNoLanguage() {
+    fun `rejects a locale with no language`() {
         assertEquals(
             listOf(FieldInvalid("und", NoLanguage(Locale.ROOT))),
             ProductTranslations.of(mapOf(ProductTranslations.DEFAULT_LOCALE to english, Locale.ROOT to english)).getError()
@@ -111,7 +111,7 @@ class ProductTranslationsTest {
     }
 
     @Test
-    fun testParsesTagsAsGivenIntoLocales() {
+    fun `parses tags as given into locales`() {
         val parsed = ProductTranslations.parse(
             mapOf("en" to ProductTextInput("Lamp", "A description"), "ES-mx" to ProductTextInput("Lamparita", "A description"))
         ).unwrap()
@@ -120,7 +120,7 @@ class ProductTranslationsTest {
     }
 
     @Test
-    fun testParseReportsATagAndItsTextTogetherUnderTheTagAsGiven() {
+    fun `parse reports a tag and its text together under the tag as given`() {
         assertEquals(
             listOf(
                 FieldInvalid("en_US", MalformedLanguageTag("en_US")),
@@ -133,7 +133,7 @@ class ProductTranslationsTest {
     }
 
     @Test
-    fun testATagThatIsOnlyPartlyWellFormedIsRefusedRatherThanCutShort() {
+    fun `a tag that is only partly well formed is refused rather than cut short`() {
         assertEquals(
             listOf(FieldInvalid("es-MX-!!", MalformedLanguageTag("es-MX-!!"))),
             ProductTranslations.parse(
@@ -143,7 +143,7 @@ class ProductTranslationsTest {
     }
 
     @Test
-    fun testParseReportsEveryTagForTheSameLocale() {
+    fun `parse reports every tag for the same locale`() {
         val mexico = Locale.forLanguageTag("es-MX")
 
         assertEquals(

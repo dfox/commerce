@@ -39,7 +39,7 @@ class RestartTest {
         Dependencies(topics, servers.searchIndex(IndexedProductSearch.SORTS), servers.photoStore, aggregates ?: servers.startAggregates(), servers.salesReport)
 
     @Test
-    fun testStartingAgainFindsWhatWasSavedAndSeedsNothingTwice() = runBlocking {
+    fun `starting again finds what was saved and seeds nothing twice`() = runBlocking {
         val firstAggregates = servers.startAggregates()
         val first = started(firstAggregates).seeded()
         val lamp = first.seededProductId("KIT-1001")

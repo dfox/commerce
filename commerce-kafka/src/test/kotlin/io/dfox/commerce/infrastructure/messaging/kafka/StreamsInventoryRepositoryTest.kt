@@ -73,7 +73,7 @@ class StreamsInventoryRepositoryTest {
         )
 
     @Test
-    fun testChangesToOneProductFromTwoNodesAtOnceAreEachRunInTurn() = runBlocking {
+    fun `changes to one product from two nodes at once are each run in turn`() = runBlocking {
         val first = StreamsInventoryRepository(node())
         val second = StreamsInventoryRepository(node())
         first.change(productId, StockChange.Receive(quantity = 6, at)).unwrap()
@@ -93,7 +93,7 @@ class StreamsInventoryRepositoryTest {
     }
 
     @Test
-    fun testAChangeThatsDoneAlreadySavesNothingAndARestockComesBackOnce() = runBlocking {
+    fun `a change that's done already saves nothing and a restock comes back once`() = runBlocking {
         val inventory = StreamsInventoryRepository(node())
         val restockId = RestockId.random()
         inventory.change(productId, StockChange.Return(quantity = 2, restockId, at)).unwrap()
@@ -106,7 +106,7 @@ class StreamsInventoryRepositoryTest {
     }
 
     @Test
-    fun testAHolderHasOneOpenReservationAtATimeAndTheyComeDueSoonestFirst() = runBlocking {
+    fun `a holder has one open reservation at a time and they come due soonest first`() = runBlocking {
         val reservations = StreamsReservationRepository(node())
         val later = requested(reservations, "cart-1", expiresAt = at + 20.minutes)
         reservations.save(later).unwrap()
@@ -126,7 +126,7 @@ class StreamsInventoryRepositoryTest {
     }
 
     @Test
-    fun testARestockIsRecordedAndPublishedOnce() = runBlocking {
+    fun `a restock is recorded and published once`() = runBlocking {
         val restocks = StreamsRestockRepository(node())
         val restocked = StockRestocked(RestockId.random())
 

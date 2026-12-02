@@ -176,7 +176,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testCreatingAProductPassesOnWhatWasSentAndAnswersCreated() = routeTest {
+    fun `creating a product passes on what was sent and answers created`() = routeTest {
         coEvery {
             services.adminService.createProduct("LAMP-1", mapOf("en" to ProductTextInput("Lamp", "A lamp")), emptyMap(), cents(1000))
         } returns Ok(lampView)
@@ -188,7 +188,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testAPriceIsReadAndSentExactlyFarBeyondWhatAJavaScriptNumberHolds() = routeTest {
+    fun `a price is read and sent exactly far beyond what a JavaScript number holds`() = routeTest {
         val price = BigDecimal("123456789012345678.99")
         val dear = Product.applyCreate(
             Product.create(lamp.id, "LAMP-1", mapOf("en" to ProductTextInput("Lamp", "A lamp")), emptyMap(), price, at).unwrap()
@@ -203,12 +203,12 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testAPriceThatIsntANumberIsABadRequest() = routeTest {
+    fun `a price that isn't a number is a bad request`() = routeTest {
         assertEquals(HttpStatusCode.BadRequest, sendJson("/admin/products", productJson.replace("\"10.00\"", "\"lots\"")).status)
     }
 
     @Test
-    fun testAProductForEditingHasEveryTranslationAsWellAsTheReadersName() = routeTest {
+    fun `a product for editing has every translation as well as the reader's name`() = routeTest {
         coEvery { services.adminService.findProduct(lamp.id) } returns Ok(lampView)
 
         val product = commerceObjectMapper.readTree(client.get("/admin/products/${lamp.id}") { header(HttpHeaders.AcceptLanguage, "es") }.bodyAsText())
@@ -219,14 +219,14 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testACursorThatCantBeReadIsABadRequest() = routeTest {
+    fun `a cursor that can't be read is a bad request`() = routeTest {
         assertEquals(HttpStatusCode.BadRequest, client.get("/admin/products?after=not%20a%20cursor!").status)
         assertEquals(HttpStatusCode.BadRequest, client.get("/admin/orders?after=not%20a%20cursor!").status)
         assertEquals(HttpStatusCode.BadRequest, client.get("/admin/sales?after=not%20a%20cursor!").status)
     }
 
     @Test
-    fun testUpdatingAProductPassesOnTheVersionThatWasRead() = routeTest {
+    fun `updating a product passes on the version that was read`() = routeTest {
         coEvery {
             services.adminService.updateProduct(lamp.id, 3, mapOf("en" to ProductTextInput("Lamp", "A lamp")), emptyMap(), cents(1000))
         } returns Ok(lampView)
@@ -237,7 +237,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testProductRefusalsAreAnsweredWithTheirStatusAndError() = routeTest {
+    fun `product refusals are answered with their status and error`() = routeTest {
         val photo = PhotoId.random()
         val attribute = AttributeId.random()
         val refusals = listOf(
@@ -268,7 +268,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testAProductIsGivenWithItsStockOrIsNotFound() = routeTest {
+    fun `a product is given with its stock or is not found`() = routeTest {
         val unknown = ProductId.random()
         coEvery { services.adminService.findProduct(lamp.id) } returns Ok(lampView)
         coEvery { services.adminService.findProduct(unknown) } returns Err(AdminServiceError.ProductRefused(ProductNotFound(unknown)))
@@ -280,7 +280,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testProductsAreListedInTheReadersOrderOrTheQueryIsABadRequest() = routeTest {
+    fun `products are listed in the reader's order or the query is a bad request`() = routeTest {
         coEvery { services.adminService.findProducts(SortLanguage.SPANISH, ProductQuery.of("lamp").unwrap(), null) } returns
             Page(listOf(lampView), next = null)
 
@@ -291,7 +291,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testStockChangesPassOnTheQuantity() = routeTest {
+    fun `stock changes pass on the quantity`() = routeTest {
         coEvery { services.adminService.receiveStock(lamp.id, 5) } returns Ok(lampView)
         coEvery { services.adminService.removeStock(lamp.id, 2) } returns Ok(lampView)
 
@@ -300,7 +300,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testStockRefusalsAreAnsweredWithTheirStatusAndError() = routeTest {
+    fun `stock refusals are answered with their status and error`() = routeTest {
         val refusals = listOf(
             AdminServiceError.InventoryRefused(InvalidStockQuantity(0)) to
                 (HttpStatusCode.BadRequest to """{"code":"INVALID_QUANTITY","quantity":0}"""),
@@ -327,7 +327,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testAnUploadedPhotoIsStoredAndGivenItsId() {
+    fun `an uploaded photo is stored and given its ID`() {
         val bytes = pngBytes()
         val photoStore = mockk<PhotoStore>()
         val id = slot<PhotoId>()
@@ -344,19 +344,19 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testAFileThatIsntAPhotoIsABadRequestSayingWhy() = uploadTest(mockk()) {
+    fun `a file that isn't a photo is a bad request saying why`() = uploadTest(mockk()) {
         assertErrorBody(HttpStatusCode.BadRequest, """{"code":"UNSUPPORTED_PHOTO_TYPE"}""", client.post("/admin/photos") { setBody("GIF89a") })
     }
 
     @Test
-    fun testAPhotoThatsTooLargeIsABadRequestSayingHowLargeOneCanBe() = routeTest {
+    fun `a photo that's too large is a bad request saying how large one can be`() = routeTest {
         coEvery { services.photoService.upload(match { bytes -> bytes.contentEquals("GIF89a".toByteArray()) }) } returns Err(PhotoServiceError.PhotoRefused(PhotoTooLarge(size = 6_000_000, maxSize = 5_000_000)))
 
         assertErrorBody(HttpStatusCode.BadRequest, """{"code":"PHOTO_TOO_LARGE","maxSize":5000000}""", client.post("/admin/photos") { setBody("GIF89a") })
     }
 
     @Test
-    fun testPhotoChangesPassOnThePhotosAndTheVersionThatWasRead() = routeTest {
+    fun `photo changes pass on the photos and the version that was read`() = routeTest {
         val first = PhotoId.random()
         val second = PhotoId.random()
         coEvery { services.adminService.addPhoto(lamp.id, 0, first) } returns Ok(lampView)
@@ -374,7 +374,7 @@ class AdminRoutingTest {
     private val showcaseView = ShowcaseView(showcase, listOf(ProductView(lamp, available = 10)))
 
     @Test
-    fun testShowcaseChangesPassOnTheProductsAndTheVersionThatWasRead() = routeTest {
+    fun `showcase changes pass on the products and the version that was read`() = routeTest {
         val vase = ProductId.random()
         coEvery { services.showcaseService.addProduct(ShowcaseName.HOME, 1, vase) } returns Ok(showcaseView)
         coEvery { services.showcaseService.reorder(ShowcaseName.HOME, 2, listOf(vase, lamp.id)) } returns Ok(showcaseView)
@@ -386,7 +386,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testShowcaseRefusalsAreAnsweredWithTheirStatusAndError() = routeTest {
+    fun `showcase refusals are answered with their status and error`() = routeTest {
         val productId = ProductId.random()
         val refusals = listOf(
             ShowcaseServiceError.ShowcaseNotFound(ShowcaseName.HOME) to (HttpStatusCode.NotFound to null),
@@ -407,7 +407,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testARefusalOnlyCreatingAShowcaseCouldGetIsABugAnsweredAsAServerError() = routeTest {
+    fun `a refusal only creating a showcase could get is a bug answered as a server error`() = routeTest {
         val productId = ProductId.random()
         val bugs = listOf(ShowcaseAlreadyExists(showcase.id), RepositoryShowcaseNotFound(showcase.id), DuplicateShowcaseName(ShowcaseName.HOME))
         for (error in bugs) {
@@ -419,12 +419,12 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testAShowcaseChangeToANameNoShowcaseCouldHaveIsNotFound() = routeTest {
+    fun `a showcase change to a name no showcase could have is not found`() = routeTest {
         assertEquals(HttpStatusCode.NotFound, sendJson("/admin/showcases/Home/products", """{"version":1,"productId":"${lamp.id}"}""").status)
     }
 
     @Test
-    fun testAProductsHistoryIsGivenOrItIsNotFound() = routeTest {
+    fun `a product's history is given or it is not found`() = routeTest {
         val unknown = ProductId.random()
         coEvery { services.adminService.findProductHistory(lamp.id, null) } returns Ok(Page(emptyList(), next = null))
         coEvery { services.adminService.findProductHistory(unknown, null) } returns Err(AdminServiceError.ProductRefused(ProductNotFound(unknown)))
@@ -434,7 +434,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testAttributesAreCreatedAndRenamedFromTheVersionThatWasRead() = routeTest {
+    fun `attributes are created and renamed from the version that was read`() = routeTest {
         val color = Attribute.applyCreate(Attribute.create(AttributeId.random(), mapOf("en" to "Color"), at).unwrap())
         coEvery { services.adminService.createAttribute(mapOf("en" to "Color")) } returns Ok(color)
         coEvery { services.adminService.renameAttribute(color.id, 0, mapOf("en" to "Colour")) } returns Ok(color)
@@ -444,7 +444,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testAttributeRefusalsAreAnsweredWithTheirStatusAndError() = routeTest {
+    fun `attribute refusals are answered with their status and error`() = routeTest {
         val id = AttributeId.random()
         val refusals = listOf(
             AdminServiceError.AttributeRefused(AttributeNotFound(id)) to (HttpStatusCode.NotFound to null),
@@ -471,7 +471,7 @@ class AdminRoutingTest {
     private val valuesJson = """[{"attributeId":"${color.id}","value":"Black"}]"""
 
     @Test
-    fun testAFamilyIsGivenWithItsProductsAndWhetherEachHasJoined() = routeTest {
+    fun `a family is given with its products and whether each has joined`() = routeTest {
         coEvery { services.productFamilyService.find(family.id) } returns Ok(familyView)
 
         val found = commerceObjectMapper.readTree(client.get("/admin/families/${family.id}").bodyAsText())
@@ -483,7 +483,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testAFamilyIsMadeAndChangedWithWhatWasSent() = routeTest {
+    fun `a family is made and changed with what was sent`() = routeTest {
         val variant = NewVariant("LAMP-2", lampTexts, emptyMap(), cents(1000), black)
         coEvery { services.productFamilyService.createFrom(lamp.id, black) } returns Ok(familyView)
         coEvery { services.productFamilyService.updateText(family.id, 1, lampTexts) } returns Ok(familyView)
@@ -506,7 +506,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testFamilyRefusalsAreAnsweredWithTheirStatusAndError() = routeTest {
+    fun `family refusals are answered with their status and error`() = routeTest {
         val other = ProductId.random()
         fun refused(error: ProductFamilyError) = ProductFamilyServiceError.FamilyRefused(error)
         val conflict = HttpStatusCode.Conflict
@@ -542,7 +542,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testAFamilyRefusalThatOnlyABugCouldCauseIsAnError() = routeTest {
+    fun `a family refusal that only a bug could cause is an error`() = routeTest {
         listOf(ProductFamilyAlreadyExists(family.id), ProductNotInFamily(family.id, lamp.id)).forEach { error ->
             coEvery { services.productFamilyService.find(family.id) } returns Err(ProductFamilyServiceError.FamilyRefused(error))
 
@@ -551,7 +551,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testAnUpdateItsFamilyRefusesIsAnsweredAsTheFamilysRefusal() = routeTest {
+    fun `an update its family refuses is answered as the family's refusal`() = routeTest {
         coEvery { services.adminService.updateProduct(lamp.id, 0, lampTexts, emptyMap(), cents(1000)) } returns
             Err(AdminServiceError.FamilyRefused(DuplicateVariant(family.id, lamp.id, blackValues)))
 
@@ -576,7 +576,7 @@ class AdminRoutingTest {
     )
 
     @Test
-    fun testStartingAReturnAddsUpEachProductsQuantityAndAnswersCreated() = routeTest {
+    fun `starting a return adds up each product's quantity and answers created`() = routeTest {
         val requestId = Uuid.random()
         coEvery { services.returnService.startReturn(order.id, requestId, mapOf(lamp.id to 3)) } returns Ok(order)
 
@@ -586,7 +586,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testReturnRefusalsAreAnsweredWithTheirStatusAndError() = routeTest {
+    fun `return refusals are answered with their status and error`() = routeTest {
         val refusals = listOf(
             OrderNotFound(order.id) to (HttpStatusCode.NotFound to null),
             ProductNotInOrder(lamp.id) to (HttpStatusCode.NotFound to null),
@@ -623,7 +623,7 @@ class AdminRoutingTest {
     )
 
     @Test
-    fun testADeadLetterIsReplayedOrDismissedWithTheReasonGiven() = routeTest {
+    fun `a dead letter is replayed or dismissed with the reason given`() = routeTest {
         coEvery { services.deadLetterService.replay(deadLetter.id) } returns Ok(deadLetter)
         coEvery { services.deadLetterService.dismiss(deadLetter.id, "Refunded by hand") } returns Ok(deadLetter)
 
@@ -632,7 +632,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testDeadLetterRefusalsAreAnsweredWithTheirStatusAndError() = routeTest {
+    fun `dead letter refusals are answered with their status and error`() = routeTest {
         val earlier = DeadLetterId.random()
         val refusals = listOf(
             DeadLetterServiceError.DeadLetterRefused(DeadLetterNotFound(deadLetter.id)) to (HttpStatusCode.NotFound to null),
@@ -654,7 +654,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testADismissalWithoutAReasonIsABadRequestSayingWhy() = routeTest {
+    fun `a dismissal without a reason is a bad request saying why`() = routeTest {
         coEvery { services.deadLetterService.dismiss(deadLetter.id, " ") } returns
             Err(DeadLetterServiceError.InvalidDismissalReason(FieldInvalid("reason", Required)))
 
@@ -666,7 +666,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testReplayingASubscriptionsDeadLettersSaysWhatCameOfThem() = routeTest {
+    fun `replaying a subscriptions dead letters says what came of them`() = routeTest {
         coEvery { services.deadLetterService.replayWaiting("inventory-from-sales") } returns ReplayRunView(replayed = 2, failed = 1, skipped = 0)
 
         val run = commerceObjectMapper.readTree(client.post("/admin/subscriptions/inventory-from-sales/replay").bodyAsText())
@@ -675,7 +675,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testRevenueIsSentAsEachWholeTotal() = routeTest {
+    fun `revenue is sent as each whole total`() = routeTest {
         every { services.adminService.followRevenue() } returns flowOf(Money.usd(1000).unwrap(), Money.usd(2500).unwrap())
 
         val totals = mutableListOf<String>()
@@ -690,14 +690,14 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testRebuildingTheSearchSaysHowManyProductsItWrote() = routeTest {
+    fun `rebuilding the search says how many products it wrote`() = routeTest {
         coEvery { services.adminService.rebuildSearch() } returns 12
 
         assertEquals(commerceObjectMapper.readTree("""{"products":12}"""), commerceObjectMapper.readTree(client.post("/admin/search/rebuild").bodyAsText()))
     }
 
     @Test
-    fun testEachKindOfEntityIsLookedUpByItsIdOrTheKindIsABadRequest() = routeTest {
+    fun `each kind of entity is looked up by its ID or the kind is a bad request`() = routeTest {
         val id = Uuid.random()
         val kinds = mapOf(
             "products" to EntityRef.Product(ProductId(id)),
@@ -715,7 +715,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testAnEntityOrVersionThatIsntThereIsNotFound() = routeTest {
+    fun `an entity or version that isn't there is not found`() = routeTest {
         val entity = EntityRef.Order(order.id)
         coEvery { services.entityHistoryService.findEvents(entity, null) } returns Err(EntityHistoryServiceError.EntityNotFound(entity))
         coEvery { services.entityHistoryService.findVersion(entity, 3) } returns Err(EntityHistoryServiceError.VersionNotFound(entity, 3))
@@ -726,7 +726,7 @@ class AdminRoutingTest {
     }
 
     @Test
-    fun testAStockShortageIsNamedInTheReadersLanguage() = routeTest {
+    fun `a stock shortage is named in the reader's language`() = routeTest {
         coEvery { services.adminService.removeStock(lamp.id, 12) } returns
             Err(AdminServiceError.InsufficientStock(listOf(ProductShortage(lamp.id, lamp.translations, requested = 12, available = 10))))
 

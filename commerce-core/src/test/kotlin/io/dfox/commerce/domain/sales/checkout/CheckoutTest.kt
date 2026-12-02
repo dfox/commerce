@@ -43,7 +43,7 @@ class CheckoutTest {
     private fun completing() = started().let { it.applyEvent(it.beginCompletion(at).unwrap()) }
 
     @Test
-    fun testTotalAddsItsLinesAtTheFixedPrices() {
+    fun `total adds its lines at the fixed prices`() {
         val checkout = started()
 
         assertEquals(Money.usd(2000).unwrap(), checkout.lines[0].lineTotal)
@@ -51,7 +51,7 @@ class CheckoutTest {
     }
 
     @Test
-    fun testOnlyTheRequestThatBeganPayingCanCompleteIt() {
+    fun `only the request that began paying can complete it`() {
         assertNull(started().completing)
 
         val checkout = completing()
@@ -63,7 +63,7 @@ class CheckoutTest {
     }
 
     @Test
-    fun testAbandoningPaymentMakesItActiveAgain() {
+    fun `abandoning payment makes it active again`() {
         val checkout = completing()
 
         val abandoned = checkout.applyEvent(assertNotNull(checkout.completing).abandon(at))
@@ -73,7 +73,7 @@ class CheckoutTest {
     }
 
     @Test
-    fun testItIsExpiredFromItsExpiryTimeBeforeAnythingRecordsIt() {
+    fun `it is expired from its expiry time before anything records it`() {
         val checkout = started()
         val expired = CheckoutStatus.Ended(EndReason.EXPIRED)
 
@@ -83,7 +83,7 @@ class CheckoutTest {
     }
 
     @Test
-    fun testCancellingAfterItWasDueToExpireRecordsThatItExpired() {
+    fun `cancelling after it was due to expire records that it expired`() {
         val checkout = started()
 
         assertEquals(
@@ -97,7 +97,7 @@ class CheckoutTest {
     }
 
     @Test
-    fun testACheckoutBeingPaidForCanNotBeCancelledOrExpire() {
+    fun `a checkout being paid for can not be cancelled or expire`() {
         val checkout = completing()
 
         assertEquals(CheckoutCompleting(id), checkout.cancel(at).getError())
@@ -106,7 +106,16 @@ class CheckoutTest {
     }
 
     @Test
-    fun testItCanOnlyBeRecordedAsExpiredOnceItIsDue() {
+    fun `expired at gives the event that expires it only once it is due`() {
+        val checkout = started()
+
+        assertNull(checkout.expiredAt(expiresAt - 1.minutes))
+        assertEquals(CheckoutEnded(id, sequenceNumber = 1, createdAt = expiresAt, EndReason.EXPIRED), checkout.expiredAt(expiresAt))
+        assertNull(completing().expiredAt(expiresAt))
+    }
+
+    @Test
+    fun `it can only be recorded as expired once it is due`() {
         val checkout = started()
 
         assertEquals(CheckoutNotExpired(id, expiresAt), checkout.expire(at).getError())
@@ -117,7 +126,7 @@ class CheckoutTest {
     }
 
     @Test
-    fun testApplyEventRejectsAStepOutOfOrder() {
+    fun `apply event rejects a step out of order`() {
         val checkout = started()
 
         assertFailsWith<IllegalStateException> {
@@ -129,7 +138,7 @@ class CheckoutTest {
     }
 
     @Test
-    fun testPublishesOnlyThatItWasPaidForWithTheReservationItSells() {
+    fun `publishes only that it was paid for with the reservation it sells`() {
         val checkout = completing()
         val completed = assertNotNull(checkout.completing).complete(at)
 

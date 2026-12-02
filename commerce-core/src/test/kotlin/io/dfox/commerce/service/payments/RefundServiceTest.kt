@@ -52,7 +52,7 @@ class RefundServiceTest {
         paymentProcessor.refund("capture-1", amount, reference, idempotencyKey = "$reference:refund")
 
     @Test
-    fun testRefundsWhatSalesAsksForOnceAndRecordsThatItSucceeded() = runBlocking {
+    fun `refunds what sales asks for once and records that it succeeded`() = runBlocking {
         coEvery { refunding() } returns Ok(Refund(id = "refund-1", captureId = "capture-1", amount))
 
         service.handle(request).unwrap()
@@ -61,7 +61,7 @@ class RefundServiceTest {
     }
 
     @Test
-    fun testARequestThatAlreadyHasAnOutcomeIsNotRefundedAgain() = runBlocking {
+    fun `a request that already has an outcome is not refunded again`() = runBlocking {
         coEvery { refundRepository.findByReference(reference) } returns RefundRejected(reference)
 
         service.handle(request).unwrap()
@@ -71,7 +71,7 @@ class RefundServiceTest {
     }
 
     @Test
-    fun testARefusalIsRecordedForSalesToDealWith() = runBlocking {
+    fun `a refusal is recorded for sales to deal with`() = runBlocking {
         coEvery { refunding() } returns Err(RefundRefused("capture-1"))
 
         service.handle(request).unwrap()
@@ -80,7 +80,7 @@ class RefundServiceTest {
     }
 
     @Test
-    fun testAnOutcomeAnotherRunRecordedFirstLeavesItRecorded() = runBlocking {
+    fun `an outcome another run recorded first leaves it recorded`() = runBlocking {
         coEvery { refunding() } returns Err(RefundRefused("capture-1"))
         coEvery { refundRepository.save(RefundRejected(reference)) } returns Err(RefundAlreadyRecorded(reference))
 
@@ -88,7 +88,7 @@ class RefundServiceTest {
     }
 
     @Test
-    fun testAnUnavailableProcessorIsAnErrorSoTheRequestIsHandledAgain() = runBlocking {
+    fun `an unavailable processor is an error so the request is handled again`() = runBlocking {
         coEvery { refunding() } returns Err(PaymentUnavailable)
 
         assertEquals(PaymentRefused(PaymentUnavailable), service.handle(request).getError())

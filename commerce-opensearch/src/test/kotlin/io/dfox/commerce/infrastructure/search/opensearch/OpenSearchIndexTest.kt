@@ -21,7 +21,7 @@ class OpenSearchIndexTest : SearchIndexContract() {
     fun closeIndexes() = indexes.forEach { it.close() }
 
     @Test
-    fun testAnIndexMadeAgainFindsWhatWasPutAndKeepsItsVersions() = runBlocking {
+    fun `an index made again finds what was put and keeps its versions`() = runBlocking {
         val name = "test-${Uuid.random()}"
         val first = openSearch(setOf(BY_NAME, BY_PRICE), name)
         first.put(SearchDocument("1", version = 2, emptyList(), listOf("Floor lamp"), mapOf(BY_NAME to "a", BY_PRICE to "a")))
@@ -36,7 +36,7 @@ class OpenSearchIndexTest : SearchIndexContract() {
     }
 
     @Test
-    fun testSortKeysCanHoldCharactersBelowASpace() = runBlocking {
+    fun `sort keys can hold characters below a space`() = runBlocking {
         val index = index(setOf(BY_NAME, BY_PRICE))
         index.putAll(
             listOf(

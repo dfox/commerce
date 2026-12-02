@@ -252,7 +252,7 @@ class CheckoutServiceTest {
     private fun abandonedEvent() = checkNotNull(completing.completing).abandon(startedAt)
 
     @Test
-    fun testStartReservesEverythingInTheCartAndRecordsTheCheckoutAtTodaysPrices() = runBlocking {
+    fun `start reserves everything in the cart and records the checkout at today's prices`() = runBlocking {
         val checkout = service.start(cartId).unwrap().checkout
 
         assertEquals(started, checkout)
@@ -261,14 +261,14 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testStartHoldsTheCartSoThatItCannotChange() = runBlocking {
+    fun `start holds the cart so that it cannot change`() = runBlocking {
         val _ = service.start(cartId).unwrap()
 
         assertEquals(listOf<CartEvent>(cart.startCheckout(checkoutId, startedAt).unwrap()), cartSaves)
     }
 
     @Test
-    fun testStartFixesTheCurrentPrices() = runBlocking {
+    fun `start fixes the current prices`() = runBlocking {
         catalogHas(productA.withPrice(1500), productB)
 
         val checkout = service.start(cartId).unwrap().checkout
@@ -278,7 +278,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testStartReturnsTheActiveCheckout() = runBlocking {
+    fun `start returns the active checkout`() = runBlocking {
         val _ = stored(started)
 
         assertEquals(started, service.start(cartId).unwrap().checkout)
@@ -287,7 +287,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testStartReportsUnknownCart() = runBlocking {
+    fun `start reports unknown cart`() = runBlocking {
         coEvery { cartRepository.findCart(cartId) } returns null
 
         assertEquals(CartRefused(CartNotFound(cartId)), service.start(cartId).getError())
@@ -295,14 +295,14 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testStartReportsEmptyCart() = runBlocking {
+    fun `start reports empty cart`() = runBlocking {
         coEvery { cartRepository.findCart(cartId) } returns Cart.applyCreate(cartId, startedAt)
 
         assertEquals(CartEmpty(cartId), service.start(cartId).getError())
     }
 
     @Test
-    fun testStartReportsEveryMissingProductWithoutReserving() = runBlocking {
+    fun `start reports every missing product without reserving`() = runBlocking {
         catalogHas()
 
         assertEquals(ProductsNotFound(cartId, setOf(productA.id, productB.id)), service.start(cartId).getError())
@@ -310,14 +310,14 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testStartReportsOnlyTheProductsThatAreMissing() = runBlocking {
+    fun `start reports only the products that are missing`() = runBlocking {
         catalogHas(productA)
 
         assertEquals(ProductsNotFound(cartId, setOf(productB.id)), service.start(cartId).getError())
     }
 
     @Test
-    fun testStartNamesShortItemsFromTheProductsItAlreadyFound() = runBlocking {
+    fun `start names short items from the products it already found`() = runBlocking {
         coEvery { inventory.reserve(request, startedAt) } returns
             Err(RepositoryInsufficientStock(listOf(StockShortage(productA.id, requested = 2, available = 1))))
 
@@ -330,7 +330,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testStartAfterExpiryEndsTheExpiredCheckoutAndStartsANewOne() = runBlocking {
+    fun `start after expiry ends the expired checkout and starts a new one`() = runBlocking {
         val _ = stored(started)
         val next = CheckoutId.random()
         every { checkoutRepository.newId(cartId) } returns next
@@ -360,7 +360,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testStartEndsItsCheckoutAndReleasesTheStockWhenTheCartChangesBeforeItIsHeld() = runBlocking {
+    fun `start ends its checkout and releases the stock when the cart changes before it is held`() = runBlocking {
         val conflict = CartVersionConflict(cartId, 3, 3)
         coEvery { cartRepository.save(cart.startCheckout(checkoutId, startedAt).unwrap()) } returns Err(conflict)
 
@@ -370,7 +370,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testStartThrowsWhenItsCheckoutsCartGoesMissing() = runBlocking {
+    fun `start throws when its checkout's cart goes missing`() = runBlocking {
         val _ = stored(started)
         // Found when the start begins, then gone when the checkout looks for it, which carts never are
         coEvery { cartRepository.findCart(cartId) } returnsMany listOf(held, null)
@@ -381,7 +381,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testStartThrowsWhenAnUnheldCheckoutsReservationIsMissing() = runBlocking {
+    fun `start throws when an unheld checkout's reservation is missing`() = runBlocking {
         val _ = stored(started)
         coEvery { cartRepository.findCart(cartId) } returns cart
         coEvery { inventory.findReservation(reservationId) } returns null
@@ -392,7 +392,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testStartThrowsWhenAStrandedCheckoutEndsButItsStockCantBeGivenBack() = runBlocking {
+    fun `start throws when a stranded checkout ends but its stock can't be given back`() = runBlocking {
         val _ = stored(started)
         // Version 3, changed since the checkout recorded version 2, and not held by it
         val changed = cart.applyEvent(cart.addItem(ProductId.random(), 0, 1, startedAt).unwrap())
@@ -412,7 +412,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testStartThrowsWhenTheCartIsHeldByACheckoutThatDoesntExist() = runBlocking {
+    fun `start throws when the cart is held by a checkout that doesn't exist`() = runBlocking {
         coEvery { cartRepository.findCart(cartId) } returns held
 
         val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
@@ -421,7 +421,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testStartThrowsWhenTheCartIsStillHeldByACompletedCheckout() = runBlocking {
+    fun `start throws when the cart is still held by a completed checkout`() = runBlocking {
         coEvery { cartRepository.findCart(cartId) } returns held
         coEvery { checkoutRepository.findById(checkoutId) } returns completing.completed()
 
@@ -431,7 +431,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testStartThrowsWhenAnExpiredCheckoutsStockCantBeGivenBack() = runBlocking {
+    fun `start throws when an expired checkout's stock can't be given back`() = runBlocking {
         coEvery { cartRepository.findCart(cartId) } returns held
         coEvery { checkoutRepository.findById(checkoutId) } returns started
         time = afterExpiry
@@ -448,12 +448,12 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testFindActiveIsNullForACartWithoutACheckout() = runBlocking {
+    fun `find active is null for a cart without a checkout`() = runBlocking {
         assertNull(service.findActive(cartId).unwrap())
     }
 
     @Test
-    fun testFindActiveFindsTheCartsCheckoutUntilItExpires() = runBlocking {
+    fun `find active finds the cart's checkout until it expires`() = runBlocking {
         val _ = stored(started)
 
         assertEquals(started, service.findActive(cartId).unwrap()?.checkout)
@@ -463,14 +463,14 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testFindActiveRefusesAnUnknownCart() = runBlocking {
+    fun `find active refuses an unknown cart`() = runBlocking {
         val unknown = CartId.random()
 
         assertEquals(CartRefused(CartNotFound(unknown)), service.findActive(unknown).getError())
     }
 
     @Test
-    fun testCompleteTakesTheTotalThenRecordsTheSale() = runBlocking {
+    fun `complete takes the total then records the sale`() = runBlocking {
         val _ = stored(started)
 
         val checkout = service.complete(checkoutId, card).unwrap().checkout
@@ -486,7 +486,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testTheOrderKeepsTheProductDetailsAtTheCheckoutsFixedPrices() = runBlocking {
+    fun `the order keeps the product details at the checkouts fixed prices`() = runBlocking {
         val _ = stored(started)
         catalogHas(productA.withPrice(9999), productB)
 
@@ -496,7 +496,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testCompleteAgainReturnsTheCompletedCheckoutWithoutPaying() = runBlocking {
+    fun `complete again returns the completed checkout without paying`() = runBlocking {
         val completed = stored(completing.completed())
 
         assertEquals(completed, service.complete(checkoutId, card).unwrap().checkout)
@@ -504,14 +504,14 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testCompleteReportsUnknownCheckout() = runBlocking {
+    fun `complete reports unknown checkout`() = runBlocking {
         val unknown = CheckoutId.random()
 
         assertEquals(CheckoutRefused(CheckoutNotFound(unknown)), service.complete(unknown, card).getError())
     }
 
     @Test
-    fun testCompleteAfterExpiryFailsAndReturnsTheStock() = runBlocking {
+    fun `complete after expiry fails and returns the stock`() = runBlocking {
         val _ = stored(started)
         time = afterExpiry
 
@@ -521,14 +521,14 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testCompleteAfterCancelFails() = runBlocking {
+    fun `complete after cancel fails`() = runBlocking {
         val _ = stored(started.cancelled())
 
         assertEquals(CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.CANCELLED))), service.complete(checkoutId, card).getError())
     }
 
     @Test
-    fun testStockThatRanOutAsPayingBeganEndsTheAttemptAsExpired() = runBlocking {
+    fun `stock that ran out as paying began ends the attempt as expired`() = runBlocking {
         val _ = stored(started)
         coEvery { inventory.pin(reservationId, startedAt) } returns Err(ReservationClosed(ReservationStatus.Released(ReleaseReason.EXPIRED)))
 
@@ -538,7 +538,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testCompleteReportsEveryMissingProductWithoutTakingMoney() = runBlocking {
+    fun `complete reports every missing product without taking money`() = runBlocking {
         val _ = stored(started)
         catalogHas()
 
@@ -549,7 +549,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testADeclinedCardLeavesTheCheckoutActiveForAnotherCard() = runBlocking {
+    fun `a declined card leaves the checkout active for another card`() = runBlocking {
         val _ = stored(started)
         val declined = PaymentDeclined(DeclineReason.INSUFFICIENT_FUNDS)
         coEvery { authorizingTheTotal() } returns Err(declined)
@@ -562,7 +562,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testAnUnavailableProcessorLeavesTheCheckoutActive() = runBlocking {
+    fun `an unavailable processor leaves the checkout active`() = runBlocking {
         val _ = stored(started)
         coEvery { authorizingTheTotal() } returns Err(PaymentUnavailable)
 
@@ -571,7 +571,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testAnAuthorizationWhoseAnswerWasLostIsVoided() = runBlocking {
+    fun `an authorization whose answer was lost is voided`() = runBlocking {
         val _ = stored(started)
         coEvery { authorizingTheTotal() } returns Err(PaymentUnavailable)
         coEvery { paymentProcessor.findAuthorizations(checkoutId.toString()) } returns
@@ -582,7 +582,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testACaptureThatFailsVoidsTheHoldAndLeavesTheCheckoutActive() = runBlocking {
+    fun `a capture that fails voids the hold and leaves the checkout active`() = runBlocking {
         val _ = stored(started)
         coEvery { paymentProcessor.capture("auth-1", "auth-1:capture") } returns Err(PaymentUnavailable)
         coEvery { paymentProcessor.findAuthorizations(checkoutId.toString()) } returns
@@ -594,7 +594,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testACaptureWhoseAnswerWasLostStillCompletesTheSale() = runBlocking {
+    fun `a capture whose answer was lost still completes the sale`() = runBlocking {
         val _ = stored(started)
         coEvery { checkoutRepository.findById(checkoutId) } returnsMany listOf(started, completing.completed())
         coEvery { paymentProcessor.capture("auth-1", "auth-1:capture") } returns Err(PaymentUnavailable)
@@ -606,7 +606,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testAFailedPaymentTheProcessorCantExplainStaysCompletingUntilRecoverySettlesIt() = runBlocking {
+    fun `a failed payment the processor can't explain stays completing until recovery settles it`() = runBlocking {
         val _ = stored(started)
         coEvery { paymentProcessor.capture("auth-1", "auth-1:capture") } returns Err(PaymentUnavailable)
         coEvery { paymentProcessor.findCapture(checkoutId.toString()) } returns Err(PaymentUnavailable)
@@ -618,7 +618,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testCancelEndsTheCheckoutAndLetsTheStockAndTheCartGo() = runBlocking {
+    fun `cancel ends the checkout and lets the stock and the cart go`() = runBlocking {
         val _ = stored(started)
 
         assertEquals(CheckoutStatus.Ended(EndReason.CANCELLED), service.cancel(checkoutId).unwrap().checkout.status)
@@ -628,7 +628,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testCancelAgainReturnsTheEndedCheckoutWithoutChangingAnything() = runBlocking {
+    fun `cancel again returns the ended checkout without changing anything`() = runBlocking {
         val cancelled = stored(started.cancelled())
 
         assertEquals(cancelled, service.cancel(checkoutId).unwrap().checkout)
@@ -636,7 +636,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testCancelAfterExpiryRecordsThatItExpired() = runBlocking {
+    fun `cancel after expiry records that it expired`() = runBlocking {
         val _ = stored(started)
         time = afterExpiry
 
@@ -646,21 +646,21 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testCancelReportsUnknownCheckout() = runBlocking {
+    fun `cancel reports unknown checkout`() = runBlocking {
         val unknown = CheckoutId.random()
 
         assertEquals(CheckoutRefused(CheckoutNotFound(unknown)), service.cancel(unknown).getError())
     }
 
     @Test
-    fun testCancelAfterCompleteFails() = runBlocking {
+    fun `cancel after complete fails`() = runBlocking {
         val _ = stored(completing.completed())
 
         assertEquals(CheckoutRefused(CheckoutClosed(CheckoutStatus.Completed)), service.cancel(checkoutId).getError())
     }
 
     @Test
-    fun testCancelWhilePayingIsRefused() = runBlocking {
+    fun `cancel while paying is refused`() = runBlocking {
         val _ = stored(completing)
 
         assertEquals(CheckoutRefused(CheckoutCompleting(checkoutId)), service.cancel(checkoutId).getError())
@@ -680,7 +680,7 @@ class CheckoutServiceTest {
         )
 
     @Test
-    fun testTheCaptureWebhookFinishesASaleThatsBeingPaidFor() = runBlocking {
+    fun `the capture webhook finishes a sale that's being paid for`() = runBlocking {
         val _ = stored(completing)
 
         service.handle(captured()).unwrap()
@@ -691,7 +691,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testACaptureWebhookForACompletedCheckoutChangesNothing() = runBlocking {
+    fun `a capture webhook for a completed checkout changes nothing`() = runBlocking {
         val _ = stored(completing.completed())
 
         service.handle(captured()).unwrap()
@@ -701,7 +701,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testMoneyTakenForACheckoutThatIsntBeingPaidForIsLeftForAPerson() = runBlocking {
+    fun `money taken for a checkout that isn't being paid for is left for a person`() = runBlocking {
         val _ = stored(started)
         val error = PaidCheckoutNotCompleting(checkoutId, CheckoutStatus.Active)
 
@@ -711,7 +711,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testWebhooksThatArentACheckoutsCaptureAreLeftAlone() = runBlocking {
+    fun `webhooks that aren't a checkout's capture are left alone`() = runBlocking {
         val authorized = PaymentAuthorized(
             sequenceNumber = 1,
             createdAt = startedAt,
@@ -729,14 +729,14 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testRecoveryLooksOnlyAtCheckoutsThatBeganPayingLongAgo() = runBlocking {
+    fun `recovery looks only at checkouts that began paying long ago`() = runBlocking {
         coEvery { checkoutRepository.findCompleting(since = recoveryCutoff) } returns emptyList()
 
         assertEquals(emptyList(), service.recoverCompletions())
     }
 
     @Test
-    fun testRecoveryFinishesASaleThatWasPaidFor() = runBlocking {
+    fun `recovery finishes a sale that was paid for`() = runBlocking {
         val _ = stored(completing)
         coEvery { checkoutRepository.findCompleting(since = recoveryCutoff) } returns listOf(completing)
         coEvery { paymentProcessor.findCapture(checkoutId.toString()) } returns Ok(Capture("capture-1", "auth-1", usd(5000)))
@@ -748,7 +748,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testRecoveryReopensACheckoutThatWasntPaidFor() = runBlocking {
+    fun `recovery reopens a checkout that wasn't paid for`() = runBlocking {
         val _ = stored(completing)
         coEvery { checkoutRepository.findCompleting(since = recoveryCutoff) } returns listOf(completing)
 
@@ -758,7 +758,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testRecoveryWaitsWhileTheProcessorCantSayWhetherItWasPaid() = runBlocking {
+    fun `recovery waits while the processor can't say whether it was paid`() = runBlocking {
         coEvery { checkoutRepository.findCompleting(since = recoveryCutoff) } returns listOf(completing)
         coEvery { paymentProcessor.findCapture(checkoutId.toString()) } returns Err(PaymentUnavailable)
 
@@ -767,7 +767,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testRecoveryWaitsWhileAHoldCantBeVoided() = runBlocking {
+    fun `recovery waits while a hold can't be voided`() = runBlocking {
         coEvery { checkoutRepository.findCompleting(since = recoveryCutoff) } returns listOf(completing)
         coEvery { paymentProcessor.findAuthorizations(checkoutId.toString()) } returns
             Ok(listOf(Authorization("auth-1", usd(5000), checkoutId.toString())))
@@ -779,7 +779,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testRecoveryReportsAFailureRatherThanThrowing() = runBlocking {
+    fun `recovery reports a failure rather than throwing`() = runBlocking {
         val cause = IllegalStateException("Store unreachable")
         coEvery { checkoutRepository.findCompleting(since = recoveryCutoff) } throws cause
 
@@ -802,7 +802,7 @@ class CheckoutServiceTest {
         )
 
     @Test
-    fun testExpiringWithNothingDueReportsNothing() = runBlocking {
+    fun `expiring with nothing due reports nothing`() = runBlocking {
         time = afterExpiry
         coEvery { inventory.expireReservations(afterExpiry) } returns 0
         coEvery { checkoutRepository.findDue(afterExpiry, null, Page.SIZE) } returns Page(emptyList(), next = null)
@@ -813,7 +813,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testExpiringReleasesExpiredStockThenEndsEveryDueCheckoutAPageAtATimeAndReportsHowMany() = runBlocking {
+    fun `expiring releases expired stock then ends every due checkout a page at a time and reports how many`() = runBlocking {
         time = afterExpiry
         val first = due()
         val second = due()
@@ -828,7 +828,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testACheckoutAnotherRequestChangedFirstIsPassedOverAndNotCounted() = runBlocking {
+    fun `a checkout another request changed first is passed over and not counted`() = runBlocking {
         time = afterExpiry
         val refused = due()
         val expiring = due()
@@ -841,7 +841,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testExpiringReportsAFailureAsAnErrorRatherThanThrowing() = runBlocking {
+    fun `expiring reports a failure as an error rather than throwing`() = runBlocking {
         val cause = IllegalStateException("Failed")
         coEvery { inventory.expireReservations(startedAt) } throws cause
 
@@ -851,7 +851,7 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun testExpiringLetsCancellationThrough() = runBlocking {
+    fun `expiring lets cancellation through`() = runBlocking {
         coEvery { inventory.expireReservations(startedAt) } throws CancellationException("Cancelled")
 
         val _ = assertFailsWith<CancellationException> { service.expireReservations() }

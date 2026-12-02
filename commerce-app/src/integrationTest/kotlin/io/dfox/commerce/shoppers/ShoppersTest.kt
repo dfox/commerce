@@ -62,7 +62,7 @@ class ShoppersTest {
         )
 
     @Test
-    fun testShoppersBuyFromTheShopAndTheSalesCountWhatTheyPaid() = shop(settings()) { summary, lines ->
+    fun `shoppers buy from the shop and the sales count what they paid`() = shop(settings()) { summary, lines ->
         assertEquals(emptyMap(), summary.failures, lines.joinToString("\n"))
         assertTrue((summary.outcomes[Outcome.PAID] ?: 0) > 0, "Some shoppers paid")
         assertTrue(summary.routes.any { it.route == "POST /checkout/{id}/complete" && 402 in it.statuses }, "Some cards were declined")
@@ -71,21 +71,21 @@ class ShoppersTest {
     }
 
     @Test
-    fun testTheRunStocksUpSoNoShopperFindsSomethingSoldOut() = shop(settings()) { summary, lines ->
+    fun `the run stocks up so no shopper finds something sold out`() = shop(settings()) { summary, lines ->
         assertTrue(summary.stockedUp > 0, lines.joinToString("\n"))
         assertEquals(0, summary.outcomes[Outcome.CHECKOUT_REFUSED] ?: 0, lines.joinToString("\n"))
         assertTrue(summary.routes.none { it.route == "POST /cart/{id}/items" && 409 in it.statuses }, lines.joinToString("\n"))
     }
 
     @Test
-    fun testTheAdminEditsAsShoppersBuy() = shop(settings()) { summary, lines ->
+    fun `the admin edits as shoppers buy`() = shop(settings()) { summary, lines ->
         assertTrue(summary.edited > 0, lines.joinToString("\n"))
         assertEquals(0, summary.adminFailures)
         assertTrue(lines.any { it.startsWith("Admin: ") })
     }
 
     @Test
-    fun testARampReportsEachOfItsSteps() = shop(settings(rates = listOf(5.0, 20.0), admin = false)) { summary, lines ->
+    fun `a ramp reports each of its steps`() = shop(settings(rates = listOf(5.0, 20.0), admin = false)) { summary, lines ->
         assertEquals(listOf(5.0, 20.0), summary.steps.map { it.first })
         assertTrue(summary.adds, lines.joinToString("\n"))
     }

@@ -29,7 +29,7 @@ class PhotoServiceTest {
     private val service = PhotoService(photoStore, serviceLog) { at }
 
     @Test
-    fun testAnUploadedPhotoIsStoredUnderANewIdAndReported() = runBlocking {
+    fun `an uploaded photo is stored under a new ID and reported`() = runBlocking {
         val bytes = pngBytes()
         val stored = slot<Photo>()
         coEvery { photoStore.save(any(), capture(stored)) } returns Unit
@@ -43,7 +43,7 @@ class PhotoServiceTest {
     }
 
     @Test
-    fun testAFileThatIsntAPhotoIsRefusedReportedAndNotStored() = runBlocking {
+    fun `a file that isn't a photo is refused reported and not stored`() = runBlocking {
         val error = service.upload("GIF89a".toByteArray()).getError()
 
         assertEquals(PhotoRefused(UnsupportedPhotoType), error)
@@ -52,7 +52,7 @@ class PhotoServiceTest {
     }
 
     @Test
-    fun testAnUnknownPhotoIsNotFound() = runBlocking {
+    fun `an unknown photo is not found`() = runBlocking {
         val id = PhotoId.random()
         coEvery { photoStore.find(id) } returns null
 

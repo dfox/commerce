@@ -54,7 +54,7 @@ class CheckoutRepositoryTest {
         repository.findDue(at, after, size).items.map { it.id }
 
     @Test
-    fun testDueCheckoutsComeSoonestFirstAndLeaveOutThoseNotYetDue() = runBlocking {
+    fun `due checkouts come soonest first and leave out those not yet due`() = runBlocking {
         val later = start(at + 2.minutes)
         val sooner = start(at + 1.minutes)
         val _ = start(at + 10.minutes)
@@ -63,7 +63,7 @@ class CheckoutRepositoryTest {
     }
 
     @Test
-    fun testEachBatchStartsAfterTheLastCheckoutOfTheOneBefore() = runBlocking {
+    fun `each batch starts after the last checkout of the one before`() = runBlocking {
         val ids = List(5) { minute -> start(at + (minute + 1).minutes) }
 
         val first = repository.findDue(at + 10.minutes, after = null, size = 2)
@@ -77,7 +77,7 @@ class CheckoutRepositoryTest {
     }
 
     @Test
-    fun testAnEndedCheckoutIsNoLongerDue() = runBlocking {
+    fun `an ended checkout is no longer due`() = runBlocking {
         val id = start(at + 1.minutes)
         val checkout = assertNotNull(repository.findById(id))
 
@@ -87,7 +87,7 @@ class CheckoutRepositoryTest {
     }
 
     @Test
-    fun testACheckoutWhosePaymentWasAbandonedIsDueAgain() = runBlocking {
+    fun `a checkout whose payment was abandoned is due again`() = runBlocking {
         val id = start(at + 1.minutes)
         repository.save(assertNotNull(repository.findById(id)).beginCompletion(at).unwrap()).unwrap()
         assertEquals(emptyList(), dueIds(at + 5.minutes))

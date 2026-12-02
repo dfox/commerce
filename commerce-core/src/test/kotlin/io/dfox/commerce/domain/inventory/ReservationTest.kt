@@ -38,18 +38,18 @@ class ReservationTest {
     private fun held() = requested().next { held(at).unwrap() }
 
     @Test
-    fun testProductIdsHasEachProductHeld() {
+    fun `product IDs has each product held`() {
         assertEquals(setOf(productA, productB), requested().productIds)
     }
 
     @Test
-    fun testARequestHoldsUntilEveryProductDoesAndThenIsActive() {
+    fun `a request holds until every product does and then is active`() {
         assertEquals(ReservationStatus.Holding, requested().status)
         assertEquals(ReservationStatus.Active, held().status)
     }
 
     @Test
-    fun testOnlyAHoldingOrHeldReservationKeepsItsHolderBusyAndOnlyUntilItRunsOut() {
+    fun `only a holding or held reservation keeps its holder busy and only until it runs out`() {
         val reservation = held()
 
         assertEquals(true, requested().isOpenAt(at))
@@ -59,7 +59,7 @@ class ReservationTest {
     }
 
     @Test
-    fun testPinningOneThatHasRunOutClosesIt() {
+    fun `pinning one that has run out closes it`() {
         assertEquals(
             ReservationClosed(ReservationStatus.Released(ReleaseReason.EXPIRED)),
             held().pin(expiresAt).getError()
@@ -67,7 +67,7 @@ class ReservationTest {
     }
 
     @Test
-    fun testAPinnedReservationIsSoldOnceAndCantBeReleased() {
+    fun `a pinned reservation is sold once and can't be released`() {
         val pinned = held().next { pin(at).unwrap() }
         val committed = pinned.next { commit(at).unwrap() }
 
@@ -77,7 +77,7 @@ class ReservationTest {
     }
 
     @Test
-    fun testReleasingAgainKeepsTheFirstReason() {
+    fun `releasing again keeps the first reason`() {
         val released = held().next { release(ReleaseReason.EXPIRED, at).unwrap() }
 
         assertEquals(null, released.release(ReleaseReason.REQUESTED, at).unwrap())
@@ -85,7 +85,7 @@ class ReservationTest {
     }
 
     @Test
-    fun testUnpinningOrSellingOneThatIsntPinnedIsABug() {
+    fun `unpinning or selling one that isn't pinned is a bug`() {
         val _ = assertFailsWith<IllegalStateException> { held().unpin(at) }
         val _ = assertFailsWith<IllegalStateException> { held().commit(at) }
     }

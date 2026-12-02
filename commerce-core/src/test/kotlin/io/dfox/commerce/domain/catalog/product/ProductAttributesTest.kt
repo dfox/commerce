@@ -17,28 +17,28 @@ class ProductAttributesTest {
     private fun value(value: String) = AttributeValue.of(value).unwrap()
 
     @Test
-    fun testParseTrimsValuesAndKeepsARepeatedOneOnce() {
+    fun `parse trims values and keeps a repeated one once`() {
         val attributes = ProductAttributes.parse(mapOf(color to listOf(" Blue", "Blue ", "Red"))).unwrap()
 
         assertEquals(mapOf(color to setOf(value("Blue"), value("Red"))), attributes.byAttribute)
     }
 
     @Test
-    fun testParseLeavesOutAnAttributeWithNoValues() {
+    fun `parse leaves out an attribute with no values`() {
         val attributes = ProductAttributes.parse(mapOf(color to listOf("Blue"), material to emptyList())).unwrap()
 
         assertEquals(setOf(color), attributes.ids)
     }
 
     @Test
-    fun testParseKeepsValuesThatDifferOnlyInCaseApart() {
+    fun `parse keeps values that differ only in case apart`() {
         val attributes = ProductAttributes.parse(mapOf(color to listOf("Blue", "blue"))).unwrap()
 
         assertEquals(setOf(value("Blue"), value("blue")), attributes.byAttribute.getValue(color))
     }
 
     @Test
-    fun testParseReportsEveryProblemUnderItsAttributeAndPlace() {
+    fun `parse reports every problem under its attribute and place`() {
         val long = "x".repeat(AttributeValue.MAX_LENGTH + 1)
 
         assertEquals(

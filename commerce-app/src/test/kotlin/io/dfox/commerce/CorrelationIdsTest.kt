@@ -26,7 +26,7 @@ class CorrelationIdsTest {
     }
 
     @Test
-    fun testARequestWithoutAnIdIsGivenOneThatComesBackAndTheRouteIsHandledWith() = correlationIdsTest {
+    fun `a request without an ID is given one that comes back and the route is handled with`() = correlationIdsTest {
         val response = client.get("/products")
 
         val correlationId = assertNotNull(response.headers[HttpHeaders.XCorrelationId]?.let(CorrelationId::parse))
@@ -34,7 +34,7 @@ class CorrelationIdsTest {
     }
 
     @Test
-    fun testAClientsOwnIdIsKeptWhenItIsAUuid() = correlationIdsTest {
+    fun `a client's own ID is kept when it is a UUID`() = correlationIdsTest {
         val correlationId = CorrelationId.random()
 
         val response = client.get("/products") { header(HttpHeaders.XCorrelationId, correlationId.toString()) }
@@ -44,7 +44,7 @@ class CorrelationIdsTest {
     }
 
     @Test
-    fun testAClientsIdThatIsntAUuidIsReplaced() = correlationIdsTest {
+    fun `a client's ID that isn't a UUID is replaced`() = correlationIdsTest {
         val response = client.get("/products") { header(HttpHeaders.XCorrelationId, "order-123") }
 
         assertNotEquals("order-123", response.headers[HttpHeaders.XCorrelationId])

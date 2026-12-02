@@ -143,7 +143,7 @@ class EventLoggerTest {
     private fun ILoggingEvent.json(): JsonNode = commerceObjectMapper.readTree(formattedMessage.lines().first())
 
     @Test
-    fun testLogsEventsAsInfoInJsonWithTheirType() {
+    fun `logs events as info in JSON with their type`() {
         val productId = ProductId.random()
 
         val logged = logged(
@@ -165,7 +165,7 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsASkuAsItsText() {
+    fun `logs a SKU as its text`() {
         val created = Product.create(
             id = ProductId.random(),
             sku = "KIT-1001",
@@ -179,14 +179,14 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testTypeComesFirst() {
+    fun `type comes first`() {
         val logged = logged(CartsExpired(at, 2)).single()
 
         assertEquals("type", logged.json().fieldNames().next())
     }
 
     @Test
-    fun testLogsMoneyInJson() {
+    fun `logs money in JSON`() {
         val logged = logged(
             ProductUpdated(
                 productId = ProductId.random(),
@@ -204,7 +204,7 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsTranslationsByLanguage() {
+    fun `logs translations by language`() {
         val translations = ProductTranslations.of(
             mapOf(ProductTranslations.DEFAULT_LOCALE to ProductText.of("Lamp", "A description").unwrap(), Locale.forLanguageTag("es") to ProductText.of("Lámpara", "A description").unwrap())
         ).unwrap()
@@ -224,7 +224,7 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsALocaleAsItsTag() {
+    fun `logs a locale as its tag`() {
         val translations = ProductTranslations.of(
             mapOf(ProductTranslations.DEFAULT_LOCALE to ProductText.of("Lamp", "A description").unwrap(), Locale.forLanguageTag("es-MX") to ProductText.of("Lamparita", "A description").unwrap())
         ).unwrap()
@@ -244,7 +244,7 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsServiceErrorsAsWarnings() {
+    fun `logs service errors as warnings`() {
         val cartId = CartId.random()
 
         val logged = logged(CartRefused(DomainCartNotFound(cartId))).single()
@@ -257,7 +257,7 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsWhichValidationErrorsAProductHad() {
+    fun `logs which validation errors a product had`() {
         val logged = logged(
             InvalidProduct(
                 listOf(
@@ -276,7 +276,7 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsAPaymentFailureAsAWarningSayingWhichError() {
+    fun `logs a payment failure as a warning saying which error`() {
         val logged = logged(
             PaymentFailed(
                 sequenceNumber = 1,
@@ -295,7 +295,7 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsAnErrorWithNoFieldsByItsType() {
+    fun `logs an error with no fields by its type`() {
         val logged = logged(
             PaymentFailed(
                 sequenceNumber = 1,
@@ -311,7 +311,7 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsWhichDomainErrorAServicePassedOn() {
+    fun `logs which domain error a service passed on`() {
         val productId = ProductId.random()
 
         val logged = logged(ProductRefused(ProductVersionConflict(productId, 2, 2))).single()
@@ -322,7 +322,7 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsCheckoutStatusesThatHaveNoFields() {
+    fun `logs checkout statuses that have no fields`() {
         val logged = logged(
             CheckoutRefused(CheckoutClosed(CheckoutStatus.Completed)),
             CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.EXPIRED)))
@@ -334,7 +334,7 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsBackgroundFailuresAsErrorsWithTheStackTraceAfterTheJson() {
+    fun `logs background failures as errors with the stack trace after the JSON`() {
         val logged = logged(CheckoutExpiryFailed(at, IllegalStateException("Sweep failed"))).single()
 
         assertEquals(Level.ERROR, logged.level)
@@ -346,14 +346,14 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testFailureThatIsAlsoAServiceErrorIsStillLoggedAsAnError() {
+    fun `failure that is also a service error is still logged as an error`() {
         val error: ServiceError = CheckoutExpiryFailed(at, IllegalStateException("Sweep failed"))
 
         assertEquals(Level.ERROR, logged(error).single().level)
     }
 
     @Test
-    fun testARecordThatCantBeReadIsLoggedAsAWarningAndLoggingContinues() {
+    fun `a record that can't be read is logged as a warning and logging continues`() {
         val unreadable = LogRecord<Any>("operations", position(0), key = "broken", Err(EventDecodeFailed("Unknown event")), correlationId = null)
         val logged = loggedFrom(listOf(unreadable, recordOf(CartsExpired(at, 2), offset = 1)))
 
@@ -363,7 +363,7 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsWhereADeadLetterIsAndWhatItHeld() {
+    fun `logs where a dead letter is and what it held`() {
         val event = StockRestocked(RestockId.random())
         val record = LogRecord("inventory", position(0), event.key, Ok(event), correlationId = null)
 
@@ -376,19 +376,19 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLeavesTheLevelOutOfTheJson() {
+    fun `leaves the level out of the JSON`() {
         assertFalse(logged(CartsExpired(at, 1)).single().json().has("level"))
     }
 
     @Test
-    fun testLogsMessagesInOrder() {
+    fun `logs messages in order`() {
         val logged = logged(CartsExpired(at, 1), CartsExpired(at, 2))
 
         assertEquals(listOf(1, 2), logged.map { it.json()["payload"]["expired"].asInt() })
     }
 
     @Test
-    fun testLogsAnIntegrationEventAsInfoWithWhereItIsInItsLog() {
+    fun `logs an integration event as info with where it is in its log`() {
         val restockId = RestockId.random()
 
         val logged = logged(StockRestocked(restockId)).single()
@@ -402,7 +402,7 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testLogsTheCorrelationIdARecordWasPublishedWithAndLeavesItOutWhenThereIsNone() {
+    fun `logs the correlation ID a record was published with and leaves it out when there is none`() {
         val correlationId = CorrelationId.random()
 
         val logged = loggedFrom(
@@ -417,7 +417,7 @@ class EventLoggerTest {
     }
 
     @Test
-    fun testWhenRunningALogThatCantBeReadIsLoggedAsAnErrorAndTheOthersCarryOn() = runBlocking {
+    fun `when running a log that can't be read is logged as an error and the others carry on`() = runBlocking {
         val unreachable = mockk<EventLog<Any>>()
         val failing = mockk<EventConsumer<Any>>()
         every { unreachable.name } returns "operations"

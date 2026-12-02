@@ -74,7 +74,7 @@ class DeadLetterServiceTest {
     }
 
     @Test
-    fun testRecordingSavesWhatTheSubscriptionGaveUpOn() = runBlocking {
+    fun `recording saves what the subscription gave up on`() = runBlocking {
         val id = DeadLetterId.random()
         every { repository.newId("inventory-from-sales") } returns id
 
@@ -104,7 +104,7 @@ class DeadLetterServiceTest {
     }
 
     @Test
-    fun testAReplayThatWorksIsRecorded() = runBlocking {
+    fun `a replay that works is recorded`() = runBlocking {
         val deadLetter = waiting("0@1")
 
         assertEquals(DeadLetterStatus.Replayed(at), service.replay(deadLetter.id).unwrap().status)
@@ -113,7 +113,7 @@ class DeadLetterServiceTest {
     }
 
     @Test
-    fun testAReplayThatFailsIsRecordedAndReportedAndTheDeadLetterKeepsWaiting() = runBlocking {
+    fun `a replay that fails is recorded and reported and the dead letter keeps waiting`() = runBlocking {
         val deadLetter = waiting("0@1")
         coEvery { replayer.replay(deadLetter) } returns Err(ReplayFailure("Can't be read: unknown type"))
 
@@ -128,7 +128,7 @@ class DeadLetterServiceTest {
     }
 
     @Test
-    fun testALaterDeadLetterWithTheSameKeyWaitsForTheEarlierOne() = runBlocking {
+    fun `a later dead letter with the same key waits for the earlier one`() = runBlocking {
         val earlier = waiting("0@1", key = "order-1")
         val later = waiting("0@5", key = "order-1")
         coEvery { repository.findOldestWaiting("inventory-from-sales", "order-1") } returns earlier
@@ -138,7 +138,7 @@ class DeadLetterServiceTest {
     }
 
     @Test
-    fun testAClosedDeadLetterIsNeitherReplayedNorDismissedAgain() = runBlocking {
+    fun `a closed dead letter is neither replayed nor dismissed again`() = runBlocking {
         val waiting = waiting("0@1")
         val replayed = stored(waiting.applyEvent(waiting.replayed(at).unwrap()))
 
@@ -148,7 +148,7 @@ class DeadLetterServiceTest {
     }
 
     @Test
-    fun testAnUnknownDeadLetterIsRefused() = runBlocking {
+    fun `an unknown dead letter is refused`() = runBlocking {
         val unknown = DeadLetterId.random()
         coEvery { repository.findDeadLetter(unknown) } returns null
 
@@ -156,7 +156,7 @@ class DeadLetterServiceTest {
     }
 
     @Test
-    fun testDismissingNeedsAReasonAndSetsTheDeadLetterAsideWithoutReplayingIt() = runBlocking {
+    fun `dismissing needs a reason and sets the dead letter aside without replaying it`() = runBlocking {
         val deadLetter = waiting("0@1")
         val reason = DismissalReason.of("Refunded by hand").unwrap()
 
@@ -167,7 +167,7 @@ class DeadLetterServiceTest {
     }
 
     @Test
-    fun testReplayingASubscriptionsDeadLettersGoesOldestFirstAndHoldsBackAKeyThatFailsAgain() = runBlocking {
+    fun `replaying a subscriptions dead letters goes oldest first and holds back a key that fails again`() = runBlocking {
         val first = waiting("0@1", key = "order-1")
         val second = waiting("0@2", key = "order-2")
         val third = waiting("0@3", key = "order-1")

@@ -30,7 +30,7 @@ class DrivenProductSalesReportTest {
     }
 
     @Test
-    fun testAReadCountsEverySalePublishedBeforeItAndARebuildCountsThemAgain() = runBlocking {
+    fun `a read counts every sale published before it and a rebuild counts them again`() = runBlocking {
         sales.publish(sale(2))
         assertEquals(SalesSummary(orders = 1, revenue = Money.usd(2000).unwrap()), report.findSummary())
 

@@ -67,7 +67,7 @@ class KafkaEventLogTest : EventLogContract() {
         }
 
     @Test
-    fun testTwoNodesInOneGroupHandleEveryRecordOnceBetweenThem() = runBlocking {
+    fun `two nodes in one group handle every record once between them`() = runBlocking {
         // Each node has its own log on the topic, and so its own member of the group
         val nodes = listOf(log(topicName), log(topicName))
         val messages = ('a'..'h').map { key -> TestMessage(key.toString(), "text") }
@@ -92,14 +92,14 @@ class KafkaEventLogTest : EventLogContract() {
     }
 
     @Test
-    fun testAConsumerAskedForAgainOnTheSameNodeIsTheSameMemberOfItsGroup() = runBlocking {
+    fun `a consumer asked for again on the same node is the same member of its group`() = runBlocking {
         val log = log(topicName)
 
         assertSame(log.consumer("test"), log.consumer("test"))
     }
 
     @Test
-    fun testClientsFollowingAtOnceShareOneFollowerAndEachGetsEveryRecord() = runBlocking {
+    fun `clients following at once share one follower and each gets every record`() = runBlocking {
         val log = log(topicName)
         log.publish(TestMessage("a", "a1"))
         log.publish(TestMessage("a", "a2"))
@@ -136,7 +136,7 @@ class KafkaEventLogTest : EventLogContract() {
     }
 
     @Test
-    fun testAnEventThatCantBeWrittenPublishesNothingAndTheNextOneGoesThrough() = runBlocking {
+    fun `an event that can't be written publishes nothing and the next one goes through`() = runBlocking {
         val orders = log(topicName, mapping = refusing("unwritable"))
 
         val _ = assertFailsWith<IllegalStateException> { orders.publish(TestMessage("a", "unwritable")) }
@@ -155,7 +155,7 @@ class KafkaEventLogTest : EventLogContract() {
     }
 
     @Test
-    fun testARecordThatIsntAvroArrivesAsAFailureToDecode() = runBlocking {
+    fun `a record that isn't Avro arrives as a failure to decode`() = runBlocking {
         val log = log(topicName)
 
         connection.send(ProducerRecord(connection.topicName(topicName), "a", "Not Avro".toByteArray()))
@@ -165,7 +165,7 @@ class KafkaEventLogTest : EventLogContract() {
     }
 
     @Test
-    fun testARecordThatCouldntBeReadIsReadAgainByItsPositionWithTheCodeRunningNow() = runBlocking {
+    fun `a record that couldn't be read is read again by its position with the code running now`() = runBlocking {
         val before = log(topicName, mapping = unreadable)
         before.publish(TestMessage("a", "a1"))
         val position = before.readAll().toList().single().position

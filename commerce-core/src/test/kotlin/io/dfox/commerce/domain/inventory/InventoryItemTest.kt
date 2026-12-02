@@ -74,7 +74,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testCreateHasNoStock() {
+    fun `create has no stock`() {
         assertStock(
             item = InventoryItem.create(productId),
             version = 0,
@@ -84,7 +84,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testReceiveReturnsEventForNextVersion() {
+    fun `receive returns event for next version`() {
         assertEquals(
             StockReceived(
                 productId,
@@ -97,7 +97,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testReceivingFirstStockReceivesItForAProductThatHasNeverHadAny() {
+    fun `receiving first stock receives it for a product that has never had any`() {
         assertEquals(
             StockReceived(productId, sequenceNumber = 1, createdAt = at, quantity = 5),
             InventoryItem.create(productId).receiveFirst(5, at).unwrap()
@@ -105,12 +105,12 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testReceivingFirstStockDoesNothingForAProductThatHasHadSome() {
+    fun `receiving first stock does nothing for a product that has had some`() {
         assertNull(partlyReservedItem().receiveFirst(5, at).unwrap())
     }
 
     @Test
-    fun testReceiveRejectsQuantityBelowOne() {
+    fun `receive rejects quantity below one`() {
         listOf(0, -1).forEach { quantity ->
             assertEquals(
                 InvalidStockQuantity(quantity),
@@ -120,7 +120,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testReceiveRejectsMoreThanCanBeHeld() {
+    fun `receive rejects more than can be held`() {
         assertEquals(
             StockLimitExceeded(productId, 10, Int.MAX_VALUE),
             partlyReservedItem().receive(Int.MAX_VALUE, at).getError()
@@ -128,7 +128,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testStockReceivedIncreasesOnHand() {
+    fun `stock received increases on hand`() {
         assertStock(
             item = InventoryItem.create(productId).applyEvent(received(1, 10)),
             version = 1,
@@ -138,7 +138,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testStockReservedIncreasesReserved() {
+    fun `stock reserved increases reserved`() {
         assertStock(
             item = partlyReservedItem(),
             version = 2,
@@ -148,7 +148,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testStockReleasedGivesBackTheWholeHold() {
+    fun `stock released gives back the whole hold`() {
         assertStock(
             item = partlyReservedItem().applyEvent(released(3, 4)),
             version = 3,
@@ -158,7 +158,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testStockCommittedSellsThePinnedHold() {
+    fun `stock committed sells the pinned hold`() {
         assertStock(
             item = partlyReservedItem().applyEvent(pinned(3, 4)).applyEvent(committed(4, 4)),
             version = 4,
@@ -168,7 +168,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testCanReserveEverythingAvailable() {
+    fun `can reserve everything available`() {
         assertStock(
             item = partlyReservedItem().applyEvent(reserved(3, 6, ReservationId.random())),
             version = 3,
@@ -178,14 +178,14 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testRejectsReservingMoreThanAvailable() {
+    fun `rejects reserving more than available`() {
         assertFailsWith<IllegalStateException> {
             partlyReservedItem().applyEvent(reserved(3, 7, ReservationId.random()))
         }
     }
 
     @Test
-    fun testRejectsReservingWhenItWouldOverflow() {
+    fun `rejects reserving when it would overflow`() {
         val item = InventoryItem.create(productId)
             .applyEvent(received(1, Int.MAX_VALUE))
             .applyEvent(reserved(2, Int.MAX_VALUE))
@@ -196,21 +196,21 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testRejectsReleasingOtherThanWhatsHeld() {
+    fun `rejects releasing other than what's held`() {
         assertFailsWith<IllegalStateException> {
             partlyReservedItem().applyEvent(released(3, 5))
         }
     }
 
     @Test
-    fun testRejectsSellingAHoldThatIsntPinned() {
+    fun `rejects selling a hold that isn't pinned`() {
         assertFailsWith<IllegalStateException> {
             partlyReservedItem().applyEvent(committed(3, 4))
         }
     }
 
     @Test
-    fun testAHoldThatHasRunOutCountsAsAvailableBeforeItsReleased() {
+    fun `a hold that has run out counts as available before it's released`() {
         val item = partlyReservedItem()
 
         assertEquals(4, item.reserved)
@@ -219,19 +219,19 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testAPinnedHoldDoesntRunOut() {
+    fun `a pinned hold doesn't run out`() {
         val item = partlyReservedItem().applyEvent(pinned(3, 4))
 
         assertEquals(6, item.availableAt(expiresAt + 1.minutes))
     }
 
     @Test
-    fun testHoldingForTheSameReservationAgainDoesNothing() {
+    fun `holding for the same reservation again does nothing`() {
         assertEquals(null, partlyReservedItem().hold(reservationId, 4, expiresAt, at).unwrap())
     }
 
     @Test
-    fun testHoldingMoreThanIsAvailableIsAShortage() {
+    fun `holding more than is available is a shortage`() {
         assertEquals(
             InsufficientStock(listOf(StockShortage(productId, 7, 6))),
             partlyReservedItem().hold(ReservationId.random(), 7, expiresAt, at).getError()
@@ -239,7 +239,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testAHoldThatHasRunOutCantBePinned() {
+    fun `a hold that has run out can't be pinned`() {
         assertEquals(
             ReservationClosed(ReservationStatus.Released(ReleaseReason.EXPIRED)),
             partlyReservedItem().pin(reservationId, expiresAt).getError()
@@ -263,7 +263,7 @@ class InventoryItemTest {
         )
 
     @Test
-    fun testAHoldThatHadRunOutByTheItemsLatestEventCantBePinnedWithAnEarlierTime() {
+    fun `a hold that had run out by the items latest event can't be pinned with an earlier time`() {
         assertEquals(
             ReservationClosed(ReservationStatus.Released(ReleaseReason.EXPIRED)),
             reheldItem().pin(reservationId, expiresAt - 1.minutes).getError()
@@ -271,14 +271,14 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testPinningStockThatAnotherHoldHasIsABug() {
+    fun `pinning stock that another hold has is a bug`() {
         assertFailsWith<IllegalStateException> {
             reheldItem().applyEvent(StockPinned(productId, sequenceNumber = 4, createdAt = at, quantity = 4, reservationId))
         }
     }
 
     @Test
-    fun testAPinWithAnEarlierTimeThanTheItemsLatestEventIsKeptIfNothingTookItsStock() {
+    fun `a pin with an earlier time than the items latest event is kept if nothing took its stock`() {
         val item = partlyReservedItem()
             .applyEvent(received(3, 1).copy(createdAt = expiresAt))
             .applyEvent(StockPinned(productId, sequenceNumber = 4, createdAt = at, quantity = 4, reservationId))
@@ -288,7 +288,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testReleasingOrSellingAHoldThatsGoneDoesNothing() {
+    fun `releasing or selling a hold that's gone does nothing`() {
         val other = ReservationId.random()
 
         assertEquals(null, partlyReservedItem().release(other, ReleaseReason.REQUESTED, at))
@@ -296,7 +296,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testRejectsReceivingMoreThanCanBeHeld() {
+    fun `rejects receiving more than can be held`() {
         val item = InventoryItem.create(productId).applyEvent(received(1, Int.MAX_VALUE))
 
         assertFailsWith<IllegalStateException> {
@@ -305,7 +305,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testRejectsQuantityBelowOne() {
+    fun `rejects quantity below one`() {
         listOf(0, -1).forEach { quantity ->
             assertFailsWith<IllegalStateException> {
                 partlyReservedItem().applyEvent(received(3, quantity))
@@ -314,7 +314,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testRejectsUnexpectedSequenceNumber() {
+    fun `rejects unexpected sequence number`() {
         listOf(2, 4).forEach { sequenceNumber ->
             assertFailsWith<IllegalStateException> {
                 partlyReservedItem().applyEvent(received(sequenceNumber, 1))
@@ -323,7 +323,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testRemoveTakesFromOnHandAndLeavesReservedAlone() {
+    fun `remove takes from on hand and leaves reserved alone`() {
         val item = partlyReservedItem()
 
         val removed = item.remove(6, at).unwrap()
@@ -344,12 +344,12 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testRemoveReportsInvalidQuantity() {
+    fun `remove reports invalid quantity`() {
         assertEquals(InvalidStockQuantity(0), partlyReservedItem().remove(0, at).getError())
     }
 
     @Test
-    fun testRemoveCannotTakeReservedStock() {
+    fun `remove cannot take reserved stock`() {
         assertEquals(
             InsufficientStock(listOf(StockShortage(productId, 7, 6))),
             partlyReservedItem().remove(7, at).getError()
@@ -357,7 +357,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testRemovingReservedStockInAnEventIsABug() {
+    fun `removing reserved stock in an event is a bug`() {
         assertFailsWith<IllegalStateException> {
             partlyReservedItem().applyEvent(
                 StockRemoved(
@@ -371,7 +371,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testRejectsEventForAnotherProduct() {
+    fun `rejects event for another product`() {
         assertFailsWith<IllegalStateException> {
             partlyReservedItem().applyEvent(
                 StockReceived(
@@ -385,7 +385,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testRestockedStockComesBackOnHand() {
+    fun `restocked stock comes back on hand`() {
         val item = InventoryItem.create(productId).applyEvent(received(1, 5))
 
         val returned = item.applyEvent(item.returnStock(2, RestockId.random(), at).unwrap())
@@ -394,7 +394,7 @@ class InventoryItemTest {
     }
 
     @Test
-    fun testRestockRejectsQuantityBelowOne() {
+    fun `restock rejects quantity below one`() {
         assertEquals(
             InvalidStockQuantity(0),
             InventoryItem.create(productId).returnStock(0, RestockId.random(), at).getError()

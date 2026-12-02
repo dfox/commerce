@@ -22,7 +22,7 @@ class TopicServiceLogTest {
     private data class CartsExpired(override val createdAt: Instant, val expired: Int) : ServiceEvent
 
     @Test
-    fun testAnErrorOrAnEventIsPublishedUnderItsTypeAndItsSource() = runBlocking {
+    fun `an error or an event is published under its type and its source`() = runBlocking {
         val published = mutableListOf<OperationRecord>()
         coEvery { operations.publish(capture(published)) } returns mockk()
 
@@ -34,7 +34,7 @@ class TopicServiceLogTest {
     }
 
     @Test
-    fun testATopicThatCantTakeAMessageDoesNotFailWhatReportedIt() = runBlocking {
+    fun `a topic that can't take a message does not fail what reported it`() = runBlocking {
         every { operations.name } returns "operations"
         val record = slot<OperationRecord>()
         coEvery { operations.publish(capture(record)) } throws IllegalStateException("The broker is down")

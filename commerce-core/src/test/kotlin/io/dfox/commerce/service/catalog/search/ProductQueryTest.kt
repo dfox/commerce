@@ -9,17 +9,17 @@ import kotlin.test.assertEquals
 class ProductQueryTest {
 
     @Test
-    fun testAQueryKeepsWhatWasTyped() {
+    fun `a query keeps what was typed`() {
         assertEquals(" Desk lamp ", ProductQuery.of(" Desk lamp ").unwrap().text)
     }
 
     @Test
-    fun testABlankQueryIsAllowedSinceItListsEveryProduct() {
+    fun `a blank query is allowed since it lists every product`() {
         assertEquals(ProductQuery.EVERY, ProductQuery.of("").unwrap())
     }
 
     @Test
-    fun testAQueryLongerThanTheLimitIsRefused() {
+    fun `a query longer than the limit is refused`() {
         val tooLong = "a".repeat(ProductQuery.MAX_LENGTH + 1)
 
         assertEquals(MaxLengthExceeded(ProductQuery.MAX_LENGTH, tooLong.length), ProductQuery.of(tooLong).getError())

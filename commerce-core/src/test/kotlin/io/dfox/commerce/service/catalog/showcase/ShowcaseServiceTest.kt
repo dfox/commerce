@@ -69,12 +69,12 @@ class ShowcaseServiceTest {
         showcase.applyEvent(event).also { next -> coEvery { showcaseRepository.findByName(home) } returns next }
 
     @Test
-    fun testFindsTheShowcaseWithEachProductAndHowManyAreAvailable() = runBlocking {
+    fun `finds the showcase with each product and how many are available`() = runBlocking {
         assertEquals(ShowcaseView(showcase, listOf(ProductView(lamp, available = 7))), service.findShowcase(home).unwrap())
     }
 
     @Test
-    fun testAShowcaseThatDoesNotExistIsNotFound() = runBlocking {
+    fun `a showcase that does not exist is not found`() = runBlocking {
         val summer = ShowcaseName.of("summer").unwrap()
         coEvery { showcaseRepository.findByName(summer) } returns null
 
@@ -83,7 +83,7 @@ class ShowcaseServiceTest {
     }
 
     @Test
-    fun testAddingAProductShowsItAfterTheOthers() = runBlocking {
+    fun `adding a product shows it after the others`() = runBlocking {
         val added = service.addProduct(home, version = 1, vase.id).unwrap()
 
         assertEquals(listOf(ProductView(lamp, available = 7), ProductView(vase, available = 0)), added.products)
@@ -91,7 +91,7 @@ class ShowcaseServiceTest {
     }
 
     @Test
-    fun testAProductThatDoesNotExistCannotBeAdded() = runBlocking {
+    fun `a product that does not exist cannot be added`() = runBlocking {
         val missing = ProductId.random()
 
         assertEquals(ProductNotFound(missing), service.addProduct(home, version = 1, missing).getError())
@@ -100,7 +100,7 @@ class ShowcaseServiceTest {
     }
 
     @Test
-    fun testWhatTheShowcaseRefusesIsPassedOn() = runBlocking {
+    fun `what the showcase refuses is passed on`() = runBlocking {
         val refused = ShowcaseRefused(ProductAlreadyShown(showcase.id, lamp.id))
 
         assertEquals(refused, service.addProduct(home, version = 1, lamp.id).getError())
@@ -109,7 +109,7 @@ class ShowcaseServiceTest {
     }
 
     @Test
-    fun testAChangeFromAStaleVersionIsRefused() = runBlocking {
+    fun `a change from a stale version is refused`() = runBlocking {
         val refused = ShowcaseRefused(ShowcaseVersionConflict(showcase.id, currentVersion = 1, sequenceNumber = 1))
 
         assertEquals(refused, service.removeProduct(home, version = 0, lamp.id).getError())
@@ -118,7 +118,7 @@ class ShowcaseServiceTest {
     }
 
     @Test
-    fun testAChangeToAShowcaseThatDoesNotExistIsNotFound() = runBlocking {
+    fun `a change to a showcase that does not exist is not found`() = runBlocking {
         val summer = ShowcaseName.of("summer").unwrap()
         coEvery { showcaseRepository.findByName(summer) } returns null
 
@@ -127,7 +127,7 @@ class ShowcaseServiceTest {
     }
 
     @Test
-    fun testRemovingAndReorderingSavesTheChange() = runBlocking {
+    fun `removing and reordering saves the change`() = runBlocking {
         val withBoth = stored(showcase.addProduct(vase.id, at).unwrap())
         saves.clear()
 
@@ -144,13 +144,13 @@ class ShowcaseServiceTest {
     }
 
     @Test
-    fun testReorderingIntoTheSameOrderSavesNothing() = runBlocking {
+    fun `reordering into the same order saves nothing`() = runBlocking {
         assertEquals(showcase, service.reorder(home, version = 1, listOf(lamp.id)).unwrap().showcase)
         assertEquals(emptyList(), saves)
     }
 
     @Test
-    fun testAShowcaseNamingAProductThatIsMissingIsABug() {
+    fun `a showcase naming a product that is missing is a bug`() {
         coEvery { productRepository.findByIds(setOf(lamp.id)) } returns emptyMap()
 
         val _ = assertFailsWith<IllegalStateException> { runBlocking { service.findShowcase(home) } }

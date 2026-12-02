@@ -139,7 +139,7 @@ class SeederTest {
     }
 
     @Test
-    fun testSeedsEveryAttributeThenEachProductWithItsPhotoAndFirstStockThenBuildsTheSearch() = runBlocking {
+    fun `seeds every attribute then each product with its photo and first stock then builds the search`() = runBlocking {
         seeder.seedShop()
 
         assertEquals<List<AttributeEvent>>(attributesCreated, attributeSaves)
@@ -151,7 +151,7 @@ class SeederTest {
     }
 
     @Test
-    fun testAShowcaseAnEarlierSeedCreatedIsLeftAsItIsSinceAnAdminMayHaveChangedIt() = runBlocking {
+    fun `a showcase an earlier seed created is left as it is since an admin may have changed it`() = runBlocking {
         coEvery { showcaseRepository.findByName(ShowcaseName.HOME) } returns Showcase.applyCreate(showcaseCreated)
 
         seeder.seedShop()
@@ -160,7 +160,7 @@ class SeederTest {
     }
 
     @Test
-    fun testAShowcaseAnotherNodeCreatedFirstIsPassedOver() = runBlocking {
+    fun `a showcase another node created first is passed over`() = runBlocking {
         coEvery { showcaseRepository.save(showcaseCreated) } returns Err(DuplicateShowcaseName(ShowcaseName.HOME))
 
         seeder.seedShop()
@@ -169,7 +169,7 @@ class SeederTest {
     }
 
     @Test
-    fun testOnlyTheNodeThatSweepsSeeds() = runBlocking {
+    fun `only the node that sweeps seeds`() = runBlocking {
         every { sweeper.sweepsHere() } returns false
 
         seeder.seedShop()
@@ -180,7 +180,7 @@ class SeederTest {
     }
 
     @Test
-    fun testWhatAnEarlierSeedSavedIsPassedOverButAProductStillGetsItsPhotoAndFirstStock() = runBlocking {
+    fun `what an earlier seed saved is passed over but a product still gets its photo and first stock`() = runBlocking {
         // An earlier seed saved the attributes and the lamp, and then stopped
         attributesCreated.forEach { created ->
             coEvery { attributeRepository.save(created) } returns Err(AttributeAlreadyExists(created.attributeId))
@@ -198,7 +198,7 @@ class SeederTest {
     }
 
     @Test
-    fun testAPhotoThatsStoredAndOnTheProductAlreadyIsLeftAlone() = runBlocking {
+    fun `a photo that's stored and on the product already is left alone`() = runBlocking {
         coEvery { photoStore.contains(placeholderId) } returns true
         coEvery { productRepository.findById(lampId) } returns savedLamp(withPhoto = true)
 
@@ -209,7 +209,7 @@ class SeederTest {
     }
 
     @Test
-    fun testANodeThatStopsSweepingPartWayStopsSeedingAndFinishesOnceItSweepsAgain() = runBlocking {
+    fun `a node that stops sweeping part way stops seeding and finishes once it sweeps again`() = runBlocking {
         // It sweeps as it starts, and stops before the lamp
         every { sweeper.sweepsHere() } returnsMany listOf(true, false, false)
 
@@ -227,7 +227,7 @@ class SeederTest {
     }
 
     @Test
-    fun testANodeThatHasSeededSinceItBecameTheSweeperDoesNotSeedAgain() = runBlocking {
+    fun `a node that has seeded since it became the sweeper does not seed again`() = runBlocking {
         seeder.seedShop()
         seeder.seedShop()
 
@@ -235,7 +235,7 @@ class SeederTest {
     }
 
     @Test
-    fun testAGeneratedImageTakesThePlaceholdersPlaceAndEachProductsPromptIsWritten() = runBlocking {
+    fun `a generated image takes the placeholder's place and each product's prompt is written`() = runBlocking {
         val generated = generatedImagesWithTheLamps()
         val (imageId, imageAdded) = theLampsImage()
         // An earlier seed, before the image was drawn, gave the lamp its placeholder
@@ -252,7 +252,7 @@ class SeederTest {
     }
 
     @Test
-    fun testAPlaceholderThatAnEarlierSeedLeftBesideTheGeneratedImageIsRemoved() = runBlocking {
+    fun `a placeholder that an earlier seed left beside the generated image is removed`() = runBlocking {
         val generated = generatedImagesWithTheLamps()
         val (imageId, imageAdded) = theLampsImage()
         // An earlier seed added the image, and stopped before removing the placeholder
@@ -350,7 +350,7 @@ class SeederTest {
         ) { at }
 
     @Test
-    fun testAFamilyIsSavedThenEachProductIsListedAndJoins() = runBlocking {
+    fun `a family is saved then each product is listed and joins`() = runBlocking {
         assertEquals(
             listOf<Any>(familyCreated, blueListed, blueJoined, redListed, redJoined),
             familySaves(existing = null, blue, red)
@@ -359,20 +359,20 @@ class SeederTest {
     }
 
     @Test
-    fun testAFamilyThatAnEarlierSeedFinishedIsLeftAlone() = runBlocking {
+    fun `a family that an earlier seed finished is left alone`() = runBlocking {
         val family = withBlue.applyEvent(redListed)
 
         assertEquals(emptyList(), familySaves(family, blue.applyEvent(blueJoined), red.applyEvent(redJoined)))
     }
 
     @Test
-    fun testASeedThatStoppedPartWayThroughAFamilyIsFinished() = runBlocking {
+    fun `a seed that stopped part way through a family is finished`() = runBlocking {
         // It stopped after the blue lamp was listed and before it joined
         assertEquals(listOf<Any>(blueJoined, redListed, redJoined), familySaves(withBlue, blue, red))
     }
 
     @Test
-    fun testAProductsValuesAreAsAnAdminLeftThem() = runBlocking {
+    fun `a product's values are as an admin left them`() = runBlocking {
         val navy = newProduct(blue.id, sku = "LAMP-2-BLU", attributes = mapOf(color to listOf("Navy")))
 
         val saves = familySaves(existing = null, navy, red)
@@ -381,7 +381,7 @@ class SeederTest {
     }
 
     @Test
-    fun testAProductInAnotherFamilyOrThatTheFamilyRefusesIsLeftAsItIs() = runBlocking {
+    fun `a product in another family or that the family refuses is left as it is`() = runBlocking {
         val elsewhere = blue.applyEvent(checkNotNull(blue.joinFamily(ProductFamilyId.random(), valuesOf("Blue"), at).unwrap()))
         val colorless = newProduct(red.id, sku = "LAMP-2-RED")
         val sameAsBlue = newProduct(red.id, sku = "LAMP-2-RED", attributes = mapOf(color to listOf("Blue")))
@@ -391,7 +391,7 @@ class SeederTest {
     }
 
     @Test
-    fun testAFamilyThatAnotherNodeIsSeedingIsLeftToIt() = runBlocking {
+    fun `a family that another node is seeding is left to it`() = runBlocking {
         val saves = mutableListOf<ProductEvent>()
         coEvery { productRepository.findBySku(blue.sku) } returns blue
         coEvery { productRepository.save(capture(saves)) } returns Ok(Unit)

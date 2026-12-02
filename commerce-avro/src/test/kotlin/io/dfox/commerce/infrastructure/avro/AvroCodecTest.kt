@@ -22,23 +22,23 @@ class AvroCodecTest {
         assertNotNull(AvroCodec.decode(type, bytes).getError()).reason
 
     @Test
-    fun testARecordIsReadBackAsTheClassItsTypeNames() {
+    fun `a record is read back as the class its type names`() {
         assertEquals(type, AvroCodec.typeOf(message))
         assertEquals(message, AvroCodec.decode(type, AvroCodec.encode(message)).unwrap())
     }
 
     @Test
-    fun testARecordNamingAClassOutsideTheEventsCantBeRead() {
+    fun `a record naming a class outside the events can't be read`() {
         assertEquals("Can't be read: unknown type java.lang.Runtime", reasonFor("java.lang.Runtime", AvroCodec.encode(message)))
     }
 
     @Test
-    fun testAValueForAStoreCarriesItsTypeWithIt() {
+    fun `a value for a store carries its type with it`() {
         assertEquals(message, AvroCodec.decodeValue(AvroCodec.encodeValue(message)).unwrap())
     }
 
     @Test
-    fun testAValueWithNoTypeInFrontCantBeRead() {
+    fun `a value with no type in front can't be read`() {
         assertEquals(
             "Can't be read: no type before the bytes",
             assertNotNull(AvroCodec.decodeValue(byteArrayOf(1, 2, 3)).getError()).reason
@@ -62,7 +62,7 @@ class AvroCodecTest {
     }
 
     @Test
-    fun testARecordWrittenWithASchemaTheReaderDoesntHaveCantBeRead() {
+    fun `a record written with a schema the reader doesn't have can't be read`() {
         // A newer writer's version, with a field this reader has never seen
         val reason = reasonFor(type, writtenWithAnotherVersion("region"))
 
@@ -70,7 +70,7 @@ class AvroCodecTest {
     }
 
     @Test
-    fun testARecordWrittenWithAnEarlierRecordedVersionIsReadAsTheCurrentOne() {
+    fun `a record written with an earlier recorded version is read as the current one`() {
         // The test history has a version with a priority, which the current one dropped
         assertEquals(message, AvroCodec.decode(type, writtenWithAnotherVersion("priority")).unwrap())
     }

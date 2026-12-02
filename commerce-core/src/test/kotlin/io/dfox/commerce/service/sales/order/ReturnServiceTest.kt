@@ -89,7 +89,7 @@ class ReturnServiceTest {
     }
 
     @Test
-    fun testStartingAReturnOnlyRecordsItOnTheOrder() = runBlocking {
+    fun `starting a return only records it on the order`() = runBlocking {
         val order = service.startReturn(placed.id, requestId, mapOf(lamp to 2)).unwrap()
 
         assertEquals(ReturnStatus.Started, order.returns.single().status)
@@ -97,7 +97,7 @@ class ReturnServiceTest {
     }
 
     @Test
-    fun testTheOrderRefusesMoreThanCanComeBack() = runBlocking {
+    fun `the order refuses more than can come back`() = runBlocking {
         coEvery { orderRepository.findById(placed.id) } returns withReturn(quantity = 2)
 
         val error = OrderRefused(ReturnExceedsPurchase(lamp, returnable = 1, requested = 2))
@@ -107,7 +107,7 @@ class ReturnServiceTest {
     }
 
     @Test
-    fun testARequestSentAgainReturnsTheOrderWithoutStartingASecondReturn() = runBlocking {
+    fun `a request sent again returns the order without starting a second return`() = runBlocking {
         val started = withReturn()
         coEvery { orderRepository.findById(placed.id) } returns started
 
@@ -117,7 +117,7 @@ class ReturnServiceTest {
     }
 
     @Test
-    fun testTwoCopiesOfARequestSentAtOnceBothReturnTheOrderWithOneReturn() = runBlocking {
+    fun `two copies of a request sent at once both return the order with one return`() = runBlocking {
         // The twin saves the return just before this request does, so this one's save conflicts
         val started = withReturn()
         coEvery { orderRepository.findById(placed.id) } returnsMany listOf(placed, started)
@@ -129,7 +129,7 @@ class ReturnServiceTest {
     }
 
     @Test
-    fun testARequestSentAgainWithOtherItemsIsRefused() = runBlocking {
+    fun `a request sent again with other items is refused`() = runBlocking {
         coEvery { orderRepository.findById(placed.id) } returns withReturn()
 
         assertEquals(
@@ -140,7 +140,7 @@ class ReturnServiceTest {
     }
 
     @Test
-    fun testAnUnknownOrderIsReported() = runBlocking {
+    fun `an unknown order is reported`() = runBlocking {
         val orderId = OrderId.random()
         coEvery { orderRepository.findById(orderId) } returns null
 
@@ -150,7 +150,7 @@ class ReturnServiceTest {
     }
 
     @Test
-    fun testStockRestockedForAStartedReturnRecordsIt() = runBlocking {
+    fun `stock restocked for a started return records it`() = runBlocking {
         val started = withReturn()
         coEvery { orderRepository.findByReturn(returnId) } returns started
 
@@ -160,7 +160,7 @@ class ReturnServiceTest {
     }
 
     @Test
-    fun testARefundForARestockedReturnRecordsIt() = runBlocking {
+    fun `a refund for a restocked return records it`() = runBlocking {
         val restocked = restocked()
         coEvery { orderRepository.findByReturn(returnId) } returns restocked
 
@@ -170,7 +170,7 @@ class ReturnServiceTest {
     }
 
     @Test
-    fun testARejectedRefundEndsTheReturnForAPersonToSortOut() = runBlocking {
+    fun `a rejected refund ends the return for a person to sort out`() = runBlocking {
         val restocked = restocked()
         coEvery { orderRepository.findByReturn(returnId) } returns restocked
 
@@ -180,7 +180,7 @@ class ReturnServiceTest {
     }
 
     @Test
-    fun testAnEventForAStepTheReturnHasntReachedIsRefusedSoItsTriedAgainRatherThanDropped() = runBlocking {
+    fun `an event for a step the return hasn't reached is refused so it's tried again rather than dropped`() = runBlocking {
         coEvery { orderRepository.findByReturn(returnId) } returns withReturn()
 
         val early = RefundSucceeded(returnId.toString(), "re_1", Money.usd(1000).unwrap())
@@ -190,7 +190,7 @@ class ReturnServiceTest {
     }
 
     @Test
-    fun testAnEventForAStepTheReturnHasMovedPastWasHandledBeforeSoItsLeftAlone() = runBlocking {
+    fun `an event for a step the return has moved past was handled before so it's left alone`() = runBlocking {
         coEvery { orderRepository.findByReturn(returnId) } returns restocked()
 
         service.handle(StockRestocked(RestockId(returnId.value))).unwrap()
@@ -199,7 +199,7 @@ class ReturnServiceTest {
     }
 
     @Test
-    fun testARestockThatIsntAReturnsIsLeftAlone() = runBlocking {
+    fun `a restock that isn't a returns is left alone`() = runBlocking {
         val restockId = RestockId.random()
         coEvery { orderRepository.findByReturn(ReturnId(restockId.value)) } returns null
 
@@ -209,14 +209,14 @@ class ReturnServiceTest {
     }
 
     @Test
-    fun testARefundWhoseReferenceIsntAReturnIsLeftAlone() = runBlocking {
+    fun `a refund whose reference isn't a return is left alone`() = runBlocking {
         service.handle(RefundRejected("not-a-return")).unwrap()
 
         coVerifyCalled(times = 0) { orderRepository.findByReturn(any()) }
     }
 
     @Test
-    fun testAStepThatMeetsAVersionConflictIsAnErrorSoTheEventIsHandledAgain() = runBlocking {
+    fun `a step that meets a version conflict is an error so the event is handled again`() = runBlocking {
         val started = withReturn()
         coEvery { orderRepository.findByReturn(returnId) } returns started
         val conflict = OrderVersionConflict(placed.id, currentVersion = 2, sequenceNumber = 2)

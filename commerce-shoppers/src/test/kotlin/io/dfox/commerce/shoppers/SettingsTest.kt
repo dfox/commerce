@@ -13,7 +13,7 @@ class SettingsTest {
     private fun parse(vararg args: String) = Settings.parse(args.toList(), Random(7))
 
     @Test
-    fun testALightRunIsTheDefault() {
+    fun `a light run is the default`() {
         val settings = parse("--target", "http://localhost:9090/").unwrap()
 
         assertEquals("http://localhost:9090", settings.target)
@@ -25,7 +25,7 @@ class SettingsTest {
     }
 
     @Test
-    fun testOptionsChangeWhatTheProfileSets() {
+    fun `options change what the profile sets`() {
         val settings = parse("--target", "http://shop", "--profile", "heavy", "--rate", "80", "--duration", "45s", "--seed", "3", "--no-admin").unwrap()
 
         assertEquals(listOf(80.0), settings.rates)
@@ -36,7 +36,7 @@ class SettingsTest {
     }
 
     @Test
-    fun testARampStepsThroughItsRatesEachForAStep() {
+    fun `a ramp steps through its rates each for a step`() {
         val settings = parse("--target", "http://shop", "--ramp", "10, 20,40", "--step", "20s").unwrap()
 
         assertEquals(listOf(10.0, 20.0, 40.0), settings.rates)
@@ -44,12 +44,12 @@ class SettingsTest {
     }
 
     @Test
-    fun testTheTargetIsRequiredSinceShoppersBuyThings() {
+    fun `the target is required since shoppers buy things`() {
         assertEquals(InvalidSettings("--target is required"), parse("--profile", "heavy").getError())
     }
 
     @Test
-    fun testOptionsThatDoNotMakeARunAreRefused() {
+    fun `options that do not make a run are refused`() {
         assertEquals(InvalidSettings("Unknown option: --fast"), parse("--target", "http://shop", "--fast").getError())
         assertEquals(InvalidSettings("--rate needs a value"), parse("--target", "http://shop", "--rate").getError())
         assertEquals(InvalidSettings("Not a rate: 0"), parse("--target", "http://shop", "--rate", "0").getError())

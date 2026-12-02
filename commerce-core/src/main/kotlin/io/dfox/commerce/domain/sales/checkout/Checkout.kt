@@ -234,15 +234,25 @@ data class Checkout private constructor(
      */
     fun expire(at: Instant): Result<CheckoutEvent, CheckoutError> =
         when (status) {
-            CheckoutStatus.Active ->
-                if (isExpiredAt(at)) {
-                    Ok(CheckoutEnded(id, sequenceNumber = version + 1, createdAt = at, EndReason.EXPIRED))
-                }
-                else {
-                    Err(CheckoutNotExpired(id, expiresAt))
-                }
+            CheckoutStatus.Active -> expiredAt(at)?.let(::Ok) ?: Err(CheckoutNotExpired(id, expiresAt))
             CheckoutStatus.Completing -> Err(CheckoutCompleting(id))
             CheckoutStatus.Completed, is CheckoutStatus.Ended -> Err(CheckoutClosed(status))
+        }
+
+    /**
+     * Records that the checkout ran out of time, if it's due to. Unlike [expire], it can't be
+     * refused, so a caller that has already found the checkout due needn't handle an error that
+     * can't happen.
+     *
+     * @param at the time it's recorded
+     * @return the [CheckoutEnded] that expires it, or null if it isn't due, as [isExpiredAt] says
+     */
+    fun expiredAt(at: Instant): CheckoutEnded? =
+        if (isExpiredAt(at)) {
+            CheckoutEnded(id, sequenceNumber = version + 1, createdAt = at, EndReason.EXPIRED)
+        }
+        else {
+            null
         }
 
     /**

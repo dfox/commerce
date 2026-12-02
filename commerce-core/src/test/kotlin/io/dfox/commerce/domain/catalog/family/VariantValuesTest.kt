@@ -15,7 +15,7 @@ class VariantValuesTest {
     private val size = AttributeId.random()
 
     @Test
-    fun testValuesThatDifferOnlyInSpaceAroundThemOrTheirOrderAreEqual() {
+    fun `values that differ only in space around them or their order are equal`() {
         assertEquals(
             VariantValues.parse(mapOf(color to "Black", size to "M")).unwrap(),
             VariantValues.parse(mapOf(size to "M", color to " Black ")).unwrap()
@@ -23,7 +23,7 @@ class VariantValuesTest {
     }
 
     @Test
-    fun testAreAProductsOwnWhereItHasExactlyOneForEach() {
+    fun `are a product's own where it has exactly one for each`() {
         val own = ProductAttributes.parse(mapOf(color to listOf("Black"), size to listOf("M", "L"))).unwrap()
 
         assertEquals(VariantValues.parse(mapOf(color to "Black")).unwrap(), VariantValues.of(own, setOf(color)).unwrap())
@@ -31,7 +31,7 @@ class VariantValuesTest {
     }
 
     @Test
-    fun testEachInvalidValueIsReportedUnderItsAttribute() {
+    fun `each invalid value is reported under its attribute`() {
         assertEquals(
             listOf(FieldInvalid(color.toString(), Required), FieldInvalid(size.toString(), Required)),
             VariantValues.parse(mapOf(color to "", size to " ")).getError()

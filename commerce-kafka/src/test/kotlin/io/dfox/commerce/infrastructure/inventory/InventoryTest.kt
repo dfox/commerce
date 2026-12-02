@@ -86,14 +86,14 @@ class InventoryTest {
     }
 
     @Test
-    fun testUnknownProductHasNoStockOrEvents() = runBlocking {
+    fun `unknown product has no stock or events`() = runBlocking {
         assertNull(items.findItem(productA))
         assertEquals(mapOf(productA to 0), repository.findAvailability(setOf(productA), at))
         assertEquals(emptyList(), repository.findEvents(productA, 1))
     }
 
     @Test
-    fun testReceiveAddsStock() = runBlocking {
+    fun `receive adds stock`() = runBlocking {
         repository.receive(productA, 5, at).assertOk()
         repository.receive(productA, 3, at).assertOk()
 
@@ -101,7 +101,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testRejectedReceiveChangesNothing() = runBlocking {
+    fun `rejected receive changes nothing`() = runBlocking {
         repository.receive(productA, 5, at).assertOk()
 
         assertInventoryError(InvalidStockQuantity(0), repository.receive(productA, 0, at))
@@ -115,14 +115,14 @@ class InventoryTest {
     }
 
     @Test
-    fun testRejectedReceiveDoesNotCreateItem() = runBlocking {
+    fun `rejected receive does not create item`() = runBlocking {
         assertInventoryError(InvalidStockQuantity(0), repository.receive(productA, 0, at))
 
         assertNull(items.findItem(productA))
     }
 
     @Test
-    fun testReserveRejectsExistingReservationId() = runBlocking {
+    fun `reserve rejects existing reservation ID`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val reservation = reservationOf(productA to 1)
         repository.reserve(reservation, at).assertOk()
@@ -132,7 +132,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testFindAvailabilityReturnsOnlyRequestedProducts() = runBlocking {
+    fun `find availability returns only requested products`() = runBlocking {
         val unstocked = ProductId.random()
         repository.receive(productA, 5, at).assertOk()
         repository.receive(productB, 3, at).assertOk()
@@ -144,7 +144,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testFindAvailabilitySubtractsHeldAndSoldStock() = runBlocking {
+    fun `find availability subtracts held and sold stock`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         repository.reserve(reservationOf(productA to 2), at).assertOk()
         val committed = pinned(reservationOf(productA to 3))
@@ -154,7 +154,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testFindAvailabilityCountsExpiredStockWithoutChangingAnything() = runBlocking {
+    fun `find availability counts expired stock without changing anything`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         repository.receive(productB, 10, at).assertOk()
         val expiring = reservationOf(productA to 2, productB to 1)
@@ -179,7 +179,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testFindAvailabilityKeepsPinnedStockHeldAfterExpiry() = runBlocking {
+    fun `find availability keeps pinned stock held after expiry`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val _ = pinned(reservationOf(productA to 2))
 
@@ -187,7 +187,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testFindEventsStartsFromSequenceNumber() = runBlocking {
+    fun `find events starts from sequence number`() = runBlocking {
         repository.receive(productA, 1, at).assertOk()
         repository.receive(productA, 2, at).assertOk()
         repository.receive(productA, 3, at).assertOk()
@@ -199,7 +199,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testReserveHoldsStockForEveryLine() = runBlocking {
+    fun `reserve holds stock for every line`() = runBlocking {
         repository.receive(productA, 5, at).assertOk()
         repository.receive(productB, 5, at).assertOk()
         val reservation = reservationOf(productA to 2, productB to 3)
@@ -212,7 +212,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testReserveWithOneShortLineChangesNothing() = runBlocking {
+    fun `reserve with one short line changes nothing`() = runBlocking {
         val unstocked = ProductId.random()
         repository.receive(productA, 5, at).assertOk()
         repository.receive(productB, 1, at).assertOk()
@@ -238,7 +238,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testConcurrentReservationsNeverOversell() = runBlocking {
+    fun `concurrent reservations never oversell`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
 
         val results = withContext(Dispatchers.Default) {
@@ -253,7 +253,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testAHolderCanHaveOnlyOneOpenReservation() = runBlocking {
+    fun `a holder can have only one open reservation`() = runBlocking {
         val holder = "cart-1"
         repository.receive(productA, 10, at).assertOk()
         val first = reservationOf(productA to 1, holder = holder)
@@ -266,7 +266,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testAHolderCanReserveAgainOnceReleased() = runBlocking {
+    fun `a holder can reserve again once released`() = runBlocking {
         val holder = "cart-1"
         repository.receive(productA, 10, at).assertOk()
         val first = reservationOf(productA to 1, holder = holder)
@@ -280,7 +280,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testAHolderCanReserveAgainOnceCommitted() = runBlocking {
+    fun `a holder can reserve again once committed`() = runBlocking {
         val holder = "cart-1"
         repository.receive(productA, 10, at).assertOk()
         val first = pinned(reservationOf(productA to 1, holder = holder))
@@ -293,7 +293,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testAReservationThatHasRunOutFreesItsHolderAndItsStockBeforeItsReleased() = runBlocking {
+    fun `a reservation that has run out frees its holder and its stock before it's released`() = runBlocking {
         val holder = "cart-1"
         repository.receive(productA, 1, at).assertOk()
         val first = reservationOf(productA to 1, holder = holder)
@@ -314,7 +314,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testPinningMovesActiveToPinned() = runBlocking {
+    fun `pinning moves active to pinned`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val reservation = reservationOf(productA to 2)
         repository.reserve(reservation, at).assertOk()
@@ -327,7 +327,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testUnpinningMakesItActiveAgainStillHoldingItsStock() = runBlocking {
+    fun `unpinning makes it active again still holding its stock`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val reservation = pinned(reservationOf(productA to 2))
 
@@ -337,7 +337,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testAnUnpinnedReservationCanExpire() = runBlocking {
+    fun `an unpinned reservation can expire`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val reservation = pinned(reservationOf(productA to 2))
 
@@ -348,7 +348,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testUnpinningAClosedOrUnknownReservationFails() = runBlocking {
+    fun `unpinning a closed or unknown reservation fails`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val reservation = pinned(reservationOf(productA to 2))
         repository.commit(reservation.id, at).assertOk()
@@ -362,7 +362,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testUnpinningAnActiveReservationIsABug() = runBlocking {
+    fun `unpinning an active reservation is a bug`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val reservation = reservationOf(productA to 2)
         repository.reserve(reservation, at).assertOk()
@@ -372,7 +372,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testPinningAfterExpiryReleasesStock() = runBlocking {
+    fun `pinning after expiry releases stock`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val reservation = reservationOf(productA to 2)
         repository.reserve(reservation, at).assertOk()
@@ -387,7 +387,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testPinningWithATimeReadBeforeAnotherHoldTookTheStockReleasesItAndSellsNothingTwice() = runBlocking {
+    fun `pinning with a time read before another hold took the stock releases it and sells nothing twice`() = runBlocking {
         repository.receive(productA, 1, at).assertOk()
         repository.receive(productB, 1, at).assertOk()
         val first = reservationOf(productA to 1, productB to 1)
@@ -412,7 +412,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testPinningRejectsReservationNotActive() = runBlocking {
+    fun `pinning rejects reservation not active`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val unknownId = ReservationId.random()
         val inProgress = pinned(reservationOf(productA to 1))
@@ -441,7 +441,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testCommitDecrementsStockOnce() = runBlocking {
+    fun `commit decrements stock once`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         repository.receive(productB, 10, at).assertOk()
         val reservation = pinned(reservationOf(productA to 2, productB to 3))
@@ -459,7 +459,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testFinishingAPinWhileACommitIsUnderWayLeavesTheSoldProductAlone() = runBlocking {
+    fun `finishing a pin while a commit is under way leaves the sold product alone`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         repository.receive(productB, 10, at).assertOk()
         val reservation = pinned(reservationOf(productA to 2, productB to 3))
@@ -475,7 +475,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testCommitRejectsReservationThatCannotBeCommitted() = runBlocking {
+    fun `commit rejects reservation that cannot be committed`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val unknownId = ReservationId.random()
         val active = reservationOf(productA to 1)
@@ -496,7 +496,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testReleaseReturnsStock() = runBlocking {
+    fun `release returns stock`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         repository.receive(productB, 10, at).assertOk()
         val reservation = reservationOf(productA to 2, productB to 3)
@@ -510,7 +510,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testReleaseAgainChangesNothingAndKeepsOriginalReason() = runBlocking {
+    fun `release again changes nothing and keeps original reason`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val reservation = reservationOf(productA to 2)
         repository.reserve(reservation, at).assertOk()
@@ -523,7 +523,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testAPinnedReservationCannotBeReleased() = runBlocking {
+    fun `a pinned reservation cannot be released`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val reservation = pinned(reservationOf(productA to 2))
 
@@ -533,7 +533,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testReleaseRejectsUnknownAndCommittedReservations() = runBlocking {
+    fun `release rejects unknown and committed reservations`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val unknownId = ReservationId.random()
         val committed = pinned(reservationOf(productA to 2))
@@ -551,7 +551,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testExpireReservationsReleasesOnlyDueActiveReservations() = runBlocking {
+    fun `expire reservations releases only due active reservations`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val due = reservationOf(productA to 1)
         repository.reserve(due, at).assertOk()
@@ -570,7 +570,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testAPinnedReservationSurvivesExpiry() = runBlocking {
+    fun `a pinned reservation survives expiry`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val reservation = pinned(reservationOf(productA to 2))
 
@@ -585,7 +585,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testRemoveTakesStockAndRecordsIt() = runBlocking {
+    fun `remove takes stock and records it`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
 
         repository.remove(productA, 4, at).assertOk()
@@ -603,7 +603,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testRemoveCannotTakeReservedStock() = runBlocking {
+    fun `remove cannot take reserved stock`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         repository.reserve(reservationOf(productA to 4), at).assertOk()
 
@@ -615,7 +615,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testRemoveFromProductThatHasNeverHadStockReportsNoneAvailable() = runBlocking {
+    fun `remove from product that has never had stock reports none available`() = runBlocking {
         assertEquals(
             InsufficientStock(listOf(StockShortage(productA, 1, 0))),
             repository.remove(productA, 1, at).getError()
@@ -624,7 +624,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testRemoveCanTakeStockWhoseHoldHasRunOut() = runBlocking {
+    fun `remove can take stock whose hold has run out`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val reservation = reservationOf(productA to 4)
         repository.reserve(reservation, at).assertOk()
@@ -642,7 +642,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testRemovedStockCannotBeReserved() = runBlocking {
+    fun `removed stock cannot be reserved`() = runBlocking {
         repository.receive(productA, 3, at).assertOk()
         repository.remove(productA, 2, at).assertOk()
 
@@ -653,7 +653,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testFindStockReadsLevelsWithoutChangingAnything() = runBlocking {
+    fun `find stock reads levels without changing anything`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         repository.reserve(reservationOf(productA to 4), at).assertOk()
 
@@ -666,7 +666,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testReplayingLedgerGivesCurrentState() = runBlocking {
+    fun `replaying ledger gives current state`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         repository.receive(productB, 10, at).assertOk()
         repository.remove(productB, 1, at).assertOk()
@@ -690,7 +690,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testEventsGoToTheStockTopicInOrder() = runBlocking {
+    fun `events go to the stock topic in order`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val reservation = pinned(reservationOf(productA to 2))
         repository.commit(reservation.id, at).assertOk()
@@ -731,7 +731,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testRejectedChangesPutNoEventsInTheStockTopic() = runBlocking {
+    fun `rejected changes put no events in the stock topic`() = runBlocking {
         repository.receive(productA, 1, at).assertOk()
 
         assertInventoryError(
@@ -753,14 +753,14 @@ class InventoryTest {
     }
 
     @Test
-    fun testReservationRejectsInvalidLines() {
+    fun `reservation rejects invalid lines`() {
         assertFailsWith<IllegalArgumentException> { reservationOf() }
         assertFailsWith<IllegalArgumentException> { reservationOf(productA to 0) }
         assertFailsWith<IllegalArgumentException> { reservationOf(productA to 1, productA to 2) }
     }
 
     @Test
-    fun testRestockedStockComesBackForEveryProductOnce() = runBlocking {
+    fun `restocked stock comes back for every product once`() = runBlocking {
         val returnId = RestockId.random()
         repository.receive(productA, 5, at).assertOk()
 
@@ -773,7 +773,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testARestockThatOneProductRefusesChangesNoProduct() = runBlocking {
+    fun `a restock that one product refuses changes no product`() = runBlocking {
         val returnId = RestockId.random()
 
         assertInventoryError(
@@ -784,7 +784,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testARestockThatStoppedPartWayFinishesWithoutReturningAnyProductTwice() = runBlocking {
+    fun `a restock that stopped part way finishes without returning any product twice`() = runBlocking {
         val restockId = RestockId.random()
         repository.receive(productA, 5, at).assertOk()
         // As if it stopped after productA took its part back
@@ -801,7 +801,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testARestockIsPublishedOnceHoweverManyProductsItHas() = runBlocking {
+    fun `a restock is published once however many products it has`() = runBlocking {
         val restockId = RestockId.random()
 
         repository.returnStock(restockId, mapOf(productA to 1, productB to 2), at).assertOk()
@@ -810,7 +810,7 @@ class InventoryTest {
     }
 
     @Test
-    fun testAPinnedReservationDoesNotStopItsHolderReservingAgain() = runBlocking {
+    fun `a pinned reservation does not stop its holder reserving again`() = runBlocking {
         repository.receive(productA, 10, at).assertOk()
         val first = pinned(reservationOf(productA to 1, holder = "cart-1"))
 

@@ -31,7 +31,7 @@ class S3PhotoStoreTest {
     private val png = Photo.of(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) + ByteArray(1000) { it.toByte() }).unwrap()
 
     @Test
-    fun testASavedPhotoIsFoundWithItsBytesAndType() = runBlocking {
+    fun `a saved photo is found with its bytes and type`() = runBlocking {
         val store = store()
         val id = PhotoId.random()
 
@@ -44,7 +44,7 @@ class S3PhotoStoreTest {
     }
 
     @Test
-    fun testAnUnknownPhotoIsNotFoundBeforeOrAfterTheBucketIsMade() = runBlocking {
+    fun `an unknown photo is not found before or after the bucket is made`() = runBlocking {
         val store = store()
 
         assertNull(store.find(PhotoId.random()))
@@ -55,7 +55,7 @@ class S3PhotoStoreTest {
     }
 
     @Test
-    fun testAStoreMadeAgainOnTheSameBucketFindsWhatWasSaved(): Unit = runBlocking {
+    fun `a store made again on the same bucket finds what was saved`(): Unit = runBlocking {
         val config = S3TestServer.config(bucket = "test-${Uuid.random()}")
         val id = PhotoId.random()
         store(config).save(id, png)
@@ -68,7 +68,7 @@ class S3PhotoStoreTest {
     }
 
     @Test
-    fun testARequestSignedWithTheWrongKeyIsRefused() = runBlocking {
+    fun `a request signed with the wrong key is refused`() = runBlocking {
         val store = store(S3TestServer.config(bucket = "test-${Uuid.random()}").copy(secretKey = "wrong"))
 
         val _ = assertFailsWith<IllegalStateException> { store.save(PhotoId.random(), png) }

@@ -66,7 +66,7 @@ class StreamsCartRepositoryTest {
     }
 
     @Test
-    fun testACartIsReadAsItIsWithItsEvents() = runBlocking {
+    fun `a cart is read as it is with its events`() = runBlocking {
         val carts = node()
         val cart = carts.saveCart()
         carts.save(cart.addItem(productB, productVersion = 0, quantity = 2, at).unwrap()).unwrap()
@@ -78,7 +78,7 @@ class StreamsCartRepositoryTest {
     }
 
     @Test
-    fun testAStaleChangeIsAConflict() = runBlocking {
+    fun `a stale change is a conflict`() = runBlocking {
         val carts = node()
         val cart = carts.saveCart()
         carts.save(cart.addItem(productB, productVersion = 0, quantity = 2, at).unwrap()).unwrap()
@@ -89,7 +89,7 @@ class StreamsCartRepositoryTest {
     }
 
     @Test
-    fun testCartsComeDueLongestUnchangedFirstAndAnExpiredOneIsGoneForGood() = runBlocking {
+    fun `carts come due longest unchanged first and an expired one is gone for good`() = runBlocking {
         val carts = node()
         val older = carts.saveCart(createdAt = at)
         val newer = carts.saveCart(createdAt = at + 1.days)
@@ -107,7 +107,7 @@ class StreamsCartRepositoryTest {
     }
 
     @Test
-    fun testAnEventTheCartRefusesFailsItsSaveAndTheNextSaveIsStillMade() = runBlocking {
+    fun `an event the cart refuses fails its save and the next save is still made`() = runBlocking {
         val carts = node()
         val cart = carts.saveCart()
         // A bug's event: productA again, which the cart already holds, at the right version

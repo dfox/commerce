@@ -27,7 +27,7 @@ class SourceRulesTest {
      * which says the error would be a bug.
      */
     @Test
-    fun testMainCodeDoesNotUnwrapResults() {
+    fun `main code does not unwrap results`() {
         production.files
             .flatMap { it.imports }
             .assertFalse(additionalMessage = "Return the error, or make a factory that can't fail") {
@@ -40,7 +40,7 @@ class SourceRulesTest {
      * service/Clock.kt is the only place that reads the clock, and services take it injected.
      */
     @Test
-    fun testOnlyNowReadsTheClock() {
+    fun `only now reads the clock`() {
         core.files
             .filter { it.nameWithExtension != "Clock.kt" }
             .flatMap { it.imports }
@@ -55,7 +55,7 @@ class SourceRulesTest {
      * isn't a dependency of commerce-core, and this keeps it that way.
      */
     @Test
-    fun testOnlyInfrastructureMeasures() {
+    fun `only infrastructure measures`() {
         core.files
             .flatMap { it.imports }
             .assertFalse(additionalMessage = "Time it where it's called from, in infrastructure or commerce-app") {
@@ -68,7 +68,7 @@ class SourceRulesTest {
      * service's rules and is published on its flows.
      */
     @Test
-    fun testHttpDoesNotUseRepositories() {
+    fun `HTTP does not use repositories`() {
         http.files
             .flatMap { it.imports }
             .assertFalse(additionalMessage = "Call a service instead") { it.name.endsWith("Repository") }
@@ -76,7 +76,7 @@ class SourceRulesTest {
 
     /** Domain objects are immutable, and change only by applying events */
     @Test
-    fun testDomainHasNoMutableState() {
+    fun `domain has no mutable state`() {
         core.properties()
             .filter { it.resideInPackage("io.dfox.commerce.domain..") }
             .assertFalse(additionalMessage = "Return an event, and apply it to make a new object") {
@@ -89,7 +89,7 @@ class SourceRulesTest {
      * be made through a factory that returns a Result. IDs wrap a Uuid, which is always valid.
      */
     @Test
-    fun testStringValueObjectsCanOnlyBeMadeValid() {
+    fun `string value objects can only be made valid`() {
         core.classes()
             .filter { it.hasValueModifier && it.primaryConstructor?.parameters?.singleOrNull()?.type?.name == "String" }
             .assertTrue(additionalMessage = "Make the constructor private, with a validating factory") {
@@ -102,7 +102,7 @@ class SourceRulesTest {
      * would let code skip its rules
      */
     @Test
-    fun testAggregatesCanOnlyBeMadeThroughEvents() {
+    fun `aggregates can only be made through events`() {
         core.classes()
             .filter { aggregate -> aggregate.hasFunction { it.name.startsWith("apply") } }
             .assertTrue(additionalMessage = "Make the constructor private") {
@@ -117,7 +117,7 @@ class SourceRulesTest {
      * text, and a comment naming the call elsewhere would fail it too.
      */
     @Test
-    fun testOnlyCartMakesCartItems() {
+    fun `only cart makes cart items`() {
         production.files
             .filterNot { it.path.endsWith("/domain/sales/cart/Cart.kt") }
             .assertFalse(additionalMessage = "Change the cart through its events, and let Cart make its items") {
@@ -130,7 +130,7 @@ class SourceRulesTest {
      * aggregate, may use it. Like the rule above, this reads each file's text.
      */
     @Test
-    fun testOnlyStoresRestoreAggregates() {
+    fun `only stores restore aggregates`() {
         production.files
             .filterNot { it.packagee?.name?.startsWith("io.dfox.commerce.infrastructure") == true }
             .filterNot { file -> RESTORE_DEFINITION.containsMatchIn(file.text) }
@@ -144,7 +144,7 @@ class SourceRulesTest {
      * didn't would be left out wherever the event stream and logger check a message's type
      */
     @Test
-    fun testEventAndErrorFamiliesExtendTheirMarkers() {
+    fun `event and error families extend their markers`() {
         core.interfaces()
             .filter { it.marker() != null }
             .assertTrue(additionalMessage = "Extend the marker its name ends with: DomainEvent, DomainError, ServiceEvent or ServiceError") { family ->
@@ -159,7 +159,7 @@ class SourceRulesTest {
      * context is a visible move. docs/design/contexts.md has the map.
      */
     @Test
-    fun testDomainContextsUseOnlyWhatOthersPublish() {
+    fun `domain contexts use only what others publish`() {
         val forbidden = core.files.flatMap { file ->
             val context = contextOfPackage(file.packagee?.name) ?: return@flatMap emptyList()
             file.imports
@@ -196,7 +196,7 @@ class SourceRulesTest {
      * integrated suite, which this leaves out.
      */
     @Test
-    fun testOnlyTheModuleThatImplementsAServerTestsOnIt() {
+    fun `only the module that implements a server tests on it`() {
         Konsist.scopeFromProject().files
             .filter { file -> file.sourceSetName != "main" && file.sourceSetName != "integrationTest" }
             .assertFalse(additionalMessage = "Mock the port, or move the test to the module that implements it or to the integrated suite") { file ->
@@ -216,7 +216,7 @@ class SourceRulesTest {
      * logic is left out too, since it's not part of the API docs.
      */
     @Test
-    fun testEveryFunctionDescribesItsParametersAndResult() {
+    fun `every function describes its parameters and result`() {
         Konsist.scopeFromProduction()
             .slice { file -> file.moduleName != BUILD_LOGIC }
             .functions()
@@ -226,9 +226,25 @@ class SourceRulesTest {
             }
     }
 
+    /**
+     * A test's name is the sentence its report shows, so it reads as one, in lowercase like the
+     * frontend's. @Test is what marks a test, so a test prefix only gets in the way of reading it.
+     */
+    @Test
+    fun `tests are named with sentences`() {
+        Konsist.scopeFromProject().functions()
+            .filter { function -> function.hasAnnotationWithName("Test") }
+            .assertTrue(additionalMessage = "Name it with a lowercase sentence in backticks, without a test prefix") {
+                val first = it.name.substringBefore(' ')
+                // A sentence may start with an acronym, such as HTTP or SKUs
+                val lowercase = first.first().isLowerCase() || first.removeSuffix("s").none { char -> char.isLowerCase() }
+                it.name.contains(' ') && first != "test" && lowercase
+            }
+    }
+
     /** Packages follow the domain, so a file's package must say where it is */
     @Test
-    fun testPackagesMatchDirectories() {
+    fun `packages match directories`() {
         Konsist.scopeFromProject().packages.assertTrue { it.hasMatchingPath }
     }
 

@@ -91,7 +91,7 @@ class ProductSalesTopologyTest {
     }
 
     @Test
-    fun testCountsEachProductsSalesAndTheOrders() {
+    fun `counts each product's sales and the orders`() {
         publish(sale(2, productA))
         publish(sale(3, productA))
         publish(sale(1, productB))
@@ -103,7 +103,7 @@ class ProductSalesTopologyTest {
     }
 
     @Test
-    fun testListsTheBestSellerFirstAndMovesAProductDownWhenItsSaleIsRefunded() {
+    fun `lists the best seller first and moves a product down when its sale is refunded`() {
         val big = sale(5, productA)
         publish(big)
         publish(sale(2, productB))
@@ -116,7 +116,7 @@ class ProductSalesTopologyTest {
     }
 
     @Test
-    fun testAnEventThatChangesNoSalesOnlyMovesThePositionOn() {
+    fun `an event that changes no sales only moves the position on`() {
         publish(sale(2, productA))
         publish(CheckoutPaid(CheckoutId.random(), ReservationId.random()))
 

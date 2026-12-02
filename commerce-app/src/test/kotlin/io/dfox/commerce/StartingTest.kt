@@ -15,7 +15,7 @@ import kotlin.test.assertEquals
 class StartingTest {
 
     @Test
-    fun testANodeAnswers503WithRetryAfterUntilItHasStarted() = testApplication {
+    fun `a node answers 503 with Retry-After until it has started`() = testApplication {
         val started = AtomicBoolean()
         application {
             refuseUntilStarted { started.get() }
@@ -32,7 +32,7 @@ class StartingTest {
     }
 
     @Test
-    fun testABrowserLoadingAPageWhileTheNodeStartsGetsThePageThatReloadsItself() = testApplication {
+    fun `a browser loading a page while the node starts gets the page that reloads itself`() = testApplication {
         application {
             refuseUntilStarted { false }
             routing { get("/") { call.respondText("The shop") } }

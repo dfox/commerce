@@ -56,12 +56,12 @@ class OrderRepositoryTest {
         )
 
     @Test
-    fun testFindByIdReturnsNullForUnknownOrder() = runBlocking {
+    fun `find by ID returns null for unknown order`() = runBlocking {
         assertNull(repository.findById(OrderId.random()))
     }
 
     @Test
-    fun testFindsWhatWasSaved() = runBlocking {
+    fun `finds what was saved`() = runBlocking {
         val event = placed()
 
         repository.save(event).unwrap()
@@ -70,7 +70,7 @@ class OrderRepositoryTest {
     }
 
     @Test
-    fun testPagesAreNewestFirst() = runBlocking {
+    fun `pages are newest first`() = runBlocking {
         val oldest = placed(placedAt = at)
         val newest = placed(placedAt = at + 2.minutes)
         val middle = placed(placedAt = at + 1.minutes)
@@ -86,7 +86,7 @@ class OrderRepositoryTest {
     }
 
     @Test
-    fun testOrdersPlacedAtTheSameMomentAreEachOnExactlyOnePage() = runBlocking {
+    fun `orders placed at the same moment are each on exactly one page`() = runBlocking {
         val orders = List(5) { placed(placedAt = at) }
         orders.forEach { repository.save(it).unwrap() }
 
@@ -100,7 +100,7 @@ class OrderRepositoryTest {
     }
 
     @Test
-    fun testAnOrderPlacedAfterTheFirstPageIsntOnTheNext() = runBlocking {
+    fun `an order placed after the first page isn't on the next`() = runBlocking {
         listOf(at, at + 1.minutes).forEach { repository.save(placed(placedAt = it)).unwrap() }
         val first = repository.findPage(after = null, size = 1)
 
@@ -110,7 +110,7 @@ class OrderRepositoryTest {
     }
 
     @Test
-    fun testSavingAnOrderTwiceFailsAndKeepsTheFirst() = runBlocking {
+    fun `saving an order twice fails and keeps the first`() = runBlocking {
         val id = OrderId.random()
         val first = placed(id)
         repository.save(first).unwrap()
@@ -120,7 +120,7 @@ class OrderRepositoryTest {
     }
 
     @Test
-    fun testOnlyOneOfManyConcurrentSavesWins() = runBlocking {
+    fun `only one of many concurrent saves wins`() = runBlocking {
         val id = OrderId.random()
 
         val results = (1..50).map {
@@ -132,7 +132,7 @@ class OrderRepositoryTest {
     }
 
     @Test
-    fun testRecordsOnlySavedEventsInItsTopic() = runBlocking {
+    fun `records only saved events in its topic`() = runBlocking {
         val id = OrderId.random()
         val first = placed(id)
         repository.save(first).unwrap()
@@ -142,7 +142,7 @@ class OrderRepositoryTest {
     }
 
     @Test
-    fun testSavesAChangeOnlyAtTheNextVersion() = runBlocking {
+    fun `saves a change only at the next version`() = runBlocking {
         val order = placed()
         repository.save(order).unwrap()
         val returnId = ReturnId.random()
@@ -163,7 +163,7 @@ class OrderRepositoryTest {
     }
 
     @Test
-    fun testAChangeToAnUnknownOrderIsRefused() = runBlocking {
+    fun `a change to an unknown order is refused`() = runBlocking {
         val orderId = OrderId.random()
 
         assertEquals(

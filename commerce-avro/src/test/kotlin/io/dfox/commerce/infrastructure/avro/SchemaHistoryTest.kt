@@ -30,7 +30,7 @@ class SchemaHistoryTest {
     }
 
     @Test
-    fun testEveryCurrentSchemaIsInItsHistory() {
+    fun `every current schema is in its history`() {
         current.forEach { schema ->
             val recorded = historyOf(schema).map { SchemaNormalization.parsingFingerprint64(it) }
             assertTrue(
@@ -42,7 +42,7 @@ class SchemaHistoryTest {
     }
 
     @Test
-    fun testTheCurrentSchemaCanReadEveryEarlierVersion() {
+    fun `the current schema can read every earlier version`() {
         current.forEach { schema ->
             historyOf(schema).forEach { earlier ->
                 val result = SchemaCompatibility.checkReaderWriterCompatibility(schema, earlier).result

@@ -31,7 +31,7 @@ class SeedTest {
     private val catalog = Catalog.load()
 
     @Test
-    fun testAShopSeededWithTheCatalogCountsItsDepartments() = runBlocking {
+    fun `a shop seeded with the catalog counts its departments`() = runBlocking {
         val dependencies = servers.dependencies().seeded(Fixtures.seed + catalog)
         val department = Fixtures.attribute(Fixtures.DEPARTMENT)
 
@@ -45,7 +45,7 @@ class SeedTest {
     }
 
     @Test
-    fun testAShopSeededWithTheCatalogListsEveryProductAndFindsThemBySearch() = runBlocking {
+    fun `a shop seeded with the catalog lists every product and finds them by search`() = runBlocking {
         val dependencies = servers.dependencies().seeded(Fixtures.seed + catalog)
 
         val listed = generateSequence(dependencies.adminService.findProducts(SortLanguage.ENGLISH)) { page ->
@@ -61,7 +61,7 @@ class SeedTest {
     }
 
     @Test
-    fun testEverySeededProductHasOnePhotoOfItsOwnEvenAVariant() = runBlocking {
+    fun `every seeded product has one photo of its own even a variant`() = runBlocking {
         val dependencies = servers.dependencies().seeded()
         val seed = Fixtures.seed + catalog
         val again = servers.dependencies()
@@ -81,7 +81,7 @@ class SeedTest {
     }
 
     @Test
-    fun testAShopSeededAgainHasTheSameFamilies() = runBlocking {
+    fun `a shop seeded again has the same families`() = runBlocking {
         val dependencies = servers.dependencies().seeded(Fixtures.seed + catalog)
         val families = catalog.families.map { assertNotNull(dependencies.productFamilyRepository.findById(it.id)) }
 
