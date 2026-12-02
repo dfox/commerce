@@ -9,6 +9,7 @@ import io.dfox.commerce.domain.payments.PaymentProcessor
 import io.dfox.commerce.domain.payments.PaymentUnavailable
 import io.dfox.commerce.domain.payments.Refund
 import io.dfox.commerce.domain.payments.RefundAlreadyRecorded
+import io.dfox.commerce.domain.payments.RefundExceedsCapture
 import io.dfox.commerce.domain.payments.RefundRefused
 import io.dfox.commerce.domain.payments.RefundRepository
 import io.dfox.commerce.domain.payments.published.PaymentsIntegrationEvent
@@ -26,6 +27,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class RefundServiceTest {
 
@@ -93,6 +95,17 @@ class RefundServiceTest {
 
         assertEquals(PaymentRefused(PaymentUnavailable), service.handle(request).getError())
         coVerifyCalled { serviceLog.recordError(PaymentRefused(PaymentUnavailable)) }
+        coVerifyCalled(times = 0) { refundRepository.save(any()) }
+    }
+
+    @Test
+    fun `a refusal that sales could only cause by asking for the wrong refund is a bug`() = runBlocking {
+        val refused = RefundExceedsCapture("capture-1", refundable = Money.usd(500).unwrap(), requested = amount)
+        coEvery { refunding() } returns Err(refused)
+
+        val error = assertFailsWith<IllegalStateException> { service.handle(request) }
+
+        assertEquals("Could not refund $reference: $refused", error.message)
         coVerifyCalled(times = 0) { refundRepository.save(any()) }
     }
 }

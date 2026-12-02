@@ -65,6 +65,9 @@ import io.dfox.commerce.service.sales.cart.CartServiceError.ProductsNotFound
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
+import io.dfox.commerce.domain.sales.cart.CartAlreadyExists
+import kotlinx.coroutines.CancellationException
+import kotlin.test.assertFailsWith
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -770,6 +773,77 @@ class CartServiceTest {
         coEvery { attributeRepository.findByIds(setOf(unknown)) } returns emptyMap()
 
         assertEquals(emptyList(), service.findFacets(ProductQuery.EVERY, filter))
+    }
+
+    @Test
+    fun `find facets lists a picked value of an attribute no product counted`() = runBlocking {
+        val filter = ProductFilter.of(mapOf(color.id to listOf("Red"))).unwrap()
+        coEvery { productSearch.countValues(ProductQuery.EVERY, filter, valuesPerFacet) } returns emptyMap()
+        coEvery { attributeRepository.findByIds(setOf(color.id)) } returns mapOf(color.id to color)
+
+        assertEquals(
+            listOf(FacetView(color, values = listOf(FacetValueView(value("Red"), count = 0, picked = true)))),
+            service.findFacets(ProductQuery.EVERY, filter)
+        )
+    }
+
+    @Test
+    fun `a family shows the product the search found when none has the picked value`() = runBlocking {
+        // The search can be a moment behind a product's values, so it can find one that no longer matches
+        val filter = ProductFilter.of(mapOf(color.id to listOf("Green"))).unwrap()
+        catalogHas(blackLead, redLead)
+        catalogHasLeads()
+        coEvery { productSearch.searchListings(ProductQuery.EVERY, filter, SortLanguage.ENGLISH, null, Page.SIZE) } returns
+            Page(listOf(redLead.id), next = null)
+
+        assertEquals(redLead, service.findListings(SortLanguage.ENGLISH, filter = filter).items.single().product)
+    }
+
+    @Test
+    fun `a product whose family the catalog does not have yet is listed on its own`() = runBlocking {
+        catalogHas(blackLead)
+        coEvery { productFamilyRepository.findByIds(setOf(leads.id)) } returns emptyMap()
+        available(blackLead.id to 2)
+        coEvery { productSearch.searchListings(ProductQuery.EVERY, ProductFilter.NONE, SortLanguage.ENGLISH, null, Page.SIZE) } returns
+            Page(listOf(blackLead.id), next = null)
+
+        assertEquals(ListingView(blackLead, available = 2, family = null), service.findListings(SortLanguage.ENGLISH).items.single())
+    }
+
+    @Test
+    fun `change item quantity reports a product the catalog does not have without storing`() = runBlocking {
+        catalogHas()
+
+        assertEquals(ProductNotFound(productA.id), service.changeItemQuantity(cartId, productA.id, 2).getError())
+        coVerifyCalled(times = 0) { cartRepository.save(any()) }
+    }
+
+    @Test
+    fun `find cart throws when the version of a product it added is missing`() = runBlocking {
+        coEvery { productRepository.findVersion(productA.id, 0) } returns null
+
+        val error = assertFailsWith<IllegalStateException> { service.findCart(cartId) }
+
+        assertEquals(
+            "Product ${productA.id} has no version 0, although products and their history are never deleted",
+            error.message
+        )
+    }
+
+    @Test
+    fun `create cart reports a cart that could not be saved`() = runBlocking {
+        val refused = CartAlreadyExists(cartId)
+        coEvery { cartRepository.save(any()) } returns Err(refused)
+
+        assertEquals(CartRefused(refused), service.createCart().getError())
+        coVerifyCalled { serviceLog.recordError(CartRefused(refused)) }
+    }
+
+    @Test
+    fun `expire carts lets cancellation through`() = runBlocking {
+        coEvery { cartRepository.findDue(at, null, Page.SIZE) } throws CancellationException("Cancelled")
+
+        val _ = assertFailsWith<CancellationException> { service.expireCarts() }
     }
 
     private fun value(value: String) = AttributeValue.of(value).unwrap()

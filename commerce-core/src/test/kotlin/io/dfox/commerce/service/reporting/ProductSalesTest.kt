@@ -3,6 +3,9 @@ package io.dfox.commerce.service.reporting
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.sales.published.CheckoutPaid
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.RefundIssued
 import io.dfox.commerce.domain.sales.published.ReturnId
@@ -11,6 +14,7 @@ import io.dfox.commerce.domain.sales.published.SalesLine
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class ProductSalesTest {
 
@@ -76,5 +80,37 @@ class ProductSalesTest {
 
         assertEquals(ProductSalesLine(2, Money.usd(2000).unwrap()), sales.byProduct[lamp])
         assertEquals(Money.usd(2000).unwrap(), sales.revenue)
+    }
+
+    @Test
+    fun `a refund changes the products it gives back`() {
+        val refunded = line(lamp, 1, 1000)
+        val refund = RefundIssued(OrderId.random(), ReturnId.random(), lines = listOf(refunded), amount = refunded.lineTotal)
+
+        assertEquals(setOf(lamp), ProductSales.productsChangedBy(refund))
+    }
+
+    @Test
+    fun `events that move no money change nothing`() {
+        val sales = replay(sale(line(lamp, 2, 1000)))
+        val paid = CheckoutPaid(CheckoutId.random(), ReservationId.random())
+
+        assertEquals(emptySet(), ProductSales.productsChangedBy(paid))
+        assertEquals(sales, sales.apply(paid))
+    }
+
+    @Test
+    fun `a refund of a product that never sold is a bug`() {
+        val refunded = line(lamp, 1, 1000)
+        val refund = RefundIssued(OrderId.random(), ReturnId.random(), lines = listOf(refunded), amount = refunded.lineTotal)
+
+        val error = assertFailsWith<IllegalStateException> { ProductSales.EMPTY.apply(refund) }
+
+        assertEquals("$lamp was refunded before it sold", error.message)
+    }
+
+    @Test
+    fun `sales a store kept with a negative number of orders are a bug`() {
+        assertFailsWith<IllegalArgumentException> { ProductSales.of(emptyMap(), orders = -1, revenue = Money.zero(Money.USD)) }
     }
 }

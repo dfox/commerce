@@ -1181,4 +1181,59 @@ class CheckoutServiceTest {
 
         val _ = assertFailsWith<CancellationException> { service.expireReservations() }
     }
+
+    @Test
+    fun `start ends a stranded checkout whose cart changed as it was held and starts a new one`() = runBlocking {
+        val _ = stored(started)
+        // Long enough after the reservation was asked for that the request that started it has stopped
+        time = startedAt + 2.minutes
+        // Version 3, changed by another request as this one held the cart, so not held
+        val changed = cart.applyEvent(cart.addItem(ProductId.random(), 0, 1, startedAt).unwrap())
+        coEvery { cartRepository.findCart(cartId) } returnsMany listOf(cart, cart, changed)
+        coEvery { cartRepository.save(cart.startCheckout(checkoutId, time).unwrap()) } returns
+            Err(CartVersionConflict(cartId, 3, 2))
+        coEvery { inventory.release(reservationId, time) } returns Ok(reservation)
+        val next = CheckoutId.random()
+        every { checkoutRepository.newId(cartId) } returns next
+        val nextRequest = request.copy(expiresAt = time + holdDuration)
+        coEvery { inventory.reserve(nextRequest, time) } returns Ok(reservationFor(nextRequest))
+
+        assertEquals(next, service.start(cartId).unwrap().checkout.id)
+        assertEquals(started.endForCartChange(time).unwrap(), checkoutSaves.first())
+        coVerifyCalled { inventory.release(reservationId, time) }
+    }
+
+    @Test
+    fun `start reports a cart that changed as it was let go by its cancelled checkout`() = runBlocking {
+        val _ = stored(started.cancelled())
+        // Still held, since the request that cancelled the checkout stopped before letting it go
+        coEvery { cartRepository.findCart(cartId) } returns held
+        val conflict = CartVersionConflict(cartId, 4, 3)
+        coEvery { cartRepository.save(checkNotNull(held.heldBy(checkoutId)).endCheckout(startedAt)) } returns Err(conflict)
+
+        assertEquals(CartRefused(conflict), service.start(cartId).getError())
+        coVerifyCalled { inventory.release(reservationId, startedAt) }
+        coVerifyCalled(times = 0) { inventory.reserve(any(), any()) }
+    }
+
+    @Test
+    fun `complete after expiry leaves the stock to the request that expired it first`() = runBlocking {
+        val _ = stored(started)
+        time = afterExpiry
+        coEvery { checkoutRepository.save(started.expire(afterExpiry).unwrap()) } returns
+            Err(CheckoutVersionConflict(checkoutId, 0, 1))
+
+        assertEquals(CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.EXPIRED))), service.complete(checkoutId, card).getError())
+        coVerifyCalled(times = 0) { inventory.release(any(), any()) }
+    }
+
+    @Test
+    fun `recovery waits while the processor can't say what it holds`() = runBlocking {
+        coEvery { checkoutRepository.findCompleting(since = recoveryCutoff) } returns listOf(completing)
+        coEvery { paymentProcessor.findAuthorizations(checkoutId.toString()) } returns Err(PaymentUnavailable)
+
+        assertEquals(emptyList(), service.recoverCompletions())
+        coVerifyCalled(times = 0) { inventory.unpin(any()) }
+        coVerifyCalled(times = 0) { checkoutRepository.save(any()) }
+    }
 }

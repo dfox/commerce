@@ -66,6 +66,14 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import java.math.BigDecimal
+import io.dfox.commerce.domain.catalog.attribute.AttributeAlreadyExists
+import io.dfox.commerce.domain.catalog.attribute.AttributeNotFound
+import io.dfox.commerce.domain.catalog.attribute.AttributeCursor
+import io.dfox.commerce.domain.sales.order.Order
+import io.dfox.commerce.domain.sales.order.OrderCursor
+import io.dfox.commerce.service.backoffice.AdminServiceError.InvalidAttribute
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
@@ -615,5 +623,133 @@ class AdminServiceTest {
         assertEquals(refused, service.renameAttribute(color.id, version = 0, names = mapOf("en" to "Hue")).getError())
         coVerifyCalled { serviceLog.recordError(refused) }
         coVerifyCalled(times = 0) { attributeRepository.save(any()) }
+    }
+
+    @Test
+    fun `a product its family does not list yet is updated without changing the family`() = runBlocking {
+        val (product, saves) = lampInFamily()
+        coEvery { productFamilyRepository.findById(family.id) } returns newFamily
+
+        val _ = updateAttributes(product, listOf("Navy")).unwrap()
+
+        assertEquals(
+            listOf<Any>(checkNotNull(product.update(product.translations.toInput(), mapOf(color.id to listOf("Navy")), cents(1500), at).unwrap())),
+            saves
+        )
+    }
+
+    @Test
+    fun `update product reports every problem with its values`() = runBlocking {
+        val problems = lamp.update(texts("Lamp"), mapOf(color.id to listOf("")), cents(-1), at).getError()
+
+        assertEquals(
+            InvalidProduct(checkNotNull(problems)),
+            service.updateProduct(id, version = 0, texts = texts("Lamp"), attributes = mapOf(color.id to listOf("")), price = cents(-1)).getError()
+        )
+        coVerifyCalled(times = 0) { productRepository.save(any()) }
+    }
+
+    @Test
+    fun `a photo change saved first by another request is refused`() = runBlocking {
+        val photo = PhotoId.random()
+        coEvery { photoStore.contains(photo) } returns true
+        val conflict = ProductVersionConflict(id, 1, 1)
+        coEvery { productRepository.save(lamp.addPhoto(photo, at).unwrap()) } returns Err(conflict)
+
+        assertEquals(ProductRefused(conflict), service.addPhoto(id, version = 0, photo).getError())
+    }
+
+    @Test
+    fun `find product history before the first version is empty`() = runBlocking {
+        val _ = historyOf(versions = 2)
+
+        val page = service.findProductHistory(id, ProductHistoryCursor(0)).unwrap()
+
+        assertEquals(emptyList(), page.items)
+        assertEquals(null, page.next)
+    }
+
+    @Test
+    fun `find product history throws when a version before the page is missing`() = runBlocking {
+        val _ = historyOf(versions = 3)
+        coEvery { productRepository.findVersion(id, 0) } returns null
+
+        val error = assertFailsWith<IllegalStateException> { service.findProductHistory(id, size = 2) }
+
+        assertEquals("Product $id has no version 0, though it has later ones", error.message)
+    }
+
+    @Test
+    fun `find sales throws when a product that sold is missing`() = runBlocking {
+        val missing = ProductId.random()
+        coEvery { productSales.findPage(null, Page.SIZE) } returns Page(listOf(SoldProduct(missing, 1, Money.usd(1000).unwrap())), next = null)
+        coEvery { productRepository.findByIds(setOf(missing)) } returns emptyMap()
+
+        val error = assertFailsWith<IllegalStateException> { service.findSales() }
+
+        assertEquals("Product $missing has sold, although products are never deleted", error.message)
+    }
+
+    @Test
+    fun `find orders and attributes give the repositories pages from the start`() = runBlocking {
+        val orders = Page<Order, OrderCursor>(emptyList(), next = null)
+        val attributes = Page<Attribute, AttributeCursor>(listOf(color), next = null)
+        coEvery { orderRepository.findPage(null, Page.SIZE) } returns orders
+        coEvery { attributeRepository.findPage(null, Page.SIZE) } returns attributes
+
+        assertEquals(orders, service.findOrders())
+        assertEquals(attributes, service.findAttributes())
+    }
+
+    @Test
+    fun `create attribute reports names it can't take and saves nothing`() = runBlocking {
+        val problems = checkNotNull(Attribute.create(AttributeId.random(), mapOf("es" to "Color"), at).getError())
+
+        assertEquals(InvalidAttribute(problems), service.createAttribute(mapOf("es" to "Color")).getError())
+        coVerifyCalled(times = 0) { attributeRepository.save(any()) }
+    }
+
+    @Test
+    fun `create attribute reports one that could not be saved`() = runBlocking {
+        coEvery { attributeRepository.save(any()) } answers { Err(AttributeAlreadyExists(firstArg<AttributeEvent>().attributeId)) }
+
+        assertIs<AttributeRefused>(service.createAttribute(mapOf("en" to "Color")).getError())
+    }
+
+    @Test
+    fun `rename attribute saves the new names`() = runBlocking {
+        coEvery { attributeRepository.findById(color.id) } returns color
+        val renamed = checkNotNull(color.rename(mapOf("en" to "Shade"), at).unwrap())
+
+        assertEquals(color.applyEvent(renamed), service.renameAttribute(color.id, version = 0, names = mapOf("en" to "Shade")).unwrap())
+        assertEquals(listOf<AttributeEvent>(renamed), attributeSaves)
+    }
+
+    @Test
+    fun `rename attribute to the same names saves nothing`() = runBlocking {
+        coEvery { attributeRepository.findById(color.id) } returns color
+
+        assertEquals(color, service.renameAttribute(color.id, version = 0, names = mapOf("en" to "Color")).unwrap())
+        coVerifyCalled(times = 0) { attributeRepository.save(any()) }
+    }
+
+    @Test
+    fun `rename attribute reports an unknown attribute or names it can't take`() = runBlocking {
+        val unknown = AttributeId.random()
+        coEvery { attributeRepository.findById(unknown) } returns null
+        coEvery { attributeRepository.findById(color.id) } returns color
+        val problems = checkNotNull(color.rename(mapOf("es" to "Color"), at).getError())
+
+        assertEquals(AttributeRefused(AttributeNotFound(unknown)), service.renameAttribute(unknown, version = 0, names = mapOf("en" to "Hue")).getError())
+        assertEquals(InvalidAttribute(problems), service.renameAttribute(color.id, version = 0, names = mapOf("es" to "Color")).getError())
+    }
+
+    @Test
+    fun `rename attribute reports a rename saved first by another request`() = runBlocking {
+        coEvery { attributeRepository.findById(color.id) } returns color
+        val conflict = AttributeVersionConflict(color.id, currentVersion = 1, sequenceNumber = 1)
+        coEvery { attributeRepository.save(any()) } returns Err(conflict)
+
+        assertEquals(AttributeRefused(conflict), service.renameAttribute(color.id, version = 0, names = mapOf("en" to "Hue")).getError())
     }
 }

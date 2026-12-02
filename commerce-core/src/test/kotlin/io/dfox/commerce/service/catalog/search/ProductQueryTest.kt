@@ -24,4 +24,9 @@ class ProductQueryTest {
 
         assertEquals(MaxLengthExceeded(ProductQuery.MAX_LENGTH, tooLong.length), ProductQuery.of(tooLong).getError())
     }
+
+    @Test
+    fun `a query reads as what was typed`() {
+        assertEquals(" Desk lamp ", ProductQuery.of(" Desk lamp ").unwrap().toString())
+    }
 }

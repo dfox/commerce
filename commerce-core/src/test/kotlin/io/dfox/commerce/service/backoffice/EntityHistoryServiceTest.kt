@@ -39,6 +39,11 @@ import io.dfox.commerce.service.coVerifyCalled
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
+import io.dfox.commerce.domain.sales.order.Order
+import io.dfox.commerce.domain.sales.order.OrderLine
+import io.dfox.commerce.domain.sales.published.ReturnId
+import io.dfox.commerce.domain.catalog.product.sku
+import kotlin.test.assertFailsWith
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -199,5 +204,34 @@ class EntityHistoryServiceTest {
 
         assertEquals(VersionNotFound(cart, 3), service.findVersion(cart, 3).getError())
         assertEquals(VersionNotFound(cart, -1), service.findVersion(cart, -1).getError())
+    }
+
+    @Test
+    fun `an order is rebuilt with the returns it had at each version`() = runBlocking {
+        val line = OrderLine(
+            productId,
+            sku = sku("LAMP-1"),
+            translations = ProductTranslations.default("Lamp", "A lamp").unwrap(),
+            quantity = 2,
+            unitPrice = Money.usd(1000).unwrap(),
+            photo = null
+        )
+        val placed = Order.place(OrderId.random(), cartId, lines = listOf(line), captureId = "capture-1", placedAt = at)
+        val started = Order.applyPlaced(placed).startReturn(ReturnId.random(), mapOf(productId to 1), at).unwrap()
+        coEvery { entityEvents.findOrderEvents(placed.orderId) } returns listOf(placed, started)
+        val order = EntityRef.Order(placed.orderId)
+
+        val versions = (0..1).map { version -> assertIs<EntityVersionView.Order>(service.findVersion(order, version).unwrap()).order }
+
+        assertEquals(listOf(0, 1), versions.map { it.returns.size })
+    }
+
+    @Test
+    fun `a page that holds nothing is a bug`() = runBlocking {
+        productWithFiveVersions()
+
+        val error = assertFailsWith<IllegalArgumentException> { service.findEvents(EntityRef.Product(productId), size = 0) }
+
+        assertEquals("A page must hold at least one event, not 0", error.message)
     }
 }

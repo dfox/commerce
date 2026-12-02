@@ -46,6 +46,8 @@ import io.dfox.commerce.validation.Required
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
+import io.dfox.commerce.domain.catalog.family.ProductFamilyAlreadyExists
+import kotlin.test.assertFailsWith
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -385,5 +387,54 @@ class ProductFamilyServiceTest {
 
         assertRefused(AttributesNotFound(setOf(missing)), service.changeAttributes(family.id, version = 0, listOf(missing)).getError())
         assertEquals(emptyList(), saves)
+    }
+
+    @Test
+    fun `a family whose save is refused is not made`() = runBlocking {
+        coEvery { familyRepository.save(any()) } answers {
+            Err(ProductFamilyAlreadyExists(firstArg<ProductFamilyEvent>().familyId))
+        }
+
+        assertIs<FamilyRefused>(service.create(texts, listOf(color.id)).getError())
+    }
+
+    @Test
+    fun `a product is not added by something that is not a SKU`() = runBlocking {
+        assertRefused(SkuNotFound("NO SKU"), service.addProductWithSku(family.id, version = 0, "NO SKU", given).getError())
+        assertEquals(emptyList(), saves)
+    }
+
+    @Test
+    fun `a variant whose SKU is not a SKU is refused`() = runBlocking {
+        val _ = assertIs<InvalidProduct>(service.addNewProduct(family.id, version = 0, variant.copy(sku = "NO SKU")).getError())
+        assertEquals(emptyList(), saves)
+    }
+
+    @Test
+    fun `text the family can't take is refused`() = runBlocking {
+        val refused = FamilyRefused(assertNotNull(family.updateText(emptyMap(), at).getError()))
+
+        assertRefused(refused, service.updateText(family.id, version = 0, emptyMap()).getError())
+        assertEquals(emptyList(), saves)
+    }
+
+    @Test
+    fun `attributes the family can't take are refused and the same attributes save nothing`() = runBlocking {
+        coEvery { attributeRepository.findByIds(emptySet()) } returns emptyMap()
+        val refused = FamilyRefused(assertNotNull(family.changeAttributes(emptyList(), emptyMap(), at).getError()))
+
+        assertRefused(refused, service.changeAttributes(family.id, version = 0, emptyList()).getError())
+        assertEquals(family, service.changeAttributes(family.id, version = 0, listOf(color.id)).unwrap().family)
+        assertEquals(emptyList(), saves)
+    }
+
+    @Test
+    fun `a family listing a product that is missing is a bug`() = runBlocking {
+        stored(withLead)
+        coEvery { productRepository.findByIds(setOf(lead.id)) } returns emptyMap()
+
+        val error = assertFailsWith<IllegalStateException> { service.find(family.id) }
+
+        assertEquals("Family ${family.id} lists products that don't exist: ${setOf(lead.id)}", error.message)
     }
 }

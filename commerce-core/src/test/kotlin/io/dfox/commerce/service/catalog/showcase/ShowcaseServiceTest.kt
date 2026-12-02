@@ -23,6 +23,7 @@ import io.dfox.commerce.service.sales.cart.ProductView
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
+import com.github.michaelbull.result.Err
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -154,5 +155,14 @@ class ShowcaseServiceTest {
         coEvery { productRepository.findByIds(setOf(lamp.id)) } returns emptyMap()
 
         val _ = assertFailsWith<IllegalStateException> { runBlocking { service.findShowcase(home) } }
+    }
+
+    @Test
+    fun `a change saved first by another request is refused`() = runBlocking {
+        val conflict = ShowcaseVersionConflict(showcase.id, currentVersion = 2, sequenceNumber = 2)
+        coEvery { showcaseRepository.save(showcase.addProduct(vase.id, at).unwrap()) } returns Err(conflict)
+
+        assertEquals(ShowcaseRefused(conflict), service.addProduct(home, version = 1, vase.id).getError())
+        coVerifyCalled { serviceLog.recordError(ShowcaseRefused(conflict)) }
     }
 }

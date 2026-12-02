@@ -25,6 +25,9 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterAlreadyExists
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterVersionConflict
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterCursor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
@@ -184,5 +187,46 @@ class DeadLetterServiceTest {
         coVerifyCalled(times = 0) { replayer.replay(third) }
         assertEquals(listOf<DeadLetterEvent>(first.replayFailed("InventoryRefused", at).unwrap(), second.replayed(at).unwrap()), saves)
         coVerifyCalled { serviceLog.recordEvent(DeadLettersReplayed(at, "inventory-from-sales", run)) }
+    }
+
+    @Test
+    fun `recording reports a dead letter that could not be saved`() = runBlocking {
+        val id = DeadLetterId.random()
+        every { repository.newId("inventory-from-sales") } returns id
+        val refused = DeadLetterAlreadyExists(id)
+        coEvery { repository.save(any()) } returns Err(refused)
+
+        val error = service.record(
+            subscription = "inventory-from-sales",
+            source = "sales",
+            position = "0@1",
+            key = "order-1",
+            eventType = "ReturnAccepted",
+            reason = "InventoryRefused",
+            attempts = 10
+        ).getError()
+
+        assertEquals(DeadLetterRefused(refused), error)
+        coVerifyCalled { serviceLog.recordError(DeadLetterRefused(refused)) }
+    }
+
+    @Test
+    fun `a replay recorded first by another request is refused`() = runBlocking {
+        val deadLetter = waiting("0@1")
+        val refused = DeadLetterVersionConflict(deadLetter.id, currentVersion = 1, sequenceNumber = 1)
+        coEvery { repository.save(deadLetter.replayed(at).unwrap()) } returns Err(refused)
+
+        assertEquals(DeadLetterRefused(refused), service.replay(deadLetter.id).getError())
+    }
+
+    @Test
+    fun `replaying a subscriptions dead letters reads every page`() = runBlocking {
+        val first = waiting("0@1")
+        val second = waiting("0@2")
+        val after = DeadLetterCursor(at, first.id)
+        coEvery { repository.findWaiting("inventory-from-sales", null, Page.SIZE) } returns Page(listOf(first), next = after)
+        coEvery { repository.findWaiting("inventory-from-sales", after, Page.SIZE) } returns Page(listOf(second), next = null)
+
+        assertEquals(ReplayRunView(replayed = 2, failed = 0, skipped = 0), service.replayWaiting("inventory-from-sales"))
     }
 }
