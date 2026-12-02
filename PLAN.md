@@ -62,18 +62,19 @@ These are left untested, and the review step checks the list is still true.
 - `DeadLetterService`'s refusal of a failed replay. The dead letter was found waiting a moment before, and only a closed one refuses.
 - `ProductFamilyService.stopListing`'s refusal to remove the product. It's only called for a product the family lists.
 - `EntityHistoryService`'s rebuilt version being null for anything but a cart. `replay` gives null only for no events, which is found first, and only a cart's history can end in nothing, once it expires.
+- The `else` of each union field read in `RemoteAvro` and `PaymentWebhookAvro.toPaymentError`, such as a refusal's error. A union only holds the records its schema names, so decoding fails before anything else could reach the mapping.
 
 The review step also has to decide about what's left in `commerce-core` that isn't a branch we chose:
 
 - The null side of a safe call on something that can't be missing, such as a cart that disappears after it was found, or a return its own order can't find.
-- What the compiler adds: a default argument's bridge in an interface, such as `ProductRepository.findEvents`, the getters of a private companion's values, one type of a `when` case naming several, and parts of a function reference passed to `mapError`.
+- What the compiler adds: a default argument's bridge in an interface, such as `ProductRepository.findEvents`, an interface's default method, such as `StoredMapping.encode`, the getters of a private companion's values, one type of a `when` case naming several, parts of a function reference passed to `mapError`, and `use`'s handling of an exception, as in `AvroCodec.historyOf`.
 - Properties of errors that nothing reads, such as `ItemNotInCart.productId`.
 
 **Steps**
 
 - [x] `commerce-core`: the domain's guards and gaps
 - [x] `commerce-core`: the services' guards and gaps
-- [ ] `commerce-avro`: unknown types and the stored mappings' guards
+- [x] `commerce-avro`: unknown types and the stored mappings' guards
 - [ ] `commerce-http`: cursors, error mappings and the routes' gaps
 - [ ] `commerce-messaging`, `commerce-infrastructure`, `commerce-search`, `commerce-opensearch`, `commerce-s3`
 - [ ] `commerce-kafka`: the repositories' guards, `KafkaEventLog`, the topologies, the sales report

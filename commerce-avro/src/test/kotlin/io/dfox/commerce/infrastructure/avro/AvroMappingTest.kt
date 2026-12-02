@@ -132,6 +132,7 @@ import com.github.michaelbull.result.andThen
 import java.util.Locale
 import kotlin.reflect.KClass
 import kotlin.test.Test
+import io.dfox.commerce.avro.test.TestMessage as AvroTestMessage
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -515,5 +516,36 @@ class AvroMappingTest {
             EventDecodeFailed("Unknown event io.dfox.commerce.avro.inventory.StockRestocked"),
             SalesAvro.fromAvro(record).getError()
         )
+    }
+
+    @Test
+    fun `every family refuses a record of a type it doesn't have`() {
+        val other = AvroTestMessage.newBuilder().setKey("a").setText("a1").build()
+        val families = listOf(
+            AttributeAvro,
+            CartAvro,
+            CheckoutAvro,
+            DeadLetterAvro,
+            InventoryAvro,
+            OperationAvro,
+            OrderAvro,
+            PaymentWebhookAvro,
+            PaymentsAvro,
+            ProductAvro,
+            ProductFamilyAvro,
+            ReservationAvro,
+            SalesAvro,
+            ShowcaseAvro,
+            StockAvro
+        )
+
+        families.forEach { family ->
+            assertEquals(EventDecodeFailed("Unknown event io.dfox.commerce.avro.test.TestMessage"), family.fromAvro(other).getError())
+        }
+    }
+
+    @Test
+    fun `something that isn't a record is named by its class`() {
+        assertEquals(EventDecodeFailed("Unknown event java.lang.String"), CartAvro.fromAvro("a").getError())
     }
 }

@@ -65,6 +65,11 @@ import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.published.OrderId
 import kotlin.reflect.KClass
 import kotlin.test.Test
+import io.dfox.commerce.avro.remote.Refusal as AvroRefusal
+import io.dfox.commerce.avro.remote.ReservationClosed as AvroReservationClosed
+import io.dfox.commerce.avro.stored.ReservationStatus as AvroReservationStatus
+import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
+import com.github.michaelbull.result.getError
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.time.Instant
@@ -194,5 +199,26 @@ class RemoteAvroTest {
     @Test
     fun `an error that no save returns is a bug`() {
         val _ = assertFailsWith<IllegalArgumentException> { RemoteAvro.encodeRefusal(PaymentUnavailable) }
+    }
+
+    @Test
+    fun `a message of another kind can't be read`() {
+        val change = RemoteAvro.encodeStockChange(productId, StockChange.Receive(1, at))
+        val refusal = RemoteAvro.encodeRefusal(CartNotFound(CartId.random()))
+        val reason = "Unknown event io.dfox.commerce.avro.remote.StockChangeRequest"
+
+        assertEquals(EventDecodeFailed(reason), RemoteAvro.decodeRefusal(change).getError())
+        assertEquals(EventDecodeFailed("Unknown event io.dfox.commerce.avro.remote.Refusal"), RemoteAvro.decodeStockChange(refusal).getError())
+        assertEquals(EventDecodeFailed(reason), RemoteAvro.decodeCall(change).getError())
+        assertEquals(EventDecodeFailed(reason), RemoteAvro.decodeAnswer(change).getError())
+    }
+
+    @Test
+    fun `a released reservation sent without its reason is a bug`() {
+        val bytes = AvroCodec.encodeValue(AvroRefusal(AvroReservationClosed(AvroReservationStatus.RELEASED, null)))
+
+        val error = assertFailsWith<IllegalStateException> { RemoteAvro.decodeRefusal(bytes) }
+
+        assertEquals("A released reservation was sent without its reason", error.message)
     }
 }

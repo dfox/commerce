@@ -33,6 +33,13 @@ class AvroCodecTest {
     }
 
     @Test
+    fun `a type among the events that is not a record or does not exist can't be read`() {
+        listOf("io.dfox.commerce.avro.checkouts.EndReason", "io.dfox.commerce.avro.NoSuchRecord").forEach { type ->
+            assertEquals("Can't be read: unknown type $type", reasonFor(type, AvroCodec.encode(message)))
+        }
+    }
+
+    @Test
     fun `a value for a store carries its type with it`() {
         assertEquals(message, AvroCodec.decodeValue(AvroCodec.encodeValue(message)).unwrap())
     }

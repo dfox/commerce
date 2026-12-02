@@ -48,6 +48,14 @@ import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.ReturnId
 import io.dfox.commerce.service.reporting.ProductSalesLine
 import java.util.Locale
+import io.dfox.commerce.avro.stored.Reservation as AvroReservation
+import io.dfox.commerce.avro.stored.Checkout as AvroCheckout
+import io.dfox.commerce.avro.stored.Order as AvroOrder
+import io.dfox.commerce.avro.stored.DeadLetter as AvroDeadLetter
+import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
+import kotlin.test.assertFailsWith
+import io.dfox.commerce.avro.stored.OrderReturn as AvroOrderReturn
+import io.dfox.commerce.avro.reservations.ReservationLine as AvroReservationLine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -196,6 +204,35 @@ class StoredMappingTest {
         }
     }
 
+    private val dismissed = DeadLetterStatus.Dismissed(DismissalReason.of("Refunded by hand").unwrap(), at)
+
+    private fun deadLetter(status: DeadLetterStatus) =
+        DeadLetter.restore(
+            id = DeadLetterId.random(),
+            version = 2,
+            subscription = "sales-from-payments",
+            source = "payments",
+            position = "0@7",
+            key = "ret_1",
+            eventType = null,
+            reason = "Can't be read: unknown type",
+            attempts = 10,
+            failedReplays = 1,
+            deadLetteredAt = at,
+            status = status
+        )
+
+    private fun orderWithReturn(status: ReturnStatus) =
+        Order.restore(
+            id = OrderId(checkoutId.value),
+            version = 4,
+            cartId = cartId,
+            placedAt = at,
+            lines = listOf(OrderLine(productId, sku("KIT-1001"), translations, quantity = 4, unitPrice = twenty, photo = null)),
+            captureId = "cap_1",
+            returns = listOf(OrderReturn(ReturnId.random(), listOf(ReturnLine(productId, quantity = 1, unitPrice = twenty)), startedAt = at, status))
+        )
+
     @Test
     fun `a dead letter is read back at every status`() {
         val statuses = listOf(
@@ -317,5 +354,83 @@ class StoredMappingTest {
         val error = assertNotNull(StoredCartAvro.decode(bytes).getError())
 
         assertEquals("Unknown event io.dfox.commerce.avro.stored.ProductSalesLine", error.reason)
+    }
+
+    @Test
+    fun `an inventory item that never changed is read back`() {
+        val item = InventoryItem.create(productId)
+
+        assertEquals(item, StoredInventoryItemAvro.read(item))
+    }
+
+    @Test
+    fun `a stored reservation with a line that holds nothing can't be read`() {
+        val stored = StoredReservationAvro.toAvro(reservation(ReservationStatus.Active)) as AvroReservation
+        val empty = AvroReservationLine.newBuilder(stored.lines[0]).setQuantity(0).build()
+        val record = AvroReservation.newBuilder(stored).setLines(listOf(empty)).build()
+
+        assertEquals(EventDecodeFailed("A reservation line can't hold 0"), StoredReservationAvro.fromAvro(record).getError())
+    }
+
+    @Test
+    fun `a stored dead letter with a reason the domain refuses can't be read`() {
+        val stored = StoredDeadLetterAvro.toAvro(deadLetter(dismissed)) as AvroDeadLetter
+        val record = AvroDeadLetter.newBuilder(stored).setDismissalReason(" ").build()
+
+        val error = assertNotNull(StoredDeadLetterAvro.fromAvro(record).getError())
+
+        assertEquals(true, error.reason.startsWith("Invalid dismissal reason"), error.reason)
+    }
+
+    @Test
+    fun `a stored status without what it needs is a bug`() {
+        val reservation = AvroReservation.newBuilder(
+            StoredReservationAvro.toAvro(reservation(ReservationStatus.Released(ReleaseReason.EXPIRED))) as AvroReservation
+        ).setReleaseReason(null).build()
+        val checkout = AvroCheckout.newBuilder(
+            StoredCheckoutAvro.toAvro(checkout(CheckoutStatus.Ended(EndReason.EXPIRED), completionBeganAt = null)) as AvroCheckout
+        ).setEndReason(null).build()
+        val refunded = StoredOrderAvro.toAvro(orderWithReturn(ReturnStatus.Refunded("re_1"))) as AvroOrder
+        val order = AvroOrder.newBuilder(refunded)
+            .setReturns(listOf(AvroOrderReturn.newBuilder(refunded.returns[0]).setRefundId(null).build()))
+            .build()
+        val dismissed = AvroDeadLetter.newBuilder(StoredDeadLetterAvro.toAvro(deadLetter(dismissed)) as AvroDeadLetter)
+            .setDismissalReason(null)
+            .build()
+        val replayed = AvroDeadLetter.newBuilder(StoredDeadLetterAvro.toAvro(deadLetter(DeadLetterStatus.Replayed(at))) as AvroDeadLetter)
+            .setClosedAt(null)
+            .build()
+
+        val _ = assertFailsWith<IllegalStateException> { StoredReservationAvro.fromAvro(reservation) }
+        val _ = assertFailsWith<IllegalStateException> { StoredCheckoutAvro.fromAvro(checkout) }
+        val _ = assertFailsWith<IllegalStateException> { StoredOrderAvro.fromAvro(order) }
+        val _ = assertFailsWith<IllegalStateException> { StoredDeadLetterAvro.fromAvro(dismissed) }
+        val _ = assertFailsWith<IllegalStateException> { StoredDeadLetterAvro.fromAvro(replayed) }
+    }
+
+    @Test
+    fun `every stored kind refuses a record of another kind`() {
+        val sales = StoredProductSalesLineAvro.toAvro(ProductSalesLine(unitsSold = 1, revenue = twenty))
+        val mappings = listOf(
+            StoredAttributeAvro,
+            StoredCartAvro,
+            StoredCheckoutAvro,
+            StoredDeadLetterAvro,
+            StoredInventoryItemAvro,
+            StoredMoneyAvro,
+            StoredOrderAvro,
+            StoredProductAvro,
+            StoredProductFamilyAvro,
+            StoredReservationAvro,
+            StoredShowcaseAvro
+        )
+
+        mappings.forEach { mapping ->
+            assertEquals(EventDecodeFailed("Unknown event io.dfox.commerce.avro.stored.ProductSalesLine"), mapping.fromAvro(sales).getError())
+        }
+        assertEquals(
+            EventDecodeFailed("Unknown event io.dfox.commerce.avro.Money"),
+            StoredProductSalesLineAvro.fromAvro(StoredMoneyAvro.toAvro(twenty)).getError()
+        )
     }
 }
