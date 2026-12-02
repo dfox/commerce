@@ -68,6 +68,8 @@ The review step also has to decide about what's left in `commerce-core` that isn
 
 - The null side of a safe call on something that can't be missing, such as a cart that disappears after it was found, a return its own order can't find, or the values of a product its family's view lists.
 - What the compiler adds: a default argument's bridge in an interface, such as `ProductRepository.findEvents`, an interface's default method, such as `StoredMapping.encode`, the getters of a private companion's values, one type of a `when` case naming several, parts of a function reference passed to `mapError`, `use`'s handling of an exception, as in `AvroCodec.historyOf`, and the hash branches of a `when` on a string, as in `AdminRouting.entityRef`.
+- Defaults that only the application's wiring uses, such as `OpenSearchConfig.index`, `S3Config.region` and `Topics.sweeper`, whose bridges the tests never call because they pass every argument.
+- Requests no store we run makes: `RequestSigner` signing a URL without a port or with a query, and `OpenSearchIndex.errorType` reading an answer that isn't JSON.
 - A line whose only failure is a bug, such as the failure of `POST /carts`, which can only be `CartAlreadyExists`. Its guard throws in the function the line calls, and JaCoCo counts a line only once that call returns, so the guard's test leaves the line missed.
 - Properties of errors that nothing reads, such as `ItemNotInCart.productId`.
 
@@ -77,7 +79,7 @@ The review step also has to decide about what's left in `commerce-core` that isn
 - [x] `commerce-core`: the services' guards and gaps
 - [x] `commerce-avro`: unknown types and the stored mappings' guards
 - [x] `commerce-http`: cursors, error mappings and the routes' gaps
-- [ ] `commerce-messaging`, `commerce-infrastructure`, `commerce-search`, `commerce-opensearch`, `commerce-s3`
+- [x] `commerce-messaging`, `commerce-infrastructure`, `commerce-search`, `commerce-opensearch`, `commerce-s3`
 - [ ] `commerce-kafka`: the repositories' guards, `KafkaEventLog`, the topologies, the sales report
 - [ ] `commerce-seed` and `commerce-app`, leaving out `main.kt`
 - [ ] Review what's left, and record each branch that can't be reached

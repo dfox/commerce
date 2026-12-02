@@ -18,6 +18,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.CancellationException
+import kotlin.test.assertFailsWith
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -221,6 +223,16 @@ class SubscriptionTest {
 
         coVerifyCalled { serviceLog.recordEvent(setAside) }
         coVerifyCalled { serviceLog.recordEvent(DeadLetterRecordFailed(at, "test", poison, failure)) }
+    }
+
+    @Test
+    fun `cancellation while recording a dead letter gets through`() = runBlocking {
+        val poison = record()
+        failing.add(poison.event.unwrap())
+        coEvery { consumer.retryLater(poison, "Refused") } returns EventDeadLettered(at, group = "test", poison, attempts = 3, lastError = "Refused")
+        polls(listOf(poison))
+
+        val _ = assertFailsWith<CancellationException> { subscription(deadLetters = { throw CancellationException("Stopped") }).runOnce() }
     }
 
     @Test

@@ -22,6 +22,13 @@ import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import io.dfox.commerce.domain.catalog.attribute.AttributeId
+import io.dfox.commerce.domain.catalog.family.ProductFamilyId
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseId
+import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import kotlin.uuid.Uuid
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -34,16 +41,22 @@ class TopicEntityEventsTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val products = mockk<EventLog<ProductEvent>>()
     private val carts = mockk<EventLog<CartEvent>>()
+    private val attributes = mockk<EventLog<AttributeEvent>>()
+    private val productFamilies = mockk<EventLog<ProductFamilyEvent>>()
+    private val showcases = mockk<EventLog<ShowcaseEvent>>()
+    private val checkouts = mockk<EventLog<CheckoutEvent>>()
+    private val orders = mockk<EventLog<OrderEvent>>()
+    private val reservations = mockk<EventLog<ReservationEvent>>()
     private val serviceLog = mockk<ServiceLog>(relaxed = true)
     private val entityEvents = TopicEntityEvents(
         products,
-        attributes = mockk<EventLog<AttributeEvent>>(),
-        productFamilies = mockk<EventLog<ProductFamilyEvent>>(),
-        showcases = mockk<EventLog<ShowcaseEvent>>(),
+        attributes,
+        productFamilies,
+        showcases,
         carts,
-        checkouts = mockk<EventLog<CheckoutEvent>>(),
-        orders = mockk<EventLog<OrderEvent>>(),
-        reservations = mockk<EventLog<ReservationEvent>>(),
+        checkouts,
+        orders,
+        reservations,
         serviceLog
     )
 
@@ -97,5 +110,23 @@ class TopicEntityEventsTest {
         every { carts.readAll(emptyList(), any()) } returns flowOf()
 
         assertEquals(emptyList(), entityEvents.findCartEvents(unknown))
+    }
+
+    @Test
+    fun `each kind of entity is read from its own topic`() = runBlocking {
+        val id = Uuid.random()
+        val logs = listOf(attributes, productFamilies, showcases, checkouts, orders, reservations)
+        logs.forEach { log ->
+            every { log.streamOfKey(id.toString()) } returns "stream-0"
+            every { log.readAll(emptyList(), any()) } returns flowOf()
+        }
+
+        assertEquals(emptyList(), entityEvents.findAttributeEvents(AttributeId(id)))
+        assertEquals(emptyList(), entityEvents.findProductFamilyEvents(ProductFamilyId(id)))
+        assertEquals(emptyList(), entityEvents.findShowcaseEvents(ShowcaseId(id)))
+        assertEquals(emptyList(), entityEvents.findCheckoutEvents(CheckoutId(id)))
+        assertEquals(emptyList(), entityEvents.findOrderEvents(OrderId(id)))
+        assertEquals(emptyList(), entityEvents.findReservationEvents(ReservationId(id)))
+        logs.forEach { log -> coVerifyCalled { log.readAll(emptyList(), any()) } }
     }
 }

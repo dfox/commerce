@@ -234,27 +234,4 @@ class Subscription<E : Any> private constructor(
                 e.toString()
             }
         }
-
-    /** Makes subscriptions in other ways than the constructor */
-    companion object {
-        /**
-         * Makes a subscription whose handler is given each record with its event, for a handler
-         * that keeps track of where it has got to in the log, so that it can pass over what it has
-         * done.
-         *
-         * @param name the consumer group's name
-         * @param log the log it reads
-         * @param serviceLog where a handler that throws, and a record set aside, are reported
-         * @param deadLetters where a record that keeps failing is recorded
-         * @param handle what to do with each record and its event, which must be safe to run twice
-         * @return the subscription
-         */
-        fun <E : Any> withRecords(
-            name: String,
-            log: EventLog<E>,
-            serviceLog: ServiceLog,
-            deadLetters: DeadLetterRecorder,
-            handle: suspend (LogRecord<E>, E) -> Result<Unit, ServiceError>
-        ): Subscription<E> = Subscription(name, log, serviceLog, deadLetters, 1.seconds, ::now, handle)
-    }
 }

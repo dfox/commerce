@@ -173,6 +173,26 @@ abstract class SearchIndexContract {
     }
 
     @Test
+    fun `a page that holds nothing is refused`() = runBlocking {
+        val _ = assertFailsWith<IllegalArgumentException> {
+            index.find("", BY_NAME, after = null, limit = 0)
+        }
+    }
+
+    @Test
+    fun `a place among the body matches of a query with no words finds nothing`() = runBlocking {
+        putAll(listOf(document("1"), document("2")))
+
+        val place = SearchCursor(SearchIndex.BODY_RANK, "key 1", "1")
+
+        listOf(false, true).forEach { grouped ->
+            val page = index.find("", BY_NAME, place, limit = 10, grouped = grouped)
+            assertEquals(emptyList(), page.ids)
+            assertNull(page.next)
+        }
+    }
+
+    @Test
     fun `a page that holds the last match exactly has no next`() = runBlocking {
         putAll(listOf(document("1"), document("2")))
 

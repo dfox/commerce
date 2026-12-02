@@ -6,6 +6,12 @@ import io.dfox.commerce.infrastructure.search.SearchIndexContract
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
@@ -59,6 +65,46 @@ class OpenSearchIndexTest : SearchIndexContract() {
         assertEquals(listOf("1"), index.find("bur", BY_NAME, after = null, limit = 10).ids)
         // French has no stemmer here, so a plural only matches a word that starts with it
         assertEquals(emptyList(), index.find("lampes", BY_NAME, after = null, limit = 10).ids)
+    }
+
+    @Test
+    fun `a document OpenSearch refuses fails the write`() = runBlocking {
+        val index = index(setOf(BY_NAME, BY_PRICE))
+        // Longer than a keyword can be, which OpenSearch refuses for that document alone
+        val tooLong = "a".repeat(40_000)
+
+        val error = assertFailsWith<IllegalStateException> {
+            index.put(SearchDocument("1", version = 0, emptyList(), emptyMap(), mapOf(BY_NAME to tooLong, BY_PRICE to "a")))
+        }
+
+        assertTrue(error.message.orEmpty().startsWith("OpenSearch refused documents"), error.message)
+    }
+
+    @Test
+    fun `an index OpenSearch won't make fails the request that needs it`() = runBlocking {
+        // An index's name can't have capitals
+        val index = openSearch(setOf(BY_NAME, BY_PRICE), "Test-${Uuid.random()}")
+
+        val error = assertFailsWith<IllegalStateException> { index.find("", BY_NAME, after = null, limit = 10) }
+
+        assertTrue(error.message.orEmpty().startsWith("OpenSearch couldn't make"), error.message)
+    }
+
+    @Test
+    fun `an answer OpenSearch gives as an error fails the request`() = runBlocking {
+        val name = "test-${Uuid.random()}"
+        val index = openSearch(setOf(BY_NAME, BY_PRICE), name)
+        val _ = index.find("", BY_NAME, after = null, limit = 10)
+        // Deleted behind the index's back, which has already made it, so it doesn't make it again
+        val deleted = HttpClient.newHttpClient().send(
+            HttpRequest.newBuilder(URI.create("${OpenSearchTestServer.url}/$name")).DELETE().build(),
+            HttpResponse.BodyHandlers.ofString()
+        )
+        assertEquals(200, deleted.statusCode())
+
+        val error = assertFailsWith<IllegalStateException> { index.find("", BY_NAME, after = null, limit = 10) }
+
+        assertTrue(error.message.orEmpty().startsWith("OpenSearch answered POST"), error.message)
     }
 
     private fun openSearch(sorts: Set<String>, name: String) =

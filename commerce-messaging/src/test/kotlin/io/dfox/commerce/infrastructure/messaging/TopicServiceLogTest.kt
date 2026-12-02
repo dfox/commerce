@@ -7,6 +7,8 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CancellationException
+import kotlin.test.assertFailsWith
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
@@ -42,5 +44,12 @@ class TopicServiceLogTest {
         serviceLog.recordError(CartRefused)
 
         assertEquals("CartRefused", record.captured.type)
+    }
+
+    @Test
+    fun `cancellation while publishing gets through`() = runBlocking {
+        coEvery { operations.publish(any()) } throws CancellationException("Stopped")
+
+        val _ = assertFailsWith<CancellationException> { serviceLog.recordError(CartRefused) }
     }
 }

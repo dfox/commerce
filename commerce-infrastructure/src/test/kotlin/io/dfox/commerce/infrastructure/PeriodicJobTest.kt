@@ -8,10 +8,13 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import kotlinx.coroutines.awaitCancellation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -74,5 +77,24 @@ class PeriodicJobTest {
 
         correlationIds.forEach { assertNotNull(it) }
         assertEquals(correlationIds.size, correlationIds.toSet().size)
+    }
+
+    @Test
+    fun `a run cancelled part way is neither reported nor timed as failed`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val serviceLog = RecordingServiceLog()
+        val meters = SimpleMeterRegistry()
+        val periodic = PeriodicJob("test", 1.milliseconds, serviceLog, meters = meters) {
+            started.complete(Unit)
+            awaitCancellation()
+        }
+
+        val job = periodic.launchIn(this)
+        withTimeout(10.seconds) { started.await() }
+        job.cancel()
+        job.join()
+
+        assertEquals(emptyList(), serviceLog.events)
+        assertNull(meters.find("commerce.jobs").tag("outcome", "failed").timer())
     }
 }

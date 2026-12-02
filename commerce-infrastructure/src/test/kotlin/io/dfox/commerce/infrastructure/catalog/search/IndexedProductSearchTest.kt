@@ -40,6 +40,8 @@ import io.mockk.slot
 import java.util.Locale
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.runBlocking
+import com.github.michaelbull.result.Err
+import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -485,5 +487,48 @@ class IndexedProductSearchTest {
         every { english.sorts } returns setOf("en")
 
         val _ = assertFailsWith<IllegalArgumentException> { searchOn(english) }
+    }
+
+    @Test
+    fun `an event for a product the copy does not have at all is tried again`() = runBlocking {
+        val (created, lamp) = product("LAMP-1", "Desk lamp")
+        coEvery { productRepository.findById(lamp.id) } returns null
+
+        assertEquals(emptyList(), indexed(created))
+        coVerifyCalled { serviceLog.recordError(ProductCopyBehind(lamp.id, 0)) }
+    }
+
+    @Test
+    fun `a product that joined a family the copy does not have yet is tried again`() = runBlocking {
+        coEvery { productRepository.findById(blackLead.id) } returns familyLead
+        coEvery { familyRepository.findById(family.id) } returns null
+
+        assertEquals(emptyList(), indexed(joined))
+        coVerifyCalled { serviceLog.recordError(ProductFamilyCopyBehind(family.id)) }
+    }
+
+    @Test
+    fun `an event for a family the copy does not have at all is tried again`() = runBlocking {
+        coEvery { familyRepository.findById(family.id) } returns null
+
+        assertEquals(emptyList(), indexedFamily(listed))
+        coVerifyCalled { serviceLog.recordError(ProductFamilyCopyBehind(family.id)) }
+    }
+
+    @Test
+    fun `a rebuild that meets a record it can't read is a bug`() = runBlocking {
+        val unreadable = LogRecord<ProductEvent>("products", position, "key", Err(EventDecodeFailed("Unknown event")), correlationId = null)
+        every { products.readAll(emptyList(), any()) } returns listOf(unreadable).asFlow()
+
+        val error = assertFailsWith<IllegalStateException> { search.rebuild() }
+
+        assertEquals("products $position can't be read: Unknown event", error.message)
+    }
+
+    @Test
+    fun `a value the index counts that no product could have is a bug`() = runBlocking {
+        coEvery { index.countFacets(ProductQuery.EVERY.text, emptyMap(), limit = 10) } returns mapOf(color.toString() to listOf(FacetCount(" ", 2)))
+
+        val _ = assertFailsWith<IllegalStateException> { search.countValues(ProductQuery.EVERY, ProductFilter.NONE, limit = 10) }
     }
 }
