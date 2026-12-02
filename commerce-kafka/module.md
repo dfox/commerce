@@ -16,13 +16,13 @@ How product families are saved, and their repository.
 
 # Package io.dfox.commerce.infrastructure.messaging.kafka.catalog.product
 
-How products are saved, each SKU unique, and their repository, and the sales report's topology.
+How products are saved, each SKU unique, and their repository.
 
 # Package io.dfox.commerce.infrastructure.messaging.kafka.catalog.showcase
 
 How showcases are saved, each name unique, and their repository.
 
-# Package io.dfox.commerce.infrastructure.messaging.kafka.Inventory
+# Package io.dfox.commerce.infrastructure.messaging.kafka.inventory
 
 How reservations and finished restocks are saved, and the repositories for them and for each product's stock.
 
@@ -32,7 +32,7 @@ The fake payment processor's calls on Kafka Streams, and how refunds' outcomes a
 
 # Package io.dfox.commerce.infrastructure.messaging.kafka.reporting
 
-How the sales report is keyed and read.
+The sales report's topology, which counts sales, and how the report is keyed and read.
 
 # Package io.dfox.commerce.infrastructure.messaging.kafka.sales.cart
 

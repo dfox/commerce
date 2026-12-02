@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka.Inventory
+package io.dfox.commerce.infrastructure.messaging.kafka.inventory
 
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok

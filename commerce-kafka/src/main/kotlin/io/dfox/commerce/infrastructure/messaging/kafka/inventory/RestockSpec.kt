@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka.Inventory
+package io.dfox.commerce.infrastructure.messaging.kafka.inventory
 
 import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
 import io.dfox.commerce.infrastructure.avro.InventoryAvro

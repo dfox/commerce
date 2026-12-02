@@ -2,7 +2,6 @@ package io.dfox.commerce.infrastructure.messaging.kafka.reporting
 
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.Page
-import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.ProductSalesTopology
 import io.dfox.commerce.service.reporting.ProductSalesCursor
 import io.dfox.commerce.service.reporting.SalesSummary
 import io.dfox.commerce.service.reporting.SoldProduct

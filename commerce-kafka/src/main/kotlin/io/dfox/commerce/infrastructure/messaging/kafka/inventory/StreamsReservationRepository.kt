@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka.Inventory
+package io.dfox.commerce.infrastructure.messaging.kafka.inventory
 
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -14,7 +14,7 @@ import io.dfox.commerce.domain.inventory.ReservationRepositoryError
 import io.dfox.commerce.domain.inventory.ReservationVersionConflict
 import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.infrastructure.messaging.kafka.CommandReply
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.ReservationSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.ReservationSpec
 import io.dfox.commerce.infrastructure.messaging.kafka.StateKeys
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import kotlin.time.Instant

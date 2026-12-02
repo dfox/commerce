@@ -3,7 +3,7 @@ package io.dfox.commerce.infrastructure.messaging.kafka
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.ProductSalesTopology
+import io.dfox.commerce.infrastructure.messaging.kafka.reporting.ProductSalesTopology
 import io.dfox.commerce.infrastructure.messaging.kafka.reporting.ReportKeys
 import io.dfox.commerce.infrastructure.messaging.kafka.reporting.ReportReads
 import io.dfox.commerce.service.reporting.ProductSalesCursor
@@ -60,7 +60,7 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * The sales report on Kafka Streams.
- * [ProductSalesTopology][io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.ProductSalesTopology]
+ * [ProductSalesTopology][io.dfox.commerce.infrastructure.messaging.kafka.reporting.ProductSalesTopology]
  * does the counting. This runs it, and answers reads from the report it writes, which every node
  * keeps a copy of.
  *

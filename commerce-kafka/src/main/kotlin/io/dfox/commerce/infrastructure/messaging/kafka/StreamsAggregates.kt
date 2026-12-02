@@ -8,8 +8,8 @@ import io.dfox.commerce.infrastructure.avro.ProcessorAnswer
 import io.dfox.commerce.infrastructure.avro.ProcessorCall
 import io.dfox.commerce.infrastructure.avro.RemoteAvro
 import io.dfox.commerce.infrastructure.messaging.CorrelationId
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.ReservationSpec
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.RestockSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.ReservationSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.RestockSpec
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.attribute.AttributeSpec
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.family.ProductFamilySpec
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.showcase.ShowcaseSpec

@@ -4,13 +4,13 @@ import io.dfox.commerce.infrastructure.messaging.kafka.catalog.attribute.Streams
 import io.dfox.commerce.infrastructure.messaging.kafka.sales.cart.StreamsCartRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.sales.checkout.StreamsCheckoutRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsDeadLetterRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsInventoryRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsInventoryRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.sales.order.StreamsOrderRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsPaymentProcessor
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.StreamsProductRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsRefundRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsReservationRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsRestockRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsReservationRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsRestockRepository
 
 // Each repository saved through the test's aggregates, as the application wires them
 

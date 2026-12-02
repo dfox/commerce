@@ -34,9 +34,9 @@ import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.published.OrderId
 import io.dfox.commerce.domain.sales.published.ReturnId
 import io.dfox.commerce.infrastructure.avro.ProcessorAnswer
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsInventoryRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsReservationRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsRestockRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsInventoryRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsReservationRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsRestockRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.attribute.StreamsAttributeRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.family.StreamsProductFamilyRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.StreamsProductRepository

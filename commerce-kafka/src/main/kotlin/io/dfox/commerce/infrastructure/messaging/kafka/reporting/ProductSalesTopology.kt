@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka.catalog.product
+package io.dfox.commerce.infrastructure.messaging.kafka.reporting
 
 import com.github.michaelbull.result.andThen
 import com.github.michaelbull.result.getOrThrow
@@ -13,7 +13,6 @@ import io.dfox.commerce.infrastructure.avro.AvroCodec
 import io.dfox.commerce.infrastructure.avro.SalesAvro
 import io.dfox.commerce.infrastructure.avro.StoredMoneyAvro
 import io.dfox.commerce.infrastructure.avro.StoredProductSalesLineAvro
-import io.dfox.commerce.infrastructure.messaging.kafka.reporting.ReportKeys
 import io.dfox.commerce.infrastructure.messaging.kafka.typeIn
 import io.dfox.commerce.service.reporting.ProductSales
 import io.dfox.commerce.service.reporting.ProductSalesLine

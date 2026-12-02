@@ -103,7 +103,7 @@ Some design rules are beyond what the compiler can check. `SourceRulesTest` uses
 - an event or error family doesn't extend its marker
 - anything outside infrastructure calls an aggregate's `restore`
 - a context's domain imports another context's packages other than its `published` one
-- a package doesn't match its directory
+- a package doesn't match its directory, or its name isn't lowercase, which a file system that ignores case, such as macOS's, would otherwise let through until a build on Linux
 - a module's tests use Kafka, OpenSearch, SeaweedFS or Testcontainers when the module doesn't implement them, outside the integrated suite
 
 Each failure names the line and says what to do instead. The rules read every module's code, most of which isn't on their classpath, so `commerce-app`'s test task lists every source file as an input, and a change to any of them runs the rules again.

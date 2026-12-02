@@ -1,8 +1,8 @@
 package io.dfox.commerce.infrastructure.inventory
 
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsInventoryRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsReservationRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsRestockRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsInventoryRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsReservationRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsRestockRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import io.dfox.commerce.service.inventory.Inventory
 

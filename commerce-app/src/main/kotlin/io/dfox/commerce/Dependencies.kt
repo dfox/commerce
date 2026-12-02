@@ -10,13 +10,13 @@ import io.dfox.commerce.infrastructure.messaging.kafka.catalog.showcase.StreamsS
 import io.dfox.commerce.infrastructure.messaging.kafka.sales.cart.StreamsCartRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.sales.checkout.StreamsCheckoutRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsDeadLetterRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsInventoryRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsInventoryRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.sales.order.StreamsOrderRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsPaymentProcessor
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.StreamsProductRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsRefundRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsReservationRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsRestockRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsReservationRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsRestockRepository
 import io.dfox.commerce.domain.sales.cart.CartRepository
 import io.dfox.commerce.domain.inventory.ReservationRepository
 import io.dfox.commerce.domain.inventory.RestockRepository

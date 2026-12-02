@@ -1,4 +1,4 @@
-package io.dfox.commerce.infrastructure.messaging.kafka.Inventory
+package io.dfox.commerce.infrastructure.messaging.kafka.inventory
 
 import io.dfox.commerce.domain.inventory.ActiveReservationExists
 import io.dfox.commerce.domain.inventory.Reservation

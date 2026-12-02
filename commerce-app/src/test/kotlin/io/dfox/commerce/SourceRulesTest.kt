@@ -248,6 +248,17 @@ class SourceRulesTest {
         Konsist.scopeFromProject().packages.assertTrue { it.hasMatchingPath }
     }
 
+    /**
+     * A file system that ignores case, such as macOS's by default, lets a package in a folder of
+     * another case through the rule above, until a build on Linux can't find it
+     */
+    @Test
+    fun `packages are lowercase`() {
+        Konsist.scopeFromProject().packages.assertTrue(additionalMessage = "Name the package, and its folder, in lowercase") { pkg ->
+            pkg.name == pkg.name.lowercase()
+        }
+    }
+
     /** The marker that this interface's package and name say it must extend, if it's a family and not a marker itself */
     private fun KoInterfaceDeclaration.marker() =
         FAMILIES.takeIf { families -> families.none { it.marker == name } }

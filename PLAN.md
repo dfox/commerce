@@ -410,14 +410,6 @@ The cart and availability only refresh after the user's own actions or on page l
 
 It may be because `commerce-app` applies the Ktor plugin and `commerce-http` the Node plugin, so each subproject gets its own plugin classpath *(inferred)*. Nothing has broken from it so far.
 
-#### #111. Two of `commerce-kafka`'s packages are misnamed
-
-**Open** · Build
-
-Inventory's Streams repositories and specs are in `infrastructure.messaging.kafka.Inventory`, in a folder of the same name, while every other package is lowercase. `SourceRulesTest` checks that a package matches its folder, but not its case. A case-insensitive file system, such as macOS's by default, hides a mismatch until a build on Linux. And `ProductSalesTopology`, which counts the sales report, is in `kafka.catalog.product`, while the report's keys and reads are in `kafka.reporting`, where the report belongs.
-
-**Direction.** Rename `Inventory` to `inventory`, folder and package together, add a Konsist rule that package names are lowercase, and move `ProductSalesTopology` to `kafka.reporting`.
-
 ### Documentation
 
 #### #108. Two documents each list every topic

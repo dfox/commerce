@@ -8,7 +8,7 @@ import io.dfox.commerce.infrastructure.avro.AvroCodec
 import io.dfox.commerce.infrastructure.avro.SalesAvro
 import io.dfox.commerce.infrastructure.messaging.EventConsumer
 import io.dfox.commerce.infrastructure.messaging.EventLog
-import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.ProductSalesTopology
+import io.dfox.commerce.infrastructure.messaging.kafka.reporting.ProductSalesTopology
 import io.dfox.commerce.infrastructure.messaging.kafka.reporting.ReportReads
 import io.dfox.commerce.service.reporting.ProductSalesCursor
 import io.dfox.commerce.service.reporting.ProductSalesReport

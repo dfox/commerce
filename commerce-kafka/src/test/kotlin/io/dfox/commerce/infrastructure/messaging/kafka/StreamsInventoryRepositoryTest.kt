@@ -20,9 +20,9 @@ import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsInventoryRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsReservationRepository
-import io.dfox.commerce.infrastructure.messaging.kafka.Inventory.StreamsRestockRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsInventoryRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsReservationRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsRestockRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
