@@ -10,7 +10,8 @@ import kotlin.reflect.KProperty
  *
  * @property name the property's name, as the API reports it
  */
-class Field<T> internal constructor(private val name: String) {
+@JvmInline
+value class Field<T> internal constructor(private val name: String) {
 
     /**
      * Says which property a check is about, by tagging its error with the property's name.
