@@ -412,6 +412,42 @@ class CheckoutServiceTest {
     }
 
     @Test
+    fun testStartThrowsWhenTheCartIsHeldByACheckoutThatDoesntExist() = runBlocking {
+        coEvery { cartRepository.findCart(cartId) } returns held
+
+        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+
+        assertEquals("Cart $cartId is held by checkout $checkoutId, which doesn't exist", error.message)
+    }
+
+    @Test
+    fun testStartThrowsWhenTheCartIsStillHeldByACompletedCheckout() = runBlocking {
+        coEvery { cartRepository.findCart(cartId) } returns held
+        coEvery { checkoutRepository.findById(checkoutId) } returns completing.completed()
+
+        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+
+        assertEquals("Checkout $checkoutId completed but still holds cart $cartId", error.message)
+    }
+
+    @Test
+    fun testStartThrowsWhenAnExpiredCheckoutsStockCantBeGivenBack() = runBlocking {
+        coEvery { cartRepository.findCart(cartId) } returns held
+        coEvery { checkoutRepository.findById(checkoutId) } returns started
+        time = afterExpiry
+        val refused = ReservationNotFound(reservationId)
+        coEvery { inventory.release(reservationId, afterExpiry) } returns Err(refused)
+
+        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+
+        assertEquals(
+            "Could not release $reservationId for ended checkout $checkoutId: $refused",
+            error.message
+        )
+        assertEquals(listOf<CheckoutEvent>(started.expire(afterExpiry).unwrap()), checkoutSaves)
+    }
+
+    @Test
     fun testFindActiveIsNullForACartWithoutACheckout() = runBlocking {
         assertNull(service.findActive(cartId).unwrap())
     }
