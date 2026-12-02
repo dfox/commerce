@@ -121,8 +121,38 @@ tasks.named<JacocoReport>("testCodeCoverageReport") {
     mustRunAfter(tasks.named("integrationTest"))
     executionData(fileTree(layout.buildDirectory.dir("jacoco")).include("integrationTest.exec"))
     val classes = classDirectories.from.toList()
-    // The collect overloads only pass their results on to the list version, which has the tests
     classDirectories.setFrom(
-        files(classes).asFileTree.matching { exclude("io/dfox/commerce/validation/CollectOverloadsKt*") }
+        files(classes).asFileTree.matching {
+            // The collect overloads only pass their results on to the list version, which has the tests
+            exclude("io/dfox/commerce/validation/CollectOverloadsKt*")
+            // main only reads the environment and starts the servers, which the integrated suite does through TestServers
+            exclude("io/dfox/commerce/MainKt*")
+        }
     )
+}
+
+// Fails when the report falls below what the tests reach, so a change can't quietly leave code
+// untested. It reads what the report does, so it runs after the integrated suite, as CI runs it.
+// Every line and branch still missed is one docs/operating/build-and-test.md#coverage explains,
+// and the thresholds sit a little under what's reached, since a few branches depend on timing,
+// such as two reads of a log at once.
+tasks.register<JacocoCoverageVerification>("testCodeCoverageVerification") {
+    val report = tasks.named<JacocoReport>("testCodeCoverageReport").get()
+    dependsOn(report.dependsOn)
+    mustRunAfter(tasks.named("integrationTest"))
+    executionData.from(report.executionData)
+    classDirectories.from(report.classDirectories)
+    sourceDirectories.from(report.sourceDirectories)
+    violationRules {
+        rule {
+            limit {
+                counter = "LINE"
+                minimum = "0.993".toBigDecimal()
+            }
+            limit {
+                counter = "BRANCH"
+                minimum = "0.940".toBigDecimal()
+            }
+        }
+    }
 }

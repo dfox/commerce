@@ -1,5 +1,5 @@
 # Runs every check, including the architecture rules and the frontend's tests, and then the whole
-# application's integrated suite, on each change
+# application's integrated suite and the coverage check, on each change
 name: Check
 
 on:
@@ -26,7 +26,8 @@ jobs:
           key: node-${{ hashFiles('commerce-http/build.gradle.kts', 'frontend/package-lock.json') }}
       # Gradle downloads Node and builds the frontend itself
       - run: ./gradlew check
-      # The whole application on Kafka, OpenSearch and SeaweedFS, which check leaves out
-      - run: ./gradlew integrationTest
+      # The whole application on Kafka, OpenSearch and SeaweedFS, which check leaves out, and then
+      # the coverage of every test so far, which needs the suite's
+      - run: ./gradlew integrationTest testCodeCoverageVerification
       # The API docs, which fail on a KDoc link that doesn't resolve, and which nothing else builds
       - run: ./gradlew :dokkaGenerate

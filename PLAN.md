@@ -37,68 +37,7 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
-### #91. Test coverage close to 100%
-
-**In progress** · Build, tests
-
-On 2026-11-17, `./gradlew integrationTest testCodeCoverageReport` measured 95.8% of lines and 79.3% of branches across every module. About 200 of the 397 lines missed are bug guards, the throws for states that should be impossible, and most of the missed branches are their conditions. 27 are the Avro mappings' `else -> unknown(record)`, 33 are `main.kt`, and about 140 are behaviour with no test, such as reading the dead letters' and sales report's cursors, some error mappings in the routes, the `Seeder`'s recovery and some of `KafkaEventLog`'s retries.
-
-**Decisions**
-
-- *2026-11-17:* Bug guards are tested. A test builds the impossible state and checks that it throws, using a small fake where a server would never give the answer.
-- *2026-11-17:* `main.kt` is left out of the report. It only reads the environment and starts the servers, which the integrated suite does through `TestServers`.
-- *2026-11-17:* Coverage is held by a verification task that CI runs after `integrationTest`, failing below the thresholds reached. `check` doesn't run it, since the report needs the integrated suite's results.
-- *2026-11-17:* Each test goes in the lowest module that has what it needs, as for any other test. A branch that no test can reach, such as one the Kotlin compiler adds, is recorded here with why, rather than tested.
-- *2026-12-02:* The properties of errors, service events and failures, which only Jackson reads as it writes them to the operations topic, are tested that way: an example of each, written as an operation, carries every property.
-- *2026-12-02:* What only a broker that misbehaves reaches stays recorded here, and testing against such a broker is an item of its own.
-
-**What's left**
-
-On 2026-12-02, leaving out `main.kt`, the report measured 99.4% of lines and 94.4% of branches: 63 lines and 191 branches missed. Each is one of these kinds, and none is behaviour a test could reach without a broken build, a broker that misbehaves, or a bug. These figures are what the coverage check's thresholds come from.
-
-Branches no input can reach, since the code before them already rules them out:
-
-- Each aggregate's `applyEvent` branch for its creation event, such as `CheckoutStarted` in `Checkout`, and `DeadLettered` and `ReservationRequested`. A creation event's sequence number is always 0, so the check that an event is the next one throws first.
-- `InventoryItem.heldFor` for an event that isn't about a hold. Only the cases for hold events call it.
-- `Money`'s check of the decimal places. Every factory and operation keeps the currency's places, and a private constructor and `copy` stop anything else.
-- `ProductAttributes`' check for an attribute with no values. `parse` drops them, and `withValues` only adds one value for each.
-- `Cart`'s check against `MAX_QUANTITY`, which is `Int.MAX_VALUE`, so no `Int` is over it.
-- `CheckoutService.endOwnCheckout`'s throw when the checkout can't end. This request has just started it, so it's active, and an active checkout can always end.
-- `DeadLetterService`'s refusal of a failed replay. The dead letter was found waiting a moment before, and only a closed one refuses.
-- `ProductFamilyService.stopListing`'s refusal to remove the product. It's only called for a product the family lists.
-- `EntityHistoryService`'s rebuilt version being null for anything but a cart. `replay` gives null only for no events, which is found first, and only a cart's history can end in nothing, once it expires.
-- Three of the `Seeder`'s throws: a product in no family that can't join one, each seed attribute being invalid, since they're `Fixtures`' own, and a placeholder that's on the product refusing to be removed.
-- The `else` of each union field read in `RemoteAvro` and `PaymentWebhookAvro.toPaymentError`, such as a refusal's error. A union only holds the records its schema names, so decoding fails before anything else could reach the mapping.
-- The null side of a safe call on something that can't be missing, such as a cart that disappears after it was found, a return its own order can't find, a checkout being paid for with no time it began, the values of a product its family's view lists, an envelope's level in `EventLogger`, or a capture's authorization in `FakeProcessorRules`.
-
-Guards that only a broken build, or the topology's own bug, reaches:
-
-- What the build ships: `Catalog`'s resource being missing, or a variant whose name doesn't give a value for each attribute, and `Starting`'s page being missing.
-- Records only the topology itself writes: a command without its request or type header, or that can't be read, in `AggregatesTopology`; a counted record without its position, in `ProductSalesTopology`; an authorization closed before it was held, in `PaymentCallsTopology`; and an aggregate's `apply` throwing `IllegalArgumentException`, which no `applyEvent` does.
-
-What only the running system reaches:
-
-- A broker that misbehaves, which #114 is for: a wait that runs out, as in `StreamsAggregates.await`, `StreamsProductSalesReport.await`, `KafkaCommandRunner.createTopics`, `KafkaConnection.createTopic` and `reset`, and `KafkaEventLog.read`; a Streams instance that stops as it starts, in `KafkaCommandRunner` and `StreamsProductSalesReport.open`; partitions a group takes away as lost, in `KafkaEventLog` and `KafkaSweeper`; a consumer woken while it's still running; and `KafkaEventLog.follow` starting again after a failure.
-- A check made again under a lock, which only a race between two nodes reaches, such as the second in `StreamsProductSalesReport.follow`.
-- Requests no store we run makes: `RequestSigner` signing a URL without a port or with a query, and `OpenSearchIndex.errorType` reading an answer that isn't JSON.
-- Defaults that only the application's wiring uses, such as `OpenSearchConfig.index`, `S3Config.region` and `Topics.sweeper`, whose bridges the tests never call because they pass every argument.
-
-What JaCoCo counts but no source line says:
-
-- What the compiler adds: a default argument's bridge in an interface, such as `ProductRepository.findEvents`, an interface's default method, such as `StoredMapping.encode`, the getters of a private companion's values, one type of a `when` case naming several, parts of a function reference passed to `mapError`, `use`'s handling of an exception, as in `AvroCodec.historyOf`, and the hash branches of a `when` on a string, as in `AdminRouting.entityRef`.
-- A line whose only failure is a bug, such as the failure of `POST /carts`, which can only be `CartAlreadyExists`. Its guard throws in the function the line calls, and JaCoCo counts a line only once that call returns, so the guard's test leaves the line missed.
-
-**Steps**
-
-- [x] `commerce-core`: the domain's guards and gaps
-- [x] `commerce-core`: the services' guards and gaps
-- [x] `commerce-avro`: unknown types and the stored mappings' guards
-- [x] `commerce-http`: cursors, error mappings and the routes' gaps
-- [x] `commerce-messaging`, `commerce-infrastructure`, `commerce-search`, `commerce-opensearch`, `commerce-s3`
-- [x] `commerce-kafka`: the repositories' guards, `KafkaEventLog`, the topologies, the sales report
-- [x] `commerce-seed` and `commerce-app`, leaving out `main.kt`
-- [x] Review what's left, and record each branch that can't be reached
-- [ ] Add the verification task and run it in CI, and describe it in `docs/operating/build-and-test.md#coverage`, then delete this item
+Nothing is in progress.
 
 ## Planned and proposed
 
@@ -296,7 +235,7 @@ A failing event is retried with a delay that doubles up to 30 seconds, and becom
 
 **Open** · Messaging, tests
 
-The tests run against a Kafka that always answers, so what the code does when it doesn't is never run. That includes a wait that runs out, such as a save waiting for its reply, a Streams instance that stops as it starts, a group taking partitions away as lost, and a follower starting again after a failure. Each is written to fail loudly or recover, but a mistake in one would only show in production, during an outage. #91 lists each place.
+The tests run against a Kafka that always answers, so what the code does when it doesn't is never run. That includes a wait that runs out, such as a save waiting for its reply, a Streams instance that stops as it starts, a group taking partitions away as lost, and a follower starting again after a failure. Each is written to fail loudly or recover, but a mistake in one would only show in production, during an outage. [Coverage](docs/operating/build-and-test.md#coverage) explains what the tests leave out.
 
 **Direction.** A proxy between the tests and the broker that can drop or delay its traffic, such as Toxiproxy in a container beside Kafka's, would let a test in `commerce-kafka` cut the broker off part way through and check what each does.
 
