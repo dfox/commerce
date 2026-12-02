@@ -248,6 +248,7 @@ class StreamsProductSalesReport(
             }
         }
 
+    /** Waits until [generation]'s report holds the mark that its rebuild caught up */
     private suspend fun awaitReady(generation: Generation) =
         await("generation ${generation.number} to be ready") { generation.report().get(ReportKeys.READY) != null }
 
@@ -262,6 +263,7 @@ class StreamsProductSalesReport(
         }
     }
 
+    /** What the sales have come to, as [generation] counts them */
     private fun summaryOf(generation: Generation): SalesSummary = ReportReads.summaryOf(generation.report())
 
     /** The generation the nodes read, as the last rebuild recorded it, or null if there's been none */
@@ -325,8 +327,10 @@ class StreamsProductSalesReport(
         }
     }
 
+    /** The name of the topic that [generation] keeps its counts in */
     private fun reportTopicOf(generation: Int) = "${config.prefix}$REPORT_TOPIC.$generation"
 
+    /** How [generation]'s Streams application is configured, with an ID and state of its own */
     private fun propertiesOf(generation: Int): Properties =
         Properties().apply {
             putAll(

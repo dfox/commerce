@@ -23,3 +23,10 @@ dependencies {
     // Ktor's client logs through SLF4J, and the script reports what matters itself
     runtimeOnly(libs.slf4j.nop)
 }
+
+dokka {
+    dokkaSourceSets.configureEach {
+        // Every declaration is documented, so one without KDoc fails the API docs
+        reportUndocumented = true
+    }
+}

@@ -33,6 +33,7 @@ enum class Outcome {
     /** The checkout was refused, such as when stock ran out since the cart was filled */
     CHECKOUT_REFUSED,
 
+    /** Cancelled the checkout */
     CANCELLED,
 
     /** Left with the checkout open, which expires with its stock after 10 minutes */
@@ -41,6 +42,7 @@ enum class Outcome {
     /** Every card they tried was declined, and they gave up */
     GAVE_UP,
 
+    /** Paid with the first card they tried */
     PAID,
 
     /** Paid with another card after one was declined */
@@ -54,8 +56,12 @@ enum class Outcome {
 }
 
 /**
- * How a visit ended, with the [paid] total if it was paid for, and the [failure] if it failed. A
- * visit can have both, when a request after the payment failed, and the payment still counts.
+ * How a visit ended. A visit can have both a [paid] total and a [failure], when a request after
+ * the payment failed, and the payment still counts.
+ *
+ * @property outcome how it ended
+ * @property paid the total, if it was paid for
+ * @property failure what failed, if anything did
  */
 data class Visit(val outcome: Outcome, val paid: BigDecimal? = null, val failure: Refusal? = null)
 
@@ -67,9 +73,19 @@ data class Visit(val outcome: Outcome, val paid: BigDecimal? = null, val failure
  * seeded run reads for the same times too. A refusal a page would show them, such as a product
  * that sold out, doesn't change the plan, and anything a page would never show, such as a 500,
  * ends the visit as failed.
+ *
+ * @param shop the shop's API, as this shopper uses it
+ * @param plan what they'll do
+ * @param random how long they read each page
+ * @param pause how much to scale the time they read each page, where 1 is about a person's
  */
 class Shopper(private val shop: Shop, private val plan: Plan, private val random: Random, private val pause: Double) {
 
+    /**
+     * Visits the shop as the plan says.
+     *
+     * @return how the visit ended
+     */
     suspend fun visit(): Visit =
         browse()
             .mapError(::failed)
@@ -79,7 +95,10 @@ class Shopper(private val shop: Shop, private val plan: Plan, private val random
                 failure = { ended -> ended }
             )
 
-    /** Checks out [cart], if there's anything in it and the plan doesn't leave it, and ends the visit as the plan says */
+    /**
+     * Checks out [cart], if there's anything in it and the plan doesn't leave it, and ends the
+     * visit as the plan says.
+     */
     private suspend fun checkOut(cart: Cart): Visit {
         if (cart.items.isEmpty()) {
             return Visit(Outcome.FOUND_NOTHING)
@@ -94,6 +113,7 @@ class Shopper(private val shop: Shop, private val plan: Plan, private val random
         )
     }
 
+    /** Ends the visit at [checkout] as the plan says */
     private suspend fun end(checkout: Checkout): Visit =
         when (val ending = plan.ending) {
             Plan.Ending.Cancel -> shop.cancel(checkout.id).getError()?.let(::failed) ?: Visit(Outcome.CANCELLED)
@@ -155,7 +175,10 @@ class Shopper(private val shop: Shop, private val plan: Plan, private val random
         cart
     }
 
-    /** The cart this gives, or [cart] as it was if the shop refused the change as a conflict. Any other refusal ends the visit. */
+    /**
+     * The cart this gives, or [cart] as it was if the shop refused the change as a conflict. Any
+     * other refusal ends the visit.
+     */
     private fun Result<Cart, Refusal>.orUnchanged(cart: Cart): Result<Cart, Visit> =
         orElse { refusal -> if (refusal.status == CONFLICT) Ok(cart) else Err(failed(refusal)) }
 
@@ -230,9 +253,12 @@ class Shopper(private val shop: Shop, private val plan: Plan, private val random
         }
     }
 
+    /** A visit that failed with [refusal], having [paid] that total, if it paid */
     private fun failed(refusal: Refusal, paid: BigDecimal? = null): Visit = Visit(Outcome.FAILED, paid, refusal)
 
+    /** The cards shoppers pay with, how long they read each page, and the answers they look for */
     companion object {
+        /** The card that's never declined */
         const val GOOD = "pm_card_visa"
 
         /** Every card that's declined, and one the processor doesn't know */

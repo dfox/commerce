@@ -10,22 +10,32 @@ import kotlin.io.path.writeText
  * Generated product images in [directory], which `generate-images.sh` draws from a prompt for each
  * product. The seeder writes the prompts to `prompts/<sku>`, and the script draws each one it has
  * no image for yet into `images/<sku>.png`, which the next seed uses as the product's photo.
+ *
+ * @param directory where the prompts and images are
  */
 class GeneratedImages(private val directory: Path) {
 
-    /** The generated image for [sku], or null if there isn't one yet */
+    /**
+     * Reads the generated image for a product.
+     *
+     * @param sku the product's SKU
+     * @return the image, or null if there isn't one yet
+     */
     fun imageFor(sku: String): ByteArray? =
         directory.resolve("images/$sku.png").takeIf { image -> image.exists() }?.readBytes()
 
     /**
-     * Writes the prompt that the script draws [product]'s image from: what the product is, then
-     * [STYLE], so that every product looks as if it was photographed for the same shop
+     * Writes the prompt that the script draws a product's image from: what the product is, then [STYLE],
+     * so that every product looks as if it was photographed for the same shop.
+     *
+     * @param product the product
      */
     fun writePrompt(product: FixtureProduct) {
         val prompts = directory.resolve("prompts").createDirectories()
         prompts.resolve(product.sku).writeText(promptFor(product))
     }
 
+    /** How a product's image is described */
     companion object {
         /**
          * The shop's look: its photos sit on a light grey like the theme's surface colour, with
@@ -39,8 +49,11 @@ class GeneratedImages(private val directory: Path) {
                 "No text, no logos, no people, no other objects."
 
         /**
-         * The prompt for [product]. The description says what it's like, but its jokes aren't
+         * Describes a product for an image model. The description says what it's like, but its jokes aren't
          * meant to be drawn, so the name comes first, as what the photograph is of.
+         *
+         * @param product the product
+         * @return the prompt
          */
         fun promptFor(product: FixtureProduct): String =
             "Studio product photograph of ${product.name}. ${product.description} $STYLE"

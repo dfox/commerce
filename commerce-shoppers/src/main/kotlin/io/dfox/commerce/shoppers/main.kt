@@ -11,8 +11,11 @@ import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Runs shoppers against the shop that `--target` names, prints what happened, and exits with 1
- * if the shop didn't add up at the end or couldn't be reached, so a script can tell
+ * Runs shoppers against the shop that `--target` names, prints what happened, and exits with 1 if
+ * the shop didn't add up at the end or couldn't be reached, so a script can tell, or with 2 if the
+ * arguments don't make a run.
+ *
+ * @param args the options, as [Settings.USAGE] describes them
  */
 fun main(args: Array<String>) {
     val settings = Settings.parse(args.toList()).getOrElse { invalid ->

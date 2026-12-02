@@ -13,14 +13,29 @@ import com.fasterxml.jackson.module.kotlin.readValue
  * Tests don't seed it, so they start quickly.
  */
 object Catalog {
-    /** [featured] are the SKUs the home page's showcase starts with, in order */
+    /**
+     * What `catalog.json` holds.
+     *
+     * @property products its base products
+     * @property featured the SKUs the home page's showcase starts with, in order
+     */
     internal data class CatalogFile(val products: List<CatalogProduct>, val featured: List<String> = emptyList())
 
     /**
-     * [stock] is for a product with no variants, and null means it has none. [variantAttributes]
-     * are the keys of the attributes that a variant's name gives values for, in order, so a name
-     * such as "White, Size S" is a color then a size, which is "S" without its attribute's name.
-     * Every base with variants has at least one, since they're in a family that differs by them.
+     * A base product, as `catalog.json` lists it.
+     *
+     * @property sku its SKU, which its variants' start with
+     * @property name its name in English
+     * @property description its description in English
+     * @property spanishName its name in Spanish
+     * @property spanishDescription its description in Spanish
+     * @property priceMinorUnits its price in cents
+     * @property stock the stock it starts with, for a product with no variants, or null for none
+     * @property variantAttributes the keys of the attributes that a variant's name gives values for, in
+     * order, so a name such as "White, Size S" is a color then a size, which is "S" without its
+     * attribute's name. Every base with variants has at least one, since they're in a family that
+     * differs by them.
+     * @property variants its variants, which are each seeded as a product
      */
     internal data class CatalogProduct(
         val sku: String,
@@ -34,7 +49,15 @@ object Catalog {
         val variants: List<CatalogVariant> = emptyList()
     )
 
-    /** [priceMinorUnits] is null where the variant costs what its base does */
+    /**
+     * A variant of a base product, as `catalog.json` lists it.
+     *
+     * @property sku what follows the base's SKU in its own
+     * @property name what follows the base's name in English, which gives its values
+     * @property spanishName what follows the base's name in Spanish
+     * @property priceMinorUnits its price in cents, or null where it costs what its base does
+     * @property stock the stock it starts with, or null for none
+     */
     internal data class CatalogVariant(
         val sku: String,
         val name: String,
@@ -46,8 +69,9 @@ object Catalog {
     private const val RESOURCE = "/catalog.json"
 
     /**
-     * Every product in the catalog, with the stock each starts with
+     * Reads every product in the catalog.
      *
+     * @return the products, with the stock each starts with, the showcase's and the families
      * @throws IllegalStateException if the resource is missing, since it's part of the build
      */
     fun load(): Seed {
@@ -75,6 +99,7 @@ object Catalog {
             productSkus = base.variants.map { variant -> skuOf(base, variant) }
         )
 
+    /** The SKU of [base]'s [variant], which is the base's followed by the variant's */
     private fun skuOf(base: CatalogProduct, variant: CatalogVariant) = "${base.sku}-${variant.sku}"
 
     /** [base] as it's sold: itself if it has no variants, or else one product for each variant */
@@ -106,9 +131,9 @@ object Catalog {
         }
 
     /**
-     * The values [variant]'s name gives for [base]'s variant attributes
-     *
-     * @throws IllegalStateException if there are none, or the name has a different number of parts, since the catalog is part of the build
+     * The values [variant]'s name gives for [base]'s variant attributes. It throws an
+     * [IllegalStateException] if there are none, or the name has a different number of parts, since the
+     * catalog is part of the build.
      */
     private fun attributesOf(base: CatalogProduct, variant: CatalogVariant): Map<String, List<String>> {
         if (base.variantAttributes.isEmpty()) {

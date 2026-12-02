@@ -40,6 +40,20 @@ import kotlin.uuid.toKotlinUuid
 /**
  * Seeds the shop with [seed], through the repositories, using the same events as anything else.
  * Seed data is part of the build, so a fixture the domain refuses is a bug, and throws.
+ *
+ * @param attributeRepository where attributes are saved
+ * @param productRepository where products are saved
+ * @param productFamilyRepository where families are saved
+ * @param showcaseRepository where the home page's showcase is saved
+ * @param inventory where stock is received
+ * @param photoStore where photos' files are kept, which only their products' events name
+ * @param productSearch the product search, built once the products are seeded, since a new index
+ * holds nothing
+ * @param sweeper says whether this node is the one that sweeps, which seeds
+ * @param seed what the shop starts with, which is only the small shop unless the caller asks for more
+ * @param generatedImages where the products' generated images are, if there are any, or else every
+ * photo is a placeholder
+ * @param clock the time, which each event is made at
  */
 class Seeder(
     private val attributeRepository: AttributeRepository,
@@ -47,14 +61,10 @@ class Seeder(
     private val productFamilyRepository: ProductFamilyRepository,
     private val showcaseRepository: ShowcaseRepository,
     private val inventory: Inventory,
-    // Where photos' files are kept, which only their products' events name
     private val photoStore: PhotoStore,
-    // Built once the products are seeded, since a new index holds nothing
     private val productSearch: IndexedProductSearch,
     private val sweeper: Sweeper,
-    // What the shop starts with, which is only the small shop unless the caller asks for more
     private val seed: Seed = Fixtures.seed,
-    // Where the products' generated images are, if there are any, or else every photo is a placeholder
     private val generatedImages: GeneratedImages? = null,
     private val clock: () -> Instant = ::now
 ) {
@@ -69,14 +79,15 @@ class Seeder(
      * job does, so a node that takes over the sweeping finishes a seed that stopped part way, such
      * as when the node seeding a first start went. Everything is saved in its topic, so a later
      * seed finds the data already there: a product whose SKU or ID is taken was seeded before, and
-     * is passed over, as is one in a family, and a photo that's stored, or a product that has it, isn't stored or added
-     * again. Its stock is received only if it has never had any, which the product's task
-     * checks as it runs the command, so a seed can be repeated, even by two nodes at once, without
-     * receiving it twice. The others read what's saved, from their own copy of every aggregate.
+     * is passed over, as is one in a family, and a photo that's stored, or a product that has it,
+     * isn't stored or added again. Its stock is received only if it has never had any, which the
+     * product's task checks as it runs the command, so a seed can be repeated, even by two nodes at
+     * once, without receiving it twice. The others read what's saved, from their own copy of every
+     * aggregate.
      *
      * A node that stops sweeping part way through stops seeding, and seeds again if it becomes the
-     * sweeper again. The subscriptions start once the first call returns, since the search is
-     * built before its subscription runs.
+     * sweeper again. The subscriptions start once the first call returns, since the search is built
+     * before its subscription runs.
      */
     suspend fun seedShop() {
         if (!sweeper.sweepsHere()) {
@@ -106,6 +117,7 @@ class Seeder(
         seededAsSweeper = true
     }
 
+    /** Builds the product search from every product, if it's new */
     private suspend fun seedSearch() {
         // A new search index holds nothing, but its subscription carries on from where it got
         // to, so it's built from every product before it starts, by one node, which also takes
@@ -192,7 +204,10 @@ class Seeder(
         return listed
     }
 
-    /** Saves [event], a change to [family], and returns the family it makes, or null if it met a version conflict */
+    /**
+     * Saves [event], a change to [family], and returns the family it makes, or null if it met a
+     * version conflict.
+     */
     private suspend fun saveFamilyChange(family: ProductFamily, event: ProductFamilyEvent): ProductFamily? =
         productFamilyRepository.save(event).map { family.applyEvent(event) }.getOrElse { error ->
             if (error !is ProductFamilyVersionConflict) {
@@ -302,7 +317,10 @@ class Seeder(
         }
     }
 
-    /** Saves [event], a change to [product]'s photos, and returns the product it makes, or null if it met a version conflict */
+    /**
+     * Saves [event], a change to [product]'s photos, and returns the product it makes, or null if
+     * it met a version conflict.
+     */
     private suspend fun savePhotoChange(product: Product, event: ProductEvent): Product? =
         productRepository.save(event).map { product.applyEvent(event) }.getOrElse { error ->
             if (error !is ProductVersionConflict) {
@@ -311,8 +329,12 @@ class Seeder(
             null
         }
 
+    /** The ID of [product]'s placeholder photo */
     private fun placeholderIdOf(product: Product) = photoIdOf("photo:${product.sku}".toByteArray())
 
-    // A seed photo's ID comes from what it is, so a later seed, or another node's, finds the same one
+    /**
+     * The ID of a seed photo, which comes from [key], what it is, so a later seed, or another node's,
+     * finds the same one
+     */
     private fun photoIdOf(key: ByteArray) = PhotoId(UUID.nameUUIDFromBytes(key).toKotlinUuid())
 }

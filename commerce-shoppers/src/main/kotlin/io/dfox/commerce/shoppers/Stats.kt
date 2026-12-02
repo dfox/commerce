@@ -19,7 +19,14 @@ class Stats {
     // Each step of a ramp's, in order, from the step that was current when each was recorded
     private val steps = mutableListOf<MutableMap<String, Samples>>(mutableMapOf())
 
-    /** Every request is also recorded under [ALL], so a report can say how the requests went as a whole */
+    /**
+     * Records one request. Every request is also recorded under [ALL], so a report can say how the
+     * requests went as a whole.
+     *
+     * @param route the route, such as `POST /cart/{id}/items`
+     * @param elapsed how long it took
+     * @param status the answer's status, or 0 if none came
+     */
     fun record(route: String, elapsed: Duration, status: Int) {
         synchronized(lock) {
             listOf(run, interval, steps.last()).forEach { samples ->
@@ -34,11 +41,19 @@ class Stats {
         synchronized(lock) { steps.add(mutableMapOf()) }
     }
 
-    /** Each step's times for every route, in order */
+    /**
+     * Reads how each step of a ramp went.
+     *
+     * @return each step's times for every route, in order
+     */
     fun steps(): List<List<RouteTimes>> =
         synchronized(lock) { steps.map { step -> step.map { (route, samples) -> samples.times(route) } } }
 
-    /** Each route's times since the last call, and starts counting again */
+    /**
+     * Reads how the requests since the last call went, and starts counting again.
+     *
+     * @return each route's times since the last call
+     */
     fun takeInterval(): List<RouteTimes> =
         synchronized(lock) {
             val taken = interval
@@ -46,7 +61,11 @@ class Stats {
             taken
         }.map { (route, samples) -> samples.times(route) }
 
-    /** Each route's times over the whole run */
+    /**
+     * Reads how the whole run went.
+     *
+     * @return each route's times over the run
+     */
     fun run(): List<RouteTimes> = synchronized(lock) { run.map { (route, samples) -> samples.times(route) } }
 
     /** One route's answers, which only [Stats] adds to, under its lock */
@@ -55,6 +74,12 @@ class Stats {
         private var size = 0
         private val statuses = mutableMapOf<Int, Int>()
 
+        /**
+         * Adds one request.
+         *
+         * @param elapsed how long it took
+         * @param status the answer's status, or 0 if none came
+         */
         fun add(elapsed: Duration, status: Int) {
             if (size == nanos.size) {
                 nanos = nanos.copyOf(size * 2)
@@ -64,7 +89,13 @@ class Stats {
             statuses[status] = (statuses[status] ?: 0) + 1
         }
 
-        // Read under the lock, so the copy is what was recorded so far
+        /**
+         * Reads the times recorded so far. It's read under the lock, so the copy is what was recorded so
+         * far.
+         *
+         * @param route the route they're for
+         * @return the route's times
+         */
         fun times(route: String): RouteTimes {
             val sorted = nanos.copyOf(size).apply { sort() }
             return RouteTimes(
@@ -79,11 +110,18 @@ class Stats {
         }
     }
 
+    /** The route every request is recorded under too, and how a percentile is read */
     companion object {
         /** The route that every request is recorded under too */
         const val ALL = "all requests"
 
-        /** The time that [percent] of [sorted] took at most, by the nearest rank, or zero if there are none */
+        /**
+         * Finds the time that a share of requests took at most, by the nearest rank.
+         *
+         * @param sorted each request's time in nanoseconds, in order
+         * @param percent the share, out of 100
+         * @return the time, or zero if there are none
+         */
         fun percentile(sorted: LongArray, percent: Int): Duration {
             if (sorted.isEmpty()) {
                 return Duration.ZERO
@@ -95,8 +133,15 @@ class Stats {
 }
 
 /**
- * How [count] requests to [route] went: how many had each status, and how long they took at the
- * 50th, 95th and 99th percentiles, and at most
+ * How requests to a route went.
+ *
+ * @property route the route
+ * @property count how many requests there were
+ * @property statuses how many had each status
+ * @property p50 how long half of them took at most
+ * @property p95 how long 95% of them took at most
+ * @property p99 how long 99% of them took at most
+ * @property max how long the slowest took
  */
 data class RouteTimes(
     val route: String,
@@ -107,7 +152,10 @@ data class RouteTimes(
     val p99: Duration,
     val max: Duration
 ) {
-    /** Answers that mean something went wrong, rather than the shop refusing a request: a 5xx, or none at all */
+    /**
+     * Answers that mean something went wrong, rather than the shop refusing a request: a 5xx, or
+     * none at all.
+     */
     val errors: Int
         get() = statuses.filterKeys { it == 0 || it >= 500 }.values.sum()
 }

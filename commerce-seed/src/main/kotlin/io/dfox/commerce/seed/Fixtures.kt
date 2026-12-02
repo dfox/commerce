@@ -8,23 +8,35 @@ import java.util.*
 import kotlin.uuid.toKotlinUuid
 
 /**
- * An attribute to seed, which seed products name by [key]. Its ID comes from [key], so a later
- * start, or another node, seeding it again finds it's there already, as a product is found by its
- * SKU.
+ * An attribute to seed. Its ID comes from [key], so a later start, or another node, seeding it again
+ * finds it's there already, as a product is found by its SKU.
+ *
+ * @property key what seed products name it by
+ * @property name its name in English
+ * @property spanishName its name in Spanish
  */
 class FixtureAttribute(val key: String, val name: String, val spanishName: String) {
+    /** Its ID, which comes from [key] */
     val id: AttributeId
         get() = AttributeId(UUID.nameUUIDFromBytes("attribute:$key".toByteArray()).toKotlinUuid())
 
+    /** Its name in each language, by language tag */
     val names: Map<String, String>
         get() = mapOf("en" to name, "es" to spanishName)
 }
 
 /**
  * A product to seed. It has no ID of its own, since the catalog chooses one when it's seeded, to
- * keep it with any other product with the same SKU. [attributes] are its values by each
- * attribute's key, and every product is in the department its SKU starts with as well. Its photo
- * is a placeholder drawn from its SKU by [PlaceholderPhotos].
+ * keep it with any other product with the same SKU. Every product is in the department its SKU starts
+ * with as well. Its photo is a placeholder drawn from its SKU by [PlaceholderPhotos].
+ *
+ * @property sku the code the shop will know it by
+ * @property name its name in English
+ * @property description its description in English
+ * @property spanishName its name in Spanish
+ * @property spanishDescription its description in Spanish
+ * @property priceMinorUnits its price in cents
+ * @param attributes its values by each attribute's key
  */
 class FixtureProduct(
     val sku: String,
@@ -35,6 +47,7 @@ class FixtureProduct(
     val priceMinorUnits: Long,
     private val attributes: Map<String, List<String>> = emptyMap()
 ) {
+    /** Its text in each language, by language tag */
     val texts: Map<String, ProductTextInput>
         get() = mapOf(
             "en" to ProductTextInput(name, description),
@@ -51,9 +64,13 @@ class FixtureProduct(
 }
 
 /**
- * A family to seed, of the products with [productSkus], which differ by the attributes with
- * [attributeKeys]. Its ID comes from [sku], which its products' SKUs start with, so a later start,
- * or another node, finds it there already, as it does an attribute.
+ * A family to seed. Its ID comes from [sku], so a later start, or another node, finds it there
+ * already, as it does an attribute.
+ *
+ * @property sku what its products' SKUs start with
+ * @property texts its text in each language, by language tag
+ * @property attributeKeys the keys of the attributes its products differ by
+ * @property productSkus its products' SKUs
  */
 class FixtureFamily(
     val sku: String,
@@ -61,17 +78,22 @@ class FixtureFamily(
     val attributeKeys: List<String>,
     val productSkus: List<String>
 ) {
+    /** Its ID, which comes from [sku] */
     val id: ProductFamilyId
         get() = ProductFamilyId(UUID.nameUUIDFromBytes("family:$sku".toByteArray()).toKotlinUuid())
 
+    /** The IDs of the attributes its products differ by */
     val attributes: List<AttributeId>
         get() = attributeKeys.map { key -> Fixtures.attribute(key).id }
 }
 
 /**
- * Products to seed, and the stock each starts with. A product with no stock listed has none.
- * [featuredSkus] are the products the home page's showcase starts with, in order, and [families]
- * are those that some of the products are in.
+ * Products to seed, and the stock each starts with.
+ *
+ * @property products the products
+ * @property stockBySku the stock each starts with, by SKU, where a product that isn't listed has none
+ * @property featuredSkus the products the home page's showcase starts with, in order
+ * @property families the families that some of the products are in
  */
 class Seed(
     val products: List<FixtureProduct>,
@@ -79,8 +101,14 @@ class Seed(
     val featuredSkus: List<String> = emptyList(),
     val families: List<FixtureFamily> = emptyList()
 ) {
-    // The other seed's featured products take this one's place, since together they could be more than a showcase holds
-    operator fun plus(other: Seed) =
+    /**
+     * Adds another seed's products to this one's. The other seed's featured products take this one's
+     * place, since together they could be more than a showcase holds.
+     *
+     * @param other the other seed
+     * @return both seeds' products, stock and families
+     */
+    operator fun plus(other: Seed): Seed =
         Seed(
             products + other.products,
             stockBySku + other.stockBySku,
@@ -110,6 +138,7 @@ object Fixtures {
         "OUT-4003" to 35
     )
 
+    /** The small shop's products */
     val products = listOf(
         FixtureProduct(
             sku = "KIT-1001",
@@ -212,9 +241,11 @@ object Fixtures {
     /** Products in stock, so a test can add the one it finds first to a cart */
     val featuredSkus = listOf("KIT-1001", "HOM-2001", "OFF-3001")
 
+    /** The small shop, which tests seed */
     val seed: Seed
         get() = Seed(products, stockBySku, featuredSkus)
 
+    /** The key of the attribute every product has, from its SKU's prefix */
     const val DEPARTMENT = "department"
 
     /** Every attribute seed products can have, which are all seeded, whether a product has them or not */
@@ -249,8 +280,10 @@ object Fixtures {
     )
 
     /**
-     * The attribute [key] names
+     * Finds an attribute to seed.
      *
+     * @param key what seed products name it by
+     * @return the attribute
      * @throws IllegalArgumentException if no attribute has it, since seed data is part of the build
      */
     fun attribute(key: String): FixtureAttribute =

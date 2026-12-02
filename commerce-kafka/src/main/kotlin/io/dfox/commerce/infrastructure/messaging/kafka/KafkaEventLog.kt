@@ -281,7 +281,11 @@ internal class KafkaEventLog<E : Any>(
                 )
         }
 
-    // A consumer may be used by one thread at a time, which a dispatcher limited to one gives it
+    /**
+     * Reads the topic from [recent] records before each partition's end, and then each new record, until
+     * its collector goes. A consumer may be used by one thread at a time, which a dispatcher limited to
+     * one gives it.
+     */
     private fun followOnce(recent: Int): Flow<LogRecord<E>> =
         flow {
             connection.consumer(group = null).use { consumer ->
@@ -323,6 +327,7 @@ internal class KafkaEventLog<E : Any>(
             correlationId = correlationIdIn(record.headers())
         )
 
+    /** The event in [record], or why it can't be read */
     private fun decode(record: ConsumerRecord<String, ByteArray>): Result<E, EventDecodeFailed> =
         try {
             record.value()
@@ -567,6 +572,7 @@ internal class KafkaEventLog<E : Any>(
         private fun backoff(attempts: Int): Duration =
             (retryDelay * (1 shl (attempts - 1).coerceIn(0, 20))).coerceAtMost(maxRetryDelay)
 
+        /** The partition and offset of [record], which must be one of this topic's */
         private fun positionOf(record: LogRecord<E>): Pair<TopicPartition, Long> {
             val position = record.position as? PartitionOffset
                 ?: throw IllegalStateException("${record.position} isn't a position in $name")

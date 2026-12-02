@@ -37,6 +37,12 @@ import sun.misc.Signal
 import kotlin.io.path.Path
 import kotlin.time.Duration.Companion.seconds
 
+/**
+ * Runs a node on the servers the environment names, with its metrics on a port of their own, until
+ * the process is told to stop.
+ *
+ * @param args ignored, since the environment configures the node
+ */
 fun main(args: Array<String>) {
     // First, so that it sees every coroutine
     val probes = System.getenv("COMMERCE_DEBUG_PROBES") != null
@@ -85,12 +91,22 @@ fun main(args: Array<String>) {
     metrics.stop()
 }
 
-/** A node's HTTP server and everything it serves, wired together, which [start] starts */
+/**
+ * A node's HTTP server and everything it serves, wired together, which [start] starts.
+ *
+ * @property server the HTTP server
+ * @property dependencies every component, wired by hand
+ * @param seeder seeds the shop
+ * @param seeding seeds on a node that has taken over the sweeping since it started, as
+ * [Seeder.seedShop] says
+ * @param aggregates what saves every aggregate, which starts with the server
+ * @param salesReport what counts the sales, which starts with the server
+ * @param started what the server reads to know whether it may answer requests yet
+ */
 class CommerceNode(
     val server: EmbeddedServer<*, *>,
     val dependencies: Dependencies,
     private val seeder: Seeder,
-    // Seeds on a node that has taken over the sweeping since it started, as Seeder.seedShop says
     private val seeding: PeriodicJob,
     private val aggregates: StreamsAggregates,
     private val salesReport: StreamsProductSalesReport,
@@ -127,12 +143,21 @@ class CommerceNode(
 }
 
 /**
- * A node on [kafka], [openSearch] and [photos], serving on [port]. Nodes share the topics, the
- * search and the photos. Stopping the server closes all three, which hands this node's partitions
- * to the others. [seed] is what the shop starts with the first time, with its photos from
- * [generatedImages] where there are any. [aggregates] save everything through Kafka Streams, and
- * [salesReport] counts the sales there. The node starts and closes both with its server. Each
- * request is timed on [meters], with the JVM's own metrics.
+ * Builds a node. Nodes share the topics, the search and the photos. Stopping the server closes all
+ * three, which hands this node's partitions to the others, and closes [aggregates] and [salesReport].
+ *
+ * @param kafka the topics
+ * @param openSearch where the product search keeps products
+ * @param photos where photos' files are kept
+ * @param port where the server listens
+ * @param aggregates what saves everything through Kafka Streams
+ * @param salesReport what counts the sales on Kafka Streams
+ * @param seed what the shop starts with the first time
+ * @param generatedImages where the products' photos come from, where there are any, or null to draw
+ * placeholders
+ * @param meters where each request is timed, with the JVM's own metrics, which records nothing unless
+ * main hands in a registry, as tests needn't
+ * @return the node, ready to start
  */
 fun commerceNode(
     kafka: KafkaTopics,
@@ -143,7 +168,6 @@ fun commerceNode(
     salesReport: StreamsProductSalesReport,
     seed: Seed = Fixtures.seed,
     generatedImages: GeneratedImages? = null,
-    // Records nothing unless main hands in a registry, as tests needn't
     meters: MeterRegistry = CompositeMeterRegistry()
 ): CommerceNode {
     val topics = topicsOn(kafka)
@@ -219,6 +243,7 @@ private const val METRICS_PORT_OFFSET = 1000
 // How soon a node that takes over the sweeping finishes a seed that stopped part way
 private val SEEDING_INTERVAL = 5.seconds
 
+/** The topics [kafka] holds, as the application's [Topics] */
 private fun topicsOn(kafka: KafkaTopics): Topics =
     Topics(
         sales = kafka.sales,

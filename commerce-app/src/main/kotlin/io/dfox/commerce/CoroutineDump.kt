@@ -6,12 +6,13 @@ import kotlinx.coroutines.debug.DebugProbes
 import kotlinx.coroutines.debug.State
 
 /**
- * Shows where every coroutine is waiting, which `main` writes when the process gets SIGTRAP
- * (`kill -5`), so that a load test can see what slow requests wait on. A thread dump can't show that: a coroutine waiting for a
- * lock or a reply gives up its thread, so the threads look idle while hundreds of requests queue.
- * Coroutines waiting in the same place are counted together, most first, since a dump taken under
- * load would otherwise be thousands of lines. Keeping track of every coroutine slows each one down
- * a little, so `main` only installs this when COMMERCE_DEBUG_PROBES is set.
+ * Shows where every coroutine is waiting, which `main` writes when the process gets SIGTRAP (`kill
+ * -5`), so that a load test can see what slow requests wait on. A thread dump can't show that: a
+ * coroutine waiting for a lock or a reply gives up its thread, so the threads look idle while
+ * hundreds of requests queue. Coroutines waiting in the same place are counted together, most
+ * first, since a dump taken under load would otherwise be thousands of lines. Keeping track of
+ * every coroutine slows each one down a little, so `main` only installs this when
+ * COMMERCE_DEBUG_PROBES is set.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 object CoroutineDump {
@@ -24,9 +25,11 @@ object CoroutineDump {
     }
 
     /**
-     * How many coroutines there are in each state, and then where the suspended ones wait, most
-     * first. Each place is the frame a coroutine is suspended in, followed by the application's
-     * own frames below it, which say what it was doing. Needs [DebugProbes] to be installed.
+     * Reads how many coroutines there are in each state, and then where the suspended ones wait, most
+     * first. Each place is the frame a coroutine is suspended in, followed by the application's own
+     * frames below it, which say what it was doing. Needs [DebugProbes] to be installed.
+     *
+     * @return the summary, as lines of text
      */
     fun summary(): String {
         val coroutines = DebugProbes.dumpCoroutinesInfo()

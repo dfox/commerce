@@ -261,7 +261,10 @@ class SourceRulesTest {
             "commerce-opensearch",
             "commerce-s3",
             "commerce-infrastructure",
-            "commerce-http"
+            "commerce-http",
+            "commerce-shoppers",
+            "commerce-seed",
+            "commerce-app"
         )
 
         /** The package where a context puts what other contexts may use */

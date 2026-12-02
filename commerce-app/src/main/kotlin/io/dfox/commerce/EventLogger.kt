@@ -20,11 +20,16 @@ private val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger")
 
 /**
  * Logs every record in [logs], as the consumer group "logger". This is the only logging in the
- * application's own code, because its state and actions all go to a topic. Each record is logged
- * as JSON in its envelope, with its log, its position and its correlation ID, if it has one, at
- * the level the envelope gives, and a failure's stack trace follows the JSON. Being a group, it
- * carries on where it left off, as it would after a restart with a broker. Every node's logger is a member of the group, which shares
- * the streams out between them, so that every record is logged by one node.
+ * application's own code, because its state and actions all go to a topic. Each record is logged as
+ * JSON in its envelope, with its log, its position and its correlation ID, if it has one, at the
+ * level the envelope gives, and a failure's stack trace follows the JSON. Being a group, it carries
+ * on where it left off, as it would after a restart with a broker. Every node's logger is a member
+ * of the group, which shares the streams out between them, so that every record is logged by one
+ * node.
+ *
+ * @param logs every log to read
+ * @param pollInterval how long to wait for records, and how long to wait before reading a log that
+ * failed again
  */
 class EventLogger(
     logs: List<EventLog<*>>,
@@ -33,13 +38,20 @@ class EventLogger(
     // Each log's consumer, by the log's name
     private val consumers: Map<String, EventConsumer<*>> = logs.associate { it.name to it.consumer(GROUP) }
 
-    /** Logs everything that's waiting, and returns how many it logged */
+    /**
+     * Logs everything that's waiting.
+     *
+     * @return how many records it logged
+     */
     suspend fun runOnce(): Int = consumers.values.sumOf { consumer -> logBatch(consumer, Duration.ZERO) }
 
     /**
-     * Keeps logging until [scope] is cancelled, reading each log side by side, as a broker would.
-     * A log that can't be read is logged here, since this is the logger, and tried again after
+     * Keeps logging until the scope is cancelled, reading each log side by side, as a broker would. A
+     * log that can't be read is logged here, since this is the logger, and tried again after
      * [pollInterval], while the others carry on.
+     *
+     * @param scope what the logging runs in
+     * @return the logging's job
      */
     fun launchIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.Default) {
         consumers.forEach { (name, consumer) ->
@@ -70,6 +82,7 @@ class EventLogger(
     }
 }
 
+/** Logs [record], or a warning if it can't be read, which mustn't stop what follows from being logged */
 private fun log(record: LogRecord<*>) {
     record.event.mapBoth(
         success = { event -> log(record, envelopeOf(event, record.key)) },
@@ -92,6 +105,7 @@ private fun envelopeOf(event: Any, key: String): ObjectNode =
         JsonMessages.envelope(event, key)
     }
 
+/** Logs [envelope] at the level it gives, with [record]'s log, position and correlation ID */
 private fun log(record: LogRecord<*>, envelope: ObjectNode) {
     val level = envelope.remove("level")?.asText()
     val stackTrace = envelope.remove("stackTrace")?.asText()

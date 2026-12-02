@@ -18,6 +18,9 @@ import kotlin.uuid.Uuid
  * may edit a product, changing its price or its English name, so that shoppers with it in their
  * cart see the change. The run stocks up before shoppers arrive, so the admin needn't restock.
  * Every choice comes from [random].
+ *
+ * @param shop the shop's API, as the admin uses it
+ * @param random where every choice comes from
  */
 class Admin(private val shop: Shop, private val random: Random) {
 
@@ -62,7 +65,10 @@ class Admin(private val shop: Shop, private val random: Random) {
         }
     }
 
-    /** Reads the product [id] and makes [change] to it, reading it again for each conflict while it has [tries] left */
+    /**
+     * Reads the product [id] and makes [change] to it, reading it again for each conflict while it
+     * has [tries] left.
+     */
     private tailrec suspend fun edit(id: Uuid, change: (AdminProduct) -> UpdateProduct, tries: Int) {
         val read = shop.findAdminProduct(id)
         val refusal = read.andThen { product -> shop.updateProduct(product.id, change(product)) }.getError()
@@ -93,6 +99,10 @@ class Admin(private val shop: Shop, private val random: Random) {
         return product.update(translations = product.translations + (ENGLISH to ProductText(name, english.description)))
     }
 
+    /**
+     * The change that gives the product [translations] and [price], keeping its attributes and sending
+     * the version that was read
+     */
     private fun AdminProduct.update(
         translations: Map<String, ProductText> = this.translations,
         price: BigDecimal = BigDecimal(this.price.amount)

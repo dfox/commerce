@@ -16,7 +16,13 @@ object PlaceholderPhotos {
     private const val WIDTH = 800
     private const val HEIGHT = 600
 
-    /** A picture for [key], showing the initials of [title], such as "CP" for "Ceramic Pour-Over Coffee Dripper" */
+    /**
+     * Draws a picture for a product.
+     *
+     * @param key what picks its colour, such as a SKU
+     * @param title what its initials come from, such as "CP" for "Ceramic Pour-Over Coffee Dripper"
+     * @return the picture, as a PNG
+     */
     fun of(key: String, title: String): ByteArray {
         val image = BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB)
         val graphics = image.createGraphics()

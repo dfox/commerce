@@ -66,20 +66,41 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Every component, wired by hand. A repository saves each change through [aggregates], to its
  * topic, which is the record of truth, and the payment processor saves each call as the webhook
- * it sends. Subscriptions carry what's in one context's topic to the
- * contexts that react to it, services report to the operations topic, and the logger and the
- * event log in the UI read the topics. See [Topics].
+ * it sends. Subscriptions carry what's in one context's topic to the contexts that react to it,
+ * services report to the operations topic, and the logger and the event log in the UI read the
+ * topics. Each repository is a parameter, so a test can swap it.
+ *
+ * @property topics every topic
+ * @param searchIndex where the product search keeps products, which it can build again from their
+ * topic
+ * @property photoStore where photos' files are kept, which only their products' events name
+ * @property aggregates what runs every aggregate, and the payment processor's calls, through Kafka
+ * Streams, which each repository below is built on
+ * @property salesReport the sales the admin reads, which keeps itself up to date from sales' log
+ * @property cartRepository carts
+ * @property productRepository products
+ * @property attributeRepository attributes
+ * @property productFamilyRepository families of products
+ * @property showcaseRepository showcases
+ * @property inventoryRepository each product's stock
+ * @property reservationRepository reservations of stock across products
+ * @property restockRepository each restock that has finished
+ * @property checkoutRepository checkouts
+ * @property orderRepository orders
+ * @property refundRepository what came of each refund
+ * @property paymentProcessor the stand-in payment processor
+ * @property deadLetterRepository records that subscriptions gave up on
+ * @param jobInterval how often the reservation expiry and the completion recovery run
+ * @param cartExpiryInterval how often the cart expiry runs. A cart only expires after 30 days, so an
+ * hour late makes no difference.
+ * @param meters where the periodic jobs' runs are timed, which records nothing unless main hands in
+ * a registry
  */
 class Dependencies(
     val topics: Topics,
-    // Where the product search keeps products, which it can build again from their topic
     searchIndex: SearchIndex,
-    // Where photos' files are kept, which only their products' events name
     val photoStore: PhotoStore,
-    // What runs every aggregate, and the payment processor's calls, through Kafka Streams, which
-    // each repository below is built on
     val aggregates: StreamsAggregates,
-    // The sales the admin reads, which keeps itself up to date from sales' log
     val salesReport: ProductSalesReport,
     val cartRepository: CartRepository = StreamsCartRepository(aggregates),
     val productRepository: ProductRepository = StreamsProductRepository(aggregates),
@@ -95,9 +116,7 @@ class Dependencies(
     val paymentProcessor: PaymentProcessor = StreamsPaymentProcessor(aggregates),
     val deadLetterRepository: DeadLetterRepository = StreamsDeadLetterRepository(aggregates),
     jobInterval: Duration = 5.seconds,
-    // A cart only expires after 30 days, so an hour late makes no difference
     cartExpiryInterval: Duration = 1.hours,
-    // Where the periodic jobs' runs are timed, which records nothing unless main hands in a registry
     meters: MeterRegistry = CompositeMeterRegistry()
 ) {
     /** Inventory's steps across products, which the services share */
@@ -107,6 +126,7 @@ class Dependencies(
     // on through the service, so they're given this, which only finds the service once one does
     private val deadLetterRecorder = DeadLetterRecorder { deadLettered -> recordDeadLetter(deadLettered) }
 
+    /** The product search, kept up to date from the products and families topics */
     val productSearch = IndexedProductSearch(
         products = topics.products,
         families = topics.productFamilies,
@@ -117,6 +137,7 @@ class Dependencies(
         deadLetters = deadLetterRecorder
     )
 
+    /** What shoppers do with their carts, and the carts' expiry */
     val cartService = CartService(
         cartRepository,
         productRepository,
@@ -128,6 +149,7 @@ class Dependencies(
         serviceLog = serviceLog("cart")
     )
 
+    /** Checking carts out and paying for them, and the sweeps that finish or end checkouts */
     val checkoutService = CheckoutService(
         cartRepository,
         productRepository,
@@ -138,10 +160,16 @@ class Dependencies(
         serviceLog = serviceLog("checkout")
     )
 
+    /** Orders' returns, and what sales does with inventory's and payments' events about them */
     val returnService = ReturnService(orderRepository, serviceLog("return"))
 
+    /**
+     * What inventory does with sales' events: a return's items come back into stock, and a paid
+     * checkout's stock is sold.
+     */
     val inventoryService = InventoryService(inventory, serviceLog("inventory"))
 
+    /** What payments does with sales' events, which is refund a return */
     val refundService = RefundService(paymentProcessor, refundRepository, serviceLog("refund"))
 
     /** Who reacts to what. Each subscription is its own consumer group, so each keeps its own place. */
@@ -159,8 +187,10 @@ class Dependencies(
         deadLetters = deadLetterRepository
     )
 
+    /** Records that subscriptions gave up on, which the admin replays or dismisses */
     val deadLetterService = DeadLetterService(deadLetterRepository, replayer = messaging, serviceLog("dead-letters"))
 
+    /** The admin's catalog, stock and reports */
     val adminService = AdminService(
         productRepository,
         productFamilyRepository,
@@ -174,8 +204,10 @@ class Dependencies(
         serviceLog = serviceLog("admin")
     )
 
+    /** Uploading and serving photos' files */
     val photoService = PhotoService(photoStore, serviceLog("photo"))
 
+    /** Families of products */
     val productFamilyService = ProductFamilyService(
         productFamilyRepository,
         productRepository,
@@ -183,6 +215,7 @@ class Dependencies(
         serviceLog("product-family")
     )
 
+    /** Showcases, such as the home page's */
     val showcaseService = ShowcaseService(showcaseRepository, productRepository, inventory, serviceLog("showcase"))
 
     /** Any entity's log, and the entity at each version in it, for the admin page */
@@ -212,8 +245,10 @@ class Dependencies(
         serviceLog = serviceLog("events")
     )
 
+    /** Logs every topic */
     val eventLogger = EventLogger(topics.all)
 
+    /** Expires carts no one has changed for long enough, on the node that sweeps */
     val cartExpiry = PeriodicJob(
         name = "cart-expiry",
         interval = cartExpiryInterval,
@@ -223,6 +258,7 @@ class Dependencies(
         onSweeper { val _ = cartService.expireCarts() }
     }
 
+    /** Settles checkouts left completing by a request that stopped part way, on the node that sweeps */
     val completionRecovery = PeriodicJob(
         name = "completion-recovery",
         interval = jobInterval,
@@ -232,6 +268,7 @@ class Dependencies(
         onSweeper { val _ = checkoutService.recoverCompletions() }
     }
 
+    /** Records the checkouts that have expired, and releases expired stock, on the node that sweeps */
     val reservationExpiry = PeriodicJob(
         name = "reservation-expiry",
         interval = jobInterval,
@@ -241,7 +278,10 @@ class Dependencies(
         onSweeper { val _ = checkoutService.expireReservations() }
     }
 
-    /** Runs [sweep] if this node is the one that sweeps, as [Sweeper][io.dfox.commerce.infrastructure.messaging.Sweeper] explains */
+    /**
+     * Runs [sweep] if this node is the one that sweeps, as
+     * [Sweeper][io.dfox.commerce.infrastructure.messaging.Sweeper] explains.
+     */
     private suspend fun onSweeper(sweep: suspend () -> Unit) {
         if (topics.sweeper.sweepsHere()) {
             sweep()
@@ -251,6 +291,10 @@ class Dependencies(
     /** Where [source], such as a service, reports to, keyed by its name */
     private fun serviceLog(source: String): ServiceLog = TopicServiceLog(source, topics.operations)
 
+    /**
+     * A subscription to [log] named [name], which hands each event to [handle], reports to its own
+     * service log and records what it gives up on as a dead letter
+     */
     private fun <E : Any> subscription(
         name: String,
         log: EventLog<E>,
@@ -263,6 +307,7 @@ class Dependencies(
         handle = handle
     )
 
+    /** Records what a subscription gave up on, through the dead letter service */
     private suspend fun recordDeadLetter(deadLettered: EventDeadLettered) {
         val record = deadLettered.record
         val _ = deadLetterService.record(

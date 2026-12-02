@@ -35,9 +35,11 @@ import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
 /**
- * Why the shop didn't do what was asked: its [status], and the [code] of the `ApiError` it sent,
- * if it sent one. A status of 0 means no answer came at all, and [code] then names the exception,
- * such as a refused connection.
+ * Why the shop didn't do what was asked.
+ *
+ * @property status the HTTP status, or 0 if no answer came at all
+ * @property code the code of the `ApiError` the shop sent, or null if it sent none, or the name of
+ * the exception when no answer came, such as a refused connection
  */
 data class Refusal(val status: Int, val code: String?)
 
@@ -45,9 +47,21 @@ data class Refusal(val status: Int, val code: String?)
  * The shop's HTTP API, as one shopper or admin uses it, asking in [language]. Every request is
  * timed and recorded in [stats] under its route, such as `POST /cart/{id}/items`, so that the
  * report can say which routes are slow, whoever made them.
+ *
+ * @param client what sends the requests
+ * @param stats where each request is recorded
+ * @param language the language every request asks in
  */
 class Shop(private val client: HttpClient, private val stats: Stats, private val language: String = "en") {
 
+    /**
+     * Reads a page of the shop's list.
+     *
+     * @param query what to search for, or blank for every product
+     * @param attributes the values to narrow the list to, each as `attributeId:value`
+     * @param after where the page starts, from the page before's `next`, or null for the first page
+     * @return the page, or why the shop refused it
+     */
     suspend fun findProducts(query: String = "", attributes: List<String> = emptyList(), after: String? = null): Result<Page<Listing>, Refusal> =
         send("GET", "/products") {
             query.takeIf { it.isNotBlank() }?.let { parameter("q", it) }
@@ -55,22 +69,70 @@ class Shop(private val client: HttpClient, private val stats: Stats, private val
             after?.let { parameter("after", it) }
         }
 
+    /**
+     * Reads what the list can be narrowed by.
+     *
+     * @param query what the list is searched for, or blank for every product
+     * @return the facets, or why the shop refused them
+     */
     suspend fun findFacets(query: String = ""): Result<List<Facet>, Refusal> =
         send("GET", "/products/facets") { query.takeIf { it.isNotBlank() }?.let { parameter("q", it) } }
 
+    /**
+     * Makes an empty cart.
+     *
+     * @return the cart, or why the shop refused it
+     */
     suspend fun createCart(): Result<Cart, Refusal> = send("POST", "/carts")
 
+    /**
+     * Reads a cart.
+     *
+     * @param cartId the cart
+     * @return the cart, or why the shop refused it
+     */
     suspend fun findCart(cartId: Uuid): Result<Cart, Refusal> = send("GET", "/cart/{id}", "/cart/$cartId")
 
+    /**
+     * Puts a product in a cart.
+     *
+     * @param cartId the cart
+     * @param productId the product
+     * @param quantity how many
+     * @return the cart after the change, or why the shop refused it
+     */
     suspend fun addItem(cartId: Uuid, productId: Uuid, quantity: Int): Result<Cart, Refusal> =
         send("POST", "/cart/{id}/items", "/cart/$cartId/items", AddCartItem(productId, quantity))
 
+    /**
+     * Sets how many of a product a cart holds.
+     *
+     * @param cartId the cart
+     * @param productId the product
+     * @param quantity how many
+     * @return the cart after the change, or why the shop refused it
+     */
     suspend fun changeQuantity(cartId: Uuid, productId: Uuid, quantity: Int): Result<Cart, Refusal> =
         send("PATCH", "/cart/{id}/items/{productId}", "/cart/$cartId/items/$productId", UpdateCartItemQuantity(quantity))
 
+    /**
+     * Takes a product out of a cart.
+     *
+     * @param cartId the cart
+     * @param productId the product
+     * @return the cart after the change, or why the shop refused it
+     */
     suspend fun removeItem(cartId: Uuid, productId: Uuid): Result<Cart, Refusal> =
         send("DELETE", "/cart/{id}/items/{productId}", "/cart/$cartId/items/$productId")
 
+    /**
+     * Records that the shopper saw what changed in an item's product.
+     *
+     * @param cartId the cart
+     * @param productId the product
+     * @param productVersion the version of the product the shopper was shown
+     * @return the cart after the change, or why the shop refused it
+     */
     suspend fun acknowledgeChanges(cartId: Uuid, productId: Uuid, productVersion: Int): Result<Cart, Refusal> =
         send(
             "POST",
@@ -79,27 +141,82 @@ class Shop(private val client: HttpClient, private val stats: Stats, private val
             AcknowledgeCartItemChanges(productVersion)
         )
 
+    /**
+     * Starts a checkout of a cart.
+     *
+     * @param cartId the cart
+     * @return the checkout, or why the shop refused it
+     */
     suspend fun startCheckout(cartId: Uuid): Result<Checkout, Refusal> = send("POST", "/cart/{id}/checkout", "/cart/$cartId/checkout")
 
+    /**
+     * Pays for a checkout.
+     *
+     * @param checkoutId the checkout
+     * @param paymentMethod the card's token
+     * @return the checkout after paying, or why the shop refused it
+     */
     suspend fun complete(checkoutId: Uuid, paymentMethod: String): Result<Checkout, Refusal> =
         send("POST", "/checkout/{id}/complete", "/checkout/$checkoutId/complete", CompleteCheckout(paymentMethod))
 
+    /**
+     * Cancels a checkout.
+     *
+     * @param checkoutId the checkout
+     * @return the checkout after cancelling, or why the shop refused it
+     */
     suspend fun cancel(checkoutId: Uuid): Result<Checkout, Refusal> = send("POST", "/checkout/{id}/cancel", "/checkout/$checkoutId/cancel")
 
+    /**
+     * Reads a page of the admin's product list.
+     *
+     * @param after where the page starts, from the page before's `next`, or null for the first page
+     * @return the page, or why the shop refused it
+     */
     suspend fun findAdminProducts(after: String? = null): Result<Page<AdminProduct>, Refusal> =
         send("GET", "/admin/products") { after?.let { parameter("after", it) } }
 
+    /**
+     * Reads a product as the admin sees it.
+     *
+     * @param productId the product
+     * @return the product, or why the shop refused it
+     */
     suspend fun findAdminProduct(productId: Uuid): Result<AdminProduct, Refusal> =
         send("GET", "/admin/products/{id}", "/admin/products/$productId")
 
+    /**
+     * Changes a product.
+     *
+     * @param productId the product
+     * @param update the change, with the version that was read
+     * @return the product after the change, or why the shop refused it
+     */
     suspend fun updateProduct(productId: Uuid, update: UpdateProduct): Result<AdminProduct, Refusal> =
         send("PUT", "/admin/products/{id}", "/admin/products/$productId", update)
 
+    /**
+     * Receives stock of a product.
+     *
+     * @param productId the product
+     * @param quantity how many
+     * @return the product after the change, or why the shop refused it
+     */
     suspend fun receiveStock(productId: Uuid, quantity: Int): Result<AdminProduct, Refusal> =
         send("POST", "/admin/products/{id}/stock/receive", "/admin/products/$productId/stock/receive", ChangeStock(quantity))
 
+    /**
+     * Reads how far events have got between contexts.
+     *
+     * @return the subscriptions, or why the shop refused them
+     */
     suspend fun findSubscriptions(): Result<Messaging, Refusal> = send("GET", "/admin/subscriptions")
 
+    /**
+     * Reads what the sales have come to.
+     *
+     * @return the summary, or why the shop refused it
+     */
     suspend fun findSalesSummary(): Result<SalesSummary, Refusal> = send("GET", "/admin/sales/summary")
 
     /**
@@ -150,6 +267,7 @@ class Shop(private val client: HttpClient, private val stats: Stats, private val
             null
         }
 
+    /** The status of a request with no answer */
     companion object {
         /** The status recorded for a request that had no answer at all */
         const val NO_ANSWER = 0

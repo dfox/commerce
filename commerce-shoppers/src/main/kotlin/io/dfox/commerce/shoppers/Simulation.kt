@@ -44,6 +44,13 @@ import kotlin.time.TimeSource
  * [reportEvery], and a summary at the end. Its own requests for
  * the report, such as the subscriptions' backlog, are timed apart from the shoppers', so they
  * don't change what the report says about them.
+ *
+ * @param settings how shoppers are sent
+ * @param client what sends the requests
+ * @param out where the report is printed
+ * @param reportEvery how often a line is printed
+ * @param adminEvery how often the admin does a round of work
+ * @param settleWithin how long the subscriptions have to catch up before the summary
  */
 class Simulation(
     private val settings: Settings,
@@ -69,8 +76,10 @@ class Simulation(
     private val started = TimeSource.Monotonic.markNow()
 
     /**
-     * Runs the shoppers, prints what happened, and returns it, or the refusal if the shop can't
-     * be reached at all, or refuses to be stocked up
+     * Runs the shoppers and prints what happened.
+     *
+     * @return what the run did, or the refusal if the shop can't be reached at all, or refuses to be
+     * stocked up
      */
     suspend fun run(): Result<RunSummary, Refusal> = coroutineBinding {
         val before = awaitSales().bind()
@@ -175,9 +184,18 @@ class Simulation(
         delay(settings.step - started.elapsedNow())
     }
 
-    /** A shopper due [at] from the start of their step, asking in [language], whose page reading comes from [random] */
+    /**
+     * A shopper due [at] from the start of their step, asking in [language], whose page reading
+     * comes from [random].
+     *
+     * @property at when they're due, from the start of their step
+     * @property language the language they ask in
+     * @property plan what they'll do
+     * @property random how long they read each page
+     */
     private class Arrival(val at: Duration, val language: String, val plan: Plan, val random: Random)
 
+    /** Lets [shopper] visit the shop, and records how the visit ended */
     private suspend fun visit(shopper: Shopper) {
         shopping.incrementAndGet()
         try {
@@ -193,6 +211,7 @@ class Simulation(
         }
     }
 
+    /** Lets the admin do a round of work every [adminEvery], until cancelled */
     private suspend fun adminAtWork() {
         while (true) {
             admin.work()
@@ -260,6 +279,7 @@ class Simulation(
             true
         } ?: false
 
+    /** Prints [summary] as the run's report */
     private fun print(summary: RunSummary) {
         out("")
         out("${summary.shoppers} shoppers in ${started.elapsedNow().inWholeSeconds}s")
@@ -315,6 +335,7 @@ class Simulation(
         out(if (summary.adds) "The shop adds up" else "The shop doesn't add up, unless something else used it during the run")
     }
 
+    /** The time in milliseconds, or "-" if there's none */
     private fun Duration?.millis(): String = this?.let { "${it.inWholeMilliseconds}ms" } ?: "-"
 
     /**
@@ -335,6 +356,7 @@ class Simulation(
         return sales
     }
 
+    /** Whether the shop refused the request because it's starting */
     private fun Result<SalesSummary, Refusal>.isStarting(): Boolean = getError()?.status == SERVICE_UNAVAILABLE
 
     private companion object {
@@ -357,8 +379,24 @@ class Simulation(
 }
 
 /**
- * What a run did: how each shopper's visit ended, how each route answered, over the run and in
- * each step of a ramp, how many products it stocked up before the shoppers came, what the admin did, and whether the sales grew by what the shoppers paid
+ * What a run did.
+ *
+ * @property shoppers how many shoppers arrived
+ * @property outcomes how many visits ended each way
+ * @property failures how many visits failed with each refusal
+ * @property routes how each route answered over the run
+ * @property steps how each route answered in each step of a ramp, with the step's rate
+ * @property stockedUp how many products the run stocked up before the shoppers came
+ * @property edited how many edits the admin made
+ * @property editConflicts how many of the admin's edits were made again after a conflict
+ * @property adminFailures how many of the admin's requests the shop failed
+ * @property settled whether the subscriptions caught up before the report was read
+ * @property ordersCounted how many orders the sales counted during the run, or null if they couldn't
+ * be read
+ * @property ordersPaid how many orders the shoppers paid for
+ * @property revenueCounted how much revenue the sales counted during the run, or null if they couldn't
+ * be read
+ * @property revenuePaid how much the shoppers paid
  */
 data class RunSummary(
     val shoppers: Int,

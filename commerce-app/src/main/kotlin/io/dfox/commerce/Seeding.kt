@@ -6,8 +6,12 @@ import io.dfox.commerce.seed.Seed
 import io.dfox.commerce.seed.Seeder
 
 /**
- * What seeds the shop with [seed] through these repositories, when this node is the one that sweeps,
- * with the products' photos from [generatedImages] where there are any
+ * Builds what seeds the shop through these repositories, when this node is the one that sweeps.
+ *
+ * @param seed what to seed
+ * @param generatedImages where the products' photos come from, where there are any, or null to draw
+ * placeholders
+ * @return the seeder
  */
 fun Dependencies.seeder(seed: Seed = Fixtures.seed, generatedImages: GeneratedImages? = null): Seeder =
     Seeder(

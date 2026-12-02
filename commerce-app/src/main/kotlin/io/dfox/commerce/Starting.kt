@@ -15,6 +15,7 @@ import io.ktor.server.response.*
  * When every node is starting, the balancer passes on the last one's answer, and an empty one
  * would leave the browser showing a blank page that never reloads.
  *
+ * @param started whether the node has started
  * @throws IllegalStateException if the page is missing, since it's part of the build
  */
 fun Application.refuseUntilStarted(started: () -> Boolean) {

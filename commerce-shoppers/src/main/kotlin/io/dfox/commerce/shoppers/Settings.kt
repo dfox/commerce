@@ -11,11 +11,19 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * How a run sends shoppers to the shop at [target]. Shoppers arrive at each of [rates] a second in
- * turn, each for [step], so a run without a ramp has one rate. [pause] scales the time a shopper
- * spends reading each page, where 1 is about a person's and 0 is none at all. [seed] picks every
- * shopper's choices, so a run with the same seed makes the same choices, although the shop's
- * answers, and so where each journey goes, can still differ.
+ * How a run sends shoppers to the shop. Shoppers arrive at each of [rates] a second in turn, each
+ * for [step], so a run without a ramp has one rate.
+ *
+ * @property target the shop's URL, with no trailing slash
+ * @property rates how many shoppers arrive each second, in each step in turn
+ * @property step how long each rate lasts
+ * @property pause how much to scale the time a shopper spends reading each page, where 1 is about a
+ * person's and 0 is none at all
+ * @property seed what picks every shopper's choices, so a run with the same seed makes the same
+ * choices, although the shop's answers, and so where each journey goes, can still differ
+ * @property admin whether an admin edits products during the run
+ * @throws IllegalArgumentException if a rate isn't above 0, [step] isn't positive or [pause] is
+ * below 0
  */
 data class Settings(
     val target: String,
@@ -35,7 +43,13 @@ data class Settings(
     val duration: Duration
         get() = step * rates.size
 
-    /** A way of running that a demo or a stress test starts from, which any option can change */
+    /**
+     * A way of running that a demo or a stress test starts from, which any option can change.
+     *
+     * @property rate how many shoppers arrive each second
+     * @property duration how long they keep arriving
+     * @property pause how long they read each page, as in [Settings.pause]
+     */
     enum class Profile(val rate: Double, val duration: Duration, val pause: Double) {
         /** About one shopper a second, each reading the pages as a person would */
         LIGHT(rate = 1.0, duration = 2.minutes, pause = 1.0),
@@ -44,7 +58,9 @@ data class Settings(
         HEAVY(rate = 50.0, duration = 2.minutes, pause = 0.1)
     }
 
+    /** Reads settings from the command line */
     companion object {
+        /** What the options are, for someone who gave ones that don't make a run */
         const val USAGE = """Usage: shoppers --target <url> [options]
 
   --target <url>        The shop to send shoppers to, such as http://localhost:8080. Required,
@@ -60,7 +76,13 @@ data class Settings(
 
         private val DEFAULT_STEP = 30.seconds
 
-        /** The settings that [args] ask for, on top of their profile's */
+        /**
+         * Reads the settings that the command line asks for, on top of their profile's.
+         *
+         * @param args the command line's arguments
+         * @param random picks the seed, if the arguments don't
+         * @return the settings, or why the arguments don't make a run
+         */
         fun parse(args: List<String>, random: Random = Random.Default): Result<Settings, InvalidSettings> {
             val options = mutableMapOf<String, String>()
             var admin = true
@@ -124,13 +146,19 @@ data class Settings(
             return parts.mapNotNull(::rateOf).takeIf { it.size == parts.size }
         }
 
+        /** The rate in [text], or null if it isn't a number above 0 */
         private fun rateOf(text: String): Double? = text.toDoubleOrNull()?.takeIf { it > 0 }
 
         private val VALUED = setOf("--target", "--profile", "--rate", "--duration", "--ramp", "--step", "--pause", "--seed")
 
+        /** The duration in [text], such as `30s`, or null if it isn't a positive one */
         private fun durationOf(text: String): Duration? = Duration.parseOrNull(text)?.takeIf { it.isPositive() }
     }
 }
 
-/** Why the arguments don't make a run, said so that the person who typed them can fix them */
+/**
+ * Why the arguments don't make a run.
+ *
+ * @property reason what's wrong, said so that the person who typed them can fix them
+ */
 data class InvalidSettings(val reason: String)

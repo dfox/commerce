@@ -67,7 +67,7 @@ The API docs that Dokka builds should be complete enough for a developer to foll
 - [x] `commerce-kafka`
 - [x] `commerce-search`, `commerce-opensearch`, `commerce-s3`, `commerce-infrastructure`
 - [x] `commerce-http`
-- [ ] `commerce-shoppers`, `commerce-seed`, `commerce-app`
+- [x] `commerce-shoppers`, `commerce-seed`, `commerce-app`
 - [ ] Turn on `reportUndocumented` in `commerce.kotlin` for every module, and update the comments rules in `CLAUDE.md`
 
 ### #91. Test coverage close to 100%
