@@ -24,6 +24,9 @@ frontend/node_modules
 
 .kotlin
 .idea
-local-ai
+# Only the scripts are kept: setup.sh downloads the model, which is too large to commit
+local-ai/*
+!local-ai/setup.sh
+!local-ai/start.sh
 
 
