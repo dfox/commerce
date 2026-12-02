@@ -14,6 +14,7 @@ import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.inventory.Reservation
 import io.dfox.commerce.domain.inventory.ReservationClosed
 import io.dfox.commerce.domain.inventory.ReservationLine
+import io.dfox.commerce.domain.inventory.ReservationNotFound
 import io.dfox.commerce.domain.inventory.ReservationRequest
 import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.domain.inventory.ReleaseReason
@@ -366,6 +367,48 @@ class CheckoutServiceTest {
         assertEquals(CartRefused(conflict), service.start(cartId).getError())
         assertEquals(listOf<CheckoutEvent>(startedEvent, started.endForCartChange(startedAt).unwrap()), checkoutSaves)
         coVerifyCalled { inventory.release(reservationId, startedAt) }
+    }
+
+    @Test
+    fun testStartThrowsWhenItsCheckoutsCartGoesMissing() = runBlocking {
+        val _ = stored(started)
+        // Found when the start begins, then gone when the checkout looks for it, which carts never are
+        coEvery { cartRepository.findCart(cartId) } returnsMany listOf(held, null)
+
+        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+
+        assertEquals("Cart $cartId of checkout $checkoutId is missing", error.message)
+    }
+
+    @Test
+    fun testStartThrowsWhenAnUnheldCheckoutsReservationIsMissing() = runBlocking {
+        val _ = stored(started)
+        coEvery { cartRepository.findCart(cartId) } returns cart
+        coEvery { inventory.findReservation(reservationId) } returns null
+
+        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+
+        assertEquals("Reservation $reservationId of checkout $checkoutId is missing", error.message)
+    }
+
+    @Test
+    fun testStartThrowsWhenAStrandedCheckoutEndsButItsStockCantBeGivenBack() = runBlocking {
+        val _ = stored(started)
+        // Version 3, changed since the checkout recorded version 2, and not held by it
+        val changed = cart.applyEvent(cart.addItem(ProductId.random(), 0, 1, startedAt).unwrap())
+        coEvery { cartRepository.findCart(cartId) } returns changed
+        // Long enough after the reservation was asked for that the request that started it has stopped
+        time = startedAt + 2.minutes
+        val refused = ReservationNotFound(reservationId)
+        coEvery { inventory.release(reservationId, time) } returns Err(refused)
+
+        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+
+        assertEquals(
+            "Could not release $reservationId for checkout $checkoutId, which ended: $refused",
+            error.message
+        )
+        assertEquals(listOf<CheckoutEvent>(started.endForCartChange(time).unwrap()), checkoutSaves)
     }
 
     @Test
