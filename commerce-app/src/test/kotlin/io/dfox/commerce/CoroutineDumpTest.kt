@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.junit.jupiter.api.parallel.Isolated
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertContains
 
 // Run alone, since the probes see every coroutine in the JVM, and another test's would be counted too
@@ -19,7 +20,7 @@ class CoroutineDumpTest {
 
     @Test
     fun `coroutines waiting in the same place are counted together`() {
-        DebugProbes.install()
+        CoroutineDump.install()
         try {
             runBlocking {
                 val mutex = Mutex(locked = true)
@@ -29,12 +30,15 @@ class CoroutineDumpTest {
                 mutex.unlock()
                 waiting.joinAll()
 
+                // Where each started would cost a stack trace for every coroutine
+                assertFalse(DebugProbes.enableCreationStackTraces)
                 assertContains(summary, "3 suspended")
                 assertContains(summary, "3 waiting in io.dfox.commerce.CoroutineDumpTest.waitFor")
             }
         }
         finally {
             DebugProbes.uninstall()
+            DebugProbes.enableCreationStackTraces = true
         }
     }
 

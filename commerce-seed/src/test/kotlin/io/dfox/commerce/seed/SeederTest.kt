@@ -46,7 +46,16 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.readText
 import kotlin.io.path.writeBytes
+import io.dfox.commerce.domain.catalog.attribute.AttributeNotFound
+import io.dfox.commerce.domain.catalog.family.ProductFamilyNotFound
+import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
+import io.dfox.commerce.domain.catalog.product.ProductNotFound
+import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
+import io.dfox.commerce.domain.catalog.showcase.ShowcaseVersionConflict
+import io.dfox.commerce.domain.inventory.InvalidStockQuantity
+import kotlin.test.assertFailsWith
 import kotlin.test.Test
+import kotlin.test.assertTrue
 import kotlin.test.assertEquals
 import kotlin.time.Instant
 import kotlin.uuid.toKotlinUuid
@@ -403,5 +412,204 @@ class SeederTest {
 
         assertEquals(emptyList(), saves)
         coVerifyCalled { productSearch.buildIfNew() }
+    }
+
+    /** A seeder of [seed], on the same mocks */
+    private fun seederOf(seed: Seed) =
+        Seeder(
+            attributeRepository,
+            productRepository,
+            productFamilyRepository,
+            showcaseRepository,
+            inventory,
+            photoStore,
+            productSearch,
+            sweeper,
+            seed
+        ) { at }
+
+    @Test
+    fun `a node that stops sweeping before a family leaves it`() = runBlocking {
+        // It sweeps as it starts, and stops before the family
+        every { sweeper.sweepsHere() } returnsMany listOf(true, false)
+
+        seederOfFamily().seedShop()
+
+        coVerifyCalled(times = 0) { productFamilyRepository.save(any()) }
+    }
+
+    @Test
+    fun `a product another node saved a moment ago is left to it until this node's copy has it`() = runBlocking {
+        coEvery { productRepository.save(lampCreated) } returns Err(DuplicateSku(sku("LAMP-1")))
+        coEvery { productRepository.findBySku(sku("LAMP-1")) } returns null
+        // The showcase is passed over, as one an earlier seed made, so the lamp isn't looked for again
+        coEvery { showcaseRepository.findByName(ShowcaseName.HOME) } returns Showcase.applyCreate(showcaseCreated)
+
+        seeder.seedShop()
+
+        coVerifyCalled(times = 0) { photoStore.save(any(), any()) }
+        coVerifyCalled(times = 0) { inventory.receiveFirst(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a product saved before under its ID still gets its photo and first stock`() = runBlocking {
+        coEvery { productRepository.save(lampCreated) } returns Err(ProductAlreadyExists(lampId))
+
+        seeder.seedShop()
+
+        assertEquals(listOf<ProductEvent>(photoAdded), productSaves)
+        coVerifyCalled { inventory.receiveFirst(lampId, 5, at) }
+    }
+
+    @Test
+    fun `a photo another node added first is left to it`() = runBlocking {
+        coEvery { productRepository.save(photoAdded) } returns Err(ProductVersionConflict(lampId, 1, 1))
+
+        seeder.seedShop()
+
+        coVerifyCalled { inventory.receiveFirst(lampId, 5, at) }
+    }
+
+    @Test
+    fun `a family another node created a moment ago is left to it until this node's copy has it`() = runBlocking {
+        coEvery { productFamilyRepository.save(familyCreated) } returns Err(ProductFamilyAlreadyExists(lamps.id))
+        coEvery { productFamilyRepository.findById(lamps.id) } returns null
+        coEvery { productRepository.findBySku(any()) } returns null
+
+        seederOfFamily().seedShop()
+
+        coVerifyCalled(times = 0) { productRepository.findBySku(any()) }
+    }
+
+    @Test
+    fun `a product another node changed as it joined is left for it to finish`() = runBlocking {
+        val saves = mutableListOf<Any>()
+        coEvery { productRepository.findBySku(blue.sku) } returns blue
+        coEvery { productRepository.findBySku(red.sku) } returns red
+        coEvery { productFamilyRepository.save(any()) } answers {
+            saves += firstArg<ProductFamilyEvent>()
+            Ok(Unit)
+        }
+        coEvery { productRepository.save(any()) } answers {
+            saves += firstArg<ProductEvent>()
+            Ok(Unit)
+        }
+        coEvery { productRepository.save(blueJoined) } returns Err(ProductVersionConflict(blue.id, 1, 1))
+
+        seederOfFamily().seedShop()
+
+        assertEquals(listOf<Any>(familyCreated, blueListed, redListed, redJoined), saves)
+    }
+
+    /**
+     * Seeding throws for the reason that starts with [expected], since only a bug in the seed or
+     * the repositories could cause what [setUp] arranges
+     */
+    private fun assertSeedBug(expected: String, seeder: Seeder = this.seeder, setUp: () -> Unit = {}) = runBlocking {
+        setUp()
+
+        val error = assertFailsWith<IllegalStateException> { seeder.seedShop() }
+
+        assertTrue(error.message.orEmpty().startsWith(expected), error.message)
+    }
+
+    @Test
+    fun `a seed whose own data is wrong is a bug`() {
+        val featuring = { featured: List<String> -> seederOf(Seed(listOf(lamp), stockBySku = emptyMap(), featuredSkus = featured)) }
+        val lampWith = { sku: String, price: Long -> FixtureProduct(sku, "Lamp", "A lamp", "Lámpara", "Una lámpara", price) }
+        coEvery { productRepository.findBySku(sku("NOT-SEEDED")) } returns null
+
+        assertSeedBug("Featured SKU NOT A SKU isn't valid", featuring(listOf("NOT A SKU")))
+        assertSeedBug("Featured product NOT-SEEDED isn't in the seed", featuring(listOf("NOT-SEEDED")))
+        // A showcase can't show the same product twice
+        assertSeedBug("The seed's featured products can't all be shown", featuring(listOf("LAMP-1", "LAMP-1")))
+        assertSeedBug("Seed SKU NOT A SKU isn't valid", seederOf(Seed(listOf(lampWith("NOT A SKU", 1000)), emptyMap())))
+        assertSeedBug("Seed product LAMP-1 isn't valid", seederOf(Seed(listOf(lampWith("LAMP-1", -1)), emptyMap())))
+    }
+
+    @Test
+    fun `a seed family whose own data is wrong is a bug`() {
+        val familyOf = { family: FixtureFamily -> seederOf(Seed(emptyList(), emptyMap(), families = listOf(family))) }
+        coEvery { productFamilyRepository.save(any()) } returns Ok(Unit)
+        coEvery { productRepository.findBySku(sku("NOT-SEEDED")) } returns null
+
+        assertSeedBug(
+            "Seed family LAMP-2 isn't valid",
+            familyOf(FixtureFamily("LAMP-2", texts = emptyMap(), attributeKeys = listOf("color"), productSkus = emptyList()))
+        )
+        assertSeedBug(
+            "Seed SKU NOT A SKU isn't valid",
+            familyOf(FixtureFamily("LAMP-2", lamps.texts, attributeKeys = listOf("color"), productSkus = listOf("NOT A SKU")))
+        )
+        assertSeedBug(
+            "Seed family LAMP-2's product NOT-SEEDED isn't in the seed",
+            familyOf(FixtureFamily("LAMP-2", lamps.texts, attributeKeys = listOf("color"), productSkus = listOf("NOT-SEEDED")))
+        )
+    }
+
+    @Test
+    fun `a showcase refused for any reason but another node's is a bug`() = assertSeedBug("The home showcase couldn't be saved") {
+        coEvery { showcaseRepository.save(showcaseCreated) } returns Err(ShowcaseVersionConflict(showcaseId, 0, 0))
+    }
+
+    @Test
+    fun `an attribute refused for any reason but an earlier seed's is a bug`() = assertSeedBug("Seed attribute") {
+        coEvery { attributeRepository.save(attributesCreated.first()) } returns Err(AttributeNotFound(attributesCreated.first().attributeId))
+    }
+
+    @Test
+    fun `a product refused for any reason but an earlier seed's is a bug`() = assertSeedBug("Seed product LAMP-1 couldn't be saved") {
+        coEvery { productRepository.save(lampCreated) } returns Err(ProductNotFound(lampId))
+    }
+
+    @Test
+    fun `a product that was seeded but isn't there is a bug`() = assertSeedBug("Product $lampId was seeded but isn't there") {
+        coEvery { productRepository.findById(lampId) } returns null
+    }
+
+    @Test
+    fun `stock that can't be received is a bug`() = assertSeedBug("Seed stock for LAMP-1 couldn't be received") {
+        coEvery { inventory.receiveFirst(lampId, 5, at) } returns Err(InvalidStockQuantity(5))
+    }
+
+    @Test
+    fun `a photo refused for any reason but another node's change is a bug`() = assertSeedBug("Seed photos couldn't be saved on LAMP-1") {
+        coEvery { productRepository.save(photoAdded) } returns Err(ProductNotFound(lampId))
+    }
+
+    @Test
+    fun `a product with no room for its photo is a bug`() {
+        val full = (1..Product.MAX_PHOTOS).fold(savedLamp(withPhoto = false)) { product, _ ->
+            product.applyEvent(product.addPhoto(PhotoId.random(), at).unwrap())
+        }
+
+        assertSeedBug("Seed photo $placeholderId couldn't be added to LAMP-1") { coEvery { productRepository.findById(lampId) } returns full }
+    }
+
+    @Test
+    fun `a generated image that isn't a photo is a bug`() {
+        val directory = createTempDirectory("generated-images")
+        directory.resolve("images").createDirectories().resolve("LAMP-1.png").writeBytes("Not a photo".toByteArray())
+
+        assertSeedBug("Seed photo for LAMP-1 isn't valid", seederWith(directory))
+    }
+
+    @Test
+    fun `a family refused for any reason but an earlier seed's is a bug`() = assertSeedBug("Seed family LAMP-2 couldn't be saved", seederOfFamily()) {
+        coEvery { productFamilyRepository.save(familyCreated) } returns Err(ProductFamilyNotFound(lamps.id))
+    }
+
+    @Test
+    fun `a family change refused for any reason but another node's is a bug`() = assertSeedBug("Seed family ${lamps.id} couldn't be changed", seederOfFamily()) {
+        coEvery { productRepository.findBySku(blue.sku) } returns blue
+        coEvery { productFamilyRepository.save(familyCreated) } returns Ok(Unit)
+        coEvery { productFamilyRepository.save(blueListed) } returns Err(ProductFamilyNotFound(lamps.id))
+    }
+
+    @Test
+    fun `a product's join refused for any reason but another node's change is a bug`() = assertSeedBug("LAMP-2-BLU couldn't join seed family", seederOfFamily()) {
+        coEvery { productRepository.findBySku(blue.sku) } returns blue
+        coEvery { productFamilyRepository.save(any()) } returns Ok(Unit)
+        coEvery { productRepository.save(blueJoined) } returns Err(ProductNotFound(blue.id))
     }
 }

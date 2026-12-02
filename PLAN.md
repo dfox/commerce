@@ -62,17 +62,19 @@ These are left untested, and the review step checks the list is still true.
 - `DeadLetterService`'s refusal of a failed replay. The dead letter was found waiting a moment before, and only a closed one refuses.
 - `ProductFamilyService.stopListing`'s refusal to remove the product. It's only called for a product the family lists.
 - `EntityHistoryService`'s rebuilt version being null for anything but a cart. `replay` gives null only for no events, which is found first, and only a cart's history can end in nothing, once it expires.
+- Three of the `Seeder`'s throws: a product in no family that can't join one, each seed attribute being invalid, since they're `Fixtures`' own, and a placeholder that's on the product refusing to be removed.
 - The `else` of each union field read in `RemoteAvro` and `PaymentWebhookAvro.toPaymentError`, such as a refusal's error. A union only holds the records its schema names, so decoding fails before anything else could reach the mapping.
 
 The review step also has to decide about what's left in `commerce-core` that isn't a branch we chose:
 
-- The null side of a safe call on something that can't be missing, such as a cart that disappears after it was found, a return its own order can't find, or the values of a product its family's view lists.
+- The null side of a safe call on something that can't be missing, such as a cart that disappears after it was found, a return its own order can't find, the values of a product its family's view lists, an envelope's level in `EventLogger`, or a capture's authorization in `FakeProcessorRules`.
 - What the compiler adds: a default argument's bridge in an interface, such as `ProductRepository.findEvents`, an interface's default method, such as `StoredMapping.encode`, the getters of a private companion's values, one type of a `when` case naming several, parts of a function reference passed to `mapError`, `use`'s handling of an exception, as in `AvroCodec.historyOf`, and the hash branches of a `when` on a string, as in `AdminRouting.entityRef`.
 - Defaults that only the application's wiring uses, such as `OpenSearchConfig.index`, `S3Config.region` and `Topics.sweeper`, whose bridges the tests never call because they pass every argument.
 - Requests no store we run makes: `RequestSigner` signing a URL without a port or with a query, and `OpenSearchIndex.errorType` reading an answer that isn't JSON.
 - What only a broker that misbehaves reaches, which a test could only reach by faking one: a wait that runs out, as in `StreamsAggregates.await`, `StreamsProductSalesReport.await`, `KafkaCommandRunner.createTopics`, `KafkaConnection.createTopic` and `reset`, and `KafkaEventLog.read`; a Streams instance that stops as it starts, in `KafkaCommandRunner` and `StreamsProductSalesReport.open`; partitions a group takes away as lost, in `KafkaEventLog` and `KafkaSweeper`; a consumer woken while it's still running; and `KafkaEventLog.follow` starting again after a failure.
 - Guards on records only the topology itself writes: a command without its request or type header, or that can't be read, in `AggregatesTopology`; a counted record without its position, in `ProductSalesTopology`; an authorization closed before it was held, in `PaymentCallsTopology`; and an aggregate's `apply` throwing `IllegalArgumentException`, which no `applyEvent` does.
 - A check made again under a lock, which only a race between two nodes reaches, such as the second in `StreamsProductSalesReport.follow`.
+- Guards on what the build ships, which only a broken build reaches: `Catalog`'s resource being missing, or a variant whose name doesn't give a value for each attribute, and `Starting`'s page being missing.
 - A line whose only failure is a bug, such as the failure of `POST /carts`, which can only be `CartAlreadyExists`. Its guard throws in the function the line calls, and JaCoCo counts a line only once that call returns, so the guard's test leaves the line missed.
 - Properties of errors that nothing reads, such as `ItemNotInCart.productId`.
 
@@ -84,7 +86,7 @@ The review step also has to decide about what's left in `commerce-core` that isn
 - [x] `commerce-http`: cursors, error mappings and the routes' gaps
 - [x] `commerce-messaging`, `commerce-infrastructure`, `commerce-search`, `commerce-opensearch`, `commerce-s3`
 - [x] `commerce-kafka`: the repositories' guards, `KafkaEventLog`, the topologies, the sales report
-- [ ] `commerce-seed` and `commerce-app`, leaving out `main.kt`
+- [x] `commerce-seed` and `commerce-app`, leaving out `main.kt`
 - [ ] Review what's left, and record each branch that can't be reached
 - [ ] Add the verification task and run it in CI, and describe it in `docs/operating/build-and-test.md#coverage`, then delete this item
 
