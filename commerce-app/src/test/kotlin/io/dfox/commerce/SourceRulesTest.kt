@@ -211,14 +211,14 @@ class SourceRulesTest {
     /**
      * The API docs describe every function a module shows, so that a developer can follow them
      * without reading the code: what each parameter is, and what comes back. Dokka fails on a
-     * declaration with no KDoc in a module that reports it, and this checks the KDoc's tags. Private
-     * functions and overrides are left out, since Dokka doesn't show the one and the other takes
-     * its interface's KDoc. Each module joins [DOCUMENTED] once all of it is documented.
+     * declaration with no KDoc, and this checks the KDoc's tags. Private functions and overrides are
+     * left out, since Dokka doesn't show the one and the other takes its interface's KDoc. The build
+     * logic is left out too, since it's not part of the API docs.
      */
     @Test
-    fun testDocumentedModulesDescribeEachFunctionsParametersAndResult() {
-        DOCUMENTED.map { module -> Konsist.scopeFromProduction(moduleName = module) }
-            .reduce { scope, module -> scope + module }
+    fun testEveryFunctionDescribesItsParametersAndResult() {
+        Konsist.scopeFromProduction()
+            .slice { file -> file.moduleName != BUILD_LOGIC }
             .functions()
             .filterNot { function -> function.hasPrivateModifier || function.hasOverrideModifier }
             .assertTrue(additionalMessage = "Give it a KDoc with @param for each parameter, and @return unless it returns Unit") {
@@ -245,27 +245,8 @@ class SourceRulesTest {
 
         const val MESSAGING_PACKAGE = "io.dfox.commerce.infrastructure.messaging"
 
-        /**
-         * The modules whose every function, class and property has KDoc, which Dokka's
-         * reportUndocumented, in each module's build file, and
-         * [testDocumentedModulesDescribeEachFunctionsParametersAndResult] hold them to
-         */
-        val DOCUMENTED = listOf(
-            "commerce-validation",
-            "commerce-core",
-            "commerce-messaging",
-            "commerce-avro",
-            "commerce-fakepayments",
-            "commerce-kafka",
-            "commerce-search",
-            "commerce-opensearch",
-            "commerce-s3",
-            "commerce-infrastructure",
-            "commerce-http",
-            "commerce-shoppers",
-            "commerce-seed",
-            "commerce-app"
-        )
+        /** The build's own code, which isn't part of the application or its API docs */
+        const val BUILD_LOGIC = "build-logic"
 
         /** The package where a context puts what other contexts may use */
         const val PUBLISHED = "published"

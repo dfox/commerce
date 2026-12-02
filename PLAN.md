@@ -37,39 +37,6 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
-### #109. Every module, class and function documented
-
-**In progress** · Documentation
-
-The API docs that Dokka builds should be complete enough for a developer to follow without reading the code. Most declarations had a one-line KDoc, or none, and none described their parameters and results with tags.
-
-**Decisions**
-
-- *2026-12-01:* Everything Dokka shows, which is public, protected and internal declarations, gets a KDoc: a short summary in plain words, with `@param` for each parameter, `@return` unless it returns `Unit`, `@property` for a class's constructor properties, and `@throws` where it throws on purpose. Tag descriptions start lowercase and have no trailing period. A second paragraph explains an edge case or a reason, only when there's one to give.
-- *2026-12-01:* A class's KDoc says what the thing is, such as "A product the shop sells", with a second sentence only for what's salient to what it is, such as a cart being a guest cart. Each property is described with the property, in an `@property` tag or its own KDoc, never in the class's summary. What's true of every class of a kind, such as an aggregate changing only through its events, is said once in the package's or module's docs.
-- *2026-12-01:* Where `@return` would be long listing every outcome, such as a command's events and errors, it links to the sealed family instead, as "the [CartEvent] saying what changed, or a [CartError] saying why it can't". It names the types where there's one, or a few that say something the family doesn't.
-- *2026-12-01:* A KDoc links to the types and functions that a reader needs to follow what it describes, such as `HeldCart` to `Checkout`, `startCheckout` and `heldBy`.
-- *2026-12-01:* A function Dokka shows declares its return type, even with an expression body, so the API docs show it and `SourceRulesTest` can tell it returns something.
-- *2026-12-01:* Private declarations keep a short one-line KDoc where their purpose isn't obvious, without tags. Overrides take their interface's KDoc, and only get their own where they behave differently, or where they override the standard library, such as `toString` and `compareTo`, whose KDoc Dokka can't show.
-- *2026-12-01:* Each package gets a short description in its module's `module.md`, so its page in the API docs says what it holds.
-- *2026-12-01:* Overloads that differ only in how many arguments they take, such as `collect`, share one KDoc, generated for each.
-- *2026-12-01:* Once a module is done, it turns on Dokka's `reportUndocumented` in its build file and joins `DOCUMENTED` in `SourceRulesTest`, which checks the tags. `DOCUMENTED` lists modules rather than packages, since a package can span modules, as `infrastructure` does, and Dokka checks a module at a time.
-- *2026-12-01:* Dokka builds each module on its own, so an override of another module's interface, and a property inherited from one, such as `createdAt`, show no KDoc. Each gets its own: a one-line KDoc saying how this implementation does it, and an `@property` tag for an inherited property.
-
-**Steps**
-
-- [x] `commerce-validation`
-- [x] `commerce-core`: `domain.sales.cart`, which settled the conventions for aggregates, events, errors and repositories
-- [x] `commerce-core`: `service.sales.cart`, which settled the conventions for services, views and service errors
-- [x] `commerce-core`: the rest of the domain
-- [x] `commerce-core`: the rest of the services, and a description of each package in `module.md`. The whole module now reports what's undocumented, and `DOCUMENTED` takes in `domain..` and `service..`
-- [x] `commerce-messaging`, `commerce-avro`, `commerce-fakepayments`
-- [x] `commerce-kafka`
-- [x] `commerce-search`, `commerce-opensearch`, `commerce-s3`, `commerce-infrastructure`
-- [x] `commerce-http`
-- [x] `commerce-shoppers`, `commerce-seed`, `commerce-app`
-- [ ] Turn on `reportUndocumented` in `commerce.kotlin` for every module, and update the comments rules in `CLAUDE.md`
-
 ### #91. Test coverage close to 100%
 
 **In progress** · Build, tests

@@ -126,10 +126,3 @@ tasks.named<JacocoReport>("testCodeCoverageReport") {
         files(classes).asFileTree.matching { exclude("io/dfox/commerce/validation/CollectOverloadsKt*") }
     )
 }
-
-dokka {
-    dokkaSourceSets.configureEach {
-        // Every declaration is documented, so one without KDoc fails the API docs
-        reportUndocumented = true
-    }
-}

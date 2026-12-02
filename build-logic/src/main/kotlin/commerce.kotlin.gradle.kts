@@ -45,6 +45,9 @@ dokka {
         includes.from("module.md")
         // Much of what the docs explain is internal, such as KafkaEventLog and the topologies
         documentedVisibilities(VisibilityModifier.Public, VisibilityModifier.Protected, VisibilityModifier.Internal)
+        // Every declaration is documented, so one without KDoc fails the API docs, as a link that
+        // doesn't resolve does
+        reportUndocumented = true
         sourceLink {
             localDirectory = layout.projectDirectory.dir("src")
             remoteUrl("https://github.com/dfox/commerce/tree/main/${project.name}/src")

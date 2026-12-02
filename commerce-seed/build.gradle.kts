@@ -19,10 +19,3 @@ tasks.test {
     // As the application runs, since seeding draws placeholder photos
     systemProperty("java.awt.headless", "true")
 }
-
-dokka {
-    dokkaSourceSets.configureEach {
-        // Every declaration is documented, so one without KDoc fails the API docs
-        reportUndocumented = true
-    }
-}

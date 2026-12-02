@@ -6,10 +6,3 @@ plugins {
 dependencies {
     api(libs.kotlin.result)
 }
-
-dokka {
-    dokkaSourceSets.configureEach {
-        // Every declaration is documented, so one without KDoc fails the API docs
-        reportUndocumented = true
-    }
-}

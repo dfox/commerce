@@ -13,10 +13,3 @@ dependencies {
     testFixturesImplementation(kotlin("test-junit5"))
     testFixturesImplementation(libs.kotlinx.coroutines.core)
 }
-
-dokka {
-    dokkaSourceSets.configureEach {
-        // Every declaration is documented, so one without KDoc fails the API docs
-        reportUndocumented = true
-    }
-}

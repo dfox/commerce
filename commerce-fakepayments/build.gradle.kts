@@ -9,10 +9,3 @@ dependencies {
     // A call and its answer are what nodes send each other, so they're written as Avro
     api(project(":commerce-avro"))
 }
-
-dokka {
-    dokkaSourceSets.configureEach {
-        // Every declaration is documented, so one without KDoc fails the API docs
-        reportUndocumented = true
-    }
-}

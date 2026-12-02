@@ -36,10 +36,3 @@ dependencies {
     // Other modules' tests pay with the fake processor's test cards, by name
     testFixturesImplementation(project(":commerce-fakepayments"))
 }
-
-dokka {
-    dokkaSourceSets.configureEach {
-        // Every declaration is documented, so one without KDoc fails the API docs
-        reportUndocumented = true
-    }
-}

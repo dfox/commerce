@@ -16,10 +16,3 @@ dependencies {
     // Services are tested against mocks of the ports they take, so their tests need no servers
     testFixturesApi(libs.mockk)
 }
-
-dokka {
-    dokkaSourceSets.configureEach {
-        // Every declaration is documented, so one without KDoc fails the API docs
-        reportUndocumented = true
-    }
-}
