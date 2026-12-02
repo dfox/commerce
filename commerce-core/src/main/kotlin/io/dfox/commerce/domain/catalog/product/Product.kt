@@ -76,8 +76,6 @@ data class Product private constructor(
          * @param attributes its values for each attribute it has
          * @param price what it costs, in dollars
          * @param createdAt when it was made
-         * @param photos photos to make it with, though nothing gives any, and [applyCreate] doesn't
-         * apply them, so photos are added afterwards
          * @return the event that makes it, or every [ValidationError] found, each under its field
          */
         fun create(
@@ -86,24 +84,21 @@ data class Product private constructor(
             texts: Map<String, ProductTextInput>,
             attributes: Map<AttributeId, List<String>>,
             price: BigDecimal,
-            createdAt: Instant,
-            photos: List<PhotoId> = emptyList()
+            createdAt: Instant
         ): Result<ProductCreated, List<ValidationError>> =
             collect(
                 Product::sku.field(Sku.of(sku)),
                 Product::translations.field(ProductTranslations.parse(texts).asOneError()),
                 Product::attributes.field(ProductAttributes.parse(attributes).asOneError()),
-                Product::price.field(Money.of(price, USD)),
-                Ok(photos)
-            ) { validSku, translations, validAttributes, money, photos  ->
+                Product::price.field(Money.of(price, USD))
+            ) { validSku, translations, validAttributes, money ->
                 ProductCreated(
                     productId = id,
                     createdAt,
                     sku = validSku,
                     translations,
                     attributes = validAttributes,
-                    price = money,
-                    photos
+                    price = money
                 )
             }
 

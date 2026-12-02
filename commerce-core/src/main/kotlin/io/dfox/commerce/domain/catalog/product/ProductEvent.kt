@@ -27,9 +27,8 @@ sealed interface ProductEvent : DomainEvent {
  * @property sku the code the shop knows it by
  * @property translations its name and description in each language
  * @property attributes its values for each attribute
- * @property price what it costs
- * @property photos photos it was made with, though nothing gives any, and they aren't saved or
- * applied, so photos are added afterwards with [ProductPhotoAdded]
+ * @property price what it costs. It has no photos yet, since each is added afterwards with
+ * [ProductPhotoAdded].
  */
 @ConsistentCopyVisibility
 data class ProductCreated private constructor(
@@ -39,8 +38,7 @@ data class ProductCreated private constructor(
     val sku: Sku,
     val translations: ProductTranslations,
     val attributes: ProductAttributes,
-    val price: Money,
-    val photos: List<PhotoId>
+    val price: Money
 ): ProductEvent {
     /**
      * Makes the event, which is always a product's first.
@@ -51,7 +49,6 @@ data class ProductCreated private constructor(
      * @param translations its text
      * @param attributes its values for each attribute
      * @param price what it costs
-     * @param photos photos it was made with, which aren't saved or applied
      */
     constructor(
         productId: ProductId,
@@ -59,8 +56,7 @@ data class ProductCreated private constructor(
         sku: Sku,
         translations: ProductTranslations,
         attributes: ProductAttributes,
-        price: Money,
-        photos: List<PhotoId> = emptyList()
+        price: Money
     ): this(
         productId,
         sequenceNumber = 0,
@@ -68,8 +64,7 @@ data class ProductCreated private constructor(
         sku,
         translations,
         attributes,
-        price,
-        photos
+        price
     )
 }
 

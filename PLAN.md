@@ -99,14 +99,6 @@ Seeding removes a product's placeholder once its generated image is added, since
 
 ### Catalog
 
-#### #110. A product's photos at creation are dropped
-
-**Open** · Catalog
-
-`Product.create` and `ProductCreated` take photos, but `Product.applyCreate` ignores them and `ProductCreated`'s Avro record has no field for them, so a product made with photos would quietly lose them. Nothing passes any today, since every photo is added afterwards with `ProductPhotoAdded`, so nothing is lost yet.
-
-**Direction.** Remove `photos` from `Product.create` and `ProductCreated`, since photos are always added after a product exists. Keeping them instead would need the Avro field, with a default, and `applyCreate` to apply them.
-
 #### #99. A family that stopped being made is left empty
 
 **Accepted** · Catalog
