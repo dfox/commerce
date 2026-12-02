@@ -17,6 +17,9 @@ object OpenSearchTestServer {
         .withEnv("DISABLE_SECURITY_PLUGIN", "true")
         .withEnv("DISABLE_INSTALL_DEMO_CONFIG", "true")
         .withEnv("OPENSEARCH_JAVA_OPTS", "-Xms512m -Xmx512m")
+        // A CI runner's disk can be over 95% full by the integrated suite, and OpenSearch would then refuse
+        // to make any index, which protects nothing in a container thrown away after the run
+        .withEnv("cluster.routing.allocation.disk.threshold_enabled", "false")
         .waitingFor(Wait.forHttp("/_cluster/health").forPort(PORT).forStatusCode(200).withStartupTimeout(Duration.ofMinutes(3)))
         .apply { start() }
 
