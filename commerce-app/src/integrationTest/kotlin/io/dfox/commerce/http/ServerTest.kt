@@ -1072,7 +1072,7 @@ class ServerTest {
         val response = completeCheckout(checkout.id)
 
         assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals("COMMITTED", response.toCheckout().status)
+        assertEquals("COMPLETED", response.toCheckout().status)
         assertEquals(emptyList(), client.get("/cart/$cartId").toCart().items)
 
         val item = dependencies.soldItem(productA)

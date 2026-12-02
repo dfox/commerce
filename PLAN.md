@@ -370,14 +370,6 @@ A node now answers 503 until its Kafka Streams and sales report run, so nothing 
 
 ### Frontend and API
 
-#### #112. A paid checkout's status is COMMITTED on one endpoint and COMPLETED on another
-
-**Open** · API
-
-`api.Checkout` writes a paid checkout's status as `COMMITTED`, while the entity log's `EntityVersion.Checkout` writes the same status as `COMPLETED`, which is also the domain's name for it and what `ApiError.CheckoutCompleted` says. A client reading both has to know they're the same. `ServerTest` and the simulated shoppers expect `COMMITTED`.
-
-**Direction.** Write `COMPLETED` in `api.Checkout` too, and update `ServerTest` and `Shopper` with it.
-
 #### #106. A list that fails its first load stays failed until the page is reloaded
 
 **Open** · Frontend

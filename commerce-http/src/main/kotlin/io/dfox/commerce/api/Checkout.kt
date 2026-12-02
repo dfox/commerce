@@ -31,7 +31,7 @@ data class CheckoutItem(
  *
  * @property id the checkout's ID
  * @property cartId the cart
- * @property status ACTIVE, COMPLETING or COMMITTED, or for a checkout that ended, why: CANCELLED,
+ * @property status ACTIVE, COMPLETING or COMPLETED, or for a checkout that ended, why: CANCELLED,
  * EXPIRED or CART_CHANGED
  * @property expiresAt when it runs out, unless it's being paid for
  * @property items what's being bought
@@ -79,6 +79,6 @@ private fun CheckoutStatus.toApi(): String =
     when (this) {
         CheckoutStatus.Active -> "ACTIVE"
         CheckoutStatus.Completing -> "COMPLETING"
-        CheckoutStatus.Completed -> "COMMITTED"
+        CheckoutStatus.Completed -> "COMPLETED"
         is CheckoutStatus.Ended -> reason.name
     }

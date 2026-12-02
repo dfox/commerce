@@ -212,7 +212,7 @@ class Shopper(private val shop: Shop, private val plan: Plan, private val random
         if (resend) {
             // The checkout is paid for already, so sending it again changes nothing
             val refusal = completing(checkout, card).mapBoth(
-                success = { again -> if (again.status == COMMITTED) null else Refusal(status = OK, code = again.status) },
+                success = { again -> if (again.status == COMPLETED) null else Refusal(status = OK, code = again.status) },
                 failure = { refusal -> refusal }
             )
             if (refusal != null) {
@@ -285,6 +285,6 @@ class Shopper(private val shop: Shop, private val plan: Plan, private val random
         private const val PAYMENT_REQUIRED = 402
         private const val CONFLICT = 409
         private const val IN_PROGRESS = "CHECKOUT_IN_PROGRESS"
-        private const val COMMITTED = "COMMITTED"
+        private const val COMPLETED = "COMPLETED"
     }
 }

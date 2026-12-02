@@ -69,6 +69,7 @@ import io.dfox.commerce.service.backoffice.EntityEvent
 import java.math.BigDecimal
 import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import kotlin.test.assertFailsWith
+import io.dfox.commerce.service.backoffice.EntityVersionView
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -359,5 +360,27 @@ class ApiMappingTest {
         val error = assertFailsWith<IllegalStateException> { attributes.toApi(emptyMap(), Locale.LanguageRange.parse("en")) }
 
         assertEquals("No attribute $id, though attributes are never deleted", error.message)
+    }
+
+    @Test
+    fun `a paid checkout is completed whether it's read as a checkout or from its history`() {
+        val started = Checkout.applyStarted(
+            Checkout.create(
+                CheckoutId.random(),
+                cartId,
+                cartVersion = 1,
+                reservationId = ReservationId.random(),
+                lines = listOf(CheckoutLine(productId, 1, DomainMoney.usd(250).unwrap())),
+                expiresAt = at,
+                at
+            )
+        )
+        val completing = started.applyEvent(started.beginCompletion(at - 1.minutes).unwrap())
+        val completed = completing.applyEvent(checkNotNull(completing.completing).complete(at))
+
+        val version = EntityVersionView.Checkout(completed).toApi(emptyList()) as EntityVersion.Checkout
+
+        assertEquals("COMPLETED", CheckoutView(completed, emptyMap()).toApi(emptyList()).status)
+        assertEquals("COMPLETED", version.status)
     }
 }
