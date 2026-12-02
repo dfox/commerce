@@ -69,6 +69,7 @@ import io.dfox.commerce.domain.sales.cart.CartAlreadyExists
 import kotlinx.coroutines.CancellationException
 import kotlin.test.assertFailsWith
 import kotlin.test.Test
+import kotlin.time.Duration.Companion.days
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -476,6 +477,17 @@ class CartServiceTest {
         assertEquals(expected, service.addItem(cartId, productB.id, 1).getError())
         assertEquals(expected, service.changeItemQuantity(cartId, productA.id, 2).getError())
         assertEquals(expected, service.removeItem(cartId, productA.id).getError())
+        coVerifyCalled(times = 0) { cartRepository.save(any()) }
+    }
+
+    @Test
+    fun `changes rejected while the checkout is being paid for even after it was due to expire`() = runBlocking {
+        val checkout = checkoutHolding()
+        val completing = checkout.applyEvent(checkout.beginCompletion(at).unwrap())
+        coEvery { checkoutRepository.findById(checkout.id) } returns completing
+
+        // A checkout being paid for doesn't expire, so it still holds the cart
+        assertEquals(CartRefused(CheckoutInProgress(checkout.id)), serviceAt(at + 1.days).addItem(cartId, productB.id, 1).getError())
         coVerifyCalled(times = 0) { cartRepository.save(any()) }
     }
 

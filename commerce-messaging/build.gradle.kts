@@ -19,4 +19,6 @@ dependencies {
     testFixturesImplementation(kotlin("test-junit5"))
 
     testImplementation(testFixtures(project(":commerce-core")))
+    // OperationPayloadTest finds every case of each family, and every property of each case
+    testImplementation(kotlin("reflect"))
 }

@@ -373,13 +373,14 @@ class OrderTest {
     }
 
     @Test
-    fun `a return and its refund are worth what their lines cost`() {
-        val started = returning()
+    fun `a return and its refund are worth what their lines cost together`() {
+        // A lamp at $10.00 and the desk at $250.00
+        val started = placed().let { order -> order.applyEvent(order.startReturn(returnId, mapOf(lamp.productId to 1, desk.productId to 1), at).unwrap()) }
         val restocked = started.applyEvent(started.recordRestocked(returnId, at).unwrap())
         val refunded = restocked.recordRefunded(returnId, "re_1", at).unwrap() as ReturnRefunded
 
-        assertEquals(Money.usd(1000).unwrap(), started.findReturn(returnId)?.amount)
-        assertEquals(Money.usd(1000).unwrap(), refunded.amount)
+        assertEquals(Money.usd(26000).unwrap(), started.findReturn(returnId)?.amount)
+        assertEquals(Money.usd(26000).unwrap(), refunded.amount)
     }
 
     @Test

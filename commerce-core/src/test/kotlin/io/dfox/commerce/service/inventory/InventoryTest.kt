@@ -135,6 +135,18 @@ class InventoryTest {
     }
 
     @Test
+    fun `finishing a reservation's step while it's still holding changes no product`() = runBlocking {
+        val holding = Reservation.applyRequested(
+            Reservation.request(ReservationRequest(id, holder = "cart-1", lines = listOf(ReservationLine(productA, 1)), expiresAt = at + 10.minutes), at)
+        )
+        coEvery { reservations.findReservation(id) } returns holding
+
+        // Holding finishes when it runs out, so nothing is done for it here
+        assertEquals(holding, inventory.finishStep(id, at).unwrap())
+        coVerifyCalled(times = 0) { items.change(any(), any()) }
+    }
+
+    @Test
     fun `finishing the step of a reservation that isn't there is refused`() = runBlocking {
         coEvery { reservations.findReservation(id) } returns null
 
