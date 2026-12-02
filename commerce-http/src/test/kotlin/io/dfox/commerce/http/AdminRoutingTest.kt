@@ -122,6 +122,23 @@ import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.slot
 import java.math.BigDecimal
+import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.inventory.published.ReservationId
+import io.dfox.commerce.domain.inventory.published.RestockId
+import io.dfox.commerce.domain.inventory.InsufficientStock
+import io.dfox.commerce.domain.inventory.ReservationNotFound
+import io.dfox.commerce.domain.inventory.ReservationBeingBought
+import io.dfox.commerce.domain.inventory.StockAlreadyReturned
+import io.dfox.commerce.domain.inventory.ReservationAlreadyExists
+import io.dfox.commerce.domain.inventory.ReservationVersionConflict
+import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
+import io.dfox.commerce.domain.catalog.attribute.AttributeAlreadyExists
+import io.dfox.commerce.domain.operations.deadletter.DeadLetterAlreadyExists
+import io.dfox.commerce.domain.sales.order.ReturnAlreadyStarted
+import io.dfox.commerce.domain.sales.order.ReturnNotFound
+import io.dfox.commerce.domain.sales.order.UnexpectedReturnStatus
+import io.dfox.commerce.domain.sales.order.OrderAlreadyExists
+import io.dfox.commerce.domain.sales.order.ReturnStatus
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -702,9 +719,12 @@ class AdminRoutingTest {
         val kinds = mapOf(
             "products" to EntityRef.Product(ProductId(id)),
             "attributes" to EntityRef.Attribute(AttributeId(id)),
+            "families" to EntityRef.ProductFamily(ProductFamilyId(id)),
             "showcases" to EntityRef.Showcase(ShowcaseId(id)),
             "carts" to EntityRef.Cart(CartId(id)),
-            "orders" to EntityRef.Order(OrderId(id))
+            "checkouts" to EntityRef.Checkout(CheckoutId(id)),
+            "orders" to EntityRef.Order(OrderId(id)),
+            "reservations" to EntityRef.Reservation(ReservationId(id))
         )
         for ((kind, entity) in kinds) {
             coEvery { services.entityHistoryService.findEvents(entity, null) } returns Ok(Page(emptyList(), next = null))
@@ -738,5 +758,54 @@ class AdminRoutingTest {
         }
 
         assertEquals("Lámpara", commerceObjectMapper.readTree(response.bodyAsText())["shortages"][0]["name"].asText())
+    }
+
+    @Test
+    fun `a product, attribute or stock refusal no request can get is a bug answered as a server error`() = routeTest {
+        val reservationId = ReservationId.random()
+        coEvery { services.adminService.updateProduct(lamp.id, 0, lampTexts, emptyMap(), BigDecimal("10.00")) } returns
+            Err(AdminServiceError.ProductRefused(ProductAlreadyExists(lamp.id)))
+        val update = """{"version":0,"translations":{"en":{"name":"Lamp","description":"A lamp"}},"attributes":[],"price":"10.00"}"""
+        val attributeId = AttributeId.random()
+        coEvery { services.adminService.renameAttribute(attributeId, 0, emptyMap()) } returns
+            Err(AdminServiceError.AttributeRefused(AttributeAlreadyExists(attributeId)))
+
+        assertEquals(HttpStatusCode.InternalServerError, sendJson("/admin/products/${lamp.id}", update, HttpMethod.Put).status)
+        assertEquals(HttpStatusCode.InternalServerError, sendJson("/admin/attributes/$attributeId", """{"version":0,"names":{}}""", HttpMethod.Put).status)
+        val stockBugs = listOf(
+            InsufficientStock(emptyList()),
+            ReservationNotFound(reservationId),
+            ReservationBeingBought(reservationId),
+            StockAlreadyReturned(RestockId.random()),
+            ReservationAlreadyExists(reservationId),
+            ReservationVersionConflict(reservationId, 1, 1)
+        )
+        for (error in stockBugs) {
+            coEvery { services.adminService.removeStock(lamp.id, 12) } returns Err(AdminServiceError.InventoryRefused(error))
+
+            assertEquals(HttpStatusCode.InternalServerError, sendJson("/admin/products/${lamp.id}/stock/remove", """{"quantity":12}""").status, error.toString())
+        }
+    }
+
+    @Test
+    fun `a dead letter or return refusal no request can get is a bug answered as a server error`() = routeTest {
+        coEvery { services.deadLetterService.replay(deadLetter.id) } returns
+            Err(DeadLetterServiceError.DeadLetterRefused(DeadLetterAlreadyExists(deadLetter.id)))
+        val requestId = Uuid.random()
+        val returnId = order.returnIdFor(requestId)
+        val returnBugs = listOf(
+            ReturnAlreadyStarted(returnId),
+            ReturnNotFound(returnId),
+            UnexpectedReturnStatus(returnId, ReturnStatus.Started),
+            OrderAlreadyExists(order.id)
+        )
+
+        assertEquals(HttpStatusCode.InternalServerError, client.post("/admin/dead-letters/${deadLetter.id}/replay").status)
+        for (error in returnBugs) {
+            coEvery { services.returnService.startReturn(order.id, requestId, mapOf(lamp.id to 2)) } returns Err(ReturnServiceError.OrderRefused(error))
+
+            val request = """{"requestId":"$requestId","lines":[{"productId":"${lamp.id}","quantity":2}]}"""
+            assertEquals(HttpStatusCode.InternalServerError, sendJson("/admin/orders/${order.id}/returns", request).status, error.toString())
+        }
     }
 }

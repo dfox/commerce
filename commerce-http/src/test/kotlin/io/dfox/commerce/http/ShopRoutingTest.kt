@@ -84,6 +84,13 @@ import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import io.mockk.coEvery
+import io.dfox.commerce.domain.sales.cart.CartAlreadyExists
+import io.dfox.commerce.domain.sales.cart.CartNotExpired
+import io.dfox.commerce.domain.sales.checkout.CheckoutVersionConflict
+import io.dfox.commerce.domain.sales.checkout.CheckoutAlreadyExists
+import io.dfox.commerce.domain.sales.checkout.CheckoutNotExpired
+import io.dfox.commerce.domain.payments.AuthorizationNotFound
+import io.dfox.commerce.domain.payments.RefundRefused
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -393,6 +400,14 @@ class ShopRoutingTest {
     }
 
     @Test
+    fun `an attribute filter without a value is a bad request`() = routeTest {
+        val response = client.get("/products?attribute=${AttributeId.random()}")
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals("INVALID_QUERY", commerceObjectMapper.readTree(response.bodyAsText())["code"].asText())
+    }
+
+    @Test
     fun `a cursor that can't be read is a bad request`() = routeTest {
         assertEquals(HttpStatusCode.BadRequest, client.get("/products?after=not%20a%20cursor!").status)
     }
@@ -578,5 +593,69 @@ class ShopRoutingTest {
         coEvery { services.checkoutService.cancel(checkout.id) } returns Ok(CheckoutView(cancelled, mapOf(lamp.id to lamp)))
 
         assertEquals(checkout.id.value, client.post("/checkout/${checkout.id}/cancel").toCheckout().id)
+    }
+
+    @Test
+    fun `facets for a query that can't be searched for are a bad request`() = routeTest {
+        val response = client.get("/products/facets?q=${"x".repeat(ProductQuery.MAX_LENGTH + 1)}")
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `the checkout of an unknown cart is not found`() = routeTest {
+        coEvery { services.checkoutService.findActive(cart.id) } returns Err(CheckoutServiceError.CartRefused(CartNotFound(cart.id)))
+
+        assertEquals(HttpStatusCode.NotFound, client.get("/cart/${cart.id}/checkout").status)
+    }
+
+    @Test
+    fun `a checkout's shortage names each product in the reader's language`() = routeTest {
+        val shortage = ProductShortage(lamp.id, lamp.translations, requested = 2, available = 1)
+        coEvery { services.checkoutService.start(cart.id) } returns Err(CheckoutServiceError.InsufficientStock(listOf(shortage)))
+
+        val response = client.post("/cart/${cart.id}/checkout") { header(HttpHeaders.AcceptLanguage, "es") }
+
+        assertErrorBody(
+            HttpStatusCode.Conflict,
+            """{"code":"INSUFFICIENT_STOCK","shortages":[{"productId":"${lamp.id}","name":"Lámpara","available":1}]}""",
+            response
+        )
+    }
+
+    @Test
+    fun `a cart refusal no request can get is a bug answered as a server error`() = routeTest {
+        val bugs = listOf(
+            CartServiceError.CartRefused(CartAlreadyExists(cart.id)),
+            CartServiceError.CartRefused(CartNotExpired(cart.id, at)),
+            CartServiceError.CartExpiryFailed(at, IllegalStateException("Store unreachable"))
+        )
+        for (error in bugs) {
+            coEvery { services.cartService.createCart() } returns Err(error)
+
+            assertEquals(HttpStatusCode.InternalServerError, client.post("/carts").status, error.toString())
+        }
+    }
+
+    @Test
+    fun `a checkout refusal no request can get is a bug answered as a server error`() = routeTest {
+        val cause = IllegalStateException("Store unreachable")
+        val bugs = listOf(
+            CheckoutServiceError.CheckoutExpiryFailed(at, cause),
+            CheckoutServiceError.CompletionRecoveryFailed(at, cause),
+            CheckoutServiceError.PaidCheckoutNotCompleting(checkout.id, CheckoutStatus.Active),
+            CheckoutServiceError.CheckoutRefused(CheckoutVersionConflict(checkout.id, 1, 1)),
+            CheckoutServiceError.CheckoutRefused(CheckoutAlreadyExists(checkout.id)),
+            CheckoutServiceError.CheckoutRefused(CheckoutNotExpired(checkout.id, at)),
+            CheckoutServiceError.CheckoutRefused(CheckoutClosed(CheckoutStatus.Active)),
+            CheckoutServiceError.CheckoutRefused(CheckoutClosed(CheckoutStatus.Completing)),
+            CheckoutServiceError.PaymentRefused(AuthorizationNotFound("auth-1")),
+            CheckoutServiceError.PaymentRefused(RefundRefused("capture-1"))
+        )
+        for (error in bugs) {
+            coEvery { services.checkoutService.cancel(checkout.id) } returns Err(error)
+
+            assertEquals(HttpStatusCode.InternalServerError, client.post("/checkout/${checkout.id}/cancel").status, error.toString())
+        }
     }
 }

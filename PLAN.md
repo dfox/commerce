@@ -66,8 +66,9 @@ These are left untested, and the review step checks the list is still true.
 
 The review step also has to decide about what's left in `commerce-core` that isn't a branch we chose:
 
-- The null side of a safe call on something that can't be missing, such as a cart that disappears after it was found, or a return its own order can't find.
-- What the compiler adds: a default argument's bridge in an interface, such as `ProductRepository.findEvents`, an interface's default method, such as `StoredMapping.encode`, the getters of a private companion's values, one type of a `when` case naming several, parts of a function reference passed to `mapError`, and `use`'s handling of an exception, as in `AvroCodec.historyOf`.
+- The null side of a safe call on something that can't be missing, such as a cart that disappears after it was found, a return its own order can't find, or the values of a product its family's view lists.
+- What the compiler adds: a default argument's bridge in an interface, such as `ProductRepository.findEvents`, an interface's default method, such as `StoredMapping.encode`, the getters of a private companion's values, one type of a `when` case naming several, parts of a function reference passed to `mapError`, `use`'s handling of an exception, as in `AvroCodec.historyOf`, and the hash branches of a `when` on a string, as in `AdminRouting.entityRef`.
+- A line whose only failure is a bug, such as the failure of `POST /carts`, which can only be `CartAlreadyExists`. Its guard throws in the function the line calls, and JaCoCo counts a line only once that call returns, so the guard's test leaves the line missed.
 - Properties of errors that nothing reads, such as `ItemNotInCart.productId`.
 
 **Steps**
@@ -75,7 +76,7 @@ The review step also has to decide about what's left in `commerce-core` that isn
 - [x] `commerce-core`: the domain's guards and gaps
 - [x] `commerce-core`: the services' guards and gaps
 - [x] `commerce-avro`: unknown types and the stored mappings' guards
-- [ ] `commerce-http`: cursors, error mappings and the routes' gaps
+- [x] `commerce-http`: cursors, error mappings and the routes' gaps
 - [ ] `commerce-messaging`, `commerce-infrastructure`, `commerce-search`, `commerce-opensearch`, `commerce-s3`
 - [ ] `commerce-kafka`: the repositories' guards, `KafkaEventLog`, the topologies, the sales report
 - [ ] `commerce-seed` and `commerce-app`, leaving out `main.kt`

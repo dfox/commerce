@@ -18,6 +18,13 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import io.dfox.commerce.domain.inventory.StockReceived
+import io.dfox.commerce.domain.sales.checkout.CheckoutCompletionBegan
+import io.dfox.commerce.domain.sales.order.ReturnRefundFailed
+import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.domain.sales.published.ReturnId
+import io.dfox.commerce.domain.payments.PaymentVoided
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
@@ -40,23 +47,36 @@ class EventRoutingTest {
             price = cents(1000),
             createdAt = at
         ).unwrap()
+        val checkoutId = CheckoutId.random()
+        val orderId = OrderId.random()
         every { services.eventFeed.carts() } returns flowOf(Cart.create(cartId, at))
         every { services.eventFeed.products() } returns flowOf(created)
-        every { services.eventFeed.stock() } returns emptyFlow()
-        every { services.eventFeed.checkouts() } returns emptyFlow()
-        every { services.eventFeed.orders() } returns emptyFlow()
-        every { services.eventFeed.payments() } returns emptyFlow()
+        every { services.eventFeed.stock() } returns flowOf(StockReceived(productId, sequenceNumber = 1, createdAt = at, quantity = 5))
+        every { services.eventFeed.checkouts() } returns flowOf(CheckoutCompletionBegan(checkoutId, sequenceNumber = 1, createdAt = at))
+        every { services.eventFeed.orders() } returns flowOf(ReturnRefundFailed(orderId, sequenceNumber = 1, createdAt = at, ReturnId.random()))
+        every { services.eventFeed.payments() } returns
+            flowOf(PaymentVoided(sequenceNumber = 1, createdAt = at, reference = "checkout-1", idempotencyKey = "void-1", authorizationId = "auth-1"))
         routesOn(services)
 
         val received = mutableListOf<Pair<String?, String>>()
         createClient { install(SSE) }.sse("/events") {
             // A heartbeat has no data
-            incoming.filter { it.data != null }.take(2).toList().forEach { event ->
+            incoming.filter { it.data != null }.take(6).toList().forEach { event ->
                 received.add(event.id to commerceObjectMapper.readTree(event.data)["type"].asText())
             }
         }
 
-        assertEquals(setOf("$cartId:0" to "CartCreated", "product:$productId:0" to "ProductCreated"), received.toSet())
+        assertEquals(
+            setOf(
+                "$cartId:0" to "CartCreated",
+                "product:$productId:0" to "ProductCreated",
+                "inventory:$productId:1" to "StockReceived",
+                "checkout:$checkoutId:1" to "CheckoutCompletionBegan",
+                "order:$orderId:1" to "ReturnRefundFailed",
+                "payment:void-1" to "PaymentVoided"
+            ),
+            received.toSet()
+        )
     }
 
     @Test
