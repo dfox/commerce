@@ -11,8 +11,10 @@ import io.dfox.commerce.domain.catalog.published.ProductId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -22,25 +24,34 @@ class CheckoutTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val expiresAt = at + 10.minutes
 
-    // Version 0, active, with 2 at $10.00 and 3 at $2.50, expiring in 10 minutes
-    private fun started() =
-        Checkout.applyStarted(
-            Checkout.create(
-                id,
-                cartId = CartId.random(),
-                cartVersion = 2,
-                reservationId = ReservationId.random(),
-                lines = listOf(
-                    CheckoutLine(ProductId.random(), 2, Money.usd(1000).unwrap()),
-                    CheckoutLine(ProductId.random(), 3, Money.usd(250).unwrap())
-                ),
-                expiresAt,
-                at
-            )
+    // 2 at $10.00 and 3 at $2.50
+    private val lines = listOf(
+        CheckoutLine(ProductId.random(), 2, Money.usd(1000).unwrap()),
+        CheckoutLine(ProductId.random(), 3, Money.usd(250).unwrap())
+    )
+
+    private fun startedEvent(lines: List<CheckoutLine> = this.lines) =
+        Checkout.create(
+            id,
+            cartId = CartId.random(),
+            cartVersion = 2,
+            reservationId = ReservationId.random(),
+            lines,
+            expiresAt,
+            at
         )
+
+    // Version 0, active, with 2 at $10.00 and 3 at $2.50, expiring in 10 minutes
+    private fun started() = Checkout.applyStarted(startedEvent())
 
     // Version 1, being paid for
     private fun completing() = started().let { it.applyEvent(it.beginCompletion(at).unwrap()) }
+
+    // Version 2, paid for
+    private fun completed() = completing().let { it.applyEvent(assertNotNull(it.completing).complete(at)) }
+
+    // Version 1, cancelled
+    private fun cancelled() = started().let { it.applyEvent(it.cancel(at).unwrap()) }
 
     @Test
     fun `total adds its lines at the fixed prices`() {
@@ -144,5 +155,87 @@ class CheckoutTest {
 
         assertEquals(CheckoutPaid(id, checkout.reservationId), CheckoutEvent.integrationEventFor(completed))
         assertNull(CheckoutEvent.integrationEventFor(CheckoutCompletionBegan(id, sequenceNumber = 1, createdAt = at)))
+    }
+
+    @Test
+    fun `a checkout must buy something, and each product once`() {
+        assertFailsWith<IllegalArgumentException> { Checkout.applyStarted(startedEvent(lines = emptyList())) }
+        assertFailsWith<IllegalArgumentException> {
+            Checkout.applyStarted(startedEvent(lines = listOf(lines[0], lines[0].copy(quantity = 1))))
+        }
+    }
+
+    @Test
+    fun `a line must buy at least one`() {
+        assertFailsWith<IllegalArgumentException> { CheckoutLine(ProductId.random(), 0, Money.usd(1000).unwrap()) }
+    }
+
+    @Test
+    fun `replaying nothing finds no checkout`() {
+        assertNull(Checkout.replay(emptyList()))
+    }
+
+    @Test
+    fun `replaying a history that does not start with the checkout starting is a bug`() {
+        assertFailsWith<IllegalStateException> {
+            Checkout.replay(listOf(CheckoutCompletionBegan(id, sequenceNumber = 1, createdAt = at)))
+        }
+    }
+
+    @Test
+    fun `restoring a negative version is a bug`() {
+        val checkout = started()
+
+        assertFailsWith<IllegalArgumentException> {
+            Checkout.restore(
+                id,
+                version = -1,
+                checkout.cartId,
+                checkout.cartVersion,
+                checkout.reservationId,
+                checkout.lines,
+                checkout.expiresAt,
+                checkout.status,
+                completionBeganAt = null
+            )
+        }
+    }
+
+    @Test
+    fun `it is completing since a time only once paying for it has begun by then`() {
+        val checkout = completing()
+
+        assertFalse(started().isCompletingSince(at))
+        assertFalse(checkout.isCompletingSince(at - 1.minutes))
+        assertTrue(checkout.isCompletingSince(at))
+    }
+
+    @Test
+    fun `a closed checkout can not be cancelled, expired or ended for a cart change`() {
+        val ended = CheckoutStatus.Ended(EndReason.CANCELLED)
+
+        assertEquals(CheckoutClosed(CheckoutStatus.Completed), completed().cancel(at).getError())
+        assertEquals(CheckoutClosed(ended), cancelled().cancel(at).getError())
+        assertEquals(CheckoutClosed(CheckoutStatus.Completed), completed().expire(expiresAt).getError())
+        assertEquals(CheckoutClosed(ended), cancelled().expire(expiresAt).getError())
+        assertEquals(CheckoutClosed(CheckoutStatus.Completed), completed().endForCartChange(at).getError())
+        assertEquals(CheckoutClosed(ended), cancelled().endForCartChange(at).getError())
+    }
+
+    @Test
+    fun `an active checkout ends when its cart changed`() {
+        val checkout = started()
+        val ended = checkout.endForCartChange(at).unwrap()
+
+        assertEquals(CheckoutEnded(id, sequenceNumber = 1, createdAt = at, EndReason.CART_CHANGED), ended)
+        assertEquals(CheckoutStatus.Ended(EndReason.CART_CHANGED), checkout.applyEvent(ended).status)
+        assertEquals(CheckoutCompleting(id), completing().endForCartChange(at).getError())
+    }
+
+    @Test
+    fun `apply event rejects another checkout's event`() {
+        assertFailsWith<IllegalStateException> {
+            started().applyEvent(CheckoutCompletionBegan(CheckoutId.random(), sequenceNumber = 1, createdAt = at))
+        }
     }
 }

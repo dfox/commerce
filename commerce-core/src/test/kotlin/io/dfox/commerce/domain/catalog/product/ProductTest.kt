@@ -510,4 +510,25 @@ class ProductTest {
             assertEquals(PhotoOrderMismatch(id, listOf(first, second), order), product.reorderPhotos(order, at).getError())
         }
     }
+
+    @Test
+    fun `a stored product with a negative version, too many photos or a photo twice cannot be restored`() {
+        val product = product()
+        val photo = PhotoId.random()
+        fun restore(version: Int = 0, photos: List<PhotoId> = emptyList()) =
+            Product.restore(
+                id,
+                version,
+                product.sku,
+                product.translations,
+                product.attributes,
+                product.price,
+                photos,
+                familyId = null
+            )
+
+        assertFailsWith<IllegalArgumentException> { restore(version = -1) }
+        assertFailsWith<IllegalArgumentException> { restore(photos = List(Product.MAX_PHOTOS + 1) { PhotoId.random() }) }
+        assertFailsWith<IllegalArgumentException> { restore(photos = listOf(photo, photo)) }
+    }
 }

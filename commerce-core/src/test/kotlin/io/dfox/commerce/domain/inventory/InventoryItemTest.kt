@@ -400,4 +400,60 @@ class InventoryItemTest {
             InventoryItem.create(productId).returnStock(0, RestockId.random(), at).getError()
         )
     }
+
+    @Test
+    fun `a hold must hold at least one`() {
+        assertFailsWith<IllegalArgumentException> { Hold(0, expiresAt) }
+    }
+
+    @Test
+    fun `restoring a negative version or negative stock is a bug`() {
+        assertFailsWith<IllegalArgumentException> {
+            InventoryItem.restore(productId, version = -1, onHand = 0, holds = emptyMap(), updatedAt = null)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            InventoryItem.restore(productId, version = 0, onHand = -1, holds = emptyMap(), updatedAt = null)
+        }
+    }
+
+    @Test
+    fun `restock rejects more than can be held`() {
+        val item = InventoryItem.create(productId).applyEvent(received(1, Int.MAX_VALUE))
+
+        assertEquals(
+            StockLimitExceeded(productId, Int.MAX_VALUE, 1),
+            item.returnStock(1, RestockId.random(), at).getError()
+        )
+    }
+
+    @Test
+    fun `returning more stock than can be held in an event is a bug`() {
+        val item = InventoryItem.create(productId).applyEvent(received(1, Int.MAX_VALUE))
+
+        assertFailsWith<IllegalStateException> {
+            item.applyEvent(StockReturned(productId, sequenceNumber = 2, createdAt = at, quantity = 1, RestockId.random()))
+        }
+    }
+
+    @Test
+    fun `holding rejects quantity below one`() {
+        assertEquals(InvalidStockQuantity(0), partlyReservedItem().hold(ReservationId.random(), 0, expiresAt, at).getError())
+    }
+
+    @Test
+    fun `holding for a reservation that already holds in an event is a bug`() {
+        assertFailsWith<IllegalStateException> { partlyReservedItem().applyEvent(reserved(3, 1)) }
+    }
+
+    @Test
+    fun `selling a hold that isn't pinned is a bug`() {
+        assertFailsWith<IllegalStateException> { partlyReservedItem().commit(reservationId, at) }
+    }
+
+    @Test
+    fun `releasing a hold that isn't there is a bug`() {
+        assertFailsWith<IllegalStateException> {
+            InventoryItem.create(productId).applyEvent(received(1, 10)).applyEvent(released(2, 4))
+        }
+    }
 }

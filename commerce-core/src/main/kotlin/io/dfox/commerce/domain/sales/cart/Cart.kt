@@ -42,23 +42,6 @@ class Cart private constructor(
         }
 
         /**
-         * Checks an event as far as it can be checked without the cart, such as that a quantity is
-         * valid. The rest relies on the event coming from a cart at the previous version, which is
-         * what a matching sequence number shows.
-         *
-         * @param event the event to check
-         * @throws IllegalStateException if the event could only have come from a bug
-         */
-        fun checkEvent(event: CartEvent) {
-            when (event) {
-                is CartItemAdded -> checkEventQuantity(event.quantity)
-                is CartItemQuantityUpdated -> checkEventQuantity(event.quantity)
-                is CartCreated, is CartItemProductVersionChanged, is CartItemRemoved, is CartCheckoutStarted,
-                is CartCheckoutEnded, is CartCheckedOut, is CartExpired -> Unit
-            }
-        }
-
-        /**
          * Makes a new, empty cart.
          *
          * @param id the cart's ID

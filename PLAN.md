@@ -50,9 +50,19 @@ On 2026-11-17, `./gradlew integrationTest testCodeCoverageReport` measured 95.8%
 - *2026-11-17:* Coverage is held by a verification task that CI runs after `integrationTest`, failing below the thresholds reached. `check` doesn't run it, since the report needs the integrated suite's results.
 - *2026-11-17:* Each test goes in the lowest module that has what it needs, as for any other test. A branch that no test can reach, such as one the Kotlin compiler adds, is recorded here with why, rather than tested.
 
+**Unreachable branches**
+
+These are left untested, and the review step checks the list is still true.
+
+- Each aggregate's `applyEvent` branch for its creation event, such as `CheckoutStarted` in `Checkout`, and `DeadLettered` and `ReservationRequested`. A creation event's sequence number is always 0, so the check that an event is the next one throws first.
+- `InventoryItem.heldFor` for an event that isn't about a hold. Only the cases for hold events call it.
+- `Money`'s check of the decimal places. Every factory and operation keeps the currency's places, and a private constructor and `copy` stop anything else.
+- `ProductAttributes`' check for an attribute with no values. `parse` drops them, and `withValues` only adds one value for each.
+
 **Steps**
 
-- [ ] `commerce-core`: the domain's guards and gaps, then the services'
+- [x] `commerce-core`: the domain's guards and gaps
+- [ ] `commerce-core`: the services' guards and gaps
 - [ ] `commerce-avro`: unknown types and the stored mappings' guards
 - [ ] `commerce-http`: cursors, error mappings and the routes' gaps
 - [ ] `commerce-messaging`, `commerce-infrastructure`, `commerce-search`, `commerce-opensearch`, `commerce-s3`

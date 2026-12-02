@@ -7,6 +7,7 @@ import io.dfox.commerce.validation.MissingKey
 import io.dfox.commerce.validation.Required
 import io.dfox.commerce.validation.ValidationErrors
 import java.util.Locale
+import io.dfox.commerce.validation.NoLanguage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -74,5 +75,34 @@ class AttributeTest {
         val event = AttributeRenamed(AttributeId.random(), sequenceNumber = 1, createdAt = at, names = color().names)
 
         assertFailsWith<IllegalStateException> { color().applyEvent(event) }
+    }
+
+    @Test
+    fun `replaying rebuilds the attribute from its events`() {
+        val created = Attribute.create(id, mapOf("en" to "Color"), at).unwrap()
+        val renamed = assertNotNull(Attribute.applyCreate(created).rename(mapOf("en" to "Colour"), at).unwrap())
+
+        assertEquals(Attribute.applyCreate(created).applyEvent(renamed), Attribute.replay(listOf(created, renamed)))
+        assertNull(Attribute.replay(emptyList()))
+    }
+
+    @Test
+    fun `replaying a history that does not start with the attribute's creation is a bug`() {
+        val renamed = AttributeRenamed(id, sequenceNumber = 1, createdAt = at, names = color().names)
+
+        assertFailsWith<IllegalStateException> { Attribute.replay(listOf(renamed)) }
+    }
+
+    @Test
+    fun `restoring a negative version is a bug`() {
+        assertFailsWith<IllegalArgumentException> { Attribute.restore(id, version = -1, createdAt = at, color().names) }
+    }
+
+    @Test
+    fun `names already checked are still refused for a locale with no language`() {
+        assertEquals(
+            listOf(FieldInvalid("und", NoLanguage(Locale.ROOT))),
+            AttributeNames.of(mapOf(Locale.ENGLISH to "Color", Locale.ROOT to "Color")).getError()
+        )
     }
 }

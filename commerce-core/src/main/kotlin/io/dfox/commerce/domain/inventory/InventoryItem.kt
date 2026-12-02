@@ -72,7 +72,7 @@ data class InventoryItem private constructor(
 
     init {
         if (onHand < 0) {
-            throw IllegalStateException("Invalid stock: On hand: $onHand")
+            throw IllegalArgumentException("Invalid stock: On hand: $onHand")
         }
     }
 
@@ -97,8 +97,8 @@ data class InventoryItem private constructor(
          * @param holds its holds, by reservation
          * @param updatedAt the latest time any of its events happened
          * @return the stock
-         * @throws IllegalArgumentException if [version] is negative, which only corrupted state
-         * could cause
+         * @throws IllegalArgumentException if [version] or [onHand] is negative, which only
+         * corrupted state could cause
          */
         fun restore(
             productId: ProductId,

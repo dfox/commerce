@@ -283,5 +283,8 @@ class ProductFamilyTest {
             restore(products = listOf(FamilyProduct(lead, black), FamilyProduct(lead, red)))
         }
         val _ = assertFailsWith<IllegalArgumentException> { restore(attributes = listOf(size), products = listOf(FamilyProduct(lead, black))) }
+        val _ = assertFailsWith<IllegalArgumentException> {
+            restore(products = List(ProductFamily.MAX_PRODUCTS + 1) { i -> FamilyProduct(ProductId.random(), values("Shade $i")) })
+        }
     }
 }

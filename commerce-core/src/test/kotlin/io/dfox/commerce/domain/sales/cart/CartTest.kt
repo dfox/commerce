@@ -1009,4 +1009,26 @@ class CartTest {
 
         assertFailsWith<IllegalStateException> { cart.applyEvent(expired) }
     }
+
+    @Test
+    fun `replaying nothing finds no cart`() {
+        assertNull(Cart.replay(emptyList()))
+    }
+
+    @Test
+    fun `replaying a history that does not start with the cart's creation is a bug`() {
+        assertFailsWith<IllegalStateException> { Cart.replay(listOf(itemAdded(sequenceNumber = 1))) }
+    }
+
+    @Test
+    fun `restoring a negative version or a repeated product is a bug`() {
+        val item = Cart.StoredItem(productA, productVersion = 0, quantity = 1, updatedAt = addedAt)
+
+        assertFailsWith<IllegalArgumentException> {
+            Cart.restore(cartId, version = -1, items = listOf(item), updatedAt = addedAt, checkoutId = null)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            Cart.restore(cartId, version = 2, items = listOf(item, item), updatedAt = addedAt, checkoutId = null)
+        }
+    }
 }

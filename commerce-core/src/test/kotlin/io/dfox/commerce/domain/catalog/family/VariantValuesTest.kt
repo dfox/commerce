@@ -28,6 +28,7 @@ class VariantValuesTest {
 
         assertEquals(VariantValues.parse(mapOf(color to "Black")).unwrap(), VariantValues.of(own, setOf(color)).unwrap())
         assertEquals(setOf(size), VariantValues.of(own, setOf(color, size)).getError())
+        assertEquals(setOf(size), VariantValues.of(ProductAttributes.NONE, setOf(size)).getError())
     }
 
     @Test

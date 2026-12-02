@@ -293,4 +293,97 @@ class OrderTest {
             OrderEvent.integrationEventFor(refunded)
         )
     }
+
+    @Test
+    fun `replaying rebuilds the order from its events`() {
+        val placed = Order.place(id, cartId, lines = listOf(lamp, desk), captureId = "cap_test", placedAt = at)
+        val order = Order.applyPlaced(placed)
+        val started = order.startReturn(returnId, mapOf(lamp.productId to 1), at).unwrap()
+
+        assertEquals(order.applyEvent(started), Order.replay(listOf(placed, started)))
+        assertNull(Order.replay(emptyList()))
+    }
+
+    @Test
+    fun `replaying a history that does not start with the order being placed is a bug`() {
+        val started = placed().startReturn(returnId, mapOf(lamp.productId to 1), at).unwrap()
+
+        assertFailsWith<IllegalStateException> { Order.replay(listOf(started)) }
+    }
+
+    @Test
+    fun `restoring a negative version is a bug`() {
+        assertFailsWith<IllegalArgumentException> {
+            Order.restore(
+                id,
+                version = -1,
+                cartId,
+                placedAt = at,
+                lines = listOf(lamp),
+                captureId = "cap_test",
+                returns = emptyList()
+            )
+        }
+    }
+
+    @Test
+    fun `apply event rejects a sequence number that is not the next`() {
+        val started = placed().startReturn(returnId, mapOf(lamp.productId to 1), at).unwrap() as ReturnStarted
+
+        assertFailsWith<IllegalStateException> { placed().applyEvent(started.copy(sequenceNumber = 2)) }
+    }
+
+    @Test
+    fun `a return started twice or returning more than can come back is a bug`() {
+        val order = returning()
+
+        assertFailsWith<IllegalStateException> {
+            order.applyEvent(ReturnStarted(id, sequenceNumber = 2, createdAt = at, returnId, lines = emptyList()))
+        }
+        assertFailsWith<IllegalStateException> {
+            order.applyEvent(
+                ReturnStarted(
+                    id,
+                    sequenceNumber = 2,
+                    createdAt = at,
+                    ReturnId.random(),
+                    lines = listOf(ReturnLine(lamp.productId, quantity = 2, unitPrice = lamp.unitPrice))
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `a step for a return the order does not have is a bug`() {
+        assertFailsWith<IllegalStateException> {
+            placed().applyEvent(ReturnRefundFailed(id, sequenceNumber = 1, createdAt = at, returnId))
+        }
+    }
+
+    @Test
+    fun `a step moves only its own return`() {
+        val otherId = ReturnId.random()
+        val both = returning().let { order ->
+            order.applyEvent(order.startReturn(otherId, mapOf(desk.productId to 1), at).unwrap())
+        }
+        val restocked = both.applyEvent(both.recordRestocked(returnId, at).unwrap())
+
+        assertEquals(ReturnStatus.Restocked, restocked.findReturn(returnId)?.status)
+        assertEquals(ReturnStatus.Started, restocked.findReturn(otherId)?.status)
+    }
+
+    @Test
+    fun `a return and its refund are worth what their lines cost`() {
+        val started = returning()
+        val restocked = started.applyEvent(started.recordRestocked(returnId, at).unwrap())
+        val refunded = restocked.recordRefunded(returnId, "re_1", at).unwrap() as ReturnRefunded
+
+        assertEquals(Money.usd(1000).unwrap(), started.findReturn(returnId)?.amount)
+        assertEquals(Money.usd(1000).unwrap(), refunded.amount)
+    }
+
+    @Test
+    fun `a return line must return at least one`() {
+        assertFailsWith<IllegalArgumentException> { ReturnLine(lamp.productId, quantity = 0, unitPrice = lamp.unitPrice) }
+    }
 }

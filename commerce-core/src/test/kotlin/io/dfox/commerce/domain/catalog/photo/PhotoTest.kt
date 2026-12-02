@@ -21,7 +21,7 @@ class PhotoTest {
 
     @Test
     fun `a file that is none of the types is refused`() {
-        listOf(ByteArray(0), "GIF89a".toByteArray(), "<svg></svg>".toByteArray(), bytes(0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45)).forEach { file ->
+        listOf(ByteArray(0), "GIF89a".toByteArray(), "<svg></svg>".toByteArray(), bytes(0x52, 0x49, 0x46, 0x46, size = 8), bytes(0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45)).forEach { file ->
             assertEquals(UnsupportedPhotoType, Photo.of(file).getError())
         }
     }

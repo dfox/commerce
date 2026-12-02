@@ -36,4 +36,11 @@ class SkuTest {
     fun `SKUs with the same value are equal`() {
         assertEquals(Sku.of("KIT-1001").unwrap(), Sku.of("KIT-1001").unwrap())
     }
+
+    @Test
+    fun `SKUs sort by their value`() {
+        val (a, b) = listOf(Sku.of("KIT-1002").unwrap(), Sku.of("KIT-1001").unwrap()).sorted()
+
+        assertEquals(listOf("KIT-1001", "KIT-1002"), listOf(a.value, b.value))
+    }
 }

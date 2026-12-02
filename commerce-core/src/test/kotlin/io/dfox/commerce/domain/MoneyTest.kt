@@ -89,6 +89,14 @@ class MoneyTest {
     }
 
     @Test
+    fun `rejects taking away a different currency or more than there is`() {
+        val euros = Money.of(BigDecimal("1.00"), Currency.getInstance("EUR")).unwrap()
+
+        assertFailsWith<IllegalArgumentException> { Money.usd(100).unwrap() - euros }
+        assertFailsWith<IllegalArgumentException> { dollars("1.00") - dollars("1.01") }
+    }
+
+    @Test
     fun `amounts beyond a long do not overflow`() {
         val price = dollars("92233720368547758.07")
 

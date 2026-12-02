@@ -15,8 +15,8 @@ class DeadLetterTest {
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val later = at + 5.minutes
 
-    // Waiting, at version 0, after failing 10 times to restock
-    private fun deadLettered() =
+    // Waiting, at version 0, after failing [attempts] times to restock
+    private fun deadLettered(attempts: Int = 10) =
         DeadLetter.applyCreate(
             DeadLetter.create(
                 DeadLetterId.random(),
@@ -26,10 +26,28 @@ class DeadLetterTest {
                 key = "order-1",
                 eventType = "ReturnAccepted",
                 reason = "InventoryRefused",
-                attempts = 10,
+                attempts,
                 at = at
             )
         )
+
+    private fun restored(version: Int = 0, failedReplays: Int = 0) =
+        deadLettered().let { deadLetter ->
+            DeadLetter.restore(
+                deadLetter.id,
+                version,
+                deadLetter.subscription,
+                deadLetter.source,
+                deadLetter.position,
+                deadLetter.key,
+                deadLetter.eventType,
+                deadLetter.reason,
+                deadLetter.attempts,
+                failedReplays,
+                deadLetter.deadLetteredAt,
+                deadLetter.status
+            )
+        }
 
     private val reason = DismissalReason.of("Refunded by hand").unwrap()
 
@@ -90,5 +108,31 @@ class DeadLetterTest {
         val _ = assertFailsWith<IllegalStateException> {
             deadLetter.applyEvent(DeadLetterReplayed(deadLetter.id, sequenceNumber = 2, createdAt = later))
         }
+    }
+
+    @Test
+    fun `a dead letter that never failed or failed a negative number of replays is a bug`() {
+        val _ = assertFailsWith<IllegalArgumentException> { deadLettered(attempts = 0) }
+        val _ = assertFailsWith<IllegalArgumentException> { restored(failedReplays = -1) }
+    }
+
+    @Test
+    fun `restoring a negative version is a bug`() {
+        val _ = assertFailsWith<IllegalArgumentException> { restored(version = -1) }
+    }
+
+    @Test
+    fun `applying an event to a closed dead letter is a bug`() {
+        val deadLetter = deadLettered()
+        val replayed = deadLetter.applyEvent(deadLetter.replayed(later).unwrap())
+
+        val _ = assertFailsWith<IllegalStateException> {
+            replayed.applyEvent(DeadLetterReplayFailed(deadLetter.id, sequenceNumber = 2, createdAt = later, reason = "Again"))
+        }
+    }
+
+    @Test
+    fun `a dismissal reason reads as its text`() {
+        assertEquals("Refunded by hand", reason.toString())
     }
 }
