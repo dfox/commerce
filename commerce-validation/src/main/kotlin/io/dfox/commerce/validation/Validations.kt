@@ -10,7 +10,6 @@ import java.math.BigDecimal
 import java.util.Currency
 import java.util.IllformedLocaleException
 import java.util.Locale
-import kotlin.reflect.KProperty
 import kotlin.uuid.Uuid
 
 /**
@@ -22,17 +21,6 @@ import kotlin.uuid.Uuid
  */
 fun <T> field(field: String, result: Result<T, ValidationError>): Result<T, ValidationError> =
     result.mapError { error -> FieldInvalid(field, error) }
-
-/**
- * Says which property a check is about, by tagging its error with the property's name. Prefer this
- * to naming the field with a string, since renaming the property can't break it.
- *
- * @param property the property the value is for, such as `Product::sku`
- * @param result the check of the property's value
- * @return [result] unchanged if it passed, or its error inside a [FieldInvalid] naming [property]
- */
-fun <T> field(property: KProperty<T>, result: Result<T, ValidationError>): Result<T, ValidationError> =
-    result.mapError { error -> FieldInvalid(property.name, error) }
 
 /**
  * A string was longer than it may be.

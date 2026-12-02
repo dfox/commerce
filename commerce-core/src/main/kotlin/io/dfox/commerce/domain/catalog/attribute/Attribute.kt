@@ -73,7 +73,7 @@ data class Attribute private constructor(
 
         /** Every problem with [names], reported under `names`, such as `names.es` */
         private fun namesOf(names: Map<String, String>): Result<AttributeNames, List<ValidationError>> =
-            collect(listOf(field(Attribute::names, AttributeNames.parse(names).asOneError()))) { (validNames) -> validNames }
+            collect(listOf(Attribute::names.field(AttributeNames.parse(names).asOneError()))) { (validNames) -> validNames }
 
         /**
          * Rebuilds an attribute that a store kept, from the properties of the one it saved. Only

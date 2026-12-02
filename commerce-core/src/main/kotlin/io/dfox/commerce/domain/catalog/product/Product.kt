@@ -90,10 +90,10 @@ data class Product private constructor(
             photos: List<PhotoId> = emptyList()
         ): Result<ProductCreated, List<ValidationError>> =
             collect(
-                field(Product::sku, Sku.of(sku)),
-                field(Product::translations, ProductTranslations.parse(texts).asOneError()),
-                field(Product::attributes, ProductAttributes.parse(attributes).asOneError()),
-                field(Product::price, Money.of(price, USD)),
+                Product::sku.field(Sku.of(sku)),
+                Product::translations.field(ProductTranslations.parse(texts).asOneError()),
+                Product::attributes.field(ProductAttributes.parse(attributes).asOneError()),
+                Product::price.field(Money.of(price, USD)),
                 Ok(photos)
             ) { validSku, translations, validAttributes, money, photos  ->
                 ProductCreated(
@@ -236,9 +236,9 @@ data class Product private constructor(
         updatedAt: Instant
     ): Result<ProductUpdated?, List<ValidationError>> =
         collect(
-            field(Product::translations, ProductTranslations.parse(translations).asOneError()),
-            field(Product::attributes, ProductAttributes.parse(attributes).asOneError()),
-            field(Product::price, Money.of(price, USD))
+            Product::translations.field(ProductTranslations.parse(translations).asOneError()),
+            Product::attributes.field(ProductAttributes.parse(attributes).asOneError()),
+            Product::price.field(Money.of(price, USD))
         ) { validTranslations, validAttributes, validPrice ->
 
             if (validTranslations == this.translations

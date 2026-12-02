@@ -40,8 +40,8 @@ data class ProductText private constructor(
          */
         fun of(name: String, description: String): Result<ProductText, List<ValidationError>> =
             collect(
-                field(ProductText::name, required(name).andThen { maxLength(it, MAX_NAME_LENGTH) }),
-                field(ProductText::description, required(description).andThen { maxLength(it, MAX_DESCRIPTION_LENGTH) }),
+                ProductText::name.field(required(name).andThen { maxLength(it, MAX_NAME_LENGTH) }),
+                ProductText::description.field(required(description).andThen { maxLength(it, MAX_DESCRIPTION_LENGTH) }),
                 ::ProductText
             )
     }

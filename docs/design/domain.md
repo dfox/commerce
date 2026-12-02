@@ -132,10 +132,10 @@ fun create(
     createdAt: Instant
 ): Result<ProductCreated, List<ValidationError>> =
     collect(
-        field(Product::sku, Sku.of(sku)),
-        field(Product::translations, ProductTranslations.parse(texts).asOneError()),
-        field(Product::attributes, ProductAttributes.parse(attributes).asOneError()),
-        field(Product::price, Money.of(price, USD))
+        Product::sku.field(Sku.of(sku)),
+        Product::translations.field(ProductTranslations.parse(texts).asOneError()),
+        Product::attributes.field(ProductAttributes.parse(attributes).asOneError()),
+        Product::price.field(Money.of(price, USD))
     ) { validSku, translations, validAttributes, money ->
         ProductCreated(
             productId = id,
@@ -148,7 +148,7 @@ fun create(
     }
 ```
 
-`field` wraps an error in `FieldInvalid` to say which field it's about. It takes a `KProperty` instead of a string, so renaming the property can't break it. Fields nest, so an error in the Spanish name sits under `translations`, then `es`, then `name`, and the API reports it as `translations.es.name`.
+`field` wraps an error in `FieldInvalid` to say which field it's about. It starts from a `KProperty` instead of a string, so renaming the property can't break it, and the check has to be of the property's type. A plain function taking both, such as `field(Product::sku, check)`, couldn't promise that: Kotlin would widen the two types to one they share, so a check of the wrong type would compile and fail somewhere less clear. Getting `Product::sku.field` first fixes its type before the check is seen. Fields nest, so an error in the Spanish name sits under `translations`, then `es`, then `name`, and the API reports it as `translations.es.name`.
 
 ## Time is passed in
 
