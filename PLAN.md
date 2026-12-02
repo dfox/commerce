@@ -409,13 +409,3 @@ The cart and availability only refresh after the user's own actions or on page l
 **To confirm** · Build
 
 It may be because `commerce-app` applies the Ktor plugin and `commerce-http` the Node plugin, so each subproject gets its own plugin classpath *(inferred)*. Nothing has broken from it so far.
-
-### Documentation
-
-#### #108. Two documents each list every topic
-
-**Open** · Documentation
-
-[Topics](docs/design/processes.md#topics) in `processes.md` lists the topics by kind, with their keys and readers, and [Every change goes to a topic](docs/design/events.md#every-change-goes-to-a-topic) in `events.md` lists them again, with what writes each. A new topic has to be added to both, and they can drift apart.
-
-**Direction.** Keep one table, probably in `events.md` with both what writes and what reads each topic, and have `processes.md` link to it.

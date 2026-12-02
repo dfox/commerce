@@ -6,15 +6,20 @@ In most applications, logging is something code does as it goes along. A service
 
 ## Every change goes to a topic
 
-| Topic | Holds | Written by | Carries |
+| Topic | Holds | Written by | Read by |
 |---|---|---|---|
-| `sales`, `payments` | Each context's integration events, keyed by their own `key` | Repositories, in the same transaction as the change that causes them. A refund's outcome is saved in `payments` itself | The events |
-| `inventory` | Inventory's integration events, keyed by their own `key`. A finished restock is saved here itself | The restock repository | The events |
-| `carts`, `checkouts`, `orders`, `products`, `attributes`, `product-families`, `showcases` | Each aggregate's domain events, keyed by its ID. They're where the aggregates are saved | Repositories | The events |
-| `stock` | Each product's stock events, keyed by product. They're where its stock is saved | The inventory repository | The events |
-| `reservations` | How far each reservation across products has got, keyed by reservation | The reservation repository | The events |
-| `payment-webhooks` | What the payment processor did, and each call it refused, keyed by the payment, authorization or capture the call was about. They're also the processor's own records | The processor, one for each call it answers | The events |
-| `operations` | Services' events and every error they return, keyed by the service's name | Services, through the `ServiceLog` port | `OperationRecord`, with its payload as JSON |
+| `sales` | Sales' integration events, keyed by their own `key`, such as the order | Repositories, in the same transaction as the change that causes them | Inventory and payments, the sales report and the logger |
+| `inventory` | Inventory's integration events, keyed by their own `key`. A finished restock is saved here itself | The restock repository | Sales and the logger |
+| `payments` | Payments' integration events, keyed by the refund's reference. A refund's outcome is saved here itself | The refund repository | Sales and the logger |
+| `carts`, `checkouts`, `orders` | Each aggregate's domain events, keyed by its ID. They're where the aggregates are saved | Repositories | `/events`, the entity log and the logger |
+| `products` | Each product's events, keyed by its ID. They're where products are saved | The product repository | The product search, `/events`, the entity log and the logger |
+| `product-families` | Each family's events, keyed by its ID | The family repository | The product search, the entity log and the logger |
+| `attributes`, `showcases` | Each aggregate's domain events, keyed by its ID | Repositories | The entity log and the logger |
+| `stock` | Each product's stock events, keyed by product. They're where its stock is saved | The inventory repository | `/events` and the logger |
+| `reservations` | How far each reservation across products has got, keyed by reservation | The reservation repository | The entity log and the logger |
+| `payment-webhooks` | What the payment processor did, and each call it refused, keyed by the payment, authorization or capture the call was about. They're also the processor's own records | The processor, one for each call it answers | Sales, which finishes a sale from its capture, `/events` and the logger |
+| `dead-letters` | Each record a subscription gave up on, and what a person did about it, keyed by the dead letter's ID | The dead letter repository | The admin page and the logger |
+| `operations` | Services' events and every error they return, as `OperationRecord`s with a JSON payload, keyed by the service's name | Services, through the `ServiceLog` port | The logger |
 
 Each topic's name and key are a `TopicSpec`, and `TopicSpecs` has one for each.
 
@@ -22,7 +27,7 @@ Saving an event and publishing it are the same thing, because the topic is where
 
 The payment processor saves each call the same way, as the one webhook it sends for that call, naming the call's idempotency key. So its records, and its answers to repeated calls, are rebuilt from its webhooks.
 
-The event log in the UI doesn't show the `reservations` topic. Each product's stock events already show what was held, pinned, sold and released, so it would only repeat them. It doesn't show the `attributes`, `product-families` or `showcases` topics either, since an attribute, a family or a showcase only changes when an admin changes it, and the logger has those. There's more in [Processes](processes.md#topics).
+The event log in the UI doesn't show the `reservations` topic. Each product's stock events already show what was held, pinned, sold and released, so it would only repeat them. It doesn't show the `attributes`, `product-families` or `showcases` topics either, since an attribute, a family or a showcase only changes when an admin changes it, and the logger has those. [Processes](processes.md#topics) says how each kind of reader reads a topic.
 
 Why topics and not something simpler, such as a `SharedFlow`? A `SharedFlow` drops events when a subscriber falls behind. A topic keeps them until every reader has got to them.
 

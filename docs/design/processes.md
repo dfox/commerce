@@ -38,15 +38,7 @@ Waking up is only a hint. A subscription asks its consumer to wait for a record 
 
 ## Topics
 
-Integration events aren't the only thing on the broker. Everything the application does goes to one of five kinds of topic. They share the same machinery but play different parts. [Events, logging and projections](events.md#every-change-goes-to-a-topic) goes into more detail.
-
-| Kind | Topics | Key | Carries | Read by |
-|---|---|---|---|---|
-| Integration | `sales`, `inventory`, `payments` | The order, restock or reference | The classes in each context's `published` package | Other contexts, the read models, the logger |
-| Domain events | `carts`, `checkouts`, `orders`, `products`, `attributes`, `product-families`, `showcases`, `stock`, `reservations` | The aggregate's ID | Each aggregate's events | `/events`, the logger, except `attributes`, `product-families`, `showcases` and `reservations`, which only the logger reads |
-| Webhooks | `payment-webhooks` | The payment, authorization or capture the call was about | `PaymentEvent` | Sales, which finishes a sale from its capture, `/events`, the logger |
-| Dead letters | `dead-letters` | The dead letter's ID | `DeadLetterEvent`: each record a subscription gave up on, and what a person did about it | The admin page, the logger |
-| Operations | `operations` | The service's name | `OperationRecord`, written only | The logger |
+Integration events aren't the only thing on the broker. Everything the application does goes to a topic of one of five kinds: integration events between contexts, each aggregate's domain events, the payment processor's webhooks, dead letters, and operations, which only people read. They share the same machinery but play different parts. [Every change goes to a topic](events.md#every-change-goes-to-a-topic) lists each topic, with its key, what writes it and what reads it.
 
 The topics are the store of record. Every aggregate is saved as its events in its topic. The fake payment processor keeps its records the same way: each call it answers sends exactly one webhook, which is how the call is saved.
 
