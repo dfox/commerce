@@ -32,6 +32,7 @@ import io.dfox.commerce.domain.payments.PaymentVoided
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
+import kotlin.uuid.Uuid
 
 /** The domain's events as the event log in the UI reads them, from a mocked feed */
 class EventRoutingTest {
@@ -39,8 +40,9 @@ class EventRoutingTest {
     private val services = MockedServices()
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
-    /** The event as its topic holds it, for [actor] and through [via] */
-    private fun <E : Any> E.recorded(actor: Actor? = null, via: String? = null): Recorded<E> = Recorded(this, actor, via)
+    /** The event as its topic holds it, written for [correlationId] and [actor], and through [via] */
+    private fun <E : Any> E.recorded(correlationId: Uuid? = null, actor: Actor? = null, via: String? = null): Recorded<E> =
+        Recorded(this, correlationId, actor, via)
 
     /** Has every feed but the carts' send nothing */
     private fun onlyCarts() {
@@ -96,32 +98,33 @@ class EventRoutingTest {
     }
 
     @Test
-    fun `each event is sent with who it was for and what wrote it`() = testApplication {
+    fun `each event is sent with the work it was written for`() = testApplication {
         val shopperId = ShopperId.random()
+        val request = Uuid.random()
         val created = Cart.create(CartId.random(), shopperId, at)
         val expired = Cart.applyCreate(created).expire(at + Cart.EXPIRES_AFTER).unwrap()
         every { services.eventFeed.carts() } returns flowOf(
-            created.recorded(Actor.Shopper(shopperId)),
-            expired.recorded(Actor.Process("cart-expiry"), via = "cart-expiry"),
+            created.recorded(request, Actor.Shopper(shopperId)),
+            expired.recorded(actor = Actor.Process("cart-expiry"), via = "cart-expiry"),
             created.recorded()
         )
         onlyCarts()
         routesOn(services)
 
-        val received = mutableListOf<Pair<JsonNode?, JsonNode?>>()
+        val received = mutableListOf<List<JsonNode?>>()
         adminClient { install(SSE) }.sse("/events") {
             incoming.filter { it.data != null }.take(3).toList().forEach { event ->
                 val json = commerceObjectMapper.readTree(event.data)
-                received.add(json["actor"] to json["via"])
+                received.add(listOf(json["correlationId"], json["actor"], json["via"]))
             }
         }
 
         assertEquals(
             listOf(
-                """{"kind":"SHOPPER","id":"$shopperId"}""" to "null",
-                """{"kind":"PROCESS","name":"cart-expiry"}""" to "\"cart-expiry\"",
-                "null" to "null"
-            ).map { (actor, via) -> commerceObjectMapper.readTree(actor) to commerceObjectMapper.readTree(via) },
+                listOf("\"$request\"", """{"kind":"SHOPPER","id":"$shopperId"}""", "null"),
+                listOf("null", """{"kind":"PROCESS","name":"cart-expiry"}""", "\"cart-expiry\""),
+                listOf("null", "null", "null")
+            ).map { fields -> fields.map(commerceObjectMapper::readTree) },
             received
         )
     }

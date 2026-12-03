@@ -107,7 +107,8 @@
     "showMoreAttributes": "Mostrar más atributos",
     "showMoreSales": "Mostrar más ventas",
     "showMoreVersions": "Mostrar versiones anteriores",
-    "showMoreEvents": "Mostrar eventos anteriores"
+    "showMoreEvents": "Mostrar eventos anteriores",
+    "showMoreRecords": "Mostrar más registros"
   },
   "admin": {
     "family": "Variantes",
@@ -324,7 +325,8 @@
       "connecting": "Conectando…",
       "connected": "En directo",
       "disconnected": "Desconectado"
-    }
+    },
+    "correlation": "Solicitud"
   },
   "errors": {
     "loadSession": "No se pudo saber si has iniciado sesión",
@@ -451,7 +453,8 @@
     "replayFailed": "El reenvío falló: {{reason}}",
     "loadEntityLog": "No se pudo cargar el registro",
     "loadEntityVersion": "No se pudo cargar esa versión",
-    "loadProduct": "No se pudo cargar el producto"
+    "loadProduct": "No se pudo cargar el producto",
+    "loadRecords": "No se pudieron cargar los registros"
   },
   "entityLog": {
     "title": "Registro de entidades",
@@ -569,5 +572,22 @@
   "cartPage": {
     "summary": "Resumen del pedido",
     "continueShopping": "Seguir comprando"
+  },
+  "records": {
+    "title": "Registros",
+    "correlationId": "ID de correlación",
+    "actor": "Actor",
+    "find": "Buscar",
+    "choose": "Pega un ID de correlación para ver todo lo que causó una solicitud o ejecución, o un actor, como shopper:<id>, para ver todo lo que se hizo para él. Un ID de correlación o un actor en otra página también enlaza aquí.",
+    "empty": "No hay registros para eso.",
+    "reload": "Recargar",
+    "log": "Tema",
+    "showDetails": "Mostrar",
+    "openCorrelation": "Mostrar todo lo que causó la solicitud {{id}}",
+    "openActor": "Mostrar todo lo que se hizo para {{actor}}",
+    "levels": {
+      "WARN": "rechazado",
+      "ERROR": "fallido"
+    }
   }
 }

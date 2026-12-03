@@ -4,7 +4,7 @@ import { addEvent, applyEvent, initialEventLog } from "./eventLogState";
 import type { LogEvent } from "./types";
 
 function stockReceived(id: string, createdAt: string, sequenceNumber: number): LogEvent {
-  return { type: "StockReceived", id, productId: "p", quantity: 1, createdAt, sequenceNumber, actor: null, via: null };
+  return { type: "StockReceived", id, productId: "p", quantity: 1, createdAt, sequenceNumber, correlationId: null, actor: null, via: null };
 }
 
 describe("addEvent", () => {

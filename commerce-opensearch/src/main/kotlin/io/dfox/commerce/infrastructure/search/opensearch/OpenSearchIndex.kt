@@ -9,13 +9,8 @@ import io.dfox.commerce.infrastructure.search.SearchCursor
 import io.dfox.commerce.infrastructure.search.SearchDocument
 import io.dfox.commerce.infrastructure.search.SearchIndex
 import io.dfox.commerce.infrastructure.search.SearchPage
-import kotlinx.coroutines.future.await
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.util.Locale
 
 /**
@@ -54,11 +49,9 @@ class OpenSearchIndex(
     override val sorts: Set<String>
 ) : SearchIndex, AutoCloseable {
 
-    private val base = config.url.trimEnd('/') + "/" + config.index
-
-    private val client = HttpClient.newHttpClient()
-
     private val json = jacksonObjectMapper()
+
+    private val http = OpenSearchHttp(config.url.trimEnd('/') + "/" + config.index, json)
 
     private val creating = Mutex()
 
@@ -90,7 +83,7 @@ class OpenSearchIndex(
             )
             json.writeValueAsString(action) + "\n" + json.writeValueAsString(sourceOf(document))
         }
-        val response = send("POST", "/_bulk", body, contentType = "application/x-ndjson")
+        val response = http.send("POST", "/_bulk", body, contentType = "application/x-ndjson")
         val failed = response.path("items").mapNotNull { item -> item.path("index").path("error").takeUnless { it.isMissingNode } }
             .filterNot { error -> error.path("type").asText() == VERSION_CONFLICT }
         if (failed.isNotEmpty()) {
@@ -137,7 +130,7 @@ class OpenSearchIndex(
                 .add(it.id)
         )}
 
-        val hits = send("POST", "/_search", json.writeValueAsString(search)).path("hits").path("hits")
+        val hits = http.send("POST", "/_search", json.writeValueAsString(search)).path("hits").path("hits")
             .map { hit ->
                 val (score, key, id) = hit.path("sort").toList()
                 SearchCursor(rank = score.asDouble().toInt(), sortKey = key.asText(), id = id.asText())
@@ -197,7 +190,7 @@ class OpenSearchIndex(
                     json.createObjectNode().put("_score", "desc")
                 ).add(ascending("sorts.$sort")).add(ascending("group"))
             )
-        return send("POST", "/_search", json.writeValueAsString(search)).path("hits").path("hits").map { hit ->
+        return http.send("POST", "/_search", json.writeValueAsString(search)).path("hits").path("hits").map { hit ->
             val (score, key, group) = hit.path("sort").toList()
             GroupHit(hit.path("_id").asText(), SearchCursor(score.asDouble().toInt(), key.asText(), group.asText()))
         }
@@ -224,7 +217,7 @@ class OpenSearchIndex(
             .set<ObjectNode>("query", filtered(matches, filters))
             .set<ObjectNode>("collapse", json.createObjectNode().put("field", "group"))
             .set<ObjectNode>("sort", json.createArrayNode().add(ascending("group")))
-        val earlier = send("POST", "/_search", json.writeValueAsString(search)).path("hits").path("hits")
+        val earlier = http.send("POST", "/_search", json.writeValueAsString(search)).path("hits").path("hits")
             .map { hit -> hit.path("sort").first().asText() }
             .toSet()
         return hits.filterNot { it.place.rank == SearchIndex.BODY_RANK && it.place.id in earlier }
@@ -254,7 +247,7 @@ class OpenSearchIndex(
             .put("size", 0)
             .set<ObjectNode>("query", queryOf(text))
             .set<ObjectNode>("aggs", aggregations)
-        val answer = send("POST", "/_search", json.writeValueAsString(search)).path("aggregations")
+        val answer = http.send("POST", "/_search", json.writeValueAsString(search)).path("aggregations")
         val unfiltered = answer.path(UNFILTERED).path(NESTED).path("fields").path("buckets")
             .associate { bucket -> bucket.path("key").asText() to countsOf(bucket.path("values")) }
             .filterKeys { it !in narrowing }
@@ -267,25 +260,23 @@ class OpenSearchIndex(
     /** Reads the mark from the mapping's `_meta`, which no query reads, so the mark is never found as a document */
     override suspend fun isBuilt(): Boolean {
         ensureCreated()
-        return send("GET", "/_mapping", body = null).elements().asSequence()
-            .any { index -> index.path("mappings").path("_meta").path(BUILT).asBoolean(false) }
+        return http.hasMark(BUILT)
     }
 
     /** Writes the mark to the mapping's `_meta` */
     override suspend fun markBuilt() {
         ensureCreated()
-        val meta = json.createObjectNode().set<ObjectNode>("_meta", json.createObjectNode().put(BUILT, true))
-        val _ = send("PUT", "/_mapping", json.writeValueAsString(meta))
+        http.mark(BUILT)
     }
 
     /** Asks OpenSearch to refresh the index now */
     override suspend fun refresh() {
         ensureCreated()
-        val _ = send("POST", "/_refresh", body = null)
+        val _ = http.send("POST", "/_refresh", body = null)
     }
 
     /** Closes the HTTP client */
-    override fun close() = client.close()
+    override fun close() = http.close()
 
     /**
      * Matches every document for blank [text], at [SearchIndex.TEXT_RANK]. Otherwise each way of
@@ -570,18 +561,9 @@ class OpenSearchIndex(
                     .put("type", "nested")
                     .set("properties", json.createObjectNode().set<ObjectNode>("field", keyword).set("value", keyword))
             )
-        val index = json.createObjectNode()
-            // One copy is enough, since the index can be built again from the topic
-            .set<ObjectNode>(
-                "settings",
-                json.createObjectNode().put("number_of_shards", 1).put("number_of_replicas", 0).set("analysis", analysis())
-            )
-            .set<ObjectNode>("mappings", json.createObjectNode().put("dynamic", "strict").set("properties", properties))
-        val response = request("PUT", "", json.writeValueAsString(index))
-        if (response.statusCode() !in 200..299 && errorType(response) != ALREADY_EXISTS) {
-            throw IllegalStateException("OpenSearch couldn't make $base: ${response.body()}")
-        }
-        val _ = send("PUT", "/_mapping", json.writeValueAsString(json.createObjectNode().set<ObjectNode>("properties", properties)))
+        // One copy is enough, since the index can be built again from the topic
+        val settings = json.createObjectNode().put("number_of_shards", 1).put("number_of_replicas", 0).set<ObjectNode>("analysis", analysis())
+        http.create(settings, properties)
     }
 
     /**
@@ -686,36 +668,6 @@ class OpenSearchIndex(
                 json.valueToTree(listOf(LOWERCASE) + language + ASCII_FOLDING + listOfNotNull(after))
             )
 
-    /** [path]'s answer as JSON, or an exception saying what OpenSearch said if it refused */
-    private suspend fun send(
-        method: String,
-        path: String,
-        body: String?,
-        contentType: String = "application/json"
-    ): JsonNode {
-        val response = request(method, path, body, contentType)
-        if (response.statusCode() !in 200..299) {
-            throw IllegalStateException("OpenSearch answered $method $base$path with ${response.statusCode()}: ${response.body()}")
-        }
-        return json.readTree(response.body())
-    }
-
-    private suspend fun request(
-        method: String,
-        path: String,
-        body: String?,
-        contentType: String = "application/json"
-    ): HttpResponse<String> {
-        val request = HttpRequest.newBuilder(URI.create(base + path))
-            .header("Content-Type", contentType)
-            .method(method, body?.let { HttpRequest.BodyPublishers.ofString(it) } ?: HttpRequest.BodyPublishers.noBody())
-            .build()
-        return client.sendAsync(request, HttpResponse.BodyHandlers.ofString()).await()
-    }
-
-    private fun errorType(response: HttpResponse<String>): String? =
-        runCatching { json.readTree(response.body()).path("error").path("type").asText() }.getOrNull()
-
     /**
      * How the index reads a language
      *
@@ -767,8 +719,6 @@ class OpenSearchIndex(
 
         /** What OpenSearch says when a document's version is older than the one it has */
         const val VERSION_CONFLICT = "version_conflict_engine_exception"
-
-        const val ALREADY_EXISTS = "resource_already_exists_exception"
 
         // The mark that the index has been built from everything. An index built before documents had
         // groups has another, so it's built again.

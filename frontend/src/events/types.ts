@@ -98,6 +98,8 @@ type EventCommon = {
   id: string;
   sequenceNumber: number;
   createdAt: string;
+  // What ties it to everything else the same request or run did, or null if its record doesn't say
+  correlationId: string | null;
   // Who it was for, or null if the work it came from named no one
   actor: Actor | null;
   // The subscription or job that wrote it, or null if the actor's own request did
@@ -257,3 +259,21 @@ export type EventData = WithoutId<LogEvent>;
 export type EntityKind = "products" | "attributes" | "families" | "showcases" | "carts" | "checkouts" | "orders" | "reservations";
 
 export type EntityTarget = { kind: EntityKind; id: string };
+
+// Matches Record.kt on the server, which FrontendMirrorTest checks: one record from a topic, of any
+// kind, with the record as the server's log writes it
+export type TopicRecord = {
+  log: string;
+  key: string;
+  type: string;
+  level: "ERROR" | "WARN" | "INFO";
+  writtenAt: string;
+  correlationId: string | null;
+  actor: Actor | null;
+  via: string | null;
+  details: Record<string, unknown>;
+};
+
+// What the records page finds records by: one request's or run's correlation ID, or an actor, as a
+// record's header names them, such as "shopper:<id>"
+export type RecordsTarget = { kind: "correlation"; id: string } | { kind: "actor"; actor: string };

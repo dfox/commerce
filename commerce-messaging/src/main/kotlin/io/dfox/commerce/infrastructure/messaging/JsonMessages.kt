@@ -103,6 +103,43 @@ object JsonMessages {
             .set("payload", mapper.valueToTree<JsonNode>(message))
 
     /**
+     * Puts a record's message in its envelope, for the application's log and the index of records.
+     * An operation was written as JSON by the service that reported it, so its envelope is made from
+     * that, with a failure's stack trace beside its payload. Anything else is written here.
+     *
+     * @param message the record's message
+     * @param key the key it was published under
+     * @return the envelope
+     */
+    fun recordEnvelope(message: Any, key: String): ObjectNode =
+        if (message is OperationRecord) {
+            mapper.createObjectNode()
+                .put("type", message.type)
+                .put("level", message.level)
+                .put("key", key)
+                .set<ObjectNode>("payload", mapper.readTree(message.payload))
+                .apply { message.stackTrace?.let { put("stackTrace", it) } }
+        }
+        else {
+            envelope(message, key)
+        }
+
+    /**
+     * Writes a record as a person reads it, with its message in its envelope, or what went wrong
+     * reading it if it can't be read.
+     *
+     * @param record the record
+     * @return its type, level and envelope
+     */
+    fun recordJson(record: LogRecord<*>): RecordJson {
+        val envelope = record.event.mapBoth(
+            success = { event -> recordEnvelope(event, record.key) },
+            failure = { error -> envelope(error, record.key) }
+        )
+        return RecordJson(type = envelope.path("type").asText(), level = envelope.path("level").asText(), json = envelope.toString())
+    }
+
+    /**
      * Writes a service's event or error as the operations topic holds it.
      *
      * @param message the event or error
@@ -118,6 +155,15 @@ object JsonMessages {
             stackTrace = (message as? ServiceFailure)?.cause?.stackTraceToString()
         )
 }
+
+/**
+ * A record as [JsonMessages] writes it for people to read.
+ *
+ * @property type what kind of message it holds, such as "CartItemAdded"
+ * @property level how a log treats it, such as "WARN"
+ * @property json its envelope, as JSON
+ */
+data class RecordJson(val type: String, val level: String, val json: String)
 
 /** A record as a person needs to find it: where it is, and its event or why it couldn't be read */
 private object LogRecordSerializer : JsonSerializer<LogRecord<*>>() {

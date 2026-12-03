@@ -335,7 +335,8 @@ internal class KafkaEventLog<E : Any>(
             event = decode(record),
             correlationId = correlationIdIn(record.headers()),
             actor = actorIn(record.headers()),
-            via = viaIn(record.headers())
+            via = viaIn(record.headers()),
+            writtenAt = Instant.fromEpochMilliseconds(record.timestamp())
         )
 
     /** The event in [record], or why it can't be read */

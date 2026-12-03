@@ -37,7 +37,7 @@ class RestartTest {
      * starts empty
      */
     private suspend fun started(aggregates: StreamsAggregates? = null) =
-        Dependencies(topics, servers.searchIndex(IndexedProductSearch.SORTS), servers.photoStore, aggregates ?: servers.startAggregates(), servers.salesReport)
+        Dependencies(topics, servers.searchIndex(IndexedProductSearch.SORTS), servers.recordIndex(), servers.photoStore, aggregates ?: servers.startAggregates(), servers.salesReport)
 
     @Test
     fun `starting again finds what was saved and seeds nothing twice`() = runBlocking {

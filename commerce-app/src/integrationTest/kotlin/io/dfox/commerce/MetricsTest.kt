@@ -53,6 +53,7 @@ class MetricsTest {
     private val node = commerceNode(
         KafkaTopics.open(kafka, reset = false, meters),
         OpenSearchIndex(OpenSearchConfig(OpenSearchTestServer.url, index = "test-${Uuid.random()}"), IndexedProductSearch.SORTS),
+        OpenSearchTestServer.recordIndex(),
         S3TestServer.store(),
         port = freePort(),
         sessionKey = testSessionKey,

@@ -2,7 +2,7 @@ import { httpError } from "../apiError";
 import i18n, { apiFetch } from "../i18n";
 import { pagePath } from "../paging";
 import type { Page } from "../types";
-import type { EntityTarget, EntityVersion, EventData } from "./types";
+import type { EntityTarget, EntityVersion, EventData, RecordsTarget, TopicRecord } from "./types";
 
 function entityPath({ kind, id }: EntityTarget): string {
   return `/admin/entities/${kind}/${encodeURIComponent(id)}`;
@@ -28,6 +28,21 @@ export async function fetchEntityVersion(target: EntityTarget, version: number, 
   }
   if (!response.ok) {
     throw httpError(i18n.t("errors.loadEntityVersion"), response);
+  }
+  return response.json();
+}
+
+function recordsPathOf(target: RecordsTarget): string {
+  return target.kind === "correlation"
+    ? `/admin/correlations/${encodeURIComponent(target.id)}/records`
+    : `/admin/actors/${encodeURIComponent(target.actor)}/records`;
+}
+
+// A correlation ID or actor with no records gives an empty page, and one that can't be read is a 400
+export async function fetchRecords(target: RecordsTarget, after: string | null, signal?: AbortSignal): Promise<Page<TopicRecord>> {
+  const response = await apiFetch(pagePath(recordsPathOf(target), after), { signal });
+  if (!response.ok) {
+    throw httpError(i18n.t("errors.loadRecords"), response);
   }
   return response.json();
 }

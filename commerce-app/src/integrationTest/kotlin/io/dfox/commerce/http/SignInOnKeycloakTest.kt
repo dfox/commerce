@@ -57,6 +57,7 @@ class SignInOnKeycloakTest {
                 returnService = dependencies.returnService,
                 deadLetterService = dependencies.deadLetterService,
                 entityHistoryService = dependencies.entityHistoryService,
+                recordService = dependencies.recordService,
                 photoService = dependencies.photoService,
                 showcaseService = dependencies.showcaseService,
                 productFamilyService = dependencies.productFamilyService,

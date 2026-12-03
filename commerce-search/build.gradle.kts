@@ -1,5 +1,5 @@
-// The search index port that read models are searched through, which a server such as OpenSearch
-// implements
+// The search index ports, for read models and for records by the work they were written for,
+// which a server such as OpenSearch implements
 plugins {
     id("commerce.kotlin")
     `java-test-fixtures`

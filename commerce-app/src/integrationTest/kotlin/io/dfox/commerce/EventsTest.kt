@@ -96,6 +96,7 @@ class EventsTest {
         val dependencies = Dependencies(
             topics = servers.topics(),
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
+            recordIndex = servers.recordIndex(),
             photoStore = servers.photoStore,
             aggregates = servers.aggregates,
             salesReport = servers.salesReport,

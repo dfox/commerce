@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Clears what the application keeps on Kafka, OpenSearch and SeaweedFS, for a fresh start: every
 # topic and consumer group named "commerce.", which includes Kafka Streams' own, the product
-# search's index, the photos' bucket, and Prometheus' data. A server never does this itself, since a node that did as it started would delete the
-# topics from under the others. Other topics, groups and indexes are left alone. The search
-# goes too, since a rebuild only writes products, so one kept would still find those from before. The containers and their volumes are kept, so the
-# next ./start.sh makes the topics again and seeds the fixtures. Run `docker compose down -v`
-# instead to delete Kafka's data.
+# search's index, the index of records, the photos' bucket, and Prometheus' data. A server never
+# does this itself, since a node that did as it started would delete the topics from under the
+# others. Other topics, groups and indexes are left alone. The indexes go too, since a rebuild only
+# writes, so one kept would still find what was there before. The containers and their volumes are
+# kept, so the next ./start.sh makes the topics again and seeds the fixtures. Run
+# `docker compose down -v` instead to delete Kafka's data.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -60,9 +61,9 @@ for group in $groups; do
   kafka kafka-consumer-groups.sh --delete --group "$group"
 done
 
-# Every index the search has had, so one from before a change of its shape goes too
-echo "Deleting the OpenSearch indexes commerce-products*"
-compose exec -T opensearch curl -s -o /dev/null -X DELETE "localhost:9200/commerce-products*"
+# Every index the search and the records have had, so one from before a change of its shape goes too
+echo "Deleting the OpenSearch indexes commerce-products* and commerce-records*"
+compose exec -T opensearch curl -s -o /dev/null -X DELETE "localhost:9200/commerce-products*,commerce-records*"
 
 # The photos belong to products that are being cleared, and seeding makes new ones
 echo "Deleting the photos' bucket commerce-photos"

@@ -18,6 +18,7 @@ export function EventLogApp() {
         title={t("eventLog.title")}
         links={[
           { href: "/admin/log", label: t("entityLog.title") },
+          { href: "/admin/records", label: t("records.title") },
           { href: "/admin", label: t("admin.backToAdmin") },
         ]}
         actions={<SignOutForm />}

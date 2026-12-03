@@ -6,6 +6,7 @@ import io.dfox.commerce.infrastructure.messaging.TopicSpec
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.service.reporting.ProductSalesReport
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
+import io.dfox.commerce.infrastructure.search.RecordIndex
 import io.dfox.commerce.infrastructure.search.SearchIndex
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchTestServer
 import io.dfox.commerce.domain.catalog.photo.PhotoStore
@@ -64,6 +65,9 @@ class TestServers(
 
     /** A search index of its own, sorting by [sorts] */
     fun searchIndex(sorts: Set<String>): SearchIndex = OpenSearchTestServer.index(sorts).also { opened.add(it) }
+
+    /** An index of records of its own */
+    fun recordIndex(): RecordIndex = OpenSearchTestServer.recordIndex().also { opened.add(it) }
 
     /** A photo store with a bucket of its own. Asking again gives the same one. */
     val photoStore: PhotoStore by lazy { S3TestServer.store().also { opened.add(it) } }

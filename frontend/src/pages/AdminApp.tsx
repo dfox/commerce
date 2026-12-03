@@ -72,6 +72,7 @@ export function AdminApp() {
         links={[
           { href: "/admin/events", label: t("eventLog.title") },
           { href: "/admin/log", label: t("entityLog.title") },
+          { href: "/admin/records", label: t("records.title") },
           { href: "/", label: t("admin.backToShop") },
         ]}
         actions={<SignOutForm />}

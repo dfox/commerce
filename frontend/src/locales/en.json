@@ -105,7 +105,8 @@
     "showMoreAttributes": "Show more attributes",
     "showMoreSales": "Show more sales",
     "showMoreVersions": "Show earlier versions",
-    "showMoreEvents": "Show earlier events"
+    "showMoreEvents": "Show earlier events",
+    "showMoreRecords": "Show more records"
   },
   "admin": {
     "family": "Variants",
@@ -320,7 +321,8 @@
       "connecting": "Connecting…",
       "connected": "Live",
       "disconnected": "Disconnected"
-    }
+    },
+    "correlation": "Request"
   },
   "errors": {
     "loadSession": "Couldn't find out whether you're signed in",
@@ -441,7 +443,8 @@
     "replayFailed": "The replay failed: {{reason}}",
     "loadEntityLog": "Could not load the log",
     "loadEntityVersion": "Could not load that version",
-    "loadProduct": "Could not load the product"
+    "loadProduct": "Could not load the product",
+    "loadRecords": "Could not load the records"
   },
   "entityLog": {
     "title": "Entity log",
@@ -557,5 +560,22 @@
   "cartPage": {
     "summary": "Order summary",
     "continueShopping": "Continue shopping"
+  },
+  "records": {
+    "title": "Records",
+    "correlationId": "Correlation ID",
+    "actor": "Actor",
+    "find": "Find",
+    "choose": "Paste a correlation ID to see everything one request or run led to, or an actor, such as shopper:<id>, to see everything done for them. A correlation ID or an actor elsewhere links here too.",
+    "empty": "There are no records for that.",
+    "reload": "Reload",
+    "log": "Topic",
+    "showDetails": "Show",
+    "openCorrelation": "Show everything request {{id}} led to",
+    "openActor": "Show everything done for {{actor}}",
+    "levels": {
+      "WARN": "refused",
+      "ERROR": "failed"
+    }
   }
 }

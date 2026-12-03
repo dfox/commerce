@@ -2,6 +2,7 @@ package io.dfox.commerce
 
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchIndex
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchConfig
+import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchRecordIndex
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.catalog.photo.s3.S3Config
 import io.dfox.commerce.infrastructure.catalog.photo.s3.S3PhotoStore
@@ -57,7 +58,9 @@ fun main(args: Array<String>) {
     }
     // Every node's metrics are kept here, and served on a port of their own
     val meters = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
-    val openSearch = OpenSearchIndex(OpenSearchConfig(setting("OPENSEARCH_URL")), IndexedProductSearch.SORTS)
+    val openSearchConfig = OpenSearchConfig(setting("OPENSEARCH_URL"))
+    val openSearch = OpenSearchIndex(openSearchConfig, IndexedProductSearch.SORTS)
+    val recordIndex = OpenSearchRecordIndex(openSearchConfig)
     val photos = S3PhotoStore(S3Config(setting("S3_URL"), setting("S3_ACCESS_KEY"), setting("S3_SECRET_KEY")))
     // The topics are the store, so they're kept. Only reset.sh clears them, since a node that
     // cleared them as it started would delete them from under the others.
@@ -72,6 +75,7 @@ fun main(args: Array<String>) {
     val node = commerceNode(
         kafka,
         openSearch,
+        recordIndex,
         photos,
         port,
         sessionKey,
@@ -129,7 +133,8 @@ class CommerceNode(
 
     /**
      * Starts the server, which answers 503 until the aggregates and the sales report run, then
-     * seeds the shop, and once it has, starts the subscriptions, the logger and the sweeps.
+     * seeds the shop, and once it has, starts the subscriptions, the logger, the index of records
+     * and the sweeps.
      * Shoppers are served while it seeds, so on a first start the products appear as they're
      * saved. If the seed fails, the server stops, as there's nothing left to do about it but start
      * again.
@@ -149,6 +154,7 @@ class CommerceNode(
         }
         val application = server.application
         val _ = dependencies.eventLogger.launchIn(application)
+        val _ = dependencies.records.launchIn(application)
         val _ = dependencies.cartExpiry.launchIn(application)
         val _ = dependencies.reservationExpiry.launchIn(application)
         val _ = dependencies.completionRecovery.launchIn(application)
@@ -158,12 +164,13 @@ class CommerceNode(
 }
 
 /**
- * Builds a node. Nodes share the topics, the search and the photos. Stopping the server closes all
- * three, which hands this node's partitions to the others, and closes [aggregates], [salesReport]
- * and [keycloak].
+ * Builds a node. Nodes share the topics, the indexes and the photos. Stopping the server closes them
+ * all, which hands this node's partitions to the others, and closes [aggregates], [salesReport] and
+ * [keycloak].
  *
  * @param kafka the topics
  * @param openSearch where the product search keeps products
+ * @param recordIndex where every topic's records are kept, to be found by the work they were written for
  * @param photos where photos' files are kept
  * @param port where the server listens
  * @param sessionKey the secret that seals shoppers' and admins' session cookies, which every node shares
@@ -181,6 +188,7 @@ class CommerceNode(
 fun commerceNode(
     kafka: KafkaTopics,
     openSearch: OpenSearchIndex,
+    recordIndex: OpenSearchRecordIndex,
     photos: S3PhotoStore,
     port: Int,
     sessionKey: SessionKey,
@@ -196,6 +204,7 @@ fun commerceNode(
     val dependencies = Dependencies(
         topics,
         openSearch,
+        recordIndex,
         photos,
         aggregates,
         salesReport,
@@ -222,6 +231,7 @@ fun commerceNode(
             aggregates.close()
             kafka.close()
             openSearch.close()
+            recordIndex.close()
             photos.close()
             keycloak.close()
         }
@@ -233,6 +243,7 @@ fun commerceNode(
             returnService = dependencies.returnService,
             deadLetterService = dependencies.deadLetterService,
             entityHistoryService = dependencies.entityHistoryService,
+            recordService = dependencies.recordService,
             photoService = dependencies.photoService,
             showcaseService = dependencies.showcaseService,
             productFamilyService = dependencies.productFamilyService,

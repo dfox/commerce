@@ -37,6 +37,8 @@ import io.dfox.commerce.service.catalog.showcase.ShowcaseService
 import io.dfox.commerce.infrastructure.PeriodicJob
 import io.dfox.commerce.service.reporting.ProductSalesReport
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
+import io.dfox.commerce.infrastructure.backoffice.IndexedRecords
+import io.dfox.commerce.infrastructure.search.RecordIndex
 import io.dfox.commerce.infrastructure.search.SearchIndex
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.sales.cart.CartService
@@ -60,6 +62,7 @@ import com.github.michaelbull.result.Result
 import io.dfox.commerce.domain.operations.deadletter.DeadLetterRepository
 import io.dfox.commerce.service.backoffice.DeadLetterService
 import io.dfox.commerce.service.backoffice.EntityHistoryService
+import io.dfox.commerce.service.backoffice.RecordService
 import com.github.michaelbull.result.get
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
@@ -75,6 +78,8 @@ import kotlin.time.Duration.Companion.seconds
  * @property topics every topic
  * @param searchIndex where the product search keeps products, which it can build again from their
  * topic
+ * @param recordIndex where every topic's records are kept, to be found by the work they were
+ * written for, which can be built again from the topics
  * @property photoStore where photos' files are kept, which only their products' events name
  * @property aggregates what runs every aggregate, and the payment processor's calls, through Kafka
  * Streams, which each repository below is built on
@@ -102,6 +107,7 @@ import kotlin.time.Duration.Companion.seconds
 class Dependencies(
     val topics: Topics,
     searchIndex: SearchIndex,
+    recordIndex: RecordIndex,
     val photoStore: PhotoStore,
     val aggregates: StreamsAggregates,
     val salesReport: ProductSalesReport,
@@ -253,6 +259,12 @@ class Dependencies(
 
     /** Logs every topic */
     val eventLogger = EventLogger(topics.all)
+
+    /** Every topic's records, kept in an index to be found by the work they were written for */
+    val records = IndexedRecords(topics.all, recordIndex, serviceLog("records"))
+
+    /** What a piece of work led to, and what was done for someone, for the back office */
+    val recordService = RecordService(records)
 
     /** Expires carts no one has changed for long enough, on the node that sweeps */
     val cartExpiry = PeriodicJob(

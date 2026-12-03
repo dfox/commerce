@@ -4,6 +4,7 @@ import io.dfox.commerce.service.DomainEventFeed
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.backoffice.DeadLetterService
 import io.dfox.commerce.service.backoffice.EntityHistoryService
+import io.dfox.commerce.service.backoffice.RecordService
 import io.dfox.commerce.service.catalog.family.ProductFamilyService
 import io.dfox.commerce.service.catalog.photo.PhotoService
 import io.dfox.commerce.service.catalog.showcase.ShowcaseService
@@ -28,6 +29,7 @@ class MockedServices {
     val returnService = mockk<ReturnService>()
     val deadLetterService = mockk<DeadLetterService>()
     val entityHistoryService = mockk<EntityHistoryService>()
+    val recordService = mockk<RecordService>()
     val photoService = mockk<PhotoService>()
     val productFamilyService = mockk<ProductFamilyService>()
     val showcaseService = mockk<ShowcaseService>()
@@ -54,6 +56,7 @@ fun ApplicationTestBuilder.routesOn(
             returnService = services.returnService,
             deadLetterService = services.deadLetterService,
             entityHistoryService = services.entityHistoryService,
+            recordService = services.recordService,
             photoService = photoService,
             showcaseService = services.showcaseService,
             productFamilyService = services.productFamilyService,

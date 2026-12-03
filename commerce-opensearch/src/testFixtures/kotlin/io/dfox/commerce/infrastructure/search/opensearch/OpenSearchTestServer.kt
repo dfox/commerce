@@ -28,4 +28,7 @@ object OpenSearchTestServer {
 
     /** An index of its own, sorting by [sorts], so that one test never finds another's documents. Whoever asks for it closes it. */
     fun index(sorts: Set<String>): OpenSearchIndex = OpenSearchIndex(OpenSearchConfig(url, index = "test-${Uuid.random()}"), sorts)
+
+    /** An index of records of its own, so that one test never finds another's records. Whoever asks for it closes it. */
+    fun recordIndex(): OpenSearchRecordIndex = OpenSearchRecordIndex(OpenSearchConfig(url, records = "test-records-${Uuid.random()}"))
 }

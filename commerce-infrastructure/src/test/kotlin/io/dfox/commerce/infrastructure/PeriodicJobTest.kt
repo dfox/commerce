@@ -1,6 +1,9 @@
 package io.dfox.commerce.infrastructure
 
 import io.dfox.commerce.infrastructure.messaging.CorrelationId
+import io.dfox.commerce.service.ServiceLog
+import io.mockk.mockk
+import io.mockk.coEvery
 import io.dfox.commerce.infrastructure.messaging.Via
 import io.dfox.commerce.service.Actor
 import io.dfox.commerce.service.RecordingServiceLog
@@ -61,6 +64,26 @@ class PeriodicJobTest {
         val failure = assertIs<PeriodicJobFailed>(serviceLog.events.single())
         assertEquals("test", failure.job)
     }
+    @Test
+    fun `a run that throws is reported with the run's own correlation ID`() = runBlocking {
+        val ranFor = CompletableDeferred<CorrelationId?>()
+        val reportedFor = CompletableDeferred<CorrelationId?>()
+        val serviceLog = mockk<ServiceLog>()
+        coEvery { serviceLog.recordEvent(any()) } coAnswers { val _ = reportedFor.complete(currentCoroutineContext()[CorrelationId]) }
+        val periodic = PeriodicJob("test", 1.milliseconds, serviceLog) {
+            val _ = ranFor.complete(currentCoroutineContext()[CorrelationId])
+            throw IllegalStateException("The store is unreachable")
+        }
+
+        val job = periodic.launchIn(this)
+        val reported = withTimeout(10.seconds) { reportedFor.await() }
+        job.cancel()
+        job.join()
+
+        assertNotNull(reported)
+        assertEquals(ranFor.await(), reported)
+    }
+
     @Test
     fun `each run has a correlation ID of its own`() = runBlocking {
         val correlationIds = CopyOnWriteArrayList<CorrelationId?>()

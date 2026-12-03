@@ -57,6 +57,9 @@ import io.ktor.sse.*
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -118,6 +121,7 @@ class ServerTest {
         val dependencies = Dependencies(
             topics = topics,
             searchIndex = searchIndex,
+            recordIndex = servers.recordIndex(),
             photoStore = servers.photoStore,
             aggregates = servers.aggregates,
             salesReport = servers.salesReport
@@ -135,6 +139,7 @@ class ServerTest {
                 returnService = dependencies.returnService,
                 deadLetterService = dependencies.deadLetterService,
                 entityHistoryService = dependencies.entityHistoryService,
+                recordService = dependencies.recordService,
                 photoService = dependencies.photoService,
                 showcaseService = dependencies.showcaseService,
                 productFamilyService = dependencies.productFamilyService,
@@ -450,8 +455,9 @@ class ServerTest {
         assertEquals("$cartId:3", added.id)
         assertEquals("CartItemAdded", added.eventType)
 
-        // Sent with who it was for beside the event's own fields
+        // Sent with the work it was written for beside the event's own fields
         val recorded = commerceObjectMapper.readTree(added.data) as ObjectNode
+        assertNotNull(recorded.remove("correlationId").asText().let(CorrelationId::parse))
         assertEquals("SHOPPER", recorded.remove("actor")["kind"].asText())
         assertTrue(recorded.remove("via").isNull)
         val event = commerceObjectMapper.treeToValue(recorded, ApiEvent.CartItemAdded::class.java)
@@ -584,6 +590,37 @@ class ServerTest {
             listOf("ProductNotFound"),
             dependencies.topics.operations.readAll().toList().filter { it.correlationId == refusedId }.map { it.event.unwrap().type }
         )
+    }
+
+    @Test
+    fun `a request's records are found by its correlation ID, and by the shopper it was for`() = serverTest { dependencies ->
+        val indexing = CoroutineScope(Dispatchers.Default)
+        val _ = dependencies.records.launchIn(indexing)
+        val correlationId = CorrelationId.random()
+
+        val _ = client.post("/cart/items") {
+            header(HttpHeaders.XCorrelationId, correlationId.toString())
+            contentType(ContentType.Application.Json)
+            setBody("""{"productId":"$productA","quantity":1}""")
+        }
+
+        // The index is written by its group, and shows a write within a second
+        val records = withTimeout(10.seconds) {
+            var found = commerceObjectMapper.readTree(client.get("/admin/correlations/$correlationId/records").bodyAsText())["items"]
+            while (found.none { it["log"].asText() == "carts" }) {
+                delay(100)
+                found = commerceObjectMapper.readTree(client.get("/admin/correlations/$correlationId/records").bodyAsText())["items"]
+            }
+            found
+        }
+        indexing.cancel()
+
+        // The cart already holds the product, so the request added to its quantity
+        val added = records.first { it["log"].asText() == "carts" }
+        assertEquals("CartItemQuantityUpdated", added["type"].asText())
+        val shopper = "shopper:${added["actor"]["id"].asText()}"
+        val byShopper = commerceObjectMapper.readTree(client.get("/admin/actors/$shopper/records").bodyAsText())["items"]
+        assertTrue(byShopper.any { it["correlationId"].asText() == correlationId.toString() })
     }
 
     @Test

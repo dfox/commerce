@@ -191,16 +191,6 @@ The repositories aren't written against a port. They're in `commerce-kafka`, sin
 
 **Decisions.** *2026-11-13: keep the ports when the in-memory implementations were dropped (#58), so infrastructure still sees only them, and a test fake can wrap a real one.* *2026-11-15: keep them, rather than having the repositories use Kafka directly.* *2026-11-16: move the repositories into `commerce-kafka`, saving through Kafka Streams, which the log's port can't describe.*
 
-#### #79. A correlation ID can only be found by searching the logs
-
-**Open** · Operations
-
-Every record a request causes carries its correlation ID, as [Following a request](docs/design/processes.md#following-a-request) explains, and so does each line `EventLogger` writes. But Kafka can't find records by a header, so finding what one request caused means searching the logs. A support view would need an index of records by correlation ID, likely in OpenSearch, built by a subscription to every topic. One request's ID also covers only one click: a shopper's whole visit is closer to their cart's ID, which a view could start from instead.
-
-Two reports don't carry the ID yet: `PeriodicJobFailed`, which is reported outside the run, and Ktor's own errors, which aren't on any topic (#28).
-
-**Decisions.** *2026-11-17: start with the request ID, in metadata that has room for the actor (#80), rather than with users and the actor.* *2026-11-17: accept a client's ID when it's a UUID, so a client that loses its connection still knows the ID of the request it sent, and make one otherwise. A small plugin of our own rather than Ktor's `CallId`, since the ID has to be in the coroutine context anyway. A typed ID on `LogRecord` rather than a map of metadata, and a field in the logger's JSON rather than the MDC, since the logger logs records, not requests.* *2026-11-17: call it a correlation ID, `CorrelationId` and `X-Correlation-ID`, rather than a request ID, since a periodic job's run or a subscription's work gets one too, with no request behind it.*
-
 #### #98. A product and its family changing at once can leave an old document in the search
 
 **Open** · Search

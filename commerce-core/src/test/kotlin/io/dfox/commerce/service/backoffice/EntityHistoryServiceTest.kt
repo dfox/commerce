@@ -52,6 +52,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlin.uuid.Uuid
 
 class EntityHistoryServiceTest {
 
@@ -67,8 +68,8 @@ class EntityHistoryServiceTest {
         coEvery { entityEvents.findOrderEvents(any()) } returns emptyList()
     }
 
-    /** The events as their topic would hold them, written by work that named no actor */
-    private fun <E : Any> List<E>.recorded(): List<Recorded<E>> = map { event -> Recorded(event, actor = null, via = null) }
+    /** The events as their topic would hold them, written by work that had no correlation ID and named no actor */
+    private fun <E : Any> List<E>.recorded(): List<Recorded<E>> = map { event -> Recorded(event, correlationId = null, actor = null, via = null) }
 
     // Versions 0 to 4, each costing a dollar more than the one before, from $10.00
     private fun productWithFiveVersions() {
@@ -115,21 +116,23 @@ class EntityHistoryServiceTest {
     }
 
     @Test
-    fun `find events keeps who each event was for and what wrote it`() = runBlocking {
+    fun `find events keeps the work each event was written for`() = runBlocking {
         val shopper = Actor.Shopper(ShopperId.random())
+        val request = Uuid.random()
+        val run = Uuid.random()
         val created = Cart.create(cartId, shopper.shopperId, at)
         val expired = Cart.applyCreate(created).expire(at + Cart.EXPIRES_AFTER).unwrap()
         coEvery { entityEvents.findCartEvents(cartId) } returns listOf(
-            Recorded(created, shopper, via = null),
-            Recorded(expired, Actor.Process("cart-expiry"), via = "cart-expiry")
+            Recorded(created, request, shopper, via = null),
+            Recorded(expired, run, Actor.Process("cart-expiry"), via = "cart-expiry")
         )
 
         val events = service.findEvents(EntityRef.Cart(cartId)).unwrap().items
 
         assertEquals(
             listOf(
-                Recorded(EntityEvent.Cart(expired), Actor.Process("cart-expiry"), via = "cart-expiry"),
-                Recorded(EntityEvent.Cart(created), shopper, via = null)
+                Recorded(EntityEvent.Cart(expired), run, Actor.Process("cart-expiry"), via = "cart-expiry"),
+                Recorded(EntityEvent.Cart(created), request, shopper, via = null)
             ),
             events
         )

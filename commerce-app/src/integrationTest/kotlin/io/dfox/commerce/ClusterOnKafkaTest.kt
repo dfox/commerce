@@ -8,6 +8,7 @@ import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchTestServer
 import io.dfox.commerce.infrastructure.catalog.photo.s3.S3PhotoStore
 import io.dfox.commerce.infrastructure.catalog.photo.s3.S3TestServer
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchIndex
+import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchRecordIndex
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchConfig
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import com.github.michaelbull.result.unwrap
@@ -42,7 +43,7 @@ class ClusterOnKafkaTest {
 
     private val kafka = KafkaTestServer.config()
 
-    private val openSearch = OpenSearchConfig(OpenSearchTestServer.url, index = "test-${Uuid.random()}")
+    private val openSearch = OpenSearchConfig(OpenSearchTestServer.url, index = "test-${Uuid.random()}", records = "test-records-${Uuid.random()}")
     private val photos = S3TestServer.config(bucket = "test-${Uuid.random()}")
 
     private val running = mutableListOf<CommerceNode>()
@@ -59,6 +60,7 @@ class ClusterOnKafkaTest {
         val node = commerceNode(
             KafkaTopics.open(kafka, reset = false),
             OpenSearchIndex(openSearch, IndexedProductSearch.SORTS),
+            OpenSearchRecordIndex(openSearch),
             S3PhotoStore(photos),
             port,
             testSessionKey,

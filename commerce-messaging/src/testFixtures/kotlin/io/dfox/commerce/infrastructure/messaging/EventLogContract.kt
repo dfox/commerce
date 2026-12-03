@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.awaitAll
 import kotlin.test.Test
+import kotlin.time.Clock
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
@@ -350,6 +351,17 @@ abstract class EventLogContract {
         log.publish(message)
 
         assertEquals(message, log.readAll().toList().single().event.unwrap())
+    }
+
+    @Test
+    fun `a record says when the log took it`() = runBlocking {
+        val before = Clock.System.now()
+        log.publish(TestMessage("a", "a1"))
+
+        val writtenAt = assertNotNull(log.readAll().toList().single().writtenAt)
+
+        // A broker's clock keeps milliseconds, so it can be up to one behind the test's
+        assertTrue(writtenAt >= before - 1.milliseconds && writtenAt <= Clock.System.now())
     }
 
     @Test

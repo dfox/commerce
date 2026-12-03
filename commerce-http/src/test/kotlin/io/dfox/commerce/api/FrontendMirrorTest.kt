@@ -30,6 +30,8 @@ import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.order.Order
 import io.dfox.commerce.service.backoffice.EntityVersionView
+import io.dfox.commerce.service.backoffice.RecordView
+import io.dfox.commerce.service.Actor as ServiceActor
 import io.dfox.commerce.domain.catalog.product.ProductAttributes
 import io.dfox.commerce.domain.catalog.product.ProductCreated
 import io.dfox.commerce.domain.catalog.product.ProductUpdated
@@ -279,10 +281,55 @@ class FrontendMirrorTest {
         Actor.Process("cart-expiry")
     )
 
-    /** Each event as it's sent, with each actor in turn, or none, and through a subscription or not */
+    /**
+     * Each event as it's sent, with each actor in turn, or none, with a correlation ID or none, and
+     * through a subscription or not
+     */
     private val recordedEvents: List<RecordedEvent> = events.mapIndexed { index, event ->
-        RecordedEvent(event, actor = (actors + null)[index % (actors.size + 1)], via = if (index % 2 == 0) "inventory-from-sales" else null)
+        RecordedEvent(
+            event,
+            correlationId = if (index % 3 == 0) null else Uuid.random(),
+            actor = (actors + null)[index % (actors.size + 1)],
+            via = if (index % 2 == 0) "inventory-from-sales" else null
+        )
     }
+
+    /** A record at each level, mapped as the routes map them, with and without what's optional */
+    private val records: List<Record> = listOf(
+        RecordView(
+            log = "carts",
+            key = cartId.toString(),
+            type = "CartItemAdded",
+            level = "INFO",
+            writtenAt = at,
+            correlationId = Uuid.random(),
+            actor = ServiceActor.Shopper(ShopperId.random()),
+            via = null,
+            details = """{"type":"CartItemAdded","level":"INFO","key":"$cartId","payload":{"quantity":1}}"""
+        ),
+        RecordView(
+            log = "operations",
+            key = "cart",
+            type = "CartRefused",
+            level = "WARN",
+            writtenAt = at,
+            correlationId = null,
+            actor = null,
+            via = null,
+            details = """{"type":"CartRefused","level":"WARN","key":"cart","payload":{}}"""
+        ),
+        RecordView(
+            log = "operations",
+            key = "jobs",
+            type = "PeriodicJobFailed",
+            level = "ERROR",
+            writtenAt = at,
+            correlationId = Uuid.random(),
+            actor = ServiceActor.Process("cart-expiry"),
+            via = "cart-expiry",
+            details = """{"type":"PeriodicJobFailed","level":"ERROR","key":"jobs","payload":{},"stackTrace":"..."}"""
+        )
+    ).map { it.toApi() }
 
     private fun cartEvents() =
         listOf(
@@ -505,7 +552,7 @@ class FrontendMirrorTest {
             // Written by FrontendMirrorTest. Each example is what the server writes, and type checking
             // this file fails if the frontend's copy of its type doesn't match.
             import type { ApiError, ServerFieldProblem } from "$sources/types";
-            import type { Actor, EntityVersion, LogEvent } from "$sources/events/types";
+            import type { Actor, EntityVersion, LogEvent, TopicRecord } from "$sources/events/types";
             import type { ProductChange } from "$sources/catalog/published/types";
 
             // Fails, naming the case, when the frontend has one that the server never sends
@@ -523,6 +570,7 @@ class FrontendMirrorTest {
                 examples("productChanges", "ProductChange", "type", productChanges.map { it to it.type }),
                 examples("events", "Sent<LogEvent>", "type", recordedEvents.map { it to it.event.type }, union = "LogEvent"),
                 examples("actors", "Actor", "kind", actors.map { it to it.kind }),
+                examples("records", "TopicRecord", "level", records.map { it to it.level }),
                 examples("entityVersions", "EntityVersion", "type", entityVersions().map { it to it.type })
             ).joinToString(separator = "\n\n", postfix = "\n")
         )

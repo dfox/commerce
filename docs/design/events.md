@@ -22,7 +22,7 @@ In most applications, logging is something code does as it goes along. A service
 | `dead-letters` | Each record a subscription gave up on, and what a person did about it, keyed by the dead letter's ID | The dead letter repository | The admin page and the logger |
 | `operations` | Services' events and every error they return, as `OperationRecord`s with a JSON payload, keyed by the service's name | Services, through the `ServiceLog` port | The logger |
 
-Each topic's name and key are a `TopicSpec`, and `TopicSpecs` has one for each.
+Every topic is also read by the [index of records](processes.md#finding-what-a-request-did), which finds a record by the work it was written for. Each topic's name and key are a `TopicSpec`, and `TopicSpecs` has one for each.
 
 Saving an event and publishing it are the same thing, because the topic is where the event is saved. Sometimes a change also has to reach another context, such as an order telling sales it was placed. In that case the save publishes it to the sales topic as well, in the same transaction. [Telling other contexts](processes.md#telling-other-contexts) explains how.
 

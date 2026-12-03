@@ -54,6 +54,8 @@ The API serves two audiences: the shop, used by shoppers, and the admin page. Ev
 | `POST /admin/families/{id}/products` | Add a product that exists, as `{"version":…,"sku":…,"values":[…]}`, which also finishes adding one that stopped part way. 400 `SKU_NOT_FOUND`, or 409 `DUPLICATE_VARIANT`, `PRODUCT_ALREADY_IN_FAMILY`, `PRODUCT_IN_ANOTHER_FAMILY` or `FAMILY_FULL`. |
 | `POST /admin/families/{id}/variants` | Make a new product in it, as `POST /admin/products` takes one, with `version` and `values`. Refused as either is. |
 | `GET /admin/entities/{kind}/{id}/events` | A page of an entity's events, newest first, as they're written on `/events`. The kind is `products`, `attributes`, `families`, `showcases`, `carts`, `checkouts`, `orders` or `reservations`, and any other is a 400. 404 for an entity that has no events. It's read from the topics rather than the store, so it can be slow, and an expired cart's events are still there |
+| `GET /admin/correlations/{id}/records` | A page of everything one request or run led to, oldest first, from every topic, each record with its topic, type, level, time, correlation ID, actor, via, and its details as the logger writes them. Empty for an ID with no records, and 400 for one that isn't a UUID. See [Finding what a request did](processes.md#finding-what-a-request-did) |
+| `GET /admin/actors/{actor}/records` | A page of everything done for an actor, newest first, as `/admin/correlations/{id}/records` gives them. The actor is written as a record's header names them, such as `shopper:<id>` or `process:cart-expiry`, and one that can't be read is a 400 |
 | `GET /admin/entities/{kind}/{id}/versions/{version}` | The entity as it was straight after its event with that sequence number, with a `type` saying its kind and any text in the request's language. 404 for a version it never had, or one with nothing left of it, such as a cart's expiry |
 | `POST /admin/photos` | Upload a photo, with the file as the body, and return 201 with its ID, as `{"id":…}`. It shows nowhere until a product adds it. 400 `UNSUPPORTED_PHOTO_TYPE` for a file that isn't a JPEG, PNG or WebP, and `PHOTO_TOO_LARGE` for one over 5 MB. |
 | `POST /admin/products/{id}/photos` | Add an uploaded photo after the product's others, as `{"version":…,"photoId":…}`. 400 `PHOTOS_NOT_FOUND` for one that was never uploaded, and 409 `PHOTO_ALREADY_ADDED`, `PHOTO_LIMIT_REACHED` or `PRODUCT_CHANGED`. |
@@ -65,7 +67,7 @@ The API serves two audiences: the shop, used by shoppers, and the admin page. Ev
 | `GET /auth/callback` | Where the identity provider sends the browser back. A shopper's cart moves to their account, as [Signing in with a cart](domain.md#signing-in-with-a-cart) explains, or an admin gets a session, and either goes on to the page they asked for. 400 for an answer to a sign-in this browser didn't start, or that the provider won't stand by, 403 for someone without the `admin` role signing in to an admin page, 409 when the cart changed while the shopper signed in, and 502 when the provider can't be reached. |
 | `GET /auth/session` | Whether the visitor signed in, as `{"signedIn":true}`, which is false for an anonymous shopper and a visitor with no session |
 | `POST /auth/sign-out` | End the admin's session and a signed-in shopper's, and send the browser to sign out of the identity provider too |
-| `GET /`, `GET /admin`, `GET /admin/events`, `GET /admin/log` | The shop, the admin page, the event log and the entity log, from static resources. An admin page sends a browser with no admin's session to sign in. |
+| `GET /`, `GET /admin`, `GET /admin/events`, `GET /admin/log`, `GET /admin/records` | The shop, the admin page, the event log, the entity log and the records page, from static resources. An admin page sends a browser with no admin's session to sign in. |
 
 Checkout actions are `POST` sub-resources, such as `/complete` and `/cancel`. Paying for a checkout is a command, and it doesn't fit neatly into replacing the checkout's state with a `PUT` *(inferred)*. Mutations return the full updated cart or checkout.
 
@@ -130,7 +132,7 @@ The cart routes don't name a cart. The server finds the shopper from their sessi
 
 ## Correlation IDs
 
-Every response has an `X-Correlation-ID` header. It's the ID that the events and errors the request caused carry, so someone reporting a problem can quote it and we can find all of them. A client may send its own as a UUID, which is kept, so it knows the ID even if no answer comes back. Anything else is replaced with a new one. [Following a request](processes.md#following-a-request) explains how the ID travels.
+Every response has an `X-Correlation-ID` header. It's the ID that the events and errors the request caused carry, so someone reporting a problem can quote it and we can find all of them, with `GET /admin/correlations/{id}/records`. A client may send its own as a UUID, which is kept, so it knows the ID even if no answer comes back. Anything else is replaced with a new one. [Following a request](processes.md#following-a-request) explains how the ID travels.
 
 The request is also handled as whoever made it, the shopper, admin or visitor its session or token says, and everything it leads to records them as its actor. [Who acted](processes.md#who-acted) explains how.
 

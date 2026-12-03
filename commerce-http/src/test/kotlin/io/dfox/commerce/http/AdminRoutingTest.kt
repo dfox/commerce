@@ -91,6 +91,8 @@ import io.dfox.commerce.service.backoffice.DeadLetterServiceError
 import io.dfox.commerce.service.backoffice.EntityEvent
 import io.dfox.commerce.service.backoffice.EntityHistoryServiceError
 import io.dfox.commerce.service.backoffice.EntityRef
+import io.dfox.commerce.service.backoffice.RecordCursor
+import io.dfox.commerce.service.backoffice.RecordView
 import io.dfox.commerce.service.backoffice.ReplayRunView
 import io.dfox.commerce.service.catalog.photo.PhotoService
 import io.dfox.commerce.service.catalog.photo.PhotoServiceError
@@ -144,6 +146,10 @@ import io.dfox.commerce.domain.sales.order.UnexpectedReturnStatus
 import io.dfox.commerce.domain.sales.order.OrderAlreadyExists
 import io.dfox.commerce.domain.sales.order.ReturnStatus
 import kotlin.test.Test
+import io.dfox.commerce.domain.sales.shopper.ShopperId
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.time.Instant
@@ -748,7 +754,7 @@ class AdminRoutingTest {
         val placed = Order.place(order.id, order.cartId, order.lines, order.captureId, placedAt = at)
         coEvery { services.entityHistoryService.findEvents(entity, null) } returns Ok(
             Page(
-                listOf(Recorded(EntityEvent.Order(placed), Actor.Process("sales-from-payments"), via = "sales-from-payments")),
+                listOf(Recorded(EntityEvent.Order(placed), correlationId = null, Actor.Process("sales-from-payments"), via = "sales-from-payments")),
                 next = null
             )
         )
@@ -759,6 +765,55 @@ class AdminRoutingTest {
         assertEquals("OrderPlaced", event["type"].asText())
         assertEquals(commerceObjectMapper.readTree("""{"kind":"PROCESS","name":"sales-from-payments"}"""), event["actor"])
         assertEquals("sales-from-payments", event["via"].asText())
+    }
+
+    // A cart's item, added by a shopper's request
+    private val requestRecord = RecordView(
+        log = "carts",
+        key = "cart-1",
+        type = "CartItemAdded",
+        level = "INFO",
+        writtenAt = at,
+        correlationId = Uuid.random(),
+        actor = Actor.Shopper(ShopperId.random()),
+        via = null,
+        details = """{"type":"CartItemAdded","payload":{"quantity":1}}"""
+    )
+
+    @Test
+    fun `a correlation ID's records are sent a page at a time, each with its details as JSON`() = routeTest {
+        val correlationId = assertNotNull(requestRecord.correlationId)
+        val next = RecordCursor(at, "carts/0@1")
+        coEvery { services.recordService.findByCorrelationId(correlationId, null) } returns Page(listOf(requestRecord), next)
+        coEvery { services.recordService.findByCorrelationId(correlationId, next) } returns Page(emptyList(), next = null)
+
+        val first = commerceObjectMapper.readTree(admin.get("/admin/correlations/$correlationId/records").bodyAsText())
+        val second = commerceObjectMapper.readTree(admin.get("/admin/correlations/$correlationId/records?after=${first["next"].asText()}").bodyAsText())
+
+        val record = first["items"].single()
+        assertEquals("CartItemAdded", record["type"].asText())
+        assertEquals("SHOPPER", record["actor"]["kind"].asText())
+        assertEquals(1, record["details"]["payload"]["quantity"].asInt())
+        assertTrue(second["items"].isEmpty)
+        assertTrue(second["next"].isNull)
+    }
+
+    @Test
+    fun `an actor's records are found by the actor as a record names them`() = routeTest {
+        val shopper = assertIs<Actor.Shopper>(requestRecord.actor)
+        coEvery { services.recordService.findByActor(shopper, null) } returns Page(listOf(requestRecord), next = null)
+
+        val response = admin.get("/admin/actors/shopper:${shopper.shopperId}/records")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("carts", commerceObjectMapper.readTree(response.bodyAsText())["items"].single()["log"].asText())
+    }
+
+    @Test
+    fun `an actor, correlation ID or place in the records that can't be read is a bad request`() = routeTest {
+        assertEquals(HttpStatusCode.BadRequest, admin.get("/admin/actors/robot:1/records").status)
+        assertEquals(HttpStatusCode.BadRequest, admin.get("/admin/correlations/not-a-uuid/records").status)
+        assertEquals(HttpStatusCode.BadRequest, admin.get("/admin/correlations/${Uuid.random()}/records?after=bm9wZQ").status)
     }
 
     @Test

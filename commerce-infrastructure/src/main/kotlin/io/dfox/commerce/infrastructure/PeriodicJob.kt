@@ -17,6 +17,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 import kotlin.time.Instant
 
@@ -36,8 +37,8 @@ data class PeriodicJobFailed(
 
 /**
  * Background work that runs on a timer, such as expiring carts. No request starts a run, so each is
- * given a [CorrelationId] of its own, which ties together what it does, and the job is its own
- * [Actor], and the [Via] it writes through.
+ * given a [CorrelationId] of its own, which ties together what it does, including its failure if it
+ * throws, and the job is its own [Actor], and the [Via] it writes through.
  *
  * @param name the job's name, which its failures and timings are labelled with
  * @param interval how long it waits before each run
@@ -63,14 +64,17 @@ class PeriodicJob(
      */
     fun launchIn(scope: CoroutineScope): Job =
         scope.launch(Dispatchers.Default) {
+            // The latest run's, so that a run that throws is reported as part of it
+            var work = workOfRun()
             keepRunning(
                 pause = Duration.ZERO,
-                report = { e -> serviceLog.recordEvent(PeriodicJobFailed(clock(), name, cause = e)) }
+                report = { e -> withContext(work) { serviceLog.recordEvent(PeriodicJobFailed(clock(), name, cause = e)) } }
             ) {
                 delay(interval)
+                work = workOfRun()
                 val started = System.nanoTime()
                 try {
-                    withContext(CorrelationId.random() + Actor.Process(name) + Via(name)) { run() }
+                    withContext(work) { run() }
                     record("ran", started)
                 } catch (e: Exception) {
                     if (e !is CancellationException) {
@@ -80,6 +84,9 @@ class PeriodicJob(
                 }
             }
         }
+
+    /** What a new run does its work as: a correlation ID of its own, with the job as its actor and via */
+    private fun workOfRun(): CoroutineContext = CorrelationId.random() + Actor.Process(name) + Via(name)
 
     /** Times a run that started at [started], labelled with its [outcome] */
     private fun record(outcome: String, started: Long) =

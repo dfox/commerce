@@ -3,6 +3,7 @@ package io.dfox.commerce.infrastructure.messaging
 import com.github.michaelbull.result.Result
 import io.dfox.commerce.service.Actor
 import io.dfox.commerce.service.Recorded
+import kotlin.time.Instant
 
 /**
  * Where a record is in its log. Only the log that made it understands it, as Kafka has an offset
@@ -49,6 +50,8 @@ interface LogPosition {
  * @property actor who the work it was published for was started by, or null if that work named no
  * one
  * @property via the [Via] it was published through, or null if no subscription or job published it
+ * @property writtenAt when the log took it, or null if the log doesn't say, as only a test's log
+ * doesn't
  */
 data class LogRecord<out E : Any>(
     val log: String,
@@ -57,13 +60,14 @@ data class LogRecord<out E : Any>(
     val event: Result<E, EventDecodeFailed>,
     val correlationId: CorrelationId?,
     val actor: Actor? = null,
-    val via: Via? = null
+    val via: Via? = null,
+    val writtenAt: Instant? = null
 ) {
     /**
-     * Gives the record's event with who it was for and what wrote it, as the back office shows it.
+     * Gives the record's event with the work it was written for, as the back office shows it.
      *
      * @param event the record's event, once it has been read
-     * @return [event], with the record's actor and via
+     * @return [event], with the record's correlation ID, actor and via
      */
-    fun <T : Any> recorded(event: T): Recorded<T> = Recorded(event, actor, via?.name)
+    fun <T : Any> recorded(event: T): Recorded<T> = Recorded(event, correlationId?.value, actor, via?.name)
 }

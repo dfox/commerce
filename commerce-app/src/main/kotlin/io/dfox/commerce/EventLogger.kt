@@ -6,7 +6,6 @@ import io.dfox.commerce.infrastructure.messaging.EventConsumer
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.JsonMessages
 import io.dfox.commerce.infrastructure.messaging.LogRecord
-import io.dfox.commerce.infrastructure.messaging.OperationRecord
 import io.dfox.commerce.infrastructure.keepRunning
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,10 +21,10 @@ private val logger = LoggerFactory.getLogger("io.dfox.commerce.EventLogger")
  * Logs every record in [logs], as the consumer group "logger". This is the only logging in the
  * application's own code, because its state and actions all go to a topic. Each record is logged as
  * JSON in its envelope, with its log, its position, and its correlation ID, actor and via, where it
- * has them, at the level the envelope gives, and a failure's stack trace follows the JSON. Being a group, it carries
- * on where it left off, as it would after a restart with a broker. Every node's logger is a member
- * of the group, which shares the streams out between them, so that every record is logged by one
- * node.
+ * has them, at the level the envelope gives, and a failure's stack trace follows the JSON. Being a
+ * group, it carries on where it left off, as it would after a restart with a broker. Every node's
+ * logger is a member of the group, which shares the streams out between them, so that every record
+ * is logged by one node.
  *
  * @param logs every log to read
  * @param pollInterval how long to wait for records, and how long to wait before reading a log that
@@ -85,25 +84,11 @@ class EventLogger(
 /** Logs [record], or a warning if it can't be read, which mustn't stop what follows from being logged */
 private fun log(record: LogRecord<*>) {
     record.event.mapBoth(
-        success = { event -> log(record, envelopeOf(event, record.key)) },
+        success = { event -> log(record, JsonMessages.recordEnvelope(event, record.key)) },
         // A record that can't be read must not stop everything after it from being logged
         failure = { error -> logger.warn("${record.log} ${record.position} can't be read: ${error.reason}") }
     )
 }
-
-/** An operation was written as JSON by the service that reported it, and anything else is written here */
-private fun envelopeOf(event: Any, key: String): ObjectNode =
-    if (event is OperationRecord) {
-        JsonMessages.mapper.createObjectNode()
-            .put("type", event.type)
-            .put("level", event.level)
-            .put("key", key)
-            .set<ObjectNode>("payload", JsonMessages.mapper.readTree(event.payload))
-            .apply { event.stackTrace?.let { put("stackTrace", it) } }
-    }
-    else {
-        JsonMessages.envelope(event, key)
-    }
 
 /** Logs [envelope] at the level it gives, with [record]'s log, position, correlation ID, actor and via */
 private fun log(record: LogRecord<*>, envelope: ObjectNode) {

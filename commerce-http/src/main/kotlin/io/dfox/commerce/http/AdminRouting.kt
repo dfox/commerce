@@ -114,8 +114,10 @@ import io.dfox.commerce.api.orderCursor
 import io.dfox.commerce.api.productCursor
 import io.dfox.commerce.api.productHistoryCursor
 import io.dfox.commerce.api.productSalesCursor
+import io.dfox.commerce.api.recordCursor
 import io.dfox.commerce.api.toApi
 import io.dfox.commerce.api.toInput
+import io.dfox.commerce.service.Actor
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.backoffice.EntityEvent
 import io.dfox.commerce.service.backoffice.AdminServiceError
@@ -132,6 +134,8 @@ import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.service.backoffice.EntityHistoryCursor
 import io.dfox.commerce.service.backoffice.EntityHistoryService
+import io.dfox.commerce.service.backoffice.RecordCursor
+import io.dfox.commerce.service.backoffice.RecordService
 import io.dfox.commerce.service.backoffice.EntityHistoryServiceError
 import io.dfox.commerce.service.backoffice.EntityRef
 import io.ktor.server.plugins.BadRequestException
@@ -155,6 +159,7 @@ import kotlin.time.Duration.Companion.seconds
  * @param returnService for orders and their returns
  * @param deadLetterService for records that subscriptions gave up on
  * @param entityHistoryService for each entity's log
+ * @param recordService for what a piece of work led to, and what was done for someone
  */
 fun Route.adminRoutes(
     adminService: AdminService,
@@ -163,7 +168,8 @@ fun Route.adminRoutes(
     productFamilyService: ProductFamilyService,
     returnService: ReturnService,
     deadLetterService: DeadLetterService,
-    entityHistoryService: EntityHistoryService
+    entityHistoryService: EntityHistoryService,
+    recordService: RecordService
 ) {
     // Each message is the whole total, so a slow client skipping one still ends up correct
     sse("/admin/revenue") {
@@ -444,6 +450,22 @@ fun Route.adminRoutes(
 
             call.withShowcaseName { name -> call.respondShowcase(showcaseService.removeProduct(name, version, productId)) }
         }
+    }
+
+    // What one request or run led to, oldest first, as it happened
+    get("/admin/correlations/{id}/records") {
+        val correlationId = call.pathId("id") { it }
+
+        call.respond(recordService.findByCorrelationId(correlationId, call.after(::recordCursor)).toApi(RecordCursor::toApi) { it.toApi() })
+    }
+
+    // Everything done for one actor, such as `shopper:<id>`, newest first
+    get("/admin/actors/{actor}/records") {
+        val actor = call.pathParameters.getOrFail("actor").let { text ->
+            Actor.parse(text) ?: throw BadRequestException("Not an actor: $text")
+        }
+
+        call.respond(recordService.findByActor(actor, call.after(::recordCursor)).toApi(RecordCursor::toApi) { it.toApi() })
     }
 
     route("/admin/entities/{kind}/{id}") {

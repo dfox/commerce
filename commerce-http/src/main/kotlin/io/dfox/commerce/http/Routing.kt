@@ -34,6 +34,7 @@ import io.dfox.commerce.api.ApiError
 import io.dfox.commerce.service.backoffice.AdminService
 import io.dfox.commerce.service.backoffice.DeadLetterService
 import io.dfox.commerce.service.backoffice.EntityHistoryService
+import io.dfox.commerce.service.backoffice.RecordService
 import io.dfox.commerce.service.sales.order.ReturnService
 import io.dfox.commerce.service.sales.cart.CartService
 import io.dfox.commerce.service.sales.checkout.CheckoutService
@@ -183,6 +184,7 @@ internal fun RoutingCall.productFilter(): Result<ProductFilter, ApiError.Invalid
  * @param returnService for orders and their returns
  * @param deadLetterService for records that subscriptions gave up on
  * @param entityHistoryService for each entity's log
+ * @param recordService for what a piece of work led to, and what was done for someone
  * @param photoService for products' photos
  * @param showcaseService for showcases
  * @param productFamilyService for families of products
@@ -200,6 +202,7 @@ fun Application.configureRouting(
     returnService: ReturnService,
     deadLetterService: DeadLetterService,
     entityHistoryService: EntityHistoryService,
+    recordService: RecordService,
     photoService: PhotoService,
     showcaseService: ShowcaseService,
     productFamilyService: ProductFamilyService,
@@ -220,12 +223,22 @@ fun Application.configureRouting(
             staticResources("/admin", "static", index = "admin.html")
             staticResources("/admin/log", "static", index = "log.html")
             staticResources("/admin/events", "static", index = "events.html")
+            staticResources("/admin/records", "static", index = "records.html")
         }
 
         shopRoutes(cartService, checkoutService, photoService, showcaseService)
         signInRoutes(keycloak, shopUrl, cartService)
         adminOnly {
-            adminRoutes(adminService, photoService, showcaseService, productFamilyService, returnService, deadLetterService, entityHistoryService)
+            adminRoutes(
+                adminService,
+                photoService,
+                showcaseService,
+                productFamilyService,
+                returnService,
+                deadLetterService,
+                entityHistoryService,
+                recordService
+            )
             eventRoutes(eventFeed)
         }
     }

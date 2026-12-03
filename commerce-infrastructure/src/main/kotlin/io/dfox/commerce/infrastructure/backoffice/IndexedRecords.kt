@@ -1,0 +1,220 @@
+package io.dfox.commerce.infrastructure.backoffice
+
+import io.dfox.commerce.domain.Page
+import io.dfox.commerce.infrastructure.keepRunning
+import io.dfox.commerce.infrastructure.messaging.EventConsumer
+import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.infrastructure.messaging.JsonMessages
+import io.dfox.commerce.infrastructure.messaging.LogRecord
+import io.dfox.commerce.infrastructure.search.RecordDocument
+import io.dfox.commerce.infrastructure.search.RecordIndex
+import io.dfox.commerce.infrastructure.search.RecordPage
+import io.dfox.commerce.infrastructure.search.RecordPlace
+import io.dfox.commerce.service.Actor
+import io.dfox.commerce.service.ServiceFailure
+import io.dfox.commerce.service.ServiceLog
+import io.dfox.commerce.service.backoffice.RecordCursor
+import io.dfox.commerce.service.backoffice.RecordView
+import io.dfox.commerce.service.backoffice.Records
+import io.dfox.commerce.service.now
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+/**
+ * Writing a batch of a log's records to the index failed, which is an outage or a bug, and the
+ * batch is tried again.
+ *
+ * @property createdAt when it failed
+ * @property log the log whose records it was writing, or "build" for building the index from every
+ * log
+ * @property cause what went wrong
+ */
+data class RecordIndexingFailed(
+    override val createdAt: Instant,
+    val log: String,
+    override val cause: Exception
+) : ServiceFailure
+
+/**
+ * Every record from [logs], found by the work it was written for, which it keeps in [index]. It
+ * reads each log as the consumer group "records", as the logger does, so every node shares the
+ * work, and writes each record as the logger writes it, under its log and its place there, so a
+ * record written again changes nothing. A record that can't be read is kept too, as what went
+ * wrong reading it. When the index is new, such as after OpenSearch lost it, [buildIfNew] writes
+ * everything the logs still hold, since the group would only carry on from where it got to.
+ *
+ * @param logs every log to keep
+ * @param index where the records are kept
+ * @param serviceLog where a batch that fails is reported
+ * @param clock the time, which a failure is reported at
+ * @param pollInterval how long to wait for records, and how long to wait after a batch that failed
+ */
+class IndexedRecords(
+    private val logs: List<EventLog<*>>,
+    private val index: RecordIndex,
+    private val serviceLog: ServiceLog,
+    private val clock: () -> Instant = ::now,
+    private val pollInterval: Duration = 1.seconds
+) : Records {
+    // Each log's consumer, by the log's name
+    private val consumers: Map<String, EventConsumer<*>> = logs.associate { it.name to it.consumer(GROUP) }
+
+    /** Finds the records with [correlationId] in the index, oldest first */
+    override suspend fun findByCorrelationId(correlationId: Uuid, after: RecordCursor?, size: Int): Page<RecordView, RecordCursor> =
+        index.findByCorrelationId(correlationId.toString(), after?.toPlace(), size).toPage()
+
+    /** Finds the records for [actor] in the index, newest first */
+    override suspend fun findByActor(actor: Actor, after: RecordCursor?, size: Int): Page<RecordView, RecordCursor> =
+        index.findByActor(actor.toString(), after?.toPlace(), size).toPage()
+
+    /**
+     * Writes everything that's waiting in each log.
+     *
+     * @return how many records it wrote
+     */
+    suspend fun runOnce(): Int = consumers.values.sumOf { consumer -> indexBatch(consumer, Duration.ZERO) }
+
+    /**
+     * Keeps writing each log's records until the scope is cancelled, reading the logs side by side,
+     * and builds the index beside them if it's new. A batch that fails is reported, and tried again
+     * after [pollInterval], while the other logs carry on, and so is a build that fails.
+     *
+     * @param scope what the writing runs in
+     * @return the writing's job
+     */
+    fun launchIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.Default) {
+        // Beside the group, since it reads every log from the start, which can take a while
+        launch {
+            while (!tryToBuild()) {
+                delay(pollInterval)
+            }
+        }
+        consumers.forEach { (name, consumer) ->
+            launch {
+                keepRunning(
+                    pause = pollInterval,
+                    report = { e -> serviceLog.recordEvent(RecordIndexingFailed(clock(), name, cause = e)) }
+                ) {
+                    val _ = indexBatch(consumer, pollInterval)
+                }
+            }
+        }
+    }
+
+    /**
+     * Writes every record the logs still hold, unless the index has been built. It goes by the
+     * index's mark rather than whether it holds anything, since the group may already have written
+     * some records to a new index.
+     *
+     * @return how many records it wrote, which is none if the index had been built
+     */
+    suspend fun buildIfNew(): Int =
+        if (index.isBuilt()) {
+            0
+        }
+        else {
+            rebuild()
+        }
+
+    /** Builds the index if it's new, and says whether it's done, reporting a build that failed */
+    private suspend fun tryToBuild(): Boolean =
+        try {
+            val _ = buildIfNew()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            serviceLog.recordEvent(RecordIndexingFailed(clock(), BUILD, cause = e))
+            false
+        }
+
+    /** Writes every record the logs hold, a batch at a time, then marks the index built */
+    private suspend fun rebuild(): Int {
+        var written = 0
+        for (log in logs) {
+            val batch = mutableListOf<RecordDocument>()
+            log.readAll().collect { record ->
+                batch += documentOf(record)
+                if (batch.size == BATCH_SIZE) {
+                    index.putAll(batch)
+                    written += batch.size
+                    batch.clear()
+                }
+            }
+            index.putAll(batch)
+            written += batch.size
+        }
+        index.markBuilt()
+        index.refresh()
+        return written
+    }
+
+    /**
+     * Writes what [consumer] has ready, waiting up to [wait] for something, and acknowledges it once
+     * it's written, so a batch that fails comes again. Returns how many it wrote.
+     */
+    private suspend fun <E : Any> indexBatch(consumer: EventConsumer<E>, wait: Duration): Int {
+        val records = consumer.poll(BATCH_SIZE, wait).flatten()
+        index.putAll(records.map(::documentOf))
+        records.forEach { record -> consumer.acknowledge(record) }
+        return records.size
+    }
+
+    /** [record] as the index keeps it, with its message as the logger writes it, or why it can't be read */
+    private fun documentOf(record: LogRecord<*>): RecordDocument {
+        val written = JsonMessages.recordJson(record)
+        return RecordDocument(
+            id = "${record.log}/${record.position.encoded()}",
+            log = record.log,
+            key = record.key,
+            type = written.type,
+            level = written.level,
+            writtenAt = record.writtenAt
+                ?: throw IllegalStateException("${record.log} gave a record with no time, which only a test's log does"),
+            correlationId = record.correlationId?.toString(),
+            actor = record.actor?.toString(),
+            via = record.via?.toString(),
+            details = written.json
+        )
+    }
+
+    private companion object {
+        const val GROUP = "records"
+
+        /** What a failed build is reported as, in place of a log's name */
+        const val BUILD = "build"
+
+        /** How many records are written at once */
+        const val BATCH_SIZE = 500
+    }
+}
+
+/** The place in the index that [RecordCursor] names */
+private fun RecordCursor.toPlace(): RecordPlace = RecordPlace(writtenAt, id)
+
+/** The index's page as the back office's */
+private fun RecordPage.toPage(): Page<RecordView, RecordCursor> =
+    Page(
+        records.map { record ->
+            RecordView(
+                log = record.log,
+                key = record.key,
+                type = record.type,
+                level = record.level,
+                writtenAt = record.writtenAt,
+                correlationId = record.correlationId?.let(Uuid::parseOrNull),
+                actor = record.actor?.let(Actor::parse),
+                via = record.via,
+                details = record.details
+            )
+        },
+        next?.let { place -> RecordCursor(place.writtenAt, place.id) }
+    )

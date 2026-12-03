@@ -8,6 +8,7 @@ import { applyEvent, initialEventLog } from "./eventLogState";
 import { followConnection } from "../connectionState";
 import { EventDetails } from "./EventDetails";
 import { ActorLabel } from "./ActorLabel";
+import { CorrelationLink } from "./CorrelationLink";
 
 export function EventLog() {
   const { t, i18n } = useTranslation();
@@ -42,6 +43,7 @@ export function EventLog() {
                 <th scope="col" className={`${TH} ${NUMBER}`}>{t("eventLog.sequence")}</th>
                 <th scope="col" className={TH}>{t("eventLog.product")}</th>
                 <th scope="col" className={TH}>{t("eventLog.actor.title")}</th>
+                <th scope="col" className={TH}>{t("eventLog.correlation")}</th>
                 <th scope="col" className={TH}>{t("eventLog.details.title")}</th>
               </tr>
             </thead>
@@ -62,6 +64,7 @@ export function EventLog() {
                     )}
                   </td>
                   <td className={TD}><ActorLabel actor={event.actor} via={event.via} /></td>
+                  <td className={TD}>{event.correlationId !== null && <CorrelationLink id={event.correlationId} />}</td>
                   <td className={TD}><EventDetails event={event} /></td>
                 </tr>
               ))}

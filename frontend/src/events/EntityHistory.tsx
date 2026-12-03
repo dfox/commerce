@@ -5,6 +5,7 @@ import { ActionButton } from "../ui/ActionButton";
 import type { EntityTarget } from "./types";
 import { EventDetails } from "./EventDetails";
 import { ActorLabel } from "./ActorLabel";
+import { CorrelationLink } from "./CorrelationLink";
 import { ShowMore } from "../ui/ShowMore";
 import { usePagedList } from "../usePagedList";
 import { fetchEntityEvents } from "./eventsApi";
@@ -42,6 +43,7 @@ export function EntityHistory({ target, onError }: { target: EntityTarget; onErr
                   <th scope="col" className={TH}>{t("eventLog.time")}</th>
                   <th scope="col" className={TH}>{t("eventLog.event")}</th>
                   <th scope="col" className={TH}>{t("eventLog.actor.title")}</th>
+                  <th scope="col" className={TH}>{t("eventLog.correlation")}</th>
                   <th scope="col" className={TH}>{t("eventLog.details.title")}</th>
                   <th scope="col" className={TH}><span className="sr-only">{t("products.actions")}</span></th>
                 </tr>
@@ -53,6 +55,7 @@ export function EntityHistory({ target, onError }: { target: EntityTarget; onErr
                     <td className={TD}>{new Date(event.createdAt).toLocaleString(i18n.language)}</td>
                     <td className={TD}>{event.type}</td>
                     <td className={TD}><ActorLabel actor={event.actor} via={event.via} /></td>
+                    <td className={TD}>{event.correlationId !== null && <CorrelationLink id={event.correlationId} />}</td>
                     <td className={TD}><EventDetails event={event} /></td>
                     <td className={TD}>
                       <ActionButton

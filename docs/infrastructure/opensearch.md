@@ -48,6 +48,14 @@ OpenSearch in `compose.yaml` has no volume, since the index holds nothing the pr
 
 An index changes shape as the search learns new things. A new field can be added to an index that's there, since the mapping is added to each time it's used, and its documents have nothing in the field until they're written again, by a change or by a rebuild. A field's type or analyzer can't change, though, and nor can the analyzers themselves. So the index's name, `commerce-products-2` unless `OpenSearchConfig` says otherwise, has a number that goes up with each such change. The next start finds no index by the new name, makes it, and builds it from the topic. The old one is left until a reset.
 
+## The index of records
+
+The [index of records](../design/processes.md#finding-what-a-request-did) is a second index, `commerce-records-1` unless `OpenSearchConfig` says otherwise, behind a port of its own, `RecordIndex`, kept by [`OpenSearchRecordIndex`](../../commerce-opensearch/src/main/kotlin/io/dfox/commerce/infrastructure/search/opensearch/OpenSearchRecordIndex.kt). It reads no language, so it has no analyzers: every field is a keyword, compared whole, apart from the record's details, which are kept but never searched, and its time, which is a date to the millisecond, as Kafka keeps it. A record is written under its topic and its place there, with no version, since a record never changes, so writing it again only writes the same thing.
+
+A page is a `term` query on the correlation ID or the actor, sorted by time and then by ID, which breaks a tie between records a command wrote together. The next page starts after the last one's place with a `search_after`, which is safe here, since nothing is collapsed. It asks for one more record than the page holds, which says whether there's another page. Writes don't wait for a refresh, as the product search's don't, so a record can be found within a second. It's marked built the same way, in its mapping's `_meta`, and `./reset.sh` deletes it with the product search's.
+
+Both indexes send their requests through `OpenSearchHttp`, which makes an index, reads and writes its mark, and says what OpenSearch answered when it refuses something.
+
 ## Tests
 
-`SearchIndexContract`, in `commerce-search`'s test fixtures, holds an index to the rules a shopper relies on: what matches, the order, grouping, paging and the counts. `OpenSearchIndexTest` runs it on OpenSearch in a container, from `OpenSearchTestServer` in `commerce-opensearch`'s test fixtures. Every other module's tests mock the port.
+`SearchIndexContract`, in `commerce-search`'s test fixtures, holds an index to the rules a shopper relies on: what matches, the order, grouping, paging and the counts. `OpenSearchIndexTest` runs it on OpenSearch in a container, from `OpenSearchTestServer` in `commerce-opensearch`'s test fixtures. `RecordIndexContract` does the same for an index of records: each lookup's order, ties, paging, and that writing a record again changes nothing. `OpenSearchRecordIndexTest` runs it. Every other module's tests mock the port.
