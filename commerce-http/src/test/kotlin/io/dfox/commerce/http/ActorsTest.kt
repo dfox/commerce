@@ -64,7 +64,7 @@ class ActorsTest {
     @Test
     fun `a visitor who makes a cart does it as the shopper they become`() = actorsTest {
         val madeFor = mutableListOf<Pair<ShopperId, Actor?>>()
-        coEvery { services.cartService.createCart(any()) } coAnswers {
+        coEvery { services.cartService.createCart(any(), signedIn = false) } coAnswers {
             // MockK hands over a value class's inside
             val shopper = ShopperId(firstArg<Uuid>())
             madeFor.add(shopper to currentCoroutineContext()[Actor])

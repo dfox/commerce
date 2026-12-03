@@ -49,7 +49,8 @@ class StreamsDeadLetterRepository(private val aggregates: StreamsAggregates) : D
     override suspend fun save(event: DeadLetterEvent): Result<Unit, DeadLetterRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)
-            CommandReply.AlreadyExists -> Err(DeadLetterAlreadyExists(event.deadLetterId))
+            // A removed one's ID was used, just as one that exists
+            CommandReply.AlreadyExists, CommandReply.Removed -> Err(DeadLetterAlreadyExists(event.deadLetterId))
             CommandReply.NotFound -> Err(DeadLetterNotFound(event.deadLetterId))
             is CommandReply.Conflict -> Err(DeadLetterVersionConflict(event.deadLetterId, reply.current, event.sequenceNumber))
             is CommandReply.Duplicate -> throw IllegalStateException("A dead letter claims no unique keys, but ${reply.key} was taken")

@@ -196,7 +196,8 @@ internal object AggregatesTopology {
             val taken = spec.uniqueKeysOf(event).firstOrNull { unique -> aggregates.get(StateKeys.uniqueOf(unique)) != null }
             val removed = aggregates.get(StateKeys.removedOf(key)) != null
             val reply = when {
-                spec.creates(event) && (current != null || removed) -> CommandReply.AlreadyExists
+                spec.creates(event) && current != null -> CommandReply.AlreadyExists
+                spec.creates(event) && removed -> CommandReply.Removed
                 spec.creates(event) && taken != null -> CommandReply.Duplicate(taken)
                 current == null && !spec.creates(event) -> CommandReply.NotFound
                 current != null && spec.versionOf(current) != spec.sequenceNumberOf(event) - 1 ->

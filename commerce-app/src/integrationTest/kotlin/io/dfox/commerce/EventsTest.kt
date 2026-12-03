@@ -1,5 +1,6 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.sales.shopper.Shopper
 import io.dfox.commerce.domain.sales.shopper.ShopperId
 import kotlin.time.Duration.Companion.days
 import io.dfox.commerce.infrastructure.messaging.topics
@@ -27,6 +28,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.toList
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -52,7 +54,7 @@ class EventsTest {
     @Test
     fun `every repository's events reach its topic`() = runBlocking {
         val dependencies = servers.dependencies().seeded()
-        val _ = dependencies.cartService.createCart(ShopperId.random()).unwrap()
+        val _ = dependencies.cartService.createCart(ShopperId.random(), signedIn = false).unwrap()
 
         dependencies.messaging.runUntilSettled()
 
@@ -90,7 +92,7 @@ class EventsTest {
     }
 
     @Test
-    fun `events from background jobs reach the operations topic`() = runBlocking {
+    fun `events from background jobs reach the operations topic, and an expired cart's anonymous shopper leaves`() = runBlocking {
         val dependencies = Dependencies(
             topics = servers.topics(),
             searchIndex = servers.searchIndex(IndexedProductSearch.SORTS),
@@ -99,12 +101,18 @@ class EventsTest {
             salesReport = servers.salesReport,
             cartExpiryInterval = 1.milliseconds
         ).seeded()
-        // Left alone long enough to expire
-        dependencies.cartRepository.save(Cart.create(CartId.random(), ShopperId.random(), now() - Cart.EXPIRES_AFTER - 1.days)).unwrap()
+        // An anonymous shopper's cart, left alone long enough to expire
+        val shopperId = ShopperId.random()
+        val made = Cart.create(CartId.random(), shopperId, now() - Cart.EXPIRES_AFTER - 1.days)
+        dependencies.cartRepository.save(made).unwrap()
+        dependencies.shopperRepository.save(Shopper.create(shopperId, made.id, made.createdAt, signedIn = false)).unwrap()
 
         val job = dependencies.cartExpiry.launchIn(this)
         dependencies.topics.operations.await("CartsExpired")
         job.cancel()
+
+        assertNull(dependencies.shopperRepository.findShopper(shopperId))
+        assertEquals(listOf("ShopperCreated", "ShopperLeft"), dependencies.topics.shoppers.types())
     }
 
     @Test
@@ -124,7 +132,7 @@ class EventsTest {
     @Test
     fun `the feed starts with recent events from its topic`() = runBlocking {
         val dependencies = servers.dependencies().seeded()
-        val _ = dependencies.cartService.createCart(ShopperId.random()).unwrap()
+        val _ = dependencies.cartService.createCart(ShopperId.random(), signedIn = false).unwrap()
 
         dependencies.messaging.runUntilSettled()
 

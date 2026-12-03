@@ -1,5 +1,14 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.domain.sales.shopper.ShopperRemoved
+import io.dfox.commerce.domain.sales.shopper.ShopperSignedIn
+import io.dfox.commerce.domain.sales.shopper.NotTheirCart
+import io.ktor.client.plugins.cookies.HttpCookies
+import io.ktor.http.Cookie
+import io.ktor.http.CookieEncoding
+import io.ktor.http.Url
+import kotlin.uuid.Uuid
+import kotlin.test.assertNotEquals
 import kotlin.time.Duration.Companion.days
 import kotlin.test.assertNotNull
 import io.ktor.http.setCookie
@@ -208,7 +217,7 @@ class ShopRoutingTest {
 
     @Test
     fun `making a cart gives the shopper whose session it is their cart`() = routeTest {
-        coEvery { services.cartService.createCart(shopperId) } returns Ok(cartView)
+        coEvery { services.cartService.createCart(shopperId, signedIn = false) } returns Ok(cartView)
 
         val response = shopper().post("/cart")
 
@@ -218,7 +227,7 @@ class ShopRoutingTest {
 
     @Test
     fun `making a cart with no session starts an anonymous shopper's sealed session`() = routeTest {
-        coEvery { services.cartService.createCart(any()) } returns Ok(cartView)
+        coEvery { services.cartService.createCart(any(), signedIn = false) } returns Ok(cartView)
 
         val response = client.post("/cart")
 
@@ -227,6 +236,39 @@ class ShopRoutingTest {
         assertTrue(cookie.httpOnly)
         assertEquals("Lax", cookie.extensions["SameSite"])
         assertEquals(Cart.EXPIRES_AFTER.inWholeSeconds.toInt(), cookie.maxAge)
+    }
+
+    @Test
+    fun `making a cart for a signed-in shopper says they signed in`() = routeTest {
+        val signedIn = createClient { defaultRequest { header(HttpHeaders.Cookie, shopperCookie(shopperId, at + 1.days, signedIn = true)) } }
+        coEvery { services.cartService.createCart(shopperId, signedIn = true) } returns Ok(cartView)
+
+        assertEquals(HttpStatusCode.OK, signedIn.post("/cart").status)
+    }
+
+    @Test
+    fun `an anonymous shopper who has left starts afresh as a new one, whose later requests are theirs`() = routeTest {
+        val madeFor = mutableListOf<ShopperId>()
+        // MockK hands over a value class's inside
+        coEvery { services.cartService.createCart(any(), signedIn = false) } coAnswers { madeFor.add(ShopperId(firstArg<Uuid>())); Ok(cartView) }
+        coEvery { services.cartService.createCart(shopperId, signedIn = false) } returns
+            Err(CartServiceError.ShopperRefused(ShopperRemoved(shopperId)))
+        coEvery { services.cartService.findCart(any()) } coAnswers { madeFor.add(ShopperId(firstArg<Uuid>())); Ok(cartView) }
+        val browser = createClient {
+            install(HttpCookies) {
+                default {
+                    val (name, value) = shopperCookie(shopperId, at + 1.days).split('=', limit = 2)
+                    addCookie(Url("http://localhost"), Cookie(name, value, encoding = CookieEncoding.RAW, path = "/"))
+                }
+            }
+        }
+
+        assertEquals(HttpStatusCode.OK, browser.post("/cart").status)
+        assertEquals(HttpStatusCode.OK, browser.get("/cart").status)
+
+        val fresh = madeFor.first()
+        assertNotEquals(shopperId, fresh)
+        assertEquals(listOf(fresh, fresh), madeFor)
     }
 
     @Test
@@ -241,7 +283,9 @@ class ShopRoutingTest {
     @Test
     fun `a session that ran out, was changed or is missing finds no cart`() = routeTest {
         val expired = createClient { defaultRequest { header(HttpHeaders.Cookie, shopperCookie(shopperId, expiresAt = at)) } }
-        val changed = createClient { defaultRequest { header(HttpHeaders.Cookie, shopperCookie(shopperId, at + 1.days).dropLast(2) + "00") } }
+        // Its last two characters replaced with others, whatever they were
+        val sealed = shopperCookie(shopperId, at + 1.days)
+        val changed = createClient { defaultRequest { header(HttpHeaders.Cookie, sealed.dropLast(2) + if (sealed.endsWith("00")) "11" else "00") } }
 
         for (visitor in listOf(expired, changed, client)) {
             assertEquals(HttpStatusCode.NotFound, visitor.get("/cart").status)
@@ -677,7 +721,7 @@ class ShopRoutingTest {
     @Test
     fun `a shopper given a cart by another request first is told the cart changed`() = routeTest {
         for (error in listOf(ShopperAlreadyExists(shopperId), ShopperVersionConflict(shopperId, 1, 1))) {
-            coEvery { services.cartService.createCart(shopperId) } returns Err(CartServiceError.ShopperRefused(error))
+            coEvery { services.cartService.createCart(shopperId, signedIn = false) } returns Err(CartServiceError.ShopperRefused(error))
 
             assertErrorBody(HttpStatusCode.Conflict, """{"code":"CART_CHANGED"}""", shopper().post("/cart"))
         }
@@ -690,10 +734,12 @@ class ShopRoutingTest {
             CartServiceError.CartRefused(CartNotExpired(cart.id, at)),
             CartServiceError.ShopperRefused(SameCart(cart.id)),
             CartServiceError.ShopperRefused(ShopperNotFound(shopperId)),
+            CartServiceError.ShopperRefused(ShopperSignedIn(shopperId)),
+            CartServiceError.ShopperRefused(NotTheirCart(cart.id)),
             CartServiceError.CartExpiryFailed(at, IllegalStateException("Store unreachable"))
         )
         for (error in bugs) {
-            coEvery { services.cartService.createCart(shopperId) } returns Err(error)
+            coEvery { services.cartService.createCart(shopperId, signedIn = false) } returns Err(error)
 
             assertEquals(HttpStatusCode.InternalServerError, shopper().post("/cart").status, error.toString())
         }

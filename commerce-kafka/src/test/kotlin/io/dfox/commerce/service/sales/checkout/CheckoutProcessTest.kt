@@ -155,7 +155,7 @@ class CheckoutProcessTest {
     // The shopper's, version 2, holding 2 of productA and 3 of productB, with 5 of each in stock
     private suspend fun saveCart() {
         cartRepository.save(Cart.create(cartId, shopperId, time)).unwrap()
-        shopperRepository.save(Shopper.create(shopperId, cartId, time)).unwrap()
+        shopperRepository.save(Shopper.create(shopperId, cartId, time, signedIn = false)).unwrap()
         cartRepository.save(
             CartItemAdded(
                 id = cartId,

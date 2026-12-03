@@ -59,7 +59,8 @@ class StreamsCheckoutRepository(private val aggregates: StreamsAggregates) : Che
     override suspend fun save(event: CheckoutEvent): Result<Unit, CheckoutRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)
-            CommandReply.AlreadyExists -> Err(CheckoutAlreadyExists(event.checkoutId))
+            // A removed one's ID was used, just as one that exists
+            CommandReply.AlreadyExists, CommandReply.Removed -> Err(CheckoutAlreadyExists(event.checkoutId))
             CommandReply.NotFound -> Err(CheckoutNotFound(event.checkoutId))
             is CommandReply.Conflict -> Err(CheckoutVersionConflict(event.checkoutId, reply.current, event.sequenceNumber))
             is CommandReply.Duplicate -> throw IllegalStateException("A checkout claims no unique keys, but ${reply.key} was taken")

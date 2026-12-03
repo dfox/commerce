@@ -196,6 +196,7 @@ protocol Stored {
         int version;
         uuid cartId;
         @logicalType("timestamp-nanos") long updatedAt;
+        boolean signedIn = false;
         array<uuid> waiting = [];
     }
 }

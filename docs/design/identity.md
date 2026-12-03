@@ -16,7 +16,7 @@ The provider is [Keycloak](../infrastructure/keycloak.md), which runs beside Kaf
 
 A session is an anonymous shopper, a signed-in shopper, or an admin. The provider has one role, `admin`, and shoppers have none. Whether a shopper is anonymous or signed in is a fact about their session, not a role, since the shop treats them the same apart from where their cart can be found. Splitting the admin's work into roles, such as one for refunds, waits until something needs it.
 
-A shopper's ID is a `ShopperId`, which the sales context owns, since only carts and checkouts refer to a shopper. An anonymous shopper's is random, and a signed-in shopper's is their ID in the provider, so the domain never knows which it has. [Shoppers and their carts](domain.md#shoppers-and-their-carts) explains how a cart is found from it.
+A shopper's ID is a `ShopperId`, which the sales context owns, since only carts and checkouts refer to a shopper. An anonymous shopper's is random, and a signed-in shopper's is their ID in the provider. The shopper records which it is, so that a signed-in shopper is kept when their cart expires, as [Shoppers leave](domain.md#shoppers-leave) explains. [Shoppers and their carts](domain.md#shoppers-and-their-carts) explains how a cart is found from it.
 
 ## Anonymous shoppers
 
@@ -36,7 +36,7 @@ A sealed cookie can't be ended early, though. Nothing on the server says it's ov
 
 | Session | Cookie | Lasts |
 |---|---|---|
-| A shopper, anonymous or signed in | `commerce-shopper`, holding their ID, when it stops working and whether they signed in | 30 days, starting again with every request, which is as long as a cart left alone. It only reaches that shopper's own cart and checkouts. |
+| A shopper, anonymous or signed in | `commerce-shopper`, holding their ID, when it stops working and whether they signed in | 30 days, starting again with every request, which is as long as a cart left alone. It only reaches that shopper's own cart and checkouts. An anonymous shopper whose cart expired first has left, and `POST /cart` starts them a fresh session. |
 | An admin | `commerce-admin`, holding their ID, when they signed in and when it stops working | An hour, starting again with every request, and never more than 8 hours after signing in, since it reaches everything |
 | A sign-in, while the browser is away at the provider | `commerce-sign-in`, sent only to `/auth` | 10 minutes, and cleared as soon as it's used |
 
@@ -54,7 +54,7 @@ While the browser is away, it keeps the sealed `commerce-sign-in` cookie of what
 
 A token counts only if the provider signed it, which is checked against the provider's public keys, and only if it names the provider as its issuer, this server's client as its audience, and hasn't expired. [Keycloak](../infrastructure/keycloak.md#what-the-server-asks-of-it) says what that takes there.
 
-Where the sign-in goes back to says what it's for. One that goes back to an admin page signs an admin in, and any other signs a shopper in, whatever their roles, so an admin who signs in from the shop is just shopping. Someone without the `admin` role who signs in to an admin page gets no admin's session, and a page that says so, with a button to sign out and try another account. A shopper who had an anonymous session has their cart moved to their account. If another request changed the cart while they were away, the sign-in is refused with 409, and signing in again moves it. A shopper who was signed in already keeps their cart where it is. The shop asks `/auth/session` whether the visitor signed in, to show "Sign in" or "Sign out".
+Where the sign-in goes back to says what it's for. One that goes back to an admin page signs an admin in, and any other signs a shopper in, whatever their roles, so an admin who signs in from the shop is just shopping. Someone without the `admin` role who signs in to an admin page gets no admin's session, and a page that says so, with a button to sign out and try another account. A shopper who had an anonymous session has their cart moved to their account, and the anonymous shopper leaves, since nothing will find them again. If another request changed the cart while they were away, the sign-in is refused with 409, and signing in again moves it. A shopper who was signed in already keeps their cart where it is. The shop asks `/auth/session` whether the visitor signed in, to show "Sign in" or "Sign out".
 
 A route that refuses an admin answers 401, and the admin page, seeing that, sends itself to sign in, so an admin whose session ran out comes back to the same page. The admin pages themselves send a browser with no session to sign in before they start. They hold nothing secret, only the scripts that fetch the data, so this is so the admin is asked first, rather than to hide them.
 

@@ -63,7 +63,9 @@ import io.dfox.commerce.domain.sales.shopper.Shopper
 import io.dfox.commerce.domain.sales.shopper.ShopperAlreadyExists
 import io.dfox.commerce.domain.sales.shopper.ShopperEvent
 import io.dfox.commerce.domain.sales.shopper.ShopperId
+import io.dfox.commerce.domain.sales.shopper.ShopperRemoved
 import io.dfox.commerce.domain.sales.shopper.ShopperRepository
+import io.dfox.commerce.domain.sales.shopper.ShopperVersionConflict
 import io.dfox.commerce.service.sales.cart.CartServiceError.InsufficientStock
 import io.dfox.commerce.service.sales.cart.CartServiceError.ProductNotFound
 import io.dfox.commerce.service.sales.cart.CartServiceError.ProductVersionNotFound
@@ -117,7 +119,7 @@ class CartServiceTest {
     private val shopperId = ShopperId.random()
 
     // Using the cart below
-    private val shopper = Shopper.applyCreate(Shopper.create(shopperId, cartId, at))
+    private val shopper = Shopper.applyCreate(Shopper.create(shopperId, cartId, at, signedIn = false))
 
     // Version 1, holding 1 of productA at its version 0
     private val cart = Cart.applyCreate(cartId, shopperId, at).let { cart -> cart.applyEvent(cart.addItem(productA.id, 0, 1, at).unwrap()) }
@@ -675,19 +677,36 @@ class CartServiceTest {
     fun `create cart saves an empty cart with a new ID and makes it a new shopper's`() = runBlocking {
         val newShopper = ShopperId.random()
 
-        val created = service.createCart(newShopper).unwrap()
+        val created = service.createCart(newShopper, signedIn = false).unwrap()
 
         assertEquals(emptyList(), created.items)
         assertNotEquals(cartId, created.cart.id)
         assertEquals(listOf<CartEvent>(Cart.create(created.cart.id, newShopper, at)), cartSaves)
-        assertEquals(listOf<ShopperEvent>(Shopper.create(newShopper, created.cart.id, at)), shopperSaves)
+        assertEquals(listOf<ShopperEvent>(Shopper.create(newShopper, created.cart.id, at, signedIn = false)), shopperSaves)
+    }
+
+    @Test
+    fun `create cart makes a signed-in shopper, who's kept when their cart expires`() = runBlocking {
+        val newShopper = ShopperId.random()
+
+        val created = service.createCart(newShopper, signedIn = true).unwrap()
+
+        assertEquals(listOf<ShopperEvent>(Shopper.create(newShopper, created.cart.id, at, signedIn = true)), shopperSaves)
+    }
+
+    @Test
+    fun `create cart reports an anonymous shopper who has left, whose ID can't be used again`() = runBlocking {
+        val left = ShopperId.random()
+        coEvery { shopperRepository.save(any()) } returns Err(ShopperRemoved(left))
+
+        assertEquals(ShopperRefused(ShopperRemoved(left)), service.createCart(left, signedIn = false).getError())
     }
 
     @Test
     fun `create cart gives a shopper whose cart expired a new one`() = runBlocking {
         coEvery { cartRepository.findCart(cartId) } returns null
 
-        val created = service.createCart(shopperId).unwrap()
+        val created = service.createCart(shopperId, signedIn = false).unwrap()
 
         assertEquals(listOf<CartEvent>(Cart.create(created.cart.id, shopperId, at)), cartSaves)
         assertEquals(listOf(shopper.changeCart(created.cart.id, at).unwrap()), shopperSaves)
@@ -695,7 +714,7 @@ class CartServiceTest {
 
     @Test
     fun `create cart gives a shopper who has a cart the one they have`() = runBlocking {
-        assertEquals(cartId, service.createCart(shopperId).unwrap().cart.id)
+        assertEquals(cartId, service.createCart(shopperId, signedIn = false).unwrap().cart.id)
         assertEquals(emptyList(), cartSaves)
         assertEquals(emptyList(), shopperSaves)
     }
@@ -706,7 +725,7 @@ class CartServiceTest {
         val refused = ShopperAlreadyExists(newShopper)
         coEvery { shopperRepository.save(any()) } returns Err(refused)
 
-        assertEquals(ShopperRefused(refused), service.createCart(newShopper).getError())
+        assertEquals(ShopperRefused(refused), service.createCart(newShopper, signedIn = false).getError())
         coVerifyCalled { serviceLog.recordError(ShopperRefused(refused)) }
     }
 
@@ -743,6 +762,32 @@ class CartServiceTest {
         coVerifyCalled { cartRepository.save(changed.expire(later).unwrap()) }
         // Any event for the held cart, which is passed over without trying to save
         coVerifyCalled(times = 0) { cartRepository.save(match { event -> event.id == held.id }) }
+    }
+
+    @Test
+    fun `expire carts has an expired cart's anonymous shopper leave, and keeps one who signed in or has another cart`() = runBlocking {
+        val later = at + Cart.EXPIRES_AFTER
+        val signedIn = Shopper.applyCreate(Shopper.create(ShopperId.random(), CartId.random(), at, signedIn = true))
+        val moved = Shopper.applyCreate(Shopper.create(ShopperId.random(), CartId.random(), at, signedIn = false))
+        val carts = listOf(cart, Cart.applyCreate(signedIn.cartId, signedIn.id, at), Cart.applyCreate(CartId.random(), moved.id, at))
+        coEvery { shopperRepository.findShopper(signedIn.id) } returns signedIn
+        coEvery { shopperRepository.findShopper(moved.id) } returns moved
+        coEvery { cartRepository.findDue(later, null, Page.SIZE) } returns Page(carts, next = null)
+
+        assertEquals(listOf<ServiceEvent>(CartsExpired(later, 3)), serviceAt(later).expireCarts())
+        assertEquals(listOf(shopper.leave(cartId, later).unwrap()), shopperSaves)
+        coVerifyCalled(times = 0) { serviceLog.recordError(any()) }
+    }
+
+    @Test
+    fun `expire carts reports a shopper who couldn't leave, and still counts their cart`() = runBlocking {
+        val later = at + Cart.EXPIRES_AFTER
+        val conflict = ShopperVersionConflict(shopperId, currentVersion = 1, sequenceNumber = 1)
+        coEvery { cartRepository.findDue(later, null, Page.SIZE) } returns Page(listOf(cart), next = null)
+        coEvery { shopperRepository.save(shopper.leave(cartId, later).unwrap()) } returns Err(conflict)
+
+        assertEquals(listOf<ServiceEvent>(CartsExpired(later, 1)), serviceAt(later).expireCarts())
+        coVerifyCalled { serviceLog.recordError(ShopperRefused(conflict)) }
     }
 
     @Test
@@ -898,7 +943,7 @@ class CartServiceTest {
         val refused = CartAlreadyExists(cartId)
         coEvery { cartRepository.save(any()) } returns Err(refused)
 
-        assertEquals(CartRefused(refused), service.createCart(ShopperId.random()).getError())
+        assertEquals(CartRefused(refused), service.createCart(ShopperId.random(), signedIn = false).getError())
         coVerifyCalled { serviceLog.recordError(CartRefused(refused)) }
     }
 
@@ -915,7 +960,7 @@ class CartServiceTest {
     private val account = ShopperId.random()
     private val accountCartId = CartId.random()
     private val accountCart = Cart.applyCreate(accountCartId, account, at).let { cart -> cart.applyEvent(cart.addItem(productB.id, 0, 2, at).unwrap()) }
-    private val accountShopper = Shopper.applyCreate(Shopper.create(account, accountCartId, at))
+    private val accountShopper = Shopper.applyCreate(Shopper.create(account, accountCartId, at, signedIn = true))
 
     /** The account has its shopper and its cart */
     private fun accountHasCart() {
@@ -924,11 +969,11 @@ class CartServiceTest {
     }
 
     @Test
-    fun `moving a cart to an account with none makes it the account's cart`() = runBlocking {
+    fun `moving a cart to an account with none makes it the account's cart, and the anonymous shopper leaves`() = runBlocking {
         service.moveCart(shopperId, account).unwrap()
 
         assertEquals(listOf(cart.changeOwner(account, at).unwrap()), cartSaves)
-        assertEquals(listOf<ShopperEvent>(Shopper.create(account, cartId, at)), shopperSaves)
+        assertEquals(listOf(Shopper.create(account, cartId, at, signedIn = true), shopper.leave(cartId, at).unwrap()), shopperSaves)
     }
 
     @Test
@@ -937,7 +982,7 @@ class CartServiceTest {
 
         service.moveCart(shopperId, account).unwrap()
 
-        assertEquals(listOf(accountShopper.changeCart(cartId, at).unwrap()), shopperSaves)
+        assertEquals(listOf(accountShopper.changeCart(cartId, at).unwrap(), shopper.leave(cartId, at).unwrap()), shopperSaves)
     }
 
     @Test
@@ -947,7 +992,7 @@ class CartServiceTest {
         service.moveCart(shopperId, account).unwrap()
 
         assertEquals(listOf(cart.changeOwner(account, at).unwrap()), cartSaves)
-        assertEquals(listOf(accountShopper.receiveCart(cartId, open = false, at).unwrap()), shopperSaves)
+        assertEquals(listOf(accountShopper.receiveCart(cartId, open = false, at).unwrap(), shopper.leave(cartId, at).unwrap()), shopperSaves)
     }
 
     @Test
@@ -959,7 +1004,7 @@ class CartServiceTest {
         service.moveCart(shopperId, account).unwrap()
 
         assertEquals(listOf(held.changeOwner(account, at).unwrap()), cartSaves)
-        assertEquals(listOf(accountShopper.receiveCart(cartId, open = true, at).unwrap()), shopperSaves)
+        assertEquals(listOf(accountShopper.receiveCart(cartId, open = true, at).unwrap(), shopper.leave(cartId, at).unwrap()), shopperSaves)
     }
 
     @Test
@@ -977,7 +1022,16 @@ class CartServiceTest {
         service.moveCart(shopperId, account).unwrap()
 
         assertEquals(emptyList(), cartSaves)
-        assertEquals(listOf<ShopperEvent>(Shopper.create(account, cartId, at)), shopperSaves)
+        assertEquals(listOf(Shopper.create(account, cartId, at, signedIn = true), shopper.leave(cartId, at).unwrap()), shopperSaves)
+    }
+
+    @Test
+    fun `an anonymous shopper who can't leave after their cart moved is reported, and the move still succeeds`() = runBlocking {
+        val conflict = ShopperVersionConflict(shopperId, currentVersion = 1, sequenceNumber = 1)
+        coEvery { shopperRepository.save(shopper.leave(cartId, at).unwrap()) } returns Err(conflict)
+
+        assertEquals(Ok(Unit), service.moveCart(shopperId, account))
+        coVerifyCalled { serviceLog.recordError(ShopperRefused(conflict)) }
     }
 
     @Test

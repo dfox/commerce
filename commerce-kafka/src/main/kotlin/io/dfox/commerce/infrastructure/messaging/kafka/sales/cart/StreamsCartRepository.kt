@@ -49,7 +49,8 @@ class StreamsCartRepository(private val aggregates: StreamsAggregates) : CartRep
     override suspend fun save(event: CartEvent): Result<Unit, CartRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)
-            CommandReply.AlreadyExists -> Err(CartAlreadyExists(event.id))
+            // A removed one's ID was used, just as one that exists
+            CommandReply.AlreadyExists, CommandReply.Removed -> Err(CartAlreadyExists(event.id))
             CommandReply.NotFound -> Err(CartNotFound(event.id))
             is CommandReply.Conflict -> Err(CartVersionConflict(event.id, reply.current, event.sequenceNumber))
             is CommandReply.Duplicate -> throw IllegalStateException("A cart claims no unique keys, but ${reply.key} was taken")

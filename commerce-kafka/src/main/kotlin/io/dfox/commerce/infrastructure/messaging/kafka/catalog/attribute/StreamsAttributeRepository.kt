@@ -48,7 +48,8 @@ class StreamsAttributeRepository(private val aggregates: StreamsAggregates) : At
     override suspend fun save(event: AttributeEvent): Result<Unit, AttributeRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)
-            CommandReply.AlreadyExists -> Err(AttributeAlreadyExists(event.attributeId))
+            // A removed one's ID was used, just as one that exists
+            CommandReply.AlreadyExists, CommandReply.Removed -> Err(AttributeAlreadyExists(event.attributeId))
             CommandReply.NotFound -> Err(AttributeNotFound(event.attributeId))
             is CommandReply.Conflict -> Err(
                 AttributeVersionConflict(

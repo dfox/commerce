@@ -11,10 +11,13 @@ import io.dfox.commerce.service.sales.cart.CartServiceError.ProductVersionNotFou
 import io.dfox.commerce.service.sales.cart.CartServiceError.ProductsNotFound
 import io.dfox.commerce.domain.sales.cart.*
 import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
+import io.dfox.commerce.domain.sales.shopper.NotTheirCart
 import io.dfox.commerce.domain.sales.shopper.SameCart
 import io.dfox.commerce.domain.sales.shopper.Shopper
 import io.dfox.commerce.domain.sales.shopper.ShopperId
+import io.dfox.commerce.domain.sales.shopper.ShopperRemoved
 import io.dfox.commerce.domain.sales.shopper.ShopperRepository
+import io.dfox.commerce.domain.sales.shopper.ShopperSignedIn
 import io.dfox.commerce.domain.inventory.*
 import io.dfox.commerce.service.inventory.Inventory
 import io.dfox.commerce.domain.catalog.product.*
@@ -203,27 +206,30 @@ class CartService(
      * the other is left for the expiry to reap.
      *
      * @param shopperId the shopper
+     * @param signedIn whether they signed in, which a new shopper records, so they're kept when
+     * their cart expires
      * @return the shopper's cart, which is the one they had if it's still there, or a
-     * [CartServiceError] saying why it couldn't be made
+     * [CartServiceError] saying why it couldn't be made, such as [ShopperRemoved] inside
+     * [CartServiceError.ShopperRefused] for an anonymous shopper who has left
      */
-    suspend fun createCart(shopperId: ShopperId): Result<CartView, CartServiceError> =
-        (findCartOf(shopperId)?.let { Ok(it) } ?: startCart(shopperId))
+    suspend fun createCart(shopperId: ShopperId, signedIn: Boolean): Result<CartView, CartServiceError> =
+        (findCartOf(shopperId)?.let { Ok(it) } ?: startCart(shopperId, signedIn))
             .andThen { cart -> viewOf(cart) }
             .publishError()
 
     /** A new cart for [shopperId], saved and then made theirs */
-    private suspend fun startCart(shopperId: ShopperId): Result<Cart, CartServiceError> {
+    private suspend fun startCart(shopperId: ShopperId, signedIn: Boolean): Result<Cart, CartServiceError> {
         val at = clock()
         val created = Cart.create(CartId.random(), shopperId, at)
         return cartRepository.save(created)
             .mapError(::CartRefused)
-            .andThen { giveCart(shopperId, created.id, at) }
+            .andThen { giveCart(shopperId, created.id, signedIn, at) }
             .map { Cart.applyCreate(created) }
     }
 
     /** Makes [cartId] the shopper's cart, making the shopper if this is their first */
-    private suspend fun giveCart(shopperId: ShopperId, cartId: CartId, at: Instant): Result<Unit, CartServiceError> =
-        (shopperRepository.findShopper(shopperId)?.changeCart(cartId, at) ?: Ok(Shopper.create(shopperId, cartId, at)))
+    private suspend fun giveCart(shopperId: ShopperId, cartId: CartId, signedIn: Boolean, at: Instant): Result<Unit, CartServiceError> =
+        (shopperRepository.findShopper(shopperId)?.changeCart(cartId, at) ?: Ok(Shopper.create(shopperId, cartId, at, signedIn)))
             .andThen { event -> shopperRepository.save(event) }
             .mapError(::ShopperRefused)
 
@@ -265,7 +271,8 @@ class CartService(
      * else waiting to be merged into theirs, which happens when they next use their cart, once no
      * checkout holds either. If a checkout holds only the one that moved, it's their cart, and the
      * account's waits, so the shopper still sees their checkout. Each step can be tried again if
-     * it stops part way, so signing in again finishes the move.
+     * it stops part way, so signing in again finishes the move. Last, the anonymous shopper leaves,
+     * since nothing will find them again.
      *
      * @param from the anonymous shopper
      * @param to the account's shopper
@@ -279,6 +286,7 @@ class CartService(
             .mapError(::CartRefused)
             .andThen { released -> changeOwner(released, to, at).map { released.checkoutId != null } }
             .andThen { held -> receiveCart(to, cart.id, held, at) }
+            .onOk { leave(from, cart.id, at) }
             .publishError()
     }
 
@@ -294,7 +302,7 @@ class CartService(
         val shopper = shopperRepository.findShopper(shopperId)
         val theirs = shopper?.let { findOwned(it.cartId, shopperId) }
         val event = when {
-            shopper == null -> Ok(Shopper.create(shopperId, cartId, at))
+            shopper == null -> Ok(Shopper.create(shopperId, cartId, at, signedIn = true))
             theirs == null -> shopper.changeCart(cartId, at)
             else -> shopper.receiveCart(cartId, open = held && theirs.checkoutId == null, at)
         }
@@ -302,6 +310,19 @@ class CartService(
             .andThen { shopperRepository.save(it) }
             .recoverIf({ it is SameCart }) { }
             .mapError(::ShopperRefused)
+    }
+
+    /**
+     * Removes [shopperId] once [cartId] has gone, if they're an anonymous shopper whose cart it was.
+     * A shopper who signed in, or has another cart now, stays. Anything else is reported and left,
+     * since the cart has gone either way.
+     */
+    private suspend fun leave(shopperId: ShopperId, cartId: CartId, at: Instant) {
+        val shopper = shopperRepository.findShopper(shopperId) ?: return
+        shopper.leave(cartId, at)
+            .andThen { event -> shopperRepository.save(event) }
+            .recoverIf({ it is ShopperSignedIn || it is NotTheirCart }) { }
+            .onErr { error -> serviceLog.recordError(ShopperRefused(error)) }
     }
 
     /**
@@ -475,7 +496,8 @@ class CartService(
     /**
      * How many due carts were recorded as expired, read a batch at a time so that a backlog never
      * has to be held at once. A cart that a checkout holds is passed over, and so is one that a
-     * shopper changed since it was read, since its save then conflicts.
+     * shopper changed since it was read, since its save then conflicts. An expired cart's anonymous
+     * shopper leaves too, so shoppers don't pile up where carts don't.
      */
     private suspend fun expireDue(at: Instant): Int {
         var expired = 0
@@ -483,7 +505,10 @@ class CartService(
         do {
             val due = cartRepository.findDue(at, after, Page.SIZE)
             expired += due.items.count { cart ->
-                cart.expire(at).andThen { event -> cartRepository.save(event) }.isOk
+                cart.expire(at)
+                    .andThen { event -> cartRepository.save(event) }
+                    .onOk { leave(cart.owner, cart.id, at) }
+                    .isOk
             }
             after = due.next
         } while (after != null)

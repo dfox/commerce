@@ -20,13 +20,16 @@ sealed interface ShopperEvent : DomainEvent {
  * A shopper got their first cart.
  *
  * @property cartId the cart
+ * @property signedIn whether they signed in, so their ID is their account's, which comes back,
+ * rather than one made for an anonymous shopper
  */
 @ConsistentCopyVisibility
 data class ShopperCreated private constructor (
     override val id: ShopperId,
     override val sequenceNumber: Int,
     override val createdAt: Instant,
-    val cartId: CartId
+    val cartId: CartId,
+    val signedIn: Boolean
 ): ShopperEvent {
     /**
      * Makes the event, which is always a shopper's first.
@@ -34,8 +37,9 @@ data class ShopperCreated private constructor (
      * @param id the shopper's ID
      * @param createdAt when they got their first cart
      * @param cartId the cart
+     * @param signedIn whether they signed in
      */
-    constructor(id: ShopperId, createdAt: Instant, cartId: CartId): this(id, 0, createdAt, cartId)
+    constructor(id: ShopperId, createdAt: Instant, cartId: CartId, signedIn: Boolean): this(id, 0, createdAt, cartId, signedIn)
 }
 
 /**
@@ -73,6 +77,19 @@ data class ShopperCartReceived(
  * @property cartId the cart
  */
 data class ShopperCartMerged(
+    override val id: ShopperId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val cartId: CartId
+): ShopperEvent
+
+/**
+ * An anonymous shopper's cart expired, or moved to the account they signed in to, so they've left
+ * and are removed. Their ID isn't made again, since an anonymous shopper's ID is random.
+ *
+ * @property cartId the cart that was theirs
+ */
+data class ShopperLeft(
     override val id: ShopperId,
     override val sequenceNumber: Int,
     override val createdAt: Instant,

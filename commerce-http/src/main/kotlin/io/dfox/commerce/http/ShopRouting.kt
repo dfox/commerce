@@ -3,11 +3,14 @@ package io.dfox.commerce.http
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.*
 import io.dfox.commerce.domain.sales.shopper.CartNotWaiting
+import io.dfox.commerce.domain.sales.shopper.NotTheirCart
 import io.dfox.commerce.domain.sales.shopper.SameCart
 import io.dfox.commerce.domain.sales.shopper.ShopperAlreadyExists
 import io.dfox.commerce.domain.sales.shopper.ShopperError
 import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.domain.sales.shopper.ShopperNotFound
+import io.dfox.commerce.domain.sales.shopper.ShopperRemoved
+import io.dfox.commerce.domain.sales.shopper.ShopperSignedIn
 import io.dfox.commerce.domain.sales.shopper.ShopperVersionConflict
 import io.dfox.commerce.domain.sales.cart.CartAlreadyExists
 import io.dfox.commerce.domain.sales.cart.CartAlreadyMerged
@@ -33,8 +36,10 @@ import io.dfox.commerce.domain.payments.InvalidPaymentMethod
 import io.dfox.commerce.domain.payments.PaymentDeclined
 import io.dfox.commerce.domain.payments.PaymentError
 import io.dfox.commerce.domain.payments.PaymentUnavailable
+import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.mapBoth
+import com.github.michaelbull.result.orElse
 import com.github.michaelbull.result.zip
 import io.dfox.commerce.api.AcknowledgeCartItemChanges
 import io.dfox.commerce.api.AddCartItem
@@ -91,10 +96,20 @@ fun Route.shopRoutes(
 
     // Starts an anonymous shopper's session if there's none, since making a cart is when a visitor
     // first needs to be someone. A shopper who has a cart gets it back. A new shopper is the actor
-    // from here on, so their cart is theirs rather than a visitor's.
+    // from here on, so their cart is theirs rather than a visitor's. An anonymous shopper whose cart
+    // expired while they kept looking at it has left, and their ID can't be used again, so they
+    // start afresh as a new anonymous shopper.
     post("/cart") {
-        val shopperId = call.shopperOrNew()
-        withContext(Actor.Shopper(shopperId)) { call.respondCart(cartService.createCart(shopperId)) }
+        val session = call.shopperSessionOrNew()
+        val made = cartService.createCartAs(session).orElse { error ->
+            if (error == CartServiceError.ShopperRefused(ShopperRemoved(session.shopperId))) {
+                cartService.createCartAs(call.startAnonymousSession())
+            }
+            else {
+                Err(error)
+            }
+        }
+        call.respondCart(made)
     }
 
     get("/cart") {
@@ -203,6 +218,10 @@ fun Route.shopRoutes(
         call.withShopper { shopperId -> call.respondCheckout(checkoutService.cancel(shopperId, id)) }
     }
 }
+
+/** Makes the cart of [session]'s shopper, as that shopper */
+private suspend fun CartService.createCartAs(session: ShopperSession): Result<CartView, CartServiceError> =
+    withContext(Actor.Shopper(session.shopperId)) { createCart(session.shopperId, session.signedIn) }
 
 /**
  * Answers with what [block] does for the request's shopper, or with 404 if there's no session, since
@@ -337,9 +356,10 @@ private suspend fun RoutingCall.respondShopperError(error: ShopperError) {
     when (error) {
         is ShopperVersionConflict, is ShopperAlreadyExists ->
             respond(HttpStatusCode.Conflict, ApiError.CartChanged)
-        // A new cart has a new random ID, a shopper who isn't found is made, and only signing in
-        // moves a cart or merges one, which the shop's routes don't
-        is SameCart, is ShopperNotFound, is CartNotWaiting ->
+        // A new cart has a new random ID, a shopper who isn't found is made, only signing in moves
+        // a cart or merges one, which the shop's routes don't, only the service has a shopper
+        // leave, and making a cart starts a shopper who left afresh
+        is SameCart, is ShopperNotFound, is CartNotWaiting, is ShopperRemoved, is ShopperSignedIn, is NotTheirCart ->
             throw IllegalStateException("A shopper can't refuse a new cart this way: $error")
     }
 }

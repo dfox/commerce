@@ -16,6 +16,7 @@ import kotlin.time.Instant
  * @property version the sequence number of their latest event
  * @property cartId the cart they're using, which may since have expired
  * @property updatedAt when their latest event happened
+ * @property signedIn whether they signed in, rather than being an anonymous shopper
  * @property waiting the carts waiting to be merged into [cartId], oldest first
  */
 class Shopper private constructor(
@@ -23,6 +24,7 @@ class Shopper private constructor(
     val version: Int,
     val cartId: CartId,
     val updatedAt: Instant,
+    val signedIn: Boolean,
     val waiting: List<CartId> = emptyList()
 ) {
     /** Makes shoppers, from their events or from what a store kept */
@@ -33,10 +35,11 @@ class Shopper private constructor(
          * @param id the shopper's ID
          * @param cartId the cart
          * @param createdAt when they got it
+         * @param signedIn whether they signed in, so their ID is their account's
          * @return the event that makes them, for the repository to save
          */
-        fun create(id: ShopperId, cartId: CartId, createdAt: Instant): ShopperCreated =
-            ShopperCreated(id, createdAt, cartId)
+        fun create(id: ShopperId, cartId: CartId, createdAt: Instant, signedIn: Boolean): ShopperCreated =
+            ShopperCreated(id, createdAt, cartId, signedIn)
 
         /**
          * Turns a shopper's creation into the shopper.
@@ -45,7 +48,7 @@ class Shopper private constructor(
          * @return the shopper it makes
          */
         fun applyCreate(event: ShopperCreated): Shopper =
-            Shopper(event.id, version = 0, event.cartId, updatedAt = event.createdAt)
+            Shopper(event.id, version = 0, event.cartId, updatedAt = event.createdAt, event.signedIn)
 
         /**
          * Rebuilds a shopper that a store kept, from the properties of the one it saved. Only stores
@@ -56,16 +59,17 @@ class Shopper private constructor(
          * @param version the sequence number of their latest event
          * @param cartId the cart they're using
          * @param updatedAt when their latest event happened
+         * @param signedIn whether they signed in
          * @param waiting the carts waiting to be merged into theirs
          * @return the shopper
          * @throws IllegalArgumentException if [version] is negative, which only corrupted state
          * could cause
          */
-        fun restore(id: ShopperId, version: Int, cartId: CartId, updatedAt: Instant, waiting: List<CartId>): Shopper {
+        fun restore(id: ShopperId, version: Int, cartId: CartId, updatedAt: Instant, signedIn: Boolean, waiting: List<CartId>): Shopper {
             if (version < 0) {
                 throw IllegalArgumentException("Invalid version: $version")
             }
-            return Shopper(id, version, cartId, updatedAt, waiting)
+            return Shopper(id, version, cartId, updatedAt, signedIn, waiting)
         }
     }
 
@@ -93,16 +97,18 @@ class Shopper private constructor(
             )
         }
         return when (event) {
-            is ShopperCartChanged -> Shopper(id, version + 1, event.cartId, updatedAt = event.createdAt, waiting)
+            is ShopperCartChanged -> Shopper(id, version + 1, event.cartId, updatedAt = event.createdAt, signedIn, waiting)
             is ShopperCartReceived ->
                 if (event.opened) {
-                    Shopper(id, version + 1, event.cartId, updatedAt = event.createdAt, waiting + cartId)
+                    Shopper(id, version + 1, event.cartId, updatedAt = event.createdAt, signedIn, waiting + cartId)
                 }
                 else {
-                    Shopper(id, version + 1, cartId, updatedAt = event.createdAt, waiting + event.cartId)
+                    Shopper(id, version + 1, cartId, updatedAt = event.createdAt, signedIn, waiting + event.cartId)
                 }
-            is ShopperCartMerged -> Shopper(id, version + 1, cartId, updatedAt = event.createdAt, waiting - event.cartId)
+            is ShopperCartMerged -> Shopper(id, version + 1, cartId, updatedAt = event.createdAt, signedIn, waiting - event.cartId)
             is ShopperCreated -> throw IllegalStateException("Cannot apply ShopperCreated to an existing shopper")
+            // The repository removes a shopper who left, so there's nothing left to apply it to
+            is ShopperLeft -> throw IllegalStateException("A shopper who left is removed rather than changed: $id")
         }
     }
 
@@ -151,5 +157,21 @@ class Shopper private constructor(
         }
         else {
             Ok(ShopperCartMerged(id, sequenceNumber = version + 1, createdAt = at, cartId))
+        }
+
+    /**
+     * Removes an anonymous shopper whose cart has gone, as when it expires or moves to the account
+     * they signed in to, since nothing will find them again.
+     *
+     * @param cartId the cart that went
+     * @param at when it went
+     * @return [ShopperLeft], or [ShopperSignedIn] for a signed-in shopper, who's kept, or
+     * [NotTheirCart] if their cart is another now
+     */
+    fun leave(cartId: CartId, at: Instant): Result<ShopperEvent, ShopperError> =
+        when {
+            signedIn -> Err(ShopperSignedIn(id))
+            cartId != this.cartId -> Err(NotTheirCart(cartId))
+            else -> Ok(ShopperLeft(id, sequenceNumber = version + 1, createdAt = at, cartId))
         }
 }

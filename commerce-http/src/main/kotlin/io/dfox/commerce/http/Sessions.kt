@@ -294,12 +294,17 @@ internal fun ApplicationCall.startAdminSession(subject: String) {
 }
 
 /**
- * Finds the shopper whose session this is, as [shopper] does, or starts a session for a new,
- * anonymous one.
+ * Finds the shopper's session, as [shopperSession] does, or starts one for a new, anonymous shopper.
  *
- * @return the shopper
+ * @return the session
  */
-internal fun ApplicationCall.shopperOrNew(): ShopperId =
-    shopper() ?: ShopperId.random().also { shopperId ->
-        sessions.set(ShopperSession(shopperId, application.attributes[SessionClock]() + Cart.EXPIRES_AFTER))
-    }
+internal fun ApplicationCall.shopperSessionOrNew(): ShopperSession =
+    shopperSession() ?: startAnonymousSession()
+
+/**
+ * Starts a session for a new, anonymous shopper, in place of any there was.
+ *
+ * @return the session
+ */
+internal fun ApplicationCall.startAnonymousSession(): ShopperSession =
+    ShopperSession(ShopperId.random(), application.attributes[SessionClock]() + Cart.EXPIRES_AFTER).also { sessions.set(it) }

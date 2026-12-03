@@ -90,7 +90,7 @@ class StreamsRepositoryRepliesTest {
     @Test
     fun `a cart, shopper, checkout, order, attribute, family or dead letter given a reply its saves never get is a bug`() {
         assertBugs(neverToAProposal) { StreamsCartRepository(aggregates).save(Cart.create(CartId.random(), ShopperId.random(), at)) }
-        assertBugs(neverToAProposal) { StreamsShopperRepository(aggregates).save(Shopper.create(ShopperId.random(), CartId.random(), at)) }
+        assertBugs(neverToAProposal) { StreamsShopperRepository(aggregates).save(Shopper.create(ShopperId.random(), CartId.random(), at, signedIn = false)) }
         assertBugs(neverToAProposal) { StreamsCheckoutRepository(aggregates).save(CheckoutCompletionBegan(CheckoutId.random(), 1, at)) }
         assertBugs(neverToAProposal) { StreamsOrderRepository(aggregates).save(ReturnRefundFailed(OrderId.random(), 1, at, ReturnId.random())) }
         assertBugs(neverToAProposal) {
@@ -136,6 +136,7 @@ class StreamsRepositoryRepliesTest {
             CommandReply.Refused("Out of sequence"),
             CommandReply.Accepted,
             CommandReply.AlreadyExists,
+            CommandReply.Removed,
             CommandReply.NotFound,
             CommandReply.Conflict(1),
             CommandReply.Duplicate("key"),

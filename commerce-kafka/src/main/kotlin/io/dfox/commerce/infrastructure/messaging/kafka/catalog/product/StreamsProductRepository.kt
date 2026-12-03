@@ -56,7 +56,8 @@ class StreamsProductRepository(private val aggregates: StreamsAggregates) : Prod
     override suspend fun save(event: ProductEvent): Result<Unit, ProductRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)
-            CommandReply.AlreadyExists -> Err(ProductAlreadyExists(event.productId))
+            // A removed one's ID was used, just as one that exists
+            CommandReply.AlreadyExists, CommandReply.Removed -> Err(ProductAlreadyExists(event.productId))
             CommandReply.NotFound -> Err(ProductNotFound(event.productId))
             is CommandReply.Conflict -> Err(ProductVersionConflict(event.productId, reply.current, event.sequenceNumber))
             is CommandReply.Duplicate ->

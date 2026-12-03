@@ -16,7 +16,7 @@ class ShopperTest {
     private val createdAt = Instant.parse("2026-01-01T12:00:00Z")
     private val changedAt = Instant.parse("2026-02-01T12:00:00Z")
 
-    private fun newShopper() = Shopper.applyCreate(Shopper.create(shopperId, firstCart, createdAt))
+    private fun newShopper() = Shopper.applyCreate(Shopper.create(shopperId, firstCart, createdAt, signedIn = false))
 
     @Test
     fun `a new shopper has the cart they were made with`() {
@@ -26,6 +26,37 @@ class ShopperTest {
         assertEquals(0, shopper.version)
         assertEquals(firstCart, shopper.cartId)
         assertEquals(createdAt, shopper.updatedAt)
+    }
+
+    @Test
+    fun `a shopper made for an account says they signed in, and keeps saying so`() {
+        val signedIn = Shopper.applyCreate(Shopper.create(shopperId, firstCart, createdAt, signedIn = true))
+
+        assertEquals(listOf(false, true), listOf(newShopper(), signedIn).map { it.signedIn })
+        assertEquals(true, signedIn.applyEvent(signedIn.changeCart(secondCart, changedAt).unwrap()).signedIn)
+    }
+
+    @Test
+    fun `an anonymous shopper whose cart has gone leaves`() {
+        assertEquals(
+            ShopperLeft(shopperId, sequenceNumber = 1, createdAt = changedAt, firstCart),
+            newShopper().leave(firstCart, changedAt).unwrap()
+        )
+    }
+
+    @Test
+    fun `a signed-in shopper is kept, and a shopper whose cart is another now stays`() {
+        val signedIn = Shopper.applyCreate(Shopper.create(shopperId, firstCart, createdAt, signedIn = true))
+
+        assertEquals(ShopperSignedIn(shopperId), signedIn.leave(firstCart, changedAt).getError())
+        assertEquals(NotTheirCart(secondCart), newShopper().leave(secondCart, changedAt).getError())
+    }
+
+    @Test
+    fun `a shopper who left is removed rather than changed`() {
+        val shopper = newShopper()
+
+        val _ = assertFailsWith<IllegalStateException> { shopper.applyEvent(shopper.leave(firstCart, changedAt).unwrap()) }
     }
 
     @Test
@@ -63,20 +94,20 @@ class ShopperTest {
     @Test
     fun `apply event rejects a second creation`() {
         val _ = assertFailsWith<IllegalStateException> {
-            newShopper().applyEvent(Shopper.create(shopperId, secondCart, changedAt))
+            newShopper().applyEvent(Shopper.create(shopperId, secondCart, changedAt, signedIn = false))
         }
     }
 
     @Test
     fun `restore rejects a negative version`() {
         val _ = assertFailsWith<IllegalArgumentException> {
-            Shopper.restore(shopperId, version = -1, firstCart, createdAt, waiting = emptyList())
+            Shopper.restore(shopperId, version = -1, firstCart, createdAt, signedIn = false, waiting = emptyList())
         }
     }
 
     @Test
     fun `restore keeps what was stored`() {
-        val shopper = Shopper.restore(shopperId, version = 3, secondCart, changedAt, waiting = listOf(firstCart))
+        val shopper = Shopper.restore(shopperId, version = 3, secondCart, changedAt, signedIn = false, waiting = listOf(firstCart))
 
         assertEquals(3, shopper.version)
         assertEquals(listOf(firstCart), shopper.waiting)

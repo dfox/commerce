@@ -6,6 +6,7 @@ protocol Shoppers {
         uuid shopperId;
         @logicalType("timestamp-nanos") long createdAt;
         uuid cartId;
+        boolean signedIn = false;
     }
 
     record ShopperCartChanged {
@@ -24,6 +25,13 @@ protocol Shoppers {
     }
 
     record ShopperCartMerged {
+        uuid shopperId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid cartId;
+    }
+
+    record ShopperLeft {
         uuid shopperId;
         int sequenceNumber;
         @logicalType("timestamp-nanos") long createdAt;

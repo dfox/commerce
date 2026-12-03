@@ -8,6 +8,7 @@ import io.dfox.commerce.domain.sales.shopper.ShopperAlreadyExists
 import io.dfox.commerce.domain.sales.shopper.ShopperEvent
 import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.domain.sales.shopper.ShopperNotFound
+import io.dfox.commerce.domain.sales.shopper.ShopperRemoved
 import io.dfox.commerce.domain.sales.shopper.ShopperRepository
 import io.dfox.commerce.domain.sales.shopper.ShopperRepositoryError
 import io.dfox.commerce.domain.sales.shopper.ShopperVersionConflict
@@ -32,6 +33,7 @@ class StreamsShopperRepository(private val aggregates: StreamsAggregates) : Shop
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)
             CommandReply.AlreadyExists -> Err(ShopperAlreadyExists(event.id))
+            CommandReply.Removed -> Err(ShopperRemoved(event.id))
             CommandReply.NotFound -> Err(ShopperNotFound(event.id))
             is CommandReply.Conflict -> Err(ShopperVersionConflict(event.id, reply.current, event.sequenceNumber))
             is CommandReply.Duplicate -> throw IllegalStateException("A shopper claims no unique keys, but ${reply.key} was taken")

@@ -37,7 +37,7 @@ class ShopperRepositoryTest {
 
     @Test
     fun `find reflects saved events which reach the topic`() = runBlocking {
-        repository.save(Shopper.create(shopperId, firstCart, at)).unwrap()
+        repository.save(Shopper.create(shopperId, firstCart, at, signedIn = false)).unwrap()
         repository.save(ShopperCartChanged(shopperId, sequenceNumber = 1, createdAt = at, secondCart)).unwrap()
 
         assertEquals(secondCart, repository.findShopper(shopperId)?.cartId)
@@ -47,7 +47,7 @@ class ShopperRepositoryTest {
 
     @Test
     fun `find keeps the carts waiting to be merged`() = runBlocking {
-        repository.save(Shopper.create(shopperId, firstCart, at)).unwrap()
+        repository.save(Shopper.create(shopperId, firstCart, at, signedIn = false)).unwrap()
         repository.save(ShopperCartReceived(shopperId, sequenceNumber = 1, createdAt = at, secondCart, opened = true)).unwrap()
 
         assertEquals(secondCart, repository.findShopper(shopperId)?.cartId)
@@ -56,18 +56,30 @@ class ShopperRepositoryTest {
 
     @Test
     fun `save refuses a stale change, a second creation and a change to no shopper`() = runBlocking {
-        repository.save(Shopper.create(shopperId, firstCart, at)).unwrap()
+        repository.save(Shopper.create(shopperId, firstCart, at, signedIn = false)).unwrap()
         repository.save(ShopperCartChanged(shopperId, sequenceNumber = 1, createdAt = at, secondCart)).unwrap()
 
         assertEquals(
             ShopperVersionConflict(shopperId, currentVersion = 1, sequenceNumber = 1),
             repository.save(ShopperCartChanged(shopperId, sequenceNumber = 1, createdAt = at, firstCart)).getError()
         )
-        assertEquals(ShopperAlreadyExists(shopperId), repository.save(Shopper.create(shopperId, secondCart, at)).getError())
+        assertEquals(ShopperAlreadyExists(shopperId), repository.save(Shopper.create(shopperId, secondCart, at, signedIn = false)).getError())
         val unknown = ShopperId.random()
         assertEquals(
             ShopperNotFound(unknown),
             repository.save(ShopperCartChanged(unknown, sequenceNumber = 1, createdAt = at, firstCart)).getError()
         )
+    }
+
+    @Test
+    fun `a shopper who leaves is removed, with whether they signed in kept until then, and their ID can't be made again`() = runBlocking {
+        repository.save(Shopper.create(shopperId, firstCart, at, signedIn = true)).unwrap()
+        assertEquals(true, repository.findShopper(shopperId)?.signedIn)
+
+        repository.save(ShopperLeft(shopperId, sequenceNumber = 1, createdAt = at, firstCart)).unwrap()
+
+        assertNull(repository.findShopper(shopperId))
+        assertEquals(2, shoppers.events().size)
+        assertEquals(ShopperRemoved(shopperId), repository.save(Shopper.create(shopperId, secondCart, at, signedIn = false)).getError())
     }
 }

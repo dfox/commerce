@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#117**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#118**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -83,13 +83,13 @@ A checkout's total is its unit prices times its quantities, in USD.
 
 ## Known gaps
 
-### #115. Shoppers are never removed
+### #117. A shopper whose leaving fails stays for good
 
 **Open** · Sales
 
-A visitor's first item makes them a `Shopper`, which holds the cart they're using. A cart left for 30 days expires and is removed from every node's copy, but its shopper isn't. Most visitors never come back, so the shoppers in every node's copy grow with every visitor who ever added something, which is what removing expired carts was meant to stop. Each is small, an ID, a cart ID and a version, but it's one for every visitor for good.
+When the sweep expires a cart, its anonymous shopper leaves in a second save, as [Shoppers leave](docs/design/domain.md#shoppers-leave) explains, and so does an anonymous shopper whose cart moved when they signed in. If that save fails, it's reported and left, and if the node stops between the two saves, it isn't even reported. Either way the cart is gone, so nothing will ever try again, and that shopper stays in every node's copy for good. It's one shopper per failure, so it only matters if failures are common.
 
-A direction: when a cart expires, a process removes its shopper too, if the shopper still names that cart, as an anonymous shopper's session would have run out by then. A signed-in shopper may want keeping, once there are any, since their ID comes back. Removing one the way an expired cart is removed would keep their ID used, which is fine, since an anonymous shopper's ID is never made again.
+A direction: the sweep could also read shoppers whose cart is gone, which needs shoppers listed by when they last changed, as carts are. Or the cart's expiry could be published, with its owner, for a subscription to have the shopper leave, which retries until it's done.
 
 ### Seeding
 

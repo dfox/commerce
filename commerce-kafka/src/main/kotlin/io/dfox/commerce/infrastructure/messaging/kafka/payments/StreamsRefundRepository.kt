@@ -26,7 +26,8 @@ class StreamsRefundRepository(private val aggregates: StreamsAggregates) : Refun
     override suspend fun save(event: PaymentsIntegrationEvent): Result<Unit, RefundRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)
-            CommandReply.AlreadyExists -> Err(RefundAlreadyRecorded(event.reference))
+            // A removed one's ID was used, just as one that exists
+            CommandReply.AlreadyExists, CommandReply.Removed -> Err(RefundAlreadyRecorded(event.reference))
             // An outcome is only ever created, and claims nothing else
             CommandReply.NotFound, is CommandReply.Conflict, is CommandReply.Duplicate, is CommandReply.Rejected, is CommandReply.Handled, is CommandReply.Answered ->
                 throw IllegalStateException("A refund's outcome is only created, but got $reply")

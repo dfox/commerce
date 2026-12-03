@@ -14,6 +14,7 @@ class CommandReplyTest {
         val replies = listOf(
             CommandReply.Accepted,
             CommandReply.AlreadyExists,
+            CommandReply.Removed,
             CommandReply.NotFound,
             CommandReply.Conflict(3),
             CommandReply.Duplicate("sku:LAMP-1"),

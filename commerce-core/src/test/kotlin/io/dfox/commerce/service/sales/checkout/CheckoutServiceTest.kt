@@ -183,7 +183,7 @@ class CheckoutServiceTest {
         coEvery { cartRepository.findCart(cartId) } returns cart
         coEvery { cartRepository.save(capture(cartSaves)) } returns Ok(Unit)
         coEvery { shopperRepository.findShopper(any()) } returns null
-        coEvery { shopperRepository.findShopper(shopperId) } returns Shopper.applyCreate(Shopper.create(shopperId, cartId, startedAt))
+        coEvery { shopperRepository.findShopper(shopperId) } returns Shopper.applyCreate(Shopper.create(shopperId, cartId, startedAt, signedIn = false))
         catalogHas(productA, productB)
         every { inventory.newReservationId(cartId.toString()) } returns reservationId
         coEvery { inventory.reserve(request, startedAt) } returns Ok(reservation)
@@ -858,7 +858,7 @@ class CheckoutServiceTest {
     fun `complete and cancel refuse another shopper's checkout as not found`() = runBlocking {
         val _ = stored(started)
         val other = ShopperId.random()
-        coEvery { shopperRepository.findShopper(other) } returns Shopper.applyCreate(Shopper.create(other, CartId.random(), startedAt))
+        coEvery { shopperRepository.findShopper(other) } returns Shopper.applyCreate(Shopper.create(other, CartId.random(), startedAt, signedIn = false))
 
         assertEquals(CheckoutRefused(CheckoutNotFound(checkoutId)), service.complete(other, checkoutId, card).getError())
         assertEquals(CheckoutRefused(CheckoutNotFound(checkoutId)), service.cancel(other, checkoutId).getError())

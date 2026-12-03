@@ -11,8 +11,11 @@ internal sealed interface CommandReply {
     /** The event was saved */
     data object Accepted : CommandReply
 
-    /** The event creates an aggregate that exists already, or once did */
+    /** The event creates an aggregate that exists already */
     data object AlreadyExists : CommandReply
+
+    /** The event creates an aggregate that once existed and was removed, whose ID can't be used again */
+    data object Removed : CommandReply
 
     /** The event follows on from an aggregate that doesn't exist */
     data object NotFound : CommandReply
@@ -69,6 +72,7 @@ internal sealed interface CommandReply {
         when (this) {
             Accepted -> ACCEPTED
             AlreadyExists -> ALREADY_EXISTS
+            Removed -> REMOVED
             NotFound -> NOT_FOUND
             is Conflict -> "$CONFLICT:$current"
             is Duplicate -> "$DUPLICATE:$key"
@@ -83,6 +87,7 @@ internal sealed interface CommandReply {
     companion object {
         private const val ACCEPTED = "accepted"
         private const val ALREADY_EXISTS = "already-exists"
+        private const val REMOVED = "removed"
         private const val NOT_FOUND = "not-found"
         private const val CONFLICT = "conflict"
         private const val DUPLICATE = "duplicate"
@@ -103,6 +108,7 @@ internal sealed interface CommandReply {
             when {
                 text == ACCEPTED -> Accepted
                 text == ALREADY_EXISTS -> AlreadyExists
+                text == REMOVED -> Removed
                 text == NOT_FOUND -> NotFound
                 text.startsWith("$CONFLICT:") -> Conflict(text.substringAfter(':').toInt())
                 text.startsWith("$DUPLICATE:") -> Duplicate(text.substringAfter(':'))

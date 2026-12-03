@@ -31,7 +31,8 @@ class StreamsRestockRepository(private val aggregates: StreamsAggregates) : Rest
     override suspend fun save(restocked: StockRestocked): Result<Unit, RestockRepositoryError> =
         when (val reply = aggregates.propose(spec, restocked)) {
             CommandReply.Accepted -> Ok(Unit)
-            CommandReply.AlreadyExists -> Err(StockAlreadyReturned(restocked.restockId))
+            // A removed one's ID was used, just as one that exists
+            CommandReply.AlreadyExists, CommandReply.Removed -> Err(StockAlreadyReturned(restocked.restockId))
             // A restock is only ever created, and claims nothing else
             CommandReply.NotFound, is CommandReply.Conflict, is CommandReply.Duplicate, is CommandReply.Rejected, is CommandReply.Handled, is CommandReply.Answered ->
                 throw IllegalStateException("A restock is only created, but got $reply")

@@ -6,6 +6,7 @@ import io.dfox.commerce.domain.sales.shopper.ShopperCartChanged
 import io.dfox.commerce.domain.sales.shopper.ShopperCartMerged
 import io.dfox.commerce.domain.sales.shopper.ShopperCartReceived
 import io.dfox.commerce.domain.sales.shopper.ShopperId
+import io.dfox.commerce.domain.sales.shopper.ShopperLeft
 import io.dfox.commerce.domain.catalog.family.FamilyProduct
 import io.dfox.commerce.domain.catalog.family.ProductFamilyAttributesChanged
 import io.dfox.commerce.domain.catalog.family.ProductFamilyValuesChanged
@@ -248,10 +249,11 @@ class AvroMappingTest {
             ShopperAvro,
             ShopperEvent::class,
             listOf(
-                ShopperCreated(shopperId, createdAt = at, cartId),
+                ShopperCreated(shopperId, createdAt = at, cartId, signedIn = true),
                 ShopperCartChanged(shopperId, sequenceNumber = 1, createdAt = at, CartId.random()),
                 ShopperCartReceived(shopperId, sequenceNumber = 2, createdAt = at, CartId.random(), opened = true),
-                ShopperCartMerged(shopperId, sequenceNumber = 3, createdAt = at, CartId.random())
+                ShopperCartMerged(shopperId, sequenceNumber = 3, createdAt = at, CartId.random()),
+                ShopperLeft(shopperId, sequenceNumber = 4, createdAt = at, cartId)
             )
         )
     }

@@ -22,4 +22,32 @@
       "logicalType" : "uuid"
     }
   } ]
+}, {
+  "type" : "record",
+  "name" : "ShopperCreated",
+  "namespace" : "io.dfox.commerce.avro.shoppers",
+  "doc" : "A shopper's first event, whose sequence number is always 0",
+  "fields" : [ {
+    "name" : "shopperId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "cartId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "signedIn",
+    "type" : "boolean",
+    "default" : false
+  } ]
 } ]

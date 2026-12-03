@@ -51,7 +51,8 @@ class StreamsReservationRepository(private val aggregates: StreamsAggregates) : 
     override suspend fun save(event: ReservationEvent): Result<Unit, ReservationRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)
-            CommandReply.AlreadyExists -> Err(ReservationAlreadyExists(event.reservationId))
+            // A removed one's ID was used, just as one that exists
+            CommandReply.AlreadyExists, CommandReply.Removed -> Err(ReservationAlreadyExists(event.reservationId))
             CommandReply.NotFound -> Err(ReservationNotFound(event.reservationId))
             is CommandReply.Conflict -> Err(
                 ReservationVersionConflict(

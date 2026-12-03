@@ -91,7 +91,7 @@ class ClusterOnKafkaTest {
     /** A new shopper, with a cart saved through [through] */
     private suspend fun newShopper(through: CommerceNode): ShopperId {
         val shopperId = ShopperId.random()
-        val _ = through.dependencies.cartService.createCart(shopperId).unwrap()
+        val _ = through.dependencies.cartService.createCart(shopperId, signedIn = false).unwrap()
         return shopperId
     }
 

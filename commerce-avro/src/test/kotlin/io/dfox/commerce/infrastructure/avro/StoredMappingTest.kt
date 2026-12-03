@@ -213,7 +213,7 @@ class StoredMappingTest {
 
     @Test
     fun `a shopper is read back with their cart and the carts waiting to be merged into it`() {
-        val shopper = StoredShopperAvro.read(Shopper.restore(owner, version = 2, cartId, updatedAt = at, waiting = listOf(otherCartId)))
+        val shopper = StoredShopperAvro.read(Shopper.restore(owner, version = 2, cartId, updatedAt = at, signedIn = true, waiting = listOf(otherCartId)))
 
         assertEquals(owner, shopper.id)
         assertEquals(2, shopper.version)

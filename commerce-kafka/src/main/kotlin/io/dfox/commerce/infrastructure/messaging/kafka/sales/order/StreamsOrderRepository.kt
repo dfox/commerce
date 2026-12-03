@@ -45,7 +45,8 @@ class StreamsOrderRepository(private val aggregates: StreamsAggregates) : OrderR
     override suspend fun save(event: OrderEvent): Result<Unit, OrderRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)
-            CommandReply.AlreadyExists -> Err(OrderAlreadyExists(event.orderId))
+            // A removed one's ID was used, just as one that exists
+            CommandReply.AlreadyExists, CommandReply.Removed -> Err(OrderAlreadyExists(event.orderId))
             CommandReply.NotFound -> Err(OrderNotFound(event.orderId))
             is CommandReply.Conflict -> Err(OrderVersionConflict(event.orderId, reply.current, event.sequenceNumber))
             is CommandReply.Duplicate -> throw IllegalStateException("An order claims no unique keys, but ${reply.key} was taken")

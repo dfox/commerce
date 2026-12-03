@@ -43,7 +43,8 @@ class StreamsShowcaseRepository(private val aggregates: StreamsAggregates) : Sho
     override suspend fun save(event: ShowcaseEvent): Result<Unit, ShowcaseRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)
-            CommandReply.AlreadyExists -> Err(ShowcaseAlreadyExists(event.showcaseId))
+            // A removed one's ID was used, just as one that exists
+            CommandReply.AlreadyExists, CommandReply.Removed -> Err(ShowcaseAlreadyExists(event.showcaseId))
             CommandReply.NotFound -> Err(ShowcaseNotFound(event.showcaseId))
             is CommandReply.Conflict -> Err(ShowcaseVersionConflict(event.showcaseId, reply.current, event.sequenceNumber))
             is CommandReply.Duplicate ->

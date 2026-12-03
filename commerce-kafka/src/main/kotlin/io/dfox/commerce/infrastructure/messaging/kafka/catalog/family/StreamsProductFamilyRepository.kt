@@ -35,7 +35,8 @@ class StreamsProductFamilyRepository(private val aggregates: StreamsAggregates) 
     override suspend fun save(event: ProductFamilyEvent): Result<Unit, ProductFamilyRepositoryError> =
         when (val reply = aggregates.propose(spec, event)) {
             CommandReply.Accepted -> Ok(Unit)
-            CommandReply.AlreadyExists -> Err(ProductFamilyAlreadyExists(event.familyId))
+            // A removed one's ID was used, just as one that exists
+            CommandReply.AlreadyExists, CommandReply.Removed -> Err(ProductFamilyAlreadyExists(event.familyId))
             CommandReply.NotFound -> Err(ProductFamilyNotFound(event.familyId))
             is CommandReply.Conflict -> Err(ProductFamilyVersionConflict(event.familyId, reply.current, event.sequenceNumber))
             is CommandReply.Duplicate -> throw IllegalStateException("A family claims no unique keys, but ${reply.key} was taken")

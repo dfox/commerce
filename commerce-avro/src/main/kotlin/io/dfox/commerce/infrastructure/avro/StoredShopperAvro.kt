@@ -18,6 +18,7 @@ object StoredShopperAvro : StoredMapping<Shopper> {
             .setVersion(value.version)
             .setCartId(value.cartId.value.toAvro())
             .setUpdatedAt(value.updatedAt.toAvro())
+            .setSignedIn(value.signedIn)
             .setWaiting(value.waiting.map { it.value.toAvro() })
             .build()
 
@@ -29,6 +30,7 @@ object StoredShopperAvro : StoredMapping<Shopper> {
                     version = record.version,
                     cartId = CartId(record.cartId.toUuid()),
                     updatedAt = record.updatedAt.toInstant(),
+                    signedIn = record.signedIn,
                     waiting = record.waiting.map { CartId(it.toUuid()) }
                 )
             )

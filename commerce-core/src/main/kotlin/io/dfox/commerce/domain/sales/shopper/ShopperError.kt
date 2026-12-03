@@ -20,6 +20,21 @@ data class SameCart(val cartId: CartId): ShopperError
  */
 data class CartNotWaiting(val cartId: CartId): ShopperError
 
+/**
+ * A signed-in shopper is kept, since their ID is their account's, which comes back, and a removed
+ * ID can't be used again.
+ *
+ * @property shopperId the shopper
+ */
+data class ShopperSignedIn(val shopperId: ShopperId): ShopperError
+
+/**
+ * The cart isn't the shopper's now, such as one they've had since replaced.
+ *
+ * @property cartId the cart
+ */
+data class NotTheirCart(val cartId: CartId): ShopperError
+
 /** Why a [ShopperRepository] couldn't save a shopper's event */
 sealed interface ShopperRepositoryError : ShopperError
 
@@ -29,6 +44,14 @@ sealed interface ShopperRepositoryError : ShopperError
  * @property shopperId the ID
  */
 data class ShopperAlreadyExists(val shopperId: ShopperId): ShopperRepositoryError
+
+/**
+ * A new shopper's ID was one that left and was removed, which can't be used again, as when an
+ * anonymous shopper's session outlives the cart that kept them.
+ *
+ * @property shopperId the ID
+ */
+data class ShopperRemoved(val shopperId: ShopperId): ShopperRepositoryError
 
 /**
  * An event was for a shopper that doesn't exist.

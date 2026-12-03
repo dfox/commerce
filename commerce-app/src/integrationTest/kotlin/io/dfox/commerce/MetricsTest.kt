@@ -109,7 +109,7 @@ class MetricsTest {
     private suspend fun buyOneOfTheFirstProduct() {
         val dependencies = node.dependencies
         val shopperId = ShopperId.random()
-        val _ = dependencies.cartService.createCart(shopperId).unwrap()
+        val _ = dependencies.cartService.createCart(shopperId, signedIn = false).unwrap()
         val product = dependencies.seededProductId(Fixtures.products.first().sku)
         val _ = dependencies.cartService.addItem(shopperId, product, 1).unwrap()
         val checkout = dependencies.checkoutService.start(shopperId).unwrap().checkout

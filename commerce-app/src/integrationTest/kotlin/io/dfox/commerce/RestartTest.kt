@@ -45,7 +45,7 @@ class RestartTest {
         val first = started(firstAggregates).seeded()
         val lamp = first.seededProductId("KIT-1001")
         val shopperId = ShopperId.random()
-        val cartId = first.cartService.createCart(shopperId).unwrap().cart.id
+        val cartId = first.cartService.createCart(shopperId, signedIn = false).unwrap().cart.id
         val _ = first.cartService.addItem(shopperId, lamp, 2).unwrap()
         val checkout = first.checkoutService.start(shopperId).unwrap().checkout
         val _ = first.checkoutService.complete(shopperId, checkout.id, PaymentMethod(FakeProcessorRules.SUCCEEDS)).unwrap()
