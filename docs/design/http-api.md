@@ -4,7 +4,7 @@
 
 ## Routes
 
-The API serves two audiences: the shop, used by shoppers, and the admin page. Every route under `/admin`, and `/events`, is only for an admin, as [Signing in](#signing-in) explains, and answers anyone else with 401. Here's every route.
+The API serves two audiences: the shop, used by shoppers, and the admin page. Every route under `/admin`, and `/events`, is only for an admin, as [Signing in](identity.md#signing-in) explains, and answers anyone else with 401. Here's every route.
 
 | Method and path | Purpose |
 |---|---|
@@ -12,7 +12,7 @@ The API serves two audiences: the shop, used by shoppers, and the admin page. Ev
 | `GET /products/facets` | The attributes the products that `q` matches have, each with its name in the request's language and how many listings have each value, taking the same `q` and `attribute` as `GET /products`. See [Narrowing by attributes](#narrowing-by-attributes). |
 | `GET /products/{id}` | One product as its own page shows it: its text, price, availability and photos, and its values for each attribute, with the attribute's name in the request's language. One in a family has the `family` too: its name and description, the attributes its products differ by with their values, and each product's values and how many are available. 404 for a product that doesn't exist. |
 | `GET /showcases/{name}` | A showcase's products in the order they show, each as `GET /products` gives a product that's in no family, with the showcase's version. The home page's is `home`. 404 for a name no showcase has. See [Showcases](domain.md#showcases). |
-| `POST /cart` | Give the shopper a cart and return it: the one they have, or a new, empty one. A visitor with no session becomes an anonymous shopper, and gets one. See [Sessions](#sessions) and [Shoppers and their carts](domain.md#shoppers-and-their-carts). |
+| `POST /cart` | Give the shopper a cart and return it: the one they have, or a new, empty one. A visitor with no session becomes an anonymous shopper, and gets one. See [Sessions](identity.md#sessions-are-sealed-cookies) and [Shoppers and their carts](domain.md#shoppers-and-their-carts). |
 | `GET /cart` | The shopper's cart with product details and photos, or 404 if they have none, which includes a visitor with no session and a cart that expired |
 | `GET /photos/{id}` | A photo's file, with its type, or 404. A photo never changes, so it's sent with `Cache-Control: public, max-age=31536000, immutable`. See [Photos](#photos). |
 | `POST /cart/items` | Add a product to the shopper's cart, summing with any existing quantity |
@@ -61,10 +61,10 @@ The API serves two audiences: the shop, used by shoppers, and the admin page. Ev
 | `POST /admin/products/{id}/photos/{photoId}/remove` | Stop showing a photo with the product, as `{"version":…}`. Its file is kept. 409 `PHOTO_NOT_ON_PRODUCT` if the product doesn't have it. |
 | `POST /admin/products/{id}/stock/receive` | Add stock |
 | `POST /admin/products/{id}/stock/remove` | Remove stock that isn't reserved |
-| `GET /auth/sign-in` | Send the browser to Keycloak to sign in, and back to the page in `?to=…` afterwards, which must be on this site, or the shop if there's none. One that goes back to an admin page signs an admin in, and any other a shopper. See [Signing in](#signing-in). |
-| `GET /auth/callback` | Where Keycloak sends the browser back. A shopper's cart moves to their account, as [Signing in with a cart](domain.md#signing-in-with-a-cart) explains, or an admin gets a session, and either goes on to the page they asked for. 400 for an answer to a sign-in this browser didn't start, or that Keycloak won't stand by, 403 for someone without the `admin` role signing in to an admin page, 409 when the cart changed while the shopper signed in, and 502 when Keycloak can't be reached. |
+| `GET /auth/sign-in` | Send the browser to the identity provider to sign in, and back to the page in `?to=…` afterwards, which must be on this site, or the shop if there's none. One that goes back to an admin page signs an admin in, and any other a shopper. See [Signing in](identity.md#signing-in). |
+| `GET /auth/callback` | Where the identity provider sends the browser back. A shopper's cart moves to their account, as [Signing in with a cart](domain.md#signing-in-with-a-cart) explains, or an admin gets a session, and either goes on to the page they asked for. 400 for an answer to a sign-in this browser didn't start, or that the provider won't stand by, 403 for someone without the `admin` role signing in to an admin page, 409 when the cart changed while the shopper signed in, and 502 when the provider can't be reached. |
 | `GET /auth/session` | Whether the visitor signed in, as `{"signedIn":true}`, which is false for an anonymous shopper and a visitor with no session |
-| `POST /auth/sign-out` | End the admin's session and a signed-in shopper's, and send the browser to sign out of Keycloak too |
+| `POST /auth/sign-out` | End the admin's session and a signed-in shopper's, and send the browser to sign out of the identity provider too |
 | `GET /`, `GET /admin`, `GET /admin/events`, `GET /admin/log` | The shop, the admin page, the event log and the entity log, from static resources. An admin page sends a browser with no admin's session to sign in. |
 
 Checkout actions are `POST` sub-resources, such as `/complete` and `/cancel`. Paying for a checkout is a command, and it doesn't fit neatly into replacing the checkout's state with a `PUT` *(inferred)*. Mutations return the full updated cart or checkout.
@@ -124,39 +124,9 @@ Every product the API returns, in the shop's list, a cart or the admin page, has
 
 Adding a photo takes two requests. The file goes first, to `POST /admin/photos`, as the request's body, and gets an ID. Then the product adds it with `POST /admin/products/{id}/photos`, which, like any change to a product, sends the version that was read. Keeping the file out of the product's change means a product's events only ever hold IDs, as [Photos](domain.md#photos) explains. The server reads no more of an upload than a photo may be, so a huge one can't fill its memory.
 
-## Sessions
+## Sessions and signing in
 
-The cart routes don't name a cart. A cart belongs to a shopper, and the server finds the shopper from their session, so two shoppers asking for `/cart` get their own carts, and nobody can reach another's by guessing an ID.
-
-The session is a cookie, `commerce-shopper`, holding the shopper's ID, when the session stops working, and whether they signed in. It's sealed: encrypted and signed with a key every node shares, from `COMMERCE_SESSION_KEY`, so a browser can neither read it nor change it, and any node can open one that another made. A changed cookie fails its seal and counts as no session at all. The expiry is inside the cookie as well as on it, since a copied cookie would otherwise last for good. A session lasts 30 days, as long as a cart left alone does, and every request that uses it starts the 30 days again.
-
-The cookie is `HttpOnly`, so the page's scripts can't read it, and `SameSite=Lax`, so another site's form can't post to the shop as the shopper. The pages and the API share an origin, so the browser sends it with every request, the event stream's included.
-
-Only `POST /cart` and signing in start a session. A visitor who only browses gets no cookie, so a crawler doesn't make a shopper for every page it reads. A request to the other cart and checkout routes without a session is answered with 404, as for a shopper with no cart.
-
-A node won't start without `COMMERCE_SESSION_KEY`, and there's no key in the repository to fall back to, since anyone who read it could make sessions. `./start.sh` and `./start-cluster.sh` make a random one for the run when it isn't set, so restarting them signs every shopper out, unless you set it yourself. It's at least 32 bytes in base64, such as `openssl rand -base64 32` gives, and the keys that encrypt and sign are each made from it, so neither is used for both.
-
-## Signing in
-
-Anyone who can reach the admin page can change the catalog, give refunds and read every cart, so it needs to know who's asking. A shopper who signs in can find their cart again on another device, or after clearing their cookies. People sign in to Keycloak, which holds their names, emails and passwords, and the shop only ever learns an ID that means nothing on its own, and whether they have the `admin` role. That keeps people's details out of the topics, which are kept for good.
-
-The server runs the sign-in itself, with OpenID Connect's authorization code flow, and the browser never holds a token. An admin who opens `/admin` with no session, or a shopper who presses "Sign in", is sent to `/auth/sign-in`, which sends them on to Keycloak's form. Keycloak sends the browser back to `/auth/callback` with a code, and the server swaps the code for the person's ID token, straight from Keycloak, checks it, and starts a session. Then it drops the token. The code on its own is no use to anyone who sees it, since swapping it needs the client's secret, which only the server has, and a verifier, whose hash the server sent with the sign-in (PKCE).
-
-While the browser is away, it keeps a sealed cookie, `commerce-sign-in`, of what the server sent: a random `state`, a random `nonce`, the verifier, and the page to come back to. Without it, someone could send you a link to `/auth/callback` with a code from their own sign-in, and you'd be signed in as them, doing your work in their account. So the callback refuses an answer whose `state` isn't the one in this browser's cookie, and an ID token whose `nonce` isn't the one it sent. The cookie is cleared as soon as it's used. The page to come back to has to be on this site, so a link can't use the sign-in to send someone elsewhere.
-
-[`Keycloak`](../../commerce-http/src/main/kotlin/io/dfox/commerce/http/Keycloak.kt) is the server's whole view of the realm. A token counts only if the realm signed it, which is checked against the realm's public keys, fetched once and kept, and only if it names the realm as its issuer, this server's client as its audience, and hasn't expired. Keycloak says what kind of token it is in `typ`, so an ID token can't be passed off as an access token, or the other way round. The realm file puts the realm's roles in a `roles` claim, which is where the server looks for `admin`.
-
-Where the sign-in goes back to says what it's for. One that goes back to an admin page signs an admin in, and any other signs a shopper in, whatever their roles, so an admin who signs in from the shop is just shopping. A shopper's ID is their account's ID in Keycloak, and their session says they signed in. If they had an anonymous session, its cart moves to their account, as [Signing in with a cart](domain.md#signing-in-with-a-cart) explains, and if another request changed the cart while they were away, the sign-in is refused with 409, and signing in again moves it. A shopper who was signed in already keeps their cart where it is. The shop asks `/auth/session` whether the visitor signed in, to show "Sign in" or "Sign out".
-
-An admin's session is a cookie of its own, `commerce-admin`, beside the shopper's, so signing in to the admin page doesn't take a visitor's cart away. It's sealed as the shopper's is, and holds the admin's ID, when they signed in and when the session stops working. It lasts an hour after its last use and never more than 8 hours after signing in, since it reaches everything and, being only a cookie, can't be ended early. Someone without the `admin` role who signs in to an admin page gets no admin's session, and a page that says so, with a button to sign out and try another account.
-
-A program isn't a person, and shouldn't have to fill in a form. So an admin's route also takes a bearer token, `Authorization: Bearer …`, from Keycloak, for someone with the `admin` role. The simulated admin in `commerce-shoppers` gets one as a service account, with the client credentials grant, as [Shoppers](../operating/shoppers.md#the-admin) explains. Browsers only use the cookie: the event log's `EventSource` couldn't send the header anyway.
-
-A route that refuses a request answers 401, and the admin page, seeing that, sends itself to sign in, so an admin whose session ran out comes back to the same page. The pages themselves send a browser with no session to sign in before they start. They hold nothing secret, only the scripts that fetch the data, so this is so the admin is asked first, rather than to hide them.
-
-Signing out is a form's `POST /auth/sign-out`, so another site can't sign anyone out with a link. It clears the admin's session and a signed-in shopper's, who becomes a visitor with no cart, while their cart stays with their account. An anonymous shopper's session is kept, since only an admin signed out. Then it sends the browser to Keycloak to sign out there too, or opening the admin page again would sign the admin straight back in without asking. The server doesn't keep the ID token Keycloak would need to skip it, so Keycloak asks whether you meant to sign out. Keycloak keeps one session for the browser, so signing out there signs out both the admin and the shopper.
-
-A node reads where the realm is from `KEYCLOAK_URL`, its client's secret from `KEYCLOAK_CLIENT_SECRET`, and the shop's own address, which Keycloak sends browsers back to, from `COMMERCE_URL`. In a cluster that's the balancer, not the node. Keycloak only sends browsers back to an address the realm file lists, which is `http://localhost:8080`.
+The cart routes don't name a cart. The server finds the shopper from their session, a sealed cookie, so two shoppers asking for `/cart` get their own carts, and nobody can reach another's by guessing an ID. The admin's routes take an admin's session, or a bearer token for a program. [Identity and sessions](identity.md) explains the sessions, signing in through `/auth`, and signing out.
 
 ## Correlation IDs
 

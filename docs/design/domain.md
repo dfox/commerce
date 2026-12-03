@@ -71,9 +71,9 @@ Reading the topic shows what the copies have thrown away. An expired cart's even
 
 ## Shoppers and their carts
 
-Most visitors to a shop never sign in, but each still needs a cart of their own, and nobody else should be able to use it. So a cart belongs to a shopper. A `Shopper` is someone using the shop, and its `ShopperId` is the only thing the sales context knows about them. A shopper who hasn't signed in is anonymous, and their ID is a random one the server makes. A signed-in shopper's ID is the one Keycloak gives their account. The domain never knows which kind it has, since a cart belongs to a shopper whichever way they proved who they are.
+Most visitors to a shop never sign in, but each still needs a cart of their own, and nobody else should be able to use it. So a cart belongs to a shopper. A `Shopper` is someone using the shop, and its `ShopperId` is the only thing the sales context knows about them. A shopper who hasn't signed in is anonymous, and their ID is a random one the server makes. A signed-in shopper's ID is the one the identity provider gives their account, as [Identity and sessions](identity.md) explains. The domain never knows which kind it has, since a cart belongs to a shopper whichever way they proved who they are.
 
-The shopper is found from their session, which the server keeps in a cookie, as [HTTP API](http-api.md#sessions) explains. A visitor who only browses has no session at all. Their first item makes their cart, and that's when they become a shopper.
+The shopper is found from their session, which the server keeps in a cookie, as [Identity and sessions](identity.md#sessions-are-sealed-cookies) explains. A visitor who only browses has no session at all. Their first item makes their cart, and that's when they become a shopper.
 
 A shopper has one cart at a time, and the cart is found from the shopper rather than by its ID. That's a rule across two aggregates, and only an aggregate can keep a rule. So `Shopper` holds the ID of the cart they're using, and its version is what stops two carts being given to one shopper at once. `Cart` records its `owner` too, when it's made, so a cart knows whose it is without asking.
 

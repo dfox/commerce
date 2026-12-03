@@ -4,7 +4,7 @@ The HTTP API. `http` holds the routes, grouped by who uses them, and their seria
 
 # Package io.dfox.commerce.http
 
-The routes, grouped by who uses them, the helpers they share, such as reading the client's languages and a page's cursor, and how the API's types are written as JSON.
+The routes, grouped by who uses them, the helpers they share, such as reading the client's languages and a page's cursor, and how the API's types are written as JSON. Sessions are sealed cookies, and `Keycloak` is the server's view of the realm that admins and shoppers sign in to.
 
 # Package io.dfox.commerce.api
 
