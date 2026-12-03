@@ -280,7 +280,7 @@ The documents are meant to be read in phases. The design comes first, and needs 
 | [Kafka](docs/infrastructure/kafka.md) | Partitions, what a topic keeps, consumer groups, reading without a group, Avro and its schema history, and staying broker-neutral, compared with Pulsar |
 | [Kafka Streams](docs/infrastructure/kafka-streams.md) | How a save works, what each aggregate asks of its task, how any node saves anything, keys kept in one partition, and the sales report |
 | [SeaweedFS](docs/infrastructure/seaweedfs.md) | The photo store on S3, signing its own requests, what it keeps, and its tests |
-| [Keycloak](docs/infrastructure/keycloak.md) | Running it, the realm file, what the server asks of it, and its tests |
+| [Keycloak](docs/infrastructure/keycloak.md) | Running it, the realm file, the shop's look on its sign-in pages, what the server asks of it, and its tests |
 | [OpenSearch](docs/infrastructure/opensearch.md) | Why the search needs a server, matching without OpenSearch's analysis, versions and refreshing, grouped pages, counting facets, and knowing the index has been built |
 
 | Operating | Covers |

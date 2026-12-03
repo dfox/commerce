@@ -6,7 +6,10 @@
  * dark values below use them too
  */
 @theme static {
-  /* Only the theme's colours exist, so every colour has a dark value below */
+  /*
+   * Only the theme's colours exist, so every colour has a dark value below. Keycloak's sign-in
+   * pages have a copy of them, in keycloak/themes/commerce, to change with these.
+   */
   --color-*: initial;
   --color-canvas: #ffffff;
   --color-surface: #f5f4f1;

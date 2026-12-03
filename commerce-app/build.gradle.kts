@@ -84,9 +84,10 @@ testing {
                     // As the application runs, since seeding draws placeholder photos
                     systemProperty("java.awt.headless", "true")
                     // MetricsTest reads the dashboard and bench.sh from the project, and
-                    // KeycloakTestServer the realm file
+                    // KeycloakTestServer the realm file and its theme
                     systemProperty("commerce.rootDir", rootDir.path)
                     inputs.file(rootProject.file("keycloak/commerce-realm.json")).withPropertyName("realm")
+                    inputs.dir(rootProject.file("keycloak/themes")).withPropertyName("themes")
                 }
             }
         }

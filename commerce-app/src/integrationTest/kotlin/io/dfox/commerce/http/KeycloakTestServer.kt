@@ -13,8 +13,9 @@ import java.time.Duration
 import kotlin.io.path.Path
 
 /**
- * One Keycloak, in a container, running the realm that `compose.yaml` runs, from the same file, and
- * started the first time a test asks for it. Testcontainers removes it when the run ends.
+ * One Keycloak, in a container, running the realm that `compose.yaml` runs, from the same file and
+ * with the same theme, and started the first time a test asks for it. Testcontainers removes it
+ * when the run ends.
  */
 object KeycloakTestServer {
     private const val PORT = 8080
@@ -25,6 +26,11 @@ object KeycloakTestServer {
         .withCopyFileToContainer(
             MountableFile.forHostPath(Path(System.getProperty("commerce.rootDir"), "keycloak", "commerce-realm.json")),
             "/opt/keycloak/data/import/commerce-realm.json"
+        )
+        // The theme the realm names, so the tests fill in the same pages people see
+        .withCopyFileToContainer(
+            MountableFile.forHostPath(Path(System.getProperty("commerce.rootDir"), "keycloak", "themes", "commerce")),
+            "/opt/keycloak/themes/commerce"
         )
         // The realm is there once it's imported, which is after Keycloak first answers
         .waitingFor(Wait.forHttp("/realms/commerce").forPort(PORT).forStatusCode(200).withStartupTimeout(Duration.ofMinutes(3)))

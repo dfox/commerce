@@ -1,0 +1,185 @@
+/*
+ * The shop's look on Keycloak's sign-in pages. Keycloak builds them with PatternFly, so this sets
+ * PatternFly's variables to the shop's colours and font, and squares off what PatternFly rounds.
+ */
+
+/* Jost, from the frontend's @fontsource-variable/jost 5.3.0, which Keycloak can't reach */
+@font-face {
+  font-family: "Jost Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(../fonts/jost-latin-ext-wght-normal.woff2) format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF,
+    U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Jost Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(../fonts/jost-latin-wght-normal.woff2) format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* The shop's colours, copied from frontend/src/app.css, which has the light and dark values to keep these in step with */
+:root {
+  --commerce-canvas: #ffffff;
+  --commerce-surface: #f5f4f1;
+  --commerce-ink: #1b1b1b;
+  --commerce-muted: #6b6b6b;
+  --commerce-line: #e4e3df;
+  --commerce-accent: #a8553a;
+  --commerce-on-accent: #ffffff;
+  --commerce-danger: #b3261e;
+  --commerce-success: #2e6b3f;
+}
+
+/* Keycloak's script sets this class when the browser asks for dark, as the shop's media query does */
+:root.pf-v5-theme-dark {
+  --commerce-canvas: #141414;
+  --commerce-surface: #1e1e1e;
+  --commerce-ink: #ececec;
+  --commerce-muted: #a3a3a3;
+  --commerce-line: #333333;
+  --commerce-accent: #e0947a;
+  --commerce-on-accent: #141414;
+  --commerce-danger: #f2b8b5;
+  --commerce-success: #8fd0a0;
+}
+
+/* PatternFly's dark values are set on the same element, so the class is named here too, to come after them */
+:root,
+:root.pf-v5-theme-dark {
+  --pf-v5-global--FontFamily--text: "Jost Variable", system-ui, sans-serif;
+  --pf-v5-global--FontFamily--heading: "Jost Variable", system-ui, sans-serif;
+  --pf-v5-global--BackgroundColor--100: var(--commerce-canvas);
+  --pf-v5-global--BackgroundColor--200: var(--commerce-surface);
+  --pf-v5-global--BackgroundColor--light-100: var(--commerce-canvas);
+  --pf-v5-global--Color--100: var(--commerce-ink);
+  --pf-v5-global--Color--200: var(--commerce-muted);
+  --pf-v5-global--BorderColor--100: var(--commerce-line);
+  --pf-v5-global--BorderColor--200: var(--commerce-line);
+  --pf-v5-global--BorderColor--300: var(--commerce-line);
+  --pf-v5-global--primary-color--100: var(--commerce-ink);
+  --pf-v5-global--primary-color--200: var(--commerce-accent);
+  --pf-v5-global--active-color--100: var(--commerce-accent);
+  --pf-v5-global--link--Color: var(--commerce-ink);
+  --pf-v5-global--link--Color--hover: var(--commerce-accent);
+  --pf-v5-global--danger-color--100: var(--commerce-danger);
+  --pf-v5-global--success-color--100: var(--commerce-success);
+  --pf-v5-global--BorderRadius--sm: 0;
+  --pf-v5-global--BorderRadius--lg: 0;
+}
+
+/* Keycloak's background picture and its card's coloured top give way to the shop's plain page */
+.login-pf body {
+  background: var(--commerce-canvas);
+  color: var(--commerce-ink);
+}
+
+/* The shop's name, as the shop's header writes it */
+#kc-header-wrapper {
+  color: var(--commerce-ink) !important;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  text-transform: none;
+}
+
+/* A card drawn with the shop's lines rather than a shadow */
+.pf-v5-c-login__main {
+  --pf-v5-c-login__main--BackgroundColor: var(--commerce-canvas);
+  --pf-v5-c-login__main--BoxShadow: none;
+  border: 1px solid var(--commerce-line);
+}
+
+.pf-v5-c-login__main-header {
+  border-top: none;
+}
+
+.pf-v5-c-title {
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+/* Labels as the shop's forms write them */
+.pf-v5-c-form__label-text {
+  color: var(--commerce-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/*
+ * A field with the shop's full border, which darkens while it's in use, rather than PatternFly's
+ * underline. Every colour is set, since PatternFly's dark theme sets its own on the same class.
+ */
+.pf-v5-c-form-control {
+  --pf-v5-c-form-control--BackgroundColor: var(--commerce-canvas);
+  --pf-v5-c-form-control--before--BorderTopColor: var(--commerce-line);
+  --pf-v5-c-form-control--before--BorderRightColor: var(--commerce-line);
+  --pf-v5-c-form-control--before--BorderLeftColor: var(--commerce-line);
+  --pf-v5-c-form-control--after--BorderBottomColor: transparent;
+  --pf-v5-c-form-control--hover--after--BorderBottomColor: transparent;
+  --pf-v5-c-form-control--focus--after--BorderBottomColor: transparent;
+  --pf-v5-c-form-control--before--BorderBottomWidth: var(--pf-v5-global--BorderWidth--sm);
+  --pf-v5-c-form-control--before--BorderBottomColor: var(--commerce-line);
+}
+
+.pf-v5-c-form-control:focus-within {
+  --pf-v5-c-form-control--before--BorderTopColor: var(--commerce-ink);
+  --pf-v5-c-form-control--before--BorderRightColor: var(--commerce-ink);
+  --pf-v5-c-form-control--before--BorderBottomColor: var(--commerce-ink);
+  --pf-v5-c-form-control--before--BorderLeftColor: var(--commerce-ink);
+}
+
+/* Buttons as the shop's: ink that turns to the accent, in small capitals */
+.pf-v5-c-button {
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.pf-v5-c-button.pf-m-primary {
+  --pf-v5-c-button--m-primary--BackgroundColor: var(--commerce-ink);
+  --pf-v5-c-button--m-primary--Color: var(--commerce-canvas);
+  --pf-v5-c-button--m-primary--hover--Color: var(--commerce-on-accent);
+  --pf-v5-c-button--m-primary--focus--Color: var(--commerce-on-accent);
+  --pf-v5-c-button--m-primary--active--Color: var(--commerce-on-accent);
+  --pf-v5-c-button--PaddingTop: 0.75rem;
+  --pf-v5-c-button--PaddingBottom: 0.75rem;
+}
+
+.pf-v5-c-button.pf-m-secondary {
+  --pf-v5-c-button--m-secondary--Color: var(--commerce-ink);
+  --pf-v5-c-button--m-secondary--after--BorderColor: var(--commerce-ink);
+  --pf-v5-c-button--m-secondary--hover--Color: var(--commerce-canvas);
+  --pf-v5-c-button--m-secondary--hover--BackgroundColor: var(--commerce-ink);
+  --pf-v5-c-button--m-secondary--hover--after--BorderColor: var(--commerce-ink);
+}
+
+/* The control beside the password, which shows it, takes the field's border rather than PatternFly's */
+.pf-v5-c-button.pf-m-control {
+  --pf-v5-c-button--m-control--after--BorderTopColor: var(--commerce-line);
+  --pf-v5-c-button--m-control--after--BorderRightColor: var(--commerce-line);
+  --pf-v5-c-button--m-control--after--BorderBottomColor: var(--commerce-line);
+  --pf-v5-c-button--m-control--after--BorderLeftColor: var(--commerce-line);
+  --pf-v5-c-button--m-control--BackgroundColor: var(--commerce-canvas);
+}
+
+/* Links in sentences are underlined, as in the shop */
+.pf-v5-c-login__main a:not(.pf-v5-c-button) {
+  text-decoration-line: underline;
+  text-underline-offset: 0.2em;
+}
+
+.pf-v5-c-button:focus-visible,
+.pf-v5-c-form-control input:focus-visible {
+  outline: 2px solid var(--commerce-accent);
+  outline-offset: 2px;
+}

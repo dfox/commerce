@@ -73,8 +73,9 @@ services:
   # commerce realm from keycloak/commerce-realm.json: the shop's client, the simulated shoppers'
   # service account, the admin role, and a dev admin and dev shopper, whose passwords are their
   # names. A realm that's already there isn't imported again, so after changing the file, run
-  # `docker compose up -d --force-recreate keycloak`. Keycloak's own console is on
-  # localhost:8180/admin, as keycloak with the password keycloak.
+  # `docker compose up -d --force-recreate keycloak`. Its sign-in pages wear the shop's look, from
+  # the theme in keycloak/themes/commerce, which development mode reads afresh for each page.
+  # Keycloak's own console is on localhost:8180/admin, as keycloak with the password keycloak.
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
     ports:
@@ -85,6 +86,7 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: keycloak
     volumes:
       - ./keycloak/commerce-realm.json:/opt/keycloak/data/import/commerce-realm.json:ro
+      - ./keycloak/themes/commerce:/opt/keycloak/themes/commerce:ro
 
   # Spreads requests across the three servers that start-cluster.sh runs on this machine, on ports
   # 8081 to 8083, so the shop is on localhost:8080 just as with one server

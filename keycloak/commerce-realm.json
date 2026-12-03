@@ -1,6 +1,7 @@
 {
   "realm": "commerce",
   "displayName": "Commerce",
+  "loginTheme": "commerce",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,

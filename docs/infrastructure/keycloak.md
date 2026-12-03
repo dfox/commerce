@@ -6,7 +6,7 @@ People sign in to an OpenID Connect provider, and the shop only learns an opaque
 
 ## Running it
 
-`compose.yaml` runs Keycloak on http://localhost:8180, since the shop has 8080. It runs in development mode, `start-dev`, on plain HTTP, with its database inside the container. It has no volume, since everything it needs is in the realm file, `keycloak/commerce-realm.json`, which it imports when the container is made. A realm that's already there isn't imported again, so after changing the file, run `docker compose up -d --force-recreate keycloak`. Keycloak's own console is at http://localhost:8180/admin, as `keycloak` with the password `keycloak`.
+`compose.yaml` runs Keycloak on http://localhost:8180, since the shop has 8080. It runs in development mode, `start-dev`, on plain HTTP, with its database inside the container. It has no volume, since everything it needs is in the realm file, `keycloak/commerce-realm.json`, which it imports when the container is made, and in the theme for its sign-in pages. A realm that's already there isn't imported again, so after changing the file, run `docker compose up -d --force-recreate keycloak`. Keycloak's own console is at http://localhost:8180/admin, as `keycloak` with the password `keycloak`.
 
 `./start.sh` and `./start-cluster.sh` start it with the others, and wait until the realm answers, which takes about 15 seconds. Its image has no `curl`, so the scripts ask for the realm with bash's own `/dev/tcp`. They give each node `KEYCLOAK_URL`, the realm's address, `KEYCLOAK_CLIENT_SECRET`, and `COMMERCE_URL`, where browsers reach the shop, which in a cluster is the balancer. A node refuses to start without them. `./reset.sh` leaves Keycloak alone, since the topics' shoppers are only IDs, and an account with no cart is fine.
 
@@ -24,6 +24,16 @@ The `commerce` realm has one role, `admin`, and self-registration is off. It has
 The users are `admin`, with the `admin` role, and `shopper`, with none, whose passwords are their names, and the service account's own user. The clients' secrets are in the file as well. Everything in it is for running the shop on this machine, so nothing in it needs keeping secret.
 
 Keycloak only sends a browser back to an address a client lists, so signing in only works with the shop on port 8080. A server started with another `COMMERCE_PORT` serves the shop, but can't sign anyone in.
+
+## The sign-in pages
+
+The page where you type your password is Keycloak's, not the shop's, so out of the box it looks like Keycloak: a card on a dark picture, in Keycloak's blue. A shopper who clicks "Sign in" would seem to have left the shop. So the realm names a login theme of its own, `commerce`, in `keycloak/themes/commerce`, which `compose.yaml` mounts where Keycloak looks for themes.
+
+The theme doesn't build its own pages. Its parent is Keycloak's own theme, `keycloak.v2`, whose templates still make every page, and the theme adds one stylesheet, `commerce.css`, after Keycloak's. Keycloak's pages are built with PatternFly, which takes its colours, font and corners from CSS variables, so most of the stylesheet sets those to the shop's: its ink, lines and accent, the Jost font and square corners. The rest makes the card, the fields and the buttons look like the shop's, with a plain page behind the card, labels in small capitals and buttons in ink that turn to the accent. The same theme covers every page Keycloak shows a person, so asking whether you meant to sign out, and its error pages, look the same. The form's fields keep their names, which is what `SignInOnKeycloakTest` fills in.
+
+The stylesheet can't use the shop's `app.css`, which Keycloak can't reach, so it has a copy of the colours, light and dark, and of Jost's files, and `app.css` says to change both together. Seven colours didn't seem worth a build step that copies them. Keycloak shows the dark ones when the browser asks for dark, as the shop does.
+
+Development mode reads a theme afresh for every page, so after changing the stylesheet, reloading the page shows it. Changing which theme the realm names is a change to the realm file, which needs the container made again, as above.
 
 ## What the server asks of it
 
@@ -44,4 +54,4 @@ Keycloak says what kind of token it is in a `typ` claim, `ID` or `Bearer`, and t
 
 Most tests never run Keycloak. `TestRealm`, in `commerce-http`'s test fixtures, is a realm that exists only in tests. It signs tokens with a key made for the run, and stands in for the token endpoint with Ktor's mock engine, so `SignInTest` checks the whole flow against the routes: the `state`, the `nonce`, the verifier, refused tokens, and sending the browser back. The rest of the route tests and the integrated suite seal an admin's or shopper's cookie with the test key, or sign a token, as if they'd signed in.
 
-`SignInOnKeycloakTest`, in the integrated suite, is the one that runs Keycloak itself, from `KeycloakTestServer`, which starts it in a container from the same realm file. It fills in Keycloak's form as a browser would, takes the address Keycloak sends the browser back to, and asks the shop for it, so the shop needn't listen on 8080. It signs an admin in and out, signs a shopper in from two browsers whose carts are merged, and gets the service account's token, so the realm file, the server's flow and the tokens are shown to agree. It carries Keycloak's cookies between the form and its answer itself, since the JDK's cookie store won't keep cookies for `localhost`. A real browser would show more, as [#116](../../PLAN.md#116-tests-in-a-real-browser) says.
+`SignInOnKeycloakTest`, in the integrated suite, is the one that runs Keycloak itself, from `KeycloakTestServer`, which starts it in a container from the same realm file and theme. It fills in Keycloak's form as a browser would, takes the address Keycloak sends the browser back to, and asks the shop for it, so the shop needn't listen on 8080. It signs an admin in and out, signs a shopper in from two browsers whose carts are merged, and gets the service account's token, so the realm file, the server's flow and the tokens are shown to agree. It carries Keycloak's cookies between the form and its answer itself, since the JDK's cookie store won't keep cookies for `localhost`. A real browser would show more, as [#116](../../PLAN.md#116-tests-in-a-real-browser) says.
