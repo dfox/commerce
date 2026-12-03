@@ -1,4 +1,5 @@
-# A broker and a search for running the application on Kafka and OpenSearch:
+# The servers the application runs on: a broker, a search, a photo store and Keycloak, which signs
+# people in:
 #
 #   ./start.sh
 #
@@ -15,7 +16,8 @@
 # so they're kept in a volume, which outlives `docker compose down`. `docker compose down -v`
 # deletes it.
 # OpenSearch has no volume: the search is built again from the products topic whenever it's empty.
-# The photos' files are only in SeaweedFS, so they're kept in a volume too.
+# The photos' files are only in SeaweedFS, so they're kept in a volume too. Keycloak has no volume,
+# since everything it needs is in the realm file.
 services:
   kafka:
     image: apache/kafka:4.4.0
@@ -65,6 +67,24 @@ services:
       AWS_SECRET_ACCESS_KEY: commerce-secret
     volumes:
       - photo-data:/data
+
+  # Signs admins and shoppers in, on localhost:8180, since the shop has 8080. It runs in development
+  # mode, on plain HTTP with its database inside the container, and imports the
+  # commerce realm from keycloak/commerce-realm.json: the shop's client, the simulated shoppers'
+  # service account, the admin role, and a dev admin and dev shopper, whose passwords are their
+  # names. A realm that's already there isn't imported again, so after changing the file, run
+  # `docker compose up -d --force-recreate keycloak`. Keycloak's own console is on
+  # localhost:8180/admin, as keycloak with the password keycloak.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    ports:
+      - "8180:8080"
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: keycloak
+      KC_BOOTSTRAP_ADMIN_PASSWORD: keycloak
+    volumes:
+      - ./keycloak/commerce-realm.json:/opt/keycloak/data/import/commerce-realm.json:ro
 
   # Spreads requests across the three servers that start-cluster.sh runs on this machine, on ports
   # 8081 to 8083, so the shop is on localhost:8080 just as with one server

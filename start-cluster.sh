@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs the application as a cluster of three servers on Kafka, OpenSearch and SeaweedFS: starts them from
-# compose.yaml, builds the application, starts a server on each of ports 8081 to 8083, and puts a
+# Runs the application as a cluster of three servers on Kafka, OpenSearch and SeaweedFS: starts them,
+# and Keycloak, from compose.yaml, builds the application, starts a server on each of ports 8081 to 8083, and puts a
 # balancer in front of them on port 8080. Kafka shares the topics' partitions out between the
 # servers, for Kafka Streams and for each consumer group (see docs/operating/cluster.md). Their logs are in
 # build/cluster. Ctrl-C, or TERM, stops the servers and the balancer, and leaves the rest running.
@@ -18,7 +18,7 @@ source scripts/telemetry.sh "$@"
 
 NODES=(8081 8082 8083)
 
-compose up -d kafka opensearch seaweedfs
+compose up -d kafka opensearch seaweedfs keycloak
 start_telemetry
 
 # A container is up before the server inside it can take connections
@@ -41,6 +41,9 @@ wait_for "Kafka on localhost:9092" kafka /opt/kafka/bin/kafka-broker-api-version
 wait_for "OpenSearch on localhost:9200" opensearch curl -sf localhost:9200/_cluster/health
 # Inside the container localhost is IPv6 first, and SeaweedFS listens only on IPv4
 wait_for "SeaweedFS on localhost:8333" seaweedfs nc -z 127.0.0.1 8333
+# Keycloak's image has no curl, so bash asks for the realm, which is there once it's imported
+wait_for "Keycloak on localhost:8180" keycloak bash -c \
+  'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET /realms/commerce HTTP/1.0\r\n\r\n" >&3 && head -1 <&3 | grep -q " 200 "'
 
 # One build that every server runs, rather than three Gradle runs at once
 if [ -z "${COMMERCE_INSTALL:-}" ]; then

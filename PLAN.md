@@ -41,7 +41,7 @@ Statuses were first given when this file was made from the README's list of gaps
 
 **In progress** · HTTP
 
-Every cart is a guest cart, made by `POST /carts`, and its random ID, which the shop keeps in `localStorage`, is all that lets someone use it. `/admin` has no authentication, since this is a demonstration, and the server listens on all interfaces. `adminRoutes` keeps every admin route in one place for when that changes. Without users, nothing can say who acted (#80).
+Every shopper is anonymous: a random shopper ID in a sealed session cookie, which owns their cart. `/admin` has no authentication, since this is a demonstration, and the server listens on all interfaces. `adminRoutes` keeps every admin route in one place for when that changes. Without users, nothing can say who acted (#80).
 
 Identity is a generic subdomain: every shop needs it and none is better for building its own. So an OpenID Connect provider, Keycloak, would run beside Kafka, OpenSearch and SeaweedFS, and hold the emails, names and passwords. The shop would only see an opaque user ID and the user's roles. That keeps personal details out of the topics, which are kept for good.
 
@@ -52,7 +52,7 @@ Steps, each leaving `./gradlew check` and `./gradlew integrationTest` passing:
   - [x] The commerce-kafka tests, the integrated suite, `commerce-shoppers` (each simulated shopper keeps its cookie) and the frontend (no cart ID kept; a visitor's first item makes the cart).
   - [x] Docs: [Shoppers and their carts](docs/design/domain.md#shoppers-and-their-carts), [Sessions](docs/design/http-api.md#sessions), the routes, the frontend, the topics, the cluster and the README.
   - [x] `./gradlew check`, `integrationTest`, `testCodeCoverageVerification` and `:dokkaGenerate`.
-- [ ] Keycloak: the service in `compose.yaml`, the realm file, and the start scripts waiting for it.
+- [x] Keycloak: the service in `compose.yaml`, on localhost:8180, and `keycloak/commerce-realm.json`, imported when the container is made, with no volume. The realm has the `admin` role; the `commerce` client for the authorization code flow, whose ID token carries the realm roles as `roles`; the `commerce-shoppers` client, whose service account has `admin` and whose tokens name `commerce` as their audience; and the dev users `admin` and `shopper`, whose passwords are their names. Registration is off. `start.sh` and `start-cluster.sh` wait for the realm. Both flows were tried by hand with curl.
 - [ ] Admins sign in: the authorization code flow, `/admin` needing an admin session or a bearer token with the `admin` role, signing out through Keycloak, and the admin page sending a visitor with no session to sign in.
 - [ ] The simulated admin in `commerce-shoppers` signs in as a service account, and simulated shoppers keep their cookies.
 - [ ] Shoppers sign in: the same flow from the shop, the anonymous cart moving to the account, and the merge process, waiting for a checkout to end.

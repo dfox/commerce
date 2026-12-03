@@ -1,0 +1,118 @@
+{
+  "realm": "commerce",
+  "displayName": "Commerce",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "admin",
+        "description": "Uses the admin page and every /admin route"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "commerce",
+      "name": "Commerce",
+      "description": "The shop's server, which signs admins and shoppers in with the authorization code flow",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "commerce-client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:8080/*"],
+      "attributes": {
+        "post.logout.redirect.uris": "http://localhost:8080/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "commerce-shoppers",
+      "name": "Simulated shoppers",
+      "description": "The simulated admin in commerce-shoppers, which gets a token as a service account",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "commerce-shoppers-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        },
+        {
+          "name": "commerce audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "commerce",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "admin",
+      "email": "admin@example.com",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Admin",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "admin", "temporary": false }],
+      "realmRoles": ["default-roles-commerce", "admin"]
+    },
+    {
+      "username": "shopper",
+      "email": "shopper@example.com",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Shopper",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "shopper", "temporary": false }],
+      "realmRoles": ["default-roles-commerce"]
+    },
+    {
+      "username": "service-account-commerce-shoppers",
+      "enabled": true,
+      "serviceAccountClientId": "commerce-shoppers",
+      "realmRoles": ["default-roles-commerce", "admin"]
+    }
+  ]
+}
