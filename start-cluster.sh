@@ -7,7 +7,9 @@
 # COMMERCE_INSTALL runs an install that's already built, rather than building this one, and
 # COMMERCE_NODE_OPTS adds JVM options to each server's, which is how ./bench.sh runs its settings.
 # With --telemetry, it also starts Prometheus and Grafana, which shows the servers' metrics on
-# http://localhost:3000, and leaves them running when the cluster stops, to look back over.
+# http://localhost:3000, and leaves them running when the cluster stops, to look back over. The
+# servers share COMMERCE_SESSION_KEY, which seals shoppers' sessions, so any of them opens one that
+# another made. A key is made for this run if it isn't set.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -46,6 +48,9 @@ if [ -z "${COMMERCE_INSTALL:-}" ]; then
 fi
 install=${COMMERCE_INSTALL:-commerce-app/build/install/commerce-app}
 
+# One key for every server, made once
+: "${COMMERCE_SESSION_KEY:=$(openssl rand -base64 32)}"
+
 mkdir -p build/cluster
 pids=()
 stop() {
@@ -63,7 +68,7 @@ for port in "${NODES[@]}"; do
   # times as many as it has cores, all wanting one at once when they collect
   KAFKA_BOOTSTRAP_SERVERS=localhost:9092 OPENSEARCH_URL=http://localhost:9200 \
     S3_URL=http://localhost:8333 S3_ACCESS_KEY=commerce S3_SECRET_KEY=commerce-secret \
-    COMMERCE_GENERATED_IMAGES="$PWD/generated-images" \
+    COMMERCE_GENERATED_IMAGES="$PWD/generated-images" COMMERCE_SESSION_KEY="$COMMERCE_SESSION_KEY" \
     COMMERCE_PORT=$port COMMERCE_APP_OPTS="-XX:ParallelGCThreads=2 -XX:ConcGCThreads=1 ${COMMERCE_NODE_OPTS:-}" \
     "$install/bin/commerce-app" > "build/cluster/node-$port.log" 2>&1 &
   pids+=($!)

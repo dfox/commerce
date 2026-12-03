@@ -1,5 +1,6 @@
 package io.dfox.commerce.api
 
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
@@ -323,7 +324,7 @@ class ApiMappingTest {
                 .let { event -> EntityEvent.ProductFamily(event) to event.toApi() },
             Showcase.create(ShowcaseId.random(), ShowcaseName.HOME, emptyList(), at).unwrap()
                 .let { event -> EntityEvent.Showcase(event) to event.toApi() },
-            Cart.create(CartId.random(), at).let { event -> EntityEvent.Cart(event) to event.toApi() },
+            Cart.create(CartId.random(), ShopperId.random(), at).let { event -> EntityEvent.Cart(event) to event.toApi() },
             CheckoutCompletionBegan(CheckoutId.random(), sequenceNumber = 1, createdAt = at)
                 .let { event -> EntityEvent.Checkout(event) to event.toApi() },
             ReturnRefundFailed(OrderId.random(), sequenceNumber = 1, createdAt = at, ReturnId.random())

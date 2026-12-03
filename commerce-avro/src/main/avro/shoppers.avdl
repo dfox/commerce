@@ -1,0 +1,17 @@
+/** A shopper's events, on the shoppers topic */
+@namespace("io.dfox.commerce.avro.shoppers")
+protocol Shoppers {
+    /** A shopper's first event, whose sequence number is always 0 */
+    record ShopperCreated {
+        uuid shopperId;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid cartId;
+    }
+
+    record ShopperCartChanged {
+        uuid shopperId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid cartId;
+    }
+}

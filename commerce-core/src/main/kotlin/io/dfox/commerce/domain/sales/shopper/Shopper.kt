@@ -1,0 +1,110 @@
+package io.dfox.commerce.domain.sales.shopper
+
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
+import com.github.michaelbull.result.Result
+import io.dfox.commerce.domain.sales.cart.CartId
+import kotlin.time.Instant
+
+/**
+ * Someone using the shop, whether they've signed in or not, and the cart they're using. A shopper
+ * has one cart at a time, so their cart is found from them rather than from an ID the browser keeps.
+ *
+ * @property id the shopper's ID
+ * @property version the sequence number of their latest event
+ * @property cartId the cart they're using, which may since have expired
+ * @property updatedAt when their latest event happened
+ */
+class Shopper private constructor(
+    val id: ShopperId,
+    val version: Int,
+    val cartId: CartId,
+    val updatedAt: Instant
+) {
+    /** Makes shoppers, from their events or from what a store kept */
+    companion object {
+        /**
+         * Makes a shopper, when they get their first cart.
+         *
+         * @param id the shopper's ID
+         * @param cartId the cart
+         * @param createdAt when they got it
+         * @return the event that makes them, for the repository to save
+         */
+        fun create(id: ShopperId, cartId: CartId, createdAt: Instant): ShopperCreated =
+            ShopperCreated(id, createdAt, cartId)
+
+        /**
+         * Turns a shopper's creation into the shopper.
+         *
+         * @param event the shopper's creation
+         * @return the shopper it makes
+         */
+        fun applyCreate(event: ShopperCreated): Shopper =
+            Shopper(event.id, version = 0, event.cartId, updatedAt = event.createdAt)
+
+        /**
+         * Rebuilds a shopper that a store kept, from the properties of the one it saved. Only stores
+         * may call this (enforced by SourceRulesTest), since everything else changes a shopper
+         * through their events.
+         *
+         * @param id the shopper's ID
+         * @param version the sequence number of their latest event
+         * @param cartId the cart they're using
+         * @param updatedAt when their latest event happened
+         * @return the shopper
+         * @throws IllegalArgumentException if [version] is negative, which only corrupted state
+         * could cause
+         */
+        fun restore(id: ShopperId, version: Int, cartId: CartId, updatedAt: Instant): Shopper {
+            if (version < 0) {
+                throw IllegalArgumentException("Invalid version: $version")
+            }
+            return Shopper(id, version, cartId, updatedAt)
+        }
+    }
+
+    /**
+     * Applies one of the shopper's events, which is how they change.
+     *
+     * @param event the event, which must be the shopper's next
+     * @return the shopper after the event
+     * @throws IllegalStateException if the event is another shopper's, isn't the next, or is a
+     * creation
+     */
+    fun applyEvent(event: ShopperEvent): Shopper {
+        if (event.id != id) {
+            throw IllegalStateException(
+                "Event belongs to another shopper: " +
+                "Shopper: $id, " +
+                "Event shopper: ${event.id}"
+            )
+        }
+        if (event !is ShopperCreated && event.sequenceNumber != version + 1) {
+            throw IllegalStateException(
+                "Invalid sequence number: " +
+                "Version: $version, " +
+                "SequenceNumber: ${event.sequenceNumber}"
+            )
+        }
+        return when (event) {
+            is ShopperCartChanged -> Shopper(id, version + 1, event.cartId, updatedAt = event.createdAt)
+            is ShopperCreated -> throw IllegalStateException("Cannot apply ShopperCreated to an existing shopper")
+        }
+    }
+
+    /**
+     * Gives the shopper another cart, such as a new one after theirs expired, or one they claimed.
+     *
+     * @param cartId the cart
+     * @param at when they got it
+     * @return [ShopperCartChanged], or [SameCart] if [cartId] is already theirs
+     */
+    fun changeCart(cartId: CartId, at: Instant): Result<ShopperEvent, ShopperError> =
+        if (cartId == this.cartId) {
+            Err(SameCart(cartId))
+        }
+        else {
+            Ok(ShopperCartChanged(id, sequenceNumber = version + 1, createdAt = at, cartId))
+        }
+}

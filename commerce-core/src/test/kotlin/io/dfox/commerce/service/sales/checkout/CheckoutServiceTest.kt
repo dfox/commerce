@@ -67,6 +67,10 @@ import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CartRefused
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutExpiryFailed
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutRefused
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CompletionRecoveryFailed
+import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.NoCart
+import io.dfox.commerce.domain.sales.shopper.Shopper
+import io.dfox.commerce.domain.sales.shopper.ShopperId
+import io.dfox.commerce.domain.sales.shopper.ShopperRepository
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.InsufficientStock
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.PaidCheckoutNotCompleting
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.PaymentRefused
@@ -99,6 +103,7 @@ class CheckoutServiceTest {
     private var time = startedAt
 
     private val cartRepository = mockk<CartRepository>()
+    private val shopperRepository = mockk<ShopperRepository>()
     private val productRepository = mockk<ProductRepository>()
     private val inventory = mockk<Inventory>()
     private val checkoutRepository = mockk<CheckoutRepository>()
@@ -107,6 +112,7 @@ class CheckoutServiceTest {
     private val serviceLog = mockk<ServiceLog>(relaxed = true)
     private val service = CheckoutService(
         cartRepository,
+        shopperRepository,
         productRepository,
         inventory,
         checkoutRepository,
@@ -119,12 +125,13 @@ class CheckoutServiceTest {
     private val productA = newProduct(ProductId.random(), "Product A")
     private val productB = newProduct(ProductId.random(), "Product B")
     private val cartId = CartId.random()
+    private val shopperId = ShopperId.random()
     private val checkoutId = CheckoutId.random()
     private val reservationId = ReservationId.random()
     private val card = PaymentMethod("pm_card_visa")
 
     // Version 2, holding 2 of productA and 3 of productB, both at $10.00
-    private val cart = Cart.applyCreate(cartId, startedAt)
+    private val cart = Cart.applyCreate(cartId, shopperId, startedAt)
         .let { cart -> cart.applyEvent(cart.addItem(productA.id, 0, 2, startedAt).unwrap()) }
         .let { cart -> cart.applyEvent(cart.addItem(productB.id, 0, 3, startedAt).unwrap()) }
 
@@ -175,6 +182,8 @@ class CheckoutServiceTest {
         coEvery { cartRepository.findCart(any()) } returns null
         coEvery { cartRepository.findCart(cartId) } returns cart
         coEvery { cartRepository.save(capture(cartSaves)) } returns Ok(Unit)
+        coEvery { shopperRepository.findShopper(any()) } returns null
+        coEvery { shopperRepository.findShopper(shopperId) } returns Shopper.applyCreate(Shopper.create(shopperId, cartId, startedAt))
         catalogHas(productA, productB)
         every { inventory.newReservationId(cartId.toString()) } returns reservationId
         coEvery { inventory.reserve(request, startedAt) } returns Ok(reservation)
@@ -258,7 +267,7 @@ class CheckoutServiceTest {
 
     @Test
     fun `start reserves everything in the cart and records the checkout at today's prices`() = runBlocking {
-        val checkout = service.start(cartId).unwrap().checkout
+        val checkout = service.start(shopperId).unwrap().checkout
 
         assertEquals(started, checkout)
         coVerifyCalled { inventory.reserve(request, startedAt) }
@@ -267,7 +276,7 @@ class CheckoutServiceTest {
 
     @Test
     fun `start holds the cart so that it cannot change`() = runBlocking {
-        val _ = service.start(cartId).unwrap()
+        val _ = service.start(shopperId).unwrap()
 
         assertEquals(listOf<CartEvent>(cart.startCheckout(checkoutId, startedAt).unwrap()), cartSaves)
     }
@@ -276,7 +285,7 @@ class CheckoutServiceTest {
     fun `start fixes the current prices`() = runBlocking {
         catalogHas(productA.withPrice(1500), productB)
 
-        val checkout = service.start(cartId).unwrap().checkout
+        val checkout = service.start(shopperId).unwrap().checkout
 
         assertEquals(listOf(usd(1500), usd(1000)), checkout.lines.map { it.unitPrice })
         assertEquals(usd(6000), checkout.total)
@@ -286,31 +295,31 @@ class CheckoutServiceTest {
     fun `start returns the active checkout`() = runBlocking {
         val _ = stored(started)
 
-        assertEquals(started, service.start(cartId).unwrap().checkout)
+        assertEquals(started, service.start(shopperId).unwrap().checkout)
         coVerifyCalled(times = 0) { inventory.reserve(any(), any()) }
         coVerifyCalled(times = 0) { serviceLog.recordError(any()) }
     }
 
     @Test
-    fun `start reports unknown cart`() = runBlocking {
+    fun `start reports a shopper whose cart expired as having none`() = runBlocking {
         coEvery { cartRepository.findCart(cartId) } returns null
 
-        assertEquals(CartRefused(CartNotFound(cartId)), service.start(cartId).getError())
-        coVerifyCalled { serviceLog.recordError(CartRefused(CartNotFound(cartId))) }
+        assertEquals(NoCart(shopperId), service.start(shopperId).getError())
+        coVerifyCalled { serviceLog.recordError(NoCart(shopperId)) }
     }
 
     @Test
     fun `start reports empty cart`() = runBlocking {
-        coEvery { cartRepository.findCart(cartId) } returns Cart.applyCreate(cartId, startedAt)
+        coEvery { cartRepository.findCart(cartId) } returns Cart.applyCreate(cartId, shopperId, startedAt)
 
-        assertEquals(CartEmpty(cartId), service.start(cartId).getError())
+        assertEquals(CartEmpty(cartId), service.start(shopperId).getError())
     }
 
     @Test
     fun `start reports every missing product without reserving`() = runBlocking {
         catalogHas()
 
-        assertEquals(ProductsNotFound(cartId, setOf(productA.id, productB.id)), service.start(cartId).getError())
+        assertEquals(ProductsNotFound(cartId, setOf(productA.id, productB.id)), service.start(shopperId).getError())
         coVerifyCalled(times = 0) { inventory.reserve(any(), any()) }
     }
 
@@ -318,7 +327,7 @@ class CheckoutServiceTest {
     fun `start reports only the products that are missing`() = runBlocking {
         catalogHas(productA)
 
-        assertEquals(ProductsNotFound(cartId, setOf(productB.id)), service.start(cartId).getError())
+        assertEquals(ProductsNotFound(cartId, setOf(productB.id)), service.start(shopperId).getError())
     }
 
     @Test
@@ -328,7 +337,7 @@ class CheckoutServiceTest {
 
         assertEquals(
             InsufficientStock(listOf(ProductShortage(productA.id, productA.translations, requested = 2, available = 1))),
-            service.start(cartId).getError()
+            service.start(shopperId).getError()
         )
         coVerifyCalled(times = 1) { productRepository.findByIds(any()) }
         coVerifyCalled(times = 0) { checkoutRepository.save(any()) }
@@ -343,7 +352,7 @@ class CheckoutServiceTest {
         coEvery { inventory.reserve(nextRequest, afterExpiry) } returns Ok(reservationFor(nextRequest))
         time = afterExpiry
 
-        val checkout = service.start(cartId).unwrap().checkout
+        val checkout = service.start(shopperId).unwrap().checkout
 
         assertEquals(next, checkout.id)
         assertEquals(afterExpiry + holdDuration, checkout.expiresAt)
@@ -369,7 +378,7 @@ class CheckoutServiceTest {
         val conflict = CartVersionConflict(cartId, 3, 3)
         coEvery { cartRepository.save(cart.startCheckout(checkoutId, startedAt).unwrap()) } returns Err(conflict)
 
-        assertEquals(CartRefused(conflict), service.start(cartId).getError())
+        assertEquals(CartRefused(conflict), service.start(shopperId).getError())
         assertEquals(listOf<CheckoutEvent>(startedEvent, started.endForCartChange(startedAt).unwrap()), checkoutSaves)
         coVerifyCalled { inventory.release(reservationId, startedAt) }
     }
@@ -380,7 +389,7 @@ class CheckoutServiceTest {
         // Found when the start begins, then gone when the checkout looks for it, which carts never are
         coEvery { cartRepository.findCart(cartId) } returnsMany listOf(held, null)
 
-        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+        val error = assertFailsWith<IllegalStateException> { service.start(shopperId) }
 
         assertEquals("Cart $cartId of checkout $checkoutId is missing", error.message)
     }
@@ -391,7 +400,7 @@ class CheckoutServiceTest {
         coEvery { cartRepository.findCart(cartId) } returns cart
         coEvery { inventory.findReservation(reservationId) } returns null
 
-        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+        val error = assertFailsWith<IllegalStateException> { service.start(shopperId) }
 
         assertEquals("Reservation $reservationId of checkout $checkoutId is missing", error.message)
     }
@@ -407,7 +416,7 @@ class CheckoutServiceTest {
         val refused = ReservationNotFound(reservationId)
         coEvery { inventory.release(reservationId, time) } returns Err(refused)
 
-        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+        val error = assertFailsWith<IllegalStateException> { service.start(shopperId) }
 
         assertEquals(
             "Could not release $reservationId for checkout $checkoutId, which ended: $refused",
@@ -420,7 +429,7 @@ class CheckoutServiceTest {
     fun `start throws when the cart is held by a checkout that doesn't exist`() = runBlocking {
         coEvery { cartRepository.findCart(cartId) } returns held
 
-        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+        val error = assertFailsWith<IllegalStateException> { service.start(shopperId) }
 
         assertEquals("Cart $cartId is held by checkout $checkoutId, which doesn't exist", error.message)
     }
@@ -430,7 +439,7 @@ class CheckoutServiceTest {
         coEvery { cartRepository.findCart(cartId) } returns held
         coEvery { checkoutRepository.findById(checkoutId) } returns completing.completed()
 
-        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+        val error = assertFailsWith<IllegalStateException> { service.start(shopperId) }
 
         assertEquals("Checkout $checkoutId completed but still holds cart $cartId", error.message)
     }
@@ -443,7 +452,7 @@ class CheckoutServiceTest {
         val refused = ReservationNotFound(reservationId)
         coEvery { inventory.release(reservationId, afterExpiry) } returns Err(refused)
 
-        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+        val error = assertFailsWith<IllegalStateException> { service.start(shopperId) }
 
         assertEquals(
             "Could not release $reservationId for ended checkout $checkoutId: $refused",
@@ -457,7 +466,7 @@ class CheckoutServiceTest {
         val refused = ReservationNotFound(reservationId)
         coEvery { inventory.reserve(request, startedAt) } returns Err(refused)
 
-        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+        val error = assertFailsWith<IllegalStateException> { service.start(shopperId) }
 
         assertEquals("Unexpected error reserving for cart $cartId: $refused", error.message)
     }
@@ -471,7 +480,7 @@ class CheckoutServiceTest {
         val refused = ReservationNotFound(reservationId)
         coEvery { inventory.release(reservationId, time) } returns Err(refused)
 
-        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+        val error = assertFailsWith<IllegalStateException> { service.start(shopperId) }
 
         assertEquals("Could not release $reservationId, which no checkout holds: $refused", error.message)
     }
@@ -481,7 +490,7 @@ class CheckoutServiceTest {
         val refused = CheckoutAlreadyExists(checkoutId)
         coEvery { checkoutRepository.save(startedEvent) } returns Err(refused)
 
-        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+        val error = assertFailsWith<IllegalStateException> { service.start(shopperId) }
 
         assertEquals("Could not save new checkout $checkoutId: $refused", error.message)
     }
@@ -493,7 +502,7 @@ class CheckoutServiceTest {
         val refused = CheckoutVersionConflict(checkoutId, 1, 1)
         coEvery { checkoutRepository.save(started.endForCartChange(startedAt).unwrap()) } returns Err(refused)
 
-        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+        val error = assertFailsWith<IllegalStateException> { service.start(shopperId) }
 
         assertEquals("Could not save CheckoutEnded for checkout $checkoutId: $refused", error.message)
     }
@@ -505,7 +514,7 @@ class CheckoutServiceTest {
         val refused = ReservationNotFound(reservationId)
         coEvery { inventory.release(reservationId, startedAt) } returns Err(refused)
 
-        val error = assertFailsWith<IllegalStateException> { service.start(cartId) }
+        val error = assertFailsWith<IllegalStateException> { service.start(shopperId) }
 
         assertEquals("Could not release reservation $reservationId, which this request made: $refused", error.message)
     }
@@ -520,37 +529,37 @@ class CheckoutServiceTest {
         coEvery { cartRepository.save(cart.startCheckout(checkoutId, time).unwrap()) } returns
             Err(CartVersionConflict(cartId, 3, 3))
 
-        assertEquals(started, service.start(cartId).unwrap().checkout)
+        assertEquals(started, service.start(shopperId).unwrap().checkout)
         assertEquals(emptyList(), checkoutSaves)
     }
 
     @Test
     fun `find active is null for a cart without a checkout`() = runBlocking {
-        assertNull(service.findActive(cartId).unwrap())
+        assertNull(service.findActive(shopperId).unwrap())
     }
 
     @Test
     fun `find active finds the cart's checkout until it expires`() = runBlocking {
         val _ = stored(started)
 
-        assertEquals(started, service.findActive(cartId).unwrap()?.checkout)
+        assertEquals(started, service.findActive(shopperId).unwrap()?.checkout)
 
         time = afterExpiry
-        assertNull(service.findActive(cartId).unwrap())
+        assertNull(service.findActive(shopperId).unwrap())
     }
 
     @Test
-    fun `find active refuses an unknown cart`() = runBlocking {
-        val unknown = CartId.random()
+    fun `find active refuses a shopper with no cart`() = runBlocking {
+        val unknown = ShopperId.random()
 
-        assertEquals(CartRefused(CartNotFound(unknown)), service.findActive(unknown).getError())
+        assertEquals(NoCart(unknown), service.findActive(unknown).getError())
     }
 
     @Test
     fun `complete takes the total then records the sale`() = runBlocking {
         val _ = stored(started)
 
-        val checkout = service.complete(checkoutId, card).unwrap().checkout
+        val checkout = service.complete(shopperId, checkoutId, card).unwrap().checkout
 
         assertEquals(CheckoutStatus.Completed, checkout.status)
         coVerifyCalled { inventory.pin(reservationId, startedAt) }
@@ -567,7 +576,7 @@ class CheckoutServiceTest {
         val _ = stored(started)
         catalogHas(productA.withPrice(9999), productB)
 
-        val _ = service.complete(checkoutId, card).unwrap()
+        val _ = service.complete(shopperId, checkoutId, card).unwrap()
 
         assertEquals(listOf<OrderEvent>(placed), orderSaves)
     }
@@ -576,7 +585,7 @@ class CheckoutServiceTest {
     fun `complete again returns the completed checkout without paying`() = runBlocking {
         val completed = stored(completing.completed())
 
-        assertEquals(completed, service.complete(checkoutId, card).unwrap().checkout)
+        assertEquals(completed, service.complete(shopperId, checkoutId, card).unwrap().checkout)
         coVerifyCalled(times = 0) { paymentProcessor.authorize(any(), any(), any(), any()) }
     }
 
@@ -584,7 +593,7 @@ class CheckoutServiceTest {
     fun `complete reports unknown checkout`() = runBlocking {
         val unknown = CheckoutId.random()
 
-        assertEquals(CheckoutRefused(CheckoutNotFound(unknown)), service.complete(unknown, card).getError())
+        assertEquals(CheckoutRefused(CheckoutNotFound(unknown)), service.complete(shopperId, unknown, card).getError())
     }
 
     @Test
@@ -592,7 +601,7 @@ class CheckoutServiceTest {
         val _ = stored(started)
         time = afterExpiry
 
-        assertEquals(CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.EXPIRED))), service.complete(checkoutId, card).getError())
+        assertEquals(CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.EXPIRED))), service.complete(shopperId, checkoutId, card).getError())
         coVerifyCalled { inventory.release(reservationId, afterExpiry) }
         coVerifyCalled(times = 0) { paymentProcessor.authorize(any(), any(), any(), any()) }
     }
@@ -601,7 +610,7 @@ class CheckoutServiceTest {
     fun `complete after cancel fails`() = runBlocking {
         val _ = stored(started.cancelled())
 
-        assertEquals(CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.CANCELLED))), service.complete(checkoutId, card).getError())
+        assertEquals(CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.CANCELLED))), service.complete(shopperId, checkoutId, card).getError())
     }
 
     @Test
@@ -609,7 +618,7 @@ class CheckoutServiceTest {
         val _ = stored(started)
         coEvery { inventory.pin(reservationId, startedAt) } returns Err(ReservationClosed(ReservationStatus.Released(ReleaseReason.EXPIRED)))
 
-        assertEquals(CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.EXPIRED))), service.complete(checkoutId, card).getError())
+        assertEquals(CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.EXPIRED))), service.complete(shopperId, checkoutId, card).getError())
         assertEquals(listOf<CheckoutEvent>(started.beginCompletion(startedAt).unwrap(), abandonedEvent()), checkoutSaves)
         coVerifyCalled(times = 0) { paymentProcessor.authorize(any(), any(), any(), any()) }
     }
@@ -619,7 +628,7 @@ class CheckoutServiceTest {
         val _ = stored(started)
         catalogHas()
 
-        assertEquals(ProductsNotFound(cartId, setOf(productA.id, productB.id)), service.complete(checkoutId, card).getError())
+        assertEquals(ProductsNotFound(cartId, setOf(productA.id, productB.id)), service.complete(shopperId, checkoutId, card).getError())
         coVerifyCalled { inventory.unpin(reservationId) }
         assertEquals(listOf<CheckoutEvent>(started.beginCompletion(startedAt).unwrap(), abandonedEvent()), checkoutSaves)
         coVerifyCalled(times = 0) { paymentProcessor.authorize(any(), any(), any(), any()) }
@@ -631,7 +640,7 @@ class CheckoutServiceTest {
         val declined = PaymentDeclined(DeclineReason.INSUFFICIENT_FUNDS)
         coEvery { authorizingTheTotal() } returns Err(declined)
 
-        assertEquals(PaymentRefused(declined), service.complete(checkoutId, card).getError())
+        assertEquals(PaymentRefused(declined), service.complete(shopperId, checkoutId, card).getError())
         coVerifyCalled { inventory.unpin(reservationId) }
         assertEquals(listOf<CheckoutEvent>(started.beginCompletion(startedAt).unwrap(), abandonedEvent()), checkoutSaves)
         coVerifyCalled(times = 0) { orderRepository.save(any()) }
@@ -643,7 +652,7 @@ class CheckoutServiceTest {
         val _ = stored(started)
         coEvery { authorizingTheTotal() } returns Err(PaymentUnavailable)
 
-        assertEquals(PaymentRefused(PaymentUnavailable), service.complete(checkoutId, card).getError())
+        assertEquals(PaymentRefused(PaymentUnavailable), service.complete(shopperId, checkoutId, card).getError())
         assertEquals(listOf<CheckoutEvent>(started.beginCompletion(startedAt).unwrap(), abandonedEvent()), checkoutSaves)
     }
 
@@ -654,7 +663,7 @@ class CheckoutServiceTest {
         coEvery { paymentProcessor.findAuthorizations(checkoutId.toString()) } returns
             Ok(listOf(Authorization("auth-1", usd(5000), checkoutId.toString())))
 
-        assertEquals(PaymentRefused(PaymentUnavailable), service.complete(checkoutId, card).getError())
+        assertEquals(PaymentRefused(PaymentUnavailable), service.complete(shopperId, checkoutId, card).getError())
         coVerifyCalled { paymentProcessor.void("auth-1", "auth-1:void") }
     }
 
@@ -665,7 +674,7 @@ class CheckoutServiceTest {
         coEvery { paymentProcessor.findAuthorizations(checkoutId.toString()) } returns
             Ok(listOf(Authorization("auth-1", usd(5000), checkoutId.toString())))
 
-        assertEquals(PaymentRefused(PaymentUnavailable), service.complete(checkoutId, card).getError())
+        assertEquals(PaymentRefused(PaymentUnavailable), service.complete(shopperId, checkoutId, card).getError())
         coVerifyCalled { paymentProcessor.void("auth-1", "auth-1:void") }
         assertEquals(listOf<CheckoutEvent>(started.beginCompletion(startedAt).unwrap(), abandonedEvent()), checkoutSaves)
     }
@@ -677,7 +686,7 @@ class CheckoutServiceTest {
         coEvery { paymentProcessor.capture("auth-1", "auth-1:capture") } returns Err(PaymentUnavailable)
         coEvery { paymentProcessor.findCapture(checkoutId.toString()) } returns Ok(Capture("capture-1", "auth-1", usd(5000)))
 
-        assertEquals(CheckoutStatus.Completed, service.complete(checkoutId, card).unwrap().checkout.status)
+        assertEquals(CheckoutStatus.Completed, service.complete(shopperId, checkoutId, card).unwrap().checkout.status)
         assertEquals(listOf<OrderEvent>(placed), orderSaves)
         coVerifyCalled(times = 0) { paymentProcessor.void(any(), any()) }
     }
@@ -688,7 +697,7 @@ class CheckoutServiceTest {
         coEvery { paymentProcessor.capture("auth-1", "auth-1:capture") } returns Err(PaymentUnavailable)
         coEvery { paymentProcessor.findCapture(checkoutId.toString()) } returns Err(PaymentUnavailable)
 
-        assertEquals(PaymentRefused(PaymentUnavailable), service.complete(checkoutId, card).getError())
+        assertEquals(PaymentRefused(PaymentUnavailable), service.complete(shopperId, checkoutId, card).getError())
         // Its hold may still be on the card, so it isn't let go until the processor can say
         coVerifyCalled(times = 0) { inventory.unpin(any()) }
         assertEquals(listOf<CheckoutEvent>(started.beginCompletion(startedAt).unwrap()), checkoutSaves)
@@ -701,7 +710,7 @@ class CheckoutServiceTest {
         val refused = ReservationNotFound(reservationId)
         coEvery { inventory.release(reservationId, afterExpiry) } returns Err(refused)
 
-        val error = assertFailsWith<IllegalStateException> { service.complete(checkoutId, card) }
+        val error = assertFailsWith<IllegalStateException> { service.complete(shopperId, checkoutId, card) }
 
         assertEquals("Could not release $reservationId for expired checkout $checkoutId: $refused", error.message)
     }
@@ -712,7 +721,7 @@ class CheckoutServiceTest {
         val refused = ReservationNotFound(reservationId)
         coEvery { inventory.pin(reservationId, startedAt) } returns Err(refused)
 
-        val error = assertFailsWith<IllegalStateException> { service.complete(checkoutId, card) }
+        val error = assertFailsWith<IllegalStateException> { service.complete(shopperId, checkoutId, card) }
 
         assertEquals("Could not pin $reservationId for checkout $checkoutId: $refused", error.message)
     }
@@ -724,7 +733,7 @@ class CheckoutServiceTest {
         val refused = ReservationNotFound(reservationId)
         coEvery { inventory.unpin(reservationId) } returns Err(refused)
 
-        val error = assertFailsWith<IllegalStateException> { service.complete(checkoutId, card) }
+        val error = assertFailsWith<IllegalStateException> { service.complete(shopperId, checkoutId, card) }
 
         assertEquals("Could not unpin $reservationId for checkout $checkoutId: $refused", error.message)
     }
@@ -737,7 +746,7 @@ class CheckoutServiceTest {
         coEvery { paymentProcessor.capture("auth-1", "auth-1:capture") } returns Err(PaymentUnavailable)
         coEvery { paymentProcessor.findCapture(checkoutId.toString()) } returns Ok(Capture("capture-1", "auth-1", usd(5000)))
 
-        val error = assertFailsWith<IllegalStateException> { service.complete(checkoutId, card) }
+        val error = assertFailsWith<IllegalStateException> { service.complete(shopperId, checkoutId, card) }
 
         assertEquals("Completed checkout $checkoutId is missing", error.message)
     }
@@ -748,7 +757,7 @@ class CheckoutServiceTest {
         // Found when paying begins, then gone when it's checked out, which carts never are
         coEvery { cartRepository.findCart(cartId) } returnsMany listOf(held, null)
 
-        val error = assertFailsWith<IllegalStateException> { service.complete(checkoutId, card) }
+        val error = assertFailsWith<IllegalStateException> { service.complete(shopperId, checkoutId, card) }
 
         assertEquals("Cart not found: $cartId", error.message)
     }
@@ -759,7 +768,7 @@ class CheckoutServiceTest {
         val refused = CartVersionConflict(cartId, 3, 3)
         coEvery { cartRepository.save(checkNotNull(held.heldBy(checkoutId)).checkOut(startedAt)) } returns Err(refused)
 
-        val error = assertFailsWith<IllegalStateException> { service.complete(checkoutId, card) }
+        val error = assertFailsWith<IllegalStateException> { service.complete(shopperId, checkoutId, card) }
 
         assertEquals("Could not check out cart $cartId, which only its checkout can change: $refused", error.message)
     }
@@ -772,7 +781,7 @@ class CheckoutServiceTest {
         // Held while paying, and let go by the time checking it out is refused
         coEvery { cartRepository.findCart(cartId) } returnsMany listOf(held, held, cart)
 
-        assertEquals(CheckoutStatus.Completed, service.complete(checkoutId, card).unwrap().checkout.status)
+        assertEquals(CheckoutStatus.Completed, service.complete(shopperId, checkoutId, card).unwrap().checkout.status)
     }
 
     @Test
@@ -781,7 +790,7 @@ class CheckoutServiceTest {
         val refused = OrderVersionConflict(OrderId(checkoutId.value), 0, 0)
         coEvery { orderRepository.save(placed) } returns Err(refused)
 
-        val error = assertFailsWith<IllegalStateException> { service.complete(checkoutId, card) }
+        val error = assertFailsWith<IllegalStateException> { service.complete(shopperId, checkoutId, card) }
 
         assertEquals("Could not place order $checkoutId, whose ID only this checkout uses: $refused", error.message)
     }
@@ -791,7 +800,7 @@ class CheckoutServiceTest {
         val _ = stored(started)
         coEvery { orderRepository.save(placed) } returns Err(OrderAlreadyExists(OrderId(checkoutId.value)))
 
-        assertEquals(CheckoutStatus.Completed, service.complete(checkoutId, card).unwrap().checkout.status)
+        assertEquals(CheckoutStatus.Completed, service.complete(shopperId, checkoutId, card).unwrap().checkout.status)
     }
 
     @Test
@@ -801,7 +810,7 @@ class CheckoutServiceTest {
         coEvery { checkoutRepository.save(completedEvent()) } returns Err(refused)
         coEvery { checkoutRepository.findById(checkoutId) } returnsMany listOf(started, completing)
 
-        val error = assertFailsWith<IllegalStateException> { service.complete(checkoutId, card) }
+        val error = assertFailsWith<IllegalStateException> { service.complete(shopperId, checkoutId, card) }
 
         assertEquals("Could not complete checkout $checkoutId, which only completing can change: $refused", error.message)
     }
@@ -813,14 +822,14 @@ class CheckoutServiceTest {
         val completed = completing.completed()
         coEvery { checkoutRepository.findById(checkoutId) } returnsMany listOf(started, completed)
 
-        assertEquals(completed, service.complete(checkoutId, card).unwrap().checkout)
+        assertEquals(completed, service.complete(shopperId, checkoutId, card).unwrap().checkout)
     }
 
     @Test
     fun `cancel ends the checkout and lets the stock and the cart go`() = runBlocking {
         val _ = stored(started)
 
-        assertEquals(CheckoutStatus.Ended(EndReason.CANCELLED), service.cancel(checkoutId).unwrap().checkout.status)
+        assertEquals(CheckoutStatus.Ended(EndReason.CANCELLED), service.cancel(shopperId, checkoutId).unwrap().checkout.status)
         coVerifyCalled { inventory.release(reservationId, startedAt) }
         assertEquals(listOf<CheckoutEvent>(started.cancel(startedAt).unwrap()), checkoutSaves)
         assertEquals(listOf<CartEvent>(checkNotNull(held.heldBy(checkoutId)).endCheckout(startedAt)), cartSaves)
@@ -830,7 +839,7 @@ class CheckoutServiceTest {
     fun `cancel again returns the ended checkout without changing anything`() = runBlocking {
         val cancelled = stored(started.cancelled())
 
-        assertEquals(cancelled, service.cancel(checkoutId).unwrap().checkout)
+        assertEquals(cancelled, service.cancel(shopperId, checkoutId).unwrap().checkout)
         coVerifyCalled(times = 0) { checkoutRepository.save(any()) }
     }
 
@@ -839,30 +848,41 @@ class CheckoutServiceTest {
         val _ = stored(started)
         time = afterExpiry
 
-        assertEquals(CheckoutStatus.Ended(EndReason.EXPIRED), service.cancel(checkoutId).unwrap().checkout.status)
+        assertEquals(CheckoutStatus.Ended(EndReason.EXPIRED), service.cancel(shopperId, checkoutId).unwrap().checkout.status)
         coVerifyCalled { inventory.release(reservationId, afterExpiry) }
         assertEquals(listOf<CheckoutEvent>(started.expire(afterExpiry).unwrap()), checkoutSaves)
+    }
+
+    @Test
+    fun `complete and cancel refuse another shopper's checkout as not found`() = runBlocking {
+        val _ = stored(started)
+        val other = ShopperId.random()
+        coEvery { shopperRepository.findShopper(other) } returns Shopper.applyCreate(Shopper.create(other, CartId.random(), startedAt))
+
+        assertEquals(CheckoutRefused(CheckoutNotFound(checkoutId)), service.complete(other, checkoutId, card).getError())
+        assertEquals(CheckoutRefused(CheckoutNotFound(checkoutId)), service.cancel(other, checkoutId).getError())
+        assertEquals(emptyList(), checkoutSaves)
     }
 
     @Test
     fun `cancel reports unknown checkout`() = runBlocking {
         val unknown = CheckoutId.random()
 
-        assertEquals(CheckoutRefused(CheckoutNotFound(unknown)), service.cancel(unknown).getError())
+        assertEquals(CheckoutRefused(CheckoutNotFound(unknown)), service.cancel(shopperId, unknown).getError())
     }
 
     @Test
     fun `cancel after complete fails`() = runBlocking {
         val _ = stored(completing.completed())
 
-        assertEquals(CheckoutRefused(CheckoutClosed(CheckoutStatus.Completed)), service.cancel(checkoutId).getError())
+        assertEquals(CheckoutRefused(CheckoutClosed(CheckoutStatus.Completed)), service.cancel(shopperId, checkoutId).getError())
     }
 
     @Test
     fun `cancel while paying is refused`() = runBlocking {
         val _ = stored(completing)
 
-        assertEquals(CheckoutRefused(CheckoutCompleting(checkoutId)), service.cancel(checkoutId).getError())
+        assertEquals(CheckoutRefused(CheckoutCompleting(checkoutId)), service.cancel(shopperId, checkoutId).getError())
         coVerifyCalled(times = 0) { inventory.release(any(), any()) }
     }
 
@@ -871,7 +891,7 @@ class CheckoutServiceTest {
         val _ = stored(started)
         coEvery { cartRepository.findCart(cartId) } returns cart
 
-        assertEquals(CheckoutStatus.Ended(EndReason.CANCELLED), service.cancel(checkoutId).unwrap().checkout.status)
+        assertEquals(CheckoutStatus.Ended(EndReason.CANCELLED), service.cancel(shopperId, checkoutId).unwrap().checkout.status)
         assertEquals(emptyList(), cartSaves)
     }
 
@@ -881,7 +901,7 @@ class CheckoutServiceTest {
         val refused = ReservationNotFound(reservationId)
         coEvery { inventory.release(reservationId, startedAt) } returns Err(refused)
 
-        val error = assertFailsWith<IllegalStateException> { service.cancel(checkoutId) }
+        val error = assertFailsWith<IllegalStateException> { service.cancel(shopperId, checkoutId) }
 
         assertEquals("Could not release $reservationId for ended checkout $checkoutId: $refused", error.message)
     }
@@ -894,7 +914,7 @@ class CheckoutServiceTest {
         // Found when cancelling begins, then gone when the conflict is looked into, which checkouts never are
         coEvery { checkoutRepository.findById(checkoutId) } returnsMany listOf(started, null)
 
-        val error = assertFailsWith<IllegalStateException> { service.cancel(checkoutId) }
+        val error = assertFailsWith<IllegalStateException> { service.cancel(shopperId, checkoutId) }
 
         assertEquals("Checkout $checkoutId is missing after a version conflict", error.message)
     }
@@ -905,7 +925,7 @@ class CheckoutServiceTest {
         coEvery { checkoutRepository.save(started.cancel(startedAt).unwrap()) } returns
             Err(CheckoutVersionConflict(checkoutId, 1, 1))
 
-        val error = assertFailsWith<IllegalStateException> { service.cancel(checkoutId) }
+        val error = assertFailsWith<IllegalStateException> { service.cancel(shopperId, checkoutId) }
 
         assertEquals("Checkout $checkoutId kept changing while it was being changed", error.message)
     }
@@ -1198,7 +1218,7 @@ class CheckoutServiceTest {
         val nextRequest = request.copy(expiresAt = time + holdDuration)
         coEvery { inventory.reserve(nextRequest, time) } returns Ok(reservationFor(nextRequest))
 
-        assertEquals(next, service.start(cartId).unwrap().checkout.id)
+        assertEquals(next, service.start(shopperId).unwrap().checkout.id)
         assertEquals(started.endForCartChange(time).unwrap(), checkoutSaves.first())
         coVerifyCalled { inventory.release(reservationId, time) }
     }
@@ -1211,7 +1231,7 @@ class CheckoutServiceTest {
         val conflict = CartVersionConflict(cartId, 4, 3)
         coEvery { cartRepository.save(checkNotNull(held.heldBy(checkoutId)).endCheckout(startedAt)) } returns Err(conflict)
 
-        assertEquals(CartRefused(conflict), service.start(cartId).getError())
+        assertEquals(CartRefused(conflict), service.start(shopperId).getError())
         coVerifyCalled { inventory.release(reservationId, startedAt) }
         coVerifyCalled(times = 0) { inventory.reserve(any(), any()) }
     }
@@ -1223,7 +1243,7 @@ class CheckoutServiceTest {
         coEvery { checkoutRepository.save(started.expire(afterExpiry).unwrap()) } returns
             Err(CheckoutVersionConflict(checkoutId, 0, 1))
 
-        assertEquals(CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.EXPIRED))), service.complete(checkoutId, card).getError())
+        assertEquals(CheckoutRefused(CheckoutClosed(CheckoutStatus.Ended(EndReason.EXPIRED))), service.complete(shopperId, checkoutId, card).getError())
         coVerifyCalled(times = 0) { inventory.release(any(), any()) }
     }
 

@@ -69,6 +69,7 @@ protocol Stored {
      */
     record Cart {
         uuid cartId;
+        uuid owner;
         int version;
         array<CartItem> items;
         union { null, uuid } checkoutId = null;
@@ -187,5 +188,12 @@ protocol Stored {
     record ProductSalesLine {
         int unitsSold;
         io.dfox.commerce.avro.Money revenue;
+    }
+
+    record Shopper {
+        uuid shopperId;
+        int version;
+        uuid cartId;
+        @logicalType("timestamp-nanos") long updatedAt;
     }
 }

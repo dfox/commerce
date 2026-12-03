@@ -76,13 +76,13 @@ export function useShopperCart(onError: (message: string) => void, alsoReload: (
     return worked;
   }
 
-  // The cart's controls are only enabled once it has loaded, so there's always a cart to change
-  async function runOnCart(action: (cartId: string) => Promise<void>): Promise<boolean> {
+  // The cart's controls are only enabled once it has loaded. The server finds the cart from the
+  // session, so the page needn't say which.
+  async function runOnCart(action: () => Promise<void>): Promise<boolean> {
     if (state.cart.status !== "loaded") {
       return false;
     }
-    const id = state.cart.cart.id;
-    return run(() => action(id));
+    return run(action);
   }
 
   // The checkout's controls only show while there's one
@@ -98,10 +98,10 @@ export function useShopperCart(onError: (message: string) => void, alsoReload: (
     ...state,
     canChange: canChangeCart(state),
     reload: () => reload(),
-    addItem: (productId, quantity = 1) => runOnCart((id) => addCartItem(id, productId, quantity)),
-    setQuantity: (productId, quantity) => runOnCart((id) => setCartItemQuantity(id, productId, quantity)),
-    removeItem: (productId) => runOnCart((id) => removeCartItem(id, productId)),
-    acknowledgeChanges: (item) => runOnCart((id) => acknowledgeCartItemChanges(id, item)),
+    addItem: (productId, quantity = 1) => runOnCart(() => addCartItem(productId, quantity)),
+    setQuantity: (productId, quantity) => runOnCart(() => setCartItemQuantity(productId, quantity)),
+    removeItem: (productId) => runOnCart(() => removeCartItem(productId)),
+    acknowledgeChanges: (item) => runOnCart(() => acknowledgeCartItemChanges(item)),
     startCheckout: () => runOnCart(startCheckout),
     completeCheckout: (paymentMethod) => runOnCheckout((id) => completeCheckout(id, paymentMethod)),
     cancelCheckout: () => runOnCheckout(cancelCheckout),

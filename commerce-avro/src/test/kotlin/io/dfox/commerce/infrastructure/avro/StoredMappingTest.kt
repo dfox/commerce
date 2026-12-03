@@ -34,6 +34,8 @@ import io.dfox.commerce.domain.inventory.ReservationStatus
 import io.dfox.commerce.domain.inventory.published.ReservationId
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.shopper.Shopper
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
@@ -177,7 +179,7 @@ class StoredMappingTest {
     }
 
     @Test
-    fun `a cart is read back with its items when it last changed and the checkout holding it`() {
+    fun `a cart is read back with its owner, its items, when it last changed and the checkout holding it`() {
         val items = listOf(
             Cart.StoredItem(productId, productVersion = 1, quantity = 2, updatedAt = at),
             Cart.StoredItem(otherProductId, productVersion = 3, quantity = 1, updatedAt = at + 1.minutes)
@@ -186,6 +188,7 @@ class StoredMappingTest {
             val cart = StoredCartAvro.read(
                 Cart.restore(
                     cartId,
+                    owner,
                     version = 5,
                     items,
                     updatedAt = at + 2.minutes,
@@ -194,6 +197,7 @@ class StoredMappingTest {
             )
 
             assertEquals(cartId, cart.id)
+            assertEquals(owner, cart.owner)
             assertEquals(5, cart.version)
             assertEquals(at + 2.minutes, cart.updatedAt)
             assertEquals(holder, cart.checkoutId)
@@ -203,6 +207,18 @@ class StoredMappingTest {
             )
         }
     }
+
+    @Test
+    fun `a shopper is read back with their cart`() {
+        val shopper = StoredShopperAvro.read(Shopper.restore(owner, version = 2, cartId, updatedAt = at))
+
+        assertEquals(owner, shopper.id)
+        assertEquals(2, shopper.version)
+        assertEquals(cartId, shopper.cartId)
+        assertEquals(at, shopper.updatedAt)
+    }
+
+    private val owner = ShopperId.random()
 
     private val dismissed = DeadLetterStatus.Dismissed(DismissalReason.of("Refunded by hand").unwrap(), at)
 

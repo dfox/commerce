@@ -1,5 +1,6 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.seed.Fixtures
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
 import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
@@ -43,10 +44,11 @@ class RestartTest {
         val firstAggregates = servers.startAggregates()
         val first = started(firstAggregates).seeded()
         val lamp = first.seededProductId("KIT-1001")
-        val cartId = first.cartService.createCart().unwrap().cart.id
-        val _ = first.cartService.addItem(cartId, lamp, 2).unwrap()
-        val checkout = first.checkoutService.start(cartId).unwrap().checkout
-        val _ = first.checkoutService.complete(checkout.id, PaymentMethod(FakeProcessorRules.SUCCEEDS)).unwrap()
+        val shopperId = ShopperId.random()
+        val cartId = first.cartService.createCart(shopperId).unwrap().cart.id
+        val _ = first.cartService.addItem(shopperId, lamp, 2).unwrap()
+        val checkout = first.checkoutService.start(shopperId).unwrap().checkout
+        val _ = first.checkoutService.complete(shopperId, checkout.id, PaymentMethod(FakeProcessorRules.SUCCEEDS)).unwrap()
         first.messaging.runUntilSettled()
         firstAggregates.close()
 
@@ -61,7 +63,7 @@ class RestartTest {
         // The sales are counted again from sales' log
         assertEquals(1, again.adminService.findSalesSummary().orders)
         // And it carries on where the first left off
-        val _ = again.cartService.addItem(cartId, lamp, 1).unwrap()
+        val _ = again.cartService.addItem(shopperId, lamp, 1).unwrap()
         assertEquals(1, again.cartRepository.findCart(cartId)?.findItemByProductId(lamp)?.quantity)
     }
 }

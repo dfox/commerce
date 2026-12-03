@@ -14,6 +14,8 @@ dependencies {
     api(ktorLibs.serialization.jackson)
     implementation(ktorLibs.server.contentNegotiation)
     implementation(ktorLibs.server.sse)
+    // A shopper's session is a cookie, sealed so a browser can neither read nor change it
+    implementation(ktorLibs.server.sessions)
 
     // The routes are tested on Ktor's test host, against mocks of the services
     testImplementation(testFixtures(project(":commerce-core")))

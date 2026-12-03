@@ -45,14 +45,19 @@ data class Refusal(val status: Int, val code: String?)
 
 /**
  * The shop's HTTP API, as one shopper or admin uses it, asking in [language]. Every request is
- * timed and recorded in [stats] under its route, such as `POST /cart/{id}/items`, so that the
- * report can say which routes are slow, whoever made them.
+ * timed and recorded in [stats] under its route, such as `POST /cart/items`, so that the
+ * report can say which routes are slow, whoever made them. It keeps the session the shop gives,
+ * as a browser keeps its cookie, so each shopper finds their own cart.
  *
  * @param client what sends the requests
  * @param stats where each request is recorded
  * @param language the language every request asks in
  */
 class Shop(private val client: HttpClient, private val stats: Stats, private val language: String = "en") {
+
+    /** The session cookie the shop last set, as a Cookie header sends it, or null before it sets one */
+    @Volatile
+    private var session: String? = null
 
     /**
      * Reads a page of the shop's list.
@@ -83,71 +88,65 @@ class Shop(private val client: HttpClient, private val stats: Stats, private val
      *
      * @return the cart, or why the shop refused it
      */
-    suspend fun createCart(): Result<Cart, Refusal> = send("POST", "/carts")
+    suspend fun createCart(): Result<Cart, Refusal> = send("POST", "/cart")
 
     /**
-     * Reads a cart.
+     * Reads the shopper's cart.
      *
-     * @param cartId the cart
      * @return the cart, or why the shop refused it
      */
-    suspend fun findCart(cartId: Uuid): Result<Cart, Refusal> = send("GET", "/cart/{id}", "/cart/$cartId")
+    suspend fun findCart(): Result<Cart, Refusal> = send("GET", "/cart")
 
     /**
-     * Puts a product in a cart.
+     * Puts a product in the shopper's cart.
      *
-     * @param cartId the cart
      * @param productId the product
      * @param quantity how many
      * @return the cart after the change, or why the shop refused it
      */
-    suspend fun addItem(cartId: Uuid, productId: Uuid, quantity: Int): Result<Cart, Refusal> =
-        send("POST", "/cart/{id}/items", "/cart/$cartId/items", AddCartItem(productId, quantity))
+    suspend fun addItem(productId: Uuid, quantity: Int): Result<Cart, Refusal> =
+        send("POST", "/cart/items", body = AddCartItem(productId, quantity))
 
     /**
-     * Sets how many of a product a cart holds.
+     * Sets how many of a product the shopper's cart holds.
      *
-     * @param cartId the cart
      * @param productId the product
      * @param quantity how many
      * @return the cart after the change, or why the shop refused it
      */
-    suspend fun changeQuantity(cartId: Uuid, productId: Uuid, quantity: Int): Result<Cart, Refusal> =
-        send("PATCH", "/cart/{id}/items/{productId}", "/cart/$cartId/items/$productId", UpdateCartItemQuantity(quantity))
+    suspend fun changeQuantity(productId: Uuid, quantity: Int): Result<Cart, Refusal> =
+        send("PATCH", "/cart/items/{productId}", "/cart/items/$productId", UpdateCartItemQuantity(quantity))
 
     /**
-     * Takes a product out of a cart.
+     * Takes a product out of the shopper's cart.
      *
-     * @param cartId the cart
      * @param productId the product
      * @return the cart after the change, or why the shop refused it
      */
-    suspend fun removeItem(cartId: Uuid, productId: Uuid): Result<Cart, Refusal> =
-        send("DELETE", "/cart/{id}/items/{productId}", "/cart/$cartId/items/$productId")
+    suspend fun removeItem(productId: Uuid): Result<Cart, Refusal> =
+        send("DELETE", "/cart/items/{productId}", "/cart/items/$productId")
 
     /**
      * Records that the shopper saw what changed in an item's product.
      *
-     * @param cartId the cart
      * @param productId the product
      * @param productVersion the version of the product the shopper was shown
      * @return the cart after the change, or why the shop refused it
      */
-    suspend fun acknowledgeChanges(cartId: Uuid, productId: Uuid, productVersion: Int): Result<Cart, Refusal> =
+    suspend fun acknowledgeChanges(productId: Uuid, productVersion: Int): Result<Cart, Refusal> =
         send(
             "POST",
-            "/cart/{id}/items/{productId}/acknowledge",
-            "/cart/$cartId/items/$productId/acknowledge",
+            "/cart/items/{productId}/acknowledge",
+            "/cart/items/$productId/acknowledge",
             AcknowledgeCartItemChanges(productVersion)
         )
 
     /**
-     * Starts a checkout of a cart.
+     * Starts a checkout of the shopper's cart.
      *
-     * @param cartId the cart
      * @return the checkout, or why the shop refused it
      */
-    suspend fun startCheckout(cartId: Uuid): Result<Checkout, Refusal> = send("POST", "/cart/{id}/checkout", "/cart/$cartId/checkout")
+    suspend fun startCheckout(): Result<Checkout, Refusal> = send("POST", "/cart/checkout")
 
     /**
      * Pays for a checkout.
@@ -237,6 +236,7 @@ class Shop(private val client: HttpClient, private val stats: Stats, private val
             val response = client.request(path) {
                 this.method = HttpMethod.parse(method)
                 header(HttpHeaders.AcceptLanguage, language)
+                session?.let { header(HttpHeaders.Cookie, it) }
                 body?.let {
                     contentType(ContentType.Application.Json)
                     setBody(commerceObjectMapper.writeValueAsString(it))
@@ -244,6 +244,10 @@ class Shop(private val client: HttpClient, private val stats: Stats, private val
                 configure()
             }
             val text = response.bodyAsText()
+            // Only its name and value go back, as a browser sends them
+            response.headers.getAll(HttpHeaders.SetCookie)
+                ?.firstOrNull { it.startsWith("$SESSION_COOKIE=") }
+                ?.let { cookie -> session = cookie.substringBefore(';') }
             stats.record(name, started.elapsedNow(), response.status.value)
             if (response.status.isSuccess()) {
                 Ok(commerceObjectMapper.readValue(text, jacksonTypeRef<T>()))
@@ -271,5 +275,8 @@ class Shop(private val client: HttpClient, private val stats: Stats, private val
     companion object {
         /** The status recorded for a request that had no answer at all */
         const val NO_ANSWER = 0
+
+        /** The name of the cookie that holds a shopper's session */
+        private const val SESSION_COOKIE = "commerce-shopper"
     }
 }

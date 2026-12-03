@@ -1,5 +1,6 @@
 package io.dfox.commerce.shoppers
 
+import io.dfox.commerce.testSessionKey
 import io.dfox.commerce.dependencies
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import kotlin.test.AfterTest
@@ -40,7 +41,8 @@ class ShoppersTest {
                 photoService = dependencies.photoService,
                 showcaseService = dependencies.showcaseService,
                 productFamilyService = dependencies.productFamilyService,
-                eventFeed = dependencies.eventFeed
+                eventFeed = dependencies.eventFeed,
+                sessionKey = testSessionKey
             )
         }
         val lines = mutableListOf<String>()

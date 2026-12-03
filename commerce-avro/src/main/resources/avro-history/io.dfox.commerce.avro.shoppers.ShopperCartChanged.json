@@ -1,0 +1,27 @@
+[ {
+  "type" : "record",
+  "name" : "ShopperCartChanged",
+  "namespace" : "io.dfox.commerce.avro.shoppers",
+  "fields" : [ {
+    "name" : "shopperId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "sequenceNumber",
+    "type" : "int"
+  }, {
+    "name" : "createdAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "cartId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  } ]
+} ]

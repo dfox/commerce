@@ -1,5 +1,6 @@
 package io.dfox.commerce.service.backoffice
 
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.domain.catalog.family.FamilyProduct
 import io.dfox.commerce.domain.catalog.family.ProductFamily
 import io.dfox.commerce.domain.catalog.family.ProductFamilyId
@@ -86,7 +87,7 @@ class EntityHistoryServiceTest {
 
     // Version 2, holding 1 of the product and then 3
     private fun cartWithThreeVersions() {
-        val created = Cart.create(cartId, at)
+        val created = Cart.create(cartId, ShopperId.random(), at)
         val added = Cart.applyCreate(created).addItem(productId, productVersion = 0, quantity = 1, at).unwrap()
         val updated = Cart.applyCreate(created).applyEvent(added).updateQuantity(productId, quantity = 3, at).unwrap()
         coEvery { entityEvents.findCartEvents(cartId) } returns listOf(created, added, updated)
@@ -186,7 +187,7 @@ class EntityHistoryServiceTest {
 
     @Test
     fun `an expired cart has nothing at its last version but each earlier one can still be seen`() = runBlocking {
-        val created = Cart.create(cartId, at)
+        val created = Cart.create(cartId, ShopperId.random(), at)
         val added = Cart.applyCreate(created).addItem(productId, productVersion = 0, quantity = 1, at).unwrap()
         val expired = Cart.applyCreate(created).applyEvent(added).expire(at + Cart.EXPIRES_AFTER).unwrap()
         coEvery { entityEvents.findCartEvents(cartId) } returns listOf(created, added, expired)

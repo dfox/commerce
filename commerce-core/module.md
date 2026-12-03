@@ -16,6 +16,10 @@ Every aggregate in the domain works the same way. It has a private constructor, 
 
 Carts, which hold what a shopper has chosen until they check out. A checkout holds its cart while it's being bought, through [io.dfox.commerce.domain.sales.cart.Cart.HeldCart], so its items can't change underneath it.
 
+# Package io.dfox.commerce.domain.sales.shopper
+
+Shoppers, whether they've signed in or not, and the cart each is using. A shopper has one cart at a time, which [io.dfox.commerce.domain.sales.shopper.Shopper] records, so their cart is found from them.
+
 # Package io.dfox.commerce.service
 
 What every service shares, such as the [ServiceLog] they report to and the clock they're given.

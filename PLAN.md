@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#115**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#116**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -37,15 +37,39 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
-Nothing is in progress.
+### #3. Users and authentication
+
+**In progress** · HTTP
+
+Every cart is a guest cart, made by `POST /carts`, and its random ID, which the shop keeps in `localStorage`, is all that lets someone use it. `/admin` has no authentication, since this is a demonstration, and the server listens on all interfaces. `adminRoutes` keeps every admin route in one place for when that changes. Without users, nothing can say who acted (#80).
+
+Identity is a generic subdomain: every shop needs it and none is better for building its own. So an OpenID Connect provider, Keycloak, would run beside Kafka, OpenSearch and SeaweedFS, and hold the emails, names and passwords. The shop would only see an opaque user ID and the user's roles. That keeps personal details out of the topics, which are kept for good.
+
+Steps, each leaving `./gradlew check` and `./gradlew integrationTest` passing:
+
+- [x] Anonymous shoppers own carts: `ShopperId` in the sales context, a cart's owner in `CartCreated`, and a lookup from a shopper to their open cart. Services take the shopper, and refuse a cart or checkout it doesn't own. The sealed session cookie, `COMMERCE_SESSION_KEY` and the start scripts' random key. `POST /carts` issues an anonymous shopper, routes take the shopper from the session, and the shop asks for its cart rather than keeping a cart ID. These go together, since services that need a shopper need routes that have one.
+  - [x] Domain (`ShopperId`, `Shopper`, `Cart.owner`), Avro and schema history, the shoppers topic, `ShopperSpec` and `StreamsShopperRepository`, the services taking a shopper, the session cookie and routes, `COMMERCE_SESSION_KEY` in `main` and the start scripts. Main code compiles, and the core, avro, messaging and HTTP tests pass.
+  - [x] The commerce-kafka tests, the integrated suite, `commerce-shoppers` (each simulated shopper keeps its cookie) and the frontend (no cart ID kept; a visitor's first item makes the cart).
+  - [x] Docs: [Shoppers and their carts](docs/design/domain.md#shoppers-and-their-carts), [Sessions](docs/design/http-api.md#sessions), the routes, the frontend, the topics, the cluster and the README.
+  - [x] `./gradlew check`, `integrationTest`, `testCodeCoverageVerification` and `:dokkaGenerate`.
+- [ ] Keycloak: the service in `compose.yaml`, the realm file, and the start scripts waiting for it.
+- [ ] Admins sign in: the authorization code flow, `/admin` needing an admin session or a bearer token with the `admin` role, signing out through Keycloak, and the admin page sending a visitor with no session to sign in.
+- [ ] The simulated admin in `commerce-shoppers` signs in as a service account, and simulated shoppers keep their cookies.
+- [ ] Shoppers sign in: the same flow from the shop, the anonymous cart moving to the account, and the merge process, waiting for a checkout to end.
+- [ ] The integrated test that runs the whole sign-in on Keycloak in a container.
+- [ ] Docs: the README, a design document on identity and sessions, `docs/infrastructure/keycloak.md`, and the operating documents. Delete this item.
+
+**Decisions.** *2026-11-09:* not yet, though authentication for `/admin` may come later. *2026-11-12:* shoppers get guest carts for now, rather than users. *2026-12-02:* both admins and shoppers get accounts. Admins sign in to use `/admin`. Shoppers may sign in, and guest checkout stays. *2026-12-02:* identity lives in an external OpenID Connect provider, not in a context of our own, so the shop only ever holds an opaque user ID. *2026-12-02:* the server runs the authorization code flow, not the browser. On the callback it keeps only the user ID and roles from the ID token, in an `HttpOnly`, `SameSite=Lax` session cookie, and drops the tokens. The pages are served from the same origin as the API, `EventSource` can't send an `Authorization` header, and tokens held by the browser would sit in `localStorage`, so a cookie fits better than a bearer token. *2026-12-02:* the session lives in the cookie itself, signed and encrypted with a key every node shares, since the balancer doesn't keep a client on one node. It's short-lived, because it can't be ended early: removing an admin, or a copied cookie, lasts until it expires. A sessions topic was the alternative, at the cost of a lookup on every request. *2026-12-02:* the provider is Keycloak. It runs from `compose.yaml` in `start-dev` mode with a realm file checked in, which sets up the shop's client, an `admin` role, and a dev admin and a dev shopper. Route tests and most of the integrated suite seal a session cookie with a test key rather than start Keycloak. One integrated test starts it with Testcontainers and runs the whole sign-in. *2026-12-02:* the simulated admin in `commerce-shoppers` gets a token from Keycloak with the client credentials grant, as a service account, so `/admin` also accepts a bearer token with the `admin` role. Browsers still only use the cookie. A client that isn't a browser shouldn't have to fill in a login form, and the service account shows up as an actor of its own (#80). *2026-12-02:* a visitor who hasn't signed in gets an anonymous identity from our server, not from Keycloak: a random shopper ID in a sealed cookie. A cart belongs to a shopper from the moment it's made, and a request may only use the carts and checkouts its session owns, so a cart's ID stops being what lets someone use it. Signing in moves the anonymous shopper's cart to their account. The anonymous cookie lasts about as long as a cart does, much longer than an admin's session, which is safe because it reaches only that visitor's own cart. Every guest is then an actor of their own (#80). Making a Keycloak user for every visitor was turned down. *2026-12-02:* Keycloak has one role, `admin`, and shoppers have none. Whether a shopper is anonymous or signed in is a fact about their session, not a role, so a session is an anonymous shopper, a signed-in shopper, or an admin, who may be the service account. Splitting admins' work into roles waits until something needs it. *2026-12-02:* when an anonymous shopper signs in and their account already has an open cart, the anonymous cart's items are added to the account's cart and the anonymous cart is closed, as a small process across the two aggregates. Letting the newest cart win, or the account's, would lose items a shopper just added. *2026-12-02:* a visitor gets an anonymous shopper ID only when they first need one, which is when they make a cart. Browsing sets no cookie and crawlers don't make IDs, and a read that changes nothing is recorded as a visitor with no ID (#80). *2026-12-02:* the sales context owns `ShopperId`, since only carts and checkouts refer to a shopper. One type covers both kinds: an anonymous shopper's ID is random, and a signed-in shopper's is their Keycloak `sub`, so the domain never knows which it has. Each shopper has one open cart, which the server finds from the session through a lookup from shopper to cart, so the browser stops keeping a cart ID. *2026-12-02:* the merge adds quantities, capped at `Cart.MAX_QUANTITY`. If a checkout holds either cart, the merge waits until that checkout ends, so it never changes a held cart. If the checkout completes, the other cart becomes the account's open cart and nothing is merged. If it's cancelled or expires, the merge goes ahead. The checkout moves to the account at once, so a shopper who signs in halfway through paying can still finish. *2026-12-02:* an admin's session lasts an hour, renewed with each request, and never more than 8 hours after signing in, since it reaches everything and can't be ended early. A shopper's session, anonymous or signed in, lasts 30 days, renewed with use, to match a cart's age when it's reaped, since it reaches only that shopper's own cart and checkouts. *2026-12-02:* every node reads the key that seals sessions from `COMMERCE_SESSION_KEY`, and refuses to start without one rather than fall back to a key anyone could read in the repository. `start.sh` and `start-cluster.sh` make a random one when it isn't set and give all the nodes the same one, so a restart signs everyone out unless it's set. Tests use a fixed key. *2026-12-02:* signing out clears our cookie and ends the Keycloak session too, through Keycloak's logout endpoint, or signing in again would happen without asking and signing out would seem not to work. A shopper who signs out becomes a visitor with no cart, and their cart stays with their account. *2026-12-02:* no carts are kept from before shoppers owned them. The topics are wiped, and `CartCreated`'s older schemas are dropped from the history, so a cart's owner is never null. Claiming old carts, or giving them an owner no one could have, were turned down as more than a demonstration needs. *2026-12-02:* a `Shopper` aggregate in the sales context holds each shopper's cart ID, so one cart per shopper is checked by its version. Making or claiming a cart is a process of two saves: the cart first, whose owner refuses a second claimant, then the shopper. A note from shopper to cart in the state topic was turned down, since two carts made at once couldn't be refused, and so was a claim that always copies items into the shopper's own cart, which would undo the decisions above.
 
 ## Planned and proposed
 
 ### #80. Who acted
 
-**Proposed** · Operations
+**Planned** · Operations
 
 Nothing records who or what acted, which we'll want once there are users. The actor would go beside the correlation ID, in each record's headers, as [Following a request](docs/design/processes.md#following-a-request) describes, in steps. Before there are users, we can already record what kind of thing acted: a shopper holding a cart, the admin page, a periodic job, the processor's webhook or a subscription. Without authentication, "the admin page" says which routes were used, not who used them. When users come (#3), the edge fills in who, and nothing after it changes. An actor the business cares about, such as who approved a refund, would be a field on that event instead, since then it describes the change. Topics are kept for good, so an actor would be an opaque user ID, never an email or a name.
+
+**Decisions.** *2026-12-02:* the actor shows in the logs and beside each event in the admin's entity history. *2026-12-02:* user accounts (#3) are to be thought through first, so the actor can name users from the start rather than only kinds of actor. *2026-12-02:* `commerce.actor` names who started the work, set from the session at the edge, such as `shopper:<ShopperId>` or `admin:<userId>`, and carried along with the correlation ID through subscriptions and replays, so `StockCommitted` says the shopper who paid. A periodic job, or a subscription handling a record with no actor, is its own origin, and a request with no session is a `visitor`. The correlation ID can't stand in for it, since a client may choose its own, while the actor comes from a session our server sealed. *2026-12-02:* a second header, `commerce.via`, names the subscription or job that wrote a record, if one did, so a cart's history can still tell the shopper's own changes from those a process made. The immediate actor alone was the alternative, with the origin found through the correlation ID.
 
 ## Out of scope
 
@@ -60,14 +84,6 @@ Nothing records who or what acted, which we'll want once there are users. The ac
 **Out of scope** · Storage
 
 Kafka is the store: every aggregate is saved as its events in its topic, and Kafka Streams keeps each one's current state in its stores, which Kafka backs up, with a copy on every node. The product search is in OpenSearch, as a read model that's built again from the products topic, never as a record of truth.
-
-### #3. Users and authentication
-
-**Out of scope** · HTTP
-
-Every cart is a guest cart, made by `POST /carts`, and its random ID, which the shop keeps in `localStorage`, is all that lets someone use it. When users come, a cart could be claimed by whoever signs in. `/admin` has no authentication, since this is a demonstration, and the server listens on all interfaces. `adminRoutes` keeps every admin route in one place for when that changes. `/internal`, where nodes send each other saves, has none either, so only the other nodes may be able to reach it, which `cluster/nginx.conf` sees to for the balancer.
-
-**Decisions.** *2026-11-09:* not yet, though authentication for `/admin` may come later. *2026-11-12:* shoppers get guest carts for now, rather than users.
 
 ### #4. Deleting products
 
@@ -88,6 +104,14 @@ The cart shows what changed about each product since it was added, worked out wh
 A checkout's total is its unit prices times its quantities, in USD.
 
 ## Known gaps
+
+### #115. Shoppers are never removed
+
+**Open** · Sales
+
+A visitor's first item makes them a `Shopper`, which holds the cart they're using. A cart left for 30 days expires and is removed from every node's copy, but its shopper isn't. Most visitors never come back, so the shoppers in every node's copy grow with every visitor who ever added something, which is what removing expired carts was meant to stop. Each is small, an ID, a cart ID and a version, but it's one for every visitor for good.
+
+A direction: when a cart expires, a process removes its shopper too, if the shopper still names that cart, as an anonymous shopper's session would have run out by then. A signed-in shopper may want keeping, once there are any, since their ID comes back. Removing one the way an expired cart is removed would keep their ID used, which is fine, since an anonymous shopper's ID is never made again.
 
 ### Seeding
 
@@ -141,7 +165,7 @@ The loser of a race to reserve finds the winner's checkout once it's recorded, b
 
 **Accepted** · Sales
 
-A cart left for 30 days expires, and it's removed from every node's copy. But the carts topic keeps its events, since Kafka can't drop one key's records, so the topic grows with every cart ever made. The task that saves carts also keeps that each expired cart's ID was used, so it can't be used again, which is one small value per expired cart. See [Guest carts](docs/design/domain.md#guest-carts-and-how-they-expire).
+A cart left for 30 days expires, and it's removed from every node's copy. But the carts topic keeps its events, since Kafka can't drop one key's records, so the topic grows with every cart ever made. The task that saves carts also keeps that each expired cart's ID was used, so it can't be used again, which is one small value per expired cart. See [How carts expire](docs/design/domain.md#how-carts-expire).
 
 **Direction.** If the topic's size mattered, carts could be written to a compacted topic as their whole state, rather than as events, at the cost of carts no longer being event sourced.
 

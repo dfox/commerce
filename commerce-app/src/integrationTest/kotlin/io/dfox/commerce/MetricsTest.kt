@@ -1,5 +1,6 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.seed.Fixtures
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.payments.PaymentMethod
@@ -52,6 +53,7 @@ class MetricsTest {
         OpenSearchIndex(OpenSearchConfig(OpenSearchTestServer.url, index = "test-${Uuid.random()}"), IndexedProductSearch.SORTS),
         S3TestServer.store(),
         port = freePort(),
+        sessionKey = testSessionKey,
         aggregates = StreamsAggregates(kafka, createTempDirectory("aggregates"), meters = meters),
         salesReport = StreamsProductSalesReport(kafka, createTempDirectory("product-sales"), meters = meters),
         meters = meters
@@ -102,12 +104,12 @@ class MetricsTest {
     /** Saves a cart, its checkout, an order and a payment, through the services as a route would */
     private suspend fun buyOneOfTheFirstProduct() {
         val dependencies = node.dependencies
-        val cartId = CartId.random()
-        dependencies.cartRepository.save(Cart.create(cartId, now())).unwrap()
+        val shopperId = ShopperId.random()
+        val _ = dependencies.cartService.createCart(shopperId).unwrap()
         val product = dependencies.seededProductId(Fixtures.products.first().sku)
-        val _ = dependencies.cartService.addItem(cartId, product, 1).unwrap()
-        val checkout = dependencies.checkoutService.start(cartId).unwrap().checkout
-        val _ = dependencies.checkoutService.complete(checkout.id, PaymentMethod(FakeProcessorRules.SUCCEEDS)).unwrap()
+        val _ = dependencies.cartService.addItem(shopperId, product, 1).unwrap()
+        val checkout = dependencies.checkoutService.start(shopperId).unwrap().checkout
+        val _ = dependencies.checkoutService.complete(shopperId, checkout.id, PaymentMethod(FakeProcessorRules.SUCCEEDS)).unwrap()
     }
 
     private fun get(url: String): HttpResponse<String> =

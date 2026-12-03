@@ -5,6 +5,7 @@ import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchConfig
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.catalog.photo.s3.S3Config
 import io.dfox.commerce.infrastructure.catalog.photo.s3.S3PhotoStore
+import io.dfox.commerce.http.SessionKey
 import io.dfox.commerce.http.configureRouting
 import io.dfox.commerce.http.configureSerialization
 import io.dfox.commerce.infrastructure.PeriodicJob
@@ -59,11 +60,15 @@ fun main(args: Array<String>) {
     val kafka = KafkaTopics.open(kafkaConfig, reset = false, meters)
 
     val port = System.getenv("COMMERCE_PORT")?.toInt() ?: DEFAULT_PORT
+    // No key in the repository to fall back to, since anyone who read it could make sessions
+    val sessionKey = SessionKey.parse(setting("COMMERCE_SESSION_KEY"))
+        ?: throw IllegalStateException("COMMERCE_SESSION_KEY must be at least ${SessionKey.MIN_BYTES} bytes, in base64.")
     val node = commerceNode(
         kafka,
         openSearch,
         photos,
         port,
+        sessionKey,
         aggregates = StreamsAggregates(kafkaConfig, meters = meters),
         salesReport = StreamsProductSalesReport(kafkaConfig, meters = meters),
         seed = Fixtures.seed + Catalog.load(),
@@ -150,6 +155,7 @@ class CommerceNode(
  * @param openSearch where the product search keeps products
  * @param photos where photos' files are kept
  * @param port where the server listens
+ * @param sessionKey the secret that seals shoppers' session cookies, which every node shares
  * @param aggregates what saves everything through Kafka Streams
  * @param salesReport what counts the sales on Kafka Streams
  * @param seed what the shop starts with the first time
@@ -164,6 +170,7 @@ fun commerceNode(
     openSearch: OpenSearchIndex,
     photos: S3PhotoStore,
     port: Int,
+    sessionKey: SessionKey,
     aggregates: StreamsAggregates,
     salesReport: StreamsProductSalesReport,
     seed: Seed = Fixtures.seed,
@@ -213,7 +220,8 @@ fun commerceNode(
             photoService = dependencies.photoService,
             showcaseService = dependencies.showcaseService,
             productFamilyService = dependencies.productFamilyService,
-            eventFeed = dependencies.eventFeed
+            eventFeed = dependencies.eventFeed,
+            sessionKey = sessionKey
         )
     }
     return CommerceNode(
@@ -234,7 +242,7 @@ fun commerceNode(
  * @throws IllegalStateException if it isn't set, since the application can't run without them
  */
 private fun setting(name: String): String =
-    System.getenv(name) ?: throw IllegalStateException("$name isn't set. ./start.sh starts Kafka, OpenSearch and SeaweedFS and sets it.")
+    System.getenv(name) ?: throw IllegalStateException("$name isn't set. ./start.sh starts Kafka, OpenSearch and SeaweedFS and sets it, with the rest.")
 
 private const val DEFAULT_PORT = 8080
 
@@ -250,6 +258,7 @@ private fun topicsOn(kafka: KafkaTopics): Topics =
         inventory = kafka.inventory,
         payments = kafka.payments,
         carts = kafka.carts,
+        shoppers = kafka.shoppers,
         checkouts = kafka.checkouts,
         orders = kafka.orders,
         products = kafka.products,

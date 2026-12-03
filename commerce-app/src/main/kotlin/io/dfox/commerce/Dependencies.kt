@@ -1,5 +1,7 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.sales.shopper.ShopperRepository
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.shopper.StreamsShopperRepository
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.composite.CompositeMeterRegistry
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
@@ -78,6 +80,7 @@ import kotlin.time.Duration.Companion.seconds
  * Streams, which each repository below is built on
  * @property salesReport the sales the admin reads, which keeps itself up to date from sales' log
  * @property cartRepository carts
+ * @property shopperRepository shoppers, and the cart each is using
  * @property productRepository products
  * @property attributeRepository attributes
  * @property productFamilyRepository families of products
@@ -103,6 +106,7 @@ class Dependencies(
     val aggregates: StreamsAggregates,
     val salesReport: ProductSalesReport,
     val cartRepository: CartRepository = StreamsCartRepository(aggregates),
+    val shopperRepository: ShopperRepository = StreamsShopperRepository(aggregates),
     val productRepository: ProductRepository = StreamsProductRepository(aggregates),
     val attributeRepository: AttributeRepository = StreamsAttributeRepository(aggregates),
     val productFamilyRepository: ProductFamilyRepository = StreamsProductFamilyRepository(aggregates),
@@ -140,6 +144,7 @@ class Dependencies(
     /** What shoppers do with their carts, and the carts' expiry */
     val cartService = CartService(
         cartRepository,
+        shopperRepository,
         productRepository,
         productFamilyRepository,
         attributeRepository,
@@ -152,6 +157,7 @@ class Dependencies(
     /** Checking carts out and paying for them, and the sweeps that finish or end checkouts */
     val checkoutService = CheckoutService(
         cartRepository,
+        shopperRepository,
         productRepository,
         inventory,
         checkoutRepository,

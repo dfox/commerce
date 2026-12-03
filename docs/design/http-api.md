@@ -12,17 +12,17 @@ The API serves two audiences: the shop, used by shoppers, and the admin page. He
 | `GET /products/facets` | The attributes the products that `q` matches have, each with its name in the request's language and how many listings have each value, taking the same `q` and `attribute` as `GET /products`. See [Narrowing by attributes](#narrowing-by-attributes). |
 | `GET /products/{id}` | One product as its own page shows it: its text, price, availability and photos, and its values for each attribute, with the attribute's name in the request's language. One in a family has the `family` too: its name and description, the attributes its products differ by with their values, and each product's values and how many are available. 404 for a product that doesn't exist. |
 | `GET /showcases/{name}` | A showcase's products in the order they show, each as `GET /products` gives a product that's in no family, with the showcase's version. The home page's is `home`. 404 for a name no showcase has. See [Showcases](domain.md#showcases). |
-| `POST /carts` | Make an empty cart for a new shopper, and return it with 201. See [Guest carts](domain.md#guest-carts-and-how-they-expire). |
-| `GET /cart/{id}` | The cart with product details and photos, or 404 for an unknown or expired cart |
+| `POST /cart` | Give the shopper a cart and return it: the one they have, or a new, empty one. A visitor with no session becomes an anonymous shopper, and gets one. See [Sessions](#sessions) and [Shoppers and their carts](domain.md#shoppers-and-their-carts). |
+| `GET /cart` | The shopper's cart with product details and photos, or 404 if they have none, which includes a visitor with no session and a cart that expired |
 | `GET /photos/{id}` | A photo's file, with its type, or 404. A photo never changes, so it's sent with `Cache-Control: public, max-age=31536000, immutable`. See [Photos](#photos). |
-| `POST /cart/{id}/items` | Add a product, summing with any existing quantity |
-| `PATCH /cart/{id}/items/{productId}` | Set an absolute quantity |
-| `POST /cart/{id}/items/{productId}/acknowledge` | Stop showing the product's changes up to the `productVersion` in the body |
-| `DELETE /cart/{id}/items/{productId}` | Remove a line. Repeating it returns 404. |
-| `POST /cart/{id}/checkout` | Start a checkout, or return the active one |
-| `GET /cart/{id}/checkout` | The active checkout, 204 if the cart has none, or 404 for an unknown cart |
-| `POST /checkout/{id}/complete` | Complete, paying with the `paymentMethod` token in the body. Safe to retry. |
-| `POST /checkout/{id}/cancel` | Cancel. Safe to retry. |
+| `POST /cart/items` | Add a product to the shopper's cart, summing with any existing quantity |
+| `PATCH /cart/items/{productId}` | Set an absolute quantity |
+| `POST /cart/items/{productId}/acknowledge` | Stop showing the product's changes up to the `productVersion` in the body |
+| `DELETE /cart/items/{productId}` | Remove a line. Repeating it returns 404. |
+| `POST /cart/checkout` | Start a checkout of the shopper's cart, or return the active one |
+| `GET /cart/checkout` | The active checkout, 204 if the cart has none, or 404 if the shopper has no cart |
+| `POST /checkout/{id}/complete` | Complete, paying with the `paymentMethod` token in the body. Safe to retry. 404 for a checkout that isn't of the shopper's cart. |
+| `POST /checkout/{id}/cancel` | Cancel. Safe to retry. 404 for a checkout that isn't of the shopper's cart. |
 | `GET /events` | SSE stream of domain events. See [Events](events.md#the-event-stream-over-sse). |
 | `GET /admin/revenue` | SSE stream of the money made from orders |
 | `GET /admin/orders` | A page of orders, newest first, each with its returns |
@@ -118,6 +118,18 @@ A product's field problems are each a `FieldProblem` with a dotted path, a code 
 Every product the API returns, in the shop's list, a cart or the admin page, has its `photos` in the order they show, each as `{"id":…,"url":"/photos/…","alt":"Ceramic Pour-Over Coffee Dripper"}`. The first is the one a list shows, and a product can have none. The `alt` is the product's name in the request's language, since a photo carries no text of its own. An order's line has the product's main photo from when it was placed, as `photo`, which is null if it had none.
 
 Adding a photo takes two requests. The file goes first, to `POST /admin/photos`, as the request's body, and gets an ID. Then the product adds it with `POST /admin/products/{id}/photos`, which, like any change to a product, sends the version that was read. Keeping the file out of the product's change means a product's events only ever hold IDs, as [Photos](domain.md#photos) explains. The server reads no more of an upload than a photo may be, so a huge one can't fill its memory.
+
+## Sessions
+
+The cart routes don't name a cart. A cart belongs to a shopper, and the server finds the shopper from their session, so two shoppers asking for `/cart` get their own carts, and nobody can reach another's by guessing an ID.
+
+The session is a cookie, `commerce-shopper`, holding the shopper's ID and when the session stops working. It's sealed: encrypted and signed with a key every node shares, from `COMMERCE_SESSION_KEY`, so a browser can neither read it nor change it, and any node can open one that another made. A changed cookie fails its seal and counts as no session at all. The expiry is inside the cookie as well as on it, since a copied cookie would otherwise last for good. A session lasts 30 days, as long as a cart left alone does, and every request that uses it starts the 30 days again.
+
+The cookie is `HttpOnly`, so the page's scripts can't read it, and `SameSite=Lax`, so another site's form can't post to the shop as the shopper. The pages and the API share an origin, so the browser sends it with every request, the event stream's included.
+
+Only `POST /cart` starts a session. A visitor who only browses gets no cookie, so a crawler doesn't make a shopper for every page it reads. A request to the other cart and checkout routes without a session is answered with 404, as for a shopper with no cart.
+
+A node won't start without `COMMERCE_SESSION_KEY`, and there's no key in the repository to fall back to, since anyone who read it could make sessions. `./start.sh` and `./start-cluster.sh` make a random one for the run when it isn't set, so restarting them signs every shopper out, unless you set it yourself. It's at least 32 bytes in base64, such as `openssl rand -base64 32` gives, and the keys that encrypt and sign are each made from it, so neither is used for both.
 
 ## Correlation IDs
 

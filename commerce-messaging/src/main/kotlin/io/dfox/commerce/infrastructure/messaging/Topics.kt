@@ -14,6 +14,7 @@ import io.dfox.commerce.domain.sales.cart.CartEvent
 import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
 import io.dfox.commerce.domain.sales.order.OrderEvent
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.domain.sales.shopper.ShopperEvent
 
 /**
  * Every topic on the broker, as the rest of the application uses them.
@@ -27,6 +28,7 @@ import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
  * @property inventory the inventory context's integration events
  * @property payments the payments context's integration events
  * @property carts the carts' events
+ * @property shoppers the shoppers' events
  * @property checkouts the checkouts' events
  * @property orders the orders' events
  * @property products the products' events
@@ -45,6 +47,7 @@ class Topics(
     val inventory: EventLog<InventoryIntegrationEvent>,
     val payments: EventLog<PaymentsIntegrationEvent>,
     val carts: EventLog<CartEvent>,
+    val shoppers: EventLog<ShopperEvent>,
     val checkouts: EventLog<CheckoutEvent>,
     val orders: EventLog<OrderEvent>,
     val products: EventLog<ProductEvent>,
@@ -65,6 +68,7 @@ class Topics(
             inventory,
             payments,
             carts,
+            shoppers,
             checkouts,
             orders,
             products,

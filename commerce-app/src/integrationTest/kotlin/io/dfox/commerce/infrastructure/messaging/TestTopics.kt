@@ -13,6 +13,7 @@ fun TestServers.topics(sweeper: Sweeper = SoleSweeper, sales: EventLog<SalesInte
         inventory = log(TopicSpecs.inventory),
         payments = log(TopicSpecs.payments),
         carts = log(TopicSpecs.carts),
+        shoppers = log(TopicSpecs.shoppers),
         checkouts = log(TopicSpecs.checkouts),
         orders = log(TopicSpecs.orders),
         products = log(TopicSpecs.products),

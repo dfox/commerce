@@ -4,10 +4,10 @@ import { fetchCart } from "../cart/cartApi";
 import type { Cart } from "../cart/types";
 import type { Checkout } from "./types";
 
-/** The cart's active checkout, or null if it doesn't have one */
-export async function fetchCheckout(cartId: string, signal?: AbortSignal): Promise<Checkout | null> {
-  const response = await apiFetch(`/cart/${cartId}/checkout`, { signal });
-  if (response.status === 204) {
+/** The cart's active checkout, or null if it doesn't have one, or there's no cart */
+export async function fetchCheckout(signal?: AbortSignal): Promise<Checkout | null> {
+  const response = await apiFetch("/cart/checkout", { signal });
+  if (response.status === 204 || response.status === 404) {
     return null;
   }
   if (!response.ok) {
@@ -16,14 +16,13 @@ export async function fetchCheckout(cartId: string, signal?: AbortSignal): Promi
   return response.json();
 }
 
-/** The checkout is found from the cart, which may be a new one, so the cart comes first */
+/** The shopper's cart and its checkout, read together, since the page shows both */
 export async function fetchCartAndCheckout(signal?: AbortSignal): Promise<[Cart, Checkout | null]> {
-  const cart = await fetchCart(signal);
-  return [cart, await fetchCheckout(cart.id, signal)];
+  return Promise.all([fetchCart(signal), fetchCheckout(signal)]);
 }
 
-export async function startCheckout(cartId: string): Promise<void> {
-  const response = await apiFetch(`/cart/${cartId}/checkout`, { method: "POST" });
+export async function startCheckout(): Promise<void> {
+  const response = await apiFetch("/cart/checkout", { method: "POST" });
   if (!response.ok) {
     throw await responseError(response, i18n.t("errors.startCheckout"));
   }

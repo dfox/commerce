@@ -38,6 +38,10 @@ The sales report's topology, which counts sales, and how the report is keyed and
 
 How carts are saved, and their repository.
 
+# Package io.dfox.commerce.infrastructure.messaging.kafka.sales.shopper
+
+How shoppers are saved, and their repository.
+
 # Package io.dfox.commerce.infrastructure.messaging.kafka.sales.checkout
 
 How checkouts are saved, and their repository.

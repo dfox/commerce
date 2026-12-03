@@ -2,6 +2,7 @@ package io.dfox.commerce.domain.sales.cart
 
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
@@ -9,10 +10,10 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 /**
- * A shopper's basket of products, before they check out. Every cart is a guest cart, known only by
- * its random ID.
+ * A shopper's basket of products, before they check out.
  *
  * @property id the cart's ID
+ * @property owner the shopper it belongs to
  * @property version the sequence number of its latest event
  * @property items what's in it, in the order it was added
  * @property updatedAt when its latest event happened, so how long it's been left for
@@ -20,6 +21,7 @@ import kotlin.time.Instant
  */
 class Cart private constructor(
     val id: CartId,
+    val owner: ShopperId,
     val version: Int,
     val items: List<CartItem>,
     val updatedAt: Instant,
@@ -45,11 +47,12 @@ class Cart private constructor(
          * Makes a new, empty cart.
          *
          * @param id the cart's ID
+         * @param owner the shopper it belongs to
          * @param createdAt when it was made
          * @return the event that makes it, for the repository to save
          */
-        fun create(id: CartId, createdAt: Instant): CartCreated =
-            CartCreated(id, createdAt)
+        fun create(id: CartId, owner: ShopperId, createdAt: Instant): CartCreated =
+            CartCreated(id, owner, createdAt)
 
         /**
          * Turns a cart's creation into the cart.
@@ -58,17 +61,18 @@ class Cart private constructor(
          * @return the empty cart it makes
          */
         fun applyCreate(event: CartCreated): Cart =
-            Cart(event.id, version = 0, items = emptyList(), updatedAt = event.createdAt)
+            Cart(event.id, event.owner, version = 0, items = emptyList(), updatedAt = event.createdAt)
 
         /**
          * Makes a new, empty cart without its event, for when only the cart is needed.
          *
          * @param id the cart's ID
+         * @param owner the shopper it belongs to
          * @param createdAt when it was made
          * @return the empty cart
          */
-        fun applyCreate(id: CartId, createdAt: Instant): Cart =
-            applyCreate(create(id, createdAt))
+        fun applyCreate(id: CartId, owner: ShopperId, createdAt: Instant): Cart =
+            applyCreate(create(id, owner, createdAt))
 
         /**
          * Rebuilds a cart from its events, which is how a past version is loaded.
@@ -95,6 +99,7 @@ class Cart private constructor(
          * events.
          *
          * @param id the cart's ID
+         * @param owner the shopper it belongs to
          * @param version the sequence number of its latest event
          * @param items what's in it
          * @param updatedAt when its latest event happened
@@ -105,6 +110,7 @@ class Cart private constructor(
          */
         fun restore(
             id: CartId,
+            owner: ShopperId,
             version: Int,
             items: List<StoredItem>,
             updatedAt: Instant,
@@ -118,6 +124,7 @@ class Cart private constructor(
             }
             return Cart(
                 id,
+                owner,
                 version,
                 items = items.map { item ->
                     CartItem.create(
@@ -183,6 +190,7 @@ class Cart private constructor(
                 }
                 Cart(
                     id,
+                    owner,
                     version = version + 1,
                     items,
                     updatedAt = event.createdAt,
@@ -191,11 +199,11 @@ class Cart private constructor(
             }
             is CartCheckoutEnded -> {
                 checkEventCheckout(event.checkoutId)
-                Cart(id, version + 1, items, updatedAt = event.createdAt)
+                Cart(id, owner, version + 1, items, updatedAt = event.createdAt)
             }
             is CartCheckedOut -> {
                 checkEventCheckout(event.checkoutId)
-                Cart(id, version + 1, emptyList(), updatedAt = event.createdAt)
+                Cart(id, owner, version + 1, emptyList(), updatedAt = event.createdAt)
             }
             is CartCreated ->
                 throw IllegalStateException("Cannot apply CartCreated to existing cart")
@@ -224,6 +232,7 @@ class Cart private constructor(
         }
         return Cart(
             id,
+            owner,
             version = version + 1,
             items = items + CartItem.create(
                 productId = event.productId,
@@ -240,6 +249,7 @@ class Cart private constructor(
         checkEventItemExists(event.productId)
         return Cart(
             id,
+            owner,
             version = version + 1,
             items = items.filterNot { item ->
                 item.productId == event.productId
@@ -254,6 +264,7 @@ class Cart private constructor(
         checkEventItemExists(event.productId)
         return Cart(
             id,
+            owner,
             version = version + 1,
             items = items.map { item ->
                 if (item.productId == event.productId) {
@@ -284,6 +295,7 @@ class Cart private constructor(
         }
         return Cart(
             id,
+            owner,
             version = version + 1,
             items = items.map { item ->
                 if (item.productId == event.productId) {

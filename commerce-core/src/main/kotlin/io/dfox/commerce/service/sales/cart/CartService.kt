@@ -3,12 +3,17 @@ package io.dfox.commerce.service.sales.cart
 import com.github.michaelbull.result.*
 import io.dfox.commerce.service.sales.cart.CartServiceError.CartExpiryFailed
 import io.dfox.commerce.service.sales.cart.CartServiceError.CartRefused
+import io.dfox.commerce.service.sales.cart.CartServiceError.NoCart
+import io.dfox.commerce.service.sales.cart.CartServiceError.ShopperRefused
 import io.dfox.commerce.service.sales.cart.CartServiceError.InsufficientStock
 import io.dfox.commerce.service.sales.cart.CartServiceError.ProductNotFound
 import io.dfox.commerce.service.sales.cart.CartServiceError.ProductVersionNotFound
 import io.dfox.commerce.service.sales.cart.CartServiceError.ProductsNotFound
 import io.dfox.commerce.domain.sales.cart.*
 import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
+import io.dfox.commerce.domain.sales.shopper.Shopper
+import io.dfox.commerce.domain.sales.shopper.ShopperId
+import io.dfox.commerce.domain.sales.shopper.ShopperRepository
 import io.dfox.commerce.domain.inventory.*
 import io.dfox.commerce.service.inventory.Inventory
 import io.dfox.commerce.domain.catalog.product.*
@@ -41,6 +46,7 @@ import io.dfox.commerce.service.sales.checkout.releaseEndedCheckout
  * a method returns is also reported to [serviceLog].
  *
  * @param cartRepository where carts are saved
+ * @param shopperRepository the shoppers, through whom each request finds its cart
  * @param productRepository the catalog's products
  * @param productFamilyRepository the catalog's families, so a family is listed once
  * @param attributeRepository the catalog's attributes, which name the facets and a family's options
@@ -53,6 +59,7 @@ import io.dfox.commerce.service.sales.checkout.releaseEndedCheckout
  */
 class CartService(
     private val cartRepository: CartRepository,
+    private val shopperRepository: ShopperRepository,
     private val productRepository: ProductRepository,
     private val productFamilyRepository: ProductFamilyRepository,
     private val attributeRepository: AttributeRepository,
@@ -190,32 +197,52 @@ class CartService(
     }
 
     /**
-     * Makes an empty cart for a new shopper. Its ID is random, so only whoever is given it can
-     * find the cart again.
+     * Gives a shopper a cart, if they don't have one. Making one is a process of two saves, the
+     * cart and then the shopper, so a shopper who makes two at once ends up with one of them, and
+     * the other is left for the expiry to reap.
      *
-     * @return the new cart, or a [CartServiceError] saying why it couldn't be made
+     * @param shopperId the shopper
+     * @return the shopper's cart, which is the one they had if it's still there, or a
+     * [CartServiceError] saying why it couldn't be made
      */
-    suspend fun createCart(): Result<CartView, CartServiceError> {
-        val created = Cart.create(CartId.random(), clock())
-        return cartRepository.save(created)
-            .mapError(::CartRefused)
-            .andThen { viewOf(Cart.applyCreate(created)) }
-            .publishError()
-    }
-
-    /**
-     * Finds a cart, with its products as they are now and what's changed about each since it was
-     * added.
-     *
-     * @param cartId the cart's ID
-     * @return the cart, or a [CartServiceError] saying why it can't be shown, such as
-     * [CartNotFound] inside [CartServiceError.CartRefused] for one that doesn't exist or expired
-     */
-    suspend fun findCart(cartId: CartId): Result<CartView, CartServiceError> =
-        cartRepository.findCart(cartId)
-            .toResultOr { CartRefused(CartNotFound(cartId)) }
+    suspend fun createCart(shopperId: ShopperId): Result<CartView, CartServiceError> =
+        (findCartOf(shopperId)?.let { Ok(it) } ?: startCart(shopperId))
             .andThen { cart -> viewOf(cart) }
             .publishError()
+
+    /** A new cart for [shopperId], saved and then made theirs */
+    private suspend fun startCart(shopperId: ShopperId): Result<Cart, CartServiceError> {
+        val at = clock()
+        val created = Cart.create(CartId.random(), shopperId, at)
+        return cartRepository.save(created)
+            .mapError(::CartRefused)
+            .andThen { giveCart(shopperId, created.id, at) }
+            .map { Cart.applyCreate(created) }
+    }
+
+    /** Makes [cartId] the shopper's cart, making the shopper if this is their first */
+    private suspend fun giveCart(shopperId: ShopperId, cartId: CartId, at: Instant): Result<Unit, CartServiceError> =
+        (shopperRepository.findShopper(shopperId)?.changeCart(cartId, at) ?: Ok(Shopper.create(shopperId, cartId, at)))
+            .andThen { event -> shopperRepository.save(event) }
+            .mapError(::ShopperRefused)
+
+    /**
+     * Finds a shopper's cart, with its products as they are now and what's changed about each since
+     * it was added.
+     *
+     * @param shopperId the shopper
+     * @return the cart, or a [CartServiceError] saying why it can't be shown, such as
+     * [CartServiceError.NoCart] for a shopper who has none, or whose cart expired
+     */
+    suspend fun findCart(shopperId: ShopperId): Result<CartView, CartServiceError> =
+        findCartOf(shopperId)
+            .toResultOr { NoCart(shopperId) }
+            .andThen { cart -> viewOf(cart) }
+            .publishError()
+
+    /** The shopper's cart, or null if they have none, or it expired */
+    private suspend fun findCartOf(shopperId: ShopperId): Cart? =
+        shopperRepository.findShopper(shopperId)?.let { shopper -> cartRepository.findCart(shopper.cartId) }
 
     /**
      * Puts some of a product in a cart, or adds to the item if it's already there, if there's
@@ -223,17 +250,17 @@ class CartService(
      * later. An unknown product is reported after the cart is found but before the cart's own
      * checks, since the cart needs its version to handle the command.
      *
-     * @param cartId the cart's ID
+     * @param shopperId the shopper whose cart it is
      * @param productId the product
      * @param quantity how many to add
      * @return the cart after the change, or a [CartServiceError] saying why it can't
      */
     suspend fun addItem(
-        cartId: CartId,
+        shopperId: ShopperId,
         productId: ProductId,
         quantity: Int
     ): Result<CartView, CartServiceError> =
-        changeCart(cartId) { cart ->
+        changeCart(shopperId) { cart ->
             productRepository.findById(productId)
                 .toResultOr { ProductNotFound(productId) }
                 .andThen { product ->
@@ -249,47 +276,47 @@ class CartService(
     /**
      * Sets how many of a product a cart holds, if there's enough stock for an increase.
      *
-     * @param cartId the cart's ID
+     * @param shopperId the shopper whose cart it is
      * @param productId the item's product
      * @param quantity how many it should hold
      * @return the cart after the change, or a [CartServiceError] saying why it can't
      */
     suspend fun changeItemQuantity(
-        cartId: CartId,
+        shopperId: ShopperId,
         productId: ProductId,
         quantity: Int
     ): Result<CartView, CartServiceError> =
-        changeCart(cartId) { cart -> cart.updateQuantity(productId, quantity, clock()).mapError(::CartRefused) }
+        changeCart(shopperId) { cart -> cart.updateQuantity(productId, quantity, clock()).mapError(::CartRefused) }
 
     /**
      * Takes a product out of a cart.
      *
-     * @param cartId the cart's ID
+     * @param shopperId the shopper whose cart it is
      * @param productId the item's product
      * @return the cart after the change, or a [CartServiceError] saying why it can't
      */
     suspend fun removeItem(
-        cartId: CartId,
+        shopperId: ShopperId,
         productId: ProductId
     ): Result<CartView, CartServiceError> =
-        changeCart(cartId) { cart -> cart.removeItem(productId, clock()).mapError(::CartRefused) }
+        changeCart(shopperId) { cart -> cart.removeItem(productId, clock()).mapError(::CartRefused) }
 
     /**
      * Records that the shopper has seen what changed in an item's product, so the cart stops
      * showing those changes.
      *
-     * @param cartId the cart's ID
+     * @param shopperId the shopper whose cart it is
      * @param productId the item's product
      * @param productVersion the version the shopper was shown, rather than the latest, so a change
      * made since then is still shown
      * @return the cart after the change, or a [CartServiceError] saying why it can't
      */
     suspend fun acknowledgeChanges(
-        cartId: CartId,
+        shopperId: ShopperId,
         productId: ProductId,
         productVersion: Int
     ): Result<CartView, CartServiceError> =
-        changeCart(cartId) { cart ->
+        changeCart(shopperId) { cart ->
             checkVersionExists(productId, productVersion)
                 .andThen { cart.changeProductVersion(productId, productVersion, clock()).mapError(::CartRefused) }
         }
@@ -343,10 +370,10 @@ class CartService(
 
     /** The view is built after the change is saved, so failing to build it doesn't undo the change */
     private suspend fun changeCart(
-        cartId: CartId,
+        shopperId: ShopperId,
         change: suspend (cart: Cart) -> Result<CartEvent, CartServiceError>
     ): Result<CartView, CartServiceError> =
-        tryToChangeCart(cartId, change).andThen { cart -> viewOf(cart) }.publishError()
+        tryToChangeCart(shopperId, change).andThen { cart -> viewOf(cart) }.publishError()
 
     /** Reports the error, if there is one, to the service log */
     private suspend fun <T> Result<T, CartServiceError>.publishError(): Result<T, CartServiceError> =
@@ -354,11 +381,11 @@ class CartService(
 
     /** The cart itself refuses a change while a checkout holds it, and its version makes that atomic */
     private suspend fun tryToChangeCart(
-        cartId: CartId,
+        shopperId: ShopperId,
         change: suspend (cart: Cart) -> Result<CartEvent, CartServiceError>
     ): Result<Cart, CartServiceError> =
-        cartRepository.findCart(cartId)
-            .toResultOr { CartRefused(CartNotFound(cartId)) }
+        findCartOf(shopperId)
+            .toResultOr { NoCart(shopperId) }
             .andThen { found ->
                 releaseEndedCheckout(
                     cart = found,

@@ -2,59 +2,15 @@
   "type" : "record",
   "name" : "Cart",
   "namespace" : "io.dfox.commerce.avro.stored",
-  "doc" : "checkoutId is the checkout holding the cart, if one is",
-  "fields" : [ {
-    "name" : "cartId",
-    "type" : {
-      "type" : "string",
-      "logicalType" : "uuid"
-    }
-  }, {
-    "name" : "version",
-    "type" : "int"
-  }, {
-    "name" : "items",
-    "type" : {
-      "type" : "array",
-      "items" : {
-        "type" : "record",
-        "name" : "CartItem",
-        "fields" : [ {
-          "name" : "productId",
-          "type" : {
-            "type" : "string",
-            "logicalType" : "uuid"
-          }
-        }, {
-          "name" : "productVersion",
-          "type" : "int"
-        }, {
-          "name" : "quantity",
-          "type" : "int"
-        }, {
-          "name" : "updatedAt",
-          "type" : {
-            "type" : "long",
-            "logicalType" : "timestamp-nanos"
-          }
-        } ]
-      }
-    }
-  }, {
-    "name" : "checkoutId",
-    "type" : [ "null", {
-      "type" : "string",
-      "logicalType" : "uuid"
-    } ],
-    "default" : null
-  } ]
-}, {
-  "type" : "record",
-  "name" : "Cart",
-  "namespace" : "io.dfox.commerce.avro.stored",
   "doc" : "checkoutId is the checkout holding the cart, if one is. updatedAt is when its latest event\nhappened, which a cart stored before it was recorded reads as the epoch",
   "fields" : [ {
     "name" : "cartId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "owner",
     "type" : {
       "type" : "string",
       "logicalType" : "uuid"

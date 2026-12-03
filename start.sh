@@ -5,7 +5,9 @@
 # everything is saved, so a restart carries on from where the last run left off, with Kafka Streams
 # rebuilding its stores from their changelogs. Run ./reset.sh first to start afresh, or
 # `docker compose down -v` to delete Kafka's data. With --telemetry, it also starts Prometheus and
-# Grafana, which shows the server's metrics on http://localhost:3000.
+# Grafana, which shows the server's metrics on http://localhost:3000. Shoppers' sessions are sealed
+# with COMMERCE_SESSION_KEY, and a key is made for this run if it isn't set, so set it to keep
+# sessions across restarts.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -36,7 +38,10 @@ wait_for "OpenSearch on localhost:9200" opensearch curl -sf localhost:9200/_clus
 # Inside the container localhost is IPv6 first, and SeaweedFS listens only on IPv4
 wait_for "SeaweedFS on localhost:8333" seaweedfs nc -z 127.0.0.1 8333
 
+# 32 random bytes, which is as many as the server needs
+: "${COMMERCE_SESSION_KEY:=$(openssl rand -base64 32)}"
+
 exec env KAFKA_BOOTSTRAP_SERVERS=localhost:9092 OPENSEARCH_URL=http://localhost:9200 \
   S3_URL=http://localhost:8333 S3_ACCESS_KEY=commerce S3_SECRET_KEY=commerce-secret \
-  COMMERCE_GENERATED_IMAGES="$PWD/generated-images" \
+  COMMERCE_GENERATED_IMAGES="$PWD/generated-images" COMMERCE_SESSION_KEY="$COMMERCE_SESSION_KEY" \
   ./gradlew :commerce-app:run

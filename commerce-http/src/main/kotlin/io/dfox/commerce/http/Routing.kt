@@ -46,6 +46,8 @@ import io.ktor.server.routing.*
 import io.ktor.server.sse.*
 import io.ktor.server.util.*
 import java.util.Locale
+import io.dfox.commerce.service.now
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /**
@@ -185,6 +187,8 @@ internal fun RoutingCall.productFilter(): Result<ProductFilter, ApiError.Invalid
  * @param showcaseService for showcases
  * @param productFamilyService for families of products
  * @param eventFeed the domain's events, for the event log
+ * @param sessionKey the secret that seals shoppers' session cookies
+ * @param clock the time sessions' expiries are judged by, which tests set
  */
 fun Application.configureRouting(
     cartService: CartService,
@@ -196,9 +200,12 @@ fun Application.configureRouting(
     photoService: PhotoService,
     showcaseService: ShowcaseService,
     productFamilyService: ProductFamilyService,
-    eventFeed: DomainEventFeed
+    eventFeed: DomainEventFeed,
+    sessionKey: SessionKey,
+    clock: () -> Instant = ::now
 ) {
     install(SSE)
+    configureSessions(sessionKey, clock)
 
     routing {
         staticResources("/", "static")

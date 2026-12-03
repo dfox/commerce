@@ -5,6 +5,8 @@ protocol Carts {
     record CartCreated {
         uuid cartId;
         @logicalType("timestamp-nanos") long createdAt;
+        /** The shopper it belongs to */
+        uuid owner;
     }
 
     record CartItemAdded {

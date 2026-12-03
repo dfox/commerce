@@ -1,5 +1,8 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.shopper.StreamsShopperRepository
+import io.dfox.commerce.domain.sales.shopper.Shopper
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Money
 import io.dfox.commerce.domain.catalog.attribute.Attribute
@@ -85,8 +88,9 @@ class StreamsRepositoryRepliesTest {
     }
 
     @Test
-    fun `a cart, checkout, order, attribute, family or dead letter given a reply its saves never get is a bug`() {
-        assertBugs(neverToAProposal) { StreamsCartRepository(aggregates).save(Cart.create(CartId.random(), at)) }
+    fun `a cart, shopper, checkout, order, attribute, family or dead letter given a reply its saves never get is a bug`() {
+        assertBugs(neverToAProposal) { StreamsCartRepository(aggregates).save(Cart.create(CartId.random(), ShopperId.random(), at)) }
+        assertBugs(neverToAProposal) { StreamsShopperRepository(aggregates).save(Shopper.create(ShopperId.random(), CartId.random(), at)) }
         assertBugs(neverToAProposal) { StreamsCheckoutRepository(aggregates).save(CheckoutCompletionBegan(CheckoutId.random(), 1, at)) }
         assertBugs(neverToAProposal) { StreamsOrderRepository(aggregates).save(ReturnRefundFailed(OrderId.random(), 1, at, ReturnId.random())) }
         assertBugs(neverToAProposal) {

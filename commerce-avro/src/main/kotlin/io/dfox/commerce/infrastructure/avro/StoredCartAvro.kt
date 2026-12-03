@@ -6,6 +6,7 @@ import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.stored.Cart as AvroCart
@@ -17,6 +18,7 @@ object StoredCartAvro : StoredMapping<Cart> {
     override fun toAvro(value: Cart): SpecificRecord =
         AvroCart.newBuilder()
             .setCartId(value.id.value.toAvro())
+            .setOwner(value.owner.value.toAvro())
             .setVersion(value.version)
             .setItems(value.items.map { item ->
                 AvroCartItem.newBuilder()
@@ -35,6 +37,7 @@ object StoredCartAvro : StoredMapping<Cart> {
             is AvroCart -> Ok(
                 Cart.restore(
                     id = CartId(record.cartId.toUuid()),
+                    owner = ShopperId(record.owner.toUuid()),
                     version = record.version,
                     items = record.items.map { item ->
                         Cart.StoredItem(

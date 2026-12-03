@@ -2,6 +2,7 @@ package io.dfox.commerce.domain.sales.cart
 
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import kotlin.time.Instant
 import io.dfox.commerce.domain.DomainEvent
 
@@ -17,20 +18,26 @@ sealed interface CartEvent : DomainEvent {
     val sequenceNumber: Int
 }
 
-/** A cart was made, empty */
+/**
+ * A cart was made, empty.
+ *
+ * @property owner the shopper it belongs to
+ */
 @ConsistentCopyVisibility
 data class CartCreated private constructor (
     override val id: CartId,
     override val sequenceNumber: Int,
-    override val createdAt: Instant
+    override val createdAt: Instant,
+    val owner: ShopperId
 ): CartEvent {
     /**
      * Makes the event, which is always a cart's first.
      *
      * @param id the new cart's ID
+     * @param owner the shopper it belongs to
      * @param createdAt when it was made
      */
-    constructor(id: CartId, createdAt: Instant): this(id, 0, createdAt)
+    constructor(id: CartId, owner: ShopperId, createdAt: Instant): this(id, 0, createdAt, owner)
 }
 
 /**

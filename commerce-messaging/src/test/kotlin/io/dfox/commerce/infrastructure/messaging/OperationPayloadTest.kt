@@ -90,6 +90,8 @@ import io.dfox.commerce.domain.payments.RefundRepositoryError
 import io.dfox.commerce.domain.sales.cart.CartAlreadyExists
 import io.dfox.commerce.domain.sales.cart.CartError
 import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.shopper.ShopperId
+import io.dfox.commerce.domain.sales.shopper.ShopperVersionConflict
 import io.dfox.commerce.domain.sales.cart.CartNotExpired
 import io.dfox.commerce.domain.sales.cart.CartNotFound
 import io.dfox.commerce.domain.sales.cart.CartVersionConflict
@@ -184,6 +186,7 @@ class OperationPayloadTest {
 
     private val at = Instant.parse("2026-01-01T12:00:00Z")
     private val productId = ProductId.random()
+    private val shopperId = ShopperId.random()
     private val cartId = CartId.random()
     private val checkoutId = CheckoutId.random()
     private val orderId = OrderId.random()
@@ -385,6 +388,8 @@ class OperationPayloadTest {
             CartServiceError::class,
             listOf(
                 CartServiceError.CartRefused(CartNotFound(cartId)),
+                CartServiceError.ShopperRefused(ShopperVersionConflict(shopperId, currentVersion = 2, sequenceNumber = 2)),
+                CartServiceError.NoCart(shopperId),
                 CartServiceError.ProductNotFound(productId),
                 CartServiceError.ProductVersionNotFound(productId, productVersion = 3),
                 CartServiceError.InsufficientStock(listOf(shortage)),
@@ -396,6 +401,7 @@ class OperationPayloadTest {
             CheckoutServiceError::class,
             listOf(
                 CheckoutServiceError.CartRefused(CartNotFound(cartId)),
+                CheckoutServiceError.NoCart(shopperId),
                 CheckoutServiceError.CheckoutRefused(CheckoutNotFound(checkoutId)),
                 CheckoutServiceError.PaymentRefused(PaymentUnavailable),
                 CheckoutServiceError.CartEmpty(cartId),

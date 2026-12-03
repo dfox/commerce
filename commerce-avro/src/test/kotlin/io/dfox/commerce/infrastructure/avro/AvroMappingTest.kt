@@ -1,5 +1,9 @@
 package io.dfox.commerce.infrastructure.avro
 
+import io.dfox.commerce.domain.sales.shopper.ShopperEvent
+import io.dfox.commerce.domain.sales.shopper.ShopperCreated
+import io.dfox.commerce.domain.sales.shopper.ShopperCartChanged
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.domain.catalog.family.FamilyProduct
 import io.dfox.commerce.domain.catalog.family.ProductFamilyAttributesChanged
 import io.dfox.commerce.domain.catalog.family.ProductFamilyValuesChanged
@@ -208,7 +212,7 @@ class AvroMappingTest {
             CartAvro,
             CartEvent::class,
             listOf(
-                CartCreated(cartId, at),
+                CartCreated(cartId, ShopperId.random(), at),
                 CartItemAdded(cartId, sequenceNumber = 1, createdAt = at, productId, productVersion = 2, quantity = 3),
                 CartItemQuantityUpdated(cartId, sequenceNumber = 2, createdAt = at, productId, quantity = 4),
                 CartItemProductVersionChanged(cartId, sequenceNumber = 3, createdAt = at, productId, productVersion = 3),
@@ -217,6 +221,20 @@ class AvroMappingTest {
                 CartCheckoutEnded(cartId, sequenceNumber = 6, createdAt = at, checkoutId),
                 CartCheckedOut(cartId, sequenceNumber = 7, createdAt = at, checkoutId),
                 CartExpired(cartId, sequenceNumber = 8, createdAt = at)
+            )
+        )
+    }
+
+    @Test
+    fun `reads back every shopper event`() {
+        val shopperId = ShopperId.random()
+
+        assertReadsBack(
+            ShopperAvro,
+            ShopperEvent::class,
+            listOf(
+                ShopperCreated(shopperId, createdAt = at, cartId),
+                ShopperCartChanged(shopperId, sequenceNumber = 1, createdAt = at, CartId.random())
             )
         )
     }

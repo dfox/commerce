@@ -69,13 +69,23 @@ The events come from the topics, through `EntityEvents`, rather than from the re
 
 Reading the topic shows what the copies have thrown away. An expired cart's events are removed from every node's copy, but its topic keeps them, so its log is still there. A cart that expires is removed rather than changed, so `Cart.replay` gives nothing at its `CartExpired`, and the page says nothing is left of it there. Stock isn't one of the kinds, since its ledger grows with every sale and a late version would replay all of it. The entity log page shows it, as [Frontend](frontend.md#entity-log) describes.
 
-## Guest carts, and how they expire
+## Shoppers and their carts
 
-There are no users yet, but each shopper still needs a cart of their own. So every cart is a guest cart. The first time the shop opens in a browser, it asks for a new cart with `POST /carts` and keeps the cart's ID in `localStorage`. The ID is a random UUID made by the server, and it's the only thing that lets someone use the cart. That's about as secure as `/admin` is today, which is fine for a demonstration. When users come, a cart can be claimed by whoever signs in, the way most shops carry a guest's cart over when they log in.
+Most visitors to a shop never sign in, but each still needs a cart of their own, and nobody else should be able to use it. So a cart belongs to a shopper. A `Shopper` is someone using the shop, and its `ShopperId` is the only thing the sales context knows about them. A shopper who hasn't signed in is anonymous, and their ID is a random one the server makes. When users come, a signed-in shopper's ID will be the one their identity provider gives them. The domain never knows which kind it has, since a cart belongs to a shopper whichever way they proved who they are.
+
+The shopper is found from their session, which the server keeps in a cookie, as [HTTP API](http-api.md#sessions) explains. A visitor who only browses has no session at all. Their first item makes their cart, and that's when they become a shopper.
+
+A shopper has one cart at a time, and the cart is found from the shopper rather than by its ID. That's a rule across two aggregates, and only an aggregate can keep a rule. So `Shopper` holds the ID of the cart they're using, and its version is what stops two carts being given to one shopper at once. `Cart` records its `owner` too, when it's made, so a cart knows whose it is without asking.
+
+Making a cart is a process of two saves, as anything that spans aggregates is here. `CartService.createCart` saves the new cart, then makes it the shopper's, with `ShopperCreated` for their first cart or `ShopperCartChanged` after theirs expired. Say a shopper presses "Add to cart" in two tabs at once. Both requests save a cart, but only one of them can change the shopper at their version, and the other is refused. That second cart belongs to nobody who can find it, so it's left alone until it expires. A shopper who has a cart and asks for one gets the one they have.
+
+Checkouts don't need an owner of their own. A checkout knows its cart, and the cart its shopper, so completing or cancelling one checks that it's the checkout of the shopper's cart. Another shopper's is refused as not found, so nobody can learn which checkouts exist.
+
+## How carts expire
 
 Anyone can make a cart, and most shoppers never come back to theirs. Left alone, carts would pile up in every node's copy for good. So a cart that no one has changed for 30 days (`Cart.EXPIRES_AFTER`) expires. `Cart` knows when its latest event happened, as `updatedAt`, and `Cart.expire` refuses with `CartNotExpired` until the time is up. A checkout holding the cart keeps it too, since the shopper is still using it. A sweep, `CartService.expireCarts`, runs once an hour and records `CartExpired` for each cart that's due. A cart can sit for 30 days, so it doesn't matter if one is reaped up to an hour late, and the sweep doesn't keep reading the index for nothing. Carts are listed by when they last changed, so the sweep only reads carts that have been left long enough, a page at a time. A cart a shopper changes after the sweep read it has a newer version, so its expiry conflicts and it's passed over.
 
-An expired cart is gone. When `CartExpired` is saved, the cart, its place in the list and its events are taken out of every node's copy, and only that its ID was used is kept. That's there so the ID can't be used for a new cart, and a save of any other event for it is `CartNotFound`. The shop gets a 404 for its saved ID and quietly makes a new cart.
+An expired cart is gone. When `CartExpired` is saved, the cart, its place in the list and its events are taken out of every node's copy, and only that its ID was used is kept. That's there so the ID can't be used for a new cart, and a save of any other event for it is `CartNotFound`. The shopper still names the expired cart, so they have none, and their next item makes them a new one.
 
 The carts topic still keeps the expired cart's events, as every topic keeps everything, and [Kafka](../infrastructure/kafka.md#what-a-topic-keeps) explains why one cart's can't be dropped. So the copy stays the size of the carts in use, while the topic grows with every cart ever made, which is also why an expired cart's [log](#an-entitys-log) can still be read.
 

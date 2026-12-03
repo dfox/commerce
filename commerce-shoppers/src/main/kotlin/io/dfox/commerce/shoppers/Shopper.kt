@@ -107,7 +107,7 @@ class Shopper(private val shop: Shop, private val plan: Plan, private val random
             return Visit(Outcome.LEFT_CART)
         }
         read(CHECKOUT_READ)
-        return shop.startCheckout(cart.id).mapBoth(
+        return shop.startCheckout().mapBoth(
             success = { checkout -> end(checkout) },
             failure = { refusal -> if (refusal.status == CONFLICT) Visit(Outcome.CHECKOUT_REFUSED) else failed(refusal) }
         )
@@ -157,20 +157,20 @@ class Shopper(private val shop: Shop, private val plan: Plan, private val random
         var cart = shop.createCart().mapError(::failed).bind()
         for (item in plan.items) {
             // Refused only if stocking up fell short, which the report shows as a 409
-            cart = shop.addItem(cart.id, item.productId, item.quantity).orUnchanged(cart).bind()
-            cart = shop.findCart(cart.id).mapError(::failed).bind()
+            cart = shop.addItem(item.productId, item.quantity).orUnchanged(cart).bind()
+            cart = shop.findCart().mapError(::failed).bind()
             read(ITEM_READ)
         }
         plan.changeQuantity?.let { index -> cart.items.firstOrNull { it.productId == plan.items[index].productId } }?.let { item ->
-            cart = shop.changeQuantity(cart.id, item.productId, item.quantity + 1).orUnchanged(cart).bind()
+            cart = shop.changeQuantity(item.productId, item.quantity + 1).orUnchanged(cart).bind()
             read(ITEM_READ)
         }
         plan.remove?.let { index -> cart.items.firstOrNull { it.productId == plan.items[index].productId } }?.let { item ->
-            cart = shop.removeItem(cart.id, item.productId).mapError(::failed).bind()
+            cart = shop.removeItem(item.productId).mapError(::failed).bind()
             read(ITEM_READ)
         }
         cart.items.filter { it.changes.isNotEmpty() }.forEach { item ->
-            cart = shop.acknowledgeChanges(cart.id, item.productId, item.productVersion).mapError(::failed).bind()
+            cart = shop.acknowledgeChanges(item.productId, item.productVersion).mapError(::failed).bind()
         }
         cart
     }

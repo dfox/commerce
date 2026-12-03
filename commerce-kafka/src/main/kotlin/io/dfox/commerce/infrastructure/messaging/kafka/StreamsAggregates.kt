@@ -11,6 +11,7 @@ import io.dfox.commerce.infrastructure.messaging.CorrelationId
 import io.dfox.commerce.infrastructure.messaging.kafka.inventory.ReservationSpec
 import io.dfox.commerce.infrastructure.messaging.kafka.inventory.RestockSpec
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.attribute.AttributeSpec
+import io.dfox.commerce.infrastructure.messaging.kafka.sales.shopper.ShopperSpec
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.family.ProductFamilySpec
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.showcase.ShowcaseSpec
 import io.dfox.commerce.infrastructure.messaging.kafka.catalog.product.ProductSpec
@@ -85,7 +86,7 @@ class StreamsAggregates internal constructor(
     })
 
     private val specs: List<AggregateSpec<*, *>> =
-        listOf(AttributeSpec.spec, ProductSpec.spec, ProductFamilySpec.spec, ShowcaseSpec.spec, CartSpec.spec, CheckoutSpec.spec, OrderSpec.spec, ReservationSpec.spec, RestockSpec.spec, RefundSpec.spec, DeadLetterSpec.spec)
+        listOf(AttributeSpec.spec, ProductSpec.spec, ProductFamilySpec.spec, ShowcaseSpec.spec, CartSpec.spec, ShopperSpec.spec, CheckoutSpec.spec, OrderSpec.spec, ReservationSpec.spec, RestockSpec.spec, RefundSpec.spec, DeadLetterSpec.spec)
 
     private val commands: List<CommandSpec<*, *, *>> = listOf(StockSpec.commands)
 

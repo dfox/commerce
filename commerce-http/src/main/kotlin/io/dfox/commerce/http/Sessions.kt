@@ -1,0 +1,141 @@
+package io.dfox.commerce.http
+
+import com.github.michaelbull.result.getOrThrow
+import io.dfox.commerce.domain.sales.cart.Cart
+import io.dfox.commerce.domain.sales.shopper.ShopperId
+import io.dfox.commerce.service.now
+import io.ktor.server.application.*
+import io.ktor.server.sessions.*
+import io.ktor.util.AttributeKey
+import java.util.Base64
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import kotlin.time.Instant
+
+/**
+ * The secret that seals session cookies, so that a browser can neither read nor change one, and
+ * any node can open one that another sealed. It's made with [parse].
+ *
+ * @property encryption the key a session is encrypted with
+ * @property signing the key a session is signed with
+ */
+class SessionKey private constructor(internal val encryption: ByteArray, internal val signing: ByteArray) {
+    /** Reads keys */
+    companion object {
+        /** The fewest bytes a key may have, which is as many as each key made from it */
+        const val MIN_BYTES = 32
+
+        /**
+         * Reads a key, such as the one in `COMMERCE_SESSION_KEY`, and makes from it the keys that
+         * encrypt and sign, so that neither is used for both.
+         *
+         * @param base64 the key, in base64
+         * @return the key, or null if [base64] isn't base64 or holds fewer than [MIN_BYTES] bytes
+         */
+        fun parse(base64: String): SessionKey? {
+            val bytes = try {
+                Base64.getDecoder().decode(base64.trim())
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
+            return if (bytes.size < MIN_BYTES) null else SessionKey(derive(bytes, "encryption"), derive(bytes, "signing"))
+        }
+
+        /** A key of its own for [purpose], made from [secret] */
+        private fun derive(secret: ByteArray, purpose: String): ByteArray =
+            Mac.getInstance("HmacSHA256").run {
+                init(SecretKeySpec(secret, "HmacSHA256"))
+                doFinal(purpose.toByteArray())
+            }
+    }
+}
+
+/**
+ * What a shopper's session cookie holds. The expiry is inside it, as well as on the cookie, since a
+ * copied cookie would otherwise last for good.
+ *
+ * @property shopperId the shopper
+ * @property expiresAt when it stops working, unless it's used before then
+ */
+internal data class ShopperSession(val shopperId: ShopperId, val expiresAt: Instant)
+
+/** Writes a session as text, before it's sealed */
+internal object ShopperSessionSerializer : SessionSerializer<ShopperSession> {
+    /**
+     * Writes a session as the shopper's ID and its expiry in seconds.
+     *
+     * @param session the session
+     * @return the text to seal
+     */
+    override fun serialize(session: ShopperSession): String =
+        "${session.shopperId} ${session.expiresAt.epochSeconds}"
+
+    /**
+     * Reads a session back, which only this serializer wrote, since a changed one fails its seal.
+     *
+     * @param text what [serialize] wrote
+     * @return the session
+     * @throws IllegalStateException if [text] isn't what [serialize] writes, which only a bug could cause
+     */
+    override fun deserialize(text: String): ShopperSession {
+        val (id, expiresAt) = text.split(' ').takeIf { it.size == 2 }
+            ?: throw IllegalStateException("A sealed session isn't one this server wrote: $text")
+        return ShopperSession(
+            shopperId = ShopperId.of(id).getOrThrow { IllegalStateException("A sealed session names no shopper: $text") },
+            expiresAt = Instant.fromEpochSeconds(
+                expiresAt.toLongOrNull() ?: throw IllegalStateException("A sealed session has no expiry: $text")
+            )
+        )
+    }
+}
+
+/** The name of the shopper's session cookie */
+internal const val SHOPPER_SESSION = "commerce-shopper"
+
+/** The clock that sessions' expiries are judged by */
+private val SessionClock = AttributeKey<() -> Instant>("SessionClock")
+
+/**
+ * Keeps each shopper's session in a cookie that [key] seals. It's only sent over HTTP, never to
+ * scripts, and not with another site's requests, which stops them acting for the shopper.
+ *
+ * @param key the secret that seals each cookie, which every node shares
+ * @param clock the time, which tests set
+ */
+fun Application.configureSessions(key: SessionKey, clock: () -> Instant = ::now) {
+    attributes.put(SessionClock, clock)
+    install(Sessions) {
+        cookie<ShopperSession>(SHOPPER_SESSION) {
+            serializer = ShopperSessionSerializer
+            transform(SessionTransportTransformerEncrypt(key.encryption, key.signing))
+            cookie.path = "/"
+            cookie.httpOnly = true
+            cookie.maxAgeInSeconds = Cart.EXPIRES_AFTER.inWholeSeconds
+            cookie.extensions["SameSite"] = "Lax"
+        }
+    }
+}
+
+/**
+ * Finds the shopper whose session this is, and starts the session's time again, so a shopper who
+ * keeps using the shop stays the same shopper.
+ *
+ * @return the shopper, or null if there's no session, or it ran out
+ */
+internal fun ApplicationCall.shopper(): ShopperId? {
+    val at = application.attributes[SessionClock]()
+    val session = sessions.get<ShopperSession>()?.takeIf { it.expiresAt > at } ?: return null
+    sessions.set(session.copy(expiresAt = at + Cart.EXPIRES_AFTER))
+    return session.shopperId
+}
+
+/**
+ * Finds the shopper whose session this is, as [shopper] does, or starts a session for a new,
+ * anonymous one.
+ *
+ * @return the shopper
+ */
+internal fun ApplicationCall.shopperOrNew(): ShopperId =
+    shopper() ?: ShopperId.random().also { shopperId ->
+        sessions.set(ShopperSession(shopperId, application.attributes[SessionClock]() + Cart.EXPIRES_AFTER))
+    }

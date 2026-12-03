@@ -2,7 +2,12 @@ package io.dfox.commerce.http
 
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.*
-import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.shopper.SameCart
+import io.dfox.commerce.domain.sales.shopper.ShopperAlreadyExists
+import io.dfox.commerce.domain.sales.shopper.ShopperError
+import io.dfox.commerce.domain.sales.shopper.ShopperId
+import io.dfox.commerce.domain.sales.shopper.ShopperNotFound
+import io.dfox.commerce.domain.sales.shopper.ShopperVersionConflict
 import io.dfox.commerce.domain.sales.cart.CartAlreadyExists
 import io.dfox.commerce.domain.sales.cart.CartError
 import io.dfox.commerce.domain.sales.cart.CartNotExpired
@@ -79,17 +84,14 @@ fun Route.shopRoutes(
         }
     }
 
-    post("/carts") {
-        cartService.createCart().mapBoth(
-            success = { cart -> call.respond(HttpStatusCode.Created, cart.toApi(call.languages())) },
-            failure = { error -> call.respondCartServiceError(error) }
-        )
+    // Starts an anonymous shopper's session if there's none, since making a cart is when a visitor
+    // first needs to be someone. A shopper who has a cart gets it back.
+    post("/cart") {
+        call.respondCart(cartService.createCart(call.shopperOrNew()))
     }
 
-    get("/cart/{id}") {
-        val id = call.pathId("id", ::CartId)
-
-        call.respondCart(cartService.findCart(id))
+    get("/cart") {
+        call.withShopper { shopperId -> call.respondCart(cartService.findCart(shopperId)) }
     }
 
     get("/products") {
@@ -130,70 +132,82 @@ fun Route.shopRoutes(
         )
     }
 
-    post("/cart/{id}/items") {
+    post("/cart/items") {
         val item = call.receive<AddCartItem>()
-        val id = call.pathId("id", ::CartId)
 
-        call.respondCart(cartService.addItem(id, ProductId(item.productId), item.quantity))
+        call.withShopper { shopperId ->
+            call.respondCart(cartService.addItem(shopperId, ProductId(item.productId), item.quantity))
+        }
     }
 
-    patch("/cart/{id}/items/{productId}") {
+    patch("/cart/items/{productId}") {
         val quantity = call.receive<UpdateCartItemQuantity>().quantity
-        val id = call.pathId("id", ::CartId)
         val productId = call.pathId("productId", ::ProductId)
 
-        call.respondCart(cartService.changeItemQuantity(id, productId, quantity))
+        call.withShopper { shopperId -> call.respondCart(cartService.changeItemQuantity(shopperId, productId, quantity)) }
     }
 
-    post("/cart/{id}/items/{productId}/acknowledge") {
+    post("/cart/items/{productId}/acknowledge") {
         val productVersion = call.receive<AcknowledgeCartItemChanges>().productVersion
-        val id = call.pathId("id", ::CartId)
         val productId = call.pathId("productId", ::ProductId)
 
-        call.respondCart(cartService.acknowledgeChanges(id, productId, productVersion))
+        call.withShopper { shopperId ->
+            call.respondCart(cartService.acknowledgeChanges(shopperId, productId, productVersion))
+        }
     }
 
-    delete("/cart/{id}/items/{productId}") {
-        val id = call.pathId("id", ::CartId)
+    delete("/cart/items/{productId}") {
         val productId = call.pathId("productId", ::ProductId)
 
-        call.respondCart(cartService.removeItem(id, productId))
+        call.withShopper { shopperId -> call.respondCart(cartService.removeItem(shopperId, productId)) }
     }
 
-    post("/cart/{id}/checkout") {
-        val id = call.pathId("id", ::CartId)
-
-        call.respondCheckout(checkoutService.start(id))
+    post("/cart/checkout") {
+        call.withShopper { shopperId -> call.respondCheckout(checkoutService.start(shopperId)) }
     }
 
-    get("/cart/{id}/checkout") {
-        val id = call.pathId("id", ::CartId)
-
-        checkoutService.findActive(id).mapBoth(
-            success = { checkout ->
-                if (checkout == null) {
-                    // The cart is there, with no checkout
-                    call.respond(HttpStatusCode.NoContent)
-                }
-                else {
-                    call.respond(checkout.toApi(call.languages()))
-                }
-            },
-            failure = { error -> call.respondCheckoutServiceError(error) }
-        )
+    get("/cart/checkout") {
+        call.withShopper { shopperId ->
+            checkoutService.findActive(shopperId).mapBoth(
+                success = { checkout ->
+                    if (checkout == null) {
+                        // The cart is there, with no checkout
+                        call.respond(HttpStatusCode.NoContent)
+                    }
+                    else {
+                        call.respond(checkout.toApi(call.languages()))
+                    }
+                },
+                failure = { error -> call.respondCheckoutServiceError(error) }
+            )
+        }
     }
 
     post("/checkout/{id}/complete") {
         val id = call.pathId("id", ::CheckoutId)
         val method = PaymentMethod(call.receive<CompleteCheckout>().paymentMethod)
 
-        call.respondCheckout(checkoutService.complete(id, method))
+        call.withShopper { shopperId -> call.respondCheckout(checkoutService.complete(shopperId, id, method)) }
     }
 
     post("/checkout/{id}/cancel") {
         val id = call.pathId("id", ::CheckoutId)
 
-        call.respondCheckout(checkoutService.cancel(id))
+        call.withShopper { shopperId -> call.respondCheckout(checkoutService.cancel(shopperId, id)) }
+    }
+}
+
+/**
+ * Answers with what [block] does for the request's shopper, or with 404 if there's no session, since
+ * a visitor who never made a cart has no cart or checkout to find
+ */
+private suspend fun RoutingCall.withShopper(block: suspend (shopperId: ShopperId) -> Unit) {
+    val shopperId = shopper()
+    if (shopperId == null) {
+        respond(HttpStatusCode.NotFound)
+    }
+    else {
+        block(shopperId)
     }
 }
 
@@ -218,6 +232,8 @@ private suspend fun RoutingCall.respondCheckoutServiceError(error: CheckoutServi
     when (error) {
         is CheckoutServiceError.CartRefused ->
             respondCartError(error.error)
+        is CheckoutServiceError.NoCart ->
+            respond(HttpStatusCode.NotFound)
         is CheckoutServiceError.CheckoutRefused ->
             respondCheckoutError(error.error)
         // Another request is part way through starting one, so trying again gets it
@@ -291,6 +307,11 @@ private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError)
     when (error) {
         is CartServiceError.CartRefused ->
             respondCartError(error.error)
+        is CartServiceError.NoCart ->
+            respond(HttpStatusCode.NotFound)
+        // Another request gave the shopper a cart first, so trying again gets that one
+        is CartServiceError.ShopperRefused ->
+            respondShopperError(error.error)
         is CartServiceError.ProductNotFound ->
             respond(HttpStatusCode.NotFound)
         is CartServiceError.ProductVersionNotFound ->
@@ -301,6 +322,17 @@ private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError)
             respond(HttpStatusCode.Conflict, ApiError.ProductsNotFound(error.productIds.map { it.value }))
         is CartServiceError.CartExpiryFailed ->
             throw IllegalStateException("Background failure returned to a request: $error")
+    }
+}
+
+/** Answers with the status and body for [error] */
+private suspend fun RoutingCall.respondShopperError(error: ShopperError) {
+    when (error) {
+        is ShopperVersionConflict, is ShopperAlreadyExists ->
+            respond(HttpStatusCode.Conflict, ApiError.CartChanged)
+        // A new cart has a new random ID, and a shopper who isn't found is made
+        is SameCart, is ShopperNotFound ->
+            throw IllegalStateException("A shopper can't refuse a new cart this way: $error")
     }
 }
 

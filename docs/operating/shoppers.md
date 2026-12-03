@@ -87,7 +87,7 @@ Here's a heavy run of 2 minutes against the three servers of `./start-cluster.sh
   ...
 route                                           count errors      p50      p95      p99      max
 GET /products                                    9339      0     13ms     28ms     39ms     69ms
-POST /cart/{id}/items                           11993      0     46ms    106ms    145ms    261ms
+POST /cart/items                                11993      0     46ms    106ms    145ms    261ms
 POST /checkout/{id}/complete                     5901      0    227ms    504ms    682ms    935ms
 ```
 

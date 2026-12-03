@@ -1,5 +1,6 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import kotlin.time.Duration.Companion.days
 import io.dfox.commerce.infrastructure.messaging.topics
 import io.dfox.commerce.infrastructure.cartRepository
@@ -51,11 +52,12 @@ class EventsTest {
     @Test
     fun `every repository's events reach its topic`() = runBlocking {
         val dependencies = servers.dependencies().seeded()
-        val _ = dependencies.cartService.createCart().unwrap()
+        val _ = dependencies.cartService.createCart(ShopperId.random()).unwrap()
 
         dependencies.messaging.runUntilSettled()
 
         assertEquals(listOf("CartCreated"), dependencies.topics.carts.types())
+        assertEquals(listOf("ShopperCreated"), dependencies.topics.shoppers.types())
         assertTrue("StockReceived" in dependencies.topics.stock.types())
         assertTrue("ProductCreated" in dependencies.topics.products.types())
     }
@@ -98,7 +100,7 @@ class EventsTest {
             cartExpiryInterval = 1.milliseconds
         ).seeded()
         // Left alone long enough to expire
-        dependencies.cartRepository.save(Cart.create(CartId.random(), now() - Cart.EXPIRES_AFTER - 1.days)).unwrap()
+        dependencies.cartRepository.save(Cart.create(CartId.random(), ShopperId.random(), now() - Cart.EXPIRES_AFTER - 1.days)).unwrap()
 
         val job = dependencies.cartExpiry.launchIn(this)
         dependencies.topics.operations.await("CartsExpired")
@@ -122,7 +124,7 @@ class EventsTest {
     @Test
     fun `the feed starts with recent events from its topic`() = runBlocking {
         val dependencies = servers.dependencies().seeded()
-        val _ = dependencies.cartService.createCart().unwrap()
+        val _ = dependencies.cartService.createCart(ShopperId.random()).unwrap()
 
         dependencies.messaging.runUntilSettled()
 

@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.messaging.kafka
 
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.published.ProductId
@@ -58,7 +59,7 @@ class StreamsCartRepositoryTest {
 
     /** Saves a new cart, last changed [createdAt], holding 1 of productA, so it's at version 1 */
     private suspend fun CartRepository.saveCart(id: CartId = CartId.random(), createdAt: Instant = at): Cart {
-        val created = Cart.create(id, createdAt)
+        val created = Cart.create(id, ShopperId.random(), createdAt)
         save(created).unwrap()
         val added = Cart.applyCreate(created).addItem(productA, productVersion = 0, quantity = 1, createdAt).unwrap()
         save(added).unwrap()
@@ -102,7 +103,7 @@ class StreamsCartRepositoryTest {
         assertNull(carts.findCart(older.id))
         assertEquals(emptyList(), carts.findEvents(older.id, 0))
         assertEquals(listOf(newer.id), carts.findDue(due, after = null, size = 10).items.map { it.id })
-        assertEquals(CartAlreadyExists(older.id), carts.save(Cart.create(older.id, due)).getError())
+        assertEquals(CartAlreadyExists(older.id), carts.save(Cart.create(older.id, ShopperId.random(), due)).getError())
         assertEquals(CartNotFound(older.id), carts.save(older.updateQuantity(productA, 2, due).unwrap()).getError())
     }
 

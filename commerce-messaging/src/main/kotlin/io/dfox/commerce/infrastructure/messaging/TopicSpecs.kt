@@ -27,6 +27,7 @@ import io.dfox.commerce.domain.sales.cart.CartEvent
 import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
 import io.dfox.commerce.domain.sales.order.OrderEvent
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.domain.sales.shopper.ShopperEvent
 
 /**
  * Every topic, and what each is kept in order by: an integration event by its own key, a domain
@@ -44,6 +45,9 @@ object TopicSpecs {
 
     /** The carts' events, kept in order by cart */
     val carts = TopicSpec<CartEvent>("carts") { it.id.toString() }
+
+    /** The shoppers' events, kept in order by shopper */
+    val shoppers = TopicSpec<ShopperEvent>("shoppers") { it.id.toString() }
 
     /** The checkouts' events, kept in order by checkout */
     val checkouts = TopicSpec<CheckoutEvent>("checkouts") { it.checkoutId.toString() }

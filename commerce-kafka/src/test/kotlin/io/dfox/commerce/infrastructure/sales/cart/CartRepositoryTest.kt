@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.sales.cart
 
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.infrastructure.messaging.kafka.sales.cart.StreamsCartRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import kotlin.test.AfterTest
@@ -50,7 +51,7 @@ class CartRepositoryTest {
         val productA = ProductId.random()
         val productB = ProductId.random()
 
-        repository.save(Cart.create(cartId, now())).unwrap()
+        repository.save(Cart.create(cartId, ShopperId.random(), now())).unwrap()
         repository.save(
             CartItemAdded(
                 id = cartId,
@@ -111,7 +112,7 @@ class CartRepositoryTest {
             quantity = 0
         )
 
-        repository.save(Cart.create(cartId, now())).unwrap()
+        repository.save(Cart.create(cartId, ShopperId.random(), now())).unwrap()
 
         assertFailsWith<IllegalStateException> {
             repository.save(invalidEvent)
@@ -143,7 +144,7 @@ class CartRepositoryTest {
         val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
 
-        repository.save(Cart.create(cartId, now())).unwrap()
+        repository.save(Cart.create(cartId, ShopperId.random(), now())).unwrap()
         repository.save(
             CartItemAdded(
                 id = cartId,
@@ -155,7 +156,7 @@ class CartRepositoryTest {
             )
         ).unwrap()
 
-        val result = repository.save(Cart.create(cartId, now()))
+        val result = repository.save(Cart.create(cartId, ShopperId.random(), now()))
 
         assertEquals(CartAlreadyExists(cartId), result.getError())
         assertEquals(1, repository.findCart(cartId)?.version)
@@ -187,7 +188,7 @@ class CartRepositoryTest {
         val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
 
-        repository.save(Cart.create(cartId, now())).unwrap()
+        repository.save(Cart.create(cartId, ShopperId.random(), now())).unwrap()
         repository.save(
             CartItemAdded(
                 id = cartId,
@@ -223,7 +224,7 @@ class CartRepositoryTest {
         repeat(200) {
             val repository = StreamsCartRepository(aggregates)
             val cartId = CartId.random()
-            repository.save(Cart.create(cartId, now())).unwrap()
+            repository.save(Cart.create(cartId, ShopperId.random(), now())).unwrap()
 
             val saved = (1..8).map {
                 async(Dispatchers.Default) {
@@ -260,7 +261,7 @@ class CartRepositoryTest {
                 cart
             }
 
-            repository.save(Cart.create(cartId, now())).unwrap()
+            repository.save(Cart.create(cartId, ShopperId.random(), now())).unwrap()
 
             assertEquals(0, reader.await().version)
         }
@@ -271,7 +272,7 @@ class CartRepositoryTest {
         val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
         val writing = AtomicBoolean(true)
-        val created = Cart.create(cartId, now())
+        val created = Cart.create(cartId, ShopperId.random(), now())
         repository.save(created).unwrap()
 
         val readers = (1..4).map {
@@ -308,7 +309,7 @@ class CartRepositoryTest {
     fun `find events returns events from sequence number`() = runBlocking {
         val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
-        val created = Cart.create(cartId, now())
+        val created = Cart.create(cartId, ShopperId.random(), now())
         val added = CartItemAdded(
             id = cartId,
             sequenceNumber = 1,
@@ -339,10 +340,10 @@ class CartRepositoryTest {
     fun `find events only returns events for that cart`() = runBlocking {
         val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
-        val created = Cart.create(cartId, now())
+        val created = Cart.create(cartId, ShopperId.random(), now())
 
         repository.save(created).unwrap()
-        repository.save(Cart.create(CartId.random(), now())).unwrap()
+        repository.save(Cart.create(CartId.random(), ShopperId.random(), now())).unwrap()
 
         assertEquals(listOf<CartEvent>(created), repository.findEvents(cartId, 0))
     }
@@ -359,7 +360,7 @@ class CartRepositoryTest {
         val carts = logs.log(TopicSpecs.carts)
         val repository = StreamsCartRepository(aggregates)
         val cartId = CartId.random()
-        val created = Cart.create(cartId, now())
+        val created = Cart.create(cartId, ShopperId.random(), now())
         val added = CartItemAdded(
             id = cartId,
             sequenceNumber = 1,
@@ -383,7 +384,7 @@ class CartRepositoryTest {
 
     // Version 1, holding 1 of a product added at [addedAt]
     private suspend fun CartRepository.saveCart(cartId: CartId, addedAt: Instant) {
-        save(Cart.create(cartId, createdAt)).unwrap()
+        save(Cart.create(cartId, ShopperId.random(), createdAt)).unwrap()
         save(
             CartItemAdded(
                 id = cartId,
@@ -444,7 +445,7 @@ class CartRepositoryTest {
         assertNull(repository.findCart(cartId))
         assertEquals(emptyList(), repository.findEvents(cartId, 0))
         assertEquals(emptyList(), repository.findDue(at, after = null, size = 10).items)
-        assertEquals(CartAlreadyExists(cartId), repository.save(Cart.create(cartId, at)).getError())
+        assertEquals(CartAlreadyExists(cartId), repository.save(Cart.create(cartId, ShopperId.random(), at)).getError())
         assertEquals(
             CartNotFound(cartId),
             repository.save(CartItemRemoved(cartId, sequenceNumber = 3, createdAt = at, ProductId.random())).getError()

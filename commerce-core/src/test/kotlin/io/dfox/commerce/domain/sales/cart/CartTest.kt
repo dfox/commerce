@@ -2,6 +2,7 @@ package io.dfox.commerce.domain.sales.cart
 
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getError
@@ -18,13 +19,14 @@ import kotlin.time.Instant
 class CartTest {
 
     private val cartId = CartId.random()
+    private val owner = ShopperId.random()
     private val productA = ProductId.random()
     private val productB = ProductId.random()
     private val createdAt = Instant.parse("2026-01-01T12:00:00Z")
     private val addedAt = Instant.parse("2026-01-02T12:00:00Z")
     private val updatedAt = Instant.parse("2026-01-03T12:00:00Z")
 
-    private fun emptyCart() = Cart.applyCreate(cartId, createdAt)
+    private fun emptyCart() = Cart.applyCreate(cartId, owner, createdAt)
 
     /** Gives the cart a [command] that must succeed, and applies its event */
     private fun Cart.change(command: (Cart) -> Result<CartEvent, CartError>): Cart = applyEvent(command(this).unwrap())
@@ -230,25 +232,27 @@ class CartTest {
 
     @Test
     fun `create returns cart created event`() {
-        val event = Cart.create(cartId, createdAt)
+        val event = Cart.create(cartId, owner, createdAt)
 
         assertEquals(cartId, event.id)
+        assertEquals(owner, event.owner)
         assertEquals(0, event.sequenceNumber)
         assertEquals(createdAt, event.createdAt)
     }
 
     @Test
     fun `apply create from event returns empty cart`() {
-        val cart = Cart.applyCreate(CartCreated(cartId, createdAt))
+        val cart = Cart.applyCreate(CartCreated(cartId, owner, createdAt))
 
         assertEquals(cartId, cart.id)
+        assertEquals(owner, cart.owner)
         assertEquals(0, cart.version)
         assertEquals(0, cart.size())
     }
 
     @Test
     fun `apply create from ID returns empty cart`() {
-        val cart = Cart.applyCreate(cartId, createdAt)
+        val cart = Cart.applyCreate(cartId, owner, createdAt)
 
         assertEquals(cartId, cart.id)
         assertEquals(0, cart.version)
@@ -293,7 +297,7 @@ class CartTest {
 
     @Test
     fun `apply event rejects cart created`() {
-        val event: CartEvent = Cart.create(cartId, createdAt)
+        val event: CartEvent = Cart.create(cartId, owner, createdAt)
 
         val error = assertFailsWith<IllegalStateException> {
             emptyCart().applyEvent(event)
@@ -1025,10 +1029,10 @@ class CartTest {
         val item = Cart.StoredItem(productA, productVersion = 0, quantity = 1, updatedAt = addedAt)
 
         assertFailsWith<IllegalArgumentException> {
-            Cart.restore(cartId, version = -1, items = listOf(item), updatedAt = addedAt, checkoutId = null)
+            Cart.restore(cartId, owner, version = -1, items = listOf(item), updatedAt = addedAt, checkoutId = null)
         }
         assertFailsWith<IllegalArgumentException> {
-            Cart.restore(cartId, version = 2, items = listOf(item, item), updatedAt = addedAt, checkoutId = null)
+            Cart.restore(cartId, owner, version = 2, items = listOf(item, item), updatedAt = addedAt, checkoutId = null)
         }
     }
 }

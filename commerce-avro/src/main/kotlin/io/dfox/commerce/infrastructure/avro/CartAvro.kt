@@ -15,6 +15,7 @@ import io.dfox.commerce.domain.sales.cart.CartItemProductVersionChanged
 import io.dfox.commerce.domain.sales.cart.CartItemQuantityUpdated
 import io.dfox.commerce.domain.sales.cart.CartItemRemoved
 import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import org.apache.avro.specific.SpecificRecord
 import io.dfox.commerce.avro.carts.CartCheckedOut as AvroCartCheckedOut
@@ -35,6 +36,7 @@ object CartAvro : AvroMapping<CartEvent> {
             is CartCreated -> AvroCartCreated.newBuilder()
                 .setCartId(event.id.value.toAvro())
                 .setCreatedAt(event.createdAt.toAvro())
+                .setOwner(event.owner.value.toAvro())
                 .build()
             is CartItemAdded -> AvroCartItemAdded.newBuilder()
                 .setCartId(event.id.value.toAvro())
@@ -91,7 +93,13 @@ object CartAvro : AvroMapping<CartEvent> {
 
     override fun fromAvro(record: Any): Result<CartEvent, EventDecodeFailed> =
         when (record) {
-            is AvroCartCreated -> Ok(CartCreated(CartId(record.cartId.toUuid()), record.createdAt.toInstant()))
+            is AvroCartCreated -> Ok(
+                CartCreated(
+                    id = CartId(record.cartId.toUuid()),
+                    owner = ShopperId(record.owner.toUuid()),
+                    createdAt = record.createdAt.toInstant()
+                )
+            )
             is AvroCartItemAdded -> Ok(
                 CartItemAdded(
                     id = CartId(record.cartId.toUuid()),

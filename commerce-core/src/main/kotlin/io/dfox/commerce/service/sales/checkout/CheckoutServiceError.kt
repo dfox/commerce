@@ -8,6 +8,7 @@ import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.payments.PaymentError
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceFailure
@@ -27,6 +28,13 @@ sealed interface CheckoutServiceError : ServiceError {
      * @property error why
      */
     data class CartRefused(val error: CartError): CheckoutServiceError
+
+    /**
+     * The shopper has no cart to check out, because they never made one or theirs expired.
+     *
+     * @property shopperId the shopper
+     */
+    data class NoCart(val shopperId: ShopperId): CheckoutServiceError
 
     /**
      * The checkout refused the change, or wasn't found, as the domain reports it.

@@ -10,6 +10,7 @@ import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CartEmpty
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CartRefused
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutExpiryFailed
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CompletionRecoveryFailed
+import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.NoCart
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutRefused
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.CheckoutStarting
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError.PaidCheckoutNotCompleting
@@ -22,6 +23,8 @@ import io.dfox.commerce.domain.inventory.*
 import io.dfox.commerce.service.inventory.Inventory
 import io.dfox.commerce.domain.inventory.published.*
 import io.dfox.commerce.domain.sales.order.*
+import io.dfox.commerce.domain.sales.shopper.ShopperId
+import io.dfox.commerce.domain.sales.shopper.ShopperRepository
 import io.dfox.commerce.domain.payments.*
 import io.dfox.commerce.domain.catalog.product.*
 import io.dfox.commerce.domain.catalog.published.*
@@ -50,6 +53,8 @@ import io.dfox.commerce.service.now
  * that stops after paying is finished from the webhook rather than waiting for recovery.
  *
  * @param cartRepository where carts are saved
+ * @param shopperRepository the shoppers, through whom each request finds its cart, and which
+ * checkouts are its own
  * @param productRepository the catalog's products, whose prices a checkout fixes
  * @param inventory the stock a checkout holds
  * @param checkoutRepository where checkouts are saved
@@ -61,6 +66,7 @@ import io.dfox.commerce.service.now
  */
 class CheckoutService(
     private val cartRepository: CartRepository,
+    private val shopperRepository: ShopperRepository,
     private val productRepository: ProductRepository,
     private val inventory: Inventory,
     private val checkoutRepository: CheckoutRepository,
@@ -71,29 +77,48 @@ class CheckoutService(
     private val clock: () -> Instant = ::now
 ) {
     /**
-     * The cart's checkout that is active or completing, or null if it has none. A cart that doesn't
-     * exist is refused, so it can be told apart from one with no checkout.
+     * The checkout of a shopper's cart that is active or completing, or null if it has none. A
+     * shopper with no cart is refused, so it can be told apart from a cart with no checkout.
      *
-     * @param cartId the cart
-     * @return the checkout, or null if the cart has none open, or a [CheckoutServiceError] such as
-     * [CartNotFound] inside [CheckoutServiceError.CartRefused]
+     * @param shopperId the shopper
+     * @return the checkout, or null if their cart has none open, or a [CheckoutServiceError] such as
+     * [CheckoutServiceError.NoCart]
      */
-    suspend fun findActive(cartId: CartId): Result<CheckoutView?, CheckoutServiceError> =
-        cartRepository.findCart(cartId)
-            .toResultOr { CartRefused(CartNotFound(cartId)) }
-            .map { findOpen(cartId, clock())?.let { viewOf(it) } }
+    suspend fun findActive(shopperId: ShopperId): Result<CheckoutView?, CheckoutServiceError> =
+        findCartOf(shopperId)
+            .map { cart -> findOpen(cart.id, clock())?.let { viewOf(it) } }
             .publishError()
 
     /**
-     * Holds stock for everything in the cart at today's prices, or returns the cart's checkout if
-     * it has one. Those prices stay fixed for as long as the checkout lasts.
+     * Holds stock for everything in a shopper's cart at today's prices, or returns the cart's
+     * checkout if it has one. Those prices stay fixed for as long as the checkout lasts.
      *
-     * @param cartId the cart
+     * @param shopperId the shopper
      * @return the checkout, or a [CheckoutServiceError] saying why it can't start, such as
      * [CheckoutServiceError.InsufficientStock] naming each product that's short
      */
-    suspend fun start(cartId: CartId): Result<CheckoutView, CheckoutServiceError> =
-        tryToStart(cartId).map { viewOf(it) }.publishError()
+    suspend fun start(shopperId: ShopperId): Result<CheckoutView, CheckoutServiceError> =
+        findCartOf(shopperId).andThen { cart -> tryToStart(cart) }.map { viewOf(it) }.publishError()
+
+    /** The shopper's cart, or [NoCart] if they have none, or it expired */
+    private suspend fun findCartOf(shopperId: ShopperId): Result<Cart, CheckoutServiceError> =
+        shopperRepository.findShopper(shopperId)
+            ?.let { shopper -> cartRepository.findCart(shopper.cartId) }
+            .toResultOr { NoCart(shopperId) }
+
+    /**
+     * The checkout with [id], if it's of the shopper's cart. Any other is refused as not found, so
+     * a shopper can't learn which checkouts exist.
+     */
+    private suspend fun findOwnCheckout(shopperId: ShopperId, id: CheckoutId): Result<Checkout, CheckoutServiceError> =
+        findCheckout(id).andThen { checkout ->
+            if (shopperRepository.findShopper(shopperId)?.cartId == checkout.cartId) {
+                Ok(checkout)
+            }
+            else {
+                Err(CheckoutRefused(CheckoutNotFound(id)))
+            }
+        }
 
     /** The cart's checkout that is active or completing, leaving out one that's due to expire */
     private suspend fun findOpen(cartId: CartId, at: Instant): Checkout? =
@@ -103,23 +128,20 @@ class CheckoutService(
      * Repeating a start returns the checkout that it started. One that a stopped request left
      * without holding its cart, and that had to end because the cart changed, is replaced.
      */
-    private suspend fun tryToStart(cartId: CartId): Result<Checkout, CheckoutServiceError> =
-        cartRepository.findCart(cartId)
-            .toResultOr { CartRefused(CartNotFound(cartId)) }
-            .andThen { cart ->
-                val at = clock()
-                findOpen(cartId, at)
-                    ?.let { open ->
-                        holdIfStranded(open, at).andThen { checkout ->
-                            if (checkout.status is CheckoutStatus.Ended) {
-                                startNew(cart, at)
-                            } else {
-                                Ok(checkout)
-                            }
-                        }
+    private suspend fun tryToStart(cart: Cart): Result<Checkout, CheckoutServiceError> {
+        val at = clock()
+        return findOpen(cart.id, at)
+            ?.let { open ->
+                holdIfStranded(open, at).andThen { checkout ->
+                    if (checkout.status is CheckoutStatus.Ended) {
+                        startNew(cart, at)
+                    } else {
+                        Ok(checkout)
                     }
-                    ?: startNew(cart, at)
+                }
             }
+            ?: startNew(cart, at)
+    }
 
     /**
      * [checkout], once it holds its cart. A request that stops between recording a checkout and
@@ -314,20 +336,26 @@ class CheckoutService(
      * the same result, and takes no more money. A payment that doesn't go through leaves the
      * checkout active, so the shopper can try again.
      *
+     * @param shopperId the shopper, whose cart's checkout it must be
      * @param id the checkout
      * @param method how the shopper pays
      * @return the completed checkout, or a [CheckoutServiceError] saying why it couldn't be paid
      * for, such as [CheckoutServiceError.PaymentRefused] for a declined card
      */
-    suspend fun complete(id: CheckoutId, method: PaymentMethod): Result<CheckoutView, CheckoutServiceError> =
-        tryToComplete(id, method).map { viewOf(it) }.publishError()
+    suspend fun complete(
+        shopperId: ShopperId,
+        id: CheckoutId,
+        method: PaymentMethod
+    ): Result<CheckoutView, CheckoutServiceError> =
+        tryToComplete(shopperId, id, method).map { viewOf(it) }.publishError()
 
     /** Completes the checkout, carrying on if the caller goes away */
     private suspend fun tryToComplete(
+        shopperId: ShopperId,
         id: CheckoutId,
         method: PaymentMethod
     ): Result<Checkout, CheckoutServiceError> =
-        findCheckout(id)
+        findOwnCheckout(shopperId, id)
             .andThen { existing ->
                 // If the caller goes away part way through, finish anyway. Stopping would leave the
                 // checkout completing forever, holding its stock and blocking its cart.
@@ -604,16 +632,17 @@ class CheckoutService(
      * Ends the checkout and returns its stock. Cancelling again returns its status without
      * changing it, and cancelling one that was already due to expire records that it expired.
      *
+     * @param shopperId the shopper, whose cart's checkout it must be
      * @param id the checkout
      * @return the ended checkout, or a [CheckoutServiceError] saying why it can't be cancelled,
      * such as one that's being paid for
      */
-    suspend fun cancel(id: CheckoutId): Result<CheckoutView, CheckoutServiceError> =
-        tryToCancel(id).map { viewOf(it) }.publishError()
+    suspend fun cancel(shopperId: ShopperId, id: CheckoutId): Result<CheckoutView, CheckoutServiceError> =
+        tryToCancel(shopperId, id).map { viewOf(it) }.publishError()
 
     /** Ends the checkout, unless it has ended already, and gives back its stock and its cart */
-    private suspend fun tryToCancel(id: CheckoutId): Result<Checkout, CheckoutServiceError> =
-        findCheckout(id).andThen { existing ->
+    private suspend fun tryToCancel(shopperId: ShopperId, id: CheckoutId): Result<Checkout, CheckoutServiceError> =
+        findOwnCheckout(shopperId, id).andThen { existing ->
             if (existing.status is CheckoutStatus.Ended) {
                 Ok(existing)
             }

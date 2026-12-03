@@ -1,5 +1,15 @@
 package io.dfox.commerce.http
 
+import kotlin.time.Duration.Companion.days
+import kotlin.test.assertNotNull
+import io.ktor.http.setCookie
+import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.HttpClient
+import io.dfox.commerce.domain.sales.shopper.ShopperVersionConflict
+import io.dfox.commerce.domain.sales.shopper.ShopperNotFound
+import io.dfox.commerce.domain.sales.shopper.ShopperId
+import io.dfox.commerce.domain.sales.shopper.ShopperAlreadyExists
+import io.dfox.commerce.domain.sales.shopper.SameCart
 import io.dfox.commerce.api.ProductAttribute as ApiProductAttribute
 import io.dfox.commerce.api.ProductDetails as ApiProductDetails
 import io.dfox.commerce.service.sales.cart.ProductDetailsView
@@ -123,8 +133,10 @@ class ShopRoutingTest {
         ).unwrap()
     )
 
-    // Holding 2 lamps
-    private val cart = Cart.applyCreate(CartId.random(), at).let { cart -> cart.applyEvent(cart.addItem(lamp.id, 0, 2, at).unwrap()) }
+    private val shopperId = ShopperId.random()
+
+    // The shopper's, holding 2 lamps
+    private val cart = Cart.applyCreate(CartId.random(), shopperId, at).let { cart -> cart.applyEvent(cart.addItem(lamp.id, 0, 2, at).unwrap()) }
 
     private val cartView = CartView(
         cart,
@@ -147,12 +159,16 @@ class ShopRoutingTest {
     private val checkoutView = CheckoutView(checkout, mapOf(lamp.id to lamp))
 
     private fun routeTest(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
-        routesOn(services)
+        routesOn(services, clock = { at })
         block()
     }
 
+    /** A client whose every request comes from the shopper's session */
+    private fun ApplicationTestBuilder.shopper(): HttpClient =
+        createClient { defaultRequest { header(HttpHeaders.Cookie, shopperCookie(shopperId, expiresAt = at + 1.days)) } }
+
     private suspend fun ApplicationTestBuilder.sendJson(path: String, body: String, method: HttpMethod = HttpMethod.Post): HttpResponse =
-        client.request(path) {
+        shopper().request(path) {
             this.method = method
             contentType(ContentType.Application.Json)
             setBody(body)
@@ -191,20 +207,55 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun `creating a cart answers created with it`() = routeTest {
-        coEvery { services.cartService.createCart() } returns Ok(cartView)
+    fun `making a cart gives the shopper whose session it is their cart`() = routeTest {
+        coEvery { services.cartService.createCart(shopperId) } returns Ok(cartView)
 
-        val response = client.post("/carts")
+        val response = shopper().post("/cart")
 
-        assertEquals(HttpStatusCode.Created, response.status)
+        assertEquals(HttpStatusCode.OK, response.status)
         assertEquals(cart.id.value, response.toCart().id)
     }
 
     @Test
-    fun `a cart is given with its items named in the reader's language`() = routeTest {
-        coEvery { services.cartService.findCart(cart.id) } returns Ok(cartView)
+    fun `making a cart with no session starts an anonymous shopper's sealed session`() = routeTest {
+        coEvery { services.cartService.createCart(any()) } returns Ok(cartView)
 
-        val response = client.get("/cart/${cart.id}") { header(HttpHeaders.AcceptLanguage, "es") }
+        val response = client.post("/cart")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val cookie = assertNotNull(response.setCookie().singleOrNull { it.name == SHOPPER_SESSION })
+        assertTrue(cookie.httpOnly)
+        assertEquals("Lax", cookie.extensions["SameSite"])
+        assertEquals(Cart.EXPIRES_AFTER.inWholeSeconds.toInt(), cookie.maxAge)
+    }
+
+    @Test
+    fun `a shopper's session is started again by each request`() = routeTest {
+        coEvery { services.cartService.findCart(shopperId) } returns Ok(cartView)
+
+        val response = shopper().get("/cart")
+
+        assertNotNull(response.setCookie().singleOrNull { it.name == SHOPPER_SESSION })
+    }
+
+    @Test
+    fun `a session that ran out, was changed or is missing finds no cart`() = routeTest {
+        val expired = createClient { defaultRequest { header(HttpHeaders.Cookie, shopperCookie(shopperId, expiresAt = at)) } }
+        val changed = createClient { defaultRequest { header(HttpHeaders.Cookie, shopperCookie(shopperId, at + 1.days).dropLast(2) + "00") } }
+
+        for (visitor in listOf(expired, changed, client)) {
+            assertEquals(HttpStatusCode.NotFound, visitor.get("/cart").status)
+            assertEquals(HttpStatusCode.NotFound, visitor.post("/cart/checkout").status)
+            assertEquals(HttpStatusCode.NotFound, visitor.post("/checkout/${checkout.id}/cancel").status)
+        }
+        coVerifyCalled(times = 0) { services.cartService.findCart(any()) }
+    }
+
+    @Test
+    fun `a cart is given with its items named in the reader's language`() = routeTest {
+        coEvery { services.cartService.findCart(shopperId) } returns Ok(cartView)
+
+        val response = shopper().get("/cart") { header(HttpHeaders.AcceptLanguage, "es") }
 
         assertEquals(HttpStatusCode.OK, response.status)
         val read = response.toCart()
@@ -214,10 +265,10 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun `an unknown cart is not found with no body`() = routeTest {
-        coEvery { services.cartService.findCart(cart.id) } returns Err(CartServiceError.CartRefused(CartNotFound(cart.id)))
+    fun `a shopper with no cart finds none, with no body`() = routeTest {
+        coEvery { services.cartService.findCart(shopperId) } returns Err(CartServiceError.NoCart(shopperId))
 
-        val response = client.get("/cart/${cart.id}")
+        val response = shopper().get("/cart")
 
         assertEquals(HttpStatusCode.NotFound, response.status)
         assertEquals("", response.bodyAsText())
@@ -225,7 +276,7 @@ class ShopRoutingTest {
 
     @Test
     fun `an ID that isn't one is a bad request`() = routeTest {
-        assertEquals(HttpStatusCode.BadRequest, client.get("/cart/not-a-uuid").status)
+        assertEquals(HttpStatusCode.BadRequest, shopper().delete("/cart/items/not-a-uuid").status)
     }
 
     @Test
@@ -374,9 +425,9 @@ class ShopRoutingTest {
 
     @Test
     fun `timestamps are sent in UTC`() = routeTest {
-        coEvery { services.cartService.findCart(cart.id) } returns Ok(cartView)
+        coEvery { services.cartService.findCart(shopperId) } returns Ok(cartView)
 
-        assertTrue(client.get("/cart/${cart.id}").bodyAsText().contains("\"updatedAt\":\"2026-01-01T12:00:00Z\""))
+        assertTrue(shopper().get("/cart").bodyAsText().contains("\"updatedAt\":\"2026-01-01T12:00:00Z\""))
     }
 
     @Test
@@ -421,16 +472,16 @@ class ShopRoutingTest {
             """{"productId":"not-a-uuid","quantity":1}""",
             """{"productId":"${lamp.id}","quantity":"lots"}"""
         ).forEach { body ->
-            assertEquals(HttpStatusCode.BadRequest, sendJson("/cart/${cart.id}/items", body).status, body)
+            assertEquals(HttpStatusCode.BadRequest, sendJson("/cart/items", body).status, body)
         }
         assertEquals(HttpStatusCode.BadRequest, sendJson("/checkout/${checkout.id}/complete", "{}").status)
     }
 
     @Test
     fun `adding an item asks for it and gives the cart`() = routeTest {
-        coEvery { services.cartService.addItem(cart.id, lamp.id, 2) } returns Ok(cartView)
+        coEvery { services.cartService.addItem(shopperId, lamp.id, 2) } returns Ok(cartView)
 
-        val response = sendJson("/cart/${cart.id}/items", """{"productId":"${lamp.id}","quantity":2}""")
+        val response = sendJson("/cart/items", """{"productId":"${lamp.id}","quantity":2}""")
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals(cart.id.value, response.toCart().id)
@@ -438,7 +489,7 @@ class ShopRoutingTest {
 
     @Test
     fun `a quantity that isn't a whole number is a bad request`() = routeTest {
-        val response = sendJson("/cart/${cart.id}/items", """{"productId":"${lamp.id}","quantity":1.5}""")
+        val response = sendJson("/cart/items", """{"productId":"${lamp.id}","quantity":1.5}""")
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
     }
@@ -458,29 +509,29 @@ class ShopRoutingTest {
                 (HttpStatusCode.Conflict to """{"code":"PRODUCTS_NOT_FOUND","productIds":["${lamp.id}"]}""")
         )
         for ((error, answer) in refusals) {
-            coEvery { services.cartService.addItem(cart.id, lamp.id, 2) } returns Err(error)
+            coEvery { services.cartService.addItem(shopperId, lamp.id, 2) } returns Err(error)
 
             val (status, body) = answer
-            assertErrorBody(status, body, sendJson("/cart/${cart.id}/items", """{"productId":"${lamp.id}","quantity":2}"""))
+            assertErrorBody(status, body, sendJson("/cart/items", """{"productId":"${lamp.id}","quantity":2}"""))
         }
     }
 
     @Test
     fun `an unknown product or item is not found`() = routeTest {
-        coEvery { services.cartService.addItem(cart.id, lamp.id, 2) } returns Err(CartServiceError.ProductNotFound(lamp.id))
-        coEvery { services.cartService.removeItem(cart.id, lamp.id) } returns Err(CartServiceError.CartRefused(ItemNotInCart(lamp.id)))
+        coEvery { services.cartService.addItem(shopperId, lamp.id, 2) } returns Err(CartServiceError.ProductNotFound(lamp.id))
+        coEvery { services.cartService.removeItem(shopperId, lamp.id) } returns Err(CartServiceError.CartRefused(ItemNotInCart(lamp.id)))
 
-        assertEquals(HttpStatusCode.NotFound, sendJson("/cart/${cart.id}/items", """{"productId":"${lamp.id}","quantity":2}""").status)
-        assertEquals(HttpStatusCode.NotFound, client.delete("/cart/${cart.id}/items/${lamp.id}").status)
+        assertEquals(HttpStatusCode.NotFound, sendJson("/cart/items", """{"productId":"${lamp.id}","quantity":2}""").status)
+        assertEquals(HttpStatusCode.NotFound, shopper().delete("/cart/items/${lamp.id}").status)
     }
 
     @Test
     fun `a shortage names each product in the reader's language`() = routeTest {
         val shortage = ProductShortage(lamp.id, lamp.translations, requested = 5, available = 1)
-        coEvery { services.cartService.changeItemQuantity(cart.id, lamp.id, 5) } returns
+        coEvery { services.cartService.changeItemQuantity(shopperId, lamp.id, 5) } returns
             Err(CartServiceError.InsufficientStock(listOf(shortage)))
 
-        val response = client.request("/cart/${cart.id}/items/${lamp.id}") {
+        val response = shopper().request("/cart/items/${lamp.id}") {
             method = HttpMethod.Patch
             header(HttpHeaders.AcceptLanguage, "es")
             contentType(ContentType.Application.Json)
@@ -496,23 +547,23 @@ class ShopRoutingTest {
 
     @Test
     fun `changing a quantity acknowledging changes and removing an item each ask for their change`() = routeTest {
-        coEvery { services.cartService.changeItemQuantity(cart.id, lamp.id, 3) } returns Ok(cartView)
-        coEvery { services.cartService.acknowledgeChanges(cart.id, lamp.id, 1) } returns Ok(cartView)
-        coEvery { services.cartService.removeItem(cart.id, lamp.id) } returns Ok(cartView)
+        coEvery { services.cartService.changeItemQuantity(shopperId, lamp.id, 3) } returns Ok(cartView)
+        coEvery { services.cartService.acknowledgeChanges(shopperId, lamp.id, 1) } returns Ok(cartView)
+        coEvery { services.cartService.removeItem(shopperId, lamp.id) } returns Ok(cartView)
 
-        assertEquals(HttpStatusCode.OK, sendJson("/cart/${cart.id}/items/${lamp.id}", """{"quantity":3}""", method = HttpMethod.Patch).status)
-        assertEquals(HttpStatusCode.OK, sendJson("/cart/${cart.id}/items/${lamp.id}/acknowledge", """{"productVersion":1}""").status)
-        assertEquals(HttpStatusCode.OK, client.delete("/cart/${cart.id}/items/${lamp.id}").status)
-        coVerifyCalled { services.cartService.changeItemQuantity(cart.id, lamp.id, 3) }
-        coVerifyCalled { services.cartService.acknowledgeChanges(cart.id, lamp.id, 1) }
-        coVerifyCalled { services.cartService.removeItem(cart.id, lamp.id) }
+        assertEquals(HttpStatusCode.OK, sendJson("/cart/items/${lamp.id}", """{"quantity":3}""", method = HttpMethod.Patch).status)
+        assertEquals(HttpStatusCode.OK, sendJson("/cart/items/${lamp.id}/acknowledge", """{"productVersion":1}""").status)
+        assertEquals(HttpStatusCode.OK, shopper().delete("/cart/items/${lamp.id}").status)
+        coVerifyCalled { services.cartService.changeItemQuantity(shopperId, lamp.id, 3) }
+        coVerifyCalled { services.cartService.acknowledgeChanges(shopperId, lamp.id, 1) }
+        coVerifyCalled { services.cartService.removeItem(shopperId, lamp.id) }
     }
 
     @Test
     fun `starting a checkout gives it`() = routeTest {
-        coEvery { services.checkoutService.start(cart.id) } returns Ok(checkoutView)
+        coEvery { services.checkoutService.start(shopperId) } returns Ok(checkoutView)
 
-        val response = client.post("/cart/${cart.id}/checkout")
+        val response = shopper().post("/cart/checkout")
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals(checkout.id.value, response.toCheckout().id)
@@ -520,15 +571,15 @@ class ShopRoutingTest {
 
     @Test
     fun `a cart's checkout is given or no content if it has none`() = routeTest {
-        coEvery { services.checkoutService.findActive(cart.id) } returns Ok(checkoutView) andThen Ok(null)
+        coEvery { services.checkoutService.findActive(shopperId) } returns Ok(checkoutView) andThen Ok(null)
 
-        assertEquals(checkout.id.value, client.get("/cart/${cart.id}/checkout").toCheckout().id)
-        assertEquals(HttpStatusCode.NoContent, client.get("/cart/${cart.id}/checkout").status)
+        assertEquals(checkout.id.value, shopper().get("/cart/checkout").toCheckout().id)
+        assertEquals(HttpStatusCode.NoContent, shopper().get("/cart/checkout").status)
     }
 
     @Test
     fun `completing pays with the method given`() = routeTest {
-        coEvery { services.checkoutService.complete(checkout.id, PaymentMethod("pm_card_visa")) } returns Ok(checkoutView)
+        coEvery { services.checkoutService.complete(shopperId, checkout.id, PaymentMethod("pm_card_visa")) } returns Ok(checkoutView)
 
         val response = sendJson("/checkout/${checkout.id}/complete", """{"paymentMethod":"pm_card_visa"}""")
 
@@ -558,7 +609,7 @@ class ShopRoutingTest {
                 (HttpStatusCode.Conflict to """{"code":"PRODUCTS_NOT_FOUND","productIds":["${lamp.id}"]}""")
         )
         for ((error, answer) in refusals) {
-            coEvery { services.checkoutService.complete(checkout.id, PaymentMethod("pm_card_visa")) } returns Err(error)
+            coEvery { services.checkoutService.complete(shopperId, checkout.id, PaymentMethod("pm_card_visa")) } returns Err(error)
 
             val (status, body) = answer
             assertErrorBody(status, body, sendJson("/checkout/${checkout.id}/complete", """{"paymentMethod":"pm_card_visa"}"""))
@@ -573,26 +624,26 @@ class ShopRoutingTest {
             CheckoutServiceError.CartRefused(CartVersionConflict(cart.id, 2, 2)) to (HttpStatusCode.Conflict to """{"code":"CART_CHANGED"}""")
         )
         for ((error, answer) in refusals) {
-            coEvery { services.checkoutService.start(cart.id) } returns Err(error)
+            coEvery { services.checkoutService.start(shopperId) } returns Err(error)
 
             val (status, body) = answer
-            assertErrorBody(status, body, client.post("/cart/${cart.id}/checkout"))
+            assertErrorBody(status, body, shopper().post("/cart/checkout"))
         }
     }
 
     @Test
     fun `an unknown checkout is not found`() = routeTest {
-        coEvery { services.checkoutService.cancel(checkout.id) } returns Err(CheckoutServiceError.CheckoutRefused(CheckoutNotFound(checkout.id)))
+        coEvery { services.checkoutService.cancel(shopperId, checkout.id) } returns Err(CheckoutServiceError.CheckoutRefused(CheckoutNotFound(checkout.id)))
 
-        assertEquals(HttpStatusCode.NotFound, client.post("/checkout/${checkout.id}/cancel").status)
+        assertEquals(HttpStatusCode.NotFound, shopper().post("/checkout/${checkout.id}/cancel").status)
     }
 
     @Test
     fun `cancelling gives the ended checkout`() = routeTest {
         val cancelled = checkout.applyEvent(checkout.cancel(at).unwrap())
-        coEvery { services.checkoutService.cancel(checkout.id) } returns Ok(CheckoutView(cancelled, mapOf(lamp.id to lamp)))
+        coEvery { services.checkoutService.cancel(shopperId, checkout.id) } returns Ok(CheckoutView(cancelled, mapOf(lamp.id to lamp)))
 
-        assertEquals(checkout.id.value, client.post("/checkout/${checkout.id}/cancel").toCheckout().id)
+        assertEquals(checkout.id.value, shopper().post("/checkout/${checkout.id}/cancel").toCheckout().id)
     }
 
     @Test
@@ -603,18 +654,18 @@ class ShopRoutingTest {
     }
 
     @Test
-    fun `the checkout of an unknown cart is not found`() = routeTest {
-        coEvery { services.checkoutService.findActive(cart.id) } returns Err(CheckoutServiceError.CartRefused(CartNotFound(cart.id)))
+    fun `the checkout of a shopper with no cart is not found`() = routeTest {
+        coEvery { services.checkoutService.findActive(shopperId) } returns Err(CheckoutServiceError.NoCart(shopperId))
 
-        assertEquals(HttpStatusCode.NotFound, client.get("/cart/${cart.id}/checkout").status)
+        assertEquals(HttpStatusCode.NotFound, shopper().get("/cart/checkout").status)
     }
 
     @Test
     fun `a checkout's shortage names each product in the reader's language`() = routeTest {
         val shortage = ProductShortage(lamp.id, lamp.translations, requested = 2, available = 1)
-        coEvery { services.checkoutService.start(cart.id) } returns Err(CheckoutServiceError.InsufficientStock(listOf(shortage)))
+        coEvery { services.checkoutService.start(shopperId) } returns Err(CheckoutServiceError.InsufficientStock(listOf(shortage)))
 
-        val response = client.post("/cart/${cart.id}/checkout") { header(HttpHeaders.AcceptLanguage, "es") }
+        val response = shopper().post("/cart/checkout") { header(HttpHeaders.AcceptLanguage, "es") }
 
         assertErrorBody(
             HttpStatusCode.Conflict,
@@ -624,16 +675,27 @@ class ShopRoutingTest {
     }
 
     @Test
+    fun `a shopper given a cart by another request first is told the cart changed`() = routeTest {
+        for (error in listOf(ShopperAlreadyExists(shopperId), ShopperVersionConflict(shopperId, 1, 1))) {
+            coEvery { services.cartService.createCart(shopperId) } returns Err(CartServiceError.ShopperRefused(error))
+
+            assertErrorBody(HttpStatusCode.Conflict, """{"code":"CART_CHANGED"}""", shopper().post("/cart"))
+        }
+    }
+
+    @Test
     fun `a cart refusal no request can get is a bug answered as a server error`() = routeTest {
         val bugs = listOf(
             CartServiceError.CartRefused(CartAlreadyExists(cart.id)),
             CartServiceError.CartRefused(CartNotExpired(cart.id, at)),
+            CartServiceError.ShopperRefused(SameCart(cart.id)),
+            CartServiceError.ShopperRefused(ShopperNotFound(shopperId)),
             CartServiceError.CartExpiryFailed(at, IllegalStateException("Store unreachable"))
         )
         for (error in bugs) {
-            coEvery { services.cartService.createCart() } returns Err(error)
+            coEvery { services.cartService.createCart(shopperId) } returns Err(error)
 
-            assertEquals(HttpStatusCode.InternalServerError, client.post("/carts").status, error.toString())
+            assertEquals(HttpStatusCode.InternalServerError, shopper().post("/cart").status, error.toString())
         }
     }
 
@@ -653,9 +715,9 @@ class ShopRoutingTest {
             CheckoutServiceError.PaymentRefused(RefundRefused("capture-1"))
         )
         for (error in bugs) {
-            coEvery { services.checkoutService.cancel(checkout.id) } returns Err(error)
+            coEvery { services.checkoutService.cancel(shopperId, checkout.id) } returns Err(error)
 
-            assertEquals(HttpStatusCode.InternalServerError, client.post("/checkout/${checkout.id}/cancel").status, error.toString())
+            assertEquals(HttpStatusCode.InternalServerError, shopper().post("/checkout/${checkout.id}/cancel").status, error.toString())
         }
     }
 }

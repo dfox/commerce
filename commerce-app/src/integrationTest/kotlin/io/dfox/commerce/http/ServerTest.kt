@@ -1,5 +1,8 @@
 package io.dfox.commerce.http
 
+import kotlin.test.assertNotEquals
+import io.dfox.commerce.testSessionKey
+import io.ktor.client.plugins.cookies.HttpCookies
 import io.dfox.commerce.api.AdminFamily
 import kotlin.test.AfterTest
 import io.dfox.commerce.infrastructure.productRepository
@@ -97,7 +100,8 @@ class ServerTest {
     @AfterTest
     fun closeServers() = servers.close()
 
-    private val cartId = CartId.random()
+    // The cart of the shopper whose session the client keeps, which each test makes through POST /cart
+    private var cartId = CartId.random()
     private val productA = ProductId.random()
     private val productB = ProductId.random()
     private val createdAt = Instant.parse("2026-01-01T12:00:00Z")
@@ -130,29 +134,32 @@ class ServerTest {
                 photoService = dependencies.photoService,
                 showcaseService = dependencies.showcaseService,
                 productFamilyService = dependencies.productFamilyService,
-                eventFeed = dependencies.eventFeed
+                eventFeed = dependencies.eventFeed,
+                sessionKey = testSessionKey
             )
         }
+        // A shopper, whose browser keeps their session's cookie
+        client = createClient { install(HttpCookies) }
 
         // As much stock as a cart can hold, so that these products only limit tests that want them to
         dependencies.saveProduct(productA, "Product A", Cart.MAX_QUANTITY)
         dependencies.saveProduct(productB, "Product B", Cart.MAX_QUANTITY)
 
-        // Version 2, holding 1 of productA and 2 of productB
-        val created = Cart.create(cartId, createdAt)
-        val itemAdded1 = Cart.applyCreate(created).addItem(
+        // The shopper's cart, at version 2, holding 1 of productA and 2 of productB
+        cartId = CartId(client.post("/cart").toCart().id)
+        val created = assertNotNull(dependencies.cartRepository.findCart(cartId))
+        val itemAdded1 = created.addItem(
             productId = productA,
             productVersion = 0,
             quantity = 1,
             updatedAt = addedAt
         ).unwrap()
-        val itemAdded2 = Cart.applyCreate(created).applyEvent(itemAdded1).addItem(
+        val itemAdded2 = created.applyEvent(itemAdded1).addItem(
             productId = productB,
             productVersion = 0,
             quantity = 2,
             updatedAt = addedAt
         ).unwrap()
-        dependencies.cartRepository.save(created).unwrap()
         dependencies.cartRepository.save(itemAdded1).unwrap()
         dependencies.cartRepository.save(itemAdded2).unwrap()
 
@@ -250,7 +257,7 @@ class ServerTest {
         commerceObjectMapper.readValue(bodyAsText(), ApiCheckout::class.java)
 
     private suspend fun ApplicationTestBuilder.startCheckout(): ApiCheckout {
-        val response = client.post("/cart/$cartId/checkout")
+        val response = client.post("/cart/checkout")
         assertEquals(HttpStatusCode.OK, response.status)
         return response.toCheckout()
     }
@@ -276,7 +283,7 @@ class ServerTest {
         .readValue(bodyAsText(), ApiCart::class.java)
 
     private suspend fun ApplicationTestBuilder.patchQuantity(
-        path: String = "/cart/$cartId/items/$productA",
+        path: String = "/cart/items/$productA",
         body: String
     ) = client.patch(path) {
         contentType(ContentType.Application.Json)
@@ -284,10 +291,10 @@ class ServerTest {
     }
 
     private suspend fun ApplicationTestBuilder.acknowledgeChanges(productVersion: Int) =
-        sendJson(HttpMethod.Post, "/cart/$cartId/items/$productA/acknowledge", """{"productVersion":$productVersion}""")
+        sendJson(HttpMethod.Post, "/cart/items/$productA/acknowledge", """{"productVersion":$productVersion}""")
 
     private suspend fun ApplicationTestBuilder.postItem(
-        path: String = "/cart/$cartId/items",
+        path: String = "/cart/items",
         body: String
     ) = client.post(path) {
         contentType(ContentType.Application.Json)
@@ -295,13 +302,17 @@ class ServerTest {
     }
 
     @Test
-    fun `POST carts makes an empty cart that can be read back`() = serverTest {
-        val created = client.post("/carts")
+    fun `POST cart makes a new visitor an empty cart that their session finds again`() = serverTest {
+        val visitor = createClient { install(HttpCookies) }
 
-        assertEquals(HttpStatusCode.Created, created.status)
+        val created = visitor.post("/cart")
+
+        assertEquals(HttpStatusCode.OK, created.status)
         val cart = created.toCart()
         assertEquals(emptyList(), cart.items)
-        assertEquals(cart.id, client.get("/cart/${cart.id}").toCart().id)
+        assertNotEquals(cartId.value, cart.id)
+        assertEquals(cart.id, visitor.get("/cart").toCart().id)
+        assertEquals(cart.id, visitor.post("/cart").toCart().id)
     }
 
     @Test
@@ -350,7 +361,7 @@ class ServerTest {
 
     @Test
     fun `delete removes item and stores it`() = serverTest { dependencies ->
-        val response = client.delete("/cart/$cartId/items/$productA")
+        val response = client.delete("/cart/items/$productA")
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals(listOf(productB.value), response.toCart().items.map { it.productId })
@@ -511,7 +522,7 @@ class ServerTest {
         val expected = listOf(ApiPhoto(photo, "/photos/$photo", alt = "Product A"))
         assertEquals(expected, added.toAdminProduct().photos)
         assertEquals(expected, client.get("/products").toProducts().single { it.id == productA.value }.photos)
-        assertEquals(expected, client.get("/cart/$cartId").toCart().items.single { it.productId == productA.value }.photos)
+        assertEquals(expected, client.get("/cart").toCart().items.single { it.productId == productA.value }.photos)
         val served = client.get("/photos/$photo")
         assertEquals(HttpStatusCode.OK, served.status)
         assertEquals(ContentType.Image.PNG, served.contentType())
@@ -537,18 +548,21 @@ class ServerTest {
     fun `a request's correlation ID comes back with it and is on the events and errors it caused`() = serverTest { dependencies ->
         val correlationId = CorrelationId.random()
 
-        val added = client.post("/cart/$cartId/items") {
+        val added = client.post("/cart/items") {
             header(HttpHeaders.XCorrelationId, correlationId.toString())
             contentType(ContentType.Application.Json)
             setBody("""{"productId":"$productA","quantity":1}""")
         }
-        val refused = client.get("/cart/${Uuid.random()}")
+        val refused = client.post("/cart/items") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"productId":"${ProductId.random()}","quantity":1}""")
+        }
 
         assertEquals(correlationId.toString(), added.headers[HttpHeaders.XCorrelationId])
         val refusedId = assertNotNull(refused.headers[HttpHeaders.XCorrelationId]?.let(CorrelationId::parse))
         assertEquals(1, dependencies.topics.carts.readAll().toList().count { it.correlationId == correlationId })
         assertEquals(
-            listOf("CartRefused"),
+            listOf("ProductNotFound"),
             dependencies.topics.operations.readAll().toList().filter { it.correlationId == refusedId }.map { it.event.unwrap().type }
         )
     }
@@ -957,7 +971,7 @@ class ServerTest {
 
     @Test
     fun `put admin product changes it for the shop and cart`() = serverTest {
-        val before = client.get("/cart/$cartId").toCart().items.single { it.productId == productA.value }
+        val before = client.get("/cart").toCart().items.single { it.productId == productA.value }
         val response = sendJson(
             HttpMethod.Put,
             "/admin/products/$productA",
@@ -970,7 +984,7 @@ class ServerTest {
         assertEquals("sku-$productA", updated.sku)
         assertEquals("Renamed", updated.name)
 
-        val item = client.get("/cart/$cartId").toCart().items.single { it.productId == productA.value }
+        val item = client.get("/cart").toCart().items.single { it.productId == productA.value }
         assertEquals("Renamed", item.name)
         assertEquals(ApiMoney("25.00", "USD"), item.unitPrice)
         assertEquals(
@@ -991,7 +1005,7 @@ class ServerTest {
             "/admin/products/$productA",
             """{"version":0,"translations":{"en":{"name":"Renamed","description":"New"}},"attributes":[],"price":"25.00"}"""
         )
-        val before = client.get("/cart/$cartId").toCart().items.single { it.productId == productA.value }
+        val before = client.get("/cart").toCart().items.single { it.productId == productA.value }
 
         val response = acknowledgeChanges(before.productVersion)
 
@@ -1018,7 +1032,7 @@ class ServerTest {
 
     @Test
     fun `post checkout holds stock for the cart`() = serverTest { dependencies ->
-        val response = client.post("/cart/$cartId/checkout")
+        val response = client.post("/cart/checkout")
 
         assertEquals(HttpStatusCode.OK, response.status)
 
@@ -1059,7 +1073,7 @@ class ServerTest {
     fun `get checkout returns the active checkout`() = serverTest {
         val checkout = startCheckout()
 
-        val response = client.get("/cart/$cartId/checkout")
+        val response = client.get("/cart/checkout")
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals(checkout, response.toCheckout())
@@ -1073,7 +1087,7 @@ class ServerTest {
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals("COMPLETED", response.toCheckout().status)
-        assertEquals(emptyList(), client.get("/cart/$cartId").toCart().items)
+        assertEquals(emptyList(), client.get("/cart").toCart().items)
 
         val item = dependencies.soldItem(productA)
         assertEquals(Cart.MAX_QUANTITY - 1, item.onHand)

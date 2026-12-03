@@ -15,5 +15,12 @@
       "type" : "long",
       "logicalType" : "timestamp-nanos"
     }
+  }, {
+    "name" : "owner",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    },
+    "doc" : "The shopper it belongs to"
   } ]
 } ]

@@ -1,5 +1,6 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.seed.Fixtures
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchTestServer
 import io.dfox.commerce.infrastructure.catalog.photo.s3.S3PhotoStore
@@ -58,6 +59,7 @@ class ClusterOnKafkaTest {
             OpenSearchIndex(openSearch, IndexedProductSearch.SORTS),
             S3PhotoStore(photos),
             port,
+            testSessionKey,
             aggregates = StreamsAggregates(kafka, createTempDirectory("aggregates")),
             salesReport = StreamsProductSalesReport(kafka, createTempDirectory("product-sales"))
         )
@@ -82,11 +84,11 @@ class ClusterOnKafkaTest {
     /** Two nodes, which Kafka Streams shares the aggregates' partitions out between */
     private suspend fun twoNodes(): Pair<CommerceNode, CommerceNode> = start() to start()
 
-    /** A new cart, saved through [through] */
-    private suspend fun newCart(through: CommerceNode): CartId {
-        val cartId = CartId.random()
-        through.dependencies.cartRepository.save(Cart.create(cartId, now())).unwrap()
-        return cartId
+    /** A new shopper, with a cart saved through [through] */
+    private suspend fun newShopper(through: CommerceNode): ShopperId {
+        val shopperId = ShopperId.random()
+        val _ = through.dependencies.cartService.createCart(shopperId).unwrap()
+        return shopperId
     }
 
     private val paying = PaymentMethod(FakeProcessorRules.SUCCEEDS)
@@ -94,13 +96,13 @@ class ClusterOnKafkaTest {
     @Test
     fun `a purchase through one node of a cart and stock on both is paid for and its stock sold`() = runBlocking {
         val (first, second) = twoNodes()
-        val cartId = newCart(through = first)
+        val shopperId = newShopper(through = first)
         val products = Fixtures.products.take(4).map { first.dependencies.seededProductId(it.sku) }
-        products.forEach { product -> val _ = first.dependencies.cartService.addItem(cartId, product, 1).unwrap() }
+        products.forEach { product -> val _ = first.dependencies.cartService.addItem(shopperId, product, 1).unwrap() }
         val before = products.associateWith { product -> first.dependencies.inventoryRepository.findItem(product)?.onHand }
 
-        val checkout = first.dependencies.checkoutService.start(cartId).unwrap().checkout
-        val _ = first.dependencies.checkoutService.complete(checkout.id, paying).unwrap()
+        val checkout = first.dependencies.checkoutService.start(shopperId).unwrap().checkout
+        val _ = first.dependencies.checkoutService.complete(shopperId, checkout.id, paying).unwrap()
 
         assertNotNull(second.dependencies.orderRepository.findById(OrderId(checkout.id.value)))
         // Each product's owner sells its stock once it hears that the checkout was paid for
@@ -115,12 +117,12 @@ class ClusterOnKafkaTest {
     @Test
     fun `nodes reading the sales report on Kafka Streams each count a purchase`() = runBlocking {
         val (first, second) = twoNodes()
-        val cartId = newCart(through = first)
+        val shopperId = newShopper(through = first)
         val product = first.dependencies.seededProductId(Fixtures.products.first().sku)
-        val _ = first.dependencies.cartService.addItem(cartId, product, 2).unwrap()
+        val _ = first.dependencies.cartService.addItem(shopperId, product, 2).unwrap()
 
-        val checkout = first.dependencies.checkoutService.start(cartId).unwrap().checkout
-        val _ = first.dependencies.checkoutService.complete(checkout.id, paying).unwrap()
+        val checkout = first.dependencies.checkoutService.start(shopperId).unwrap().checkout
+        val _ = first.dependencies.checkoutService.complete(shopperId, checkout.id, paying).unwrap()
 
         awaitThat {
             listOf(first, second).all { node ->
@@ -133,15 +135,15 @@ class ClusterOnKafkaTest {
     @Test
     fun `a node that leaves hands its partitions to the other which carries on with its carts`() = runBlocking {
         val (first, second) = twoNodes()
-        val cartId = newCart(through = second)
+        val shopperId = newShopper(through = second)
         val lamp = first.dependencies.seededProductId("KIT-1001")
-        val _ = second.dependencies.cartService.addItem(cartId, lamp, 1).unwrap()
+        val _ = second.dependencies.cartService.addItem(shopperId, lamp, 1).unwrap()
 
         stop(second)
 
-        val _ = first.dependencies.cartService.addItem(cartId, first.dependencies.seededProductId("KIT-1002"), 1).unwrap()
-        val checkout = first.dependencies.checkoutService.start(cartId).unwrap().checkout
-        val completed = first.dependencies.checkoutService.complete(checkout.id, paying).unwrap()
+        val _ = first.dependencies.cartService.addItem(shopperId, first.dependencies.seededProductId("KIT-1002"), 1).unwrap()
+        val checkout = first.dependencies.checkoutService.start(shopperId).unwrap().checkout
+        val completed = first.dependencies.checkoutService.complete(shopperId, checkout.id, paying).unwrap()
         assertEquals(2, completed.checkout.lines.size)
     }
 }

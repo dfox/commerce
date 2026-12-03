@@ -14,6 +14,7 @@ import io.dfox.commerce.domain.sales.cart.CartEvent
 import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
 import io.dfox.commerce.domain.sales.order.OrderEvent
 import io.dfox.commerce.domain.sales.published.SalesIntegrationEvent
+import io.dfox.commerce.domain.sales.shopper.ShopperEvent
 import io.dfox.commerce.infrastructure.avro.AvroMapping
 import io.dfox.commerce.infrastructure.avro.CartAvro
 import io.dfox.commerce.infrastructure.avro.CheckoutAvro
@@ -29,6 +30,7 @@ import io.dfox.commerce.infrastructure.avro.ProductAvro
 import io.dfox.commerce.infrastructure.avro.ProductFamilyAvro
 import io.dfox.commerce.infrastructure.avro.ReservationAvro
 import io.dfox.commerce.infrastructure.avro.SalesAvro
+import io.dfox.commerce.infrastructure.avro.ShopperAvro
 import io.dfox.commerce.infrastructure.avro.StockAvro
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.Sweeper
@@ -58,6 +60,8 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
     val payments: EventLog<PaymentsIntegrationEvent> = log(TopicSpecs.payments)
     /** The carts' events */
     val carts: EventLog<CartEvent> = log(TopicSpecs.carts)
+    /** The shoppers' events */
+    val shoppers: EventLog<ShopperEvent> = log(TopicSpecs.shoppers)
     /** The checkouts' events */
     val checkouts: EventLog<CheckoutEvent> = log(TopicSpecs.checkouts)
     /** The orders' events */
@@ -108,6 +112,7 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
             TopicSpecs.inventory.name to InventoryAvro,
             TopicSpecs.payments.name to PaymentsAvro,
             TopicSpecs.carts.name to CartAvro,
+            TopicSpecs.shoppers.name to ShopperAvro,
             TopicSpecs.checkouts.name to CheckoutAvro,
             TopicSpecs.orders.name to OrderAvro,
             TopicSpecs.products.name to ProductAvro,
@@ -191,6 +196,7 @@ class KafkaTopics private constructor(private val connection: KafkaConnection) :
             TopicSpecs.inventory,
             TopicSpecs.payments,
             TopicSpecs.carts,
+            TopicSpecs.shoppers,
             TopicSpecs.checkouts,
             TopicSpecs.orders,
             TopicSpecs.products,

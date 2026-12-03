@@ -1,5 +1,6 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.product.cents
@@ -49,7 +50,7 @@ class EventRoutingTest {
         ).unwrap()
         val checkoutId = CheckoutId.random()
         val orderId = OrderId.random()
-        every { services.eventFeed.carts() } returns flowOf(Cart.create(cartId, at))
+        every { services.eventFeed.carts() } returns flowOf(Cart.create(cartId, ShopperId.random(), at))
         every { services.eventFeed.products() } returns flowOf(created)
         every { services.eventFeed.stock() } returns flowOf(StockReceived(productId, sequenceNumber = 1, createdAt = at, quantity = 5))
         every { services.eventFeed.checkouts() } returns flowOf(CheckoutCompletionBegan(checkoutId, sequenceNumber = 1, createdAt = at))

@@ -63,3 +63,4 @@ data class CheckoutInProgress(val checkoutId: CheckoutId): CartError
  * @property expiresAt the earliest it can expire, if nothing changes it before then
  */
 data class CartNotExpired(val cartId: CartId, val expiresAt: Instant): CartError
+

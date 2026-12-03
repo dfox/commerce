@@ -1,5 +1,6 @@
 package io.dfox.commerce.api
 
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.domain.catalog.family.FamilyProduct
 import io.dfox.commerce.domain.catalog.family.ProductFamilyAttributesChanged
 import io.dfox.commerce.domain.catalog.family.ProductFamilyValuesChanged
@@ -269,7 +270,7 @@ class FrontendMirrorTest {
 
     private fun cartEvents() =
         listOf(
-            CartCreated(cartId, at),
+            CartCreated(cartId, ShopperId.random(), at),
             CartItemAdded(cartId, sequenceNumber = 1, createdAt = at, productId, productVersion = 2, quantity = 3),
             CartItemQuantityUpdated(cartId, sequenceNumber = 2, createdAt = at, productId, quantity = 4),
             CartItemProductVersionChanged(cartId, sequenceNumber = 3, createdAt = at, productId, productVersion = 3),
@@ -417,7 +418,7 @@ class FrontendMirrorTest {
         val family = ProductFamily.applyCreate(familyCreated)
         val showcase = Showcase.applyCreate(ShowcaseCreated(showcaseId, createdAt = at, ShowcaseName.HOME, emptyList()))
             .let { created -> created.applyEvent(ShowcaseProductAdded(showcaseId, sequenceNumber = 1, createdAt = at, productId)) }
-        val cartCreated = CartCreated(cartId, at)
+        val cartCreated = CartCreated(cartId, ShopperId.random(), at)
         val cart = Cart.applyCreate(cartCreated)
             .applyEvent(CartItemAdded(cartId, sequenceNumber = 1, createdAt = at, productId, productVersion = 2, quantity = 3))
             .applyEvent(CartCheckoutStarted(cartId, sequenceNumber = 2, createdAt = at, checkoutId))

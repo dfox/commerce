@@ -14,9 +14,9 @@ The check only applies when a quantity goes up. Lowering one is always allowed, 
 
 ## Starting
 
-`POST /cart/{id}/checkout` calls `CheckoutService.start`:
+`POST /cart/checkout` calls `CheckoutService.start`:
 
-1. Find the cart, or return 404.
+1. Find the shopper's cart, or return 404 if they have none.
 2. If the cart already has an open checkout that isn't due to expire, return it. Repeating a start is safe, even while another request is completing.
 3. If a checkout that has ended, such as one that expired, still holds the cart, end it.
 4. Reject an empty cart, and find every product in it, or return `ProductsNotFound` with every one that's gone.

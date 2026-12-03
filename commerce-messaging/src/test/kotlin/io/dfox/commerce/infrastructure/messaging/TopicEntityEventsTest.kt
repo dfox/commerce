@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.messaging
 
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseEvent
 import io.dfox.commerce.domain.catalog.family.ProductFamilyEvent
 import com.github.michaelbull.result.Err
@@ -64,7 +65,7 @@ class TopicEntityEventsTest {
     private val cartId = CartId.random()
     private val cartEvents: List<CartEvent> = run {
         val productId = ProductId.random()
-        val created = Cart.create(cartId, at)
+        val created = Cart.create(cartId, ShopperId.random(), at)
         val added = Cart.applyCreate(created).addItem(productId, productVersion = 0, quantity = 1, at).unwrap()
         val updated = Cart.applyCreate(created).applyEvent(added).updateQuantity(productId, quantity = 3, at).unwrap()
         listOf(created, added, updated)
@@ -81,7 +82,7 @@ class TopicEntityEventsTest {
         every { carts.streamOfKey(cartId.toString()) } returns "carts-1"
         every { carts.readAll(emptyList(), capture(readsStream)) } returns flowOf(
             record(cartId.toString(), cartEvents[0]),
-            record(other.toString(), Cart.create(other, at)),
+            record(other.toString(), Cart.create(other, ShopperId.random(), at)),
             record(cartId.toString(), cartEvents[1]),
             record(cartId.toString(), cartEvents[2])
         )

@@ -47,7 +47,7 @@ Each node serves its metrics at `/metrics` on a port of its own, beside the shop
 
 ## Labels stay few
 
-Every distinct combination of labels is a series of its own, kept for 15 days. A route's template, such as `/cart/{id}`, is one series, while its paths would be one for every cart ever made. So a label is a route template, an aggregate, a reply, a client or a partition, and never an ID.
+Every distinct combination of labels is a series of its own, kept for 15 days. A route's template, such as `/checkout/{id}/complete`, is one series, while its paths would be one for every checkout ever made. So a label is a route template, an aggregate, a reply, a client or a partition, and never an ID.
 
 Kafka's clients label their metrics with a client ID that changes every time a node starts, which a dashboard can't group by. So each one also has a `client` label that names what it is: `aggregates` for the saves' Kafka Streams, `sales-report` for the sales report's, and a consumer group's name, such as `inventory-from-sales` or `logger`, for the rest. Every Kafka client has it for a second reason. Prometheus refuses a metric whose labels differ from another of the same name, and Micrometer then drops it without a word. Before the subscriptions' consumers had the label, their lag simply wasn't there.
 

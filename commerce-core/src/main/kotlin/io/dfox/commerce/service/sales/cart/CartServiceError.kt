@@ -3,6 +3,8 @@ package io.dfox.commerce.service.sales.cart
 import io.dfox.commerce.domain.sales.cart.CartError
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.catalog.published.ProductId
+import io.dfox.commerce.domain.sales.shopper.ShopperError
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import kotlin.time.Instant
 import io.dfox.commerce.service.ProductShortage
 import io.dfox.commerce.service.ServiceError
@@ -19,6 +21,21 @@ sealed interface CartServiceError : ServiceError {
      * @property error why
      */
     data class CartRefused(val error: CartError): CartServiceError
+
+    /**
+     * The shopper refused to take the cart, as the domain reports it, such as when another request
+     * gave them a cart first.
+     *
+     * @property error why
+     */
+    data class ShopperRefused(val error: ShopperError): CartServiceError
+
+    /**
+     * The shopper has no cart, because they never made one or theirs expired.
+     *
+     * @property shopperId the shopper
+     */
+    data class NoCart(val shopperId: ShopperId): CartServiceError
 
     /**
      * A product asked for doesn't exist.
