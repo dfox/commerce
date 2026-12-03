@@ -76,13 +76,17 @@ testing {
                 implementation(libs.logback.classic)
                 // The shoppers are run against the whole application, as a check that they and it agree
                 implementation(project(":commerce-shoppers"))
+                // Keycloak, for the one test that signs in for real
+                implementation(libs.testcontainers)
             }
             targets.all {
                 testTask.configure {
                     // As the application runs, since seeding draws placeholder photos
                     systemProperty("java.awt.headless", "true")
-                    // MetricsTest reads the dashboard and bench.sh from the project
+                    // MetricsTest reads the dashboard and bench.sh from the project, and
+                    // KeycloakTestServer the realm file
                     systemProperty("commerce.rootDir", rootDir.path)
+                    inputs.file(rootProject.file("keycloak/commerce-realm.json")).withPropertyName("realm")
                 }
             }
         }
