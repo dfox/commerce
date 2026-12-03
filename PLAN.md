@@ -41,14 +41,6 @@ Nothing is in progress.
 
 ## Planned and proposed
 
-### #80. Who acted
-
-**Planned** · Operations
-
-Nothing records who or what acted, though every request now knows who's asking: an anonymous or signed-in shopper, or an admin, who may be the simulated admin's service account, as [Identity and sessions](docs/design/identity.md) explains. The actor would go beside the correlation ID, in each record's headers, as [Following a request](docs/design/processes.md#following-a-request) describes. Work that no request started, such as a periodic job, the processor's webhook or a subscription, would name itself. An actor the business cares about, such as who approved a refund, would be a field on that event instead, since then it describes the change. Topics are kept for good, so an actor would be an opaque user ID, never an email or a name.
-
-**Decisions.** *2026-12-02:* the actor shows in the logs and beside each event in the admin's entity history. *2026-12-02:* user accounts (#3) are to be thought through first, so the actor can name users from the start rather than only kinds of actor. *2026-12-02:* `commerce.actor` names who started the work, set from the session at the edge, such as `shopper:<ShopperId>` or `admin:<userId>`, and carried along with the correlation ID through subscriptions and replays, so `StockCommitted` says the shopper who paid. A periodic job, or a subscription handling a record with no actor, is its own origin, and a request with no session is a `visitor`. The correlation ID can't stand in for it, since a client may choose its own, while the actor comes from a session our server sealed. *2026-12-02:* a second header, `commerce.via`, names the subscription or job that wrote a record, if one did, so a cart's history can still tell the shopper's own changes from those a process made. The immediate actor alone was the alternative, with the origin found through the correlation ID.
-
 ### #116. Tests in a real browser
 
 **Proposed** · Build

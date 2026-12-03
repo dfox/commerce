@@ -85,11 +85,23 @@ export type EntityVersion =
       releaseReason: "REQUESTED" | "EXPIRED" | null;
     });
 
+// Matches Actor.kt on the server, which FrontendMirrorTest checks: who started the work an event
+// came from. It's only ever an ID, never a name, since the topics keep it for good.
+export type Actor =
+  | { kind: "SHOPPER"; id: string }
+  | { kind: "ADMIN"; id: string }
+  | { kind: "VISITOR" }
+  | { kind: "PROCESS"; name: string };
+
 type EventCommon = {
   // The SSE event id, unique per cart or product and sequence number
   id: string;
   sequenceNumber: number;
   createdAt: string;
+  // Who it was for, or null for an event written before the topics kept actors
+  actor: Actor | null;
+  // The subscription or job that wrote it, or null if the actor's own request did
+  via: string | null;
 };
 
 type CartEvent = EventCommon & { cartId: string };

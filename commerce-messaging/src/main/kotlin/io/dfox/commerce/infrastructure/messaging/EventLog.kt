@@ -13,7 +13,8 @@ interface EventLog<E : Any> {
     val name: String
 
     /**
-     * Adds an event under its key, with the [CorrelationId] in the caller's context, if any.
+     * Adds an event under its key, with the [CorrelationId], [io.dfox.commerce.service.Actor] and
+     * [Via] in the caller's context, if any.
      *
      * @param event the event
      * @return where it went, once the log has it

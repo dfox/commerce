@@ -214,6 +214,7 @@ fun Application.configureRouting(
     configureAdmins(keycloak)
 
     routing {
+        actAsCaller()
         staticResources("/", "static")
         adminPages {
             staticResources("/admin", "static", index = "admin.html")

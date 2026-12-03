@@ -128,6 +128,8 @@ The event log is a page of its own at `/admin/events`, linked from the admin pag
 
 Events can arrive out of order, through replay or saves happening at the same time. So the log places them by `createdAt` and then sequence number, not by when they arrived. Duplicates from reconnecting are removed by ID, and the log keeps at most 500 events. Those are rules of its reducer, `eventLogState.ts`, whose events are what the stream did: `EventReceived`, and `Connected` and `ConnectionLost`, which the revenue panel's stream shares through `connectionState.ts`.
 
+Each event says who it was for, in a "By" column, which `ActorLabel` fills in: a shopper or an admin with their short ID, a visitor, or the name of the process, with the subscription or job that wrote it under it, such as "via inventory-from-sales". An event the topics have no actor for says it isn't recorded. The entity log shows the same column, so a cart's history tells the shopper's own changes from those a process made for them.
+
 `LogEvent` is a union that mirrors `api.Event`, and each type is formatted by its own case. So when someone adds a new event type, `FrontendMirrorTest` fails until `LogEvent` has it, and then it's a compile error until it has a case. An event from a newer server shows as raw JSON, so it isn't lost.
 
 A cart or product ID in the log links to that entity's log, which comes next.

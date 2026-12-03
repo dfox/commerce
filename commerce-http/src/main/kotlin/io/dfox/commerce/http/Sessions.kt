@@ -247,6 +247,15 @@ internal fun ApplicationCall.shopperSession(): ShopperSession? {
 }
 
 /**
+ * Finds the shopper whose session this is, without starting its time again, for saying who a
+ * request is from without keeping a session going that only a route that uses it should.
+ *
+ * @return the shopper, or null if there's no session, or it ran out
+ */
+internal fun ApplicationCall.sessionShopper(): ShopperId? =
+    sessions.get<ShopperSession>()?.takeIf { it.expiresAt > application.attributes[SessionClock]() }?.shopperId
+
+/**
  * Finds the shopper whose session this is, as [shopperSession] does.
  *
  * @return the shopper, or null if there's no session, or it ran out

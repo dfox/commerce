@@ -260,6 +260,14 @@
     "cart": "Carrito",
     "sequence": "Sec.",
     "product": "Producto",
+    "actor": {
+      "title": "Por",
+      "SHOPPER": "Comprador",
+      "ADMIN": "Administrador",
+      "VISITOR": "Visitante",
+      "unknown": "Sin registrar",
+      "via": "vía {{name}}"
+    },
     "details": {
       "attributes": "Atributos",
       "title": "Detalles",

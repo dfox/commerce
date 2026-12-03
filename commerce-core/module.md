@@ -22,7 +22,7 @@ Shoppers, whether they've signed in or not, and the cart each is using. A shoppe
 
 # Package io.dfox.commerce.service
 
-What every service shares, such as the [ServiceLog] they report to and the clock they're given.
+What every service shares, such as the [ServiceLog] they report to and the clock they're given, and the [Actor] who started a piece of work, which infrastructure records beside each event, and the back office reads back with it as a [Recorded] event.
 
 Every service works the same way. It loads aggregates from its repositories, gives them commands, saves the events they return, and hands back a domain object, or a view such as `CartView` when a caller needs several aggregates together. Its errors are one sealed family, such as `CartServiceError`, which passes on what the domain refused unchanged, inside a wrapper such as `CartRefused`, and adds only what the domain can't say. Every error a public method returns is also reported to the [ServiceLog]. Background work, such as expiring carts, is an ordinary method that does one run and returns what happened, and a periodic job in infrastructure repeats it.
 

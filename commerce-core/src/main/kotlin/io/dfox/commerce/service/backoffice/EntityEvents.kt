@@ -16,6 +16,7 @@ import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
 import io.dfox.commerce.domain.sales.order.OrderEvent
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.service.Recorded
 
 /**
  * Every event an entity has had, oldest first, read from where its events are kept for good,
@@ -27,63 +28,63 @@ interface EntityEvents {
      * Finds every event a product has had.
      *
      * @param id the product's ID
-     * @return its events, oldest first, or an empty list if it has had none
+     * @return its events, oldest first, each with who it was for, or an empty list if it has had none
      */
-    suspend fun findProductEvents(id: ProductId): List<ProductEvent>
+    suspend fun findProductEvents(id: ProductId): List<Recorded<ProductEvent>>
 
     /**
      * Finds every event an attribute has had.
      *
      * @param id the attribute's ID
-     * @return its events, oldest first, or an empty list if it has had none
+     * @return its events, oldest first, each with who it was for, or an empty list if it has had none
      */
-    suspend fun findAttributeEvents(id: AttributeId): List<AttributeEvent>
+    suspend fun findAttributeEvents(id: AttributeId): List<Recorded<AttributeEvent>>
 
     /**
      * Finds every event a family has had.
      *
      * @param id the family's ID
-     * @return its events, oldest first, or an empty list if it has had none
+     * @return its events, oldest first, each with who it was for, or an empty list if it has had none
      */
-    suspend fun findProductFamilyEvents(id: ProductFamilyId): List<ProductFamilyEvent>
+    suspend fun findProductFamilyEvents(id: ProductFamilyId): List<Recorded<ProductFamilyEvent>>
 
     /**
      * Finds every event a showcase has had.
      *
      * @param id the showcase's ID
-     * @return its events, oldest first, or an empty list if it has had none
+     * @return its events, oldest first, each with who it was for, or an empty list if it has had none
      */
-    suspend fun findShowcaseEvents(id: ShowcaseId): List<ShowcaseEvent>
+    suspend fun findShowcaseEvents(id: ShowcaseId): List<Recorded<ShowcaseEvent>>
 
     /**
      * Finds every event a cart has had.
      *
      * @param id the cart's ID
-     * @return its events, oldest first, or an empty list if it has had none
+     * @return its events, oldest first, each with who it was for, or an empty list if it has had none
      */
-    suspend fun findCartEvents(id: CartId): List<CartEvent>
+    suspend fun findCartEvents(id: CartId): List<Recorded<CartEvent>>
 
     /**
      * Finds every event a checkout has had.
      *
      * @param id the checkout's ID
-     * @return its events, oldest first, or an empty list if it has had none
+     * @return its events, oldest first, each with who it was for, or an empty list if it has had none
      */
-    suspend fun findCheckoutEvents(id: CheckoutId): List<CheckoutEvent>
+    suspend fun findCheckoutEvents(id: CheckoutId): List<Recorded<CheckoutEvent>>
 
     /**
      * Finds every event an order has had.
      *
      * @param id the order's ID
-     * @return its events, oldest first, or an empty list if it has had none
+     * @return its events, oldest first, each with who it was for, or an empty list if it has had none
      */
-    suspend fun findOrderEvents(id: OrderId): List<OrderEvent>
+    suspend fun findOrderEvents(id: OrderId): List<Recorded<OrderEvent>>
 
     /**
      * Finds every event a reservation has had.
      *
      * @param id the reservation's ID
-     * @return its events, oldest first, or an empty list if it has had none
+     * @return its events, oldest first, each with who it was for, or an empty list if it has had none
      */
-    suspend fun findReservationEvents(id: ReservationId): List<ReservationEvent>
+    suspend fun findReservationEvents(id: ReservationId): List<Recorded<ReservationEvent>>
 }

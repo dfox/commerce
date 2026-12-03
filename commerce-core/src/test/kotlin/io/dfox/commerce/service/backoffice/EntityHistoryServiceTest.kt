@@ -33,6 +33,8 @@ import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
 import io.dfox.commerce.domain.sales.checkout.EndReason
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.service.Actor
+import io.dfox.commerce.service.Recorded
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.backoffice.EntityHistoryServiceError.EntityNotFound
 import io.dfox.commerce.service.backoffice.EntityHistoryServiceError.VersionNotFound
@@ -65,6 +67,9 @@ class EntityHistoryServiceTest {
         coEvery { entityEvents.findOrderEvents(any()) } returns emptyList()
     }
 
+    /** The events as their topic would hold them, written before it kept actors */
+    private fun <E : Any> List<E>.recorded(): List<Recorded<E>> = map { event -> Recorded(event, actor = null, via = null) }
+
     // Versions 0 to 4, each costing a dollar more than the one before, from $10.00
     private fun productWithFiveVersions() {
         val created = Product.create(
@@ -82,7 +87,7 @@ class EntityHistoryServiceTest {
             events += repriced
             product = product.applyEvent(repriced)
         }
-        coEvery { entityEvents.findProductEvents(productId) } returns events
+        coEvery { entityEvents.findProductEvents(productId) } returns events.recorded()
     }
 
     // Version 2, holding 1 of the product and then 3
@@ -90,7 +95,7 @@ class EntityHistoryServiceTest {
         val created = Cart.create(cartId, ShopperId.random(), at)
         val added = Cart.applyCreate(created).addItem(productId, productVersion = 0, quantity = 1, at).unwrap()
         val updated = Cart.applyCreate(created).applyEvent(added).updateQuantity(productId, quantity = 3, at).unwrap()
-        coEvery { entityEvents.findCartEvents(cartId) } returns listOf(created, added, updated)
+        coEvery { entityEvents.findCartEvents(cartId) } returns listOf(created, added, updated).recorded()
     }
 
     @Test
@@ -104,9 +109,30 @@ class EntityHistoryServiceTest {
 
         assertEquals(
             listOf(listOf(4, 3), listOf(2, 1), listOf(0)),
-            listOf(first, second, last).map { page -> page.items.map { it.sequenceNumber } }
+            listOf(first, second, last).map { page -> page.items.map { it.event.sequenceNumber } }
         )
         assertEquals(null, last.next)
+    }
+
+    @Test
+    fun `find events keeps who each event was for and what wrote it`() = runBlocking {
+        val shopper = Actor.Shopper(ShopperId.random())
+        val created = Cart.create(cartId, shopper.shopperId, at)
+        val expired = Cart.applyCreate(created).expire(at + Cart.EXPIRES_AFTER).unwrap()
+        coEvery { entityEvents.findCartEvents(cartId) } returns listOf(
+            Recorded(created, shopper, via = null),
+            Recorded(expired, Actor.Process("cart-expiry"), via = "cart-expiry")
+        )
+
+        val events = service.findEvents(EntityRef.Cart(cartId)).unwrap().items
+
+        assertEquals(
+            listOf(
+                Recorded(EntityEvent.Cart(expired), Actor.Process("cart-expiry"), via = "cart-expiry"),
+                Recorded(EntityEvent.Cart(created), shopper, via = null)
+            ),
+            events
+        )
     }
 
     @Test
@@ -132,10 +158,10 @@ class EntityHistoryServiceTest {
     @Test
     fun `each kind of entity is rebuilt as its own aggregate`() = runBlocking {
         val attribute = Attribute.create(AttributeId.random(), mapOf("en" to "Colour"), at).unwrap()
-        coEvery { entityEvents.findAttributeEvents(attribute.attributeId) } returns listOf(attribute)
+        coEvery { entityEvents.findAttributeEvents(attribute.attributeId) } returns listOf(attribute).recorded()
         val showcaseCreated = Showcase.create(ShowcaseId.random(), ShowcaseName.HOME, emptyList(), at).unwrap()
         val featured = Showcase.applyCreate(showcaseCreated).addProduct(productId, at).unwrap()
-        coEvery { entityEvents.findShowcaseEvents(showcaseCreated.showcaseId) } returns listOf(showcaseCreated, featured)
+        coEvery { entityEvents.findShowcaseEvents(showcaseCreated.showcaseId) } returns listOf(showcaseCreated, featured).recorded()
         val familyCreated = ProductFamily.create(
             ProductFamilyId.random(),
             mapOf("en" to ProductTextInput("Dog Lead", "A lead")),
@@ -144,7 +170,7 @@ class EntityHistoryServiceTest {
         ).unwrap()
         val blackLead = VariantValues.parse(mapOf(attribute.attributeId to "Black")).unwrap()
         coEvery { entityEvents.findProductFamilyEvents(familyCreated.familyId) } returns
-            listOf(familyCreated, checkNotNull(ProductFamily.applyCreate(familyCreated).addProduct(productId, blackLead, at).unwrap()))
+            listOf(familyCreated, checkNotNull(ProductFamily.applyCreate(familyCreated).addProduct(productId, blackLead, at).unwrap())).recorded()
         val started = Checkout.create(
             CheckoutId.random(),
             cartId = cartId,
@@ -155,13 +181,13 @@ class EntityHistoryServiceTest {
             at = at
         )
         coEvery { entityEvents.findCheckoutEvents(started.checkoutId) } returns
-            listOf(started, Checkout.applyStarted(started).cancel(at).unwrap())
+            listOf(started, Checkout.applyStarted(started).cancel(at).unwrap()).recorded()
         val requested = Reservation.request(
             ReservationRequest(ReservationId.random(), holder = "cart-1", lines = listOf(ReservationLine(productId, 1)), expiresAt = at + 10.minutes),
             at
         )
         coEvery { entityEvents.findReservationEvents(requested.reservationId) } returns
-            listOf(requested, checkNotNull(Reservation.applyRequested(requested).release(ReleaseReason.REQUESTED, at).unwrap()))
+            listOf(requested, checkNotNull(Reservation.applyRequested(requested).release(ReleaseReason.REQUESTED, at).unwrap())).recorded()
 
         val colour = assertIs<EntityVersionView.Attribute>(service.findVersion(EntityRef.Attribute(attribute.attributeId), 0).unwrap())
         val showcase = assertIs<EntityVersionView.Showcase>(service.findVersion(EntityRef.Showcase(showcaseCreated.showcaseId), 1).unwrap())
@@ -190,10 +216,10 @@ class EntityHistoryServiceTest {
         val created = Cart.create(cartId, ShopperId.random(), at)
         val added = Cart.applyCreate(created).addItem(productId, productVersion = 0, quantity = 1, at).unwrap()
         val expired = Cart.applyCreate(created).applyEvent(added).expire(at + Cart.EXPIRES_AFTER).unwrap()
-        coEvery { entityEvents.findCartEvents(cartId) } returns listOf(created, added, expired)
+        coEvery { entityEvents.findCartEvents(cartId) } returns listOf(created, added, expired).recorded()
         val cart = EntityRef.Cart(cartId)
 
-        assertEquals(listOf(2, 1, 0), service.findEvents(cart).unwrap().items.map { it.sequenceNumber })
+        assertEquals(listOf(2, 1, 0), service.findEvents(cart).unwrap().items.map { it.event.sequenceNumber })
         assertEquals(listOf(1), assertIs<EntityVersionView.Cart>(service.findVersion(cart, 1).unwrap()).cart.items.map { it.quantity })
         assertEquals(VersionNotFound(cart, 2), service.findVersion(cart, 2).getError())
     }
@@ -219,7 +245,7 @@ class EntityHistoryServiceTest {
         )
         val placed = Order.place(OrderId.random(), cartId, lines = listOf(line), captureId = "capture-1", placedAt = at)
         val started = Order.applyPlaced(placed).startReturn(ReturnId.random(), mapOf(productId to 1), at).unwrap()
-        coEvery { entityEvents.findOrderEvents(placed.orderId) } returns listOf(placed, started)
+        coEvery { entityEvents.findOrderEvents(placed.orderId) } returns listOf(placed, started).recorded()
         val order = EntityRef.Order(placed.orderId)
 
         val versions = (0..1).map { version -> assertIs<EntityVersionView.Order>(service.findVersion(order, version).unwrap()).order }

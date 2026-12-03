@@ -217,13 +217,12 @@ class StreamsAggregates internal constructor(
         }
 
     /**
-     * Sends [value] to the commands of what's [name]d, in [key]'s partition, with the [CorrelationId]
-     * in the caller's context, if any, which everything it writes carries, and waits for its reply
+     * Sends [value] to the commands of what's [name]d, in [key]'s partition, with the [CorrelationId],
+     * actor and via in the caller's context, if any, which everything it writes carries, and waits
+     * for its reply
      */
-    private suspend fun send(name: String, key: String, value: ByteArray, vararg headers: Pair<String, String>): CommandReply {
-        val correlationId = currentCoroutineContext()[CorrelationId]?.let { CORRELATION_ID_HEADER to it.toString() }
-        return runner.send(name, key, value, headers.toList() + listOfNotNull(correlationId))
-    }
+    private suspend fun send(name: String, key: String, value: ByteArray, vararg headers: Pair<String, String>): CommandReply =
+        runner.send(name, key, value, headers.toList() + workHeaders(currentCoroutineContext()))
 
     /** Waits until this node's copy of [key]'s aggregate is at [version] or later */
     private suspend fun <S : Any> awaitVersion(spec: AggregateSpec<*, S>, key: String, version: Int) =

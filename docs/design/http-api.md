@@ -132,6 +132,8 @@ The cart routes don't name a cart. The server finds the shopper from their sessi
 
 Every response has an `X-Correlation-ID` header. It's the ID that the events and errors the request caused carry, so someone reporting a problem can quote it and we can find all of them. A client may send its own as a UUID, which is kept, so it knows the ID even if no answer comes back. Anything else is replaced with a new one. [Following a request](processes.md#following-a-request) explains how the ID travels.
 
+The request is also handled as whoever made it, the shopper, admin or visitor its session or token says, and everything it leads to records them as its actor. [Who acted](processes.md#who-acted) explains how.
+
 ## Language
 
 Product text in a response follows the request's `Accept-Language`, read with its weights. `es-MX` falls back to `es`, and then to the default language, `en`. A header that can't be read gets the default language. It isn't worth failing a request over. The routes resolve the language and pass it to the mapping, so services and the domain never see a current language. The one exception is the product lists' order, which depends on the language, so the route passes a `SortLanguage` to the service. The service only hands it to the search, and never reads text in it. [Product search](search.md#matching-and-order) explains why.

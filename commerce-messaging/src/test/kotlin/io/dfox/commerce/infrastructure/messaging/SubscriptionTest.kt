@@ -7,7 +7,9 @@ import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.inventory.published.InventoryIntegrationEvent
 import io.dfox.commerce.domain.inventory.published.RestockId
 import io.dfox.commerce.domain.inventory.published.StockRestocked
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.service.ServiceError
+import io.dfox.commerce.service.Actor
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.backoffice.ReplayFailure
 import io.dfox.commerce.service.coVerifyCalled
@@ -79,18 +81,23 @@ class SubscriptionTest {
             handle(it)
         }
 
-    /** A record of [event], or of one that couldn't be read for [unreadable], published for [correlationId] */
+    /**
+     * A record of [event], or of one that couldn't be read for [unreadable], published for
+     * [correlationId] and [actor]
+     */
     private fun record(
         event: InventoryIntegrationEvent = StockRestocked(RestockId.random()),
         correlationId: CorrelationId? = null,
-        unreadable: String? = null
+        unreadable: String? = null,
+        actor: Actor? = null
     ): LogRecord<InventoryIntegrationEvent> =
         LogRecord(
             log = "inventory",
             position = mockk(),
             key = event.key,
             event = if (unreadable == null) Ok(event) else Err(EventDecodeFailed(unreadable)),
-            correlationId
+            correlationId,
+            actor
         )
 
     /** The next poll hands over [partitions], each a list of records in its order, and later polls nothing */
@@ -125,6 +132,21 @@ class SubscriptionTest {
         assertEquals(correlationId, handledFor[requested.event.unwrap()])
         assertNotNull(handledFor[unrequested.event.unwrap()])
         assertNotEquals(correlationId, handledFor[unrequested.event.unwrap()])
+    }
+
+    @Test
+    fun `handles each event as the actor it was published for or as the subscription if it names none`() = runBlocking {
+        val shopper = Actor.Shopper(ShopperId.random())
+        val requested = record(actor = shopper)
+        val unrequested = record()
+        val handledFor = mutableMapOf<InventoryIntegrationEvent, Pair<Actor?, Via?>>()
+        before = { event -> handledFor[event] = currentCoroutineContext()[Actor] to currentCoroutineContext()[Via] }
+        polls(listOf(requested, unrequested))
+
+        val _ = subscription().runOnce()
+
+        assertEquals(shopper to Via("test"), handledFor[requested.event.unwrap()])
+        assertEquals(Actor.Process("test") to Via("test"), handledFor[unrequested.event.unwrap()])
     }
 
     @Test

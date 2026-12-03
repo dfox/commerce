@@ -1,6 +1,7 @@
 package io.dfox.commerce.infrastructure.messaging
 
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.service.Actor
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.onEach
@@ -365,5 +366,21 @@ abstract class EventLogContract {
 
         read.forEach { records -> assertEquals(correlationId, records.first().correlationId) }
         assertEquals(null, log.readAll().toList().last().correlationId)
+    }
+
+    @Test
+    fun `a record carries the actor and via it was published with however it is read`() = runBlocking {
+        val actor = Actor.Admin("admin-1")
+        val position = withContext(actor + Via("seeding")) { log.publish(TestMessage("a", "a1")) }
+        publish("a2")
+
+        val read = listOf(
+            log.consumer("test").ready(2).single(),
+            log.readAll().toList(),
+            listOfNotNull(log.read(position))
+        )
+
+        read.forEach { records -> assertEquals(actor to Via("seeding"), records.first().actor to records.first().via) }
+        assertEquals(null to null, log.readAll().toList().last().let { it.actor to it.via })
     }
 }

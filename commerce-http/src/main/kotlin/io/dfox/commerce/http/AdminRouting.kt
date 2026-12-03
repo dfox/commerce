@@ -117,6 +117,7 @@ import io.dfox.commerce.api.productSalesCursor
 import io.dfox.commerce.api.toApi
 import io.dfox.commerce.api.toInput
 import io.dfox.commerce.service.backoffice.AdminService
+import io.dfox.commerce.service.backoffice.EntityEvent
 import io.dfox.commerce.service.backoffice.AdminServiceError
 import io.dfox.commerce.service.backoffice.AdminProductView
 import io.dfox.commerce.service.backoffice.ProductHistoryCursor
@@ -450,7 +451,7 @@ fun Route.adminRoutes(
             val entity = call.entityRef()
 
             entityHistoryService.findEvents(entity, call.after(::entityHistoryCursor)).mapBoth(
-                success = { events -> call.respond(events.toApi(EntityHistoryCursor::toApi) { it.toApi() }) },
+                success = { events -> call.respond(events.toApi(EntityHistoryCursor::toApi) { it.toApi(EntityEvent::toApi) }) },
                 failure = { error -> call.respondEntityHistoryServiceError(error) }
             )
         }

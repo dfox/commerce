@@ -256,6 +256,14 @@
     "cart": "Cart",
     "sequence": "Seq",
     "product": "Product",
+    "actor": {
+      "title": "By",
+      "SHOPPER": "Shopper",
+      "ADMIN": "Admin",
+      "VISITOR": "Visitor",
+      "unknown": "Not recorded",
+      "via": "via {{name}}"
+    },
     "details": {
       "attributes": "Attributes",
       "title": "Details",

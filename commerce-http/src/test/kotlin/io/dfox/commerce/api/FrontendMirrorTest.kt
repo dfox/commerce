@@ -272,6 +272,18 @@ class FrontendMirrorTest {
     private val events: List<Event> = cartEvents() + stockEvents() + checkoutEvents() + productEvents() +
         orderEvents() + paymentEvents() + attributeEvents() + productFamilyEvents() + showcaseEvents() + reservationEvents()
 
+    private val actors: List<Actor> = listOf(
+        Actor.Shopper(Uuid.random()),
+        Actor.Admin("8d2e"),
+        Actor.Visitor,
+        Actor.Process("cart-expiry")
+    )
+
+    /** Each event as it's sent, with each actor in turn, or none, and through a subscription or not */
+    private val recordedEvents: List<RecordedEvent> = events.mapIndexed { index, event ->
+        RecordedEvent(event, actor = (actors + null)[index % (actors.size + 1)], via = if (index % 2 == 0) "inventory-from-sales" else null)
+    }
+
     private fun cartEvents() =
         listOf(
             CartCreated(cartId, ShopperId.random(), at),
@@ -479,6 +491,7 @@ class FrontendMirrorTest {
         assertCoversEveryCase(FieldProblem::class, fieldProblems)
         assertCoversEveryCase(ProductChange::class, productChanges)
         assertCoversEveryCase(Event::class, events)
+        assertCoversEveryCase(Actor::class, actors)
         assertCoversEveryCase(EntityVersion::class, entityVersions())
     }
 
@@ -492,7 +505,7 @@ class FrontendMirrorTest {
             // Written by FrontendMirrorTest. Each example is what the server writes, and type checking
             // this file fails if the frontend's copy of its type doesn't match.
             import type { ApiError, ServerFieldProblem } from "$sources/types";
-            import type { EntityVersion, LogEvent } from "$sources/events/types";
+            import type { Actor, EntityVersion, LogEvent } from "$sources/events/types";
             import type { ProductChange } from "$sources/catalog/published/types";
 
             // Fails, naming the case, when the frontend has one that the server never sends
@@ -508,7 +521,8 @@ class FrontendMirrorTest {
                 examples("apiErrors", "ApiError", "code", apiErrors.map { it to it.code }),
                 examples("fieldProblems", "ServerFieldProblem", "error", fieldProblems.map { it to it.error }),
                 examples("productChanges", "ProductChange", "type", productChanges.map { it to it.type }),
-                examples("events", "Sent<LogEvent>", "type", events.map { it to it.type }, union = "LogEvent"),
+                examples("events", "Sent<LogEvent>", "type", recordedEvents.map { it to it.event.type }, union = "LogEvent"),
+                examples("actors", "Actor", "kind", actors.map { it to it.kind }),
                 examples("entityVersions", "EntityVersion", "type", entityVersions().map { it to it.type })
             ).joinToString(separator = "\n\n", postfix = "\n")
         )

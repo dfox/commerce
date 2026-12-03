@@ -1,6 +1,8 @@
 package io.dfox.commerce.infrastructure.messaging
 
 import com.github.michaelbull.result.Result
+import io.dfox.commerce.service.Actor
+import io.dfox.commerce.service.Recorded
 
 /**
  * Where a record is in its log. Only the log that made it understands it, as Kafka has an offset
@@ -44,11 +46,24 @@ interface LogPosition {
  * letter like any other failure, rather than the log dropping it
  * @property correlationId what ties it to the work it was published for, such as a request, or
  * null if it was published outside any, such as before the log kept them
+ * @property actor who the work it was published for was started by, or null if it doesn't say, such
+ * as one published before the log kept actors
+ * @property via the [Via] it was published through, or null if no subscription or job published it
  */
 data class LogRecord<out E : Any>(
     val log: String,
     val position: LogPosition,
     val key: String,
     val event: Result<E, EventDecodeFailed>,
-    val correlationId: CorrelationId?
-)
+    val correlationId: CorrelationId?,
+    val actor: Actor? = null,
+    val via: Via? = null
+) {
+    /**
+     * Gives the record's event with who it was for and what wrote it, as the back office shows it.
+     *
+     * @param event the record's event, once it has been read
+     * @return [event], with the record's actor and via
+     */
+    fun <T : Any> recorded(event: T): Recorded<T> = Recorded(event, actor, via?.name)
+}

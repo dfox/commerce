@@ -132,6 +132,7 @@ Application code doesn't log. Services report their own events, and every error 
 |---|---|---|
 | [Nothing logs](docs/design/events.md#logging). `EventLogger` reads every topic as a consumer group and writes each record as JSON. | The logs show exactly what was saved, and the domain and services stay free of logging. | The logs see a change a moment after it happens, and topics are logged side by side rather than in one order. |
 | [Every record carries its request's correlation ID](docs/design/processes.md#following-a-request). It rides in the coroutine context and goes in a header on everything a request writes, including what other contexts do because of it. | One request can be followed through every topic and context, and the client can choose the ID before it sends. | It can only be found by searching the logs ([#79](PLAN.md#79-a-correlation-id-can-only-be-found-by-searching-the-logs)). |
+| [Every record says who acted](docs/design/processes.md#who-acted). The shopper, admin or process that started the work goes in a header beside the correlation ID, carried through subscriptions and replays, with the subscription or job that wrote it. | The logs, the event log and an entity's history say who made each change, even one a process made for them later. | An ID is all it holds, so naming a person means asking the identity provider. |
 | [Each server publishes metrics](docs/operating/telemetry.md), which Prometheus collects and a Grafana dashboard shows, including how far each subscription and read model is behind. | You can see why a route is slow, and watch a return or a sale settle. | Two more servers to run, and labels kept few so the series don't grow with the business. |
 
 ### Analytics
@@ -225,7 +226,7 @@ App.tsx ──HTTP──▶ ShopRouting.kt ──▶ CartService / CheckoutServi
                                                                             └──▶ EventLogger (logback)
 ```
 
-Every record the change leads to carries the request's correlation ID in a header, including what other contexts do because of it, and the response sends it back as `X-Correlation-ID`, so one request can be followed through every topic. See [Following a request](docs/design/processes.md#following-a-request).
+Every record the change leads to carries the request's correlation ID in a header, including what other contexts do because of it, and the response sends it back as `X-Correlation-ID`, so one request can be followed through every topic. Each record also says who acted, the shopper or admin whose request it was, and which subscription or job wrote it, if one did. See [Following a request](docs/design/processes.md#following-a-request) and [Who acted](docs/design/processes.md#who-acted).
 
 ### Commands, queries and background work
 

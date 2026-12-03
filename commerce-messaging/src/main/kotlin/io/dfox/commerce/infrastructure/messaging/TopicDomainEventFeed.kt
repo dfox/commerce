@@ -9,14 +9,16 @@ import io.dfox.commerce.domain.sales.cart.CartEvent
 import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
 import io.dfox.commerce.domain.sales.order.OrderEvent
 import io.dfox.commerce.service.DomainEventFeed
+import io.dfox.commerce.service.Recorded
 import io.dfox.commerce.service.ServiceLog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.mapNotNull
 
 /**
- * The domain's events, read from each family's topic. Each flow starts with a few recent events
- * from each partition, as a live view needs. A record that can't be read is left out, and
- * reported, since one bad record mustn't end the view.
+ * The domain's events, read from each family's topic, with the actor and via each record was
+ * written with. Each flow starts with a few recent events from each partition, as a live view
+ * needs. A record that can't be read is left out, and reported, since one bad record mustn't end
+ * the view.
  *
  * @param carts the carts' topic
  * @param checkouts the checkouts' topic
@@ -39,27 +41,30 @@ class TopicDomainEventFeed(
 ) : DomainEventFeed {
 
     /** Follows the carts' topic */
-    override fun carts(): Flow<CartEvent> = follow(carts)
+    override fun carts(): Flow<Recorded<CartEvent>> = follow(carts)
 
     /** Follows the checkouts' topic */
-    override fun checkouts(): Flow<CheckoutEvent> = follow(checkouts)
+    override fun checkouts(): Flow<Recorded<CheckoutEvent>> = follow(checkouts)
 
     /** Follows the orders' topic */
-    override fun orders(): Flow<OrderEvent> = follow(orders)
+    override fun orders(): Flow<Recorded<OrderEvent>> = follow(orders)
 
     /** Follows the products' topic */
-    override fun products(): Flow<ProductEvent> = follow(products)
+    override fun products(): Flow<Recorded<ProductEvent>> = follow(products)
 
     /** Follows the stock topic */
-    override fun stock(): Flow<InventoryEvent> = follow(stock)
+    override fun stock(): Flow<Recorded<InventoryEvent>> = follow(stock)
 
     /** Follows the payment processor's webhooks */
-    override fun payments(): Flow<PaymentEvent> = follow(payments)
+    override fun payments(): Flow<Recorded<PaymentEvent>> = follow(payments)
 
-    /** The events in [log], from a few recent ones on, leaving out and reporting what can't be read */
-    private fun <E : Any> follow(log: EventLog<E>): Flow<E> =
+    /**
+     * The events in [log], each with who it was for, from a few recent ones on, leaving out and
+     * reporting what can't be read
+     */
+    private fun <E : Any> follow(log: EventLog<E>): Flow<Recorded<E>> =
         log.follow(recent).mapNotNull { record ->
-            record.event.onErr { error -> serviceLog.recordError(error) }.get()
+            record.event.onErr { error -> serviceLog.recordError(error) }.get()?.let(record::recorded)
         }
 
     private companion object {

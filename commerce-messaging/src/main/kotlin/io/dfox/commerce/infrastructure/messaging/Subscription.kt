@@ -9,6 +9,7 @@ import io.dfox.commerce.infrastructure.keepRunning
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceFailure
 import io.dfox.commerce.service.ServiceLog
+import io.dfox.commerce.service.Actor
 import io.dfox.commerce.service.backoffice.ReplayFailure
 import io.dfox.commerce.service.now
 import kotlinx.coroutines.CancellationException
@@ -76,8 +77,10 @@ data class DeadLetterRecordFailed(
  * how: when to retry, and when to set one that keeps failing aside as a dead letter, for a person
  * to look at. Every event can arrive more than once, or be replayed long after, so the handler must
  * be safe to run twice and must check the current state. A handler that throws, and a record that
- * becomes a dead letter, are reported. Each record is handled with the [CorrelationId] it was
- * published with, so what the handler causes carries it too, or with a new one if it has none.
+ * becomes a dead letter, are reported. Each record is handled with the [CorrelationId] and [Actor]
+ * it was published with, so what the handler causes carries them too, or with a new ID if it has
+ * none, and the subscription itself as the actor if it names none. What it publishes says it came
+ * through the subscription, with its name as the [Via].
  *
  * @property name the consumer group's name, which the log remembers its place under
  */
@@ -215,10 +218,10 @@ class Subscription<E : Any> private constructor(
 
     /**
      * Why handling [record] failed, or null if it succeeded. A record that can't be read fails too.
-     * A handler that throws is reported with the record's correlation ID as well.
+     * A handler that throws is reported with the record's correlation ID and actor as well.
      */
     private suspend fun attempt(record: LogRecord<E>): String? =
-        withContext(record.correlationId ?: CorrelationId.random()) {
+        withContext((record.correlationId ?: CorrelationId.random()) + (record.actor ?: Actor.Process(name)) + Via(name)) {
             try {
                 record.event.andThen { event -> handle(record, event) }.getError()?.toString()
             } catch (e: CancellationException) {

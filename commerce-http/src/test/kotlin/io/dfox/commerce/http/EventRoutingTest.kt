@@ -8,6 +8,9 @@ import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.ProductTextInput
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartId
+import com.fasterxml.jackson.databind.JsonNode
+import io.dfox.commerce.service.Actor
+import io.dfox.commerce.service.Recorded
 import io.ktor.client.plugins.sse.SSE
 import io.ktor.client.plugins.sse.sse
 import io.ktor.client.request.header
@@ -36,6 +39,18 @@ class EventRoutingTest {
     private val services = MockedServices()
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
+    /** The event as its topic holds it, for [actor] and through [via] */
+    private fun <E : Any> E.recorded(actor: Actor? = null, via: String? = null): Recorded<E> = Recorded(this, actor, via)
+
+    /** Has every feed but the carts' send nothing */
+    private fun onlyCarts() {
+        every { services.eventFeed.products() } returns emptyFlow()
+        every { services.eventFeed.stock() } returns emptyFlow()
+        every { services.eventFeed.checkouts() } returns emptyFlow()
+        every { services.eventFeed.orders() } returns emptyFlow()
+        every { services.eventFeed.payments() } returns emptyFlow()
+    }
+
     @Test
     fun `every family's events are sent each with its type and an ID that keeps its stream apart`() = testApplication {
         val cartId = CartId.random()
@@ -50,13 +65,13 @@ class EventRoutingTest {
         ).unwrap()
         val checkoutId = CheckoutId.random()
         val orderId = OrderId.random()
-        every { services.eventFeed.carts() } returns flowOf(Cart.create(cartId, ShopperId.random(), at))
-        every { services.eventFeed.products() } returns flowOf(created)
-        every { services.eventFeed.stock() } returns flowOf(StockReceived(productId, sequenceNumber = 1, createdAt = at, quantity = 5))
-        every { services.eventFeed.checkouts() } returns flowOf(CheckoutCompletionBegan(checkoutId, sequenceNumber = 1, createdAt = at))
-        every { services.eventFeed.orders() } returns flowOf(ReturnRefundFailed(orderId, sequenceNumber = 1, createdAt = at, ReturnId.random()))
+        every { services.eventFeed.carts() } returns flowOf(Cart.create(cartId, ShopperId.random(), at).recorded())
+        every { services.eventFeed.products() } returns flowOf(created.recorded())
+        every { services.eventFeed.stock() } returns flowOf(StockReceived(productId, sequenceNumber = 1, createdAt = at, quantity = 5).recorded())
+        every { services.eventFeed.checkouts() } returns flowOf(CheckoutCompletionBegan(checkoutId, sequenceNumber = 1, createdAt = at).recorded())
+        every { services.eventFeed.orders() } returns flowOf(ReturnRefundFailed(orderId, sequenceNumber = 1, createdAt = at, ReturnId.random()).recorded())
         every { services.eventFeed.payments() } returns
-            flowOf(PaymentVoided(sequenceNumber = 1, createdAt = at, reference = "checkout-1", idempotencyKey = "void-1", authorizationId = "auth-1"))
+            flowOf(PaymentVoided(sequenceNumber = 1, createdAt = at, reference = "checkout-1", idempotencyKey = "void-1", authorizationId = "auth-1").recorded())
         routesOn(services)
 
         val received = mutableListOf<Pair<String?, String>>()
@@ -81,6 +96,37 @@ class EventRoutingTest {
     }
 
     @Test
+    fun `each event is sent with who it was for and what wrote it`() = testApplication {
+        val shopperId = ShopperId.random()
+        val created = Cart.create(CartId.random(), shopperId, at)
+        val expired = Cart.applyCreate(created).expire(at + Cart.EXPIRES_AFTER).unwrap()
+        every { services.eventFeed.carts() } returns flowOf(
+            created.recorded(Actor.Shopper(shopperId)),
+            expired.recorded(Actor.Process("cart-expiry"), via = "cart-expiry"),
+            created.recorded()
+        )
+        onlyCarts()
+        routesOn(services)
+
+        val received = mutableListOf<Pair<JsonNode?, JsonNode?>>()
+        adminClient { install(SSE) }.sse("/events") {
+            incoming.filter { it.data != null }.take(3).toList().forEach { event ->
+                val json = commerceObjectMapper.readTree(event.data)
+                received.add(json["actor"] to json["via"])
+            }
+        }
+
+        assertEquals(
+            listOf(
+                """{"kind":"SHOPPER","id":"$shopperId"}""" to "null",
+                """{"kind":"PROCESS","name":"cart-expiry"}""" to "\"cart-expiry\"",
+                "null" to "null"
+            ).map { (actor, via) -> commerceObjectMapper.readTree(actor) to commerceObjectMapper.readTree(via) },
+            received
+        )
+    }
+
+    @Test
     fun `products are named in the default language whatever the reader asks`() = testApplication {
         val created = Product.create(
             ProductId.random(),
@@ -90,7 +136,7 @@ class EventRoutingTest {
             price = cents(1000),
             createdAt = at
         ).unwrap()
-        every { services.eventFeed.products() } returns flowOf(created)
+        every { services.eventFeed.products() } returns flowOf(created.recorded())
         every { services.eventFeed.carts() } returns emptyFlow()
         every { services.eventFeed.stock() } returns emptyFlow()
         every { services.eventFeed.checkouts() } returns emptyFlow()

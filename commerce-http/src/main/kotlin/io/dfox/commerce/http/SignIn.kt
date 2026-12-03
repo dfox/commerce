@@ -4,6 +4,7 @@ import com.github.michaelbull.result.getOrThrow
 import com.github.michaelbull.result.mapBoth
 import io.dfox.commerce.api.Session
 import io.dfox.commerce.domain.sales.shopper.ShopperId
+import io.dfox.commerce.service.Actor
 import io.dfox.commerce.service.sales.cart.CartService
 import io.dfox.commerce.service.sales.cart.CartServiceError
 import io.ktor.server.application.ApplicationCall
@@ -31,6 +32,7 @@ import io.ktor.server.sessions.set
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import kotlinx.coroutines.withContext
 
 /**
  * Someone allowed to use the admin page.
@@ -186,7 +188,8 @@ private suspend fun ApplicationCall.signInShopper(signedIn: SignedIn, returnTo: 
         respondRedirect(returnTo)
         return
     }
-    cartService.moveCart(anonymous, account).mapBoth(
+    // The person signing in moves the cart, so it's done as their account rather than the anonymous shopper
+    withContext(Actor.Shopper(account)) { cartService.moveCart(anonymous, account) }.mapBoth(
         success = {
             startSignedInSession(account)
             respondRedirect(returnTo)

@@ -44,6 +44,8 @@ import io.dfox.commerce.domain.payments.PaymentMethod
 import io.dfox.commerce.api.UpdateCartItemQuantity
 import io.dfox.commerce.api.listingCursor
 import io.dfox.commerce.api.toApi
+import io.dfox.commerce.service.Actor
+import kotlinx.coroutines.withContext
 import io.dfox.commerce.service.sales.cart.CartService
 import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.service.catalog.photo.PhotoService
@@ -88,9 +90,11 @@ fun Route.shopRoutes(
     }
 
     // Starts an anonymous shopper's session if there's none, since making a cart is when a visitor
-    // first needs to be someone. A shopper who has a cart gets it back.
+    // first needs to be someone. A shopper who has a cart gets it back. A new shopper is the actor
+    // from here on, so their cart is theirs rather than a visitor's.
     post("/cart") {
-        call.respondCart(cartService.createCart(call.shopperOrNew()))
+        val shopperId = call.shopperOrNew()
+        withContext(Actor.Shopper(shopperId)) { call.respondCart(cartService.createCart(shopperId)) }
     }
 
     get("/cart") {

@@ -62,6 +62,14 @@ A route that refuses an admin answers 401, and the admin page, seeing that, send
 
 A program isn't a person, and shouldn't have to fill in a form. So an admin's route also takes a bearer token from the provider, `Authorization: Bearer …`, for someone with the `admin` role. The simulated admin in `commerce-shoppers` gets one as a service account, with OAuth's client credentials grant: it sends its client's ID and secret, and gets a token back, as [Shoppers](../operating/shoppers.md#the-admin) explains. Browsers only use the cookie. A service account is a user in the provider like any other, with an ID of its own, so what it does can be told apart from what a person does.
 
+## Who acted
+
+Knowing who's asking lets every record a request leads to say who it was for, as [Who acted](processes.md#who-acted) explains. [`actAsCaller`](../../commerce-http/src/main/kotlin/io/dfox/commerce/http/Actors.kt) handles each request as its actor, once the route has checked who's asking: the admin on an admin's route, whether they came with a session or a bearer token, and otherwise the shopper whose session it is, or a visitor with no session. It reads the shopper's session without starting its time again, since only a route that uses the session should keep it going.
+
+Two routes change who's acting part way through. A visitor whose `POST /cart` makes them a shopper becomes that shopper, so their new cart is theirs rather than a visitor's. A shopper who signs in has their cart moved as their account, since that's who they've just proved they are. An admin who's also shopping in the same browser is the admin on the admin's routes and the shopper in the shop, since each has a cookie of their own.
+
+Only the ID goes in a record, never a name, since the topics keep it for good. A service account's ID is a user's like any other, so the simulated admin's changes can be told from a person's.
+
 ## Signing out
 
 Signing out is a form's `POST /auth/sign-out`, so another site can't sign anyone out with a link or an image. It clears the admin's session and a signed-in shopper's. The shopper becomes a visitor with no cart, while their cart stays with their account, where signing in again finds it. An anonymous shopper's session is kept, since only an admin signed out, and their cart is all it reaches.

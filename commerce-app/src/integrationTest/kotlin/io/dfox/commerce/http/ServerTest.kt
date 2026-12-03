@@ -19,6 +19,10 @@ import io.dfox.commerce.infrastructure.search.SearchIndex
 import io.dfox.commerce.infrastructure.search.SearchPage
 import kotlin.time.Duration.Companion.milliseconds
 import io.dfox.commerce.infrastructure.messaging.CorrelationId
+import io.dfox.commerce.infrastructure.messaging.Via
+import io.dfox.commerce.service.Actor
+import io.dfox.commerce.domain.inventory.StockCommitted
+import com.fasterxml.jackson.databind.node.ObjectNode
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
@@ -59,6 +63,7 @@ import kotlinx.coroutines.flow.toList
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -445,7 +450,11 @@ class ServerTest {
         assertEquals("$cartId:3", added.id)
         assertEquals("CartItemAdded", added.eventType)
 
-        val event = commerceObjectMapper.readValue(added.data, ApiEvent.CartItemAdded::class.java)
+        // Sent with who it was for beside the event's own fields
+        val recorded = commerceObjectMapper.readTree(added.data) as ObjectNode
+        assertEquals("SHOPPER", recorded.remove("actor")["kind"].asText())
+        assertTrue(recorded.remove("via").isNull)
+        val event = commerceObjectMapper.treeToValue(recorded, ApiEvent.CartItemAdded::class.java)
         assertEquals("CartItemAdded", event.type)
         assertEquals(cartId.value, event.cartId)
         assertEquals(3, event.sequenceNumber)
@@ -578,7 +587,7 @@ class ServerTest {
     }
 
     @Test
-    fun `a checkout's correlation ID reaches what other contexts do because of it`() = serverTest { dependencies ->
+    fun `a checkout's correlation ID and actor reach what other contexts do because of it`() = serverTest { dependencies ->
         val checkout = startCheckout()
         val correlationId = CorrelationId.random()
 
@@ -589,11 +598,21 @@ class ServerTest {
         }
 
         // Inventory commits the stock when it hears of the sale, a moment after the request
-        withTimeout(10.seconds) {
-            while (dependencies.topics.stock.readAll().toList().none { it.correlationId == correlationId }) {
+        val stock = withTimeout(10.seconds) {
+            var found = dependencies.topics.stock.readAll().toList().filter { it.correlationId == correlationId }
+            while (found.none { it.event.unwrap() is StockCommitted }) {
                 delay(50)
+                found = dependencies.topics.stock.readAll().toList().filter { it.correlationId == correlationId }
             }
+            found
         }
+        // The shopper whose cart it was paid. The request pinned the stock itself, and inventory's
+        // subscription committed it for them.
+        val shopper = assertIs<Actor.Shopper>(dependencies.topics.carts.readAll().toList().first { it.key == checkout.cartId.toString() }.actor)
+        assertEquals(setOf<Actor?>(shopper), stock.map { it.actor }.toSet())
+        val viaByType: Map<String?, Set<Via?>> =
+            stock.groupBy({ record -> record.event.unwrap()::class.simpleName }, { record -> record.via }).mapValues { (_, vias) -> vias.toSet() }
+        assertEquals(mapOf<String?, Set<Via?>>("StockPinned" to setOf(null), "StockCommitted" to setOf(Via("inventory-from-sales"))), viaByType)
     }
 
     private fun revenueOf(event: ServerSentEvent): ApiRevenue =
@@ -952,12 +971,16 @@ class ServerTest {
     }
 
     @Test
-    fun `an entity's log gives its events newest first, and the entity at any of them`() = serverTest {
+    fun `an entity's log gives its events newest first with who made each, and the entity at any of them`() = serverTest {
         val events = commerceObjectMapper.readTree(client.get("/admin/entities/carts/$cartId/events").bodyAsText())
         val version = client.get("/admin/entities/carts/$cartId/versions/1")
 
         assertEquals(listOf(2, 1, 0), events["items"].map { it["sequenceNumber"].asInt() })
         assertEquals(listOf("CartItemAdded", "CartItemAdded", "CartCreated"), events["items"].map { it["type"].asText() })
+        // The client's own request made the cart, as its shopper, and the setup added the items with no request behind them
+        assertEquals("SHOPPER", events["items"].last()["actor"]["kind"].asText())
+        assertEquals(listOf(true, true), events["items"].take(2).map { it["actor"].isNull })
+        assertTrue(events["items"].all { it["via"].isNull })
         assertTrue(events["next"].isNull)
         assertEquals(HttpStatusCode.OK, version.status)
         val cart = commerceObjectMapper.readTree(version.bodyAsText())

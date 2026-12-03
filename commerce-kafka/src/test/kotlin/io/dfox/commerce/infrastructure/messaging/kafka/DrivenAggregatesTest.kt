@@ -14,12 +14,15 @@ import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.checkout.CheckoutLine
 import io.dfox.commerce.domain.sales.checkout.CheckoutVersionConflict
 import io.dfox.commerce.domain.sales.published.CheckoutPaid
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.infrastructure.messaging.CorrelationId
 import io.dfox.commerce.infrastructure.messaging.TopicSpecs
+import io.dfox.commerce.infrastructure.messaging.Via
 import io.dfox.commerce.infrastructure.messaging.kafka.inventory.StreamsInventoryRepository
 import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsPaymentProcessor
 import io.dfox.commerce.infrastructure.messaging.kafka.sales.checkout.StreamsCheckoutRepository
 import io.dfox.commerce.infrastructure.payments.fake.FakeProcessorRules
+import io.dfox.commerce.service.Actor
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -86,8 +89,9 @@ class DrivenAggregatesTest {
     }
 
     @Test
-    fun `what a save and a payment call write carries the correlation ID they were made with`() = runBlocking {
+    fun `what a save and a payment call write carries the correlation ID actor and via they were made with`() = runBlocking {
         val correlationId = CorrelationId.random()
+        val actor = Actor.Shopper(ShopperId.random())
         val checkouts = StreamsCheckoutRepository(aggregates)
         val cartId = CartId.random()
         val started = Checkout.create(
@@ -102,7 +106,7 @@ class DrivenAggregatesTest {
         val begin = Checkout.applyStarted(started).beginCompletion(at).unwrap()
         val complete = checkNotNull(Checkout.applyStarted(started).applyEvent(begin).completing).complete(at)
 
-        withContext(correlationId) {
+        withContext(correlationId + actor + Via("inventory-from-sales")) {
             checkouts.save(started).unwrap()
             checkouts.save(begin).unwrap()
             checkouts.save(complete).unwrap()
@@ -111,6 +115,6 @@ class DrivenAggregatesTest {
 
         val written = listOf(TopicSpecs.checkouts, TopicSpecs.sales, TopicSpecs.paymentWebhooks).flatMap { spec -> logs.log(spec).readAll().toList() }
         assertEquals(5, written.size)
-        written.forEach { record -> assertEquals(correlationId, record.correlationId) }
+        written.forEach { record -> assertEquals(Triple(correlationId, actor, Via("inventory-from-sales")), Triple(record.correlationId, record.actor, record.via)) }
     }
 }

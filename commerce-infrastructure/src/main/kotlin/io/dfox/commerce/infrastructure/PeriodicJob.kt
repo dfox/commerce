@@ -1,6 +1,8 @@
 package io.dfox.commerce.infrastructure
 
 import io.dfox.commerce.infrastructure.messaging.CorrelationId
+import io.dfox.commerce.infrastructure.messaging.Via
+import io.dfox.commerce.service.Actor
 import io.dfox.commerce.service.ServiceFailure
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.now
@@ -34,7 +36,8 @@ data class PeriodicJobFailed(
 
 /**
  * Background work that runs on a timer, such as expiring carts. No request starts a run, so each is
- * given a [CorrelationId] of its own, which ties together what it does.
+ * given a [CorrelationId] of its own, which ties together what it does, and the job is its own
+ * [Actor], and the [Via] it writes through.
  *
  * @param name the job's name, which its failures and timings are labelled with
  * @param interval how long it waits before each run
@@ -67,7 +70,7 @@ class PeriodicJob(
                 delay(interval)
                 val started = System.nanoTime()
                 try {
-                    withContext(CorrelationId.random()) { run() }
+                    withContext(CorrelationId.random() + Actor.Process(name) + Via(name)) { run() }
                     record("ran", started)
                 } catch (e: Exception) {
                     if (e !is CancellationException) {

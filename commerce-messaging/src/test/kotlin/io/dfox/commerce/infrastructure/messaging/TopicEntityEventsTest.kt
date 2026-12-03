@@ -18,6 +18,8 @@ import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
 import io.dfox.commerce.domain.sales.order.OrderEvent
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.coVerifyCalled
+import io.dfox.commerce.service.Actor
+import io.dfox.commerce.service.Recorded
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -71,12 +73,14 @@ class TopicEntityEventsTest {
         listOf(created, added, updated)
     }
 
-    /** A record of [event] under [key], as a log hands it over */
+    private val shopper = Actor.Shopper(ShopperId.random())
+
+    /** A record of [event] under [key], written for [shopper], as a log hands it over */
     private fun <E : Any> record(key: String, event: E) =
-        LogRecord(log = "carts", position = mockk(), key, Ok(event), correlationId = null)
+        LogRecord(log = "carts", position = mockk(), key, Ok(event), correlationId = null, actor = shopper, via = Via("cart-expiry"))
 
     @Test
-    fun `reads only the stream the entity's events are in and only its own from there`() = runBlocking {
+    fun `reads only the stream the entity's events are in and only its own from there with who each was for`() = runBlocking {
         val other = CartId.random()
         val readsStream = slot<(String) -> Boolean>()
         every { carts.streamOfKey(cartId.toString()) } returns "carts-1"
@@ -87,7 +91,7 @@ class TopicEntityEventsTest {
             record(cartId.toString(), cartEvents[2])
         )
 
-        assertEquals(cartEvents, entityEvents.findCartEvents(cartId))
+        assertEquals(cartEvents.map { Recorded(it, shopper, via = "cart-expiry") }, entityEvents.findCartEvents(cartId))
         assertTrue(readsStream.captured("carts-1"))
         assertFalse(readsStream.captured("carts-0"))
     }

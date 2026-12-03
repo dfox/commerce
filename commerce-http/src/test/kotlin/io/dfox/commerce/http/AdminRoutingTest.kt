@@ -82,10 +82,13 @@ import io.dfox.commerce.domain.sales.order.ProductNotInOrder
 import io.dfox.commerce.domain.sales.order.ReturnExceedsPurchase
 import io.dfox.commerce.domain.sales.order.ReturnRequestReused
 import io.dfox.commerce.domain.sales.published.OrderId
+import io.dfox.commerce.service.Actor
 import io.dfox.commerce.service.ProductShortage
+import io.dfox.commerce.service.Recorded
 import io.dfox.commerce.service.backoffice.AdminProductView
 import io.dfox.commerce.service.backoffice.AdminServiceError
 import io.dfox.commerce.service.backoffice.DeadLetterServiceError
+import io.dfox.commerce.service.backoffice.EntityEvent
 import io.dfox.commerce.service.backoffice.EntityHistoryServiceError
 import io.dfox.commerce.service.backoffice.EntityRef
 import io.dfox.commerce.service.backoffice.ReplayRunView
@@ -737,6 +740,25 @@ class AdminRoutingTest {
             assertEquals(HttpStatusCode.OK, admin.get("/admin/entities/$kind/$id/events").status, kind)
         }
         assertEquals(HttpStatusCode.BadRequest, admin.get("/admin/entities/widgets/$id/events").status)
+    }
+
+    @Test
+    fun `an entity's events are sent each with who it was for`() = routeTest {
+        val entity = EntityRef.Order(order.id)
+        val placed = Order.place(order.id, order.cartId, order.lines, order.captureId, placedAt = at)
+        coEvery { services.entityHistoryService.findEvents(entity, null) } returns Ok(
+            Page(
+                listOf(Recorded(EntityEvent.Order(placed), Actor.Process("sales-from-payments"), via = "sales-from-payments")),
+                next = null
+            )
+        )
+
+        val body = commerceObjectMapper.readTree(admin.get("/admin/entities/orders/${order.id}/events").bodyAsText())
+
+        val event = body["items"].single()
+        assertEquals("OrderPlaced", event["type"].asText())
+        assertEquals(commerceObjectMapper.readTree("""{"kind":"PROCESS","name":"sales-from-payments"}"""), event["actor"])
+        assertEquals("sales-from-payments", event["via"].asText())
     }
 
     @Test

@@ -38,6 +38,8 @@ The topics are kept between starts, since they're where everything is saved. The
 
 `publish` returns once the broker has the record. Every log shares one idempotent producer, which waits for every replica. It waits at most 1 millisecond to batch a record with others, where Kafka's default is 5, since a caller that publishes waits for its record. `TopicServiceLog` publishes through the same producer, and a report the broker refuses goes to logback, since a lost report shouldn't fail the shopper's request.
 
+Each record also says what work it was written for, in headers beside its type: `commerce.correlation-id`, `commerce.actor` and `commerce.via`, as [Following a request](../design/processes.md#following-a-request) and [Who acted](../design/processes.md#who-acted) explain. `publish` takes them from the caller's coroutine context, and leaves out any it doesn't have. A save through the aggregates sends them on its command, and the task copies them onto everything the command writes, so the event, its state and anything published from it all say the same. Reading a record gives them back on its `LogRecord`.
+
 ## Consumer groups
 
 Each subscription, and the logger, is a consumer group, named for the group and the topic, and every node's consumer is a member. Kafka shares each topic's partitions out between the members, so every event is handled by one node, and every record is logged once. A partition a node is given starts from where the group committed, and one it loses is forgotten, since every acknowledgement is committed with `commitSync` as it's made. A node that crashes keeps its partitions until its session runs out, after 10 seconds, where Kafka's default is 45.

@@ -10,8 +10,11 @@ import io.dfox.commerce.http.SessionKey
 import io.dfox.commerce.http.configureRouting
 import io.dfox.commerce.http.configureSerialization
 import io.dfox.commerce.infrastructure.PeriodicJob
+import io.dfox.commerce.infrastructure.messaging.CorrelationId
 import io.dfox.commerce.infrastructure.messaging.Topics
 import io.dfox.commerce.infrastructure.messaging.TopicServiceLog
+import io.dfox.commerce.infrastructure.messaging.Via
+import io.dfox.commerce.service.Actor
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaConfig
 import io.dfox.commerce.infrastructure.messaging.kafka.KafkaTopics
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
@@ -35,6 +38,7 @@ import io.ktor.server.routing.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import sun.misc.Signal
 import kotlin.io.path.Path
 import kotlin.time.Duration.Companion.seconds
@@ -137,7 +141,8 @@ class CommerceNode(
         val _ = salesReport.start(server.application)
         started.set(true)
         try {
-            seeder.seedShop()
+            // No request starts it, so it names itself, as the seeding job's runs do
+            withContext(CorrelationId.random() + Actor.Process(SEEDING) + Via(SEEDING)) { seeder.seedShop() }
         } catch (e: Exception) {
             server.stopSuspend()
             throw e
@@ -197,7 +202,7 @@ fun commerceNode(
         meters = meters
     )
     val seeder = dependencies.seeder(seed, generatedImages)
-    val seeding = PeriodicJob("seeding", SEEDING_INTERVAL, TopicServiceLog("jobs", topics.operations), meters = meters) {
+    val seeding = PeriodicJob(SEEDING, SEEDING_INTERVAL, TopicServiceLog("jobs", topics.operations), meters = meters) {
         seeder.seedShop()
     }
 
@@ -266,6 +271,9 @@ private const val METRICS_PORT_OFFSET = 1000
 
 // How soon a node that takes over the sweeping finishes a seed that stopped part way
 private val SEEDING_INTERVAL = 5.seconds
+
+// What seeding is called, as a job and as the actor of what it saves
+private const val SEEDING = "seeding"
 
 /** The topics [kafka] holds, as the application's [Topics] */
 private fun topicsOn(kafka: KafkaTopics): Topics =

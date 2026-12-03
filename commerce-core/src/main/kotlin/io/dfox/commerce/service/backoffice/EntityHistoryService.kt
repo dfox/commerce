@@ -10,6 +10,7 @@ import io.dfox.commerce.domain.inventory.Reservation
 import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.checkout.Checkout
 import io.dfox.commerce.domain.sales.order.Order
+import io.dfox.commerce.service.Recorded
 import io.dfox.commerce.service.ServiceLog
 import io.dfox.commerce.service.backoffice.EntityHistoryServiceError.*
 
@@ -32,14 +33,14 @@ class EntityHistoryService(
      * @param entity the entity
      * @param before the place to start before, or null to start with the latest
      * @param size the most events the page holds
-     * @return a page of its events, with where the next page starts, or
+     * @return a page of its events, each with who it was for, and where the next page starts, or
      * [EntityHistoryServiceError.EntityNotFound] if it has had none
      */
     suspend fun findEvents(
         entity: EntityRef,
         before: EntityHistoryCursor? = null,
         size: Int = Page.SIZE
-    ): Result<Page<EntityEvent, EntityHistoryCursor>, EntityHistoryServiceError> =
+    ): Result<Page<Recorded<EntityEvent>, EntityHistoryCursor>, EntityHistoryServiceError> =
         historyOf(entity)
             .toResultOr { EntityNotFound(entity) }
             .map { history -> pageOf(history.events, before, size) }
@@ -61,18 +62,18 @@ class EntityHistoryService(
 
     /** Up to [size] of [events] before [before], or from the latest, newest first */
     private fun pageOf(
-        events: List<EntityEvent>,
+        events: List<Recorded<EntityEvent>>,
         before: EntityHistoryCursor?,
         size: Int
-    ): Page<EntityEvent, EntityHistoryCursor> {
+    ): Page<Recorded<EntityEvent>, EntityHistoryCursor> {
         if (size < 1) {
             throw IllegalArgumentException("A page must hold at least one event, not $size")
         }
-        val newer = events.filter { event -> before == null || event.sequenceNumber < before.sequenceNumber }
+        val newer = events.filter { recorded -> before == null || recorded.event.sequenceNumber < before.sequenceNumber }
         val page = newer.takeLast(size).reversed()
 
         val next = if (newer.size > size) {
-            EntityHistoryCursor(page.last().sequenceNumber)
+            EntityHistoryCursor(page.last().event.sequenceNumber)
         } else {
             null
         }
@@ -117,30 +118,34 @@ class EntityHistoryService(
         }
 
     /**
-     * [events], each wrapped as an [EntityEvent] by [wrap], and rebuilt at a version by [replay],
-     * which is given the events up to it. Null if there are none.
+     * [recorded]'s events, each wrapped as an [EntityEvent] by [wrap], and rebuilt at a version by
+     * [replay], which is given the events up to it. Null if there are none.
      */
     private fun <E : Any> historyOf(
-        events: List<E>,
+        recorded: List<Recorded<E>>,
         wrap: (E) -> EntityEvent,
         replay: (List<E>) -> EntityVersionView?
     ): EntityHistory? {
-        if (events.isEmpty()) {
+        if (recorded.isEmpty()) {
             return null
         }
-        val wrapped = events.map(wrap)
+        val wrapped = recorded.map { it.map(wrap) }
+        val events = recorded.map { it.event }
         return EntityHistory(wrapped) { version ->
-            if (wrapped.none { it.sequenceNumber == version }) {
+            if (wrapped.none { it.event.sequenceNumber == version }) {
                 null
             }
             else {
-                replay(events.filterIndexed { index, _ -> wrapped[index].sequenceNumber <= version })
+                replay(events.filterIndexed { index, _ -> wrapped[index].event.sequenceNumber <= version })
             }
         }
     }
 
-    /** An entity's events, oldest first, and the entity at a version, or null if it never had that one */
-    private class EntityHistory(val events: List<EntityEvent>, val versionAt: (Int) -> EntityVersionView?)
+    /**
+     * An entity's events, oldest first, each with who it was for, and the entity at a version, or
+     * null if it never had that one
+     */
+    private class EntityHistory(val events: List<Recorded<EntityEvent>>, val versionAt: (Int) -> EntityVersionView?)
 
     /** Reports the error, if there is one, to the service log */
     private suspend fun <T> Result<T, EntityHistoryServiceError>.publishError(): Result<T, EntityHistoryServiceError> =

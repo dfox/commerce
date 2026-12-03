@@ -41,6 +41,9 @@ internal object AggregatesTopology {
     /** The header naming the topic each record the processor writes goes to */
     private const val TARGET_HEADER = "commerce.target"
 
+    /** The headers saying what work a command is for, which everything it writes carries on */
+    private val WORK_HEADERS = listOf(CORRELATION_ID_HEADER, ACTOR_HEADER, VIA_HEADER)
+
     /**
      * Names an aggregate's commands topic.
      *
@@ -140,7 +143,8 @@ internal object AggregatesTopology {
 
     /**
      * Makes a record for a processor to write, at the time of the command it follows from, and with
-     * the same correlation ID, so that everything a request caused can be found by it.
+     * the same correlation ID, actor and via, so that everything a request caused can be found by
+     * it, and says who it was for.
      *
      * @param command the command the record follows from
      * @param topic the topic it goes to
@@ -152,7 +156,7 @@ internal object AggregatesTopology {
     fun written(command: Record<String, ByteArray>, topic: String, key: String, value: ByteArray?, vararg headers: Pair<String, String>): Record<String, ByteArray> {
         val written = RecordHeaders().add(TARGET_HEADER, topic.toByteArray())
         headers.forEach { (name, header) -> val _ = written.add(name, header.toByteArray()) }
-        command.headers().lastHeader(CORRELATION_ID_HEADER)?.let { correlationId -> val _ = written.add(correlationId) }
+        WORK_HEADERS.forEach { work -> command.headers().lastHeader(work)?.let { header -> val _ = written.add(header) } }
         return Record(key, value, command.timestamp(), written)
     }
 

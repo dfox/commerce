@@ -37,6 +37,8 @@ import io.ktor.http.parseServerSetCookieHeader
 import io.ktor.server.sessions.SessionTransportTransformerEncrypt
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import io.dfox.commerce.service.Actor
+import kotlinx.coroutines.currentCoroutineContext
 import io.mockk.coEvery
 import java.io.IOException
 import java.security.KeyPairGenerator
@@ -365,9 +367,10 @@ class SignInTest {
     }
 
     @Test
-    fun `a shopper who signs in from the shop has their cart moved to their account and goes back to the page`() = signInTest {
+    fun `a shopper who signs in from the shop has their cart moved to their account by the account and goes back to the page`() = signInTest {
         val anonymous = ShopperId.random()
-        coEvery { services.cartService.moveCart(anonymous, account) } returns Ok(Unit)
+        val movedBy = mutableListOf<Actor?>()
+        coEvery { services.cartService.moveCart(anonymous, account) } coAnswers { movedBy.add(currentCoroutineContext()[Actor]); Ok(Unit) }
 
         val response = signInFromShop(browserWith(shopperCookie(anonymous, at + 1.hours)))
 
@@ -375,6 +378,7 @@ class SignInTest {
         assertEquals("/cart", response.headers[HttpHeaders.Location])
         assertEquals(ShopperSession(account, at + Cart.EXPIRES_AFTER, signedIn = true), shopperSessionSetBy(response))
         coVerifyCalled { services.cartService.moveCart(anonymous, account) }
+        assertEquals(listOf<Actor?>(Actor.Shopper(account)), movedBy)
     }
 
     @Test

@@ -16,9 +16,12 @@ import io.dfox.commerce.domain.inventory.published.StockRestocked
 import io.dfox.commerce.infrastructure.messaging.EventConsumer
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.LogRecord
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.infrastructure.messaging.EventDeadLettered
 import io.dfox.commerce.infrastructure.messaging.JsonMessages
 import io.dfox.commerce.infrastructure.messaging.CorrelationId
+import io.dfox.commerce.infrastructure.messaging.Via
+import io.dfox.commerce.service.Actor
 import io.dfox.commerce.domain.sales.checkout.CheckoutClosed
 import io.dfox.commerce.domain.sales.checkout.CheckoutStatus
 import io.dfox.commerce.domain.sales.checkout.EndReason
@@ -414,6 +417,31 @@ class EventLoggerTest {
 
         assertEquals(correlationId.toString(), logged.first().json()["correlationId"].asText())
         assertFalse(logged.last().json().has("correlationId"))
+    }
+
+    @Test
+    fun `logs who a record was for and what wrote it and leaves them out when there are none`() {
+        val shopperId = ShopperId.random()
+
+        val logged = loggedFrom(
+            listOf(
+                LogRecord(
+                    log = "inventory",
+                    position = position(0),
+                    key = "key-0",
+                    event = Ok(StockRestocked(RestockId.random())),
+                    correlationId = null,
+                    actor = Actor.Shopper(shopperId),
+                    via = Via("inventory-from-sales")
+                ),
+                record("inventory", StockRestocked(RestockId.random()), offset = 1)
+            )
+        )
+
+        assertEquals("shopper:$shopperId", logged.first().json()["actor"].asText())
+        assertEquals("inventory-from-sales", logged.first().json()["via"].asText())
+        assertFalse(logged.last().json().has("actor"))
+        assertFalse(logged.last().json().has("via"))
     }
 
     @Test

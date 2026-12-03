@@ -1,6 +1,8 @@
 package io.dfox.commerce.infrastructure
 
 import io.dfox.commerce.infrastructure.messaging.CorrelationId
+import io.dfox.commerce.infrastructure.messaging.Via
+import io.dfox.commerce.service.Actor
 import io.dfox.commerce.service.RecordingServiceLog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
@@ -77,6 +79,21 @@ class PeriodicJobTest {
 
         correlationIds.forEach { assertNotNull(it) }
         assertEquals(correlationIds.size, correlationIds.toSet().size)
+    }
+
+    @Test
+    fun `each run is the job's own as its actor and via`() = runBlocking {
+        val ran = CompletableDeferred<Pair<Actor?, Via?>>()
+        val periodic = PeriodicJob("cart-expiry", 1.milliseconds, RecordingServiceLog()) {
+            ran.complete(currentCoroutineContext()[Actor] to currentCoroutineContext()[Via])
+        }
+
+        val job = periodic.launchIn(this)
+        val actorAndVia = withTimeout(10.seconds) { ran.await() }
+        job.cancel()
+        job.join()
+
+        assertEquals(Actor.Process("cart-expiry") to Via("cart-expiry"), actorAndVia)
     }
 
     @Test

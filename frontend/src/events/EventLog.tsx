@@ -7,6 +7,7 @@ import type { LogEvent } from "./types";
 import { applyEvent, initialEventLog } from "./eventLogState";
 import { followConnection } from "../connectionState";
 import { EventDetails } from "./EventDetails";
+import { ActorLabel } from "./ActorLabel";
 
 export function EventLog() {
   const { t, i18n } = useTranslation();
@@ -40,6 +41,7 @@ export function EventLog() {
                 <th scope="col" className={TH}>{t("eventLog.cart")}</th>
                 <th scope="col" className={`${TH} ${NUMBER}`}>{t("eventLog.sequence")}</th>
                 <th scope="col" className={TH}>{t("eventLog.product")}</th>
+                <th scope="col" className={TH}>{t("eventLog.actor.title")}</th>
                 <th scope="col" className={TH}>{t("eventLog.details.title")}</th>
               </tr>
             </thead>
@@ -59,6 +61,7 @@ export function EventLog() {
                       <EntityLink target={{ kind: "products", id: event.productId }} />
                     )}
                   </td>
+                  <td className={TD}><ActorLabel actor={event.actor} via={event.via} /></td>
                   <td className={TD}><EventDetails event={event} /></td>
                 </tr>
               ))}

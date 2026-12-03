@@ -128,6 +128,6 @@ class EventsTest {
 
         dependencies.messaging.runUntilSettled()
 
-        val _ = assertIs<CartCreated>(withTimeout(10.seconds) { dependencies.eventFeed.carts().first() })
+        val _ = assertIs<CartCreated>(withTimeout(10.seconds) { dependencies.eventFeed.carts().first() }.event)
     }
 }

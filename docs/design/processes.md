@@ -86,7 +86,21 @@ The subscriptions are what make it reach across contexts. When the shopper pays,
 
 The client can choose the ID, as long as it's a UUID, since the case where it's most needed is the request that never got an answer, like a shopper who clicks "Pay" and loses their connection. A client that makes the ID before it sends knows it either way. Anything else in the header is replaced, so every ID in the topics is one we can read back.
 
-There's no way yet to look one up other than searching the logs, since a topic can't be searched by a header. The plan's [#79](../../PLAN.md) has what's still open, and [#80](../../PLAN.md) records who acted in the same way.
+There's no way yet to look one up other than searching the logs, since a topic can't be searched by a header. The plan's [#79](../../PLAN.md) has what's still open.
+
+## Who acted
+
+The correlation ID ties together what one piece of work did, but it doesn't say whose work it was. Say an admin opens a cart's history and sees an item removed. Did the shopper take it out, or did a process do it? And when inventory commits stock because a checkout was paid for, the `StockCommitted` it saves should say which shopper paid, though no shopper's request wrote it.
+
+So every record also says who acted, in the `commerce.actor` header. It names who started the work, not whatever happened to write the record: a shopper, as `shopper:<id>`, an admin, as `admin:<id>`, someone with no session, as `visitor`, or a process that nobody asked for, as `process:<name>`. It travels as the correlation ID does. An [`Actor`](../../commerce-core/src/main/kotlin/io/dfox/commerce/service/Actor.kt) rides in the coroutine context, the logs write it beside each record, and a [`Subscription`](../../commerce-messaging/src/main/kotlin/io/dfox/commerce/infrastructure/messaging/Subscription.kt) handles each record as the actor it carries, so the shopper who paid is the actor on the `StockCommitted` that inventory saves later. A replayed dead letter keeps its record's actor too, rather than becoming the admin's who replayed it.
+
+The actor alone would hide something, though. That `StockCommitted` says the shopper acted, but the shopper didn't write it. So a second header, `commerce.via`, names the subscription or job that wrote a record, if one did, such as `inventory-from-sales`, held in the context as a [`Via`](../../commerce-messaging/src/main/kotlin/io/dfox/commerce/infrastructure/messaging/Via.kt). A cart's history can then tell the shopper's own changes, which have no via, from those a process made for them. We could have kept only the immediate actor, the subscription, and found the shopper by following the correlation ID back to the request, but that's a search through every topic for something a header can just say.
+
+The actor is set where it's known. The HTTP layer sets it from the request, as [Identity and sessions](identity.md#who-acted) explains. A [`PeriodicJob`](../../commerce-infrastructure/src/main/kotlin/io/dfox/commerce/infrastructure/PeriodicJob.kt) is its own origin, so a run of `cart-expiry` is `process:cart-expiry`, through `cart-expiry`, and so is seeding when a node starts. A subscription handling a record with no actor, such as one written before records had them, acts as itself. The correlation ID can't stand in for the actor, since a client may choose its own ID, while the actor comes from a session our server sealed.
+
+Who acted describes the work, not the change, so it's a header rather than a field in the events, like the correlation ID. Where the business cares who did something, such as who approved a refund, that would be a field on the event instead, since then it's part of what changed. Topics are kept for good, so the actor is only ever an ID that means nothing on its own, never a name or an email.
+
+The logger writes both beside each record, and the admin sees them beside each event in the event log and the entity log, as [Frontend](frontend.md#event-log) describes. The entity log reads them through [`EntityEvents`](../../commerce-core/src/main/kotlin/io/dfox/commerce/service/backoffice/EntityEvents.kt), and `/events` through `DomainEventFeed`, which give each event as a [`Recorded`](../../commerce-core/src/main/kotlin/io/dfox/commerce/service/Recorded.kt), the event with who it was for. The [Kafka document](../infrastructure/kafka.md) says how the headers are written.
 
 ## Dead letters
 
