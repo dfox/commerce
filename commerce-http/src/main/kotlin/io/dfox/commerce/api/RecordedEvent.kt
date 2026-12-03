@@ -8,8 +8,7 @@ import io.dfox.commerce.service.Recorded
  * and [via] beside them, so a client reads it as the event with two more fields.
  *
  * @property event the event
- * @property actor who started the work it came from, or null if its record doesn't say, such as one
- * written before the topics kept actors
+ * @property actor who started the work it came from, or null if its record doesn't say
  * @property via the subscription or periodic job that wrote it, or null if the actor's own request did
  */
 data class RecordedEvent(

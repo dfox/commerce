@@ -5,8 +5,8 @@ package io.dfox.commerce.service
  * event rather than in it, since they say who acted rather than what changed.
  *
  * @property event the event
- * @property actor who started the work that led to it, or null if it was written before the topics
- * kept actors
+ * @property actor who started the work that led to it, or null if that work named no one, which only
+ * a test's does
  * @property via the subscription or periodic job that wrote it, or null if the actor's own request
  * did
  */

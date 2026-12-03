@@ -265,7 +265,6 @@
       "SHOPPER": "Comprador",
       "ADMIN": "Administrador",
       "VISITOR": "Visitante",
-      "unknown": "Sin registrar",
       "via": "vía {{name}}"
     },
     "details": {

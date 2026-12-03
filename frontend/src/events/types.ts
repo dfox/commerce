@@ -98,7 +98,7 @@ type EventCommon = {
   id: string;
   sequenceNumber: number;
   createdAt: string;
-  // Who it was for, or null for an event written before the topics kept actors
+  // Who it was for, or null if the work it came from named no one
   actor: Actor | null;
   // The subscription or job that wrote it, or null if the actor's own request did
   via: string | null;

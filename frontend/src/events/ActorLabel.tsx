@@ -20,7 +20,7 @@ function ActorName({ actor }: { actor: Actor | null }) {
   const { t } = useTranslation();
 
   if (actor === null) {
-    return <span className="text-muted">{t("eventLog.actor.unknown")}</span>;
+    return null;
   }
   switch (actor.kind) {
     case "SHOPPER":

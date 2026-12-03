@@ -261,7 +261,6 @@
       "SHOPPER": "Shopper",
       "ADMIN": "Admin",
       "VISITOR": "Visitor",
-      "unknown": "Not recorded",
       "via": "via {{name}}"
     },
     "details": {

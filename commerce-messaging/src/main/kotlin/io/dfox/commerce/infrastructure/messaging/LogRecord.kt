@@ -46,8 +46,8 @@ interface LogPosition {
  * letter like any other failure, rather than the log dropping it
  * @property correlationId what ties it to the work it was published for, such as a request, or
  * null if it was published outside any, such as before the log kept them
- * @property actor who the work it was published for was started by, or null if it doesn't say, such
- * as one published before the log kept actors
+ * @property actor who the work it was published for was started by, or null if that work named no
+ * one
  * @property via the [Via] it was published through, or null if no subscription or job published it
  */
 data class LogRecord<out E : Any>(

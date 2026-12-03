@@ -67,7 +67,7 @@ class EntityHistoryServiceTest {
         coEvery { entityEvents.findOrderEvents(any()) } returns emptyList()
     }
 
-    /** The events as their topic would hold them, written before it kept actors */
+    /** The events as their topic would hold them, written by work that named no actor */
     private fun <E : Any> List<E>.recorded(): List<Recorded<E>> = map { event -> Recorded(event, actor = null, via = null) }
 
     // Versions 0 to 4, each costing a dollar more than the one before, from $10.00
