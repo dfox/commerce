@@ -5,6 +5,7 @@ import { buttonClass } from "../ui/ActionButton";
 import { ENTITY_KINDS, entityTargetIn } from "../events/EntityLink";
 import { ErrorBands, useErrorBands } from "../ui/ErrorBands";
 import { PageHeader } from "../ui/PageHeader";
+import { SignOutForm } from "../backoffice/SignOutForm";
 import { EntityHistory } from "../events/EntityHistory";
 
 /**
@@ -30,6 +31,7 @@ export function EntityLogApp() {
           { href: "/admin/events", label: t("eventLog.title") },
           { href: "/admin", label: t("admin.backToAdmin") },
         ]}
+        actions={<SignOutForm />}
       />
       <main className="mx-auto flex max-w-screen-2xl flex-col gap-8 px-4 py-8 sm:px-6">
         {/* A plain form, so showing an entity puts it in the address as a link to it does */}

@@ -22,6 +22,7 @@ import kotlin.time.Duration.Companion.seconds
  * @property seed what picks every shopper's choices, so a run with the same seed makes the same
  * choices, although the shop's answers, and so where each journey goes, can still differ
  * @property admin whether an admin edits products during the run
+ * @property keycloak the realm the admin gets their token from, with no trailing slash
  * @throws IllegalArgumentException if a rate isn't above 0, [step] isn't positive or [pause] is
  * below 0
  */
@@ -31,7 +32,8 @@ data class Settings(
     val step: Duration,
     val pause: Double,
     val seed: Long,
-    val admin: Boolean
+    val admin: Boolean,
+    val keycloak: String = DEFAULT_KEYCLOAK
 ) {
     init {
         require(rates.isNotEmpty() && rates.all { it > 0 }) { "Every rate must be above 0: $rates" }
@@ -60,6 +62,9 @@ data class Settings(
 
     /** Reads settings from the command line */
     companion object {
+        /** The realm that ./start.sh runs */
+        const val DEFAULT_KEYCLOAK = "http://localhost:8180/realms/commerce"
+
         /** What the options are, for someone who gave ones that don't make a run */
         const val USAGE = """Usage: shoppers --target <url> [options]
 
@@ -72,7 +77,9 @@ data class Settings(
   --step <time>         How long each rate of a ramp lasts (default 30s)
   --pause <n>           How long shoppers read each page, where 1 is a person's and 0 none
   --seed <n>            Picks every choice the shoppers make, to repeat a run
-  --no-admin            Leave out the admin who edits products"""
+  --no-admin            Leave out the admin who edits products
+  --keycloak <url>      The realm the admin signs in to as a service account (default
+                        $DEFAULT_KEYCLOAK)"""
 
         private val DEFAULT_STEP = 30.seconds
 
@@ -118,7 +125,8 @@ data class Settings(
                     step = if (ramp != null) step ?: DEFAULT_STEP else duration ?: profile.duration,
                     pause = pause ?: profile.pause,
                     seed = seed ?: random.nextLong(),
-                    admin = admin
+                    admin = admin,
+                    keycloak = options["--keycloak"]?.trimEnd('/') ?: DEFAULT_KEYCLOAK
                 )
             }
         }
@@ -149,7 +157,7 @@ data class Settings(
         /** The rate in [text], or null if it isn't a number above 0 */
         private fun rateOf(text: String): Double? = text.toDoubleOrNull()?.takeIf { it > 0 }
 
-        private val VALUED = setOf("--target", "--profile", "--rate", "--duration", "--ramp", "--step", "--pause", "--seed")
+        private val VALUED = setOf("--target", "--profile", "--rate", "--duration", "--ramp", "--step", "--pause", "--seed", "--keycloak")
 
         /** The duration in [text], such as `30s`, or null if it isn't a positive one */
         private fun durationOf(text: String): Duration? = Duration.parseOrNull(text)?.takeIf { it.isPositive() }

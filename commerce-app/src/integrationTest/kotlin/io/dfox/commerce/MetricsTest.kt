@@ -1,5 +1,7 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.http.TestRealm
+import io.dfox.commerce.http.testSessionKey
 import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.seed.Fixtures
 import com.github.michaelbull.result.unwrap
@@ -54,6 +56,8 @@ class MetricsTest {
         S3TestServer.store(),
         port = freePort(),
         sessionKey = testSessionKey,
+        keycloak = TestRealm.keycloak(),
+        shopUrl = "http://localhost",
         aggregates = StreamsAggregates(kafka, createTempDirectory("aggregates"), meters = meters),
         salesReport = StreamsProductSalesReport(kafka, createTempDirectory("product-sales"), meters = meters),
         meters = meters

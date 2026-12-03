@@ -25,7 +25,8 @@ fun main(args: Array<String>) {
     }
     val summary = client(settings.target).use { client ->
         // On every core, since on runBlocking's one thread a busy run let shoppers in late
-        runBlocking(Dispatchers.Default) { Simulation(settings, client).run() }
+        val account = ServiceAccount(client, settings.keycloak)
+        runBlocking(Dispatchers.Default) { Simulation(settings, client, account::token).run() }
     }.getOrElse { refusal ->
         System.err.println("${settings.target} didn't answer as a shop does: ${refusal.status} ${refusal.code ?: ""}")
         exitProcess(1)

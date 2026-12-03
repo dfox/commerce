@@ -1,6 +1,7 @@
 package io.dfox.commerce.shoppers
 
-import io.dfox.commerce.testSessionKey
+import io.dfox.commerce.http.TestRealm
+import io.dfox.commerce.http.testSessionKey
 import io.dfox.commerce.dependencies
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import kotlin.test.AfterTest
@@ -42,11 +43,13 @@ class ShoppersTest {
                 showcaseService = dependencies.showcaseService,
                 productFamilyService = dependencies.productFamilyService,
                 eventFeed = dependencies.eventFeed,
-                sessionKey = testSessionKey
+                sessionKey = testSessionKey,
+                keycloak = TestRealm.keycloak(),
+                shopUrl = "http://localhost"
             )
         }
         val lines = mutableListOf<String>()
-        val summary = Simulation(settings, client(), out = { line -> synchronized(lines) { lines.add(line) } }, reportEvery = 1.seconds, adminEvery = 100.milliseconds)
+        val summary = Simulation(settings, client(), adminToken = { TestRealm.token() }, out = { line -> synchronized(lines) { lines.add(line) } }, reportEvery = 1.seconds, adminEvery = 100.milliseconds)
             .run()
         check(summary.unwrap(), lines)
     }

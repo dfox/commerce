@@ -5,6 +5,7 @@ import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchConfig
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.catalog.photo.s3.S3Config
 import io.dfox.commerce.infrastructure.catalog.photo.s3.S3PhotoStore
+import io.dfox.commerce.http.Keycloak
 import io.dfox.commerce.http.SessionKey
 import io.dfox.commerce.http.configureRouting
 import io.dfox.commerce.http.configureSerialization
@@ -63,12 +64,16 @@ fun main(args: Array<String>) {
     // No key in the repository to fall back to, since anyone who read it could make sessions
     val sessionKey = SessionKey.parse(setting("COMMERCE_SESSION_KEY"))
         ?: throw IllegalStateException("COMMERCE_SESSION_KEY must be at least ${SessionKey.MIN_BYTES} bytes, in base64.")
+    val keycloak = Keycloak(setting("KEYCLOAK_URL"), KEYCLOAK_CLIENT_ID, setting("KEYCLOAK_CLIENT_SECRET"))
     val node = commerceNode(
         kafka,
         openSearch,
         photos,
         port,
         sessionKey,
+        keycloak,
+        // Where browsers reach the shop, which in a cluster is the balancer rather than this node
+        shopUrl = setting("COMMERCE_URL"),
         aggregates = StreamsAggregates(kafkaConfig, meters = meters),
         salesReport = StreamsProductSalesReport(kafkaConfig, meters = meters),
         seed = Fixtures.seed + Catalog.load(),
@@ -149,13 +154,16 @@ class CommerceNode(
 
 /**
  * Builds a node. Nodes share the topics, the search and the photos. Stopping the server closes all
- * three, which hands this node's partitions to the others, and closes [aggregates] and [salesReport].
+ * three, which hands this node's partitions to the others, and closes [aggregates], [salesReport]
+ * and [keycloak].
  *
  * @param kafka the topics
  * @param openSearch where the product search keeps products
  * @param photos where photos' files are kept
  * @param port where the server listens
- * @param sessionKey the secret that seals shoppers' session cookies, which every node shares
+ * @param sessionKey the secret that seals shoppers' and admins' session cookies, which every node shares
+ * @param keycloak the realm that admins sign in to
+ * @param shopUrl the shop's address as a browser reaches it, which the realm sends browsers back to
  * @param aggregates what saves everything through Kafka Streams
  * @param salesReport what counts the sales on Kafka Streams
  * @param seed what the shop starts with the first time
@@ -171,6 +179,8 @@ fun commerceNode(
     photos: S3PhotoStore,
     port: Int,
     sessionKey: SessionKey,
+    keycloak: Keycloak,
+    shopUrl: String,
     aggregates: StreamsAggregates,
     salesReport: StreamsProductSalesReport,
     seed: Seed = Fixtures.seed,
@@ -208,6 +218,7 @@ fun commerceNode(
             kafka.close()
             openSearch.close()
             photos.close()
+            keycloak.close()
         }
 
         configureRouting(
@@ -221,7 +232,9 @@ fun commerceNode(
             showcaseService = dependencies.showcaseService,
             productFamilyService = dependencies.productFamilyService,
             eventFeed = dependencies.eventFeed,
-            sessionKey = sessionKey
+            sessionKey = sessionKey,
+            keycloak = keycloak,
+            shopUrl = shopUrl
         )
     }
     return CommerceNode(
@@ -242,9 +255,12 @@ fun commerceNode(
  * @throws IllegalStateException if it isn't set, since the application can't run without them
  */
 private fun setting(name: String): String =
-    System.getenv(name) ?: throw IllegalStateException("$name isn't set. ./start.sh starts Kafka, OpenSearch and SeaweedFS and sets it, with the rest.")
+    System.getenv(name) ?: throw IllegalStateException("$name isn't set. ./start.sh starts Kafka, OpenSearch, SeaweedFS and Keycloak and sets it, with the rest.")
 
 private const val DEFAULT_PORT = 8080
+
+// The client in keycloak/commerce-realm.json
+private const val KEYCLOAK_CLIENT_ID = "commerce"
 
 private const val METRICS_PORT_OFFSET = 1000
 

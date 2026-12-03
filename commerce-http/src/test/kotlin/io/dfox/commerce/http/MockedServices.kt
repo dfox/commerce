@@ -10,14 +10,14 @@ import io.dfox.commerce.service.catalog.showcase.ShowcaseService
 import io.dfox.commerce.service.sales.cart.CartService
 import io.dfox.commerce.service.sales.checkout.CheckoutService
 import io.dfox.commerce.service.sales.order.ReturnService
-import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.service.now
-import io.ktor.http.CookieEncoding
-import io.ktor.http.encodeCookieValue
-import io.ktor.server.sessions.SessionTransportTransformerEncrypt
+import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
+import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.request.header
+import io.ktor.http.HttpHeaders
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.mockk.mockk
-import java.util.Base64
 import kotlin.time.Instant
 
 /** A mock of every service the routes call, for a test to say what each one answers */
@@ -34,30 +34,16 @@ class MockedServices {
     val eventFeed = mockk<DomainEventFeed>()
 }
 
-/** The key that tests' sessions are sealed with */
-val testSessionKey = checkNotNull(SessionKey.parse(Base64.getEncoder().encodeToString(ByteArray(SessionKey.MIN_BYTES) { it.toByte() })))
-
-/**
- * A Cookie header holding a shopper's session, sealed with [testSessionKey] as the server seals one.
- *
- * @param shopperId the shopper
- * @param expiresAt when the session stops working
- * @return the header's value
- */
-fun shopperCookie(shopperId: ShopperId, expiresAt: Instant): String {
-    val sealed = SessionTransportTransformerEncrypt(testSessionKey.encryption, testSessionKey.signing)
-        .transformWrite(ShopperSessionSerializer.serialize(ShopperSession(shopperId, expiresAt)))
-    return "$SHOPPER_SESSION=${encodeCookieValue(sealed, CookieEncoding.URI_ENCODING)}"
-}
-
 /**
  * The routes, and the JSON they're read and written as, calling [services], or [photoService] in
- * place of its mock where a test needs a real one, with sessions judged by [clock]
+ * place of its mock where a test needs a real one, with sessions judged by [clock] and admins signed
+ * in to [keycloak]
  */
 fun ApplicationTestBuilder.routesOn(
     services: MockedServices,
     photoService: PhotoService = services.photoService,
-    clock: () -> Instant = ::now
+    clock: () -> Instant = ::now,
+    keycloak: Keycloak = TestRealm.keycloak()
 ) =
     application {
         configureSerialization()
@@ -73,6 +59,23 @@ fun ApplicationTestBuilder.routesOn(
             productFamilyService = services.productFamilyService,
             eventFeed = services.eventFeed,
             sessionKey = testSessionKey,
+            keycloak = keycloak,
+            shopUrl = SHOP_URL,
             clock = clock
         )
+    }
+
+/** Where the routes' tests say the shop is */
+const val SHOP_URL = "http://shop.test"
+
+/**
+ * A client that sends an admin's session cookie with every request, as a signed-in admin's browser does.
+ *
+ * @param configure anything else the client needs, such as SSE
+ * @return the client
+ */
+fun ApplicationTestBuilder.adminClient(configure: HttpClientConfig<*>.() -> Unit = {}): HttpClient =
+    createClient {
+        configure()
+        defaultRequest { header(HttpHeaders.Cookie, adminCookie()) }
     }

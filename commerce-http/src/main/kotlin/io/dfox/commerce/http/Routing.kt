@@ -187,7 +187,10 @@ internal fun RoutingCall.productFilter(): Result<ProductFilter, ApiError.Invalid
  * @param showcaseService for showcases
  * @param productFamilyService for families of products
  * @param eventFeed the domain's events, for the event log
- * @param sessionKey the secret that seals shoppers' session cookies
+ * @param sessionKey the secret that seals shoppers' and admins' session cookies
+ * @param keycloak the realm that admins sign in to
+ * @param shopUrl the shop's address as a browser reaches it, such as `http://localhost:8080`, which
+ * the realm sends browsers back to after signing in
  * @param clock the time sessions' expiries are judged by, which tests set
  */
 fun Application.configureRouting(
@@ -202,20 +205,28 @@ fun Application.configureRouting(
     productFamilyService: ProductFamilyService,
     eventFeed: DomainEventFeed,
     sessionKey: SessionKey,
+    keycloak: Keycloak,
+    shopUrl: String,
     clock: () -> Instant = ::now
 ) {
     install(SSE)
     configureSessions(sessionKey, clock)
+    configureAdmins(keycloak)
 
     routing {
         staticResources("/", "static")
-        staticResources("/admin", "static", index = "admin.html")
-        staticResources("/admin/log", "static", index = "log.html")
-        staticResources("/admin/events", "static", index = "events.html")
+        adminPages {
+            staticResources("/admin", "static", index = "admin.html")
+            staticResources("/admin/log", "static", index = "log.html")
+            staticResources("/admin/events", "static", index = "events.html")
+        }
 
         shopRoutes(cartService, checkoutService, photoService, showcaseService)
-        adminRoutes(adminService, photoService, showcaseService, productFamilyService, returnService, deadLetterService, entityHistoryService)
-        eventRoutes(eventFeed)
+        signInRoutes(keycloak, shopUrl)
+        adminOnly {
+            adminRoutes(adminService, photoService, showcaseService, productFamilyService, returnService, deadLetterService, entityHistoryService)
+            eventRoutes(eventFeed)
+        }
     }
 }
 

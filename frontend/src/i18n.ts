@@ -107,6 +107,9 @@ function wait(ms: number, signal: AbortSignal | null | undefined): Promise<void>
  * the wait its Retry-After gives, up to three more times, and the last answer is returned.
  * A write isn't, since its 503 can be a payment the processor refused as unavailable, which
  * mustn't be sent twice.
+ *
+ * A request answered 401 is an admin's whose session has run out, so the page is sent to sign in
+ * again, and comes back here afterwards. The shop's own routes never answer 401.
  */
 export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
@@ -117,6 +120,9 @@ export async function apiFetch(path: string, init?: RequestInit): Promise<Respon
   for (let retry = 0; read && response.status === 503 && retry < READ_RETRIES; retry++) {
     await wait(retryWaitOf(response.headers.get("Retry-After")), init?.signal);
     response = await send(path, { ...init, headers });
+  }
+  if (response.status === 401) {
+    location.assign(`/auth/sign-in?to=${encodeURIComponent(location.pathname + location.search)}`);
   }
   return response;
 }

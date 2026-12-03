@@ -47,6 +47,21 @@ describe("apiFetch", () => {
     assert.equal(seen.calls, 1);
   });
 
+  test("sends the page to sign in, and back to it afterwards, when an admin's session has run out", async () => {
+    answering(401);
+    const assigned: string[] = [];
+    const realLocation = globalThis.location;
+    globalThis.location = { pathname: "/admin/log", search: "?kind=orders&id=1", assign: (to: string) => assigned.push(to) } as unknown as Location;
+    try {
+      const response = await apiFetch("/admin/orders");
+
+      assert.equal(response.status, 401);
+      assert.deepEqual(assigned, ["/auth/sign-in?to=%2Fadmin%2Flog%3Fkind%3Dorders%26id%3D1"]);
+    } finally {
+      globalThis.location = realLocation;
+    }
+  });
+
   test("doesn't ask again for an answer that isn't a 503", async () => {
     const seen = answering(500, 200);
 

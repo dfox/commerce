@@ -60,7 +60,7 @@ class EventRoutingTest {
         routesOn(services)
 
         val received = mutableListOf<Pair<String?, String>>()
-        createClient { install(SSE) }.sse("/events") {
+        adminClient { install(SSE) }.sse("/events") {
             // A heartbeat has no data
             incoming.filter { it.data != null }.take(6).toList().forEach { event ->
                 received.add(event.id to commerceObjectMapper.readTree(event.data)["type"].asText())
@@ -99,7 +99,7 @@ class EventRoutingTest {
         routesOn(services)
 
         val names = mutableListOf<String>()
-        createClient { install(SSE) }.sse("/events", { header(HttpHeaders.AcceptLanguage, "es") }) {
+        adminClient { install(SSE) }.sse("/events", { header(HttpHeaders.AcceptLanguage, "es") }) {
             incoming.filter { it.data != null }.take(1).toList().forEach { event ->
                 names.add(commerceObjectMapper.readTree(event.data)["name"].asText())
             }

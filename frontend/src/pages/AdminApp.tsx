@@ -6,6 +6,7 @@ import { ErrorBands, useErrorBands } from "../ui/ErrorBands";
 import i18n from "../i18n";
 import { OrdersTable } from "../sales/order/OrdersTable";
 import { PageHeader } from "../ui/PageHeader";
+import { SignOutForm } from "../backoffice/SignOutForm";
 import { Pager } from "../ui/Pager";
 import { NoProducts } from "../catalog/product/NoProducts";
 import { SearchBox } from "../catalog/search/SearchBox";
@@ -73,6 +74,7 @@ export function AdminApp() {
           { href: "/admin/log", label: t("entityLog.title") },
           { href: "/", label: t("admin.backToShop") },
         ]}
+        actions={<SignOutForm />}
       />
       {/* The page scrolls, and the panel beside the views stays in sight */}
       <main className="mx-auto block h-auto max-w-screen-2xl px-4 py-8 sm:px-6">

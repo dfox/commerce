@@ -1,5 +1,7 @@
 package io.dfox.commerce
 
+import io.dfox.commerce.http.TestRealm
+import io.dfox.commerce.http.testSessionKey
 import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.seed.Fixtures
 import io.dfox.commerce.infrastructure.search.opensearch.OpenSearchTestServer
@@ -60,6 +62,8 @@ class ClusterOnKafkaTest {
             S3PhotoStore(photos),
             port,
             testSessionKey,
+            TestRealm.keycloak(),
+            shopUrl = "http://localhost:$port",
             aggregates = StreamsAggregates(kafka, createTempDirectory("aggregates")),
             salesReport = StreamsProductSalesReport(kafka, createTempDirectory("product-sales"))
         )

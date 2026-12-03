@@ -1,0 +1,185 @@
+package io.dfox.commerce.http
+
+import com.github.michaelbull.result.mapBoth
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.encodeURLParameter
+import io.ktor.server.application.Application
+import io.ktor.server.application.install
+import io.ktor.server.auth.Authentication
+import io.ktor.server.auth.AuthenticationStrategy
+import io.ktor.server.auth.authenticate
+import io.ktor.server.auth.bearer
+import io.ktor.server.auth.session
+import io.ktor.server.request.uri
+import io.ktor.server.response.respondRedirect
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.sessions.clear
+import io.ktor.server.sessions.get
+import io.ktor.server.sessions.sessions
+import io.ktor.server.sessions.set
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+
+/**
+ * Someone allowed to use the admin page.
+ *
+ * @property subject their ID in the realm, which for the simulated admin is its service account's
+ */
+internal data class Admin(val subject: String)
+
+/** Lets a request in with an admin's session cookie */
+private const val ADMIN_BY_SESSION = "admin-session"
+
+/** Lets a request in with an admin's session cookie, and sends a browser without one to sign in */
+private const val ADMIN_PAGE = "admin-page"
+
+/** Lets a request in with a bearer token for someone with the admin role */
+private const val ADMIN_BY_TOKEN = "admin-token"
+
+/**
+ * Lets requests in as an admin, with a session cookie from signing in or a bearer token from the
+ * realm, as [adminOnly] and [adminPages] ask.
+ *
+ * @param keycloak the realm that makes the tokens
+ */
+internal fun Application.configureAdmins(keycloak: Keycloak) {
+    install(Authentication) {
+        session<AdminSession>(ADMIN_BY_SESSION) {
+            validate { adminSession()?.let { session -> Admin(session.subject) } }
+            // Left for the token's, which answers 401, so a page's script sees why it was refused
+            challenge { }
+        }
+        session<AdminSession>(ADMIN_PAGE) {
+            validate { adminSession()?.let { session -> Admin(session.subject) } }
+            challenge { call.respondRedirect(signInPath(call.request.uri)) }
+        }
+        bearer(ADMIN_BY_TOKEN) {
+            authenticate { credential -> keycloak.bearer(credential.token)?.takeIf { it.isAdmin }?.let { Admin(it.subject) } }
+        }
+    }
+}
+
+/**
+ * Serves [build]'s routes only to an admin, with a session or a bearer token. Anyone else is
+ * answered 401.
+ *
+ * @param build the routes
+ */
+internal fun Route.adminOnly(build: Route.() -> Unit) {
+    val _ = authenticate(ADMIN_BY_SESSION, ADMIN_BY_TOKEN, strategy = AuthenticationStrategy.FirstSuccessful, build = build)
+}
+
+/**
+ * Serves [build]'s pages only to an admin with a session, and sends anyone else to sign in. The
+ * pages hold no data, only what fetches it, so this is so the admin is asked to sign in before the
+ * page starts rather than to keep it secret.
+ *
+ * @param build the routes
+ */
+internal fun Route.adminPages(build: Route.() -> Unit) {
+    val _ = authenticate(ADMIN_PAGE, build = build)
+}
+
+/** Where to send a browser to sign in, which comes back to [returnTo] afterwards */
+private fun signInPath(returnTo: String): String =
+    "/auth/sign-in?to=${returnTo.encodeURLParameter()}"
+
+/**
+ * Serves signing in and out. Signing in sends the browser to the realm with a sealed note of what
+ * it was sent with, which `/auth/callback` checks the answer against before it swaps the code for
+ * the person's ID token. Only an admin is given a session, since shoppers don't sign in yet.
+ *
+ * @param keycloak the realm people sign in to
+ * @param shopUrl the shop's address as a browser reaches it, which the realm sends browsers back to
+ */
+internal fun Route.signInRoutes(keycloak: Keycloak, shopUrl: String) {
+    val callbackUrl = "$shopUrl/auth/callback"
+
+    get("/auth/sign-in") {
+        val attempt = SignInAttempt(
+            state = randomToken(),
+            nonce = randomToken(),
+            verifier = randomToken(),
+            returnTo = call.request.queryParameters["to"]?.takeIf(::isOnThisSite) ?: "/admin"
+        )
+        call.sessions.set(attempt)
+        call.respondRedirect(keycloak.signInUrl(callbackUrl, attempt.state, attempt.nonce, challengeOf(attempt.verifier)))
+    }
+
+    get("/auth/callback") {
+        val attempt = call.sessions.get<SignInAttempt>()
+        call.sessions.clear<SignInAttempt>()
+        val code = call.request.queryParameters["code"]
+        // A state that isn't this browser's is someone else's sign-in, which would sign the browser
+        // in as them
+        if (attempt == null || code == null || call.request.queryParameters["state"] != attempt.state) {
+            call.respondText(SIGN_IN_LOST, status = HttpStatusCode.BadRequest)
+            return@get
+        }
+        keycloak.signIn(code, callbackUrl, attempt.verifier, attempt.nonce).mapBoth(
+            success = { signedIn ->
+                if (signedIn.isAdmin) {
+                    call.startAdminSession(signedIn.subject)
+                    call.respondRedirect(attempt.returnTo)
+                }
+                else {
+                    call.respondText(NOT_AN_ADMIN, ContentType.Text.Html, HttpStatusCode.Forbidden)
+                }
+            },
+            failure = { failed ->
+                when (failed) {
+                    is SignInFailed.CodeRefused, SignInFailed.InvalidToken ->
+                        call.respondText(SIGN_IN_LOST, status = HttpStatusCode.BadRequest)
+                    SignInFailed.Unreachable ->
+                        call.respondText("Keycloak can't be reached. Try again later.", status = HttpStatusCode.BadGateway)
+                }
+            }
+        )
+    }
+
+    // A form's POST, so another site can't sign someone out with a link or an image
+    post("/auth/sign-out") {
+        call.sessions.clear<AdminSession>()
+        call.respondRedirect(keycloak.signOutUrl("$shopUrl/"))
+    }
+}
+
+/** Whether [path] is a page on this site, so signing in can't be made to send a browser elsewhere */
+private fun isOnThisSite(path: String): Boolean =
+    path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\")
+
+/** 32 random bytes, as text that's safe in a URL */
+private fun randomToken(): String =
+    ByteArray(TOKEN_BYTES).also { random.nextBytes(it) }.let { base64Url.encodeToString(it) }
+
+/** The hash of [verifier] that the realm is sent, which only the verifier itself matches */
+private fun challengeOf(verifier: String): String =
+    base64Url.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
+
+private const val TOKEN_BYTES = 32
+
+private val random = SecureRandom()
+
+private val base64Url = Base64.getUrlEncoder().withoutPadding()
+
+private const val SIGN_IN_LOST = "This sign-in has expired, or wasn't started in this browser. Go back to the page and sign in again."
+
+/** The page for someone who signed in but isn't an admin, who can only sign out to try another account */
+private val NOT_AN_ADMIN = """
+    <!doctype html>
+    <html lang="en">
+      <head><meta charset="UTF-8"><title>Not an admin</title><link rel="stylesheet" href="/app.css"></head>
+      <body>
+        <main>
+          <h1>Not an admin</h1>
+          <p>That account can't use the admin page. Sign out to sign in with another.</p>
+          <form method="post" action="/auth/sign-out"><button type="submit">Sign out</button></form>
+        </main>
+      </body>
+    </html>
+""".trimIndent()

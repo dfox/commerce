@@ -145,8 +145,7 @@ import io.ktor.sse.*
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Serves every route that changes the catalog or stock, in one place for when authentication is
- * added.
+ * Serves every route of the admin page, which [configureRouting] serves only to admins.
  *
  * @param adminService for the catalog, stock and reports
  * @param photoService for products' photos

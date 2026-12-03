@@ -20,6 +20,7 @@ import io.dfox.commerce.api.UpdateCartItemQuantity
 import io.dfox.commerce.api.UpdateProduct
 import io.dfox.commerce.http.commerceObjectMapper
 import io.ktor.client.HttpClient
+import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.request
@@ -52,8 +53,15 @@ data class Refusal(val status: Int, val code: String?)
  * @param client what sends the requests
  * @param stats where each request is recorded
  * @param language the language every request asks in
+ * @param token gives the admin's bearer token, which every request sends, or null for a shopper, who
+ * has none
  */
-class Shop(private val client: HttpClient, private val stats: Stats, private val language: String = "en") {
+class Shop(
+    private val client: HttpClient,
+    private val stats: Stats,
+    private val language: String = "en",
+    private val token: (suspend () -> String?)? = null
+) {
 
     /** The session cookie the shop last set, as a Cookie header sends it, or null before it sets one */
     @Volatile
@@ -233,9 +241,11 @@ class Shop(private val client: HttpClient, private val stats: Stats, private val
         val started = TimeSource.Monotonic.markNow()
         val name = "$method $route"
         return try {
+            val bearer = token?.invoke()
             val response = client.request(path) {
                 this.method = HttpMethod.parse(method)
                 header(HttpHeaders.AcceptLanguage, language)
+                bearer?.let { bearerAuth(it) }
                 session?.let { header(HttpHeaders.Cookie, it) }
                 body?.let {
                     contentType(ContentType.Application.Json)

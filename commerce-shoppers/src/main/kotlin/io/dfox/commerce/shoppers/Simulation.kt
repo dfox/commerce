@@ -47,6 +47,8 @@ import kotlin.time.TimeSource
  *
  * @param settings how shoppers are sent
  * @param client what sends the requests
+ * @param adminToken gives the bearer token for the admin, and for the run's own requests to the
+ * admin's routes, such as stocking up and reading the sales
  * @param out where the report is printed
  * @param reportEvery how often a line is printed
  * @param adminEvery how often the admin does a round of work
@@ -55,6 +57,7 @@ import kotlin.time.TimeSource
 class Simulation(
     private val settings: Settings,
     private val client: HttpClient,
+    private val adminToken: suspend () -> String?,
     private val out: (String) -> Unit = ::println,
     private val reportEvery: Duration = 5.seconds,
     private val adminEvery: Duration = 5.seconds,
@@ -63,7 +66,7 @@ class Simulation(
     private val stats = Stats()
 
     // The report's own requests, which aren't part of the load
-    private val observer = Shop(client, Stats())
+    private val observer = Shop(client, Stats(), token = adminToken)
 
     private val visits = ConcurrentLinkedQueue<Visit>()
 
@@ -71,7 +74,7 @@ class Simulation(
 
     private val shopping = AtomicInteger()
 
-    private val admin = Admin(Shop(client, stats), Random(settings.seed - 1))
+    private val admin = Admin(Shop(client, stats, token = adminToken), Random(settings.seed - 1))
 
     private val started = TimeSource.Monotonic.markNow()
 

@@ -29,6 +29,7 @@ A shop that has only just started answers 503 until it's ready, so the script wa
 | `--pause` | How long shoppers spend on each page. 1 is about a person's, and 0 is none at all, for a stress test |
 | `--seed` | Picks when every shopper arrives and everything they do. Each run prints its seed, so you can run it again and send the same requests |
 | `--no-admin` | Leaves the admin out |
+| `--keycloak` | The realm the admin gets their token from, `http://localhost:8180/realms/commerce` unless it's set, which is the one the start scripts run |
 
 The script is a module of its own, `commerce-shoppers`, which `shoppers.sh` builds and runs. It speaks to the shop over HTTP only, so it works the same against one server, against the cluster's balancer on 8080, or against a single node of the cluster. It uses the server's own wire types from `commerce-http`'s `api` package, so what it sends and reads can't drift from what the server does.
 
@@ -53,6 +54,8 @@ A few requests still depend on the answers. When the admin edits a product that'
 ## The admin
 
 An admin works alongside the shoppers. Every 5 seconds they may edit a product, changing its price by up to a tenth or adding "(new)" to its English name. Shoppers who have it in their cart see the change the next time they read it. An edit sends the version the admin read, so one that loses to another change gets a 409, and the admin reads the product again and makes the edit on top of it. All of this puts admin writes on the same products that checkouts are buying, which is a useful load in itself.
+
+The admin's routes need an admin, and a script can't fill in a sign-in form. So the run signs in as the `commerce-shoppers` service account from the realm file, which has the `admin` role, with the client credentials grant: it sends the client's ID and secret to Keycloak and gets an access token back, which it sends as `Authorization: Bearer …` and keeps until shortly before it expires. The run's own requests to the admin's routes, such as stocking up and reading the sales, send it too, so a run needs Keycloak even with `--no-admin`. See [Admins sign in](../design/http-api.md#admins-sign-in).
 
 ## Traffic
 

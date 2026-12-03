@@ -10,6 +10,8 @@ import io.ktor.util.AttributeKey
 import java.util.Base64
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 /**
@@ -92,12 +94,105 @@ internal object ShopperSessionSerializer : SessionSerializer<ShopperSession> {
 /** The name of the shopper's session cookie */
 internal const val SHOPPER_SESSION = "commerce-shopper"
 
+/**
+ * What an admin's session cookie holds. It's a cookie of its own, beside the shopper's, so signing
+ * in to the admin page doesn't take a visitor's cart away. It lasts [ADMIN_IDLE] from its last use,
+ * and never more than [ADMIN_LONGEST] from signing in, since it reaches everything and, being only
+ * a cookie, can't be ended early.
+ *
+ * @property subject the admin's ID in the realm
+ * @property signedInAt when they signed in
+ * @property expiresAt when it stops working, unless it's used before then
+ */
+internal data class AdminSession(val subject: String, val signedInAt: Instant, val expiresAt: Instant)
+
+/** Writes an admin's session as text, before it's sealed */
+internal object AdminSessionSerializer : SessionSerializer<AdminSession> {
+    /**
+     * Writes a session as its times in seconds and then the admin's ID, which is last since the
+     * realm chooses it.
+     *
+     * @param session the session
+     * @return the text to seal
+     */
+    override fun serialize(session: AdminSession): String =
+        "${session.signedInAt.epochSeconds} ${session.expiresAt.epochSeconds} ${session.subject}"
+
+    /**
+     * Reads a session back, which only this serializer wrote, since a changed one fails its seal.
+     *
+     * @param text what [serialize] wrote
+     * @return the session
+     * @throws IllegalStateException if [text] isn't what [serialize] writes, which only a bug could cause
+     */
+    override fun deserialize(text: String): AdminSession {
+        val parts = text.split(' ', limit = 3)
+        val (signedInAt, expiresAt) = parts.take(2).map { seconds ->
+            Instant.fromEpochSeconds(seconds.toLongOrNull() ?: throw IllegalStateException("A sealed admin session has no times: $text"))
+        }.takeIf { parts.size == 3 } ?: throw IllegalStateException("A sealed admin session isn't one this server wrote: $text")
+        return AdminSession(subject = parts[2], signedInAt = signedInAt, expiresAt = expiresAt)
+    }
+}
+
+/** The name of an admin's session cookie */
+internal const val ADMIN_SESSION = "commerce-admin"
+
+/** How long an admin's session lasts after its last use */
+internal val ADMIN_IDLE = 1.hours
+
+/** How long an admin's session lasts after signing in, however much it's used */
+internal val ADMIN_LONGEST = 8.hours
+
+/**
+ * What the browser keeps while it's away signing in, so that the server can tell that the answer
+ * it comes back with is for a sign-in that this browser started.
+ *
+ * @property state what the realm sends back with the code
+ * @property nonce what the ID token must carry
+ * @property verifier what swapping the code needs, whose hash the realm was sent
+ * @property returnTo the page on this site to go back to once signed in
+ */
+internal data class SignInAttempt(val state: String, val nonce: String, val verifier: String, val returnTo: String)
+
+/** Writes a sign-in attempt as text, before it's sealed */
+internal object SignInAttemptSerializer : SessionSerializer<SignInAttempt> {
+    /**
+     * Writes an attempt as its values, with the page last, since it's the only one that can hold a
+     * space.
+     *
+     * @param session the attempt
+     * @return the text to seal
+     */
+    override fun serialize(session: SignInAttempt): String =
+        "${session.state} ${session.nonce} ${session.verifier} ${session.returnTo}"
+
+    /**
+     * Reads an attempt back, which only this serializer wrote, since a changed one fails its seal.
+     *
+     * @param text what [serialize] wrote
+     * @return the attempt
+     * @throws IllegalStateException if [text] isn't what [serialize] writes, which only a bug could cause
+     */
+    override fun deserialize(text: String): SignInAttempt {
+        val parts = text.split(' ', limit = 4).takeIf { it.size == 4 }
+            ?: throw IllegalStateException("A sealed sign-in isn't one this server wrote: $text")
+        return SignInAttempt(state = parts[0], nonce = parts[1], verifier = parts[2], returnTo = parts[3])
+    }
+}
+
+/** The name of the cookie that holds a sign-in attempt */
+internal const val SIGN_IN_ATTEMPT = "commerce-sign-in"
+
+/** How long a browser has to sign in before its attempt is forgotten */
+private val SIGN_IN_TIME = 10.minutes
+
 /** The clock that sessions' expiries are judged by */
 private val SessionClock = AttributeKey<() -> Instant>("SessionClock")
 
 /**
- * Keeps each shopper's session in a cookie that [key] seals. It's only sent over HTTP, never to
- * scripts, and not with another site's requests, which stops them acting for the shopper.
+ * Keeps each shopper's and admin's session, and a sign-in while the browser is away at the realm,
+ * in cookies that [key] seals. They're only sent over HTTP, never to scripts, and not with another
+ * site's requests, which stops them acting for the shopper or admin.
  *
  * @param key the secret that seals each cookie, which every node shares
  * @param clock the time, which tests set
@@ -111,6 +206,24 @@ fun Application.configureSessions(key: SessionKey, clock: () -> Instant = ::now)
             cookie.path = "/"
             cookie.httpOnly = true
             cookie.maxAgeInSeconds = Cart.EXPIRES_AFTER.inWholeSeconds
+            cookie.extensions["SameSite"] = "Lax"
+        }
+        cookie<AdminSession>(ADMIN_SESSION) {
+            serializer = AdminSessionSerializer
+            transform(SessionTransportTransformerEncrypt(key.encryption, key.signing))
+            cookie.path = "/"
+            cookie.httpOnly = true
+            cookie.maxAgeInSeconds = ADMIN_LONGEST.inWholeSeconds
+            cookie.extensions["SameSite"] = "Lax"
+        }
+        // Only the callback needs it. Lax still sends it there, since the realm sends the browser
+        // back with a plain link.
+        cookie<SignInAttempt>(SIGN_IN_ATTEMPT) {
+            serializer = SignInAttemptSerializer
+            transform(SessionTransportTransformerEncrypt(key.encryption, key.signing))
+            cookie.path = "/auth"
+            cookie.httpOnly = true
+            cookie.maxAgeInSeconds = SIGN_IN_TIME.inWholeSeconds
             cookie.extensions["SameSite"] = "Lax"
         }
     }
@@ -127,6 +240,28 @@ internal fun ApplicationCall.shopper(): ShopperId? {
     val session = sessions.get<ShopperSession>()?.takeIf { it.expiresAt > at } ?: return null
     sessions.set(session.copy(expiresAt = at + Cart.EXPIRES_AFTER))
     return session.shopperId
+}
+
+/**
+ * Finds the admin whose session this is, and starts the session's time again, up to
+ * [ADMIN_LONGEST] after they signed in.
+ *
+ * @return the admin's session, or null if there's no session, or it ran out
+ */
+internal fun ApplicationCall.adminSession(): AdminSession? {
+    val at = application.attributes[SessionClock]()
+    val session = sessions.get<AdminSession>()?.takeIf { it.expiresAt > at } ?: return null
+    return session.copy(expiresAt = minOf(at + ADMIN_IDLE, session.signedInAt + ADMIN_LONGEST)).also { sessions.set(it) }
+}
+
+/**
+ * Starts an admin's session.
+ *
+ * @param subject the admin's ID in the realm
+ */
+internal fun ApplicationCall.startAdminSession(subject: String) {
+    val at = application.attributes[SessionClock]()
+    sessions.set(AdminSession(subject, signedInAt = at, expiresAt = at + ADMIN_IDLE))
 }
 
 /**

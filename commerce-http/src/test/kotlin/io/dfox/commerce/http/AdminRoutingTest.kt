@@ -97,6 +97,7 @@ import io.dfox.commerce.service.coVerifyCalled
 import io.dfox.commerce.service.sales.order.ReturnServiceError
 import io.dfox.commerce.validation.FieldInvalid
 import io.dfox.commerce.validation.Required
+import io.ktor.client.HttpClient
 import io.ktor.client.plugins.sse.SSE
 import io.ktor.client.plugins.sse.sse
 import io.mockk.every
@@ -174,8 +175,12 @@ class AdminRoutingTest {
         block()
     }
 
+    /** A signed-in admin's browser */
+    private val ApplicationTestBuilder.admin: HttpClient
+        get() = adminClient()
+
     private suspend fun ApplicationTestBuilder.sendJson(path: String, body: String, method: HttpMethod = HttpMethod.Post): HttpResponse =
-        client.request(path) {
+        admin.request(path) {
             this.method = method
             contentType(ContentType.Application.Json)
             setBody(body)
@@ -228,7 +233,7 @@ class AdminRoutingTest {
     fun `a product for editing has every translation as well as the reader's name`() = routeTest {
         coEvery { services.adminService.findProduct(lamp.id) } returns Ok(lampView)
 
-        val product = commerceObjectMapper.readTree(client.get("/admin/products/${lamp.id}") { header(HttpHeaders.AcceptLanguage, "es") }.bodyAsText())
+        val product = commerceObjectMapper.readTree(admin.get("/admin/products/${lamp.id}") { header(HttpHeaders.AcceptLanguage, "es") }.bodyAsText())
 
         assertEquals("Lámpara", product["name"].asText())
         assertEquals(setOf("en", "es"), product["translations"].fieldNames().asSequence().toSet())
@@ -237,9 +242,9 @@ class AdminRoutingTest {
 
     @Test
     fun `a cursor that can't be read is a bad request`() = routeTest {
-        assertEquals(HttpStatusCode.BadRequest, client.get("/admin/products?after=not%20a%20cursor!").status)
-        assertEquals(HttpStatusCode.BadRequest, client.get("/admin/orders?after=not%20a%20cursor!").status)
-        assertEquals(HttpStatusCode.BadRequest, client.get("/admin/sales?after=not%20a%20cursor!").status)
+        assertEquals(HttpStatusCode.BadRequest, admin.get("/admin/products?after=not%20a%20cursor!").status)
+        assertEquals(HttpStatusCode.BadRequest, admin.get("/admin/orders?after=not%20a%20cursor!").status)
+        assertEquals(HttpStatusCode.BadRequest, admin.get("/admin/sales?after=not%20a%20cursor!").status)
     }
 
     @Test
@@ -290,10 +295,10 @@ class AdminRoutingTest {
         coEvery { services.adminService.findProduct(lamp.id) } returns Ok(lampView)
         coEvery { services.adminService.findProduct(unknown) } returns Err(AdminServiceError.ProductRefused(ProductNotFound(unknown)))
 
-        val found = commerceObjectMapper.readTree(client.get("/admin/products/${lamp.id}").bodyAsText())
+        val found = commerceObjectMapper.readTree(admin.get("/admin/products/${lamp.id}").bodyAsText())
 
         assertEquals(10, found["stock"]["onHand"].asInt())
-        assertEquals(HttpStatusCode.NotFound, client.get("/admin/products/$unknown").status)
+        assertEquals(HttpStatusCode.NotFound, admin.get("/admin/products/$unknown").status)
     }
 
     @Test
@@ -301,10 +306,10 @@ class AdminRoutingTest {
         coEvery { services.adminService.findProducts(SortLanguage.SPANISH, ProductQuery.of("lamp").unwrap(), null) } returns
             Page(listOf(lampView), next = null)
 
-        val listed = client.get("/admin/products?q=lamp") { header(HttpHeaders.AcceptLanguage, "es") }
+        val listed = admin.get("/admin/products?q=lamp") { header(HttpHeaders.AcceptLanguage, "es") }
 
         assertEquals("Lámpara", commerceObjectMapper.readTree(listed.bodyAsText())["items"][0]["name"].asText())
-        assertEquals(HttpStatusCode.BadRequest, client.get("/admin/products?q=${"x".repeat(ProductQuery.MAX_LENGTH + 1)}").status)
+        assertEquals(HttpStatusCode.BadRequest, admin.get("/admin/products?q=${"x".repeat(ProductQuery.MAX_LENGTH + 1)}").status)
     }
 
     @Test
@@ -352,7 +357,7 @@ class AdminRoutingTest {
         coEvery { photoStore.save(capture(id), capture(stored)) } returns Unit
 
         uploadTest(photoStore) {
-            val uploaded = client.post("/admin/photos") { setBody(bytes) }
+            val uploaded = admin.post("/admin/photos") { setBody(bytes) }
 
             assertEquals(HttpStatusCode.Created, uploaded.status)
             assertEquals(id.captured.toString(), commerceObjectMapper.readTree(uploaded.bodyAsText())["id"].asText())
@@ -362,14 +367,14 @@ class AdminRoutingTest {
 
     @Test
     fun `a file that isn't a photo is a bad request saying why`() = uploadTest(mockk()) {
-        assertErrorBody(HttpStatusCode.BadRequest, """{"code":"UNSUPPORTED_PHOTO_TYPE"}""", client.post("/admin/photos") { setBody("GIF89a") })
+        assertErrorBody(HttpStatusCode.BadRequest, """{"code":"UNSUPPORTED_PHOTO_TYPE"}""", admin.post("/admin/photos") { setBody("GIF89a") })
     }
 
     @Test
     fun `a photo that's too large is a bad request saying how large one can be`() = routeTest {
         coEvery { services.photoService.upload(match { bytes -> bytes.contentEquals("GIF89a".toByteArray()) }) } returns Err(PhotoServiceError.PhotoRefused(PhotoTooLarge(size = 6_000_000, maxSize = 5_000_000)))
 
-        assertErrorBody(HttpStatusCode.BadRequest, """{"code":"PHOTO_TOO_LARGE","maxSize":5000000}""", client.post("/admin/photos") { setBody("GIF89a") })
+        assertErrorBody(HttpStatusCode.BadRequest, """{"code":"PHOTO_TOO_LARGE","maxSize":5000000}""", admin.post("/admin/photos") { setBody("GIF89a") })
     }
 
     @Test
@@ -446,8 +451,8 @@ class AdminRoutingTest {
         coEvery { services.adminService.findProductHistory(lamp.id, null) } returns Ok(Page(emptyList(), next = null))
         coEvery { services.adminService.findProductHistory(unknown, null) } returns Err(AdminServiceError.ProductRefused(ProductNotFound(unknown)))
 
-        assertEquals(HttpStatusCode.OK, client.get("/admin/products/${lamp.id}/history").status)
-        assertEquals(HttpStatusCode.NotFound, client.get("/admin/products/$unknown/history").status)
+        assertEquals(HttpStatusCode.OK, admin.get("/admin/products/${lamp.id}/history").status)
+        assertEquals(HttpStatusCode.NotFound, admin.get("/admin/products/$unknown/history").status)
     }
 
     @Test
@@ -491,7 +496,7 @@ class AdminRoutingTest {
     fun `a family is given with its products and whether each has joined`() = routeTest {
         coEvery { services.productFamilyService.find(family.id) } returns Ok(familyView)
 
-        val found = commerceObjectMapper.readTree(client.get("/admin/families/${family.id}").bodyAsText())
+        val found = commerceObjectMapper.readTree(admin.get("/admin/families/${family.id}").bodyAsText())
 
         assertEquals("Lamp", found["name"].asText())
         assertEquals("Color", found["attributes"][0]["name"].asText())
@@ -554,7 +559,7 @@ class AdminRoutingTest {
             coEvery { services.productFamilyService.find(family.id) } returns Err(error)
 
             val (status, body) = answer
-            assertErrorBody(status, body, client.get("/admin/families/${family.id}"))
+            assertErrorBody(status, body, admin.get("/admin/families/${family.id}"))
         }
     }
 
@@ -563,7 +568,7 @@ class AdminRoutingTest {
         listOf(ProductFamilyAlreadyExists(family.id), ProductNotInFamily(family.id, lamp.id)).forEach { error ->
             coEvery { services.productFamilyService.find(family.id) } returns Err(ProductFamilyServiceError.FamilyRefused(error))
 
-            assertEquals(HttpStatusCode.InternalServerError, client.get("/admin/families/${family.id}").status, error.toString())
+            assertEquals(HttpStatusCode.InternalServerError, admin.get("/admin/families/${family.id}").status, error.toString())
         }
     }
 
@@ -644,7 +649,7 @@ class AdminRoutingTest {
         coEvery { services.deadLetterService.replay(deadLetter.id) } returns Ok(deadLetter)
         coEvery { services.deadLetterService.dismiss(deadLetter.id, "Refunded by hand") } returns Ok(deadLetter)
 
-        assertEquals(HttpStatusCode.OK, client.post("/admin/dead-letters/${deadLetter.id}/replay").status)
+        assertEquals(HttpStatusCode.OK, admin.post("/admin/dead-letters/${deadLetter.id}/replay").status)
         assertEquals(HttpStatusCode.OK, sendJson("/admin/dead-letters/${deadLetter.id}/dismiss", """{"reason":"Refunded by hand"}""").status)
     }
 
@@ -666,7 +671,7 @@ class AdminRoutingTest {
             coEvery { services.deadLetterService.replay(deadLetter.id) } returns Err(error)
 
             val (status, body) = answer
-            assertErrorBody(status, body, client.post("/admin/dead-letters/${deadLetter.id}/replay"))
+            assertErrorBody(status, body, admin.post("/admin/dead-letters/${deadLetter.id}/replay"))
         }
     }
 
@@ -686,7 +691,7 @@ class AdminRoutingTest {
     fun `replaying a subscriptions dead letters says what came of them`() = routeTest {
         coEvery { services.deadLetterService.replayWaiting("inventory-from-sales") } returns ReplayRunView(replayed = 2, failed = 1, skipped = 0)
 
-        val run = commerceObjectMapper.readTree(client.post("/admin/subscriptions/inventory-from-sales/replay").bodyAsText())
+        val run = commerceObjectMapper.readTree(admin.post("/admin/subscriptions/inventory-from-sales/replay").bodyAsText())
 
         assertEquals(listOf(2, 1, 0), listOf(run["replayed"].asInt(), run["failed"].asInt(), run["skipped"].asInt()))
     }
@@ -696,7 +701,7 @@ class AdminRoutingTest {
         every { services.adminService.followRevenue() } returns flowOf(Money.usd(1000).unwrap(), Money.usd(2500).unwrap())
 
         val totals = mutableListOf<String>()
-        createClient { install(SSE) }.sse("/admin/revenue") {
+        adminClient { install(SSE) }.sse("/admin/revenue") {
             // A heartbeat has no data
             incoming.filter { it.data != null }.take(2).toList().forEach { event ->
                 totals.add(commerceObjectMapper.readTree(event.data)["total"]["amount"].asText())
@@ -710,7 +715,7 @@ class AdminRoutingTest {
     fun `rebuilding the search says how many products it wrote`() = routeTest {
         coEvery { services.adminService.rebuildSearch() } returns 12
 
-        assertEquals(commerceObjectMapper.readTree("""{"products":12}"""), commerceObjectMapper.readTree(client.post("/admin/search/rebuild").bodyAsText()))
+        assertEquals(commerceObjectMapper.readTree("""{"products":12}"""), commerceObjectMapper.readTree(admin.post("/admin/search/rebuild").bodyAsText()))
     }
 
     @Test
@@ -729,9 +734,9 @@ class AdminRoutingTest {
         for ((kind, entity) in kinds) {
             coEvery { services.entityHistoryService.findEvents(entity, null) } returns Ok(Page(emptyList(), next = null))
 
-            assertEquals(HttpStatusCode.OK, client.get("/admin/entities/$kind/$id/events").status, kind)
+            assertEquals(HttpStatusCode.OK, admin.get("/admin/entities/$kind/$id/events").status, kind)
         }
-        assertEquals(HttpStatusCode.BadRequest, client.get("/admin/entities/widgets/$id/events").status)
+        assertEquals(HttpStatusCode.BadRequest, admin.get("/admin/entities/widgets/$id/events").status)
     }
 
     @Test
@@ -740,8 +745,8 @@ class AdminRoutingTest {
         coEvery { services.entityHistoryService.findEvents(entity, null) } returns Err(EntityHistoryServiceError.EntityNotFound(entity))
         coEvery { services.entityHistoryService.findVersion(entity, 3) } returns Err(EntityHistoryServiceError.VersionNotFound(entity, 3))
 
-        assertEquals(HttpStatusCode.NotFound, client.get("/admin/entities/orders/${order.id}/events").status)
-        assertEquals(HttpStatusCode.NotFound, client.get("/admin/entities/orders/${order.id}/versions/3").status)
+        assertEquals(HttpStatusCode.NotFound, admin.get("/admin/entities/orders/${order.id}/events").status)
+        assertEquals(HttpStatusCode.NotFound, admin.get("/admin/entities/orders/${order.id}/versions/3").status)
         coVerifyCalled { services.entityHistoryService.findVersion(entity, 3) }
     }
 
@@ -750,7 +755,7 @@ class AdminRoutingTest {
         coEvery { services.adminService.removeStock(lamp.id, 12) } returns
             Err(AdminServiceError.InsufficientStock(listOf(ProductShortage(lamp.id, lamp.translations, requested = 12, available = 10))))
 
-        val response = client.request("/admin/products/${lamp.id}/stock/remove") {
+        val response = admin.request("/admin/products/${lamp.id}/stock/remove") {
             method = HttpMethod.Post
             header(HttpHeaders.AcceptLanguage, "es")
             contentType(ContentType.Application.Json)
@@ -800,7 +805,7 @@ class AdminRoutingTest {
             OrderAlreadyExists(order.id)
         )
 
-        assertEquals(HttpStatusCode.InternalServerError, client.post("/admin/dead-letters/${deadLetter.id}/replay").status)
+        assertEquals(HttpStatusCode.InternalServerError, admin.post("/admin/dead-letters/${deadLetter.id}/replay").status)
         for (error in returnBugs) {
             coEvery { services.returnService.startReturn(order.id, requestId, mapOf(lamp.id to 2)) } returns Err(ReturnServiceError.OrderRefused(error))
 

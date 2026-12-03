@@ -22,17 +22,19 @@ class SettingsTest {
         assertEquals(1.0, settings.pause)
         assertEquals(Random(7).nextLong(), settings.seed)
         assertEquals(true, settings.admin)
+        assertEquals(Settings.DEFAULT_KEYCLOAK, settings.keycloak)
     }
 
     @Test
     fun `options change what the profile sets`() {
-        val settings = parse("--target", "http://shop", "--profile", "heavy", "--rate", "80", "--duration", "45s", "--seed", "3", "--no-admin").unwrap()
+        val settings = parse("--target", "http://shop", "--profile", "heavy", "--rate", "80", "--duration", "45s", "--seed", "3", "--no-admin", "--keycloak", "http://realm/").unwrap()
 
         assertEquals(listOf(80.0), settings.rates)
         assertEquals(45.seconds, settings.duration)
         assertEquals(Settings.Profile.HEAVY.pause, settings.pause)
         assertEquals(3L, settings.seed)
         assertEquals(false, settings.admin)
+        assertEquals("http://realm", settings.keycloak)
     }
 
     @Test

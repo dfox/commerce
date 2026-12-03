@@ -1,7 +1,6 @@
 package io.dfox.commerce.http
 
 import kotlin.test.assertNotEquals
-import io.dfox.commerce.testSessionKey
 import io.ktor.client.plugins.cookies.HttpCookies
 import io.dfox.commerce.api.AdminFamily
 import kotlin.test.AfterTest
@@ -135,11 +134,14 @@ class ServerTest {
                 showcaseService = dependencies.showcaseService,
                 productFamilyService = dependencies.productFamilyService,
                 eventFeed = dependencies.eventFeed,
-                sessionKey = testSessionKey
+                sessionKey = testSessionKey,
+                keycloak = TestRealm.keycloak(),
+                shopUrl = "http://localhost"
             )
         }
-        // A shopper, whose browser keeps their session's cookie
-        client = createClient { install(HttpCookies) }
+        // A shopper's browser, which keeps their session's cookie, and which an admin has signed in on
+        // too, since the tests use both the shop and the admin's routes
+        client = createClient { install(HttpCookies) { signedInAsAdmin() } }
 
         // As much stock as a cart can hold, so that these products only limit tests that want them to
         dependencies.saveProduct(productA, "Product A", Cart.MAX_QUANTITY)
@@ -408,7 +410,10 @@ class ServerTest {
         val newProduct = ProductId.random()
         dependencies.saveProduct(newProduct)
         val received = mutableListOf<ServerSentEvent>()
-        val sseClient = createClient { install(SSE) }
+        val sseClient = createClient {
+            install(SSE)
+            install(HttpCookies) { signedInAsAdmin() }
+        }
 
         // Seeding this test's cart saves 3 cart events, which all fit in the replay. Other events
         // aren't cart events.
@@ -593,7 +598,10 @@ class ServerTest {
     fun `admin revenue sends the total and then each new one`() = serverTest {
         val received = mutableListOf<ServerSentEvent>()
 
-        createClient { install(SSE) }.sse("/admin/revenue") {
+        createClient {
+            install(SSE)
+            install(HttpCookies) { signedInAsAdmin() }
+        }.sse("/admin/revenue") {
             incoming
                 .filter { it.data != null }
                 .take(2)

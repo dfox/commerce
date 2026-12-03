@@ -29,7 +29,8 @@
       "serviceAccountsEnabled": false,
       "redirectUris": ["http://localhost:8080/*"],
       "attributes": {
-        "post.logout.redirect.uris": "http://localhost:8080/*"
+        "post.logout.redirect.uris": "http://localhost:8080/*",
+        "pkce.code.challenge.method": "S256"
       },
       "protocolMappers": [
         {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the application with its topics on Kafka, the product search on OpenSearch and the photos on
-# SeaweedFS: starts them, and Keycloak, which holds the realm that people will sign in to, from
-# compose.yaml, waits until they answer, and then runs the server. The topics are where
+# SeaweedFS: starts them, and Keycloak, which admins sign in to, from compose.yaml, waits until
+# they answer, and then runs the server. The topics are where
 # everything is saved, so a restart carries on from where the last run left off, with Kafka Streams
 # rebuilding its stores from their changelogs. Run ./reset.sh first to start afresh, or
 # `docker compose down -v` to delete Kafka's data. With --telemetry, it also starts Prometheus and
@@ -47,4 +47,6 @@ wait_for "Keycloak on localhost:8180" keycloak bash -c \
 exec env KAFKA_BOOTSTRAP_SERVERS=localhost:9092 OPENSEARCH_URL=http://localhost:9200 \
   S3_URL=http://localhost:8333 S3_ACCESS_KEY=commerce S3_SECRET_KEY=commerce-secret \
   COMMERCE_GENERATED_IMAGES="$PWD/generated-images" COMMERCE_SESSION_KEY="$COMMERCE_SESSION_KEY" \
+  KEYCLOAK_URL=http://localhost:8180/realms/commerce KEYCLOAK_CLIENT_SECRET=commerce-client-secret \
+  COMMERCE_URL="http://localhost:${COMMERCE_PORT:-8080}" \
   ./gradlew :commerce-app:run

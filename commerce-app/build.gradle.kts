@@ -60,6 +60,8 @@ testing {
                 // The Kotlin plugin only picks kotlin-test's JUnit 5 annotations for the test source set
                 implementation("org.jetbrains.kotlin:kotlin-test-junit5")
                 implementation(testFixtures(project(":commerce-core")))
+                // Admins' sessions and tokens, sealed and signed with test keys, so the suite needn't run Keycloak
+                implementation(testFixtures(project(":commerce-http")))
                 // The fake payment processor's test cards, by name
                 implementation(project(":commerce-fakepayments"))
                 implementation(testFixtures(project(":commerce-messaging")))

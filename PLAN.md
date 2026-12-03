@@ -41,7 +41,7 @@ Statuses were first given when this file was made from the README's list of gaps
 
 **In progress** · HTTP
 
-Every shopper is anonymous: a random shopper ID in a sealed session cookie, which owns their cart. `/admin` has no authentication, since this is a demonstration, and the server listens on all interfaces. `adminRoutes` keeps every admin route in one place for when that changes. Without users, nothing can say who acted (#80).
+Every shopper is anonymous: a random shopper ID in a sealed session cookie, which owns their cart. Admins sign in to Keycloak, and `/admin` takes an admin's session or a service account's bearer token. Shoppers can't sign in yet. Without them, nothing can say which shopper acted (#80).
 
 Identity is a generic subdomain: every shop needs it and none is better for building its own. So an OpenID Connect provider, Keycloak, would run beside Kafka, OpenSearch and SeaweedFS, and hold the emails, names and passwords. The shop would only see an opaque user ID and the user's roles. That keeps personal details out of the topics, which are kept for good.
 
@@ -53,8 +53,11 @@ Steps, each leaving `./gradlew check` and `./gradlew integrationTest` passing:
   - [x] Docs: [Shoppers and their carts](docs/design/domain.md#shoppers-and-their-carts), [Sessions](docs/design/http-api.md#sessions), the routes, the frontend, the topics, the cluster and the README.
   - [x] `./gradlew check`, `integrationTest`, `testCodeCoverageVerification` and `:dokkaGenerate`.
 - [x] Keycloak: the service in `compose.yaml`, on localhost:8180, and `keycloak/commerce-realm.json`, imported when the container is made, with no volume. The realm has the `admin` role; the `commerce` client for the authorization code flow, whose ID token carries the realm roles as `roles`; the `commerce-shoppers` client, whose service account has `admin` and whose tokens name `commerce` as their audience; and the dev users `admin` and `shopper`, whose passwords are their names. Registration is off. `start.sh` and `start-cluster.sh` wait for the realm. Both flows were tried by hand with curl.
-- [ ] Admins sign in: the authorization code flow, `/admin` needing an admin session or a bearer token with the `admin` role, signing out through Keycloak, and the admin page sending a visitor with no session to sign in.
-- [ ] The simulated admin in `commerce-shoppers` signs in as a service account, and simulated shoppers keep their cookies.
+- [x] Admins sign in, and the simulated admin signs in as a service account. These go together, since `ShoppersTest` runs the simulated admin, which `/admin` would otherwise refuse.
+  - [x] `Keycloak` in `commerce-http`: the authorization code flow, written out rather than Ktor's OAuth provider, whose `state` isn't tied to the browser unless we add that ourselves, with PKCE and a nonce, and checking tokens against the realm's keys. `/auth/sign-in`, `/auth/callback` and `/auth/sign-out`. An admin's session is a cookie of its own, `commerce-admin`, beside the shopper's, so signing in to `/admin` doesn't take a visitor's cart away. `/admin` and `/events` take an admin session or a bearer token with the `admin` role, and the admin pages send a visitor with no session to sign in.
+  - [x] `KEYCLOAK_URL`, `KEYCLOAK_CLIENT_SECRET` and `COMMERCE_URL` in `main` and the start scripts. The admin page's sign-out button, and a request answered 401 sending the page to sign in.
+  - [x] `commerce-shoppers` gets the admin's token with the client credentials grant. Test fixtures in `commerce-http` seal admin cookies and sign tokens with a test key, for the route tests and the integrated suite.
+  - [x] Docs ([Admins sign in](docs/design/http-api.md#admins-sign-in)), `check`, `integrationTest`, coverage and Dokka.
 - [ ] Shoppers sign in: the same flow from the shop, the anonymous cart moving to the account, and the merge process, waiting for a checkout to end.
 - [ ] The integrated test that runs the whole sign-in on Keycloak in a container.
 - [ ] Docs: the README, a design document on identity and sessions, `docs/infrastructure/keycloak.md`, and the operating documents. Delete this item.
