@@ -70,16 +70,59 @@ class ShopperTest {
     @Test
     fun `restore rejects a negative version`() {
         val _ = assertFailsWith<IllegalArgumentException> {
-            Shopper.restore(shopperId, version = -1, firstCart, createdAt)
+            Shopper.restore(shopperId, version = -1, firstCart, createdAt, waiting = emptyList())
         }
     }
 
     @Test
     fun `restore keeps what was stored`() {
-        val shopper = Shopper.restore(shopperId, version = 3, secondCart, changedAt)
+        val shopper = Shopper.restore(shopperId, version = 3, secondCart, changedAt, waiting = listOf(firstCart))
 
         assertEquals(3, shopper.version)
+        assertEquals(listOf(firstCart), shopper.waiting)
         assertEquals(secondCart, shopper.cartId)
         assertEquals(changedAt, shopper.updatedAt)
+    }
+
+    @Test
+    fun `a cart received to wait is merged into theirs later, and a cart received open makes theirs wait`() {
+        val third = CartId.random()
+        val waiting = newShopper().let { it.applyEvent(it.receiveCart(secondCart, open = false, changedAt).unwrap()) }
+        val opened = waiting.applyEvent(waiting.receiveCart(third, open = true, changedAt).unwrap())
+
+        assertEquals(firstCart, waiting.cartId)
+        assertEquals(listOf(secondCart), waiting.waiting)
+        assertEquals(third, opened.cartId)
+        assertEquals(listOf(secondCart, firstCart), opened.waiting)
+        assertEquals(ShopperCartReceived(shopperId, sequenceNumber = 2, createdAt = changedAt, third, opened = true), waiting.receiveCart(third, open = true, changedAt).unwrap())
+    }
+
+    @Test
+    fun `a cart the shopper has, or that waits already, is refused`() {
+        val waiting = newShopper().let { it.applyEvent(it.receiveCart(secondCart, open = false, changedAt).unwrap()) }
+
+        assertEquals(SameCart(firstCart), waiting.receiveCart(firstCart, open = false, changedAt).getError())
+        assertEquals(SameCart(secondCart), waiting.receiveCart(secondCart, open = true, changedAt).getError())
+    }
+
+    @Test
+    fun `a merged cart no longer waits, and only a waiting one can be merged`() {
+        val waiting = newShopper().let { it.applyEvent(it.receiveCart(secondCart, open = false, changedAt).unwrap()) }
+
+        val event = waiting.cartMerged(secondCart, changedAt).unwrap()
+
+        assertEquals(ShopperCartMerged(shopperId, sequenceNumber = 2, createdAt = changedAt, secondCart), event)
+        assertEquals(emptyList(), waiting.applyEvent(event).waiting)
+        assertEquals(CartNotWaiting(firstCart), waiting.cartMerged(firstCart, changedAt).getError())
+    }
+
+    @Test
+    fun `changing the cart keeps the carts that wait`() {
+        val waiting = newShopper().let { it.applyEvent(it.receiveCart(secondCart, open = false, changedAt).unwrap()) }
+
+        val changed = waiting.applyEvent(waiting.changeCart(secondCart, changedAt).unwrap())
+
+        assertEquals(secondCart, changed.cartId)
+        assertEquals(listOf(secondCart), changed.waiting)
     }
 }

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "../ui/LanguageSwitcher";
 import { MiniCart } from "../sales/cart/MiniCart";
+import { SignInLink } from "../sales/shopper/SignInLink";
 import { SEARCH_INPUT, SearchBox } from "../catalog/search/SearchBox";
 import type { Added } from "../sales/cart/useAdded";
 import type { CartState } from "../sales/cart/cartState";
@@ -57,6 +58,7 @@ export function ShopHeader({
         </div>
         <nav aria-label={t("header.nav")} className="ml-auto flex items-center gap-6 text-xs font-medium uppercase tracking-widest">
           <a href="/admin" className={LINK}>{t("admin.title")}</a>
+          <SignInLink />
           <LanguageSwitcher />
           <MiniCart cart={cart} checkout={checkout} canCheckout={canCheckout} added={added} onCheckout={onCheckout} />
         </nav>

@@ -14,4 +14,19 @@ protocol Shoppers {
         @logicalType("timestamp-nanos") long createdAt;
         uuid cartId;
     }
+
+    record ShopperCartReceived {
+        uuid shopperId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid cartId;
+        boolean opened;
+    }
+
+    record ShopperCartMerged {
+        uuid shopperId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid cartId;
+    }
 }

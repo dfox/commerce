@@ -451,4 +451,22 @@ class CartRepositoryTest {
             repository.save(CartItemRemoved(cartId, sequenceNumber = 3, createdAt = at, ProductId.random())).getError()
         )
     }
+
+    @Test
+    fun `a merged cart is gone, and the cart it went into keeps what it was merged from`() = runBlocking {
+        val repository = StreamsCartRepository(aggregates)
+        val owner = ShopperId.random()
+        val (intoId, fromId) = CartId.random() to CartId.random()
+        repository.save(Cart.create(intoId, owner, createdAt)).unwrap()
+        repository.save(Cart.create(fromId, owner, createdAt)).unwrap()
+        val into = checkNotNull(repository.findCart(intoId))
+        val from = checkNotNull(repository.findCart(fromId))
+
+        repository.save(into.merge(from, createdAt).unwrap()).unwrap()
+        repository.save(from.mergeInto(intoId, createdAt).unwrap()).unwrap()
+
+        assertNull(repository.findCart(fromId))
+        assertEquals(emptyList(), repository.findEvents(fromId, 0))
+        assertEquals(setOf(fromId), repository.findCart(intoId)?.mergedFrom)
+    }
 }

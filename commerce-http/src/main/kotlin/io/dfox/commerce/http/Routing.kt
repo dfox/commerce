@@ -188,7 +188,7 @@ internal fun RoutingCall.productFilter(): Result<ProductFilter, ApiError.Invalid
  * @param productFamilyService for families of products
  * @param eventFeed the domain's events, for the event log
  * @param sessionKey the secret that seals shoppers' and admins' session cookies
- * @param keycloak the realm that admins sign in to
+ * @param keycloak the realm that admins and shoppers sign in to
  * @param shopUrl the shop's address as a browser reaches it, such as `http://localhost:8080`, which
  * the realm sends browsers back to after signing in
  * @param clock the time sessions' expiries are judged by, which tests set
@@ -222,7 +222,7 @@ fun Application.configureRouting(
         }
 
         shopRoutes(cartService, checkoutService, photoService, showcaseService)
-        signInRoutes(keycloak, shopUrl)
+        signInRoutes(keycloak, shopUrl, cartService)
         adminOnly {
             adminRoutes(adminService, photoService, showcaseService, productFamilyService, returnService, deadLetterService, entityHistoryService)
             eventRoutes(eventFeed)

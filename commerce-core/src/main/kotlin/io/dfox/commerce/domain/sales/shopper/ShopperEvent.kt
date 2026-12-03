@@ -39,11 +39,40 @@ data class ShopperCreated private constructor (
 }
 
 /**
- * A shopper's cart is now another, such as a new one after theirs expired, or one they claimed.
+ * A shopper's cart is now another, such as a new one after theirs expired.
  *
  * @property cartId the cart they have now
  */
 data class ShopperCartChanged(
+    override val id: ShopperId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val cartId: CartId
+): ShopperEvent
+
+/**
+ * A shopper was given a cart of another shopper's, as when an anonymous shopper signs in and their
+ * cart moves to the account. It's either their cart now, and the one they had waits to be merged
+ * into it, or it waits to be merged into theirs.
+ *
+ * @property cartId the cart they were given
+ * @property opened whether it's their cart now, which it is when a checkout holds it, so a shopper
+ * who signs in while paying still sees their checkout
+ */
+data class ShopperCartReceived(
+    override val id: ShopperId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val cartId: CartId,
+    val opened: Boolean
+): ShopperEvent
+
+/**
+ * A cart that was waiting to be merged into the shopper's has been, or has gone, so it no longer waits.
+ *
+ * @property cartId the cart
+ */
+data class ShopperCartMerged(
     override val id: ShopperId,
     override val sequenceNumber: Int,
     override val createdAt: Instant,

@@ -3,6 +3,7 @@ package io.dfox.commerce.domain.sales.cart
 import io.dfox.commerce.domain.DomainError
 import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.sales.published.CheckoutId
+import io.dfox.commerce.domain.sales.shopper.ShopperId
 import kotlin.time.Instant
 
 
@@ -64,3 +65,18 @@ data class CheckoutInProgress(val checkoutId: CheckoutId): CartError
  */
 data class CartNotExpired(val cartId: CartId, val expiresAt: Instant): CartError
 
+
+/**
+ * The cart already belongs to the shopper it was to move to.
+ *
+ * @property cartId the cart's ID
+ * @property owner its owner
+ */
+data class CartAlreadyOwned(val cartId: CartId, val owner: ShopperId): CartError
+
+/**
+ * The cart's items were merged into this one already.
+ *
+ * @property cartId the cart that was merged
+ */
+data class CartAlreadyMerged(val cartId: CartId): CartError

@@ -92,6 +92,8 @@ import io.dfox.commerce.domain.sales.cart.CartError
 import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.domain.sales.shopper.ShopperVersionConflict
+import io.dfox.commerce.domain.sales.cart.CartAlreadyMerged
+import io.dfox.commerce.domain.sales.cart.CartAlreadyOwned
 import io.dfox.commerce.domain.sales.cart.CartNotExpired
 import io.dfox.commerce.domain.sales.cart.CartNotFound
 import io.dfox.commerce.domain.sales.cart.CartVersionConflict
@@ -230,7 +232,9 @@ class OperationPayloadTest {
                 CartNotExpired(cartId, expiresAt = at),
                 CartAlreadyExists(cartId),
                 CartNotFound(cartId),
-                CartVersionConflict(cartId, currentVersion = 2, sequenceNumber = 2)
+                CartVersionConflict(cartId, currentVersion = 2, sequenceNumber = 2),
+                CartAlreadyOwned(cartId, shopperId),
+                CartAlreadyMerged(cartId)
             )
         )
         assertWritten(

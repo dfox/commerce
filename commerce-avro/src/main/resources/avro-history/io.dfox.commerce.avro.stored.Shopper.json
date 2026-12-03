@@ -24,4 +24,40 @@
       "logicalType" : "timestamp-nanos"
     }
   } ]
+}, {
+  "type" : "record",
+  "name" : "Shopper",
+  "namespace" : "io.dfox.commerce.avro.stored",
+  "fields" : [ {
+    "name" : "shopperId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "version",
+    "type" : "int"
+  }, {
+    "name" : "cartId",
+    "type" : {
+      "type" : "string",
+      "logicalType" : "uuid"
+    }
+  }, {
+    "name" : "updatedAt",
+    "type" : {
+      "type" : "long",
+      "logicalType" : "timestamp-nanos"
+    }
+  }, {
+    "name" : "waiting",
+    "type" : {
+      "type" : "array",
+      "items" : {
+        "type" : "string",
+        "logicalType" : "uuid"
+      }
+    },
+    "default" : [ ]
+  } ]
 } ]

@@ -100,19 +100,21 @@ class CheckoutService(
     suspend fun start(shopperId: ShopperId): Result<CheckoutView, CheckoutServiceError> =
         findCartOf(shopperId).andThen { cart -> tryToStart(cart) }.map { viewOf(it) }.publishError()
 
-    /** The shopper's cart, or [NoCart] if they have none, or it expired */
+    /** The shopper's cart, or [NoCart] if they have none, or it expired, or it moved to an account they signed in to */
     private suspend fun findCartOf(shopperId: ShopperId): Result<Cart, CheckoutServiceError> =
         shopperRepository.findShopper(shopperId)
             ?.let { shopper -> cartRepository.findCart(shopper.cartId) }
+            ?.takeIf { cart -> cart.owner == shopperId }
             .toResultOr { NoCart(shopperId) }
 
     /**
-     * The checkout with [id], if it's of the shopper's cart. Any other is refused as not found, so
-     * a shopper can't learn which checkouts exist.
+     * The checkout with [id], if its cart is the shopper's, which it stays when the cart moves to
+     * the account they signed in to, even while it waits to be merged. Any other is refused as not
+     * found, so a shopper can't learn which checkouts exist.
      */
     private suspend fun findOwnCheckout(shopperId: ShopperId, id: CheckoutId): Result<Checkout, CheckoutServiceError> =
         findCheckout(id).andThen { checkout ->
-            if (shopperRepository.findShopper(shopperId)?.cartId == checkout.cartId) {
+            if (cartRepository.findCart(checkout.cartId)?.owner == shopperId) {
                 Ok(checkout)
             }
             else {

@@ -910,4 +910,165 @@ class CartServiceTest {
     }
 
     private fun value(value: String) = AttributeValue.of(value).unwrap()
+
+    // The account an anonymous shopper signs in to, and its cart, at version 1, holding 2 of productB
+    private val account = ShopperId.random()
+    private val accountCartId = CartId.random()
+    private val accountCart = Cart.applyCreate(accountCartId, account, at).let { cart -> cart.applyEvent(cart.addItem(productB.id, 0, 2, at).unwrap()) }
+    private val accountShopper = Shopper.applyCreate(Shopper.create(account, accountCartId, at))
+
+    /** The account has its shopper and its cart */
+    private fun accountHasCart() {
+        coEvery { shopperRepository.findShopper(account) } returns accountShopper
+        coEvery { cartRepository.findCart(accountCartId) } returns accountCart
+    }
+
+    @Test
+    fun `moving a cart to an account with none makes it the account's cart`() = runBlocking {
+        service.moveCart(shopperId, account).unwrap()
+
+        assertEquals(listOf(cart.changeOwner(account, at).unwrap()), cartSaves)
+        assertEquals(listOf<ShopperEvent>(Shopper.create(account, cartId, at)), shopperSaves)
+    }
+
+    @Test
+    fun `moving a cart to an account whose cart expired makes it the account's cart`() = runBlocking {
+        coEvery { shopperRepository.findShopper(account) } returns accountShopper
+
+        service.moveCart(shopperId, account).unwrap()
+
+        assertEquals(listOf(accountShopper.changeCart(cartId, at).unwrap()), shopperSaves)
+    }
+
+    @Test
+    fun `moving a cart to an account with one leaves it waiting to be merged`() = runBlocking {
+        accountHasCart()
+
+        service.moveCart(shopperId, account).unwrap()
+
+        assertEquals(listOf(cart.changeOwner(account, at).unwrap()), cartSaves)
+        assertEquals(listOf(accountShopper.receiveCart(cartId, open = false, at).unwrap()), shopperSaves)
+    }
+
+    @Test
+    fun `moving a cart a checkout holds makes it the account's cart, so the shopper still sees their checkout`() = runBlocking {
+        accountHasCart()
+        val checkout = checkoutHolding()
+        val held = cart.applyEvent(cart.startCheckout(checkout.id, at).unwrap())
+
+        service.moveCart(shopperId, account).unwrap()
+
+        assertEquals(listOf(held.changeOwner(account, at).unwrap()), cartSaves)
+        assertEquals(listOf(accountShopper.receiveCart(cartId, open = true, at).unwrap()), shopperSaves)
+    }
+
+    @Test
+    fun `moving the cart of a visitor with none does nothing`() = runBlocking {
+        service.moveCart(ShopperId.random(), account).unwrap()
+
+        assertEquals(emptyList(), cartSaves)
+        assertEquals(emptyList(), shopperSaves)
+    }
+
+    @Test
+    fun `signing in again finishes a move that stopped after the cart moved`() = runBlocking {
+        coEvery { cartRepository.findCart(cartId) } returns cart.applyEvent(cart.changeOwner(account, at).unwrap())
+
+        service.moveCart(shopperId, account).unwrap()
+
+        assertEquals(emptyList(), cartSaves)
+        assertEquals(listOf<ShopperEvent>(Shopper.create(account, cartId, at)), shopperSaves)
+    }
+
+    @Test
+    fun `moving a cart that another request changed first is refused`() = runBlocking {
+        val refused = CartVersionConflict(cartId, 2, 2)
+        coEvery { cartRepository.save(any()) } returns Err(refused)
+
+        assertEquals(CartRefused(refused), service.moveCart(shopperId, account).getError())
+        assertEquals(emptyList(), shopperSaves)
+        coVerifyCalled { serviceLog.recordError(CartRefused(refused)) }
+    }
+
+    // The account with the moved cart waiting to be merged into its own
+    private val waiting = cart.applyEvent(cart.changeOwner(account, at).unwrap())
+    private val accountWaiting = accountShopper.applyEvent(accountShopper.receiveCart(cartId, open = false, at).unwrap())
+
+    /** The account has its cart, with the moved cart waiting */
+    private fun accountHasWaitingCart() {
+        coEvery { shopperRepository.findShopper(account) } returns accountWaiting
+        coEvery { cartRepository.findCart(accountCartId) } returns accountCart
+        coEvery { cartRepository.findCart(cartId) } returns waiting
+    }
+
+    @Test
+    fun `a waiting cart is merged into the account's when it's next used, and removed`() = runBlocking {
+        accountHasWaitingCart()
+        val merging = accountCart.merge(waiting, at).unwrap()
+        // Read before the merge, and then after it
+        coEvery { cartRepository.findCart(accountCartId) } returnsMany listOf(accountCart, accountCart.applyEvent(merging))
+
+        val view = service.findCart(account).unwrap()
+
+        assertEquals(listOf(merging, waiting.mergeInto(accountCartId, at).unwrap()), cartSaves)
+        assertEquals(listOf(accountWaiting.cartMerged(cartId, at).unwrap()), shopperSaves)
+        assertEquals(listOf(productB.id to 2, productA.id to 1), view.items.map { it.product.id to it.item.quantity })
+    }
+
+    @Test
+    fun `a waiting cart waits while a checkout holds it`() = runBlocking {
+        accountHasWaitingCart()
+        val checkout = checkoutHolding()
+        coEvery { cartRepository.findCart(cartId) } returns waiting.applyEvent(waiting.startCheckout(checkout.id, at).unwrap())
+
+        assertEquals(accountCartId, service.findCart(account).unwrap().cart.id)
+        assertEquals(emptyList(), cartSaves)
+        assertEquals(emptyList(), shopperSaves)
+    }
+
+    @Test
+    fun `a waiting cart that's gone no longer waits`() = runBlocking {
+        accountHasWaitingCart()
+        coEvery { cartRepository.findCart(cartId) } returns null
+
+        val _ = service.findCart(account).unwrap()
+
+        assertEquals(emptyList(), cartSaves)
+        assertEquals(listOf(accountWaiting.cartMerged(cartId, at).unwrap()), shopperSaves)
+    }
+
+    @Test
+    fun `a waiting cart becomes the account's cart when the account's has expired`() = runBlocking {
+        accountHasWaitingCart()
+        coEvery { cartRepository.findCart(accountCartId) } returns null
+        val changed = accountWaiting.changeCart(cartId, at).unwrap()
+        coEvery { shopperRepository.findShopper(account) } returnsMany listOf(accountWaiting, accountWaiting.applyEvent(changed))
+
+        assertEquals(cartId, service.findCart(account).unwrap().cart.id)
+        assertEquals(emptyList(), cartSaves)
+        assertEquals(listOf(changed, accountWaiting.applyEvent(changed).cartMerged(cartId, at).unwrap()), shopperSaves)
+    }
+
+    @Test
+    fun `a merge that fails is reported, and the shopper still gets their cart, for their next request to try again`() = runBlocking {
+        accountHasWaitingCart()
+        val refused = CartVersionConflict(accountCartId, 1, 2)
+        coEvery { cartRepository.save(any()) } returns Err(refused)
+
+        assertEquals(accountCartId, service.findCart(account).unwrap().cart.id)
+        assertEquals(emptyList(), shopperSaves)
+        coVerifyCalled { serviceLog.recordError(CartRefused(refused)) }
+    }
+
+    @Test
+    fun `a merge that stopped after the items were added finishes without adding them twice`() = runBlocking {
+        accountHasWaitingCart()
+        val merged = accountCart.applyEvent(accountCart.merge(waiting, at).unwrap())
+        coEvery { cartRepository.findCart(accountCartId) } returns merged
+
+        val _ = service.findCart(account).unwrap()
+
+        assertEquals(listOf(waiting.mergeInto(accountCartId, at).unwrap()), cartSaves)
+        assertEquals(listOf(accountWaiting.cartMerged(cartId, at).unwrap()), shopperSaves)
+    }
 }

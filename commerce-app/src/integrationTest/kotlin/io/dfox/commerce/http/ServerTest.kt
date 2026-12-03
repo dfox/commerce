@@ -304,6 +304,11 @@ class ServerTest {
     }
 
     @Test
+    fun `GET auth session says the shopper hasn't signed in`() = serverTest {
+        assertEquals("""{"signedIn":false}""", client.get("/auth/session").bodyAsText())
+    }
+
+    @Test
     fun `POST cart makes a new visitor an empty cart that their session finds again`() = serverTest {
         val visitor = createClient { install(HttpCookies) }
 

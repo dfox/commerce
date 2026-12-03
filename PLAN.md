@@ -41,7 +41,7 @@ Statuses were first given when this file was made from the README's list of gaps
 
 **In progress** · HTTP
 
-Every shopper is anonymous: a random shopper ID in a sealed session cookie, which owns their cart. Admins sign in to Keycloak, and `/admin` takes an admin's session or a service account's bearer token. Shoppers can't sign in yet. Without them, nothing can say which shopper acted (#80).
+Admins and shoppers sign in to Keycloak, and a shopper who hasn't is anonymous: a random shopper ID in a sealed session cookie. Signing in moves the anonymous cart to the account, merging it into the account's when no checkout holds either. `/admin` takes an admin's session or a service account's bearer token. Nothing yet says who acted (#80).
 
 Identity is a generic subdomain: every shop needs it and none is better for building its own. So an OpenID Connect provider, Keycloak, would run beside Kafka, OpenSearch and SeaweedFS, and hold the emails, names and passwords. The shop would only see an opaque user ID and the user's roles. That keeps personal details out of the topics, which are kept for good.
 
@@ -57,8 +57,12 @@ Steps, each leaving `./gradlew check` and `./gradlew integrationTest` passing:
   - [x] `Keycloak` in `commerce-http`: the authorization code flow, written out rather than Ktor's OAuth provider, whose `state` isn't tied to the browser unless we add that ourselves, with PKCE and a nonce, and checking tokens against the realm's keys. `/auth/sign-in`, `/auth/callback` and `/auth/sign-out`. An admin's session is a cookie of its own, `commerce-admin`, beside the shopper's, so signing in to `/admin` doesn't take a visitor's cart away. `/admin` and `/events` take an admin session or a bearer token with the `admin` role, and the admin pages send a visitor with no session to sign in.
   - [x] `KEYCLOAK_URL`, `KEYCLOAK_CLIENT_SECRET` and `COMMERCE_URL` in `main` and the start scripts. The admin page's sign-out button, and a request answered 401 sending the page to sign in.
   - [x] `commerce-shoppers` gets the admin's token with the client credentials grant. Test fixtures in `commerce-http` seal admin cookies and sign tokens with a test key, for the route tests and the integrated suite.
-  - [x] Docs ([Admins sign in](docs/design/http-api.md#admins-sign-in)), `check`, `integrationTest`, coverage and Dokka.
-- [ ] Shoppers sign in: the same flow from the shop, the anonymous cart moving to the account, and the merge process, waiting for a checkout to end.
+  - [x] Docs ([Signing in](docs/design/http-api.md#signing-in)), `check`, `integrationTest`, coverage and Dokka.
+- [x] Shoppers sign in: the same flow from the shop, the anonymous cart moving to the account, and the merge process, waiting for a checkout to end.
+  - [x] Domain: `Cart.changeOwner` (`CartOwnerChanged`, allowed while a checkout holds it, so the checkout moves with it), `Cart.merge` (`CartItemsMerged`, adding quantities, capped, and remembering the carts merged in, so a merge that stopped part way can't be added twice) and `Cart.mergeInto` (`CartMerged`, which removes the cart, as an expiry does). `Shopper.receiveCart` (`ShopperCartReceived`), which makes a cart theirs, as their open cart if a checkout holds it, so a shopper paying when they sign in still sees their checkout, or as one waiting to merge, and `ShopperCartMerged`. Avro, stored records and their history.
+  - [x] `CartService.moveCart(from, to)`: the anonymous cart's owner changes first, then the account's shopper receives it. Waiting carts are merged when the account next uses its cart, once no checkout holds either, the way an ended checkout is let go of when the cart is next used, so no subscription has to watch checkouts end. A checkout is the shopper's when its cart's owner is, rather than when it's their open cart.
+  - [x] Sign-in from the shop: a sign-in whose page to come back to is under `/admin` makes an admin's session, and any other a signed-in shopper's, whatever their roles. The shopper's session says whether they signed in, `GET /auth/session` tells the shop, and the shop's header has "Sign in" and "Sign out". Signing out clears both sessions.
+  - [x] The new events on `/events`, in the frontend's mirror and the entity log, tests, docs ([Signing in with a cart](docs/design/domain.md#signing-in-with-a-cart), [Signing in](docs/design/http-api.md#signing-in)), `check`, `integrationTest`, coverage and Dokka.
 - [ ] The integrated test that runs the whole sign-in on Keycloak in a container.
 - [ ] Docs: the README, a design document on identity and sessions, `docs/infrastructure/keycloak.md`, and the operating documents. Delete this item.
 

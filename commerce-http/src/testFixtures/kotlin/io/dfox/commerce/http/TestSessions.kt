@@ -33,10 +33,11 @@ val testSessionKey: SessionKey =
  *
  * @param shopperId the shopper
  * @param expiresAt when the session stops working
+ * @param signedIn whether they signed in, rather than being an anonymous shopper
  * @return the header's value
  */
-fun shopperCookie(shopperId: ShopperId, expiresAt: Instant): String =
-    "$SHOPPER_SESSION=${sealed(ShopperSessionSerializer.serialize(ShopperSession(shopperId, expiresAt)))}"
+fun shopperCookie(shopperId: ShopperId, expiresAt: Instant, signedIn: Boolean = false): String =
+    "$SHOPPER_SESSION=${sealed(ShopperSessionSerializer.serialize(ShopperSession(shopperId, expiresAt, signedIn)))}"
 
 /**
  * A Cookie header holding an admin's session, sealed with [testSessionKey] as signing in seals one.
@@ -83,8 +84,11 @@ object TestRealm {
     /** What proves the server is that client */
     const val CLIENT_SECRET = "test-secret"
 
-    /** The admin's ID in the realm */
-    const val ADMIN = "test-admin"
+    /** The admin's ID in the realm, which is a UUID, as Keycloak's are */
+    const val ADMIN = "5f0c3b7e-6a52-4f1c-9a4e-0d2f5c1b7a10"
+
+    /** A shopper's ID in the realm */
+    const val SHOPPER = "8d3a2e61-1b47-4c0e-b6f9-2a7c4e9d0b35"
 
     /** The ID of the key the realm signs its tokens with */
     const val KEY_ID = "test-key"

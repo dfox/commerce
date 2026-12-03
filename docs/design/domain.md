@@ -71,7 +71,7 @@ Reading the topic shows what the copies have thrown away. An expired cart's even
 
 ## Shoppers and their carts
 
-Most visitors to a shop never sign in, but each still needs a cart of their own, and nobody else should be able to use it. So a cart belongs to a shopper. A `Shopper` is someone using the shop, and its `ShopperId` is the only thing the sales context knows about them. A shopper who hasn't signed in is anonymous, and their ID is a random one the server makes. When users come, a signed-in shopper's ID will be the one their identity provider gives them. The domain never knows which kind it has, since a cart belongs to a shopper whichever way they proved who they are.
+Most visitors to a shop never sign in, but each still needs a cart of their own, and nobody else should be able to use it. So a cart belongs to a shopper. A `Shopper` is someone using the shop, and its `ShopperId` is the only thing the sales context knows about them. A shopper who hasn't signed in is anonymous, and their ID is a random one the server makes. A signed-in shopper's ID is the one Keycloak gives their account. The domain never knows which kind it has, since a cart belongs to a shopper whichever way they proved who they are.
 
 The shopper is found from their session, which the server keeps in a cookie, as [HTTP API](http-api.md#sessions) explains. A visitor who only browses has no session at all. Their first item makes their cart, and that's when they become a shopper.
 
@@ -79,7 +79,19 @@ A shopper has one cart at a time, and the cart is found from the shopper rather 
 
 Making a cart is a process of two saves, as anything that spans aggregates is here. `CartService.createCart` saves the new cart, then makes it the shopper's, with `ShopperCreated` for their first cart or `ShopperCartChanged` after theirs expired. Say a shopper presses "Add to cart" in two tabs at once. Both requests save a cart, but only one of them can change the shopper at their version, and the other is refused. That second cart belongs to nobody who can find it, so it's left alone until it expires. A shopper who has a cart and asks for one gets the one they have.
 
-Checkouts don't need an owner of their own. A checkout knows its cart, and the cart its shopper, so completing or cancelling one checks that it's the checkout of the shopper's cart. Another shopper's is refused as not found, so nobody can learn which checkouts exist.
+Checkouts don't need an owner of their own. A checkout knows its cart, and the cart its owner, so completing or cancelling one checks that its cart is the shopper's. Another shopper's is refused as not found, so nobody can learn which checkouts exist.
+
+## Signing in with a cart
+
+Say a visitor fills a cart, then signs in. The cart they filled belongs to an anonymous shopper, and their account is another shopper, who may have a cart of their own from last week. Nobody wants to lose either. So `CartService.moveCart` moves the anonymous cart to the account, as a process of saves, each of which can be tried again.
+
+The cart moves first, with `CartOwnerChanged`. A checkout holding it doesn't stop that, since its items don't change, and the checkout moves with it, since a checkout is its cart's owner's. So a shopper who signs in halfway through paying can still finish. Then the account's shopper is given the cart. An account with no cart, or whose cart expired, simply takes it, with `ShopperCreated` or `ShopperCartChanged`. An account with a cart gets `ShopperCartReceived`, and the shopper then has two for a while: the one they're using, and one waiting to be merged into it. If only the moved cart is held by a checkout, it's the one they use, and the account's waits, so the shopper still sees their checkout.
+
+Merging never changes a cart that a checkout holds. A held cart's items are what the checkout is buying, and a merge would change them under it. So the waiting cart is merged when the shopper next uses their cart, once no checkout holds either, the way an ended checkout lets go of its cart when the cart is next used, so nothing has to watch for checkouts to end. If the checkout completed, its cart is empty by then, so merging it changes nothing, and the other cart's items are what's left. If it was cancelled or expired, both carts' items end up together.
+
+A merge is three saves. `CartItemsMerged` adds the waiting cart's items to the shopper's cart, adding quantities for a product both have, up to `Cart.MAX_QUANTITY`, and keeping the version the shopper's cart records, so the changes shown are still the ones since they added it. `CartMerged` then removes the waiting cart, as an expiry would, and `ShopperCartMerged` says it no longer waits. A merge that stops after the first save would add the items again if it simply started over, so the cart remembers the carts merged into it, as `mergedFrom`, and `Cart.merge` refuses one it has merged already, which the service takes as done. A merge that fails is reported and left for the shopper's next request, so it never stops a shopper using their cart.
+
+Signing out goes the other way only in part. A shopper who signs out becomes a visitor with no session, and their cart stays with their account, where signing in again finds it.
 
 ## How carts expire
 

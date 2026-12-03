@@ -9,17 +9,21 @@ import kotlin.time.Instant
 /**
  * Someone using the shop, whether they've signed in or not, and the cart they're using. A shopper
  * has one cart at a time, so their cart is found from them rather than from an ID the browser keeps.
+ * A shopper who signs in with a cart, to an account that has one, has two for a while: the other
+ * waits to be merged into theirs until no checkout holds either.
  *
  * @property id the shopper's ID
  * @property version the sequence number of their latest event
  * @property cartId the cart they're using, which may since have expired
  * @property updatedAt when their latest event happened
+ * @property waiting the carts waiting to be merged into [cartId], oldest first
  */
 class Shopper private constructor(
     val id: ShopperId,
     val version: Int,
     val cartId: CartId,
-    val updatedAt: Instant
+    val updatedAt: Instant,
+    val waiting: List<CartId> = emptyList()
 ) {
     /** Makes shoppers, from their events or from what a store kept */
     companion object {
@@ -52,15 +56,16 @@ class Shopper private constructor(
          * @param version the sequence number of their latest event
          * @param cartId the cart they're using
          * @param updatedAt when their latest event happened
+         * @param waiting the carts waiting to be merged into theirs
          * @return the shopper
          * @throws IllegalArgumentException if [version] is negative, which only corrupted state
          * could cause
          */
-        fun restore(id: ShopperId, version: Int, cartId: CartId, updatedAt: Instant): Shopper {
+        fun restore(id: ShopperId, version: Int, cartId: CartId, updatedAt: Instant, waiting: List<CartId>): Shopper {
             if (version < 0) {
                 throw IllegalArgumentException("Invalid version: $version")
             }
-            return Shopper(id, version, cartId, updatedAt)
+            return Shopper(id, version, cartId, updatedAt, waiting)
         }
     }
 
@@ -88,13 +93,21 @@ class Shopper private constructor(
             )
         }
         return when (event) {
-            is ShopperCartChanged -> Shopper(id, version + 1, event.cartId, updatedAt = event.createdAt)
+            is ShopperCartChanged -> Shopper(id, version + 1, event.cartId, updatedAt = event.createdAt, waiting)
+            is ShopperCartReceived ->
+                if (event.opened) {
+                    Shopper(id, version + 1, event.cartId, updatedAt = event.createdAt, waiting + cartId)
+                }
+                else {
+                    Shopper(id, version + 1, cartId, updatedAt = event.createdAt, waiting + event.cartId)
+                }
+            is ShopperCartMerged -> Shopper(id, version + 1, cartId, updatedAt = event.createdAt, waiting - event.cartId)
             is ShopperCreated -> throw IllegalStateException("Cannot apply ShopperCreated to an existing shopper")
         }
     }
 
     /**
-     * Gives the shopper another cart, such as a new one after theirs expired, or one they claimed.
+     * Gives the shopper another cart, such as a new one after theirs expired.
      *
      * @param cartId the cart
      * @param at when they got it
@@ -106,5 +119,37 @@ class Shopper private constructor(
         }
         else {
             Ok(ShopperCartChanged(id, sequenceNumber = version + 1, createdAt = at, cartId))
+        }
+
+    /**
+     * Gives the shopper a cart that was another shopper's, as when an anonymous shopper signs in.
+     *
+     * @param cartId the cart, which has moved to them already
+     * @param open whether it's to be their cart now, with the one they had waiting to be merged into
+     * it, rather than waiting to be merged into theirs
+     * @param at when they got it
+     * @return [ShopperCartReceived], or [SameCart] if it's theirs or waiting already
+     */
+    fun receiveCart(cartId: CartId, open: Boolean, at: Instant): Result<ShopperEvent, ShopperError> =
+        if (cartId == this.cartId || cartId in waiting) {
+            Err(SameCart(cartId))
+        }
+        else {
+            Ok(ShopperCartReceived(id, sequenceNumber = version + 1, createdAt = at, cartId, opened = open))
+        }
+
+    /**
+     * Records that a waiting cart was merged into theirs, or has gone, so it no longer waits.
+     *
+     * @param cartId the cart
+     * @param at when it was merged
+     * @return [ShopperCartMerged], or [CartNotWaiting] if it wasn't waiting
+     */
+    fun cartMerged(cartId: CartId, at: Instant): Result<ShopperEvent, ShopperError> =
+        if (cartId !in waiting) {
+            Err(CartNotWaiting(cartId))
+        }
+        else {
+            Ok(ShopperCartMerged(id, sequenceNumber = version + 1, createdAt = at, cartId))
         }
 }

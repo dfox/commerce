@@ -14,6 +14,10 @@ import io.dfox.commerce.domain.sales.cart.CartItemAdded
 import io.dfox.commerce.domain.sales.cart.CartItemProductVersionChanged
 import io.dfox.commerce.domain.sales.cart.CartItemQuantityUpdated
 import io.dfox.commerce.domain.sales.cart.CartItemRemoved
+import io.dfox.commerce.domain.sales.cart.CartItemsMerged
+import io.dfox.commerce.domain.sales.cart.CartMerged
+import io.dfox.commerce.domain.sales.cart.CartOwnerChanged
+import io.dfox.commerce.domain.sales.cart.MergedItem
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
@@ -27,6 +31,10 @@ import io.dfox.commerce.avro.carts.CartItemAdded as AvroCartItemAdded
 import io.dfox.commerce.avro.carts.CartItemProductVersionChanged as AvroCartItemProductVersionChanged
 import io.dfox.commerce.avro.carts.CartItemQuantityUpdated as AvroCartItemQuantityUpdated
 import io.dfox.commerce.avro.carts.CartItemRemoved as AvroCartItemRemoved
+import io.dfox.commerce.avro.carts.CartItemsMerged as AvroCartItemsMerged
+import io.dfox.commerce.avro.carts.CartMerged as AvroCartMerged
+import io.dfox.commerce.avro.carts.CartOwnerChanged as AvroCartOwnerChanged
+import io.dfox.commerce.avro.carts.MergedItem as AvroMergedItem
 
 /** The mapping for a cart's events */
 object CartAvro : AvroMapping<CartEvent> {
@@ -88,6 +96,31 @@ object CartAvro : AvroMapping<CartEvent> {
                 .setCartId(event.id.value.toAvro())
                 .setSequenceNumber(event.sequenceNumber)
                 .setCreatedAt(event.createdAt.toAvro())
+                .build()
+            is CartOwnerChanged -> AvroCartOwnerChanged.newBuilder()
+                .setCartId(event.id.value.toAvro())
+                .setSequenceNumber(event.sequenceNumber)
+                .setCreatedAt(event.createdAt.toAvro())
+                .setOwner(event.owner.value.toAvro())
+                .build()
+            is CartItemsMerged -> AvroCartItemsMerged.newBuilder()
+                .setCartId(event.id.value.toAvro())
+                .setSequenceNumber(event.sequenceNumber)
+                .setCreatedAt(event.createdAt.toAvro())
+                .setFrom(event.from.value.toAvro())
+                .setItems(event.items.map { item ->
+                    AvroMergedItem.newBuilder()
+                        .setProductId(item.productId.value.toAvro())
+                        .setProductVersion(item.productVersion)
+                        .setQuantity(item.quantity)
+                        .build()
+                })
+                .build()
+            is CartMerged -> AvroCartMerged.newBuilder()
+                .setCartId(event.id.value.toAvro())
+                .setSequenceNumber(event.sequenceNumber)
+                .setCreatedAt(event.createdAt.toAvro())
+                .setInto(event.into.value.toAvro())
                 .build()
         }
 
@@ -165,6 +198,33 @@ object CartAvro : AvroMapping<CartEvent> {
                     id = CartId(record.cartId.toUuid()),
                     sequenceNumber = record.sequenceNumber,
                     createdAt = record.createdAt.toInstant()
+                )
+            )
+            is AvroCartOwnerChanged -> Ok(
+                CartOwnerChanged(
+                    id = CartId(record.cartId.toUuid()),
+                    sequenceNumber = record.sequenceNumber,
+                    createdAt = record.createdAt.toInstant(),
+                    owner = ShopperId(record.owner.toUuid())
+                )
+            )
+            is AvroCartItemsMerged -> Ok(
+                CartItemsMerged(
+                    id = CartId(record.cartId.toUuid()),
+                    sequenceNumber = record.sequenceNumber,
+                    createdAt = record.createdAt.toInstant(),
+                    from = CartId(record.from.toUuid()),
+                    items = record.items.map { item ->
+                        MergedItem(ProductId(item.productId.toUuid()), item.productVersion, item.quantity)
+                    }
+                )
+            )
+            is AvroCartMerged -> Ok(
+                CartMerged(
+                    id = CartId(record.cartId.toUuid()),
+                    sequenceNumber = record.sequenceNumber,
+                    createdAt = record.createdAt.toInstant(),
+                    into = CartId(record.into.toUuid())
                 )
             )
             else -> unknown(record)

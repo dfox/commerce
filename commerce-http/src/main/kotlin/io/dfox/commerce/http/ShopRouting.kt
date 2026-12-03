@@ -2,6 +2,7 @@ package io.dfox.commerce.http
 
 import io.dfox.commerce.domain.sales.published.CheckoutId
 import io.dfox.commerce.domain.sales.checkout.*
+import io.dfox.commerce.domain.sales.shopper.CartNotWaiting
 import io.dfox.commerce.domain.sales.shopper.SameCart
 import io.dfox.commerce.domain.sales.shopper.ShopperAlreadyExists
 import io.dfox.commerce.domain.sales.shopper.ShopperError
@@ -9,6 +10,8 @@ import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.domain.sales.shopper.ShopperNotFound
 import io.dfox.commerce.domain.sales.shopper.ShopperVersionConflict
 import io.dfox.commerce.domain.sales.cart.CartAlreadyExists
+import io.dfox.commerce.domain.sales.cart.CartAlreadyMerged
+import io.dfox.commerce.domain.sales.cart.CartAlreadyOwned
 import io.dfox.commerce.domain.sales.cart.CartError
 import io.dfox.commerce.domain.sales.cart.CartNotExpired
 import io.dfox.commerce.domain.sales.cart.CartNotFound
@@ -330,8 +333,9 @@ private suspend fun RoutingCall.respondShopperError(error: ShopperError) {
     when (error) {
         is ShopperVersionConflict, is ShopperAlreadyExists ->
             respond(HttpStatusCode.Conflict, ApiError.CartChanged)
-        // A new cart has a new random ID, and a shopper who isn't found is made
-        is SameCart, is ShopperNotFound ->
+        // A new cart has a new random ID, a shopper who isn't found is made, and only signing in
+        // moves a cart or merges one, which the shop's routes don't
+        is SameCart, is ShopperNotFound, is CartNotWaiting ->
             throw IllegalStateException("A shopper can't refuse a new cart this way: $error")
     }
 }
@@ -354,8 +358,9 @@ private suspend fun RoutingCall.respondCartError(error: CartError) {
             respond(HttpStatusCode.Conflict, ApiError.CheckoutInProgress)
         is ProductVersionNotNewer ->
             respond(HttpStatusCode.Conflict, ApiError.ChangesAlreadyAcknowledged)
-        // A new cart has a new random ID, and only the sweep expires one
-        is CartAlreadyExists, is CartNotExpired ->
+        // A new cart has a new random ID, only the sweep expires one, and only signing in moves
+        // a cart or merges one
+        is CartAlreadyExists, is CartNotExpired, is CartAlreadyOwned, is CartAlreadyMerged ->
             throw IllegalStateException("A cart request can't be refused this way: $error")
     }
 }

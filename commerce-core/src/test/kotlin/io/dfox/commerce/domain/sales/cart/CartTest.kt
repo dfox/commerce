@@ -1029,10 +1029,100 @@ class CartTest {
         val item = Cart.StoredItem(productA, productVersion = 0, quantity = 1, updatedAt = addedAt)
 
         assertFailsWith<IllegalArgumentException> {
-            Cart.restore(cartId, owner, version = -1, items = listOf(item), updatedAt = addedAt, checkoutId = null)
+            Cart.restore(cartId, owner, version = -1, items = listOf(item), updatedAt = addedAt, checkoutId = null, mergedFrom = emptySet())
         }
         assertFailsWith<IllegalArgumentException> {
-            Cart.restore(cartId, owner, version = 2, items = listOf(item, item), updatedAt = addedAt, checkoutId = null)
+            Cart.restore(cartId, owner, version = 2, items = listOf(item, item), updatedAt = addedAt, checkoutId = null, mergedFrom = emptySet())
+        }
+    }
+
+    // Another cart of the owner's, at version 2, holding 3 of productB and 1 of productC
+    private val productC = ProductId.random()
+    private val otherCartId = CartId.random()
+    private fun otherCart() = Cart.applyCreate(otherCartId, owner, createdAt)
+        .change { it.addItem(productB, productVersion = 1, quantity = 3, updatedAt = addedAt) }
+        .change { it.addItem(productC, productVersion = 4, quantity = 1, updatedAt = addedAt) }
+
+    @Test
+    fun `a cart moves to another shopper, even while a checkout holds it`() {
+        val newOwner = ShopperId.random()
+        val held = checkingOut(CheckoutId.random())
+
+        val event = held.changeOwner(newOwner, updatedAt).unwrap()
+        val moved = held.applyEvent(event)
+
+        assertEquals(CartOwnerChanged(cartId, sequenceNumber = 4, createdAt = updatedAt, newOwner), event)
+        assertEquals(newOwner, moved.owner)
+        assertEquals(held.checkoutId, moved.checkoutId)
+        assertEquals(held.items.map { it.quantity }, moved.items.map { it.quantity })
+    }
+
+    @Test
+    fun `a cart can't move to the shopper it belongs to`() {
+        assertEquals(CartAlreadyOwned(cartId, owner), emptyCart().changeOwner(owner, updatedAt).getError())
+    }
+
+    @Test
+    fun `merging adds the other cart's quantities, keeping this cart's versions, and adds what only the other has`() {
+        val cart = cartWithTwoItems()
+
+        val event = cart.merge(otherCart(), updatedAt).unwrap()
+        val merged = cart.applyEvent(event)
+
+        assertEquals(
+            CartItemsMerged(
+                cartId,
+                sequenceNumber = 3,
+                createdAt = updatedAt,
+                from = otherCartId,
+                items = listOf(MergedItem(productB, productVersion = 0, quantity = 5), MergedItem(productC, productVersion = 4, quantity = 1))
+            ),
+            event
+        )
+        assertEquals(listOf(productA to 1, productB to 5, productC to 1), merged.items.map { it.productId to it.quantity })
+        assertEquals(listOf(0, 0, 4), merged.items.map { it.productVersion })
+        assertEquals(setOf(otherCartId), merged.mergedFrom)
+        assertEquals(CartAlreadyMerged(otherCartId), merged.merge(otherCart(), updatedAt).getError())
+    }
+
+    @Test
+    fun `merging caps a quantity at the most a cart can hold`() {
+        val full = emptyCart().change { it.addItem(productB, productVersion = 0, quantity = Cart.MAX_QUANTITY, updatedAt = addedAt) }
+
+        val merged = full.applyEvent(full.merge(otherCart(), updatedAt).unwrap())
+
+        assertEquals(Cart.MAX_QUANTITY, merged.findItemByProductId(productB)?.quantity)
+    }
+
+    @Test
+    fun `merging waits while a checkout holds either cart`() {
+        val checkoutId = CheckoutId.random()
+        val heldOther = otherCart().change { it.startCheckout(checkoutId, updatedAt) }
+
+        assertEquals(CheckoutInProgress(checkoutId), checkingOut(checkoutId).merge(otherCart(), updatedAt).getError())
+        assertEquals(CheckoutInProgress(checkoutId), cartWithTwoItems().merge(heldOther, updatedAt).getError())
+        assertEquals(CheckoutInProgress(checkoutId), heldOther.mergeInto(cartId, updatedAt).getError())
+    }
+
+    @Test
+    fun `merging a cart into itself or another shopper's is a bug`() {
+        val _ = assertFailsWith<IllegalArgumentException> { cartWithTwoItems().merge(cartWithTwoItems(), updatedAt) }
+        val _ = assertFailsWith<IllegalArgumentException> {
+            cartWithTwoItems().merge(Cart.applyCreate(otherCartId, ShopperId.random(), createdAt), updatedAt)
+        }
+    }
+
+    @Test
+    fun `a merged cart is removed, so applying anything to it or merging it twice is a bug`() {
+        val merged = otherCart().mergeInto(cartId, updatedAt).unwrap()
+        val cart = cartWithTwoItems()
+        val twice = cart.applyEvent(cart.merge(otherCart(), updatedAt).unwrap())
+
+        assertEquals(CartMerged(otherCartId, sequenceNumber = 3, createdAt = updatedAt, into = cartId), merged)
+        assertNull(Cart.replay(listOf(Cart.create(otherCartId, owner, createdAt), CartMerged(otherCartId, sequenceNumber = 1, createdAt = updatedAt, into = cartId))))
+        val _ = assertFailsWith<IllegalStateException> { otherCart().applyEvent(merged) }
+        val _ = assertFailsWith<IllegalStateException> {
+            twice.applyEvent(CartItemsMerged(cartId, sequenceNumber = 4, createdAt = updatedAt, from = otherCartId, items = emptyList()))
         }
     }
 }

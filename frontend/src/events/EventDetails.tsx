@@ -9,6 +9,7 @@ export function EventDetails({ event }: { event: EventData }) {
     case "CartCreated":
     case "CartItemRemoved":
     case "CartExpired":
+    case "CartOwnerChanged":
     case "ReservationHeld":
     case "ReservationPinned":
     case "ReservationUnpinned":
@@ -39,6 +40,17 @@ export function EventDetails({ event }: { event: EventData }) {
       return (
         <EventFields fields={[[t("eventLog.details.checkout"), event.checkoutId.slice(0, 8)]]} />
       );
+    case "CartItemsMerged":
+      return (
+        <EventFields
+          fields={[
+            [t("eventLog.details.mergedFrom"), event.fromCartId.slice(0, 8)],
+            [t("eventLog.details.products"), event.items.length],
+          ]}
+        />
+      );
+    case "CartMerged":
+      return <EventFields fields={[[t("eventLog.details.mergedInto"), event.intoCartId.slice(0, 8)]]} />;
     case "CheckoutStarted":
       return (
         <EventFields

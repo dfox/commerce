@@ -18,6 +18,8 @@ import kotlin.time.Instant
  * @property items what's in it, in the order it was added
  * @property updatedAt when its latest event happened, so how long it's been left for
  * @property checkoutId the checkout holding it, which stops its items changing, or null if none is
+ * @property mergedFrom the carts whose items have been merged into it, so a merge that stopped part
+ * way, and is tried again, doesn't add them twice
  */
 class Cart private constructor(
     val id: CartId,
@@ -25,7 +27,8 @@ class Cart private constructor(
     val version: Int,
     val items: List<CartItem>,
     val updatedAt: Instant,
-    val checkoutId: CheckoutId? = null
+    val checkoutId: CheckoutId? = null,
+    val mergedFrom: Set<CartId> = emptySet()
 ) {
     /** Makes carts, from their events or from what a store kept */
     companion object {
@@ -79,12 +82,12 @@ class Cart private constructor(
          *
          * @param events the cart's events, from its creation, in order
          * @return the cart as [events] leave it, or null if there are none, or if they end with
-         * [CartExpired], since an expired cart is removed rather than changed
+         * [CartExpired] or [CartMerged], since a cart that ended is removed rather than changed
          * @throws IllegalStateException if the events don't start with [CartCreated] and follow on
          */
         fun replay(events: List<CartEvent>): Cart? {
             val first = events.firstOrNull() ?: return null
-            if (events.last() is CartExpired) {
+            if (events.last().let { it is CartExpired || it is CartMerged }) {
                 return null
             }
             if (first !is CartCreated) {
@@ -104,6 +107,7 @@ class Cart private constructor(
          * @param items what's in it
          * @param updatedAt when its latest event happened
          * @param checkoutId the checkout holding it, or null if none is
+         * @param mergedFrom the carts whose items have been merged into it
          * @return the cart
          * @throws IllegalArgumentException if what was kept isn't a valid cart, which only corrupted
          * state could cause
@@ -114,7 +118,8 @@ class Cart private constructor(
             version: Int,
             items: List<StoredItem>,
             updatedAt: Instant,
-            checkoutId: CheckoutId?
+            checkoutId: CheckoutId?,
+            mergedFrom: Set<CartId>
         ): Cart {
             if (version < 0) {
                 throw IllegalArgumentException("Invalid version: $version")
@@ -135,7 +140,8 @@ class Cart private constructor(
                     )
                 },
                 updatedAt,
-                checkoutId
+                checkoutId,
+                mergedFrom
             )
         }
     }
@@ -194,22 +200,27 @@ class Cart private constructor(
                     version = version + 1,
                     items,
                     updatedAt = event.createdAt,
-                    checkoutId = event.checkoutId
+                    checkoutId = event.checkoutId,
+                    mergedFrom
                 )
             }
             is CartCheckoutEnded -> {
                 checkEventCheckout(event.checkoutId)
-                Cart(id, owner, version + 1, items, updatedAt = event.createdAt)
+                Cart(id, owner, version + 1, items, updatedAt = event.createdAt, mergedFrom = mergedFrom)
             }
             is CartCheckedOut -> {
                 checkEventCheckout(event.checkoutId)
-                Cart(id, owner, version + 1, emptyList(), updatedAt = event.createdAt)
+                Cart(id, owner, version + 1, emptyList(), updatedAt = event.createdAt, mergedFrom = mergedFrom)
             }
+            is CartOwnerChanged -> Cart(id, event.owner, version + 1, items, updatedAt = event.createdAt, checkoutId, mergedFrom)
+            is CartItemsMerged -> applyCartItemsMerged(event)
             is CartCreated ->
                 throw IllegalStateException("Cannot apply CartCreated to existing cart")
             // The repository removes an expired cart, so there's nothing left to apply it to
             is CartExpired ->
                 throw IllegalStateException("An expired cart is removed rather than changed: $id")
+            is CartMerged ->
+                throw IllegalStateException("A merged cart is removed rather than changed: $id")
         }
     }
 
@@ -241,7 +252,30 @@ class Cart private constructor(
                 updatedAt = event.createdAt
             ),
             updatedAt = event.createdAt,
-            checkoutId
+            checkoutId,
+            mergedFrom
+        )
+    }
+
+    private fun applyCartItemsMerged(event: CartItemsMerged): Cart {
+        if (event.from in mergedFrom) {
+            throw IllegalStateException("Cart ${event.from} was merged into $id already")
+        }
+        val merged = event.items.associateBy { it.productId }
+        val kept = items.map { item ->
+            merged[item.productId]?.let { CartItem.create(item.productId, item.productVersion, it.quantity, updatedAt = event.createdAt) } ?: item
+        }
+        val added = event.items.filter { findItemByProductId(it.productId) == null }.map { item ->
+            CartItem.create(item.productId, item.productVersion, item.quantity, updatedAt = event.createdAt)
+        }
+        return Cart(
+            id,
+            owner,
+            version = version + 1,
+            items = kept + added,
+            updatedAt = event.createdAt,
+            checkoutId,
+            mergedFrom + event.from
         )
     }
 
@@ -255,7 +289,8 @@ class Cart private constructor(
                 item.productId == event.productId
             },
             updatedAt = event.createdAt,
-            checkoutId
+            checkoutId,
+            mergedFrom
         )
     }
 
@@ -279,7 +314,8 @@ class Cart private constructor(
                 }
             },
             updatedAt = event.createdAt,
-            checkoutId
+            checkoutId,
+            mergedFrom
         )
     }
 
@@ -310,7 +346,8 @@ class Cart private constructor(
                 }
             },
             updatedAt = event.createdAt,
-            checkoutId
+            checkoutId,
+            mergedFrom
         )
     }
 
@@ -567,6 +604,78 @@ class Cart private constructor(
         }
         else {
             Ok(CartExpired(id, sequenceNumber = version + 1, createdAt = at))
+        }
+
+    /**
+     * Moves the cart to another shopper, such as the account an anonymous shopper signed in to. A
+     * checkout holding it doesn't stop it moving, since its items don't change, and the checkout
+     * moves with it, so a shopper who signs in while paying can still finish.
+     *
+     * @param owner the shopper it's to belong to
+     * @param at when it moved
+     * @return [CartOwnerChanged], or [CartAlreadyOwned] if it's already theirs
+     */
+    fun changeOwner(owner: ShopperId, at: Instant): Result<CartEvent, CartError> =
+        if (owner == this.owner) {
+            Err(CartAlreadyOwned(id, owner))
+        }
+        else {
+            Ok(CartOwnerChanged(id, sequenceNumber = version + 1, createdAt = at, owner))
+        }
+
+    /**
+     * Adds another of the shopper's carts' items to this one. A product both have gets both
+     * quantities, up to [MAX_QUANTITY], and keeps the version this cart records, and one only the
+     * other has is added with the other's version. Stock isn't checked, since a checkout checks it.
+     *
+     * @param other the cart to merge in, whose items it doesn't change, since [mergeInto] removes it
+     * @param at when they were merged
+     * @return [CartItemsMerged], or a [CartError] saying why it can't, such as [CheckoutInProgress]
+     * if a checkout holds either cart, or [CartAlreadyMerged] if [other] was merged in already
+     * @throws IllegalArgumentException if [other] is this cart or another shopper's, which only a bug
+     * could ask for
+     */
+    fun merge(other: Cart, at: Instant): Result<CartEvent, CartError> {
+        require(other.id != id) { "A cart can't be merged into itself: $id" }
+        require(other.owner == owner) { "Cart ${other.id} belongs to ${other.owner}, not $owner" }
+        val held = checkoutId ?: other.checkoutId
+        return when {
+            other.id in mergedFrom -> Err(CartAlreadyMerged(other.id))
+            held != null -> Err(CheckoutInProgress(held))
+            else -> Ok(
+                CartItemsMerged(
+                    id,
+                    sequenceNumber = version + 1,
+                    createdAt = at,
+                    from = other.id,
+                    items = other.items.map { theirs ->
+                        val ours = findItemByProductId(theirs.productId)
+                        MergedItem(
+                            productId = theirs.productId,
+                            productVersion = ours?.productVersion ?: theirs.productVersion,
+                            quantity = ours?.let { if (theirs.quantity > MAX_QUANTITY - it.quantity) MAX_QUANTITY else it.quantity + theirs.quantity }
+                                ?: theirs.quantity
+                        )
+                    }
+                )
+            )
+        }
+    }
+
+    /**
+     * Ends the cart once its items have been merged into another of its shopper's carts, which
+     * removes it.
+     *
+     * @param into the cart its items went to
+     * @param at when it was merged
+     * @return [CartMerged], or [CheckoutInProgress] if a checkout holds it
+     */
+    fun mergeInto(into: CartId, at: Instant): Result<CartEvent, CartError> =
+        if (checkoutId != null) {
+            Err(CheckoutInProgress(checkoutId))
+        }
+        else {
+            Ok(CartMerged(id, sequenceNumber = version + 1, createdAt = at, into))
         }
 
     /**

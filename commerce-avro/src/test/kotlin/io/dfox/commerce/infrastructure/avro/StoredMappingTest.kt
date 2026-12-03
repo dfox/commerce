@@ -73,6 +73,7 @@ class StoredMappingTest {
     private val productId = ProductId.random()
     private val otherProductId = ProductId.random()
     private val cartId = CartId.random()
+    private val otherCartId = CartId.random()
     private val checkoutId = CheckoutId.random()
     private val reservationId = ReservationId.random()
     private val twenty = Money.usd(2000).unwrap()
@@ -179,7 +180,7 @@ class StoredMappingTest {
     }
 
     @Test
-    fun `a cart is read back with its owner, its items, when it last changed and the checkout holding it`() {
+    fun `a cart is read back with its owner, its items, when it last changed, the checkout holding it and the carts merged into it`() {
         val items = listOf(
             Cart.StoredItem(productId, productVersion = 1, quantity = 2, updatedAt = at),
             Cart.StoredItem(otherProductId, productVersion = 3, quantity = 1, updatedAt = at + 1.minutes)
@@ -192,7 +193,8 @@ class StoredMappingTest {
                     version = 5,
                     items,
                     updatedAt = at + 2.minutes,
-                    checkoutId = holder
+                    checkoutId = holder,
+                    mergedFrom = setOf(otherCartId)
                 )
             )
 
@@ -201,6 +203,7 @@ class StoredMappingTest {
             assertEquals(5, cart.version)
             assertEquals(at + 2.minutes, cart.updatedAt)
             assertEquals(holder, cart.checkoutId)
+            assertEquals(setOf(otherCartId), cart.mergedFrom)
             assertEquals(
                 items,
                 cart.items.map { Cart.StoredItem(it.productId, it.productVersion, it.quantity, it.updatedAt) }
@@ -209,13 +212,14 @@ class StoredMappingTest {
     }
 
     @Test
-    fun `a shopper is read back with their cart`() {
-        val shopper = StoredShopperAvro.read(Shopper.restore(owner, version = 2, cartId, updatedAt = at))
+    fun `a shopper is read back with their cart and the carts waiting to be merged into it`() {
+        val shopper = StoredShopperAvro.read(Shopper.restore(owner, version = 2, cartId, updatedAt = at, waiting = listOf(otherCartId)))
 
         assertEquals(owner, shopper.id)
         assertEquals(2, shopper.version)
         assertEquals(cartId, shopper.cartId)
         assertEquals(at, shopper.updatedAt)
+        assertEquals(listOf(otherCartId), shopper.waiting)
     }
 
     private val owner = ShopperId.random()

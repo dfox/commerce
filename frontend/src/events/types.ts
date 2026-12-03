@@ -117,6 +117,13 @@ export type LogEvent =
   | (CartEvent & { type: "CartCheckoutEnded"; checkoutId: string })
   | (CartEvent & { type: "CartCheckedOut"; checkoutId: string })
   | (CartEvent & { type: "CartExpired" })
+  | (CartEvent & { type: "CartOwnerChanged" })
+  | (CartEvent & {
+      type: "CartItemsMerged";
+      fromCartId: string;
+      items: { productId: string; quantity: number }[];
+    })
+  | (CartEvent & { type: "CartMerged"; intoCartId: string })
   | (CheckoutEvent & {
       type: "CheckoutStarted";
       cartId: string;

@@ -1,6 +1,16 @@
 package io.dfox.commerce.http
 
 import io.dfox.commerce.service.MessagingStatus
+import kotlin.uuid.Uuid
+import io.ktor.http.Cookie
+import io.dfox.commerce.service.coVerifyCalled
+import io.dfox.commerce.service.sales.cart.CartServiceError
+import io.dfox.commerce.domain.sales.shopper.ShopperId
+import io.dfox.commerce.domain.sales.cart.CartVersionConflict
+import io.dfox.commerce.domain.sales.cart.CartId
+import io.dfox.commerce.domain.sales.cart.Cart
+import com.github.michaelbull.result.Ok
+import com.github.michaelbull.result.Err
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -80,6 +90,42 @@ class SignInTest {
             followRedirects = false
             defaultRequest { header(HttpHeaders.Cookie, cookie) }
         }
+
+    /** A browser that keeps cookies, starting with [cookie], and shows each redirect */
+    private fun ApplicationTestBuilder.browserWith(cookie: String): HttpClient =
+        createClient {
+            followRedirects = false
+            install(HttpCookies) {
+                default {
+                    val (name, value) = cookie.split('=', limit = 2)
+                    addCookie(Url("http://localhost"), Cookie(name, value, encoding = CookieEncoding.RAW, path = "/"))
+                }
+            }
+        }
+
+    /** The shopper's session that [response] set, unsealed, or null if it set none */
+    private fun shopperSessionSetBy(response: HttpResponse): ShopperSession? =
+        response.headers.getAll(HttpHeaders.SetCookie).orEmpty()
+            .map { parseServerSetCookieHeader(it) }
+            .firstOrNull { it.name == SHOPPER_SESSION && it.value.isNotEmpty() }
+            ?.let { cookie ->
+                val text = SessionTransportTransformerEncrypt(testSessionKey.encryption, testSessionKey.signing)
+                    .transformRead(decodeCookieValue(cookie.value, CookieEncoding.URI_ENCODING))
+                ShopperSessionSerializer.deserialize(assertNotNull(text))
+            }
+
+    /** Whether [response] cleared the cookie [name] */
+    private fun clears(response: HttpResponse, name: String): Boolean =
+        response.headers.getAll(HttpHeaders.SetCookie).orEmpty().map { parseServerSetCookieHeader(it) }.any { it.name == name && it.value.isEmpty() }
+
+    /** Signs in as [subject] from the shop's [to], with [browser], and gives the callback's answer */
+    private suspend fun signInFromShop(browser: HttpClient, subject: String = TestRealm.SHOPPER, to: String = "/cart"): HttpResponse {
+        val signIn = startSignIn(browser, to)
+        answerWith(TestRealm.token(type = "ID", roles = emptyList(), subject = subject, nonce = signIn.parameters["nonce"]))
+        return browser.get("/auth/callback?code=c&state=${signIn.parameters["state"]}")
+    }
+
+    private val account = ShopperId(Uuid.parse(TestRealm.SHOPPER))
 
     /** The admin session that [response] set, unsealed, or null if it set none */
     private fun adminSessionSetBy(response: HttpResponse): AdminSession? =
@@ -244,7 +290,7 @@ class SignInTest {
 
             val response = browser.get("/auth/callback?code=c&state=${signIn.parameters["state"]}")
 
-            assertEquals("/admin", response.headers[HttpHeaders.Location], to)
+            assertEquals("/", response.headers[HttpHeaders.Location], to)
         }
     }
 
@@ -316,5 +362,74 @@ class SignInTest {
         assertEquals("$SHOP_URL/", signOut.parameters["post_logout_redirect_uri"])
         val cleared = response.headers.getAll(HttpHeaders.SetCookie).orEmpty().map { parseServerSetCookieHeader(it) }.single { it.name == ADMIN_SESSION }
         assertEquals("", cleared.value)
+    }
+
+    @Test
+    fun `a shopper who signs in from the shop has their cart moved to their account and goes back to the page`() = signInTest {
+        val anonymous = ShopperId.random()
+        coEvery { services.cartService.moveCart(anonymous, account) } returns Ok(Unit)
+
+        val response = signInFromShop(browserWith(shopperCookie(anonymous, at + 1.hours)))
+
+        assertEquals(HttpStatusCode.Found, response.status)
+        assertEquals("/cart", response.headers[HttpHeaders.Location])
+        assertEquals(ShopperSession(account, at + Cart.EXPIRES_AFTER, signedIn = true), shopperSessionSetBy(response))
+        coVerifyCalled { services.cartService.moveCart(anonymous, account) }
+    }
+
+    @Test
+    fun `a visitor with no cart, or a shopper signed in already, signs in without moving a cart`() = signInTest {
+        val sessions = listOf(null, shopperCookie(ShopperId.random(), at + 1.hours, signedIn = true))
+
+        for (cookie in sessions) {
+            val response = signInFromShop(if (cookie == null) browser() else browserWith(cookie))
+
+            assertEquals(ShopperSession(account, at + Cart.EXPIRES_AFTER, signedIn = true), shopperSessionSetBy(response))
+        }
+        coVerifyCalled(times = 0) { services.cartService.moveCart(any(), any()) }
+    }
+
+    @Test
+    fun `an admin who signs in from the shop is signed in as a shopper, and gets no admin's session`() = signInTest {
+        val response = signInFromShop(browser(), subject = TestRealm.ADMIN)
+
+        assertEquals(ShopperId(Uuid.parse(TestRealm.ADMIN)), shopperSessionSetBy(response)?.shopperId)
+        assertNull(adminSessionSetBy(response))
+    }
+
+    @Test
+    fun `a sign-in whose cart changed while the shopper signed in is refused, and leaves them anonymous`() = signInTest {
+        val anonymous = ShopperId.random()
+        coEvery { services.cartService.moveCart(anonymous, account) } returns
+            Err(CartServiceError.CartRefused(CartVersionConflict(CartId.random(), 2, 2)))
+
+        val response = signInFromShop(browserWith(shopperCookie(anonymous, at + 1.hours)))
+
+        assertEquals(HttpStatusCode.Conflict, response.status)
+        assertEquals(ShopperSession(anonymous, at + Cart.EXPIRES_AFTER), shopperSessionSetBy(response))
+    }
+
+    @Test
+    fun `the session says whether the shopper signed in`() = signInTest {
+        val sessions = mapOf(
+            null to false,
+            shopperCookie(ShopperId.random(), at + 1.hours) to false,
+            shopperCookie(ShopperId.random(), at + 1.hours, signedIn = true) to true
+        )
+
+        for ((cookie, signedIn) in sessions) {
+            val response = (if (cookie == null) client else sending(cookie)).get("/auth/session")
+
+            assertEquals("""{"signedIn":$signedIn}""", response.bodyAsText(), cookie)
+        }
+    }
+
+    @Test
+    fun `signing out ends a signed-in shopper's session, and keeps an anonymous one's, which an admin's browser may have`() = signInTest {
+        val signedIn = sending(shopperCookie(account, at + 1.hours, signedIn = true)).post("/auth/sign-out")
+        val anonymous = sending(shopperCookie(ShopperId.random(), at + 1.hours)).post("/auth/sign-out")
+
+        assertTrue(clears(signedIn, SHOPPER_SESSION))
+        assertTrue(!clears(anonymous, SHOPPER_SESSION))
     }
 }

@@ -140,3 +140,54 @@ data class CartExpired(
     override val sequenceNumber: Int,
     override val createdAt: Instant
 ): CartEvent
+
+/**
+ * The cart moved to another shopper, such as when an anonymous shopper signed in. A checkout holding
+ * it moves with it, since a checkout is its cart's owner's.
+ *
+ * @property owner the shopper it belongs to now
+ */
+data class CartOwnerChanged(
+    override val id: CartId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val owner: ShopperId
+): CartEvent
+
+/**
+ * Another of the shopper's carts was merged into this one, as when a shopper signs in with a cart
+ * and their account has one already.
+ *
+ * @property from the cart whose items these were
+ * @property items each product the merge added to, with how many the cart holds of it now
+ */
+data class CartItemsMerged(
+    override val id: CartId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val from: CartId,
+    val items: List<MergedItem>
+): CartEvent
+
+/**
+ * A product a merge added to a cart.
+ *
+ * @property productId the product
+ * @property productVersion the product's version the item records, which is the cart's own if it
+ * had the product already
+ * @property quantity how many the cart holds of it now
+ */
+data class MergedItem(val productId: ProductId, val productVersion: Int, val quantity: Int)
+
+/**
+ * The cart's items were merged into another of its shopper's carts, so it was removed, and its ID
+ * can't be used again.
+ *
+ * @property into the cart its items went to
+ */
+data class CartMerged(
+    override val id: CartId,
+    override val sequenceNumber: Int,
+    override val createdAt: Instant,
+    val into: CartId
+): CartEvent

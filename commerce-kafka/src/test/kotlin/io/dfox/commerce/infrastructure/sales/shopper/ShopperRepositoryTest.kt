@@ -46,6 +46,15 @@ class ShopperRepositoryTest {
     }
 
     @Test
+    fun `find keeps the carts waiting to be merged`() = runBlocking {
+        repository.save(Shopper.create(shopperId, firstCart, at)).unwrap()
+        repository.save(ShopperCartReceived(shopperId, sequenceNumber = 1, createdAt = at, secondCart, opened = true)).unwrap()
+
+        assertEquals(secondCart, repository.findShopper(shopperId)?.cartId)
+        assertEquals(listOf(firstCart), repository.findShopper(shopperId)?.waiting)
+    }
+
+    @Test
     fun `save refuses a stale change, a second creation and a change to no shopper`() = runBlocking {
         repository.save(Shopper.create(shopperId, firstCart, at)).unwrap()
         repository.save(ShopperCartChanged(shopperId, sequenceNumber = 1, createdAt = at, secondCart)).unwrap()

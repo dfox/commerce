@@ -37,7 +37,7 @@ interface CartRepository {
 
     /**
      * Saves an event, if the cart is still at the version its command was handled on. Saving a
-     * [CartExpired] removes the cart, and its ID can't be used for a new one.
+     * [CartExpired] or [CartMerged] removes the cart, and its ID can't be used for a new one.
      *
      * @param event the event to save
      * @return nothing if it's saved, or a [CartRepositoryError] saying why it wasn't

@@ -74,6 +74,7 @@ protocol Stored {
         array<CartItem> items;
         union { null, uuid } checkoutId = null;
         @logicalType("timestamp-nanos") long updatedAt = 0;
+        array<uuid> mergedFrom = [];
     }
 
     enum CheckoutStatus {
@@ -195,5 +196,6 @@ protocol Stored {
         int version;
         uuid cartId;
         @logicalType("timestamp-nanos") long updatedAt;
+        array<uuid> waiting = [];
     }
 }

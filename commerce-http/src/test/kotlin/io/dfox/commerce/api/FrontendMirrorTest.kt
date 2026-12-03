@@ -78,6 +78,10 @@ import io.dfox.commerce.domain.payments.RefundExceedsCapture
 import io.dfox.commerce.domain.payments.RefundRefused
 import io.dfox.commerce.domain.sales.cart.CartCheckedOut
 import io.dfox.commerce.domain.sales.cart.CartExpired
+import io.dfox.commerce.domain.sales.cart.CartItemsMerged
+import io.dfox.commerce.domain.sales.cart.CartMerged
+import io.dfox.commerce.domain.sales.cart.CartOwnerChanged
+import io.dfox.commerce.domain.sales.cart.MergedItem
 import io.dfox.commerce.domain.sales.cart.CartCheckoutEnded
 import io.dfox.commerce.domain.sales.cart.CartCheckoutStarted
 import io.dfox.commerce.domain.sales.cart.CartCreated
@@ -278,7 +282,10 @@ class FrontendMirrorTest {
             CartCheckoutStarted(cartId, sequenceNumber = 5, createdAt = at, checkoutId),
             CartCheckoutEnded(cartId, sequenceNumber = 6, createdAt = at, checkoutId),
             CartCheckedOut(cartId, sequenceNumber = 7, createdAt = at, checkoutId),
-            CartExpired(cartId, sequenceNumber = 8, createdAt = at)
+            CartExpired(cartId, sequenceNumber = 8, createdAt = at),
+            CartOwnerChanged(cartId, sequenceNumber = 9, createdAt = at, ShopperId.random()),
+            CartItemsMerged(cartId, sequenceNumber = 10, createdAt = at, from = CartId.random(), items = listOf(MergedItem(productId, productVersion = 1, quantity = 3))),
+            CartMerged(cartId, sequenceNumber = 11, createdAt = at, into = CartId.random())
         ).map { it.toApi() }
 
     private fun stockEvents() =

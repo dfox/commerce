@@ -26,6 +26,9 @@ import io.dfox.commerce.domain.sales.checkout.CheckoutEvent
 import io.dfox.commerce.domain.sales.checkout.CheckoutStarted
 import io.dfox.commerce.domain.sales.cart.CartCheckedOut
 import io.dfox.commerce.domain.sales.cart.CartExpired
+import io.dfox.commerce.domain.sales.cart.CartItemsMerged
+import io.dfox.commerce.domain.sales.cart.CartMerged
+import io.dfox.commerce.domain.sales.cart.CartOwnerChanged
 import io.dfox.commerce.domain.sales.cart.CartCheckoutEnded
 import io.dfox.commerce.domain.sales.cart.CartCheckoutStarted
 import io.dfox.commerce.domain.sales.cart.CartCreated
@@ -215,6 +218,54 @@ sealed class Event(val type: String) {
         override val sequenceNumber: Int,
         override val createdAt: Instant
     ): Event("CartExpired")
+
+    /**
+     * The cart moved to another shopper, as when an anonymous shopper signed in. Who the shoppers
+     * are isn't sent, as it isn't for a new cart.
+     *
+     * @property cartId the cart
+     */
+    data class CartOwnerChanged(
+        val cartId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant
+    ): Event("CartOwnerChanged")
+
+    /**
+     * Another of the shopper's carts was merged into this one.
+     *
+     * @property cartId the cart
+     * @property fromCartId the cart whose items these were
+     * @property items each product the merge added to, with how many the cart holds of it now
+     */
+    data class CartItemsMerged(
+        val cartId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val fromCartId: Uuid,
+        val items: List<MergedItem>
+    ): Event("CartItemsMerged")
+
+    /**
+     * A product a merge added to.
+     *
+     * @property productId the product
+     * @property quantity how many the cart holds of it now
+     */
+    data class MergedItem(val productId: Uuid, val quantity: Int)
+
+    /**
+     * The cart's items were merged into another of its shopper's carts, so it was removed.
+     *
+     * @property cartId the cart
+     * @property intoCartId the cart its items went to
+     */
+    data class CartMerged(
+        val cartId: Uuid,
+        override val sequenceNumber: Int,
+        override val createdAt: Instant,
+        val intoCartId: Uuid
+    ): Event("CartMerged")
 
     /**
      * Stock arrived, such as a delivery.
@@ -969,6 +1020,27 @@ fun CartEvent.toApi(): Event =
                 cartId = id.value,
                 sequenceNumber,
                 createdAt
+            )
+        is CartOwnerChanged ->
+            Event.CartOwnerChanged(
+                cartId = id.value,
+                sequenceNumber,
+                createdAt
+            )
+        is CartItemsMerged ->
+            Event.CartItemsMerged(
+                cartId = id.value,
+                sequenceNumber,
+                createdAt,
+                fromCartId = from.value,
+                items = items.map { Event.MergedItem(it.productId.value, it.quantity) }
+            )
+        is CartMerged ->
+            Event.CartMerged(
+                cartId = id.value,
+                sequenceNumber,
+                createdAt,
+                intoCartId = into.value
             )
     }
 

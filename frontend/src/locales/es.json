@@ -265,6 +265,8 @@
       "title": "Detalles",
       "quantity": "Cantidad",
       "productVersion": "Versión del producto",
+      "mergedFrom": "Fusionado desde",
+      "mergedInto": "Fusionado en",
       "reason": "Motivo",
       "checkout": "Compra",
       "sku": "SKU",
@@ -318,6 +320,7 @@
     }
   },
   "errors": {
+    "loadSession": "No se pudo saber si has iniciado sesión",
     "loadFamily": "No se pudieron cargar las variantes",
     "changeFamily": "No se pudieron cambiar las variantes",
     "familyChanged": "Las variantes han cambiado desde que las abriste, así que tu cambio no se guardó",
@@ -522,6 +525,8 @@
     "nothingLeft": "No queda nada en esta versión, como cuando caduca un carrito."
   },
   "header": {
+    "signIn": "Iniciar sesión",
+    "signOut": "Cerrar sesión",
     "nav": "Tienda",
     "cart_one": "Carrito ({{count}})",
     "cart_many": "Carrito ({{count}})",

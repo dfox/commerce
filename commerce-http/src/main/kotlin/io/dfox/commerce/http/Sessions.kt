@@ -56,21 +56,22 @@ class SessionKey private constructor(internal val encryption: ByteArray, interna
  * What a shopper's session cookie holds. The expiry is inside it, as well as on the cookie, since a
  * copied cookie would otherwise last for good.
  *
- * @property shopperId the shopper
+ * @property shopperId the shopper, who is the account's when they signed in
  * @property expiresAt when it stops working, unless it's used before then
+ * @property signedIn whether they signed in, rather than being an anonymous shopper the server made
  */
-internal data class ShopperSession(val shopperId: ShopperId, val expiresAt: Instant)
+internal data class ShopperSession(val shopperId: ShopperId, val expiresAt: Instant, val signedIn: Boolean = false)
 
 /** Writes a session as text, before it's sealed */
 internal object ShopperSessionSerializer : SessionSerializer<ShopperSession> {
     /**
-     * Writes a session as the shopper's ID and its expiry in seconds.
+     * Writes a session as the shopper's ID, its expiry in seconds, and whether they signed in.
      *
      * @param session the session
      * @return the text to seal
      */
     override fun serialize(session: ShopperSession): String =
-        "${session.shopperId} ${session.expiresAt.epochSeconds}"
+        "${session.shopperId} ${session.expiresAt.epochSeconds} ${if (session.signedIn) SIGNED_IN else ANONYMOUS}"
 
     /**
      * Reads a session back, which only this serializer wrote, since a changed one fails its seal.
@@ -80,15 +81,19 @@ internal object ShopperSessionSerializer : SessionSerializer<ShopperSession> {
      * @throws IllegalStateException if [text] isn't what [serialize] writes, which only a bug could cause
      */
     override fun deserialize(text: String): ShopperSession {
-        val (id, expiresAt) = text.split(' ').takeIf { it.size == 2 }
+        val (id, expiresAt, kind) = text.split(' ').takeIf { it.size == 3 && it[2] in setOf(SIGNED_IN, ANONYMOUS) }
             ?: throw IllegalStateException("A sealed session isn't one this server wrote: $text")
         return ShopperSession(
             shopperId = ShopperId.of(id).getOrThrow { IllegalStateException("A sealed session names no shopper: $text") },
             expiresAt = Instant.fromEpochSeconds(
                 expiresAt.toLongOrNull() ?: throw IllegalStateException("A sealed session has no expiry: $text")
-            )
+            ),
+            signedIn = kind == SIGNED_IN
         )
     }
+
+    private const val SIGNED_IN = "signed-in"
+    private const val ANONYMOUS = "anonymous"
 }
 
 /** The name of the shopper's session cookie */
@@ -230,16 +235,31 @@ fun Application.configureSessions(key: SessionKey, clock: () -> Instant = ::now)
 }
 
 /**
- * Finds the shopper whose session this is, and starts the session's time again, so a shopper who
- * keeps using the shop stays the same shopper.
+ * Finds the shopper's session, and starts its time again, so a shopper who keeps using the shop
+ * stays the same shopper.
+ *
+ * @return the session, or null if there's none, or it ran out
+ */
+internal fun ApplicationCall.shopperSession(): ShopperSession? {
+    val at = application.attributes[SessionClock]()
+    val session = sessions.get<ShopperSession>()?.takeIf { it.expiresAt > at } ?: return null
+    return session.copy(expiresAt = at + Cart.EXPIRES_AFTER).also { sessions.set(it) }
+}
+
+/**
+ * Finds the shopper whose session this is, as [shopperSession] does.
  *
  * @return the shopper, or null if there's no session, or it ran out
  */
-internal fun ApplicationCall.shopper(): ShopperId? {
-    val at = application.attributes[SessionClock]()
-    val session = sessions.get<ShopperSession>()?.takeIf { it.expiresAt > at } ?: return null
-    sessions.set(session.copy(expiresAt = at + Cart.EXPIRES_AFTER))
-    return session.shopperId
+internal fun ApplicationCall.shopper(): ShopperId? = shopperSession()?.shopperId
+
+/**
+ * Starts the session of a shopper who signed in, in place of any they had.
+ *
+ * @param shopperId the account's shopper
+ */
+internal fun ApplicationCall.startSignedInSession(shopperId: ShopperId) {
+    sessions.set(ShopperSession(shopperId, application.attributes[SessionClock]() + Cart.EXPIRES_AFTER, signedIn = true))
 }
 
 /**

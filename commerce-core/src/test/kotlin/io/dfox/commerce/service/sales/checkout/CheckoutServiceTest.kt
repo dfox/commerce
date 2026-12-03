@@ -754,8 +754,9 @@ class CheckoutServiceTest {
     @Test
     fun `complete throws when the cart it paid for goes missing`() = runBlocking {
         val _ = stored(started)
-        // Found when paying begins, then gone when it's checked out, which carts never are
-        coEvery { cartRepository.findCart(cartId) } returnsMany listOf(held, null)
+        // Found when the checkout's owner is checked and when paying begins, then gone when it's
+        // checked out, which carts never are
+        coEvery { cartRepository.findCart(cartId) } returnsMany listOf(held, held, null)
 
         val error = assertFailsWith<IllegalStateException> { service.complete(shopperId, checkoutId, card) }
 
@@ -862,6 +863,17 @@ class CheckoutServiceTest {
         assertEquals(CheckoutRefused(CheckoutNotFound(checkoutId)), service.complete(other, checkoutId, card).getError())
         assertEquals(CheckoutRefused(CheckoutNotFound(checkoutId)), service.cancel(other, checkoutId).getError())
         assertEquals(emptyList(), checkoutSaves)
+    }
+
+    @Test
+    fun `a checkout moves with its cart to the account the shopper signed in to`() = runBlocking {
+        val _ = stored(started)
+        val account = ShopperId.random()
+        val moved = held.applyEvent(held.changeOwner(account, startedAt).unwrap())
+        coEvery { cartRepository.findCart(cartId) } returns moved
+
+        assertEquals(CheckoutRefused(CheckoutNotFound(checkoutId)), service.cancel(shopperId, checkoutId).getError())
+        assertEquals(CheckoutStatus.Ended(EndReason.CANCELLED), service.cancel(account, checkoutId).unwrap().checkout.status)
     }
 
     @Test

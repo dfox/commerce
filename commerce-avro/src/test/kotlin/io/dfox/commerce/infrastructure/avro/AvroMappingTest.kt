@@ -3,6 +3,8 @@ package io.dfox.commerce.infrastructure.avro
 import io.dfox.commerce.domain.sales.shopper.ShopperEvent
 import io.dfox.commerce.domain.sales.shopper.ShopperCreated
 import io.dfox.commerce.domain.sales.shopper.ShopperCartChanged
+import io.dfox.commerce.domain.sales.shopper.ShopperCartMerged
+import io.dfox.commerce.domain.sales.shopper.ShopperCartReceived
 import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.domain.catalog.family.FamilyProduct
 import io.dfox.commerce.domain.catalog.family.ProductFamilyAttributesChanged
@@ -95,6 +97,10 @@ import io.dfox.commerce.domain.payments.published.RefundRejected
 import io.dfox.commerce.domain.payments.published.RefundSucceeded
 import io.dfox.commerce.domain.sales.cart.CartCheckedOut
 import io.dfox.commerce.domain.sales.cart.CartExpired
+import io.dfox.commerce.domain.sales.cart.CartItemsMerged
+import io.dfox.commerce.domain.sales.cart.CartMerged
+import io.dfox.commerce.domain.sales.cart.CartOwnerChanged
+import io.dfox.commerce.domain.sales.cart.MergedItem
 import io.dfox.commerce.domain.sales.cart.CartCheckoutEnded
 import io.dfox.commerce.domain.sales.cart.CartCheckoutStarted
 import io.dfox.commerce.domain.sales.cart.CartCreated
@@ -220,7 +226,16 @@ class AvroMappingTest {
                 CartCheckoutStarted(cartId, sequenceNumber = 5, createdAt = at, checkoutId),
                 CartCheckoutEnded(cartId, sequenceNumber = 6, createdAt = at, checkoutId),
                 CartCheckedOut(cartId, sequenceNumber = 7, createdAt = at, checkoutId),
-                CartExpired(cartId, sequenceNumber = 8, createdAt = at)
+                CartExpired(cartId, sequenceNumber = 8, createdAt = at),
+                CartOwnerChanged(cartId, sequenceNumber = 9, createdAt = at, ShopperId.random()),
+                CartItemsMerged(
+                    cartId,
+                    sequenceNumber = 10,
+                    createdAt = at,
+                    from = CartId.random(),
+                    items = listOf(MergedItem(productId, productVersion = 2, quantity = 5))
+                ),
+                CartMerged(cartId, sequenceNumber = 11, createdAt = at, into = CartId.random())
             )
         )
     }
@@ -234,7 +249,9 @@ class AvroMappingTest {
             ShopperEvent::class,
             listOf(
                 ShopperCreated(shopperId, createdAt = at, cartId),
-                ShopperCartChanged(shopperId, sequenceNumber = 1, createdAt = at, CartId.random())
+                ShopperCartChanged(shopperId, sequenceNumber = 1, createdAt = at, CartId.random()),
+                ShopperCartReceived(shopperId, sequenceNumber = 2, createdAt = at, CartId.random(), opened = true),
+                ShopperCartMerged(shopperId, sequenceNumber = 3, createdAt = at, CartId.random())
             )
         )
     }

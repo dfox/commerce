@@ -11,6 +11,7 @@ import io.dfox.commerce.service.sales.cart.CartServiceError.ProductVersionNotFou
 import io.dfox.commerce.service.sales.cart.CartServiceError.ProductsNotFound
 import io.dfox.commerce.domain.sales.cart.*
 import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
+import io.dfox.commerce.domain.sales.shopper.SameCart
 import io.dfox.commerce.domain.sales.shopper.Shopper
 import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.domain.sales.shopper.ShopperRepository
@@ -240,9 +241,130 @@ class CartService(
             .andThen { cart -> viewOf(cart) }
             .publishError()
 
-    /** The shopper's cart, or null if they have none, or it expired */
-    private suspend fun findCartOf(shopperId: ShopperId): Cart? =
-        shopperRepository.findShopper(shopperId)?.let { shopper -> cartRepository.findCart(shopper.cartId) }
+    /**
+     * The shopper's cart, or null if they have none, or it expired, with any carts that were waiting
+     * to be merged into it merged first, where they can be.
+     */
+    private suspend fun findCartOf(shopperId: ShopperId): Cart? {
+        val shopper = shopperRepository.findShopper(shopperId) ?: return null
+        var settled = shopper
+        for (waiting in shopper.waiting) {
+            settled = mergeWaiting(settled, waiting)
+        }
+        return findOwned(settled.cartId, shopperId)
+    }
+
+    /** The cart, if it's [owner]'s, which it isn't once it has moved to the account they signed in to */
+    private suspend fun findOwned(cartId: CartId, owner: ShopperId): Cart? =
+        cartRepository.findCart(cartId)?.takeIf { it.owner == owner }
+
+    /**
+     * Moves an anonymous shopper's cart to the account they signed in to. The cart's owner changes
+     * first, which also moves a checkout holding it, so a shopper who signs in while paying can
+     * still finish. Then the account's shopper is given it: as their cart, if they have none, or
+     * else waiting to be merged into theirs, which happens when they next use their cart, once no
+     * checkout holds either. If a checkout holds only the one that moved, it's their cart, and the
+     * account's waits, so the shopper still sees their checkout. Each step can be tried again if
+     * it stops part way, so signing in again finishes the move.
+     *
+     * @param from the anonymous shopper
+     * @param to the account's shopper
+     * @return nothing, which includes when [from] has no cart to move, or a [CartServiceError]
+     * saying why it couldn't be moved, such as another request changing the cart first
+     */
+    suspend fun moveCart(from: ShopperId, to: ShopperId): Result<Unit, CartServiceError> {
+        val at = clock()
+        val cart = findCartOf(from) ?: shopperRepository.findShopper(from)?.let { findOwned(it.cartId, to) } ?: return Ok(Unit)
+        return releaseEndedCheckout(cart, cartRepository, checkoutRepository, inventory, at)
+            .mapError(::CartRefused)
+            .andThen { released -> changeOwner(released, to, at).map { released.checkoutId != null } }
+            .andThen { held -> receiveCart(to, cart.id, held, at) }
+            .publishError()
+    }
+
+    /** Moves [cart] to [owner], which it may have moved to already, in a move that stopped part way */
+    private suspend fun changeOwner(cart: Cart, owner: ShopperId, at: Instant): Result<Unit, CartServiceError> =
+        cart.changeOwner(owner, at)
+            .andThen { event -> cartRepository.save(event) }
+            .recoverIf({ it is CartAlreadyOwned }) { }
+            .mapError(::CartRefused)
+
+    /** Gives [shopperId] the cart that moved to them, as their cart if [held] and theirs isn't, or else waiting */
+    private suspend fun receiveCart(shopperId: ShopperId, cartId: CartId, held: Boolean, at: Instant): Result<Unit, CartServiceError> {
+        val shopper = shopperRepository.findShopper(shopperId)
+        val theirs = shopper?.let { findOwned(it.cartId, shopperId) }
+        val event = when {
+            shopper == null -> Ok(Shopper.create(shopperId, cartId, at))
+            theirs == null -> shopper.changeCart(cartId, at)
+            else -> shopper.receiveCart(cartId, open = held && theirs.checkoutId == null, at)
+        }
+        return event
+            .andThen { shopperRepository.save(it) }
+            .recoverIf({ it is SameCart }) { }
+            .mapError(::ShopperRefused)
+    }
+
+    /**
+     * Merges a cart that was waiting into the shopper's, unless a checkout still holds either, and
+     * returns the shopper as they are after it. It's three saves: the items into their cart, which
+     * remembers the cart they came from, so they can't be added twice; the waiting cart, which is
+     * removed; and the shopper, who stops waiting. One that fails is reported and left for the
+     * shopper's next request to try again, so a merge never stops the shopper using their cart.
+     */
+    private suspend fun mergeWaiting(shopper: Shopper, cartId: CartId): Shopper {
+        val at = clock()
+        val waiting = findOwned(cartId, shopper.id)
+        val theirs = findOwned(shopper.cartId, shopper.id)
+        val merged = when {
+            // Merged or expired already, or it's become their cart
+            waiting == null || cartId == shopper.cartId -> Ok(true)
+            // Theirs expired, so the waiting one is theirs instead
+            theirs == null -> shopper.changeCart(cartId, at)
+                .andThen { event -> shopperRepository.save(event) }
+                .map { true }
+                .mapError(::ShopperRefused)
+            else -> mergeInto(theirs, waiting, at)
+        }
+        return merged
+            .andThen { done -> if (done) findShopperAfter(shopper).andThen { current -> stopWaiting(current, cartId, at) } else Ok(shopper) }
+            .getOrElse { error ->
+                serviceLog.recordError(error)
+                shopper
+            }
+    }
+
+    /**
+     * Merges [waiting]'s items into [theirs] and removes it, and says whether it did, which it
+     * doesn't while a checkout holds either. A checkout that has ended lets go of its cart first.
+     */
+    private suspend fun mergeInto(theirs: Cart, waiting: Cart, at: Instant): Result<Boolean, CartServiceError> {
+        val (open, other) = listOf(theirs, waiting).map { cart ->
+            releaseEndedCheckout(cart, cartRepository, checkoutRepository, inventory, at).getOrElse { error ->
+                // A request began paying for its checkout, which still holds it
+                return if (error is CheckoutInProgress) Ok(false) else Err(CartRefused(error))
+            }
+        }
+        if (open.checkoutId != null || other.checkoutId != null) {
+            return Ok(false)
+        }
+        return open.merge(other, at)
+            .andThen { event -> cartRepository.save(event) }
+            .recoverIf({ it is CartAlreadyMerged }) { }
+            .andThen { other.mergeInto(open.id, at) }
+            .andThen { event -> cartRepository.save(event) }
+            .map { true }
+            .mapError(::CartRefused)
+    }
+
+    /** The shopper as they are now, after a save that changed them */
+    private suspend fun findShopperAfter(shopper: Shopper): Result<Shopper, CartServiceError> =
+        Ok(shopperRepository.findShopper(shopper.id) ?: throw IllegalStateException("Shopper ${shopper.id} has gone"))
+
+    /** Records that [cartId] no longer waits to be merged */
+    private suspend fun stopWaiting(shopper: Shopper, cartId: CartId, at: Instant): Result<Shopper, CartServiceError> =
+        shopper.cartMerged(cartId, at)
+            .andThen { event -> shopperRepository.save(event).map { shopper.applyEvent(event) } }
+            .mapError(::ShopperRefused)
 
     /**
      * Puts some of a product in a cart, or adds to the item if it's already there, if there's
@@ -480,7 +602,7 @@ class CartService(
             is CartItemAdded -> event.productId to event.quantity
             is CartItemQuantityUpdated -> event.productId to event.quantity
             is CartCreated, is CartItemProductVersionChanged, is CartItemRemoved, is CartCheckoutStarted,
-            is CartCheckoutEnded, is CartCheckedOut, is CartExpired -> null
+            is CartCheckoutEnded, is CartCheckedOut, is CartExpired, is CartOwnerChanged, is CartItemsMerged, is CartMerged -> null
         }
             ?.takeIf { (productId, quantity) -> quantity > (cart.findItemByProductId(productId)?.quantity ?: 0) }
 

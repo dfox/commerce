@@ -1,6 +1,12 @@
 package io.dfox.commerce.http
 
+import com.github.michaelbull.result.getOrThrow
 import com.github.michaelbull.result.mapBoth
+import io.dfox.commerce.api.Session
+import io.dfox.commerce.domain.sales.shopper.ShopperId
+import io.dfox.commerce.service.sales.cart.CartService
+import io.dfox.commerce.service.sales.cart.CartServiceError
+import io.ktor.server.application.ApplicationCall
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodeURLParameter
@@ -12,6 +18,7 @@ import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.bearer
 import io.ktor.server.auth.session
 import io.ktor.server.request.uri
+import io.ktor.server.response.respond
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
@@ -92,12 +99,14 @@ private fun signInPath(returnTo: String): String =
 /**
  * Serves signing in and out. Signing in sends the browser to the realm with a sealed note of what
  * it was sent with, which `/auth/callback` checks the answer against before it swaps the code for
- * the person's ID token. Only an admin is given a session, since shoppers don't sign in yet.
+ * the person's ID token. A sign-in that goes back to an admin page gives an admin a session, and
+ * any other signs a shopper in, moving the cart they had as an anonymous shopper to their account.
  *
  * @param keycloak the realm people sign in to
  * @param shopUrl the shop's address as a browser reaches it, which the realm sends browsers back to
+ * @param cartService for moving a shopper's cart to their account
  */
-internal fun Route.signInRoutes(keycloak: Keycloak, shopUrl: String) {
+internal fun Route.signInRoutes(keycloak: Keycloak, shopUrl: String, cartService: CartService) {
     val callbackUrl = "$shopUrl/auth/callback"
 
     get("/auth/sign-in") {
@@ -105,7 +114,7 @@ internal fun Route.signInRoutes(keycloak: Keycloak, shopUrl: String) {
             state = randomToken(),
             nonce = randomToken(),
             verifier = randomToken(),
-            returnTo = call.request.queryParameters["to"]?.takeIf(::isOnThisSite) ?: "/admin"
+            returnTo = call.request.queryParameters["to"]?.takeIf(::isOnThisSite) ?: "/"
         )
         call.sessions.set(attempt)
         call.respondRedirect(keycloak.signInUrl(callbackUrl, attempt.state, attempt.nonce, challengeOf(attempt.verifier)))
@@ -123,12 +132,13 @@ internal fun Route.signInRoutes(keycloak: Keycloak, shopUrl: String) {
         }
         keycloak.signIn(code, callbackUrl, attempt.verifier, attempt.nonce).mapBoth(
             success = { signedIn ->
-                if (signedIn.isAdmin) {
-                    call.startAdminSession(signedIn.subject)
-                    call.respondRedirect(attempt.returnTo)
-                }
-                else {
-                    call.respondText(NOT_AN_ADMIN, ContentType.Text.Html, HttpStatusCode.Forbidden)
+                when {
+                    !isAdminPage(attempt.returnTo) -> call.signInShopper(signedIn, attempt.returnTo, cartService)
+                    signedIn.isAdmin -> {
+                        call.startAdminSession(signedIn.subject)
+                        call.respondRedirect(attempt.returnTo)
+                    }
+                    else -> call.respondText(NOT_AN_ADMIN, ContentType.Text.Html, HttpStatusCode.Forbidden)
                 }
             },
             failure = { failed ->
@@ -142,11 +152,56 @@ internal fun Route.signInRoutes(keycloak: Keycloak, shopUrl: String) {
         )
     }
 
-    // A form's POST, so another site can't sign someone out with a link or an image
+    // Whether the shopper signed in, so the shop can offer to sign them in or out
+    get("/auth/session") {
+        call.respond(Session(signedIn = call.shopperSession()?.signedIn == true))
+    }
+
+    // A form's POST, so another site can't sign someone out with a link or an image. A signed-in
+    // shopper becomes a visitor with no cart, and their cart stays with their account, while an
+    // anonymous shopper's session is kept, since only an admin signed out.
     post("/auth/sign-out") {
         call.sessions.clear<AdminSession>()
+        if (call.shopperSession()?.signedIn == true) {
+            call.sessions.clear<ShopperSession>()
+        }
         call.respondRedirect(keycloak.signOutUrl("$shopUrl/"))
     }
+}
+
+/** Whether [path] is one of the admin's pages, whose sign-in makes an admin's session */
+private fun isAdminPage(path: String): Boolean =
+    path == "/admin" || path.startsWith("/admin/") || path.startsWith("/admin?")
+
+/**
+ * Signs a shopper in to their account, moving the cart they had as an anonymous shopper to it, and
+ * sends them back to [returnTo]. A shopper who was signed in already keeps their own cart where it is.
+ */
+private suspend fun ApplicationCall.signInShopper(signedIn: SignedIn, returnTo: String, cartService: CartService) {
+    val account = ShopperId.of(signedIn.subject)
+        .getOrThrow { IllegalStateException("The realm's subject isn't a UUID: ${signedIn.subject}") }
+    val anonymous = shopperSession()?.takeUnless { it.signedIn }?.shopperId
+    if (anonymous == null || anonymous == account) {
+        startSignedInSession(account)
+        respondRedirect(returnTo)
+        return
+    }
+    cartService.moveCart(anonymous, account).mapBoth(
+        success = {
+            startSignedInSession(account)
+            respondRedirect(returnTo)
+        },
+        failure = { error ->
+            when (error) {
+                // Another request changed the cart, or the account's, while the shopper signed in
+                is CartServiceError.CartRefused, is CartServiceError.ShopperRefused ->
+                    respondText(CART_CHANGED, status = HttpStatusCode.Conflict)
+                is CartServiceError.NoCart, is CartServiceError.ProductNotFound, is CartServiceError.ProductVersionNotFound,
+                is CartServiceError.InsufficientStock, is CartServiceError.ProductsNotFound, is CartServiceError.CartExpiryFailed ->
+                    throw IllegalStateException("Moving a cart can't fail this way: $error")
+            }
+        }
+    )
 }
 
 /** Whether [path] is a page on this site, so signing in can't be made to send a browser elsewhere */
@@ -166,6 +221,8 @@ private const val TOKEN_BYTES = 32
 private val random = SecureRandom()
 
 private val base64Url = Base64.getUrlEncoder().withoutPadding()
+
+private const val CART_CHANGED = "Your cart changed while you were signing in. Go back to the shop and sign in again."
 
 private const val SIGN_IN_LOST = "This sign-in has expired, or wasn't started in this browser. Go back to the page and sign in again."
 

@@ -18,6 +18,7 @@ object StoredShopperAvro : StoredMapping<Shopper> {
             .setVersion(value.version)
             .setCartId(value.cartId.value.toAvro())
             .setUpdatedAt(value.updatedAt.toAvro())
+            .setWaiting(value.waiting.map { it.value.toAvro() })
             .build()
 
     override fun fromAvro(record: Any): Result<Shopper, EventDecodeFailed> =
@@ -27,7 +28,8 @@ object StoredShopperAvro : StoredMapping<Shopper> {
                     id = ShopperId(record.shopperId.toUuid()),
                     version = record.version,
                     cartId = CartId(record.cartId.toUuid()),
-                    updatedAt = record.updatedAt.toInstant()
+                    updatedAt = record.updatedAt.toInstant(),
+                    waiting = record.waiting.map { CartId(it.toUuid()) }
                 )
             )
             else -> unknown(record)

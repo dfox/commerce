@@ -7,11 +7,18 @@ import io.dfox.commerce.domain.sales.cart.CartId
 sealed interface ShopperError : DomainError
 
 /**
- * The shopper already has the cart they were given.
+ * The shopper already has the cart they were given, or it's already waiting to be merged into theirs.
  *
  * @property cartId the cart
  */
 data class SameCart(val cartId: CartId): ShopperError
+
+/**
+ * The cart isn't one waiting to be merged into the shopper's.
+ *
+ * @property cartId the cart
+ */
+data class CartNotWaiting(val cartId: CartId): ShopperError
 
 /** Why a [ShopperRepository] couldn't save a shopper's event */
 sealed interface ShopperRepositoryError : ShopperError

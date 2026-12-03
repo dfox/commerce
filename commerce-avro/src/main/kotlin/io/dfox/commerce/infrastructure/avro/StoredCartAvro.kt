@@ -30,6 +30,7 @@ object StoredCartAvro : StoredMapping<Cart> {
             })
             .setCheckoutId(value.checkoutId?.value?.toAvro())
             .setUpdatedAt(value.updatedAt.toAvro())
+            .setMergedFrom(value.mergedFrom.map { it.value.toAvro() })
             .build()
 
     override fun fromAvro(record: Any): Result<Cart, EventDecodeFailed> =
@@ -48,7 +49,8 @@ object StoredCartAvro : StoredMapping<Cart> {
                         )
                     },
                     updatedAt = record.updatedAt.toInstant(),
-                    checkoutId = record.checkoutId?.let { CheckoutId(it.toUuid()) }
+                    checkoutId = record.checkoutId?.let { CheckoutId(it.toUuid()) },
+                    mergedFrom = record.mergedFrom.map { CartId(it.toUuid()) }.toSet()
                 )
             )
             else -> unknown(record)

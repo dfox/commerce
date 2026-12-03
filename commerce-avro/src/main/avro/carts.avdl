@@ -67,4 +67,33 @@ protocol Carts {
         int sequenceNumber;
         @logicalType("timestamp-nanos") long createdAt;
     }
+
+    record CartOwnerChanged {
+        uuid cartId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid owner;
+    }
+
+    /** A product a merge added to, with how many the cart holds of it now */
+    record MergedItem {
+        uuid productId;
+        int productVersion;
+        int quantity;
+    }
+
+    record CartItemsMerged {
+        uuid cartId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid from;
+        array<MergedItem> items;
+    }
+
+    record CartMerged {
+        uuid cartId;
+        int sequenceNumber;
+        @logicalType("timestamp-nanos") long createdAt;
+        uuid into;
+    }
 }

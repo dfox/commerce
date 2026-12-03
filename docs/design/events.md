@@ -12,7 +12,7 @@ In most applications, logging is something code does as it goes along. A service
 | `inventory` | Inventory's integration events, keyed by their own `key`. A finished restock is saved here itself | The restock repository | Sales and the logger |
 | `payments` | Payments' integration events, keyed by the refund's reference. A refund's outcome is saved here itself | The refund repository | Sales and the logger |
 | `carts`, `checkouts`, `orders` | Each aggregate's domain events, keyed by its ID. They're where the aggregates are saved | Repositories | `/events`, the entity log and the logger |
-| `shoppers` | Each shopper's events, keyed by their ID, which say which cart they're using | The shopper repository | The logger |
+| `shoppers` | Each shopper's events, keyed by their ID, which say which cart they're using and which wait to be merged into it | The shopper repository | The logger |
 | `products` | Each product's events, keyed by its ID. They're where products are saved | The product repository | The product search, `/events`, the entity log and the logger |
 | `product-families` | Each family's events, keyed by its ID | The family repository | The product search, the entity log and the logger |
 | `attributes`, `showcases` | Each aggregate's domain events, keyed by its ID | Repositories | The entity log and the logger |
