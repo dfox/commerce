@@ -36,6 +36,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -105,7 +107,8 @@ class IndexedRecordsTest {
         return log to consumer
     }
 
-    private fun records(vararg logs: EventLog<*>) = IndexedRecords(logs.toList(), index, serviceLog, clock = { at }, pollInterval = 10.milliseconds)
+    private fun records(vararg logs: EventLog<*>, gatherFor: Duration = 10.milliseconds) =
+        IndexedRecords(logs.toList(), index, serviceLog, clock = { at }, pollInterval = 10.milliseconds, gatherFor = gatherFor)
 
     @Test
     fun `writes each waiting record as the logger writes it, and acknowledges it once it's written`() = runBlocking {
@@ -189,6 +192,25 @@ class IndexedRecordsTest {
         job.cancel()
 
         assertEquals("inventory", assertIs<RecordIndexingFailed>(serviceLog.events.first()).log)
+    }
+
+    @Test
+    fun `when running it waits after writing a batch, so what arrives meanwhile goes in the next one`() = runBlocking {
+        val first = record(1)
+        val (log, _) = logOf(listOf(first), listOf(record(2)))
+        coEvery { index.isBuilt() } returns true
+
+        val job = records(log, gatherFor = 1.hours).launchIn(this)
+        withTimeout(10.seconds) {
+            while (written.isEmpty()) {
+                delay(10)
+            }
+        }
+        // Long enough for the second batch to have been written, had it not waited
+        delay(200)
+        job.cancel()
+
+        assertEquals(listOf(listOf(documentOf(first))), written)
     }
 
     @Test

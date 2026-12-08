@@ -5,8 +5,9 @@
 #
 # A setting is a name, a git ref, and any JVM options for its servers. Each ref is built once, in a
 # worktree of its own under build/bench, and "." builds this checkout as it is, uncommitted changes
-# and all. Then, in rounds, each setting resets Kafka, OpenSearch and the photos, starts the cluster, waits
-# for it to settle, warms it up with a run that isn't counted, and sends the shoppers with one seed.
+# and all. Each ref's own shoppers send it the load, since they speak its API. Then, in rounds, each
+# setting resets Kafka, OpenSearch and the photos, starts the cluster, waits for it to settle, warms
+# it up with a run that isn't counted, and sends the shoppers with one seed.
 # The cluster runs with Prometheus, which is asked afterwards for what the servers saw during the
 # run. Every run's report, CPU and server-side figures go in build/bench/<time>, and a table at the
 # end has a row for each run. See docs/operating/shoppers.md#comparing-settings.
@@ -60,24 +61,27 @@ opts_of() {
   esac
 }
 
-# Builds a ref once, and says where its install is. A ref is built by its commit, so two settings
+# Builds a ref once, and says where its installs are. A ref is built by its commit, so two settings
 # on the same commit share a build.
 mkdir -p build/bench/worktrees
-install_of() {
+checkout_of() {
   local ref=$1
   if [ "$ref" = "." ]; then
-    echo "$root/commerce-app/build/install/commerce-app"
+    echo "$root"
     return
   fi
   local commit
   commit=$(git rev-parse --verify --quiet "$ref^{commit}") || { echo "Not a git ref: $ref" >&2; exit 2; }
-  echo "$root/build/bench/worktrees/$commit/commerce-app/build/install/commerce-app"
+  echo "$root/build/bench/worktrees/$commit"
 }
+install_of() { echo "$(checkout_of "$1")/commerce-app/build/install/commerce-app"; }
+# Each ref runs its own shoppers, since they follow the API of the build they came with
+shoppers_of() { echo "$(checkout_of "$1")/commerce-shoppers/build/install/commerce-shoppers/bin/commerce-shoppers"; }
 build() {
   local ref=$1
   if [ "$ref" = "." ]; then
     echo "Building this checkout"
-    ./gradlew -q :commerce-app:installDist
+    ./gradlew -q :commerce-app:installDist :commerce-shoppers:installDist
     return
   fi
   local commit dir
@@ -87,7 +91,7 @@ build() {
     git worktree add --detach "$dir" "$commit" > /dev/null
   fi
   echo "Building $ref ($commit) in $dir"
-  (cd "$dir" && ./gradlew -q :commerce-app:installDist)
+  (cd "$dir" && ./gradlew -q :commerce-app:installDist :commerce-shoppers:installDist)
 }
 
 built=" "
@@ -97,13 +101,11 @@ for setting in "${settings[@]}"; do
   esac
   built="$built$(install_of "$(ref_of "$setting")") "
   build "$(ref_of "$setting")"
-  if [ ! -x "$(install_of "$(ref_of "$setting")")/bin/commerce-app" ]; then
+  if [ ! -x "$(install_of "$(ref_of "$setting")")/bin/commerce-app" ] || [ ! -x "$(shoppers_of "$(ref_of "$setting")")" ]; then
     echo "Building $(ref_of "$setting") didn't make an install" >&2
     exit 1
   fi
 done
-./gradlew -q :commerce-shoppers:installDist
-shoppers=commerce-shoppers/build/install/commerce-shoppers/bin/commerce-shoppers
 
 out=build/bench/$(date +%Y%m%d-%H%M%S)
 mkdir -p "$out"
@@ -159,6 +161,7 @@ ask_prometheus() {
     echo "save conflicts           $(whole "$(prometheus "sum(increase(commerce_saves_seconds_count{reply=\"Conflict\"}[$range]))" "$at")")"
     echo "longest Streams commit   $(prometheus "max_over_time(max(kafka_stream_thread_commit_latency_max{client=\"aggregates\"})[$range:5s])" "$at")"
     echo "largest backlog          $(prometheus "max_over_time(sum(commerce_consumer_backlog)[$range:5s])" "$at"), the logger's included"
+    echo "consumer commits         $(whole "$(prometheus "sum(increase(kafka_consumer_coordinator_commit_total[$range]))" "$at")")"
     echo "rebalances               $(whole "$(prometheus "sum(increase(kafka_consumer_coordinator_rebalance_total[$range]))" "$at")")"
     local node
     for node in 8081 8082 8083; do
@@ -170,10 +173,11 @@ ask_prometheus() {
 
 run() {
   local setting=$1 round=$2
-  local name ref opts dir
+  local name ref opts dir shoppers
   name=$(name_of "$setting")
   ref=$(ref_of "$setting")
   opts=$(opts_of "$setting")
+  shoppers=$(shoppers_of "$ref")
   dir=$out/$round-$name
   mkdir -p "$dir"
   echo "Round $round, $name: $ref ${opts}"
@@ -252,10 +256,12 @@ summarise() {
   # pmset says "No ... has been recorded" for each kind of warning when there's been none
   if grep -qv -e '^Note: No ' -e '^$' "$dir/therm-before.txt" "$dir/therm-after.txt"; then therm=warn; else therm=ok; fi
   if grep -q '^The shop adds up' "$report"; then adds=""; else adds="  doesn't add up"; fi
+  # Starting a checkout lost the cart's ID from its route when carts came from the session, and a
+  # report has only one of the two
   printf '%-5s %-12s %8s %6s %6s %6s %9s %9s %9s %8s %8s %7s %9s %5s %6s %6s %5s %5s%s\n' \
     "$round" "$name" "${requests:--}" "${errors:--}" \
     "$(route_ms "$report" "all requests" p50)" "$(route_ms "$report" "all requests" p95)" \
-    "$(route_ms "$report" "POST /cart/{id}/checkout" p50)" \
+    "$(route_ms "$report" "POST /cart/checkout" p50)$(route_ms "$report" "POST /cart/{id}/checkout" p50)" \
     "$(route_ms "$report" "POST /checkout/{id}/complete" p50)" "$(route_ms "$report" "POST /checkout/{id}/complete" p95)" \
     "$save_p95" "$pay_p95" "$backlog" "$sales_lag" "$dead" "$gc_max" "$cores" "$busy" "$therm" "$adds"
 }

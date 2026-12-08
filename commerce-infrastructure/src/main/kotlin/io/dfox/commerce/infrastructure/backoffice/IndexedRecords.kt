@@ -56,13 +56,16 @@ data class RecordIndexingFailed(
  * @param serviceLog where a batch that fails is reported
  * @param clock the time, which a failure is reported at
  * @param pollInterval how long to wait for records, and how long to wait after a batch that failed
+ * @param gatherFor how long to wait after writing a batch, so the records that arrive meanwhile go
+ * in the next one
  */
 class IndexedRecords(
     private val logs: List<EventLog<*>>,
     private val index: RecordIndex,
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now,
-    private val pollInterval: Duration = 1.seconds
+    private val pollInterval: Duration = 1.seconds,
+    private val gatherFor: Duration = 1.seconds
 ) : Records {
     // Each log's consumer, by the log's name
     private val consumers: Map<String, EventConsumer<*>> = logs.associate { it.name to it.consumer(GROUP) }
@@ -84,8 +87,9 @@ class IndexedRecords(
 
     /**
      * Keeps writing each log's records until the scope is cancelled, reading the logs side by side,
-     * and builds the index beside them if it's new. A batch that fails is reported, and tried again
-     * after [pollInterval], while the other logs carry on, and so is a build that fails.
+     * and builds the index beside them if it's new. After writing a batch it waits [gatherFor]
+     * before reading the log again. A batch that fails is reported, and tried again after
+     * [pollInterval], while the other logs carry on, and so is a build that fails.
      *
      * @param scope what the writing runs in
      * @return the writing's job
@@ -103,7 +107,11 @@ class IndexedRecords(
                     pause = pollInterval,
                     report = { e -> serviceLog.recordEvent(RecordIndexingFailed(clock(), name, cause = e)) }
                 ) {
-                    val _ = indexBatch(consumer, pollInterval)
+                    // A poll answers as soon as anything is there, so under load each would be
+                    // a request to the index for a few records, and the search can wait a second
+                    if (indexBatch(consumer, pollInterval) > 0) {
+                        delay(gatherFor)
+                    }
                 }
             }
         }

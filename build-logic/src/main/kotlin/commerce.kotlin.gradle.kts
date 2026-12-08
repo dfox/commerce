@@ -91,4 +91,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("junit.jupiter.execution.parallel.config.fixed.max-pool-size", cores)
     // A test waiting on a server that never answers fails, saying where it waited, rather than holding up the build
     systemProperty("junit.jupiter.execution.timeout.default", "2m")
+    // runTest, which testApplication runs in, gives up after a minute of its own, and a run of
+    // shoppers takes about 40s alone, so on a busy CI runner it failed before the limit above
+    systemProperty("kotlinx.coroutines.test.default_timeout", "2m")
 }

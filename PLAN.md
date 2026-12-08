@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#118**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#120**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -48,6 +48,30 @@ Nothing is in progress.
 Nothing runs the shop in a browser. The frontend's tests run in Node, on logic that needs no DOM, and the integrated suite drives the API through Ktor's test host. So what only a browser does goes untested: the pages themselves, the cookies a browser keeps or refuses, `SameSite` and redirects, the admin page sending itself to sign in on a 401, and the shop's "Sign in" and "Sign out". `SignInOnKeycloakTest` already plays a browser by hand, finding Keycloak's form with a regex and carrying its cookies itself, which breaks if Keycloak's page changes and doesn't show what a real browser would do.
 
 Playwright could drive a real browser through a few whole journeys: buying something, signing in with a cart, and an admin editing a product. They'd sit beside the integrated suite's green paths, not replace the route and service tests, since a browser test is slow and has more ways to fail for reasons that aren't the code's. Playwright has a Java API, so the journeys could run in the integrated suite against a node listening on a real port, as `MetricsTest` starts one, rather than as a second test runner in Node. Either way, CI would download a browser, and the frontend's rule against adding a test library would need revisiting. Keycloak only sends browsers back to `http://localhost:8080`, so the node would need that port, or the test's realm another redirect.
+
+### #119. Investigations that read the topics when asked
+
+**Proposed** · Back office, operations
+
+The back office finds records by correlation ID or actor in a copy of every topic that [IndexedRecords](commerce-infrastructure/src/main/kotlin/io/dfox/commerce/infrastructure/backoffice/IndexedRecords.kt) keeps in OpenSearch. That copy is made all the time, for something that's used now and then: support looking into what happened to a shopper who wrote in, or a bug someone reported, and forensics after the fact. Neither needs an answer within milliseconds, and keeping the copy costs every request (#118), as well as the code that builds it again when OpenSearch loses it.
+
+The topics already hold everything, and the event topics keep it forever. Each record carries its correlation ID and actor in its headers, so a scan can skip a record without reading its body, and Kafka can find where a time starts in each partition, so a window such as "last Tuesday afternoon" reads only that part. Reading the log again to answer a question is also what event sourcing is meant to make possible, which suits the teaching.
+
+So an admin would ask for an investigation: an actor or a correlation ID, and optionally a time window. The request is published as `InvestigationRequested`, with who asked, which is itself a record worth having for forensics. One node takes it, through a consumer group as the sweeps do, scans the topics, writes the records it found as a report to SeaweedFS, since a report can be too large for a topic, and publishes `InvestigationCompleted` with the report's ID, or `InvestigationFailed`. The back office lists investigations with their state and opens a finished report. Reports would expire after a while, so they don't become a lasting copy of the topics.
+
+What it gives up:
+
+- **Each step waits.** Support moves from a shopper's requests to one of them and back, and every new question is a new scan. A report for an actor could show everything under the correlation IDs it found, which answers most of what comes next.
+- **The operations topic keeps 7 days.** The index keeps errors beyond that, since it never removes anything, but a scan only finds what the topic still holds.
+- **A scan competes with the shop** while it runs. Running one at a time, or reading at a capped rate, keeps that small.
+
+A smaller index of only correlation IDs, actors, times and places would answer faster, but would bring back a cost on every record and the code for building it again.
+
+If it's built, `IndexedRecords`, the OpenSearch record index and its build would go, and so would #118.
+
+**To decide.** How long the operations topic keeps its records, now that it would be the only copy. Whether the records page goes now or once investigations replace it.
+
+**Decisions.** *2026-12-03: proposed by the user, to replace keeping a searchable copy of every record.*
 
 ## Out of scope
 
@@ -290,6 +314,24 @@ Losing it mustn't fail a request, so `TopicServiceLog` catches the failure. This
 A malformed ID or body gets its 400 before any service runs. Ktor logs its own errors.
 
 ### Performance and cluster
+
+#### #118. A consumer group commits every record on its own
+
+**Open** · Performance, messaging
+
+`KafkaEventLog`'s consumer commits the group's place with `commitSync` each time a record is acknowledged, which is a round trip to Kafka for every record. That's fine for a subscription, which reads only the topics it reacts to. But the logger and the [index of records](docs/design/processes.md#finding-what-a-request-did) read every topic, so between them they commit twice for every record the shop writes. In a heavy run of `./bench.sh` on 2026-12-03, the logger committed about 254,000 times and the indexer about 236,000, while all the subscriptions together committed fewer than 50,000.
+
+The index of records made every request slower when it arrived in `d5ae267`. Benchmarking each step of the identity work found that sessions, sign-in, the actor on every record and removing anonymous shoppers cost little, and the index cost the rest. The indexer then wrote a bulk request to OpenSearch for whatever each poll returned, which under load was a few records. Making it wait a second after each batch recovered most of the cost, in two rounds each:
+
+| Setting | All requests, p50 / p95 | Completing, p50 / p95 | Save p95 | Servers' CPU |
+|---|---|---|---|---|
+| Before the index (`d2328e6`, an earlier run) | 18 to 19 / 173 to 179 ms | 164 to 168 / 238 to 253 ms | 41 to 43 ms | 2.2 to 2.3 cores |
+| The index writing every poll (`2cca51e`) | 31 to 33 / 271 to 301 ms | 253 to 281 / 402 to 426 ms | 62 to 67 ms | 2.7 to 2.8 |
+| The index gathering for a second | 21 to 22 / 203 to 208 ms | 187 to 196 / 290 to 309 ms | 48 to 50 ms | 2.4 to 2.5 |
+
+What's left is still slower than before the index, and the commits look like the likeliest cause, since saves, which wait on Kafka, are still slower too *(inferred: not measured on their own)*.
+
+**Direction.** Let a consumer acknowledge a run of records at once, such as everything up to a record in its partition, and commit once for it. That's a change to `EventConsumer`, so `EventLogContract` would need a rule for it. The logger and the indexer would acknowledge each partition's list once it's handled. If [#119](#119-investigations-that-read-the-topics-when-asked) replaces the index, only the logger's commits are left.
 
 #### #78. The sales report's lag leaves out what Streams has buffered
 
