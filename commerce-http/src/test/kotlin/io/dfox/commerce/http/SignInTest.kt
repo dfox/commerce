@@ -1,5 +1,6 @@
 package io.dfox.commerce.http
 
+import io.dfox.commerce.domain.sales.shopper.CartNotWaiting
 import io.dfox.commerce.service.MessagingStatus
 import kotlin.uuid.Uuid
 import io.ktor.http.Cookie
@@ -382,8 +383,12 @@ class SignInTest {
     }
 
     @Test
-    fun `a visitor with no cart, or a shopper signed in already, signs in without moving a cart`() = signInTest {
-        val sessions = listOf(null, shopperCookie(ShopperId.random(), at + 1.hours, signedIn = true))
+    fun `a visitor with no cart, a shopper signed in already, or one whose session is the account's, signs in without moving a cart`() = signInTest {
+        val sessions = listOf(
+            null,
+            shopperCookie(ShopperId.random(), at + 1.hours, signedIn = true),
+            shopperCookie(account, at + 1.hours)
+        )
 
         for (cookie in sessions) {
             val response = signInFromShop(if (cookie == null) browser() else browserWith(cookie))
@@ -403,14 +408,20 @@ class SignInTest {
 
     @Test
     fun `a sign-in whose cart changed while the shopper signed in is refused, and leaves them anonymous`() = signInTest {
-        val anonymous = ShopperId.random()
-        coEvery { services.cartService.moveCart(anonymous, account) } returns
-            Err(CartServiceError.CartRefused(CartVersionConflict(CartId.random(), 2, 2)))
+        val refusals = listOf(
+            CartServiceError.CartRefused(CartVersionConflict(CartId.random(), 2, 2)),
+            CartServiceError.ShopperRefused(CartNotWaiting(CartId.random()))
+        )
 
-        val response = signInFromShop(browserWith(shopperCookie(anonymous, at + 1.hours)))
+        for (refusal in refusals) {
+            val anonymous = ShopperId.random()
+            coEvery { services.cartService.moveCart(anonymous, account) } returns Err(refusal)
 
-        assertEquals(HttpStatusCode.Conflict, response.status)
-        assertEquals(ShopperSession(anonymous, at + Cart.EXPIRES_AFTER), shopperSessionSetBy(response))
+            val response = signInFromShop(browserWith(shopperCookie(anonymous, at + 1.hours)))
+
+            assertEquals(HttpStatusCode.Conflict, response.status, refusal.toString())
+            assertEquals(ShopperSession(anonymous, at + Cart.EXPIRES_AFTER), shopperSessionSetBy(response))
+        }
     }
 
     @Test

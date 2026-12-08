@@ -3,6 +3,7 @@ package io.dfox.commerce.infrastructure.search
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -127,6 +128,12 @@ abstract class RecordIndexContract {
 
         assertEquals(RecordPage(emptyList(), next = null), page)
         assertEquals(emptyList(), idsFor("no-such-request"))
+    }
+
+    @Test
+    fun `a page that can't hold a record is a bug`() = runBlocking {
+        val _ = assertFailsWith<IllegalArgumentException> { index.findByCorrelationId(REQUEST, after = null, limit = 0) }
+        val _ = assertFailsWith<IllegalArgumentException> { index.findByActor(SHOPPER, after = null, limit = 0) }
     }
 
     @Test

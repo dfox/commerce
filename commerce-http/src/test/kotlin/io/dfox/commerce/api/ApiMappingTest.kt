@@ -39,6 +39,7 @@ import io.dfox.commerce.domain.operations.deadletter.DeadLetterId
 import io.dfox.commerce.service.reporting.ProductSalesCursor
 import io.dfox.commerce.service.backoffice.ProductHistoryCursor
 import io.dfox.commerce.service.backoffice.EntityHistoryCursor
+import io.dfox.commerce.service.backoffice.RecordCursor
 import io.dfox.commerce.validation.DuplicateKey as DomainDuplicateKey
 import io.dfox.commerce.validation.MalformedLanguageTag as DomainMalformedLanguageTag
 import io.dfox.commerce.validation.MaxDecimalPlacesExceeded as DomainMaxDecimalPlacesExceeded
@@ -253,6 +254,9 @@ class ApiMappingTest {
         assertEquals(sales, productSalesCursor(sales.toApi()))
         assertEquals(ProductHistoryCursor(4), productHistoryCursor(ProductHistoryCursor(4).toApi()))
         assertEquals(EntityHistoryCursor(7), entityHistoryCursor(EntityHistoryCursor(7).toApi()))
+        // A record's ID is the log's own, which isn't a UUID
+        val record = RecordCursor(Instant.parse("2026-01-01T12:00:00.5Z"), "carts-0-17")
+        assertEquals(record, recordCursor(record.toApi()))
     }
 
     @Test
@@ -266,6 +270,7 @@ class ApiMappingTest {
             assertNull(productSalesCursor(cursor), cursor)
             assertNull(productHistoryCursor(cursor), cursor)
             assertNull(entityHistoryCursor(cursor), cursor)
+            assertNull(recordCursor(cursor), cursor)
         }
     }
 
@@ -280,6 +285,7 @@ class ApiMappingTest {
         assertNull(deadLetterCursor(encode("2026-01-01T12:00:00Z not-an-id")))
         assertNull(productSalesCursor(encode("three $id")))
         assertNull(productSalesCursor(encode("3 not-an-id")))
+        assertNull(recordCursor(encode("yesterday carts-0-17")))
     }
 
     @Test
