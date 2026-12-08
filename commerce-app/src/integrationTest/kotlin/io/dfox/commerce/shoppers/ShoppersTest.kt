@@ -11,9 +11,10 @@ import io.dfox.commerce.http.configureRouting
 import io.dfox.commerce.http.configureSerialization
 import io.dfox.commerce.seeded
 import com.github.michaelbull.result.unwrap
-import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.TestApplication
 import io.ktor.server.testing.testApplication
 import kotlin.test.Test
+import kotlinx.coroutines.runBlocking
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -26,36 +27,47 @@ class ShoppersTest {
     @AfterTest
     fun closeServers() = servers.close()
 
-    /** Runs [settings]' shoppers against the seeded shop, in this process, and returns what they did */
-    private fun shop(settings: Settings, check: (RunSummary, List<String>) -> Unit) = testApplication {
+    /**
+     * Runs [settings]' shoppers against the seeded shop, in this process, and returns what they did.
+     * It runs in [runBlocking] rather than [testApplication], whose runTest gives up after a minute of
+     * its own, which a run on a busy CI runner can take.
+     */
+    private fun shop(settings: Settings, check: (RunSummary, List<String>) -> Unit) = runBlocking {
         val dependencies = servers.dependencies().seeded()
-        application {
-            configureSerialization()
-            val _ = dependencies.messaging.launchIn(this)
-            configureRouting(
-                cartService = dependencies.cartService,
-                checkoutService = dependencies.checkoutService,
-                adminService = dependencies.adminService,
-                returnService = dependencies.returnService,
-                deadLetterService = dependencies.deadLetterService,
-                entityHistoryService = dependencies.entityHistoryService,
-                recordService = dependencies.recordService,
-                photoService = dependencies.photoService,
-                showcaseService = dependencies.showcaseService,
-                productFamilyService = dependencies.productFamilyService,
-                eventFeed = dependencies.eventFeed,
-                sessionKey = testSessionKey,
-                keycloak = TestRealm.keycloak(),
-                shopUrl = "http://localhost"
-            )
+        val shop = TestApplication {
+            application {
+                configureSerialization()
+                val _ = dependencies.messaging.launchIn(this)
+                configureRouting(
+                    cartService = dependencies.cartService,
+                    checkoutService = dependencies.checkoutService,
+                    adminService = dependencies.adminService,
+                    returnService = dependencies.returnService,
+                    deadLetterService = dependencies.deadLetterService,
+                    entityHistoryService = dependencies.entityHistoryService,
+                    recordService = dependencies.recordService,
+                    photoService = dependencies.photoService,
+                    showcaseService = dependencies.showcaseService,
+                    productFamilyService = dependencies.productFamilyService,
+                    eventFeed = dependencies.eventFeed,
+                    sessionKey = testSessionKey,
+                    keycloak = TestRealm.keycloak(),
+                    shopUrl = "http://localhost"
+                )
+            }
         }
-        val lines = mutableListOf<String>()
-        val summary = Simulation(settings, client(), adminToken = { TestRealm.token() }, out = { line -> synchronized(lines) { lines.add(line) } }, reportEvery = 1.seconds, adminEvery = 100.milliseconds)
-            .run()
-        check(summary.unwrap(), lines)
+        try {
+            shop.start()
+            val lines = mutableListOf<String>()
+            val client = shop.createClient { expectSuccess = false }
+            val summary = Simulation(settings, client, adminToken = { TestRealm.token() }, out = { line -> synchronized(lines) { lines.add(line) } }, reportEvery = 1.seconds, adminEvery = 100.milliseconds)
+                .run()
+            check(summary.unwrap(), lines)
+        }
+        finally {
+            shop.stop()
+        }
     }
-
-    private fun ApplicationTestBuilder.client() = createClient { expectSuccess = false }
 
     private fun settings(rates: List<Double> = listOf(30.0), admin: Boolean = true) =
         Settings(
