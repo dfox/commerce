@@ -347,7 +347,6 @@ The dashboard's and `bench.sh`'s `sales-lag` is Kafka Streams' own lag for the s
 
 **Direction.** The report already records, in its store, the offset of the last record it counted in each partition of sales' log, which a rebuild compares with the log's ends. A gauge could do the same, asking for the ends as it's read. Commit markers take offsets that are never counted, so it needs the same care with the last offset that `awaitCaughtUp` takes.
 
-
 #### #30. Several servers can run, with some limits
 
 **Accepted** · Cluster
@@ -443,18 +442,6 @@ The shop's list, the cart and the admin's product list show each product's photo
 The cart and availability only refresh after the user's own actions or on page load, although the SSE stream carries what's needed. Notices pushed to shoppers are out of scope (#5). Whether reloading what's on the page, when an event about it arrives, counts as one is for the user to say.
 
 ### Code conventions
-
-#### #124. `RecordView` holds the record as JSON
-
-**To confirm** · Back office
-
-`commerce-core/CLAUDE.md` says a view holds domain values and never a wire format, but `RecordView.details` is the record as JSON, as the log writes it, and `level` is a log level's name. It may be on purpose, since a record can be any event from any topic and the back office only shows it *(inferred)*. If so, the rule should say so. If not, the view could hold the record and let the HTTP mapping write the JSON.
-
-#### #125. `RecordService` takes no service log or clock
-
-**To confirm** · Back office
-
-Every other service takes a `serviceLog` and a `clock`, as `commerce-core/CLAUDE.md` says a service does. `RecordService` takes only its `Records`, perhaps because it only reads and has nothing to refuse *(inferred)*. Either it should take them like the others, or the rule should say when a service doesn't need them.
 
 #### #126. Some calls with more than 3 arguments don't name them
 
