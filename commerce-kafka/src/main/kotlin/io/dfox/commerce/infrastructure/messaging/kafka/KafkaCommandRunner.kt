@@ -7,6 +7,7 @@ import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.AdminClientConfig
 import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.consumer.ConsumerConfig
+import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerConfig
@@ -47,7 +48,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Runs the aggregates' topology on Kafka Streams, as each node does. Every node runs the same
@@ -150,7 +151,10 @@ internal class KafkaCommandRunner(
             headers.forEach { (header, text) -> val _ = written.add(header, text.toByteArray()) }
             val command = ProducerRecord(AggregatesTopology.commandsTopic(config.prefix, name), null, key, value, written)
             withContext(Dispatchers.IO) { val _ = producer.send(command).get() }
-            return withTimeout(waitLimit) { reply.await() }
+            // A timeout is a cancellation, which every loop passes on as being stopped, so one late
+            // reply would end the subscription that waited for it
+            return withTimeoutOrNull(waitLimit) { reply.await() }
+                ?: throw IllegalStateException("No reply to a command for $name $key within $waitLimit")
         } finally {
             val _ = waiting.remove(request)
         }
@@ -166,18 +170,37 @@ internal class KafkaCommandRunner(
                 .enableStaleStores()
         )
 
-    /** Hands each reply to the command waiting for it, if it's on this node, until the node stops */
+    /**
+     * Hands each reply to the command waiting for it, if it's on this node, until the node stops.
+     * Every save on the node waits on this loop, so it carries on past a poll that fails, after a
+     * pause. Nothing here can report it, but a save that waits meanwhile fails on its own, which
+     * its caller reports.
+     */
     private suspend fun readReplies() {
         try {
             while (currentCoroutineContext().isActive) {
-                replies.poll(POLL_WAIT).forEach { record ->
-                    val _ = waiting[record.key()]?.complete(CommandReply.parse(String(record.value())))
+                try {
+                    replies.poll(POLL_WAIT).forEach { record -> hand(record) }
+                } catch (e: WakeupException) {
+                    throw e
+                } catch (_: Exception) {
+                    delay(FAILED_POLL_PAUSE)
                 }
             }
         } catch (_: WakeupException) {
             // Closing wakes the consumer, which is how it stops
         } finally {
             replies.close()
+        }
+    }
+
+    /** Hands [record] to the command waiting for it, or fails the command with why it can't be read */
+    private fun hand(record: ConsumerRecord<String, ByteArray>) {
+        val command = waiting[record.key()] ?: return
+        val _ = try {
+            command.complete(CommandReply.parse(String(record.value())))
+        } catch (e: Exception) {
+            command.completeExceptionally(IllegalStateException("The reply to a command can't be read: ${e.message}", e))
         }
     }
 
@@ -257,6 +280,9 @@ internal class KafkaCommandRunner(
         val SESSION_TIMEOUT = 10.seconds
         val HEARTBEAT_INTERVAL = 3.seconds
         val CHECK_EVERY = 10.milliseconds
+
+        // Long enough not to spin on a broker that's down, short against a save's wait for its reply
+        val FAILED_POLL_PAUSE = 1.seconds
         val POLL_WAIT: JavaDuration = JavaDuration.ofMillis(100)
         val CLOSE_WAIT: JavaDuration = JavaDuration.ofSeconds(30)
     }

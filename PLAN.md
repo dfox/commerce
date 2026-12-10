@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#145**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#163**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -61,6 +61,21 @@ The code reviews of 2026-12-10 found the bugs below, which are being fixed in th
 - [x] #133 The build clears each batch after handing it to the index
 - [x] #132 A record's time is the command's, not when the log took it
 - [x] #141 A cart event's SSE ID doesn't name its stream
+- [x] #146 A save whose reply is late ends the subscription that made it
+- [x] #149 If the replies loop fails once, every save on the node times out
+- [ ] #145 A sales rebuild on a real broker never finishes
+- [ ] #147 A rebuild that fails leaves its new generation running
+- [ ] #148 One error stops a node following newer sales report generations
+- [ ] #154 The entity log asks for a version again and again while it fails
+- [ ] #155 Removing a cart item drops keyboard focus to the top of the page
+- [ ] #156 A slow reload can show an older read over a newer one
+- [ ] #157 A page turned while an action runs is turned back when it finishes
+- [ ] #158 One failed refresh stops the orders table following a return
+- [ ] #159 The records list can mix up two records written at once
+- [ ] #150 Consumer backlogs are wrong for a group that reads several topics
+- [ ] #151 Closing a log while something reads it can throw
+- [ ] #160 A photo picked while an action runs is ignored, and can't be picked again
+- [ ] #161 The product form fills itself from the update's answer
 - [ ] #128, #130 and #134, once #119 is decided
 
 ## Planned and proposed
@@ -226,6 +241,46 @@ The sweep only reads reservations that are holding or held, so one recorded as r
 There's no inspection step.
 
 ### Messaging and choreography
+
+#### #145. A sales rebuild on a real broker never finishes
+
+**Open** · Reporting, Kafka
+
+`StreamsProductSalesReport.rebuild` waits until the new generation's report has reached each partition's end offset less one. But sales' records are written by the aggregates' topology inside a transaction, so the last offset in each partition is the transaction's commit marker, not a record, and the newest record the report can reach is two before the end. So a rebuild waits out its 5 minutes and throws, unless a new sale happens to arrive in every partition meanwhile. The tests don't catch it, since they publish sales without a transaction.
+
+**Direction.** Count a partition as caught up when nothing committed is left after the report's place, such as by asking a `read_committed` consumer where its end is, and test with sales written in a transaction.
+
+#### #147. A rebuild that fails leaves its new generation running
+
+**Open** · Reporting, Kafka
+
+If `rebuild` throws after opening the next generation, as #145 makes it do, that generation's `KafkaStreams` is never closed, and keeps its threads, its metrics and the lock on its state directory. Trying again opens the same generation number, so a second `KafkaStreams` with the same application ID starts against the same directory and fails to lock it, or rebalances against its twin.
+
+**Direction.** Close the generation when the rebuild fails, and when `follow` fails to open one.
+
+#### #148. One error stops a node following newer sales report generations
+
+**Open** · Reporting, Kafka
+
+`start` launches a loop that follows the generation topic, with no error handling. If `latestGeneration()` throws, such as on a broker blip, or opening the new generation times out, the loop ends, and the node keeps serving the old generation's totals after the other nodes have moved on.
+
+**Direction.** Run each step with `keepRunning`, as the subscriptions do, reporting what fails.
+
+#### #150. Consumer backlogs are wrong for a group that reads several topics
+
+**Open** · Kafka, telemetry
+
+The `commerce.consumer.backlog` gauge is tagged with the group and the partition, but not the topic, and the logger and the record index each read every topic as one group. So the gauges for the same partition of different topics share an ID, Micrometer keeps only the first, and revoking one topic's partition removes the gauge for all of them. The dashboard can show no backlog while records pile up.
+
+**Direction.** Tag the gauge with the log's name.
+
+#### #151. Closing a log while something reads it can throw
+
+**Open** · Kafka
+
+`KafkaEventLog.close` says it closes the reader it keeps once nothing is reading, but it closes it at once, without taking the `reading` lock. A `readAll` still running on another thread, as during shutdown, is then using a consumer that's being closed, which Kafka refuses with `ConcurrentModificationException`, so `close` stops part way and leaves the other logs open.
+
+**Direction.** Take the lock before closing the reader, or make the KDoc say what it does.
 
 #### #66. The log and the search index each have one implementation behind a port
 
@@ -466,6 +521,70 @@ Once on 2026-11-30, the shop's products failed to load while the cart was still 
 
 **Direction.** Wait for it to happen again and read the status. A list that offered to try again, beside its error, would cover any cause without retrying an error that won't go away.
 
+#### #154. The entity log asks for a version again and again while it fails
+
+**Open** · Frontend
+
+`EntityLogApp` builds its target from the URL on every render, and `VersionPanel` loads a version with that target in `useLoad`'s dependencies. When the load fails, its error band re-renders the page, the new target object runs the load again, and it fails again, with no pause, for as long as the failure lasts. Even when nothing fails, showing or dismissing any error band loads the version again.
+
+**Direction.** Depend on the target's kind and ID rather than the object, or make the target once.
+
+#### #155. Removing a cart item drops keyboard focus to the top of the page
+
+**Open** · Frontend, accessibility
+
+`CartItems` moves focus after an item is removed, or its changes notice dismissed, with effects that run when `items` changes. But `CartPage` passes a new array on every render, so the render that starts the action runs them while the item is still there, which clears what they were waiting for. When the reloaded cart arrives, the focused button has gone and focus falls to the document, so a keyboard or screen-reader user loses their place.
+
+**Direction.** Clear each ref only once its item has gone or its changes are cleared, or depend on something stable, such as the product IDs.
+
+#### #156. A slow reload can show an older read over a newer one
+
+**Open** · Frontend
+
+`useLoad.reload` shows whatever its load returns, without checking that it's still the latest, and the load comes from the render the action started in. So in the admin, an admin who saves product A and then picks product B can have A's reload arrive after B's load, and the edit panel goes blank until something else reloads it. `useShopperCart.reload` has the same problem.
+
+**Direction.** Number the reads, as `usePagedList` does, and drop any that isn't the latest.
+
+#### #157. A page turned while an action runs is turned back when it finishes
+
+**Open** · Frontend
+
+`usePages` and `usePagedList` reload with the pages they had when the action started, and the pager and "Show more" aren't disabled while an action runs. So an admin who starts a search rebuild and turns to page 2 is sent back to page 1 when it finishes, and a page added to the dead letters with "Show more" during a replay goes away.
+
+**Direction.** Read the current pages when the reload runs, such as from a ref, or disable paging while an action runs.
+
+#### #158. One failed refresh stops the orders table following a return
+
+**Open** · Frontend
+
+While a return is in progress, `OrdersTable` reloads every second, from an effect that runs when the list changes. A reload that fails leaves the list as it was, so the effect doesn't run again and no more reloads are set. The return then shows as started after it's been restocked and refunded, until the admin does something else.
+
+**Direction.** Set the next reload when one fails too, or reload on an interval while anything is unfinished.
+
+#### #159. The records list can mix up two records written at once
+
+**Open** · Frontend, back office
+
+Each row of `RecordList` is keyed by its topic, time, key and type, which two records can share, such as the same refusal recorded twice for one aggregate in a millisecond. React then warns of duplicate keys, and after a reload one row can show the other's content, or its open details can move to the wrong record.
+
+**Direction.** Key rows by something the server makes unique, such as the record's ID in the index, which `TopicRecord` would need to carry.
+
+#### #160. A photo picked while an action runs is ignored, and can't be picked again
+
+**Open** · Frontend
+
+The photo input is only marked disabled while an action runs, so its picker still opens. `PhotoControls` then skips the upload without clearing the input or saying why, and picking the same file again later fires no change, so the photo still isn't added.
+
+**Direction.** Clear the input when the pick is skipped, and say that another change is saving.
+
+#### #161. The product form fills itself from the update's answer
+
+**Open** · Frontend
+
+`ProductForm.save` loads the form from what `updateProduct` answered, where the frontend's rule is to ignore what a change answers and reload from the server. It works today, since the answer is the product, but it's the one place that trusts an answer.
+
+**Direction.** Fill the form from the product the page reloads after the save.
+
 #### #82. A photo that's uploaded but never added stays in the store
 
 **Open** · Catalog
@@ -539,6 +658,24 @@ As in #126: `RecordedEvent` in `RecordedEvent.kt`, `Record` in `Record.kt`, the 
 **Open** · API
 
 "Any entity's events, newest first, and the entity as it was at each of them" is above the `/admin/showcases/{name}/products` routes, but it describes `/admin/entities/{kind}/{id}`, further down.
+
+#### #152. The aggregates' specs put `else` on the brace's line
+
+**Open** · Kafka
+
+As in #127, in `ProductSpec`, `AttributeSpec`, `ProductFamilySpec`, `ShowcaseSpec`, `CheckoutSpec`, `OrderSpec` and `ReservationSpec` (twice).
+
+#### #153. Calls in the topologies with more than 3 arguments don't name them
+
+**Open** · Kafka
+
+As in #126: the `write` calls in `PaymentCallsTopology` and in `AggregatesTopology`'s remove and save, and `addCommands` in `AggregatesTopology.add`.
+
+#### #162. Some elements have two Tailwind classes for the same property
+
+**Open** · Frontend
+
+The frontend's rule is never to give an element two classes that set the same property, since which wins doesn't follow the order they're written. The changes notice in `CartItems` and `NewerVersionNotice` use `border-x-0 border-y-0 border-l-2`. `HEADING` has `m-0`, and legends add `mb-3` to it in `AddVariant`, `AttributeFields`, `FamilyText` and `AttributePicker`. `CartPage`, `ShowMore` and `RecordList` write `m-0` with a margin for one side.
 
 ### Build
 

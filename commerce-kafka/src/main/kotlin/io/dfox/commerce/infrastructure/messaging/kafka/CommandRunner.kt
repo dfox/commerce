@@ -24,6 +24,7 @@ internal interface CommandRunner : AutoCloseable {
      * @param value the command
      * @param headers the record's headers, such as its correlation ID
      * @return the reply
+     * @throws IllegalStateException if no reply comes in time
      */
     suspend fun send(name: String, key: String, value: ByteArray, headers: List<Pair<String, String>>): CommandReply
 
