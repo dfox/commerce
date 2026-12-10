@@ -6,6 +6,8 @@ import io.dfox.commerce.infrastructure.search.SearchIndexContract
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -14,6 +16,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.uuid.Uuid
 
 /** The index on a real OpenSearch, held to the contract every index must keep */
@@ -40,6 +43,48 @@ class OpenSearchIndexTest : SearchIndexContract() {
 
         assertEquals(listOf("1"), again.find("floor", BY_NAME, after = null, limit = 10).ids)
         assertEquals(emptyList(), again.find("desk", BY_NAME, after = null, limit = 10).ids)
+    }
+
+    @Test
+    fun `an index that's there gains a new order when a server starts using it, and isn't built any more`() = runBlocking {
+        val name = "test-${Uuid.random()}"
+        val first = openSearch(setOf(BY_NAME), name)
+        first.put(lamp("1", mapOf(BY_NAME to "a")))
+        first.markBuilt()
+
+        // As after a deploy that adds an order, with the index already there
+        val again = openSearch(setOf(BY_NAME, BY_PRICE), name)
+        again.put(lamp("2", mapOf(BY_NAME to "b", BY_PRICE to "a")))
+        again.refresh()
+
+        assertEquals(listOf("2", "1"), again.find("", BY_PRICE, after = null, limit = 10).ids)
+        // The first document has no key for the new order until the index is built again
+        assertFalse(again.isBuilt())
+    }
+
+    @Test
+    fun `an index that's there with every order stays built when a server starts using it`() = runBlocking {
+        val name = "test-${Uuid.random()}"
+        openSearch(setOf(BY_NAME, BY_PRICE), name).markBuilt()
+
+        assertTrue(openSearch(setOf(BY_NAME, BY_PRICE), name).isBuilt())
+    }
+
+    @Test
+    fun `an index that OpenSearch loses is made again with its own mapping, and isn't built`() = runBlocking {
+        val name = "test-${Uuid.random()}"
+        val index = openSearch(setOf(BY_NAME, BY_PRICE), name)
+        index.put(lamp("1", mapOf(BY_NAME to "a", BY_PRICE to "a")))
+        index.markBuilt()
+
+        // As when OpenSearch restarts without its storage while the server runs
+        assertEquals(200, sendToOpenSearch("DELETE", "/$name").statusCode())
+        index.put(lamp("2", mapOf(BY_NAME to "b", BY_PRICE to "b")))
+        index.refresh()
+
+        // A guessed mapping would make the sort keys text, which can't be sorted on, so finding would fail
+        assertEquals(listOf("2"), index.find("", BY_NAME, after = null, limit = 10).ids)
+        assertFalse(index.isBuilt())
     }
 
     @Test
@@ -91,21 +136,65 @@ class OpenSearchIndexTest : SearchIndexContract() {
     }
 
     @Test
+    fun `an OpenSearch too busy to say whether the index is there fails the request with what it answered`() = runBlocking {
+        // A stand-in for an OpenSearch that takes everything with an empty answer until it's busy, which a
+        // real one can't be made to be on cue
+        var busy = false
+        val server = HttpServer.create(InetSocketAddress("localhost", 0), 0)
+        server.createContext("/") { exchange ->
+            if (busy) {
+                exchange.sendResponseHeaders(503, -1)
+            }
+            else {
+                val body = "{}".toByteArray()
+                exchange.sendResponseHeaders(200, if (exchange.requestMethod == "HEAD") -1 else body.size.toLong())
+                if (exchange.requestMethod != "HEAD") {
+                    exchange.responseBody.use { it.write(body) }
+                }
+            }
+            exchange.close()
+        }
+        server.start()
+        try {
+            val index = OpenSearchIndex(OpenSearchConfig("http://localhost:${server.address.port}", index = "busy"), setOf(BY_NAME)).also { indexes.add(it) }
+            // The first use makes the index without asking whether it's there
+            val _ = index.find("", BY_NAME, after = null, limit = 10)
+            busy = true
+
+            val error = assertFailsWith<IllegalStateException> { index.find("", BY_NAME, after = null, limit = 10) }
+
+            assertEquals("OpenSearch answered HEAD http://localhost:${server.address.port}/busy with 503", error.message)
+        }
+        finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun `an answer OpenSearch gives as an error fails the request`() = runBlocking {
         val name = "test-${Uuid.random()}"
         val index = openSearch(setOf(BY_NAME, BY_PRICE), name)
         val _ = index.find("", BY_NAME, after = null, limit = 10)
-        // Deleted behind the index's back, which has already made it, so it doesn't make it again
-        val deleted = HttpClient.newHttpClient().send(
-            HttpRequest.newBuilder(URI.create("${OpenSearchTestServer.url}/$name")).DELETE().build(),
-            HttpResponse.BodyHandlers.ofString()
-        )
-        assertEquals(200, deleted.statusCode())
+        // A closed index is still there, so it isn't made again, but OpenSearch refuses to search it
+        assertEquals(200, sendToOpenSearch("POST", "/$name/_close").statusCode())
 
         val error = assertFailsWith<IllegalStateException> { index.find("", BY_NAME, after = null, limit = 10) }
 
         assertTrue(error.message.orEmpty().startsWith("OpenSearch answered POST"), error.message)
     }
+
+    /** A document named "Floor lamp", with [sortKeys] */
+    private fun lamp(id: String, sortKeys: Map<String, String>) =
+        SearchDocument(id = id, version = 0, keywords = emptyList(), text = mapOf(Locale.ENGLISH to listOf("Floor lamp")), sortKeys = sortKeys)
+
+    /** Sends a request to OpenSearch behind the index's back */
+    private fun sendToOpenSearch(method: String, path: String): HttpResponse<String> =
+        HttpClient.newHttpClient().use { client ->
+            client.send(
+                HttpRequest.newBuilder(URI.create(OpenSearchTestServer.url + path)).method(method, HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString()
+            )
+        }
 
     private fun openSearch(sorts: Set<String>, name: String) =
         OpenSearchIndex(OpenSearchConfig(OpenSearchTestServer.url, index = name), sorts).also { indexes.add(it) }

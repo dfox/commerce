@@ -6,8 +6,6 @@ import io.dfox.commerce.domain.catalog.published.PhotoId
 import io.dfox.commerce.domain.catalog.photo.PhotoStore
 import io.dfox.commerce.service.now
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -16,7 +14,8 @@ import kotlin.time.Instant
 
 /**
  * Photos as objects in a bucket on an S3-compatible store, each named by its ID. The bucket is made
- * the first time a photo is saved, by whichever node gets there first.
+ * when a photo is saved and the store says it isn't there, as the first time, or after the store lost
+ * it, by whichever node gets there first.
  *
  * @param config where the store is, how to sign requests to it, and the bucket
  * @param clock the time, which requests are signed at
@@ -32,15 +31,17 @@ class S3PhotoStore(
 
     private val signer = RequestSigner(config.accessKey, config.secretKey, config.region)
 
-    private val creating = Mutex()
-
-    /** Whether the bucket is known to exist, which is only touched under the lock */
-    private var created = false
-
-    /** Puts the photo in the bucket under its ID, making the bucket first if this store hasn't seen it */
+    /** Puts the photo in the bucket under its ID, making the bucket and putting it again if the bucket isn't there */
     override suspend fun save(id: PhotoId, photo: Photo) {
-        ensureCreated()
-        val response = send("PUT", "/$id", photo.bytes(), contentType = photo.type.mediaType)
+        val first = put(id, photo)
+        val response = if (first.statusCode() == 404) {
+            // No bucket, as the first time, or after the store lost it
+            makeBucket()
+            put(id, photo)
+        }
+        else {
+            first
+        }
         if (response.statusCode() != 200) {
             throw IllegalStateException("The store answered PUT $base/$id with ${response.statusCode()}: ${String(response.body())}")
         }
@@ -67,15 +68,16 @@ class S3PhotoStore(
         }
     }
 
-    /** Makes the bucket unless this store has seen it already */
-    private suspend fun ensureCreated() = creating.withLock {
-        if (!created) {
-            val response = send("PUT", "", body = null)
-            // A bucket that's already there, made by another node or an earlier start, answers 409
-            if (response.statusCode() != 200 && response.statusCode() != 409) {
-                throw IllegalStateException("The store answered PUT $base with ${response.statusCode()}: ${String(response.body())}")
-            }
-            created = true
+    /** Puts [photo] in the bucket under [id] */
+    private suspend fun put(id: PhotoId, photo: Photo): HttpResponse<ByteArray> =
+        send("PUT", "/$id", photo.bytes(), contentType = photo.type.mediaType)
+
+    /** Makes the bucket */
+    private suspend fun makeBucket() {
+        val response = send("PUT", "", body = null)
+        // A bucket that's already there, made by another node at the same moment, answers 409
+        if (response.statusCode() != 200 && response.statusCode() != 409) {
+            throw IllegalStateException("The store answered PUT $base with ${response.statusCode()}: ${String(response.body())}")
         }
     }
 

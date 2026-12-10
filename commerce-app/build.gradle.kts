@@ -83,6 +83,9 @@ testing {
                 testTask.configure {
                     // As the application runs, since seeding draws placeholder photos
                     systemProperty("java.awt.headless", "true")
+                    // Every test seeds a shop of its own, drawing a photo for each product, about one
+                    // for each core at once, which Gradle's default 512 MB couldn't always hold
+                    maxHeapSize = "1g"
                     // MetricsTest reads the dashboard and bench.sh from the project, and
                     // KeycloakTestServer the realm file and its theme
                     systemProperty("commerce.rootDir", rootDir.path)

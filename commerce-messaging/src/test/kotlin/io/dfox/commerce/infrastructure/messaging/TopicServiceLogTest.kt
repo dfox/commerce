@@ -2,6 +2,7 @@ package io.dfox.commerce.infrastructure.messaging
 
 import io.dfox.commerce.service.ServiceError
 import io.dfox.commerce.service.ServiceEvent
+import io.dfox.commerce.service.coVerifyCalled
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -22,6 +23,12 @@ class TopicServiceLogTest {
     private data object CartRefused : ServiceError
 
     private data class CartsExpired(override val createdAt: Instant, val expired: Int) : ServiceEvent
+
+    /** An error whose property throws when it's read, as one Jackson can't write does */
+    private class Unwritable : ServiceError {
+        @Suppress("unused")
+        val value: String get() = throw IllegalStateException("Can't be read")
+    }
 
     @Test
     fun `an error or an event is published under its type and its source`() = runBlocking {
@@ -44,6 +51,15 @@ class TopicServiceLogTest {
         serviceLog.recordError(CartRefused)
 
         assertEquals("CartRefused", record.captured.type)
+    }
+
+    @Test
+    fun `a message that can't be written as JSON does not fail what reported it`() = runBlocking {
+        every { operations.name } returns "operations"
+
+        serviceLog.recordError(Unwritable())
+
+        coVerifyCalled(times = 0) { operations.publish(any()) }
     }
 
     @Test

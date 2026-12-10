@@ -70,8 +70,13 @@ object AvroCodec {
      * @return the record, as the generated class that [type] names, or why it can't be read
      */
     fun decode(type: String, bytes: ByteArray): Result<Any, EventDecodeFailed> {
-        val decoder = decoderFor(type)
-            ?: return Err(EventDecodeFailed("Can't be read: unknown type $type"))
+        // A class that fails as it's loaded throws an error rather than an exception, which nothing
+        // that reads a log would catch. A name in the wrong case does, on a filesystem that ignores case.
+        val decoder = try {
+            decoderFor(type)
+        } catch (_: LinkageError) {
+            null
+        } ?: return Err(EventDecodeFailed("Can't be read: unknown type $type"))
         return try {
             Ok(decoder.decode(bytes))
         } catch (e: Exception) {

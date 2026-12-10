@@ -41,7 +41,7 @@ From there it goes the way real shops find it does. A quarter leave with things 
 
 Everyone else pays. Most use `pm_card_visa`. The others pick a failing card at random: one of the four declines, such as `pm_card_chargeDeclinedInsufficientFunds`, which is a 402, or a token the processor doesn't know, which is a 400. The checkout stays active after a decline, so most try another card and some give up. A few click "Pay" twice at once, and a few send it again after it worked, as if the first answer was lost. The shop promises that both of those are one payment, and the script checks that it keeps that promise.
 
-A shopper whose add is refused, which only happens if a product sells out anyway, carries on with the rest of their plan, and one whose checkout is refused leaves. Anything a page would never show, such as a 500 or no answer at all, ends their visit as failed, and the report counts it.
+A shopper whose add is refused, which only happens if a product sells out anyway, carries on with the rest of their plan, and one whose checkout is refused leaves. Anything a page would never show, such as a 500, no answer at all, or a success the shopper can't read, such as a balancer's error page, ends their visit as failed, and the report counts it.
 
 ## Runs that can be repeated
 
@@ -55,7 +55,7 @@ A few requests still depend on the answers. When the admin edits a product that'
 
 An admin works alongside the shoppers. Every 5 seconds they may edit a product, changing its price by up to a tenth or adding "(new)" to its English name. Shoppers who have it in their cart see the change the next time they read it. An edit sends the version the admin read, so one that loses to another change gets a 409, and the admin reads the product again and makes the edit on top of it. All of this puts admin writes on the same products that checkouts are buying, which is a useful load in itself.
 
-The admin's routes need an admin, and a script can't fill in a sign-in form. So the run signs in as the `commerce-shoppers` service account from the realm file, which has the `admin` role, with the client credentials grant: it sends the client's ID and secret to Keycloak and gets an access token back, which it sends as `Authorization: Bearer …` and keeps until shortly before it expires. The run's own requests to the admin's routes, such as stocking up and reading the sales, send it too, so a run needs Keycloak even with `--no-admin`. See [Programs sign in too](../design/identity.md#programs-sign-in-too).
+The admin's routes need an admin, and a script can't fill in a sign-in form. So the run signs in as the `commerce-shoppers` service account from the realm file, which has the `admin` role, with the client credentials grant: it sends the client's ID and secret to Keycloak and gets an access token back, which it sends as `Authorization: Bearer …` and keeps until shortly before it expires. A request's time starts once the token is ready, so a slow Keycloak isn't counted as the shop's time. The run's own requests to the admin's routes, such as stocking up and reading the sales, send it too, so a run needs Keycloak even with `--no-admin`. See [Programs sign in too](../design/identity.md#programs-sign-in-too).
 
 ## Traffic
 

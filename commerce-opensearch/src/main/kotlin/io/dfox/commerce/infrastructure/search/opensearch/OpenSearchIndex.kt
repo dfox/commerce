@@ -37,9 +37,11 @@ import java.util.Locale
  * earlier page gave. The page's place is part of its query, rather than a `search_after`, which
  * can't be relied on with a collapse.
  *
- * The index is made the first time it's used, with a mapping that refuses any field it doesn't
- * list. Its orders are added to the mapping each time, so a new one can be added, though the
- * documents written before it have no key for it until the index is rebuilt.
+ * The index is made whenever it's used and isn't there, as the first time, or after OpenSearch
+ * lost it, with a mapping that refuses any field it doesn't list. Its orders are added to the
+ * mapping when a server starts using it, so a new one can be added. The documents written before it
+ * have no key for it, so adding one takes away the mark that says the index is built, and it's
+ * built again.
  *
  * @param config where OpenSearch is, and the index's name
  * @property sorts the orders the index lists documents in
@@ -55,8 +57,9 @@ class OpenSearchIndex(
 
     private val creating = Mutex()
 
-    /** Whether the index is known to exist, which is only touched under the lock */
-    private var created = false
+    /** Whether this has brought the index's mapping up to date, which is only changed under the lock */
+    @Volatile
+    private var updated = false
 
     /**
      * Writes the documents in one bulk request, each with its version as an external version, so
@@ -159,7 +162,7 @@ class OpenSearchIndex(
                 text,
                 sort,
                 place,
-                wanted,
+                size = wanted,
                 filters
             )
             // With no place, one collapse saw every hit, so it took each group's best
@@ -534,18 +537,36 @@ class OpenSearchIndex(
             valueTransform = { (_, text) -> text }
         ).mapValues { (_, texts) -> texts.flatten() }
 
-    /** Makes the index if it doesn't exist yet, and adds any order its mapping doesn't have */
+    /**
+     * Makes the index, or adds any order its mapping doesn't have, the first time it's used, and
+     * after that makes it again if it isn't there. It asks each time, rather than remembering, since
+     * OpenSearch can lose the index while the server runs, and a write to an index that isn't there
+     * makes one with a mapping OpenSearch guesses, where the sort keys are text that can't be sorted
+     * on. Only making it takes the lock, so a node's requests don't wait for each other's check.
+     * Every request on a node waits for the first use, so none finds the index while it's being made
+     * and searches a shard that isn't ready yet. One that comes while it's made again, after
+     * OpenSearch lost it, can, and fails.
+     */
     private suspend fun ensureCreated() {
+        if (updated && http.exists()) {
+            return
+        }
         creating.withLock {
-            if (!created) {
+            if (!updated || !http.exists()) {
                 create()
-                created = true
+                updated = true
             }
         }
     }
 
-    /** Makes the index, or adds any order its mapping doesn't have if it's there already */
+    /**
+     * Makes the index, or adds any order its mapping doesn't have if it's there already. The
+     * documents already there have no key for a new order, so the index is no longer marked built,
+     * and is built again.
+     */
     private suspend fun create() {
+        val mapped = http.mapping()?.path("properties")?.path("sorts")?.path("properties")
+        val newOrder = mapped != null && sorts.any { sort -> !mapped.has(sort) }
         val keyword = json.createObjectNode().put("type", "keyword")
         val sortFields = json.createObjectNode().apply { sorts.forEach { sort -> set<JsonNode>(sort, keyword) } }
         val properties = json.createObjectNode()
@@ -564,6 +585,9 @@ class OpenSearchIndex(
         // One copy is enough, since the index can be built again from the topic
         val settings = json.createObjectNode().put("number_of_shards", 1).put("number_of_replicas", 0).set<ObjectNode>("analysis", analysis())
         http.create(settings, properties)
+        if (newOrder) {
+            http.mark(BUILT, on = false)
+        }
     }
 
     /**

@@ -29,6 +29,8 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
@@ -38,6 +40,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
@@ -95,9 +98,13 @@ class IndexedRecordsTest {
     }
 
     /** A log named "inventory", whose group hands over each of [polls] in turn and then waits, holding [all] */
-    private fun logOf(vararg polls: List<LogRecord<Any>>, all: List<LogRecord<Any>> = emptyList()): Pair<EventLog<Any>, EventConsumer<Any>> {
+    private fun logOf(vararg polls: List<LogRecord<Any>>, all: List<LogRecord<Any>> = emptyList()): Pair<EventLog<Any>, EventConsumer<Any>> =
+        partitionedLogOf(polls.map { listOf(it) }, all)
+
+    /** A log named "inventory", whose group hands over each of [polls], a list for each partition, in turn and then waits, holding [all] */
+    private fun partitionedLogOf(polls: List<List<List<LogRecord<Any>>>>, all: List<LogRecord<Any>> = emptyList()): Pair<EventLog<Any>, EventConsumer<Any>> {
         val consumer = mockk<EventConsumer<Any>>()
-        val waiting = polls.map { listOf(it) }.toMutableList()
+        val waiting = polls.toMutableList()
         // A poll with nothing to hand over waits, as a real one does, rather than letting a running loop spin
         coEvery { consumer.poll(any(), any()) } coAnswers {
             waiting.removeFirstOrNull() ?: emptyList<List<LogRecord<Any>>>().also { delay(10) }
@@ -178,13 +185,47 @@ class IndexedRecordsTest {
     }
 
     @Test
-    fun `a record that doesn't say when it was written is kept at when it was found`() = runBlocking {
-        val (log, _) = logOf(listOf(record(1).copy(writtenAt = null)))
-        val found = at + 1.minutes
+    fun `a record the index refuses is kept as why, and reported, so the rest are written`() = runBlocking {
+        val refused = record(2)
+        val (log, consumer) = logOf(listOf(record(1), refused, record(3)))
+        // An index that takes anything but the refused record as it was written
+        coEvery { index.putAll(any()) } answers {
+            val batch = firstArg<Collection<RecordDocument>>().toList()
+            if (batch.any { it.id == documentOf(refused).id && it.type != "EventDecodeFailed" }) {
+                throw IllegalStateException("OpenSearch refused records: too long")
+            }
+            written += batch
+        }
 
-        val _ = IndexedRecords(logs = listOf(log), index, serviceLog, clock = { found }).runOnce()
+        val _ = records(log).runOnce()
 
-        assertEquals(found, written.single().single().writtenAt)
+        assertEquals(listOf("StockRestocked", "EventDecodeFailed", "StockRestocked"), written.map { it.single().type })
+        assertTrue(written[1].single().details.contains("Couldn't be indexed: OpenSearch refused records: too long"), written[1].single().details)
+        coVerifyCalled { consumer.acknowledge(refused) }
+        assertEquals("inventory", assertIs<RecordIndexingFailed>(serviceLog.events.single()).log)
+    }
+
+    @Test
+    fun `a write that's cancelled while trying a refused batch one record at a time isn't kept as refused`() = runBlocking {
+        val (log, consumer) = logOf(listOf(record(1)))
+        coEvery { index.putAll(any()) } throws IllegalStateException("OpenSearch refused records") andThenThrows CancellationException("Stopping")
+
+        val _ = assertFailsWith<CancellationException> { records(log).runOnce() }
+
+        coVerifyCalled(times = 2) { index.putAll(any()) }
+        coVerifyCalled(times = 0) { consumer.acknowledge(any()) }
+        assertEquals(emptyList(), serviceLog.events)
+    }
+
+    @Test
+    fun `a record that doesn't say when it was written is kept at the start of time, however often it's written`() = runBlocking {
+        val undated = record(1).copy(writtenAt = null)
+        val (log, _) = logOf(listOf(undated), all = listOf(undated))
+
+        val _ = IndexedRecords(logs = listOf(log), index, serviceLog, clock = { at }).runOnce()
+        val _ = IndexedRecords(logs = listOf(log), index, serviceLog, clock = { at + 1.minutes }).buildIfNew()
+
+        assertEquals(listOf(Instant.fromEpochMilliseconds(0), Instant.fromEpochMilliseconds(0)), written.map { it.single().writtenAt })
     }
 
     @Test
@@ -266,6 +307,27 @@ class IndexedRecordsTest {
     }
 
     @Test
+    fun `when running it waits after a batch from several partitions that filled none of them`() = runBlocking {
+        // More records than a batch holds, but less than a full one from either partition
+        val first = (1L..300L).map { record(it) }
+        val second = (1L..300L).map { record(it).copy(position = PartitionOffset(1, it)) }
+        val (log, _) = partitionedLogOf(listOf(listOf(first, second), listOf(listOf(record(301)))))
+        coEvery { index.isBuilt() } returns true
+
+        val job = records(log, gatherFor = 1.hours).launchIn(this)
+        withTimeout(10.seconds) {
+            while (written.isEmpty()) {
+                delay(10)
+            }
+        }
+        // Long enough for the next batch to have been written, had it not waited
+        delay(200)
+        job.cancel()
+
+        assertEquals(listOf(600), written.map { it.size })
+    }
+
+    @Test
     fun `when running an index that's lost after it was built is built again`() = runBlocking {
         val (log, _) = logOf()
         val built = CompletableDeferred<Unit>()
@@ -307,6 +369,24 @@ class IndexedRecordsTest {
         job.cancel()
 
         assertEquals("build", assertIs<RecordIndexingFailed>(serviceLog.events.single()).log)
+    }
+
+    @Test
+    fun `when running a build that keeps failing is tried less often each time`() = runBlocking {
+        val (log, _) = logOf()
+        val tries = AtomicInteger()
+        coEvery { index.isBuilt() } answers {
+            val _ = tries.incrementAndGet()
+            throw IllegalStateException("OpenSearch is down")
+        }
+
+        val job = records(log).launchIn(this)
+        // At 10, 20, 40, 80 and 160 milliseconds apart, the tries come to six in this time, where
+        // trying every 10 would come to about forty
+        delay(400)
+        job.cancel()
+
+        assertTrue(tries.get() in 2..8, "Tried ${tries.get()} times")
     }
 
     @Test

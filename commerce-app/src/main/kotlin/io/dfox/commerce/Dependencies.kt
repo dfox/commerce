@@ -66,6 +66,7 @@ import io.dfox.commerce.service.backoffice.RecordService
 import com.github.michaelbull.result.get
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -101,6 +102,8 @@ import kotlin.time.Duration.Companion.seconds
  * @param jobInterval how often the reservation expiry and the completion recovery run
  * @param cartExpiryInterval how often the cart expiry runs. A cart only expires after 30 days, so an
  * hour late makes no difference.
+ * @param searchBuildInterval how often the node that sweeps checks that the product search's index
+ * has been built
  * @param meters where the periodic jobs' runs are timed, which records nothing unless main hands in
  * a registry
  */
@@ -127,6 +130,7 @@ class Dependencies(
     val deadLetterRepository: DeadLetterRepository = StreamsDeadLetterRepository(aggregates),
     jobInterval: Duration = 5.seconds,
     cartExpiryInterval: Duration = 1.hours,
+    searchBuildInterval: Duration = 1.minutes,
     meters: MeterRegistry = CompositeMeterRegistry()
 ) {
     /** Inventory's steps across products, which the services share */
@@ -299,6 +303,19 @@ class Dependencies(
         meters = meters
     ) {
         onSweeper { val _ = checkoutService.expireReservations() }
+    }
+
+    /**
+     * Builds the product search again if its index is new, as after OpenSearch lost it while the
+     * nodes ran, on the node that sweeps. Seeding builds it when a node starts.
+     */
+    val searchBuild = PeriodicJob(
+        name = "product-search-build",
+        interval = searchBuildInterval,
+        serviceLog = serviceLog("jobs"),
+        meters = meters
+    ) {
+        onSweeper { productSearch.buildIfNew() }
     }
 
     /**

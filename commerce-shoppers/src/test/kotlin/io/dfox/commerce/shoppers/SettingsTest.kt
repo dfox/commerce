@@ -55,6 +55,10 @@ class SettingsTest {
         assertEquals(InvalidSettings("Unknown option: --fast"), parse("--target", "http://shop", "--fast").getError())
         assertEquals(InvalidSettings("--rate needs a value"), parse("--target", "http://shop", "--rate").getError())
         assertEquals(InvalidSettings("Not a rate: 0"), parse("--target", "http://shop", "--rate", "0").getError())
+        // Kotlin reads "Infinity" as a number, which would add arrivals or wait for good
+        assertEquals(InvalidSettings("Not a rate: Infinity"), parse("--target", "http://shop", "--rate", "Infinity").getError())
+        assertEquals(InvalidSettings("Not a list of rates: 1,Infinity"), parse("--target", "http://shop", "--ramp", "1,Infinity").getError())
+        assertEquals(InvalidSettings("Not a pause: Infinity"), parse("--target", "http://shop", "--pause", "Infinity").getError())
         assertEquals(InvalidSettings("Not a duration: soon"), parse("--target", "http://shop", "--duration", "soon").getError())
         assertEquals(InvalidSettings("Unknown profile: medium"), parse("--target", "http://shop", "--profile", "medium").getError())
         assertEquals(

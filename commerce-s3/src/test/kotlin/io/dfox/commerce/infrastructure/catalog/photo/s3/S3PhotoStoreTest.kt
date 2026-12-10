@@ -104,12 +104,32 @@ class S3PhotoStoreTest {
     }
 
     @Test
+    fun `a bucket the store loses is made again by the next save`() = runBlocking {
+        // A store that has the bucket, until it loses it after the first photo
+        var bucket = true
+        var saved = 0
+        val store = storeAnswering { _, path ->
+            when {
+                path == "/photos" -> (200 to ByteArray(0)).also { bucket = true }
+                !bucket -> 404 to "NoSuchBucket".toByteArray()
+                else -> (200 to ByteArray(0)).also { if (++saved == 1) bucket = false }
+            }
+        }
+        store.save(PhotoId.random(), png)
+
+        store.save(PhotoId.random(), png)
+
+        assertEquals(2, saved)
+    }
+
+    @Test
     fun `a bucket the store won't make fails the save`() = runBlocking {
-        val store = storeAnswering { _, _ -> 500 to "Down".toByteArray() }
+        val store = storeAnswering { _, path -> if (path == "/photos") 500 to "Down".toByteArray() else 404 to "NoSuchBucket".toByteArray() }
 
         val error = assertFailsWith<IllegalStateException> { store.save(PhotoId.random(), png) }
 
-        assertTrue(error.message.orEmpty().startsWith("The store answered PUT"), error.message)
+        assertTrue(error.message.orEmpty().startsWith("The store answered PUT http://localhost"), error.message)
+        assertTrue(error.message.orEmpty().endsWith("/photos with 500: Down"), error.message)
     }
 
     @Test

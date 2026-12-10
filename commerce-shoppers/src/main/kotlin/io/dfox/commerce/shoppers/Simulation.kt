@@ -153,7 +153,7 @@ class Simulation(
                     index += 1
                     val language = if (random.nextDouble() < SPANISH) "es" else "en"
                     val own = Random(settings.seed + index)
-                    add(Arrival(at, language, Plan.draw(own, catalog, language), own))
+                    add(Arrival(at, language, plan = Plan.draw(own, catalog, language), random = own))
                 }
             }
         }
@@ -181,7 +181,12 @@ class Simulation(
         step.forEach { arrival ->
             delay(arrival.at - started.elapsedNow())
             arrived.incrementAndGet()
-            val shopper = Shopper(Shop(client, stats, arrival.language), arrival.plan, arrival.random, settings.pause)
+            val shopper = Shopper(
+                shop = Shop(client, stats, language = arrival.language),
+                plan = arrival.plan,
+                random = arrival.random,
+                pause = settings.pause
+            )
             val _ = scope.launch { visit(shopper) }
         }
         delay(settings.step - started.elapsedNow())

@@ -23,8 +23,8 @@ import kotlin.time.Duration.Companion.seconds
  * choices, although the shop's answers, and so where each journey goes, can still differ
  * @property admin whether an admin edits products during the run
  * @property keycloak the realm the admin gets their token from, with no trailing slash
- * @throws IllegalArgumentException if a rate isn't above 0, [step] isn't positive or [pause] is
- * below 0
+ * @throws IllegalArgumentException if a rate isn't a number above 0, [step] isn't positive or
+ * [pause] isn't a number of at least 0
  */
 data class Settings(
     val target: String,
@@ -36,9 +36,9 @@ data class Settings(
     val keycloak: String = DEFAULT_KEYCLOAK
 ) {
     init {
-        require(rates.isNotEmpty() && rates.all { it > 0 }) { "Every rate must be above 0: $rates" }
+        require(rates.isNotEmpty() && rates.all { it > 0 && it.isFinite() }) { "Every rate must be a number above 0: $rates" }
         require(step.isPositive()) { "A step must last a while: $step" }
-        require(pause >= 0) { "Pauses can't be shorter than none: $pause" }
+        require(pause >= 0 && pause.isFinite()) { "A pause must be a number, and no shorter than none: $pause" }
     }
 
     /** How long shoppers keep arriving */
@@ -117,7 +117,7 @@ data class Settings(
                 combinationOf(options).bind()
                 val duration = options.optionOf("--duration", "Not a duration", ::durationOf).bind()
                 val step = options.optionOf("--step", "Not a duration", ::durationOf).bind()
-                val pause = options.optionOf("--pause", "Not a pause") { it.toDoubleOrNull()?.takeIf { pause -> pause >= 0 } }.bind()
+                val pause = options.optionOf("--pause", "Not a pause") { it.toDoubleOrNull()?.takeIf { pause -> pause >= 0 && pause.isFinite() } }.bind()
                 val seed = options.optionOf("--seed", "Not a seed", String::toLongOrNull).bind()
                 Settings(
                     target = target.trimEnd('/'),
@@ -154,8 +154,8 @@ data class Settings(
             return parts.mapNotNull(::rateOf).takeIf { it.size == parts.size }
         }
 
-        /** The rate in [text], or null if it isn't a number above 0 */
-        private fun rateOf(text: String): Double? = text.toDoubleOrNull()?.takeIf { it > 0 }
+        /** The rate in [text], or null if it isn't a number above 0, which "Infinity" isn't */
+        private fun rateOf(text: String): Double? = text.toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() }
 
         private val VALUED = setOf("--target", "--profile", "--rate", "--duration", "--ramp", "--step", "--pause", "--seed", "--keycloak")
 

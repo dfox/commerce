@@ -82,7 +82,7 @@ Values keep their meaning. IDs use Avro's `uuid` type and times its `timestamp-n
 
 Operations share one schema. `OperationRecord` carries a JSON payload, so a new service error doesn't need a schema change.
 
-Avro only builds classes it trusts when it reads a record, so that bytes from a topic can't name any class they like. `trustEventClasses()` adds the generated package, and `AvroCodec` only loads a class named in a header if it's in that package.
+Avro only builds classes it trusts when it reads a record, so that bytes from a topic can't name any class they like. `trustEventClasses()` adds the generated package, and `AvroCodec` only loads a class named in a header if it's in that package. A class that fails as it's loaded, as one named in the wrong case can on a filesystem that ignores case, such as macOS's, throws an error rather than an exception, which nothing reading a log would catch. So `AvroCodec` takes it as an unknown type too, and the record arrives as one that can't be read rather than stopping whatever reads it.
 
 Every schema an event was ever written with stays readable. The topics keep events for good, so `commerce-avro/src/main/resources/avro-history` holds every released version of each record, one file per record. `./gradlew :commerce-avro:recordSchemas` adds the current ones, and `AvroCodec` reads a record written with any of them as the current class. `SchemaHistoryTest` fails if a schema has changed without being recorded, or if the current schema can't read an earlier version, which is what happens when a field is added without a default.
 

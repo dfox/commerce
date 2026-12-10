@@ -18,8 +18,9 @@ import kotlin.time.Instant
  * place with a `search_after`.
  *
  * Writes don't wait for the index to refresh, which it does every second, so a find sees them
- * within a second unless [refresh] is called. The index is made the first time it's used, with a
- * mapping that refuses any field it doesn't list.
+ * within a second unless [refresh] is called. The index is made whenever it's used and isn't there,
+ * as the first time, or after OpenSearch lost it, with a mapping that refuses any field it doesn't
+ * list.
  *
  * @param config where OpenSearch is, and the index's name, from [OpenSearchConfig.records]
  */
@@ -30,6 +31,10 @@ class OpenSearchRecordIndex(config: OpenSearchConfig) : RecordIndex, AutoCloseab
     private val http = OpenSearchHttp(config.url.trimEnd('/') + "/" + config.records, json)
 
     private val creating = Mutex()
+
+    /** Whether this has brought the index's mapping up to date, which is only changed under the lock */
+    @Volatile
+    private var updated = false
 
     /** Writes the records in one bulk request, each under its ID, so writing one again changes nothing */
     override suspend fun putAll(records: Collection<RecordDocument>) {
@@ -51,11 +56,11 @@ class OpenSearchRecordIndex(config: OpenSearchConfig) : RecordIndex, AutoCloseab
 
     /** Finds the records whose correlation ID is [correlationId], sorted by time and then by ID */
     override suspend fun findByCorrelationId(correlationId: String, after: RecordPlace?, limit: Int): RecordPage =
-        find(CORRELATION_ID, correlationId, ASCENDING, after, limit)
+        find(field = CORRELATION_ID, value = correlationId, order = ASCENDING, after, limit)
 
     /** Finds the records whose actor is [actor], sorted by time and then by ID, newest first */
     override suspend fun findByActor(actor: String, after: RecordPlace?, limit: Int): RecordPage =
-        find(ACTOR, actor, DESCENDING, after, limit)
+        find(field = ACTOR, value = actor, order = DESCENDING, after, limit)
 
     /** Asks OpenSearch to refresh the index now */
     override suspend fun refresh() {
@@ -143,16 +148,23 @@ class OpenSearchRecordIndex(config: OpenSearchConfig) : RecordIndex, AutoCloseab
     private fun JsonNode.textOrNull(): String? = takeUnless { it.isNull || it.isMissingNode }?.asText()
 
     /**
-     * Makes the index if it isn't there. It asks each time, rather than remembering, since
+     * Makes the index, or adds any field its mapping doesn't have, the first time it's used, and
+     * after that makes it again if it isn't there. It asks each time, rather than remembering, since
      * OpenSearch can lose the index while the server runs, and a write to an index that isn't there
-     * makes one with a mapping OpenSearch guesses, where an ID is text that can't be sorted on. One
-     * request at a time asks, so one that finds the index being made waits until its shard is ready,
-     * rather than being told it exists and searching a shard that isn't.
+     * makes one with a mapping OpenSearch guesses, where an ID is text that can't be sorted on. Only
+     * making it takes the lock, so a node's requests don't wait for each other's check. Every request
+     * on a node waits for the first use, so none finds the index while it's being made and searches a
+     * shard that isn't ready yet. One that comes while it's made again, after OpenSearch lost it,
+     * can, and fails.
      */
     private suspend fun ensureCreated() {
+        if (updated && http.exists()) {
+            return
+        }
         creating.withLock {
-            if (!http.exists()) {
+            if (!updated || !http.exists()) {
                 create()
+                updated = true
             }
         }
     }

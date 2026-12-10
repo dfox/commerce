@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.avro
 
+import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.binding
 import com.github.michaelbull.result.mapError
@@ -13,7 +14,6 @@ import io.dfox.commerce.domain.catalog.published.ProductTranslations
 import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseName
 import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
-import java.math.BigDecimal
 import java.util.Currency
 import java.util.Locale
 import java.util.UUID
@@ -72,11 +72,17 @@ internal fun Money.toAvro(): AvroMoney =
 /**
  * Reads an amount, checking it as the domain checks it.
  *
- * @return the amount, or an [EventDecodeFailed] if the domain refuses it
+ * @return the amount, or an [EventDecodeFailed] if it isn't a number, its currency isn't one, or the
+ * domain refuses it
  */
-internal fun AvroMoney.toMoney(): Result<Money, EventDecodeFailed> =
-    Money.of(BigDecimal(amount), Currency.getInstance(currency))
+internal fun AvroMoney.toMoney(): Result<Money, EventDecodeFailed> {
+    val number = amount.toBigDecimalOrNull()
+        ?: return Err(EventDecodeFailed("Invalid money $amount $currency: the amount isn't a number"))
+    val code = Currency.getAvailableCurrencies().find { known -> known.currencyCode == currency }
+        ?: return Err(EventDecodeFailed("Invalid money $amount $currency: no such currency"))
+    return Money.of(number, code)
         .mapError { error -> EventDecodeFailed("Invalid money $amount $currency: $error") }
+}
 
 /**
  * Reads a SKU, checking it as the domain checks it.

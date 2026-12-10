@@ -1,5 +1,6 @@
 package io.dfox.commerce.infrastructure.avro
 
+import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen
@@ -326,7 +327,7 @@ object RemoteAvro {
             )
             is AvroStockAlreadyReturned -> Ok(StockAlreadyReturned(RestockId(record.restockId.toUuid())))
             is AvroReservationNotFound -> Ok(ReservationNotFound(ReservationId(record.reservationId.toUuid())))
-            is AvroReservationClosed -> Ok(ReservationClosed(record.status.toReservationStatus(record.releaseReason)))
+            is AvroReservationClosed -> record.status.toReservationStatus(record.releaseReason).map(::ReservationClosed)
             is AvroReservationBeingBought -> Ok(ReservationBeingBought(ReservationId(record.reservationId.toUuid())))
             is AvroActiveReservationExists -> StoredReservationAvro.fromAvro(record.existing).map(::ActiveReservationExists)
             is AvroReservationAlreadyExists -> Ok(ReservationAlreadyExists(ReservationId(record.reservationId.toUuid())))
@@ -382,12 +383,22 @@ object RemoteAvro {
     private fun toProcessorCall(record: Any): Result<ProcessorCall, EventDecodeFailed> =
         when (record) {
             is AvroAuthorize -> record.amount.toMoney().map { amount ->
-                ProcessorCall.Authorize(amount, PaymentMethod(record.method), record.reference, record.idempotencyKey)
+                ProcessorCall.Authorize(
+                    amount,
+                    method = PaymentMethod(record.method),
+                    reference = record.reference,
+                    idempotencyKey = record.idempotencyKey
+                )
             }
             is AvroCapture -> Ok(ProcessorCall.Capture(record.authorizationId, record.idempotencyKey))
             is AvroVoid -> Ok(ProcessorCall.Void(record.authorizationId, record.idempotencyKey))
             is AvroRefund -> record.amount.toMoney().map { amount ->
-                ProcessorCall.Refund(record.captureId, amount, record.reference, record.idempotencyKey)
+                ProcessorCall.Refund(
+                    captureId = record.captureId,
+                    amount,
+                    reference = record.reference,
+                    idempotencyKey = record.idempotencyKey
+                )
             }
             else -> unknown(record)
         }
@@ -432,15 +443,16 @@ object RemoteAvro {
             is ReservationStatus.Released -> AvroReservationStatus.RELEASED
         }
 
-    private fun AvroReservationStatus.toReservationStatus(reason: AvroReleaseReason?): ReservationStatus =
+    /** The status, or an [EventDecodeFailed] for a released one sent without its reason */
+    private fun AvroReservationStatus.toReservationStatus(reason: AvroReleaseReason?): Result<ReservationStatus, EventDecodeFailed> =
         when (this) {
-            AvroReservationStatus.HOLDING -> ReservationStatus.Holding
-            AvroReservationStatus.ACTIVE -> ReservationStatus.Active
-            AvroReservationStatus.PINNED -> ReservationStatus.Pinned
-            AvroReservationStatus.COMMITTED -> ReservationStatus.Committed
-            AvroReservationStatus.RELEASED -> ReservationStatus.Released(
-                reason?.toReleaseReason() ?: throw IllegalStateException("A released reservation was sent without its reason")
-            )
+            AvroReservationStatus.HOLDING -> Ok(ReservationStatus.Holding)
+            AvroReservationStatus.ACTIVE -> Ok(ReservationStatus.Active)
+            AvroReservationStatus.PINNED -> Ok(ReservationStatus.Pinned)
+            AvroReservationStatus.COMMITTED -> Ok(ReservationStatus.Committed)
+            AvroReservationStatus.RELEASED ->
+                reason?.let { Ok(ReservationStatus.Released(it.toReleaseReason())) }
+                    ?: Err(EventDecodeFailed("A released reservation was sent without its reason"))
         }
 
     private fun ReleaseReason.toAvro(): AvroReleaseReason =

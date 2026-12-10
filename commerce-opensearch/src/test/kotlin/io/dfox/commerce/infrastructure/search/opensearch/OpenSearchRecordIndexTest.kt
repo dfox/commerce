@@ -41,6 +41,28 @@ class OpenSearchRecordIndexTest : RecordIndexContract() {
         )
 
     @Test
+    fun `an index that's there gains the fields it's missing when a server starts using it`() = runBlocking {
+        val name = "test-records-${Uuid.random()}"
+        // As before a deploy that adds fields, with only the ID in the mapping
+        HttpClient.newHttpClient().use { client ->
+            val made = client.send(
+                HttpRequest.newBuilder(URI.create("${OpenSearchTestServer.url}/$name"))
+                    .header("Content-Type", "application/json")
+                    .PUT(HttpRequest.BodyPublishers.ofString("""{"mappings":{"dynamic":"strict","properties":{"id":{"type":"keyword"}}}}"""))
+                    .build(),
+                HttpResponse.BodyHandlers.ofString()
+            )
+            assertEquals(200, made.statusCode(), made.body())
+        }
+        val index = OpenSearchRecordIndex(OpenSearchConfig(OpenSearchTestServer.url, records = name)).also { indexes += it }
+
+        index.putAll(listOf(record("carts/1")))
+        index.refresh()
+
+        assertEquals(listOf("carts/1"), index.findByCorrelationId("request-1", after = null, limit = 10).records.map { it.id })
+    }
+
+    @Test
     fun `an index that OpenSearch loses is made again with its own mapping, and isn't built`() = runBlocking {
         val name = "test-records-${Uuid.random()}"
         val index = OpenSearchRecordIndex(OpenSearchConfig(OpenSearchTestServer.url, records = name)).also { indexes += it }

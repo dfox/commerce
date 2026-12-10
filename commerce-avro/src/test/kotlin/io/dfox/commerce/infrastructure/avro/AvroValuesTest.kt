@@ -7,6 +7,7 @@ import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import io.dfox.commerce.avro.Money as AvroMoney
 import io.dfox.commerce.avro.ProductText as AvroProductText
 
 /** Values the domain refuses, which a record can only hold if it was written by a bug or by hand */
@@ -20,6 +21,18 @@ class AvroValuesTest {
     private fun assertRefused(start: String, result: Result<*, EventDecodeFailed>) {
         val reason = assertNotNull(result.getError()).reason
         assertEquals(true, reason.startsWith(start), reason)
+    }
+
+    @Test
+    fun `an amount that isn't a number or a currency that isn't one can't be read`() {
+        assertEquals(
+            "Invalid money ten USD: the amount isn't a number",
+            assertNotNull(AvroMoney("ten", "USD").toMoney().getError()).reason
+        )
+        assertEquals(
+            "Invalid money 10.00 XXQ: no such currency",
+            assertNotNull(AvroMoney("10.00", "XXQ").toMoney().getError()).reason
+        )
     }
 
     @Test

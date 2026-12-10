@@ -158,6 +158,7 @@ class CommerceNode(
         val _ = dependencies.cartExpiry.launchIn(application)
         val _ = dependencies.reservationExpiry.launchIn(application)
         val _ = dependencies.completionRecovery.launchIn(application)
+        val _ = dependencies.searchBuild.launchIn(application)
         val _ = seeding.launchIn(application)
         val _ = dependencies.messaging.launchIn(application)
     }

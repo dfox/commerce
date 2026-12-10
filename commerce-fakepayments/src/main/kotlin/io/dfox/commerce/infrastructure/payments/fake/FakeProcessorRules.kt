@@ -101,8 +101,22 @@ class FakeProcessorRules(private val idWith: (key: String, random: () -> String)
                     call.amount,
                     call.method
                 )
-            decline != null -> failed(sequenceNumber, call.reference, null, call.idempotencyKey, PaymentDeclined(decline), at)
-            else -> failed(sequenceNumber, call.reference, null, call.idempotencyKey, InvalidPaymentMethod(call.method.token), at)
+            decline != null -> failed(
+                sequenceNumber,
+                reference = call.reference,
+                authorizationId = null,
+                idempotencyKey = call.idempotencyKey,
+                error = PaymentDeclined(decline),
+                at
+            )
+            else -> failed(
+                sequenceNumber,
+                reference = call.reference,
+                authorizationId = null,
+                idempotencyKey = call.idempotencyKey,
+                error = InvalidPaymentMethod(call.method.token),
+                at
+            )
         }
     }
 
@@ -118,9 +132,23 @@ class FakeProcessorRules(private val idWith: (key: String, random: () -> String)
         val authorized = records.findAuthorization(authorizationId)
         return when {
             authorized == null ->
-                failed(sequenceNumber, null, authorizationId, idempotencyKey, AuthorizationNotFound(authorizationId), at)
+                failed(
+                    sequenceNumber,
+                    reference = null,
+                    authorizationId,
+                    idempotencyKey,
+                    error = AuthorizationNotFound(authorizationId),
+                    at
+                )
             records.findClosing(authorizationId) != null ->
-                failed(sequenceNumber, authorized.reference, authorizationId, idempotencyKey, AuthorizationClosed(authorizationId), at)
+                failed(
+                    sequenceNumber,
+                    reference = authorized.reference,
+                    authorizationId,
+                    idempotencyKey,
+                    error = AuthorizationClosed(authorizationId),
+                    at
+                )
             else -> close(authorized)
         }
     }
@@ -135,10 +163,32 @@ class FakeProcessorRules(private val idWith: (key: String, random: () -> String)
         val refundable = captured?.let { it.amount - (records.findRefunded(call.captureId) ?: Money.zero(it.amount.currency)) }
         return when {
             captured == null || method == null || refundable == null ->
-                failed(sequenceNumber, call.reference, null, call.idempotencyKey, CaptureNotFound(call.captureId), at)
-            method.token == REFUND_FAILS -> failed(sequenceNumber, call.reference, null, call.idempotencyKey, RefundRefused(call.captureId), at)
-            call.amount.amount > refundable.amount ->
-                failed(sequenceNumber, call.reference, null, call.idempotencyKey, RefundExceedsCapture(call.captureId, refundable, call.amount), at)
+                failed(
+                    sequenceNumber,
+                    reference = call.reference,
+                    authorizationId = null,
+                    idempotencyKey = call.idempotencyKey,
+                    error = CaptureNotFound(call.captureId),
+                    at
+                )
+            method.token == REFUND_FAILS -> failed(
+                sequenceNumber,
+                reference = call.reference,
+                authorizationId = null,
+                idempotencyKey = call.idempotencyKey,
+                error = RefundRefused(call.captureId),
+                at
+            )
+            // A refund in another currency can't be weighed against the capture, so it's refused too
+            call.amount.currency != refundable.currency || call.amount.amount > refundable.amount ->
+                failed(
+                    sequenceNumber,
+                    reference = call.reference,
+                    authorizationId = null,
+                    idempotencyKey = call.idempotencyKey,
+                    error = RefundExceedsCapture(call.captureId, refundable, requested = call.amount),
+                    at
+                )
             else ->
                 PaymentRefunded(
                     sequenceNumber,

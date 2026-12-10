@@ -2,6 +2,8 @@ package io.dfox.commerce.infrastructure.payments
 
 import io.dfox.commerce.infrastructure.messaging.kafka.TestLogs
 import io.dfox.commerce.infrastructure.messaging.kafka.payments.StreamsPaymentProcessor
+import java.math.BigDecimal
+import java.util.Currency
 import kotlin.test.AfterTest
 import io.dfox.commerce.domain.payments.CaptureNotFound
 import io.dfox.commerce.domain.payments.RefundRefused
@@ -284,6 +286,17 @@ class PaymentProcessorTest {
         assertEquals(
             RefundExceedsCapture(capture.id, refundable = Money.usd(499).unwrap(), requested = Money.usd(500).unwrap()),
             processor.refund(capture.id, Money.usd(500).unwrap(), reference = "return-2", idempotencyKey = "second").getError()
+        )
+    }
+
+    @Test
+    fun `refuses a refund in another currency than the capture's`() = runBlocking {
+        val capture = processor.paid(amount)
+        val euros = Money.of(BigDecimal("1.00"), Currency.getInstance("EUR")).unwrap()
+
+        assertEquals(
+            RefundExceedsCapture(capture.id, refundable = amount, requested = euros),
+            processor.refund(capture.id, euros, reference = "return-1", idempotencyKey = "refund").getError()
         )
     }
 

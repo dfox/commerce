@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#165**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#181**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -37,7 +37,28 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
-Nothing is in progress.
+### The second code reviews' findings
+
+**In progress** · Several areas
+
+The code reviews of 2026-12-10 of messaging, Avro, the infrastructure and the smaller modules found the items below, which are being fixed in this order: first what's most likely to happen and does most harm, such as a product listing that fails until a restart, with the two small fixes to the record index's own fixes of the same day, then what stalls work only on a rare input, then wrong answers, then what can't happen in the app yet, then the load test and the conventions. #175 is low because refunds come from an order, in its one currency, and other currencies are out of scope (#6). Each item's own entry says what happens and how to fix it. Tick an item off here, and delete its entry, once it's fixed. The reviews also found #92 and #98 again, which stay as they are.
+
+- [x] #174 A product index or photo bucket that its server loses isn't made again until the node restarts
+- [x] #165 The index of records skips its wait after a batch that filled no partition
+- [x] #166 The index of records takes any answer but 200 to mean it's missing
+- [x] #167 A record OpenSearch refuses stops its log being indexed
+- [x] #169 A message that can't be written as JSON fails the call that reports it
+- [x] #168 A type header in the wrong case can stop a consumer for good
+- [x] #177 Paging the product search breaks on a document with no key for its sort
+- [x] #170 A record with no time is given a new one each time it's indexed
+- [x] #173 Some decoding throws where it promises an error
+- [x] #175 The stand-in processor takes a refund in another currency
+- [x] #176 The load test counts an answer it can't read twice, as no answer
+- [x] #179 The load test counts fetching an admin's token as the shop's time
+- [x] #178 The load test takes an infinite rate or pause
+- [x] #171 `commerce-messaging` exposes Jackson but doesn't declare it with `api`
+- [x] #172 Calls in messaging, Avro, search, payments and the load test with more than 3 arguments don't name them
+- [x] #180 `commerce-seed` has a logging dependency it doesn't use
 
 ## Planned and proposed
 

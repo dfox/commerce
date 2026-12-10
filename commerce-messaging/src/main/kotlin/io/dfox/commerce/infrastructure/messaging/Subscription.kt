@@ -212,7 +212,7 @@ class Subscription<E : Any> private constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            serviceLog.recordEvent(DeadLetterRecordFailed(clock(), name, deadLettered.record, cause = e))
+            serviceLog.recordEvent(DeadLetterRecordFailed(createdAt = clock(), subscription = name, record = deadLettered.record, cause = e))
         }
     }
 

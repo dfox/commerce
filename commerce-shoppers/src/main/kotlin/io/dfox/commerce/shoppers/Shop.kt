@@ -238,10 +238,12 @@ class Shop(
         body: Any? = null,
         crossinline configure: io.ktor.client.request.HttpRequestBuilder.() -> Unit = {}
     ): Result<T, Refusal> {
-        val started = TimeSource.Monotonic.markNow()
+        var started = TimeSource.Monotonic.markNow()
         val name = "$method $route"
         return try {
             val bearer = token?.invoke()
+            // Fetching the admin's token is Keycloak's time, not the shop's
+            started = TimeSource.Monotonic.markNow()
             val response = client.request(path) {
                 this.method = HttpMethod.parse(method)
                 header(HttpHeaders.AcceptLanguage, language)
@@ -258,13 +260,16 @@ class Shop(
             response.headers.getAll(HttpHeaders.SetCookie)
                 ?.firstOrNull { it.startsWith("$SESSION_COOKIE=") }
                 ?.let { cookie -> session = cookie.substringBefore(';') }
-            stats.record(name, started.elapsedNow(), response.status.value)
-            if (response.status.isSuccess()) {
-                Ok(commerceObjectMapper.readValue(text, jacksonTypeRef<T>()))
+            val elapsed = started.elapsedNow()
+            // Read before it's recorded, so an answer that can't be read is still recorded once, as what it was
+            val result = if (response.status.isSuccess()) {
+                readOrRefuse<T>(response.status.value, text)
             }
             else {
                 Err(Refusal(response.status.value, codeOf(text)))
             }
+            stats.record(name, elapsed, response.status.value)
+            result
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -272,6 +277,14 @@ class Shop(
             Err(Refusal(NO_ANSWER, e::class.simpleName))
         }
     }
+
+    /** The successful answer in [text] as a [T], or a [Refusal] saying it can't be read, such as a balancer's page */
+    private inline fun <reified T> readOrRefuse(status: Int, text: String): Result<T, Refusal> =
+        try {
+            Ok(commerceObjectMapper.readValue(text, jacksonTypeRef<T>()))
+        } catch (e: Exception) {
+            Err(Refusal(status, "Unreadable: ${e::class.simpleName}"))
+        }
 
     /** The code of the `ApiError` in [body], or null if it isn't one, such as the empty body of a 404 */
     private fun codeOf(body: String): String? =

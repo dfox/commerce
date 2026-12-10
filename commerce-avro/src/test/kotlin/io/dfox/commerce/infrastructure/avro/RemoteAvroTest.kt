@@ -214,11 +214,12 @@ class RemoteAvroTest {
     }
 
     @Test
-    fun `a released reservation sent without its reason is a bug`() {
+    fun `a released reservation sent without its reason can't be read`() {
         val bytes = AvroCodec.encodeValue(AvroRefusal(AvroReservationClosed(AvroReservationStatus.RELEASED, null)))
 
-        val error = assertFailsWith<IllegalStateException> { RemoteAvro.decodeRefusal(bytes) }
-
-        assertEquals("A released reservation was sent without its reason", error.message)
+        assertEquals(
+            EventDecodeFailed("A released reservation was sent without its reason"),
+            RemoteAvro.decodeRefusal(bytes).getError()
+        )
     }
 }

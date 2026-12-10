@@ -86,12 +86,12 @@ class IndexedProductSearch(
     }
 
     /** The subscription that writes each product an event changed */
-    val subscription = Subscription("product-search", products, serviceLog, deadLetters) { event ->
+    val subscription = Subscription(name = "product-search", log = products, serviceLog, deadLetters) { event ->
         indexChanged(event)
     }
 
     /** The subscription that writes each product of a family an event changed */
-    val familySubscription = Subscription("product-search-families", families, serviceLog, deadLetters) { event ->
+    val familySubscription = Subscription(name = "product-search-families", log = families, serviceLog, deadLetters) { event ->
         indexFamily(event)
     }
 

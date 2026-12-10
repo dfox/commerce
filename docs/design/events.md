@@ -32,7 +32,7 @@ The event log in the UI doesn't show the `reservations` topic. Each product's st
 
 Why topics and not something simpler, such as a `SharedFlow`? A `SharedFlow` drops events when a subscriber falls behind. A topic keeps them until every reader has got to them.
 
-Services report through a port. `ServiceLog` is an interface in `service`, with `recordEvent` and `recordError`, and every service takes one. `TopicServiceLog` in infrastructure writes to the operations topic. An error doesn't come with a change to save, so it goes straight to the topic. If the topic can't take it, it goes to the application's logger instead, because a lost report shouldn't fail the shopper's request.
+Services report through a port. `ServiceLog` is an interface in `service`, with `recordEvent` and `recordError`, and every service takes one. `TopicServiceLog` in infrastructure writes to the operations topic. An error doesn't come with a change to save, so it goes straight to the topic. If it can't be written as JSON, or the topic can't take it, it goes to the application's logger instead, because a lost report shouldn't fail the shopper's request.
 
 A topic carries events, and how they're written down is up to its log. `EventLog<E>` publishes and delivers events as objects. The broker's log encodes them in its own format, and that format never reaches the services, the handlers or their tests. If a log can't read a record, it arrives as an `EventDecodeFailed`, so it's retried and then becomes a dead letter like any other failure.
 

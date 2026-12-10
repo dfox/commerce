@@ -53,16 +53,18 @@ data class RecordIndexingFailed(
  * reads each log as the consumer group "records", as the logger does, so every node shares the
  * work, and writes each record as the logger writes it, under its log and its place there, so a
  * record written again changes nothing. A record that can't be read is kept too, as what went
- * wrong reading it. When the index is new, such as after OpenSearch lost it, [buildIfNew] writes
+ * wrong reading it, and so is one the index refuses, as why it was refused, so neither holds up the
+ * records after it. When the index is new, such as after OpenSearch lost it, [buildIfNew] writes
  * everything the logs still hold, since the group would only carry on from where it got to. Only
  * the node that sweeps builds it, since every node would write the same, and it checks every
  * [checkBuiltEvery], since the index can be lost while the nodes run.
  *
  * @param logs every log to keep
  * @param index where the records are kept
- * @param serviceLog where a batch that fails is reported
+ * @param serviceLog where a batch that fails, and a record that's refused, is reported
  * @param clock the time, which a failure is reported at
- * @param pollInterval how long to wait for records, and how long to wait after a batch that failed
+ * @param pollInterval how long to wait for records, and how long to wait after a batch or the first
+ * build that failed
  * @param gatherFor how long to wait after writing a batch that wasn't full, so the records that
  * arrive meanwhile go in the next one
  * @param sweeper whether this node is the one that builds the index
@@ -94,14 +96,15 @@ class IndexedRecords(
      *
      * @return how many records it wrote
      */
-    suspend fun runOnce(): Int = consumers.values.sumOf { consumer -> indexBatch(consumer, Duration.ZERO) }
+    suspend fun runOnce(): Int = consumers.values.sumOf { consumer -> indexBatch(consumer, Duration.ZERO).sumOf { it.size } }
 
     /**
      * Keeps writing each log's records until the scope is cancelled, reading the logs side by side,
      * and, on the node that sweeps, builds the index beside them whenever it's new. After writing a
      * batch that wasn't full it waits [gatherFor] before reading the log again. A batch that fails is
-     * reported, and tried again after [pollInterval], while the other logs carry on, and so is a
-     * build that fails.
+     * reported, and tried again after [pollInterval], while the other logs carry on. A build that
+     * fails is reported too, and tried again after [pollInterval], then twice as long each time it
+     * fails again, up to [checkBuiltEvery].
      *
      * @param scope what the writing runs in
      * @return the writing's job
@@ -110,9 +113,17 @@ class IndexedRecords(
         // Beside the group, since it reads every log from the start, which can take a while. A build
         // that failed is tried again sooner than the next check.
         launch {
+            var retryIn = pollInterval
             while (true) {
-                val built = !sweeper.sweepsHere() || tryToBuild()
-                delay(if (built) checkBuiltEvery else pollInterval)
+                if (!sweeper.sweepsHere() || tryToBuild()) {
+                    retryIn = pollInterval
+                    delay(checkBuiltEvery)
+                }
+                else {
+                    delay(retryIn)
+                    // Each try reads every log from the start, so one that keeps failing is tried less often
+                    retryIn = minOf(retryIn * 2, checkBuiltEvery)
+                }
             }
         }
         consumers.forEach { (name, consumer) ->
@@ -123,8 +134,10 @@ class IndexedRecords(
                 ) {
                     // A poll answers as soon as anything is there, so under load each would be
                     // a request to the index for a few records, and the search can wait a second.
-                    // A full batch means more is waiting, so the next is read straight away.
-                    if (indexBatch(consumer, pollInterval) in 1 until BATCH_SIZE) {
+                    // A partition whose list came back full has more waiting, so the next is read
+                    // straight away.
+                    val batch = indexBatch(consumer, pollInterval)
+                    if (batch.isNotEmpty() && batch.none { records -> records.size >= BATCH_SIZE }) {
                         delay(gatherFor)
                     }
                 }
@@ -163,17 +176,17 @@ class IndexedRecords(
     private suspend fun rebuild(): Int {
         var written = 0
         for (log in logs) {
-            var batch = mutableListOf<RecordDocument>()
+            var batch = mutableListOf<LogRecord<*>>()
             log.readAll().collect { record ->
-                batch += documentOf(record)
+                batch += record
                 if (batch.size == BATCH_SIZE) {
-                    index.putAll(batch)
+                    write(batch)
                     written += batch.size
                     // A new list rather than clearing this one, which the index may still hold
                     batch = mutableListOf()
                 }
             }
-            index.putAll(batch)
+            write(batch)
             written += batch.size
         }
         index.markBuilt()
@@ -182,14 +195,46 @@ class IndexedRecords(
     }
 
     /**
-     * Writes what [consumer] has ready, waiting up to [wait] for something, and acknowledges it once
-     * it's written, so a batch that fails comes again. Returns how many it wrote.
+     * Writes what [consumer] has ready, up to [BATCH_SIZE] from each partition, waiting up to [wait]
+     * for something, and acknowledges it once it's written, so a batch that fails comes again.
+     * Returns what it wrote, a list for each partition, or none if nothing was ready.
      */
-    private suspend fun <E : Any> indexBatch(consumer: EventConsumer<E>, wait: Duration): Int {
-        val records = consumer.poll(BATCH_SIZE, wait).flatten()
-        index.putAll(records.map { record -> documentOf(record) })
+    private suspend fun <E : Any> indexBatch(consumer: EventConsumer<E>, wait: Duration): List<List<LogRecord<E>>> {
+        val batch = consumer.poll(BATCH_SIZE, wait)
+        val records = batch.flatten()
+        write(records)
         records.forEach { record -> consumer.acknowledge(record) }
-        return records.size
+        return batch
+    }
+
+    /**
+     * Writes [records] in one request, or one at a time if the index refuses it, so a record the
+     * index won't take can't hold up the rest. Throws if the index can't take even what's kept in
+     * place of one, since then it's the index that's failing, and the batch should come again.
+     */
+    private suspend fun write(records: List<LogRecord<*>>) {
+        try {
+            index.putAll(records.map { record -> documentOf(record) })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            records.forEach { record -> writeAlone(record) }
+        }
+    }
+
+    /**
+     * Writes [record] on its own, or if the index refuses it, keeps it as one that can't be read,
+     * saying why, and reports it once that's written
+     */
+    private suspend fun writeAlone(record: LogRecord<*>) {
+        try {
+            index.putAll(listOf(documentOf(record)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            index.putAll(listOf(documentOf(record.copy(event = Err(EventDecodeFailed("Couldn't be indexed: ${e.message}"))))))
+            serviceLog.recordEvent(RecordIndexingFailed(clock(), record.log, cause = e))
+        }
     }
 
     /**
@@ -211,8 +256,9 @@ class IndexedRecords(
             key = record.key,
             type = written.type,
             level = written.level,
-            // One that doesn't say when it was written is kept at when it was found, so it can still be found
-            writtenAt = record.writtenAt ?: clock(),
+            // One that doesn't say when it was written is kept at the start of time, so it lists first
+            // and stays where it is each time it's written again, which the time it was found wouldn't
+            writtenAt = record.writtenAt ?: Instant.fromEpochMilliseconds(0),
             correlationId = record.correlationId?.toString(),
             actor = record.actor?.toString(),
             via = record.via?.toString(),

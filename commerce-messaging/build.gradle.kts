@@ -9,8 +9,8 @@ plugins {
 dependencies {
     // Logs carry the domain's events, and report as services do
     api(project(":commerce-core"))
-    // JsonMessages writes operations and log lines as JSON
-    implementation(libs.jackson.module.kotlin)
+    // JsonMessages writes operations and log lines as JSON, and hands out its mapper and envelopes
+    api(libs.jackson.module.kotlin)
     // TopicServiceLog says when it can't record something, since the operations topic is where it would go
     implementation(libs.slf4j.api)
 

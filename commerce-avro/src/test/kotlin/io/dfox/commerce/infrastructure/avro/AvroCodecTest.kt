@@ -40,6 +40,13 @@ class AvroCodecTest {
     }
 
     @Test
+    fun `a type whose class fails as it's loaded can't be read`() {
+        val type = "io.dfox.commerce.avro.test.FailingRecord"
+
+        assertEquals("Can't be read: unknown type $type", reasonFor(type, AvroCodec.encode(message)))
+    }
+
+    @Test
     fun `a value for a store carries its type with it`() {
         assertEquals(message, AvroCodec.decodeValue(AvroCodec.encodeValue(message)).unwrap())
     }

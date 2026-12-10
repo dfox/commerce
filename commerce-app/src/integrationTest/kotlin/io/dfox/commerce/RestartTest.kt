@@ -12,10 +12,15 @@ import io.dfox.commerce.service.catalog.search.SortLanguage
 import com.github.michaelbull.result.unwrap
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.payments.PaymentMethod
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 /**
  * The topics are where everything is saved, so a second set of components over the same topics,
@@ -38,6 +43,34 @@ class RestartTest {
      */
     private suspend fun started(aggregates: StreamsAggregates? = null) =
         Dependencies(topics, servers.searchIndex(IndexedProductSearch.SORTS), servers.recordIndex(), servers.photoStore, aggregates ?: servers.startAggregates(), servers.salesReport)
+
+    @Test
+    fun `a search index lost while the nodes run is built again from the topics`() = runBlocking {
+        val aggregates = servers.startAggregates()
+        val _ = started(aggregates).seeded()
+        // As after OpenSearch lost the index, with a node that's still running and won't seed again
+        val index = servers.searchIndex(IndexedProductSearch.SORTS)
+        val running = Dependencies(
+            topics = topics,
+            searchIndex = index,
+            recordIndex = servers.recordIndex(),
+            photoStore = servers.photoStore,
+            aggregates = aggregates,
+            salesReport = servers.salesReport,
+            searchBuildInterval = 10.milliseconds
+        )
+
+        val job = running.searchBuild.launchIn(this)
+        // The build marks the index before it refreshes it, so it's done once the products are found
+        withTimeout(60.seconds) {
+            while (running.adminService.findProducts(SortLanguage.ENGLISH).items.size < Fixtures.products.size) {
+                delay(10)
+            }
+        }
+        job.cancel()
+
+        assertTrue(index.isBuilt())
+    }
 
     @Test
     fun `starting again finds what was saved and seeds nothing twice`() = runBlocking {

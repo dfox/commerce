@@ -60,9 +60,16 @@ internal class OpenSearchHttp(val base: String, private val json: ObjectMapper) 
     /**
      * Says whether the index is there.
      *
-     * @return true if it is, and false if it isn't, or OpenSearch didn't answer as it should
+     * @return true if it is, and false if OpenSearch says there's no such index
+     * @throws IllegalStateException if OpenSearch answered with anything else, such as when it's too
+     * busy, saying what it answered
      */
-    suspend fun exists(): Boolean = request("HEAD", "", body = null).statusCode() == 200
+    suspend fun exists(): Boolean =
+        when (val status = request("HEAD", "", body = null).statusCode()) {
+            200 -> true
+            404 -> false
+            else -> throw IllegalStateException("OpenSearch answered HEAD $base with $status")
+        }
 
     /**
      * Says whether the index's mapping holds a mark, in its `_meta`, which no query reads.
@@ -75,12 +82,26 @@ internal class OpenSearchHttp(val base: String, private val json: ObjectMapper) 
             .any { index -> index.path("mappings").path("_meta").path(mark).asBoolean(false) }
 
     /**
-     * Writes a mark to the mapping's `_meta`.
+     * The index's mapping, as OpenSearch gives it.
+     *
+     * @return the mapping, or null if the index isn't there
+     */
+    suspend fun mapping(): JsonNode? =
+        if (exists()) {
+            send("GET", "/_mapping", body = null).elements().asSequence().firstOrNull()?.path("mappings")
+        }
+        else {
+            null
+        }
+
+    /**
+     * Writes a mark to the mapping's `_meta`, or takes it away.
      *
      * @param mark the mark's name
+     * @param on whether the mark is there, which is true unless it's being taken away
      */
-    suspend fun mark(mark: String) {
-        val meta = json.createObjectNode().set<JsonNode>("_meta", json.createObjectNode().put(mark, true))
+    suspend fun mark(mark: String, on: Boolean = true) {
+        val meta = json.createObjectNode().set<JsonNode>("_meta", json.createObjectNode().put(mark, on))
         val _ = send("PUT", "/_mapping", json.writeValueAsString(meta))
     }
 
