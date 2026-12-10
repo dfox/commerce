@@ -12,6 +12,8 @@ import io.dfox.commerce.domain.sales.cart.CartId
 import io.dfox.commerce.domain.sales.cart.Cart
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Err
+import com.auth0.jwk.JwkProvider
+import com.auth0.jwk.NetworkException
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -40,6 +42,7 @@ import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import io.dfox.commerce.service.Actor
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.runBlocking
 import io.mockk.coEvery
 import java.io.IOException
 import java.security.KeyPairGenerator
@@ -61,6 +64,9 @@ class SignInTest {
     private val services = MockedServices()
     private val at = Instant.parse("2026-01-01T12:00:00Z")
 
+    /** The time the server's sessions are judged by, which a test can move on */
+    private var now = at
+
     /** What the realm's token endpoint is sent, in order */
     private val tokenRequests = mutableListOf<Parameters>()
 
@@ -75,7 +81,7 @@ class SignInTest {
     )
 
     private fun signInTest(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
-        routesOn(services, clock = { at }, keycloak = realm)
+        routesOn(services, clock = { now }, keycloak = realm)
         coEvery { services.adminService.findMessaging() } returns MessagingStatus(emptyList())
         block()
     }
@@ -220,9 +226,19 @@ class SignInTest {
     }
 
     @Test
-    fun `a token is refused when the realm's keys cannot be fetched`() {
+    fun `a token is refused when the realm's keys cannot be fetched`() = runBlocking {
         Keycloak("http://127.0.0.1:1/realms/commerce", TestRealm.CLIENT_ID, TestRealm.CLIENT_SECRET).use { keycloak ->
             assertNull(keycloak.bearer(TestRealm.token()))
+        }
+    }
+
+    @Test
+    fun `a sign-in is answered as the realm being unreachable when its keys cannot be fetched`() = runBlocking {
+        val idToken = TestRealm.token(type = "ID", nonce = "nonce")
+        val engine = MockEngine { respond("""{"id_token":"$idToken"}""", headers = headersOf(HttpHeaders.ContentType, "application/json")) }
+        val unreachable = JwkProvider { throw NetworkException("Down", IOException("Down")) }
+        Keycloak(TestRealm.URL, TestRealm.CLIENT_ID, TestRealm.CLIENT_SECRET, HttpClient(engine), unreachable).use { keycloak ->
+            assertEquals(Err(SignInFailed.Unreachable), keycloak.signIn("c", "$SHOP_URL/auth/callback", "verifier", "nonce"))
         }
     }
 
@@ -309,6 +325,19 @@ class SignInTest {
     }
 
     @Test
+    fun `an answer for a sign-in that ran out is refused, even if the browser kept its cookie`() = signInTest {
+        val browser = browser()
+        val signIn = startSignIn(browser)
+        answerWith(TestRealm.token(type = "ID", nonce = signIn.parameters["nonce"]))
+        now = at + 10.minutes
+
+        val response = browser.get("/auth/callback?code=c&state=${signIn.parameters["state"]}")
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(emptyList(), tokenRequests)
+    }
+
+    @Test
     fun `an answer for a sign-in this browser did not start is refused`() = signInTest {
         val browser = browser()
         val signIn = startSignIn(browser)
@@ -363,6 +392,32 @@ class SignInTest {
         assertEquals(HttpStatusCode.Forbidden, response.status)
         assertTrue(response.bodyAsText().contains("action=\"/auth/sign-out\""))
         assertNull(adminSessionSetBy(response))
+    }
+
+    @Test
+    fun `signing out from another site's page is refused, and leaves the sessions as they were`() = signInTest {
+        val admin = sending(adminCookie(signedInAt = at, expiresAt = at + 1.hours))
+        val elsewhere = listOf(
+            "Sec-Fetch-Site" to "cross-site",
+            "Sec-Fetch-Site" to "same-site",
+            HttpHeaders.Origin to "http://elsewhere.test"
+        )
+        for ((name, value) in elsewhere) {
+            val response = admin.post("/auth/sign-out") { header(name, value) }
+
+            assertEquals(HttpStatusCode.Forbidden, response.status, value)
+            assertEquals(null, response.headers[HttpHeaders.SetCookie], value)
+        }
+    }
+
+    @Test
+    fun `signing out from the shop's own page is let through, whichever way the browser says so`() = signInTest {
+        val admin = sending(adminCookie(signedInAt = at, expiresAt = at + 1.hours))
+        for ((name, value) in listOf("Sec-Fetch-Site" to "same-origin", HttpHeaders.Origin to SHOP_URL)) {
+            val response = admin.post("/auth/sign-out") { header(name, value) }
+
+            assertEquals(HttpStatusCode.Found, response.status, value)
+        }
     }
 
     @Test

@@ -54,9 +54,9 @@ The code reviews of 2026-12-10 found the bugs below, which are being fixed in th
 
   *2026-12-10: the shopper is given the cart before it's saved, so a removed shopper is refused before any cart exists, and `ShopperRemoved` from `createCart` isn't reported. POST /cart keeps its second call, as the one exception to one service call per route, since only a route can start a session.*
 
-- [ ] #140 A sign-in attempt's cookie doesn't say when it runs out
-- [ ] #138 Another site can sign an admin out
-- [ ] #139 A sign-in while the realm's keys can't be fetched says it expired
+- [x] #140 A sign-in attempt's cookie doesn't say when it runs out
+- [x] #138 Another site can sign an admin out
+- [x] #139 A sign-in while the realm's keys can't be fetched says it expired
 - [ ] #131 Records written in the same millisecond can come back out of order
 - [ ] #133 The build clears each batch after handing it to the index
 - [ ] #132 A record's time is the command's, not when the log took it
@@ -479,32 +479,6 @@ Each node checks the index's mark when it starts, so on a new index every node i
 `SourceRulesTest` keeps each context's domain to what [the context map](docs/design/contexts.md) allows, but `CartService` and `CheckoutService` read the catalog and inventory directly.
 
 **Direction.** Ports owned by sales, such as "what's available", with adapters in infrastructure, would close this, at the cost of a translation layer for every cross-context call.
-
-### Sign-in
-
-#### #138. Another site can sign an admin out
-
-**Open** · Sign-in, security
-
-The comment on `/auth/sign-out` says it's a POST so that another site can't sign someone out. `SameSite=Lax` keeps the browser from sending the cookies with another site's form, but not from taking the `Set-Cookie` that clears them in the answer. So a page elsewhere that submits a form to `/auth/sign-out` signs the admin out, and their next request goes back to sign-in. It's a nuisance rather than a breach, since it can only end a session.
-
-**Direction.** Check `Origin` or `Sec-Fetch-Site` before clearing the session, or correct the comment.
-
-#### #139. A sign-in while the realm's keys can't be fetched says it expired
-
-**Open** · Sign-in
-
-`Keycloak.verified` fetches the realm's keys when it hasn't got the one a token names. If the fetch fails, the library wraps it in a `JwkException`, which `verified` takes as a token that doesn't check out, so `signIn` answers `InvalidToken`, which the shopper sees as 400 "This sign-in has expired", rather than `Unreachable` and 502. The fetch is also a blocking call made from a suspend function, so a node whose Keycloak is slow ties up a thread on every bearer request until it times out.
-
-**Direction.** Tell a key that couldn't be fetched apart from one that isn't there, and fetch on `Dispatchers.IO`.
-
-#### #140. A sign-in attempt's cookie doesn't say when it runs out
-
-**Open** · Sign-in, security
-
-`SignInAttempt` is sealed into the `commerce-sign-in` cookie, which lasts 10 minutes. But nothing inside it says so, so a copied cookie value still opens and passes `/auth/callback`'s check long after. The shopper's session carries its own expiry for exactly this reason, as `ShopperSession`'s KDoc says. A copied attempt is only any use with a code from the realm for the same state, so the risk is small.
-
-**Direction.** Give `SignInAttempt` an `expiresAt`, as the sessions have, and check it in `/auth/callback`.
 
 ### Frontend and API
 

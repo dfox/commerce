@@ -156,8 +156,16 @@ internal val ADMIN_LONGEST = 8.hours
  * @property nonce what the ID token must carry
  * @property verifier what swapping the code needs, whose hash the realm was sent
  * @property returnTo the page on this site to go back to once signed in
+ * @property expiresAt when it stops working, which is inside it as well as on the cookie, since a
+ * copied cookie would otherwise last for good
  */
-internal data class SignInAttempt(val state: String, val nonce: String, val verifier: String, val returnTo: String)
+internal data class SignInAttempt(
+    val state: String,
+    val nonce: String,
+    val verifier: String,
+    val returnTo: String,
+    val expiresAt: Instant
+)
 
 /** Writes a sign-in attempt as text, before it's sealed */
 internal object SignInAttemptSerializer : SessionSerializer<SignInAttempt> {
@@ -169,7 +177,7 @@ internal object SignInAttemptSerializer : SessionSerializer<SignInAttempt> {
      * @return the text to seal
      */
     override fun serialize(session: SignInAttempt): String =
-        "${session.state} ${session.nonce} ${session.verifier} ${session.returnTo}"
+        "${session.state} ${session.nonce} ${session.verifier} ${session.expiresAt.epochSeconds} ${session.returnTo}"
 
     /**
      * Reads an attempt back, which only this serializer wrote, since a changed one fails its seal.
@@ -179,9 +187,17 @@ internal object SignInAttemptSerializer : SessionSerializer<SignInAttempt> {
      * @throws IllegalStateException if [text] isn't what [serialize] writes, which only a bug could cause
      */
     override fun deserialize(text: String): SignInAttempt {
-        val parts = text.split(' ', limit = 4).takeIf { it.size == 4 }
+        val parts = text.split(' ', limit = 5).takeIf { it.size == 5 }
             ?: throw IllegalStateException("A sealed sign-in isn't one this server wrote: $text")
-        return SignInAttempt(state = parts[0], nonce = parts[1], verifier = parts[2], returnTo = parts[3])
+        val expiresAt = parts[3].toLongOrNull()
+            ?: throw IllegalStateException("A sealed sign-in has no expiry: $text")
+        return SignInAttempt(
+            state = parts[0],
+            nonce = parts[1],
+            verifier = parts[2],
+            returnTo = parts[4],
+            expiresAt = Instant.fromEpochSeconds(expiresAt)
+        )
     }
 }
 
@@ -292,6 +308,34 @@ internal fun ApplicationCall.startAdminSession(subject: String) {
     val at = application.attributes[SessionClock]()
     sessions.set(AdminSession(subject, signedInAt = at, expiresAt = at + ADMIN_IDLE))
 }
+
+/**
+ * Starts a sign-in, which the browser keeps while it's away at the realm.
+ *
+ * @param state what the realm sends back with the code
+ * @param nonce what the ID token must carry
+ * @param verifier what swapping the code needs
+ * @param returnTo the page on this site to go back to once signed in
+ * @return the attempt
+ */
+internal fun ApplicationCall.startSignInAttempt(state: String, nonce: String, verifier: String, returnTo: String): SignInAttempt =
+    SignInAttempt(
+        state = state,
+        nonce = nonce,
+        verifier = verifier,
+        returnTo = returnTo,
+        expiresAt = application.attributes[SessionClock]() + SIGN_IN_TIME
+    ).also { sessions.set(it) }
+
+/**
+ * Takes the sign-in this browser started, which can only be used once.
+ *
+ * @return the attempt, or null if there's none, or it ran out
+ */
+internal fun ApplicationCall.takeSignInAttempt(): SignInAttempt? =
+    sessions.get<SignInAttempt>()
+        .also { sessions.clear<SignInAttempt>() }
+        ?.takeIf { it.expiresAt > application.attributes[SessionClock]() }
 
 /**
  * Finds the shopper's session, as [shopperSession] does, or starts one for a new, anonymous shopper.

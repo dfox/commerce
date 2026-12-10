@@ -43,7 +43,7 @@ Development mode reads a theme afresh for every page, so after changing the styl
 |---|---|
 | `/auth` | Where a browser goes to sign in, with the client, `state`, `nonce` and the hash of the verifier |
 | `/token` | Swapping a sign-in's code for the ID token, with the client's secret and the verifier. The service account gets its tokens here too. |
-| `/certs` | The realm's public keys, which every token is checked against. They're fetched when a token first needs one, kept for a day, and fetched at most ten times a minute, so a token naming a key that doesn't exist can't make the server ask over and over. |
+| `/certs` | The realm's public keys, which every token is checked against. They're fetched when a token first needs one, kept for a day, and fetched at most ten times a minute, so a token naming a key that doesn't exist can't make the server ask over and over. If they can't be fetched, a sign-in is answered as Keycloak being unreachable, a 502, rather than as a sign-in that expired, and a bearer token is refused. |
 | `/logout` | Where a browser goes to sign out of the realm, with the client and where to come back to. The server doesn't keep the ID token that would let Keycloak skip it, so Keycloak asks whether you meant to sign out. |
 
 A token has to name the realm's address as its issuer. Keycloak names the address it was reached at *(inferred: in development mode it takes it from each request)*, so the server and the browser must both reach it at the same one, which is why the server is given `KEYCLOAK_URL` rather than finding Keycloak inside Docker's network.

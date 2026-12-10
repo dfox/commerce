@@ -3,6 +3,7 @@ package io.dfox.commerce.http
 import com.auth0.jwk.JwkException
 import com.auth0.jwk.JwkProvider
 import com.auth0.jwk.JwkProviderBuilder
+import com.auth0.jwk.NetworkException
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.auth0.jwt.exceptions.JWTVerificationException
@@ -21,6 +22,8 @@ import java.io.IOException
 import java.net.URI
 import java.security.interfaces.RSAPublicKey
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The Keycloak realm that people sign in to. The server sends a browser to it to sign in, swaps the
@@ -130,7 +133,12 @@ class Keycloak internal constructor(
             return Err(SignInFailed.Unreachable)
         }
         val token = answer?.get("id_token")?.asText() ?: return Err(SignInFailed.InvalidToken)
-        val decoded = verified(token, ID_TOKEN)?.takeIf { it.getClaim("nonce").asString() == nonce }
+        val verified = try {
+            verified(token, ID_TOKEN)
+        } catch (_: NetworkException) {
+            return Err(SignInFailed.Unreachable)
+        }
+        val decoded = verified?.takeIf { it.getClaim("nonce").asString() == nonce }
             ?: return Err(SignInFailed.InvalidToken)
         return Ok(SignedIn(decoded.subject, rolesOf(decoded)))
     }
@@ -139,10 +147,17 @@ class Keycloak internal constructor(
      * Reads who a bearer token is for, such as the simulated admin's service account's.
      *
      * @param token the access token
-     * @return who it's for, or null if the realm didn't make it for this server, or it has expired
+     * @return who it's for, or null if the realm didn't make it for this server, it has expired, or
+     * the realm's keys can't be fetched to check it
      */
-    internal fun bearer(token: String): SignedIn? =
-        verified(token, ACCESS_TOKEN)?.let { decoded -> SignedIn(decoded.subject, rolesOf(decoded)) }
+    internal suspend fun bearer(token: String): SignedIn? {
+        val decoded = try {
+            verified(token, ACCESS_TOKEN)
+        } catch (_: NetworkException) {
+            null
+        }
+        return decoded?.let { SignedIn(it.subject, rolesOf(it)) }
+    }
 
     /**
      * Stops asking the realm for anything.
@@ -151,10 +166,15 @@ class Keycloak internal constructor(
         client.close()
     }
 
-    /** [token], if the realm signed it for this client as a token of [type] and it hasn't expired */
-    private fun verified(token: String, type: String): DecodedJWT? =
+    /**
+     * [token], if the realm signed it for this client as a token of [type] and it hasn't expired. A
+     * key that can't be fetched is thrown as a [NetworkException], since the token may be fine.
+     */
+    private suspend fun verified(token: String, type: String): DecodedJWT? =
         try {
-            val key = keys.get(JWT.decode(token).keyId).publicKey as? RSAPublicKey ?: return null
+            val keyId = JWT.decode(token).keyId
+            // A key that isn't kept yet is fetched from the realm, which blocks until it answers
+            val key = withContext(Dispatchers.IO) { keys.get(keyId) }.publicKey as? RSAPublicKey ?: return null
             JWT.require(Algorithm.RSA256(key, null))
                 .withIssuer(realmUrl)
                 .withAudience(clientId)
@@ -162,6 +182,8 @@ class Keycloak internal constructor(
                 .acceptLeeway(CLOCK_LEEWAY_SECONDS)
                 .build()
                 .verify(token)
+        } catch (e: NetworkException) {
+            throw e
         } catch (_: JWTVerificationException) {
             null
         } catch (_: JwkException) {

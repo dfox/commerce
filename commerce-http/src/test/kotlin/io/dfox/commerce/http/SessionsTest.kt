@@ -43,7 +43,13 @@ class SessionsTest {
     @Test
     fun `an admin's session and a sign-in are read back as they were written, with spaces in what the realm chose`() {
         val session = AdminSession("an admin", Instant.parse("2026-01-31T12:00:00Z"), Instant.parse("2026-01-31T13:00:00Z"))
-        val attempt = SignInAttempt("state", "nonce", "verifier", "/admin/log?kind=product&id=a b")
+        val attempt = SignInAttempt(
+            state = "state",
+            nonce = "nonce",
+            verifier = "verifier",
+            returnTo = "/admin/log?kind=product&id=a b",
+            expiresAt = Instant.parse("2026-01-31T12:10:00Z")
+        )
 
         assertEquals(session, AdminSessionSerializer.deserialize(AdminSessionSerializer.serialize(session)))
         assertEquals(attempt, SignInAttemptSerializer.deserialize(SignInAttemptSerializer.serialize(attempt)))
@@ -54,7 +60,7 @@ class SessionsTest {
         for (text in listOf("", "1 2", "soon 2 admin", "1 later admin")) {
             val _ = assertFailsWith<IllegalStateException>(text) { AdminSessionSerializer.deserialize(text) }
         }
-        for (text in listOf("", "state nonce verifier")) {
+        for (text in listOf("", "state nonce verifier /", "state nonce verifier soon /")) {
             val _ = assertFailsWith<IllegalStateException>(text) { SignInAttemptSerializer.deserialize(text) }
         }
     }

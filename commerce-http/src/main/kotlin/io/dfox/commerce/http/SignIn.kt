@@ -9,6 +9,7 @@ import io.dfox.commerce.service.sales.cart.CartService
 import io.dfox.commerce.service.sales.cart.CartServiceError
 import io.ktor.server.application.ApplicationCall
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodeURLParameter
 import io.ktor.server.application.Application
@@ -26,9 +27,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.sessions.clear
-import io.ktor.server.sessions.get
 import io.ktor.server.sessions.sessions
-import io.ktor.server.sessions.set
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -112,19 +111,17 @@ internal fun Route.signInRoutes(keycloak: Keycloak, shopUrl: String, cartService
     val callbackUrl = "$shopUrl/auth/callback"
 
     get("/auth/sign-in") {
-        val attempt = SignInAttempt(
+        val attempt = call.startSignInAttempt(
             state = randomToken(),
             nonce = randomToken(),
             verifier = randomToken(),
             returnTo = call.request.queryParameters["to"]?.takeIf(::isOnThisSite) ?: "/"
         )
-        call.sessions.set(attempt)
         call.respondRedirect(keycloak.signInUrl(callbackUrl, attempt.state, attempt.nonce, challengeOf(attempt.verifier)))
     }
 
     get("/auth/callback") {
-        val attempt = call.sessions.get<SignInAttempt>()
-        call.sessions.clear<SignInAttempt>()
+        val attempt = call.takeSignInAttempt()
         val code = call.request.queryParameters["code"]
         // A state that isn't this browser's is someone else's sign-in, which would sign the browser
         // in as them
@@ -159,10 +156,16 @@ internal fun Route.signInRoutes(keycloak: Keycloak, shopUrl: String, cartService
         call.respond(Session(signedIn = call.shopperSession()?.signedIn == true))
     }
 
-    // A form's POST, so another site can't sign someone out with a link or an image. A signed-in
-    // shopper becomes a visitor with no cart, and their cart stays with their account, while an
-    // anonymous shopper's session is kept, since only an admin signed out.
+    // A form's POST, so another site can't sign someone out with a link or an image, and only from
+    // this site, since SameSite keeps the cookies from another site's form but a browser still takes
+    // the answer that clears them. A signed-in shopper becomes a visitor with no cart, and their
+    // cart stays with their account, while an anonymous shopper's session is kept, since only an
+    // admin signed out.
     post("/auth/sign-out") {
+        if (!call.isFromThisSite(shopUrl)) {
+            call.respondText(SIGN_OUT_ELSEWHERE, status = HttpStatusCode.Forbidden)
+            return@post
+        }
         call.sessions.clear<AdminSession>()
         if (call.shopperSession()?.signedIn == true) {
             call.sessions.clear<ShopperSession>()
@@ -220,6 +223,21 @@ private fun isOnThisSite(path: String): Boolean =
         !path.startsWith("/\\") &&
         path.none { char -> char.isWhitespace() || char.isISOControl() }
 
+/**
+ * Whether the request came from one of this site's pages, by what the browser says sent it. A
+ * browser says so in `Sec-Fetch-Site`, and an older one in `Origin`. A request with neither didn't
+ * come from a browser, so it can't carry a browser's cookies without the sender holding them.
+ */
+private fun ApplicationCall.isFromThisSite(shopUrl: String): Boolean {
+    val site = request.headers["Sec-Fetch-Site"]
+    val origin = request.headers[HttpHeaders.Origin]
+    return when {
+        site != null -> site == "same-origin"
+        origin != null -> origin == shopUrl.trimEnd('/')
+        else -> true
+    }
+}
+
 /** 32 random bytes, as text that's safe in a URL */
 private fun randomToken(): String =
     ByteArray(TOKEN_BYTES).also { random.nextBytes(it) }.let { base64Url.encodeToString(it) }
@@ -235,6 +253,8 @@ private val random = SecureRandom()
 private val base64Url = Base64.getUrlEncoder().withoutPadding()
 
 private const val CART_CHANGED = "Your cart changed while you were signing in. Go back to the shop and sign in again."
+
+private const val SIGN_OUT_ELSEWHERE = "Signing out has to be done from the shop's own pages."
 
 private const val SIGN_IN_LOST = "This sign-in has expired, or wasn't started in this browser. Go back to the page and sign in again."
 
