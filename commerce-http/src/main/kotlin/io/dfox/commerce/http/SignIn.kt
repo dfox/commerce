@@ -200,16 +200,25 @@ private suspend fun ApplicationCall.signInShopper(signedIn: SignedIn, returnTo: 
                 is CartServiceError.CartRefused, is CartServiceError.ShopperRefused ->
                     respondText(CART_CHANGED, status = HttpStatusCode.Conflict)
                 is CartServiceError.NoCart, is CartServiceError.ProductNotFound, is CartServiceError.ProductVersionNotFound,
-                is CartServiceError.InsufficientStock, is CartServiceError.ProductsNotFound, is CartServiceError.CartExpiryFailed ->
+                is CartServiceError.InsufficientStock, is CartServiceError.ProductsNotFound, is CartServiceError.CartExpiryFailed,
+                is CartServiceError.ShopperLeaveFailed ->
                     throw IllegalStateException("Moving a cart can't fail this way: $error")
             }
         }
     )
 }
 
-/** Whether [path] is a page on this site, so signing in can't be made to send a browser elsewhere */
+/**
+ * Whether [path] is a page on this site, so signing in can't be made to send a browser elsewhere.
+ * Browsers drop tabs and line breaks from a URL before reading it, so `/`, a tab and `/` is read
+ * as `//`, another site. A path with any space or control character is refused, which no page here
+ * has.
+ */
 private fun isOnThisSite(path: String): Boolean =
-    path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\")
+    path.startsWith("/") &&
+        !path.startsWith("//") &&
+        !path.startsWith("/\\") &&
+        path.none { char -> char.isWhitespace() || char.isISOControl() }
 
 /** 32 random bytes, as text that's safe in a URL */
 private fun randomToken(): String =

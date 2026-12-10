@@ -136,6 +136,21 @@ class IndexedRecordsTest {
     }
 
     @Test
+    fun `a record that can't be written is reported, and kept as one that can't be read, so the rest are written`() = runBlocking {
+        val unwritable = record(1).copy(event = Ok(Unwritable()))
+        val (log, consumer) = logOf(listOf(unwritable, record(2)), all = listOf(unwritable, record(2)))
+
+        val _ = records(log).runOnce()
+        val _ = records(log).buildIfNew()
+
+        val (group, build) = written.map { batch -> batch.map { document -> document.type } }
+        assertEquals(listOf("EventDecodeFailed", "StockRestocked"), group)
+        assertEquals(group, build)
+        coVerifyCalled { consumer.acknowledge(unwritable) }
+        assertEquals(listOf("inventory", "inventory"), serviceLog.events.map { (it as RecordIndexingFailed).log })
+    }
+
+    @Test
     fun `a batch the index refuses isn't acknowledged, so it comes again`() = runBlocking {
         val (log, consumer) = logOf(listOf(record(1)))
         coEvery { index.putAll(any()) } throws IllegalStateException("OpenSearch is down")
@@ -253,4 +268,10 @@ class IndexedRecordsTest {
         )
         assertEquals(Page<RecordView, RecordCursor>(emptyList(), next = null), records.findByActor(shopper, after = null, size = 10))
     }
+}
+
+/** An event whose property throws when it's read, as one Jackson can't write does */
+private class Unwritable {
+    @Suppress("unused")
+    val value: String get() = throw IllegalStateException("Can't be read")
 }

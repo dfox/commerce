@@ -5,6 +5,7 @@ import io.dfox.commerce.service.sales.cart.CartServiceError.CartExpiryFailed
 import io.dfox.commerce.service.sales.cart.CartServiceError.CartRefused
 import io.dfox.commerce.service.sales.cart.CartServiceError.NoCart
 import io.dfox.commerce.service.sales.cart.CartServiceError.ShopperRefused
+import io.dfox.commerce.service.sales.cart.CartServiceError.ShopperLeaveFailed
 import io.dfox.commerce.service.sales.cart.CartServiceError.InsufficientStock
 import io.dfox.commerce.service.sales.cart.CartServiceError.ProductNotFound
 import io.dfox.commerce.service.sales.cart.CartServiceError.ProductVersionNotFound
@@ -15,6 +16,7 @@ import io.dfox.commerce.domain.sales.shopper.NotTheirCart
 import io.dfox.commerce.domain.sales.shopper.SameCart
 import io.dfox.commerce.domain.sales.shopper.Shopper
 import io.dfox.commerce.domain.sales.shopper.ShopperId
+import io.dfox.commerce.domain.sales.shopper.ShopperNotFound
 import io.dfox.commerce.domain.sales.shopper.ShopperRemoved
 import io.dfox.commerce.domain.sales.shopper.ShopperRepository
 import io.dfox.commerce.domain.sales.shopper.ShopperSignedIn
@@ -202,35 +204,47 @@ class CartService(
 
     /**
      * Gives a shopper a cart, if they don't have one. Making one is a process of two saves, the
-     * cart and then the shopper, so a shopper who makes two at once ends up with one of them, and
-     * the other is left for the expiry to reap.
+     * shopper and then the cart, so a shopper who has left is refused before any cart is saved. A
+     * shopper who makes two at once ends up with one of them, since the other's save to the shopper
+     * conflicts.
      *
      * @param shopperId the shopper
      * @param signedIn whether they signed in, which a new shopper records, so they're kept when
      * their cart expires
      * @return the shopper's cart, which is the one they had if it's still there, or a
      * [CartServiceError] saying why it couldn't be made, such as [ShopperRemoved] inside
-     * [CartServiceError.ShopperRefused] for an anonymous shopper who has left
+     * [CartServiceError.ShopperRefused] for an anonymous shopper who has left, which isn't reported,
+     * since the caller starts them afresh
      */
     suspend fun createCart(shopperId: ShopperId, signedIn: Boolean): Result<CartView, CartServiceError> =
         (findCartOf(shopperId)?.let { Ok(it) } ?: startCart(shopperId, signedIn))
             .andThen { cart -> viewOf(cart) }
-            .publishError()
+            .onErr { error ->
+                if (error != ShopperRefused(ShopperRemoved(shopperId))) {
+                    serviceLog.recordError(error)
+                }
+            }
 
-    /** A new cart for [shopperId], saved and then made theirs */
+    /**
+     * A new cart for [shopperId], made theirs and then saved. A cart that then can't be saved leaves
+     * the shopper naming a cart that doesn't exist, which is the same to them as one that expired.
+     */
     private suspend fun startCart(shopperId: ShopperId, signedIn: Boolean): Result<Cart, CartServiceError> {
         val at = clock()
         val created = Cart.create(CartId.random(), shopperId, at)
-        return cartRepository.save(created)
-            .mapError(::CartRefused)
-            .andThen { giveCart(shopperId, created.id, signedIn, at) }
+        return giveCart(shopperId, created.id, signedIn, at)
+            .andThen { cartRepository.save(created).mapError(::CartRefused) }
             .map { Cart.applyCreate(created) }
     }
 
-    /** Makes [cartId] the shopper's cart, making the shopper if this is their first */
+    /**
+     * Makes [cartId] the shopper's cart, making the shopper if this is their first. A shopper who
+     * was found but isn't there to save to has left since, so they're refused as one who had left.
+     */
     private suspend fun giveCart(shopperId: ShopperId, cartId: CartId, signedIn: Boolean, at: Instant): Result<Unit, CartServiceError> =
         (shopperRepository.findShopper(shopperId)?.changeCart(cartId, at) ?: Ok(Shopper.create(shopperId, cartId, at, signedIn)))
             .andThen { event -> shopperRepository.save(event) }
+            .mapError { error -> if (error is ShopperNotFound) ShopperRemoved(shopperId) else error }
             .mapError(::ShopperRefused)
 
     /**
@@ -318,11 +332,18 @@ class CartService(
      * since the cart has gone either way.
      */
     private suspend fun leave(shopperId: ShopperId, cartId: CartId, at: Instant) {
-        val shopper = shopperRepository.findShopper(shopperId) ?: return
-        shopper.leave(cartId, at)
-            .andThen { event -> shopperRepository.save(event) }
-            .recoverIf({ it is ShopperSignedIn || it is NotTheirCart }) { }
-            .onErr { error -> serviceLog.recordError(ShopperRefused(error)) }
+        try {
+            val shopper = shopperRepository.findShopper(shopperId) ?: return
+            shopper.leave(cartId, at)
+                .andThen { event -> shopperRepository.save(event) }
+                .recoverIf({ it is ShopperSignedIn || it is NotTheirCart }) { }
+                .onErr { error -> serviceLog.recordError(ShopperRefused(error)) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Thrown from inside the sweep's count, it would stop the sweep and lose the count
+            serviceLog.recordError(ShopperLeaveFailed(at, shopperId, cause = e))
+        }
     }
 
     /**

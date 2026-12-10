@@ -8,7 +8,7 @@ interface ServiceEvent {
     val createdAt: Instant
 }
 
-/** A run of background work that failed, with no caller to tell, which the next run tries again */
+/** Background work that failed, with no caller to tell */
 interface ServiceFailure : ServiceEvent {
     /** What went wrong */
     val cause: Exception

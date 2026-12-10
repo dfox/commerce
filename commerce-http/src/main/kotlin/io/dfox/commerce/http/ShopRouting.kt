@@ -346,7 +346,7 @@ private suspend fun RoutingCall.respondCartServiceError(error: CartServiceError)
             respond(HttpStatusCode.Conflict, error.shortages.toApiError(languages()))
         is CartServiceError.ProductsNotFound ->
             respond(HttpStatusCode.Conflict, ApiError.ProductsNotFound(error.productIds.map { it.value }))
-        is CartServiceError.CartExpiryFailed ->
+        is CartServiceError.CartExpiryFailed, is CartServiceError.ShopperLeaveFailed ->
             throw IllegalStateException("Background failure returned to a request: $error")
     }
 }

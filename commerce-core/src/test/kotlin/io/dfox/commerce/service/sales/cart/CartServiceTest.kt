@@ -59,10 +59,12 @@ import io.dfox.commerce.service.sales.cart.CartServiceError.CartExpiryFailed
 import io.dfox.commerce.service.sales.cart.CartServiceError.CartRefused
 import io.dfox.commerce.service.sales.cart.CartServiceError.NoCart
 import io.dfox.commerce.service.sales.cart.CartServiceError.ShopperRefused
+import io.dfox.commerce.service.sales.cart.CartServiceError.ShopperLeaveFailed
 import io.dfox.commerce.domain.sales.shopper.Shopper
 import io.dfox.commerce.domain.sales.shopper.ShopperAlreadyExists
 import io.dfox.commerce.domain.sales.shopper.ShopperEvent
 import io.dfox.commerce.domain.sales.shopper.ShopperId
+import io.dfox.commerce.domain.sales.shopper.ShopperNotFound
 import io.dfox.commerce.domain.sales.shopper.ShopperRemoved
 import io.dfox.commerce.domain.sales.shopper.ShopperRepository
 import io.dfox.commerce.domain.sales.shopper.ShopperVersionConflict
@@ -695,11 +697,22 @@ class CartServiceTest {
     }
 
     @Test
-    fun `create cart reports an anonymous shopper who has left, whose ID can't be used again`() = runBlocking {
+    fun `create cart refuses an anonymous shopper who has left, whose ID can't be used again, without saving a cart or reporting it`() = runBlocking {
         val left = ShopperId.random()
         coEvery { shopperRepository.save(any()) } returns Err(ShopperRemoved(left))
 
         assertEquals(ShopperRefused(ShopperRemoved(left)), service.createCart(left, signedIn = false).getError())
+        assertEquals(emptyList(), cartSaves)
+        coVerifyCalled(times = 0) { serviceLog.recordError(any()) }
+    }
+
+    @Test
+    fun `create cart reports a shopper who left while their new cart was made as one who has left`() = runBlocking {
+        coEvery { cartRepository.findCart(cartId) } returns null
+        coEvery { shopperRepository.save(any()) } returns Err(ShopperNotFound(shopperId))
+
+        assertEquals(ShopperRefused(ShopperRemoved(shopperId)), service.createCart(shopperId, signedIn = false).getError())
+        assertEquals(emptyList(), cartSaves)
     }
 
     @Test
@@ -726,6 +739,7 @@ class CartServiceTest {
         coEvery { shopperRepository.save(any()) } returns Err(refused)
 
         assertEquals(ShopperRefused(refused), service.createCart(newShopper, signedIn = false).getError())
+        assertEquals(emptyList(), cartSaves)
         coVerifyCalled { serviceLog.recordError(ShopperRefused(refused)) }
     }
 
@@ -788,6 +802,19 @@ class CartServiceTest {
 
         assertEquals(listOf<ServiceEvent>(CartsExpired(later, 1)), serviceAt(later).expireCarts())
         coVerifyCalled { serviceLog.recordError(ShopperRefused(conflict)) }
+    }
+
+    @Test
+    fun `expire carts reports a shopper whose leaving threw, and carries on with the next cart`() = runBlocking {
+        val later = at + Cart.EXPIRES_AFTER
+        val down = IllegalStateException("Down")
+        val other = Cart.applyCreate(Cart.create(CartId.random(), ShopperId.random(), at))
+        coEvery { cartRepository.findDue(later, null, Page.SIZE) } returns Page(listOf(cart, other), next = null)
+        coEvery { shopperRepository.save(shopper.leave(cartId, later).unwrap()) } throws down
+
+        assertEquals(listOf<ServiceEvent>(CartsExpired(later, 2)), serviceAt(later).expireCarts())
+        assertEquals(listOf<CartEvent>(cart.expire(later).unwrap(), other.expire(later).unwrap()), cartSaves)
+        coVerifyCalled { serviceLog.recordError(ShopperLeaveFailed(later, shopperId, cause = down)) }
     }
 
     @Test

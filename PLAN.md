@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#120**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#145**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -37,7 +37,31 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
-Nothing is in progress.
+### The code reviews' bugs
+
+**In progress** · Several areas
+
+The code reviews of 2026-12-10 found the bugs below, which are being fixed in this order: security first, then what a shopper sees, then what stalls work in the background, then the rest. Each item's own entry says what happens and how to fix it. Tick an item off here, and delete its entry, once it's fixed.
+
+#128, #130 and #134 wait on whether #119 replaces the index of records, which would remove them.
+
+- [x] #137 Signing in could send the browser to another site
+- [x] #120 Asking for a cart as its shopper leaves answers 500
+- [x] #122 A shopper's leaving that throws stops the expiry sweep
+- [x] #123 A finished checkout whose cart was merged away can't be finished again
+- [x] #129 A record that can't be written stops its log being indexed
+- [x] #121 A shopper who left leaves a cart behind each time they ask for one, with #142
+
+  *2026-12-10: the shopper is given the cart before it's saved, so a removed shopper is refused before any cart exists, and `ShopperRemoved` from `createCart` isn't reported. POST /cart keeps its second call, as the one exception to one service call per route, since only a route can start a session.*
+
+- [ ] #140 A sign-in attempt's cookie doesn't say when it runs out
+- [ ] #138 Another site can sign an admin out
+- [ ] #139 A sign-in while the realm's keys can't be fetched says it expired
+- [ ] #131 Records written in the same millisecond can come back out of order
+- [ ] #133 The build clears each batch after handing it to the index
+- [ ] #132 A record's time is the command's, not when the log took it
+- [ ] #141 A cart event's SSE ID doesn't name its stream
+- [ ] #128, #130 and #134, once #119 is decided
 
 ## Planned and proposed
 
@@ -107,7 +131,9 @@ A checkout's total is its unit prices times its quantities, in USD.
 
 ## Known gaps
 
-### #117. A shopper whose leaving fails stays for good
+### Carts and shoppers
+
+#### #117. A shopper whose leaving fails stays for good
 
 **Open** · Sales
 
@@ -392,6 +418,58 @@ A node now answers 503 until its Kafka Streams and sales report run, so nothing 
 
 **Decisions.** *2026-11-17: a node answers 503, with Retry-After, until its aggregates and sales report run, and the balancer tries a read on another node when it gets one. Seeding in parallel and warming up are left for now.*
 
+### Back office records
+
+These are gaps in the copy of every topic that [IndexedRecords](commerce-infrastructure/src/main/kotlin/io/dfox/commerce/infrastructure/backoffice/IndexedRecords.kt) keeps in OpenSearch. If #119 replaces that copy with investigations run when asked, #128, #130 and #134 go with it.
+
+#### #128. The index of records can fall behind and not catch up
+
+**Open** · Back office
+
+Each log's loop waits `gatherFor`, a second, after every batch that wasn't empty, so that under light load each write to the index carries more than a few records. But it waits after a full batch too, so each log is written at no more than about 500 records a second. Say the `records` group starts on a new index, or after a reset, with millions of records to read: that takes hours. And traffic faster than that leaves the group further behind for as long as it lasts, so a search by correlation ID misses the latest records, although the KDoc says it's about a second behind.
+
+**Direction.** Wait only when a batch wasn't full, since a full one means more is waiting.
+
+#### #130. An index that OpenSearch loses isn't built again until the node restarts
+
+**Open** · Back office
+
+`buildIfNew` checks the index's mark once, when the node starts, and its KDoc says it builds the index again after OpenSearch lost it. But if OpenSearch loses it while the node runs, such as when it restarts without its storage, nothing checks again. The group writes only new records, so every older one stays missing until a node restarts. `OpenSearchRecordIndex` also remembers that it created the index, so the group's writes have OpenSearch make a new one with a mapping it guesses, where `id` is text rather than a keyword, so sorting on it may fail.
+
+**Direction.** Check the mark from time to time, or when a write finds the index missing, and build it then. `OpenSearchRecordIndex` would need to forget that it created the index.
+
+#### #131. Records written in the same millisecond can come back out of order
+
+**Open** · Back office
+
+A page of records is sorted by time and then by ID, and the ID is `log/partition@offset` as text, so `carts/0@10` comes before `carts/0@9`. Ties are common, since every record one command writes through the aggregates' topology has that command's time. So a correlation ID's records, which are listed oldest first, can show a cart's 100th event before its 99th.
+
+**Direction.** Sort on the partition and offset as numbers, as fields of their own, or pad them in the ID.
+
+#### #132. A record's time is the command's, not when the log took it
+
+**Open** · Messaging
+
+`KafkaEventLog` gives a `LogRecord` its Kafka record's timestamp as `writtenAt`, which `LogRecord`'s KDoc says is when the log took it. For what the aggregates' topology writes, that's the command's time, so a command that waited in its topic, such as during a rebalance, has its events shown earlier than records written in between. A record without a timestamp, which Kafka marks as -1, shows as 1969-12-31.
+
+**Direction.** Say in the KDoc what the time is, and read a missing timestamp as `null`.
+
+#### #133. The build clears each batch after handing it to the index
+
+**Open** · Back office
+
+`rebuild` passes its list to `RecordIndex.putAll` and then clears it, ready for the next batch. That's only right while every index has finished with the list when `putAll` returns. One that kept it, such as a test that captures the argument, would find it empty.
+
+**Direction.** Start a new list for each batch.
+
+#### #134. Every node builds the index of records at once
+
+**Open** · Back office, cluster
+
+Each node checks the index's mark when it starts, so on a new index every node in the cluster reads every topic and writes all of it, and three nodes do the work three times. The writes are the same, so the index ends up right, and it only happens on a new index.
+
+**Direction.** Have one node build it, as one node sweeps carts.
+
 ### Bounded contexts
 
 #### #33. Services still use other contexts' repositories
@@ -402,7 +480,41 @@ A node now answers 503 until its Kafka Streams and sales report run, so nothing 
 
 **Direction.** Ports owned by sales, such as "what's available", with adapters in infrastructure, would close this, at the cost of a translation layer for every cross-context call.
 
+### Sign-in
+
+#### #138. Another site can sign an admin out
+
+**Open** · Sign-in, security
+
+The comment on `/auth/sign-out` says it's a POST so that another site can't sign someone out. `SameSite=Lax` keeps the browser from sending the cookies with another site's form, but not from taking the `Set-Cookie` that clears them in the answer. So a page elsewhere that submits a form to `/auth/sign-out` signs the admin out, and their next request goes back to sign-in. It's a nuisance rather than a breach, since it can only end a session.
+
+**Direction.** Check `Origin` or `Sec-Fetch-Site` before clearing the session, or correct the comment.
+
+#### #139. A sign-in while the realm's keys can't be fetched says it expired
+
+**Open** · Sign-in
+
+`Keycloak.verified` fetches the realm's keys when it hasn't got the one a token names. If the fetch fails, the library wraps it in a `JwkException`, which `verified` takes as a token that doesn't check out, so `signIn` answers `InvalidToken`, which the shopper sees as 400 "This sign-in has expired", rather than `Unreachable` and 502. The fetch is also a blocking call made from a suspend function, so a node whose Keycloak is slow ties up a thread on every bearer request until it times out.
+
+**Direction.** Tell a key that couldn't be fetched apart from one that isn't there, and fetch on `Dispatchers.IO`.
+
+#### #140. A sign-in attempt's cookie doesn't say when it runs out
+
+**Open** · Sign-in, security
+
+`SignInAttempt` is sealed into the `commerce-sign-in` cookie, which lasts 10 minutes. But nothing inside it says so, so a copied cookie value still opens and passes `/auth/callback`'s check long after. The shopper's session carries its own expiry for exactly this reason, as `ShopperSession`'s KDoc says. A copied attempt is only any use with a code from the realm for the same state, so the risk is small.
+
+**Direction.** Give `SignInAttempt` an `expiresAt`, as the sessions have, and check it in `/auth/callback`.
+
 ### Frontend and API
+
+#### #141. A cart event's SSE ID doesn't name its stream
+
+**Open** · API
+
+Each event's SSE ID starts with its stream, such as `inventory:` or `checkout:`, so the IDs of different streams can't collide, except a cart event's, which is `$id:$sequenceNumber`. The frontend uses `lastEventId` as an event's ID, so a cart event is the one it can't tell by its prefix.
+
+**Direction.** Make it `cart:$id:$sequenceNumber`, and check what the frontend does with it.
 
 #### #106. A list that fails its first load stays failed until the page is reloaded
 
@@ -435,6 +547,56 @@ The shop's list, the cart and the admin's product list show each product's photo
 **Open** · Frontend
 
 The cart and availability only refresh after the user's own actions or on page load, although the SSE stream carries what's needed. Notices pushed to shoppers are out of scope (#5). Whether reloading what's on the page, when an event about it arrives, counts as one is for the user to say.
+
+### Code conventions
+
+#### #124. `RecordView` holds the record as JSON
+
+**To confirm** · Back office
+
+`commerce-core/CLAUDE.md` says a view holds domain values and never a wire format, but `RecordView.details` is the record as JSON, as the log writes it, and `level` is a log level's name. It may be on purpose, since a record can be any event from any topic and the back office only shows it *(inferred)*. If so, the rule should say so. If not, the view could hold the record and let the HTTP mapping write the JSON.
+
+#### #125. `RecordService` takes no service log or clock
+
+**To confirm** · Back office
+
+Every other service takes a `serviceLog` and a `clock`, as `commerce-core/CLAUDE.md` says a service does. `RecordService` takes only its `Records`, perhaps because it only reads and has nothing to refuse *(inferred)*. Either it should take them like the others, or the rule should say when a service doesn't need them.
+
+#### #126. Some calls with more than 3 arguments don't name them
+
+**Open** · Sales, back office
+
+The code style says a call with more than 3 arguments names each one, except a same-named variable. Some recent calls don't: `Shopper.create` in `CartService` (twice), `giveCart` and `receiveCart` there, the `Shopper` constructor in `Shopper.create` and `applyEvent`, and the `Recorded` constructor in `Recorded.kt`.
+
+#### #127. `Cart` puts `else` on the brace's line
+
+**Open** · Sales
+
+Domain code puts `else` on its own line after the closing brace, but `applyCartItemQuantityUpdated` and `applyCartItemProductVersionChanged` in `Cart.kt` write `} else {`.
+
+#### #135. `RecordJson` shares its file with `JsonMessages`
+
+**Open** · Messaging
+
+The code style gives each public top-level type a file of its own, named after it, but `RecordJson` is in `JsonMessages.kt`.
+
+#### #136. More calls with more than 3 arguments don't name them
+
+**Open** · Messaging, back office
+
+As in #126: `Recorded` in `LogRecord.kt`, and in the tests, `LogRecord` in `IndexedRecordsTest`, `IndexedRecords` in its `records` helper, and `JsonMessages.operation` in `JsonMessagesTest`.
+
+#### #143. Calls in the API and the app with more than 3 arguments don't name them
+
+**Open** · API, app
+
+As in #126: `RecordedEvent` in `RecordedEvent.kt`, `Record` in `Record.kt`, the product family's and the showcase's services in `Dependencies.kt`, and `PeriodicJob` for seeding in `main.kt`.
+
+#### #144. A comment in `AdminRouting` sits above the wrong route
+
+**Open** · API
+
+"Any entity's events, newest first, and the entity as it was at each of them" is above the `/admin/showcases/{name}/products` routes, but it describes `/admin/entities/{kind}/{id}`, further down.
 
 ### Build
 

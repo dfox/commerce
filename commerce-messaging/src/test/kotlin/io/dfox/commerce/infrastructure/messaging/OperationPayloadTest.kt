@@ -398,7 +398,8 @@ class OperationPayloadTest {
                 CartServiceError.ProductVersionNotFound(productId, productVersion = 3),
                 CartServiceError.InsufficientStock(listOf(shortage)),
                 CartServiceError.ProductsNotFound(cartId, setOf(productId)),
-                CartServiceError.CartExpiryFailed(at, cause)
+                CartServiceError.CartExpiryFailed(at, cause),
+                CartServiceError.ShopperLeaveFailed(at, shopperId, cause)
             )
         )
         assertWritten(

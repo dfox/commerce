@@ -1,8 +1,10 @@
 package io.dfox.commerce.infrastructure.backoffice
 
+import com.github.michaelbull.result.Err
 import io.dfox.commerce.domain.Page
 import io.dfox.commerce.infrastructure.keepRunning
 import io.dfox.commerce.infrastructure.messaging.EventConsumer
+import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.JsonMessages
 import io.dfox.commerce.infrastructure.messaging.LogRecord
@@ -171,14 +173,23 @@ class IndexedRecords(
      */
     private suspend fun <E : Any> indexBatch(consumer: EventConsumer<E>, wait: Duration): Int {
         val records = consumer.poll(BATCH_SIZE, wait).flatten()
-        index.putAll(records.map(::documentOf))
+        index.putAll(records.map { record -> documentOf(record) })
         records.forEach { record -> consumer.acknowledge(record) }
         return records.size
     }
 
-    /** [record] as the index keeps it, with its message as the logger writes it, or why it can't be read */
-    private fun documentOf(record: LogRecord<*>): RecordDocument {
-        val written = JsonMessages.recordJson(record)
+    /**
+     * [record] as the index keeps it, with its message as the logger writes it, or why it can't be
+     * read. One whose message can't be written is reported, and kept as one that can't be read, so
+     * it can't hold up the records after it.
+     */
+    private suspend fun documentOf(record: LogRecord<*>): RecordDocument {
+        val written = try {
+            JsonMessages.recordJson(record)
+        } catch (e: Exception) {
+            serviceLog.recordEvent(RecordIndexingFailed(clock(), record.log, cause = e))
+            JsonMessages.recordJson(record.copy(event = Err(EventDecodeFailed("Couldn't be written: $e"))))
+        }
         return RecordDocument(
             id = "${record.log}/${record.position.encoded()}",
             log = record.log,

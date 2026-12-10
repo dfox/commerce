@@ -752,15 +752,14 @@ class CheckoutServiceTest {
     }
 
     @Test
-    fun `complete throws when the cart it paid for goes missing`() = runBlocking {
+    fun `complete finishes the sale when its cart was checked out and then merged away`() = runBlocking {
         val _ = stored(started)
-        // Found when the checkout's owner is checked and when paying begins, then gone when it's
-        // checked out, which carts never are
+        // Found when the checkout's owner is checked and when paying begins, then gone, as when the
+        // other finisher checked it out and the shopper signed in and merged it
         coEvery { cartRepository.findCart(cartId) } returnsMany listOf(held, held, null)
 
-        val error = assertFailsWith<IllegalStateException> { service.complete(shopperId, checkoutId, card) }
-
-        assertEquals("Cart not found: $cartId", error.message)
+        assertEquals(CheckoutStatus.Completed, service.complete(shopperId, checkoutId, card).unwrap().checkout.status)
+        assertEquals(emptyList(), cartSaves)
     }
 
     @Test

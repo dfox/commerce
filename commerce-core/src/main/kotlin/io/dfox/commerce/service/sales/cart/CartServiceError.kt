@@ -79,4 +79,16 @@ sealed interface CartServiceError : ServiceError {
         override val createdAt: Instant,
         override val cause: Exception
     ): ServiceFailure, CartServiceError
+
+    /**
+     * A shopper whose cart had gone couldn't be removed, and is left, since their cart has gone
+     * either way.
+     *
+     * @property shopperId the shopper
+     */
+    data class ShopperLeaveFailed(
+        override val createdAt: Instant,
+        val shopperId: ShopperId,
+        override val cause: Exception
+    ): ServiceFailure, CartServiceError
 }

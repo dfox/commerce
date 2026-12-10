@@ -509,12 +509,12 @@ class CheckoutService(
 
     /**
      * A completing checkout holds its cart until it checks it out, so a cart it doesn't hold has
-     * been checked out already. Only the checkout can change a cart it holds, so a conflict means
-     * that the other finisher checked it out first.
+     * been checked out already, and so has one that's gone, since only a cart nothing holds can be
+     * merged away once its shopper signs in. Only the checkout can change a cart it holds, so a
+     * conflict means that the other finisher checked it out first.
      */
     private suspend fun checkOutCart(checkout: Checkout) {
-        val cart = cartRepository.findCart(checkout.cartId)
-            ?: throw IllegalStateException("Cart not found: ${checkout.cartId}")
+        val cart = cartRepository.findCart(checkout.cartId) ?: return
         val held = cart.heldBy(checkout.id) ?: return
         cartRepository.save(held.checkOut(clock())).onErr { error ->
             if (cartRepository.findCart(checkout.cartId)?.heldBy(checkout.id) != null) {

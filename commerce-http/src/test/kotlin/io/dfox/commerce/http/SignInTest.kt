@@ -286,7 +286,18 @@ class SignInTest {
 
     @Test
     fun `signing in can only send the browser back to a page on this site`() = signInTest {
-        for (to in listOf("https://elsewhere.test/", "//elsewhere.test/", "/\\elsewhere.test/")) {
+        // Browsers drop tabs and line breaks from a URL, so a "/" then one of them then "/" goes elsewhere too
+        val elsewhere = listOf(
+            "https://elsewhere.test/",
+            "//elsewhere.test/",
+            "/\\elsewhere.test/",
+            "/\t/elsewhere.test/",
+            "/\t\\elsewhere.test/",
+            "/\n/elsewhere.test/",
+            "/\r/elsewhere.test/",
+            "\t//elsewhere.test/"
+        )
+        for (to in elsewhere) {
             val browser = browser()
             val signIn = startSignIn(browser, to)
             answerWith(TestRealm.token(type = "ID", nonce = signIn.parameters["nonce"]))
