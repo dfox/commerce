@@ -33,6 +33,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
+import kotlin.concurrent.thread
 import kotlinx.coroutines.withTimeout
 import kotlin.uuid.Uuid
 
@@ -95,6 +96,53 @@ class KafkaEventLogTest : EventLogContract() {
 
         assertEquals(messages.map { it.key }.sorted(), handled.sorted())
         nodes.forEach { it.close() }
+    }
+
+    @Test
+    fun `a group that reads several topics reports each one's backlog on its own`() = runBlocking {
+        val logs = listOf(log("test-${Uuid.random()}"), log("test-${Uuid.random()}"))
+        val group = "group-${Uuid.random()}"
+        logs.forEach { val _ = it.publish(TestMessage("a", "text")) }
+        val consumers = logs.map { it.consumer(group) }
+
+        // Each joins the group as it first polls, which is when it's given its partitions
+        val read = mutableSetOf<String>()
+        withTimeout(60.seconds) {
+            while (read.size < logs.size) {
+                consumers.zip(logs).forEach { (consumer, log) ->
+                    if (consumer.poll(max = 10, wait = 100.milliseconds).flatten().isNotEmpty()) {
+                        read.add(log.name)
+                    }
+                }
+            }
+        }
+
+        val reported = connection.meters.find("commerce.consumer.backlog").tag("client", group).gauges()
+            .mapNotNull { it.id.getTag("topic") }
+        assertEquals(logs.map { it.name }.sorted(), reported.distinct().sorted())
+        logs.forEach { it.close() }
+    }
+
+    @Test
+    fun `closing a log while a read is under way lets the read finish first`() = runBlocking {
+        val log = log(topicName)
+        // More than the read's buffer holds, so it's still using the reader when closing starts
+        val keys = (1..200).map { "key-$it" }
+        keys.forEach { key -> val _ = log.publish(TestMessage(key, "text")) }
+
+        // The read takes its first record, then closing starts on another thread while it holds the reader
+        val read = mutableListOf<String>()
+        val closed = CompletableDeferred<Unit>()
+        log.readAll().collect { record ->
+            read.add(record.key)
+            if (read.size == 1) {
+                val _ = thread { log.close(); closed.complete(Unit) }
+                delay(200.milliseconds)
+            }
+        }
+        withTimeout(10.seconds) { closed.await() }
+
+        assertEquals(keys.sorted(), read.sorted())
     }
 
     @Test

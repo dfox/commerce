@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.Tags
 import io.micrometer.core.instrument.binder.kafka.KafkaClientMetrics
@@ -262,7 +263,28 @@ internal class KafkaEventLog<E : Any>(
         following.cancel()
         consumers.values.forEach { it.close() }
         if (keptReader.isInitialized()) {
-            keptReader.value.close()
+            closeReader(keptReader.value)
+        }
+    }
+
+    /**
+     * Closes [reader] once the read using it has finished, since a consumer can't be used on two
+     * threads at once. A read that's still going after [CLOSE_WAIT], such as one whose collector
+     * stopped taking records, is woken, which ends its next poll, and the reader closed anyway.
+     */
+    private fun closeReader(reader: KafkaConsumer<String, ByteArray>) {
+        val locked = runBlocking { withTimeoutOrNull(CLOSE_WAIT) { reading.lock() } } != null
+        if (!locked) {
+            reader.wakeup()
+        }
+        try {
+            reader.close()
+        } catch (_: ConcurrentModificationException) {
+            // The read was using it at that moment, and it goes with the process that's stopping
+        } finally {
+            if (locked) {
+                reading.unlock()
+            }
         }
     }
 
@@ -416,7 +438,8 @@ internal class KafkaEventLog<E : Any>(
                 assigned = assigned + added
                 added.forEach { partition ->
                     backlogGauges[partition] = Gauge.builder(BACKLOG, backlog) { it[partition]?.toDouble() ?: 0.0 }
-                        .tags(Tags.of(CLIENT_TAG, group, "partition", partition.partition().toString()))
+                        // A group can read several topics, as the logger does, and their partitions share numbers
+                        .tags(Tags.of(CLIENT_TAG, group, "topic", name, "partition", partition.partition().toString()))
                         .register(connection.meters)
                 }
             }
@@ -608,5 +631,8 @@ internal class KafkaEventLog<E : Any>(
 
         /** How long a poll waits, at least, while its consumer joins its group */
         val JOIN_WAIT = 200.milliseconds
+
+        /** How long closing waits for a read to finish with the reader it shares */
+        val CLOSE_WAIT = 5.seconds
     }
 }

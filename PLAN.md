@@ -72,8 +72,8 @@ The code reviews of 2026-12-10 found the bugs below, which are being fixed in th
 - [x] #157 A page turned while an action runs is turned back when it finishes
 - [x] #158 One failed refresh stops the orders table following a return
 - [x] #159 The records list can mix up two records written at once
-- [ ] #150 Consumer backlogs are wrong for a group that reads several topics
-- [ ] #151 Closing a log while something reads it can throw
+- [x] #150 Consumer backlogs are wrong for a group that reads several topics
+- [x] #151 Closing a log while something reads it can throw
 - [x] #160 A photo picked while an action runs is ignored, and can't be picked again
 - [x] #161 The product form fills itself from the update's answer
 - [ ] #128, #130 and #134, once #119 is decided
@@ -241,22 +241,6 @@ The sweep only reads reservations that are holding or held, so one recorded as r
 There's no inspection step.
 
 ### Messaging and choreography
-
-#### #150. Consumer backlogs are wrong for a group that reads several topics
-
-**Open** · Kafka, telemetry
-
-The `commerce.consumer.backlog` gauge is tagged with the group and the partition, but not the topic, and the logger and the record index each read every topic as one group. So the gauges for the same partition of different topics share an ID, Micrometer keeps only the first, and revoking one topic's partition removes the gauge for all of them. The dashboard can show no backlog while records pile up.
-
-**Direction.** Tag the gauge with the log's name.
-
-#### #151. Closing a log while something reads it can throw
-
-**Open** · Kafka
-
-`KafkaEventLog.close` says it closes the reader it keeps once nothing is reading, but it closes it at once, without taking the `reading` lock. A `readAll` still running on another thread, as during shutdown, is then using a consumer that's being closed, which Kafka refuses with `ConcurrentModificationException`, so `close` stops part way and leaves the other logs open.
-
-**Direction.** Take the lock before closing the reader, or make the KDoc say what it does.
 
 #### #66. The log and the search index each have one implementation behind a port
 

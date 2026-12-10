@@ -29,7 +29,7 @@ Micrometer sits between the code and Prometheus. `main` makes one registry for t
 | Dead letters waiting, across every subscription | `commerce_dead_letters_waiting` | `StreamsAggregates` |
 | Each periodic job's runs, by job and outcome | `commerce_jobs_seconds` | `PeriodicJob` |
 | Kafka Streams' commits, processing and fetch lag, for the aggregates and the sales report | `kafka_stream_*`, `kafka_consumer_*` | Micrometer's `KafkaStreamsMetrics` |
-| Each subscription's, and the logger's, backlog in each partition | `commerce_consumer_backlog` | Each consumer, after each poll |
+| Each subscription's, and the logger's, backlog in each partition, labelled with its group as `client` and its `topic`, since the logger's group reads every topic | `commerce_consumer_backlog` | Each consumer, after each poll |
 | Each consumer's fetches and rebalances | `kafka_consumer_*` | Micrometer's `KafkaClientMetrics` |
 | The JVM's heap, garbage collection, threads and CPU | `jvm_*`, `process_*` | The plugin's own binders |
 
