@@ -30,6 +30,12 @@ export function usePagedList<T>(
   const shownFor = useRef(query);
   // Numbers each read from the first page as it begins
   const loads = useRef(0);
+  // How many items are showing, as of the latest render, which an action that started before
+  // "Show more" was pressed reloads after it
+  const shown = useRef(shownCount(state));
+  useEffect(() => {
+    shown.current = shownCount(state);
+  });
 
   async function load(count: number, signal?: AbortSignal) {
     loads.current += 1;
@@ -67,5 +73,5 @@ export function usePagedList<T>(
       .finally(() => dispatch({ type: "MoreEnded" }));
   }
 
-  return { state: state.list, showMore, loadingMore: state.loadingMore, reload: () => load(shownCount(state)) };
+  return { state: state.list, showMore, loadingMore: state.loadingMore, reload: () => load(shown.current) };
 }

@@ -254,6 +254,7 @@ class IndexedRecordsTest {
         coEvery { index.findByCorrelationId(request.toString(), place, 10) } returns RecordPage(listOf(document), next = place)
         coEvery { index.findByActor(shopper.toString(), null, 10) } returns RecordPage(emptyList(), next = null)
         val view = RecordView(
+            id = document.id,
             log = "inventory",
             key = document.key,
             type = document.type,

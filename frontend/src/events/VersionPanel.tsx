@@ -20,8 +20,14 @@ export function VersionPanel({
   onError: (message: string) => void;
 }) {
   const { t } = useTranslation();
-  // Null when nothing is left of the entity at that version, as when a cart expires
-  const { state } = useLoad((signal) => fetchEntityVersion(target, version, signal), [target, version, reloads, i18n.language], onError);
+  // Null when nothing is left of the entity at that version, as when a cart expires. It depends on
+  // the target's kind and ID, since the page makes a new target object each time it renders, and
+  // an error band showing renders it, which would load again, fail again and so on
+  const { state } = useLoad(
+    (signal) => fetchEntityVersion(target, version, signal),
+    [target.kind, target.id, version, reloads, i18n.language],
+    onError,
+  );
 
   return (
     <div className="flex min-w-0 flex-col gap-4 self-start bg-surface p-6">

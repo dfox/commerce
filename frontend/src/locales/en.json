@@ -146,6 +146,7 @@
     "photos": "Photos",
     "noPhotos": "No photos yet. The shop shows the first one.",
     "addPhoto": "Add a photo (JPEG, PNG or WebP)",
+    "photoWhileSaving": "Another change was saving, so the photo wasn't added. Choose it again.",
     "photoNumber": "{{name}}, photo {{number}}",
     "earlier": "Earlier",
     "later": "Later",

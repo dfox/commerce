@@ -226,6 +226,7 @@ private fun RecordPage.toPage(): Page<RecordView, RecordCursor> =
     Page(
         records.map { record ->
             RecordView(
+                id = record.id,
                 log = record.log,
                 key = record.key,
                 type = record.type,

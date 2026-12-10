@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import i18n from "../../i18n";
 import { acknowledgeCartItemChanges, addCartItem, removeCartItem, setCartItemQuantity } from "./cartApi";
 import { applyEvent, canChangeCart, initialShopperCart, type ShopperCartState } from "./cartState";
@@ -32,10 +32,16 @@ export type ShopperCart = ShopperCartState & {
  */
 export function useShopperCart(onError: (message: string) => void, alsoReload: () => Promise<void> = async () => {}): ShopperCart {
   const [state, dispatch] = useReducer(applyEvent, initialShopperCart);
+  // Numbers each read as it begins, so a slow one can't arrive after a newer one and put back what it read
+  const reads = useRef(0);
 
   async function reload(signal?: AbortSignal): Promise<Checkout | null> {
+    reads.current += 1;
+    const read = reads.current;
     const [cart, checkout] = await fetchCartAndCheckout(signal);
-    dispatch({ type: "CartLoaded", cart, checkout });
+    if (read === reads.current) {
+      dispatch({ type: "CartLoaded", cart, checkout });
+    }
     return checkout;
   }
 

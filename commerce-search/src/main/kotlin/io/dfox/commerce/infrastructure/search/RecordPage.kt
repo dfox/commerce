@@ -5,8 +5,8 @@ import kotlin.time.Instant
 /**
  * A record's place in the order a [RecordIndex] finds them in.
  *
- * @property writtenAt when it was written, as its writer stamped it, which for an aggregate's event is when the
- * command that saved it was sent
+ * @property writtenAt when it was written, as its writer stamped it, which for an aggregate's event
+ * is when the command that saved it was sent
  * @property id its ID, which breaks a tie between records written at the same time
  */
 data class RecordPlace(val writtenAt: Instant, val id: String)

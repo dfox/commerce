@@ -263,6 +263,7 @@ export type EntityTarget = { kind: EntityKind; id: string };
 // Matches Record.kt on the server, which FrontendMirrorTest checks: one record from a topic, of any
 // kind, with the record as the server's log writes it
 export type TopicRecord = {
+  id: string;
   log: string;
   key: string;
   type: string;

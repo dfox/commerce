@@ -27,10 +27,6 @@ export function OrdersTable({
   // Reloads whether or not the return was accepted, as after any other action
   const returns = useAction(onError, list.reload);
 
-  function reload() {
-    list.reload().catch((error: Error) => onError(error.message));
-  }
-
   // A return is finished by the other contexts after the request, so the orders reload until
   // every return has got to the end
   const unfinished =
@@ -38,13 +34,20 @@ export function OrdersTable({
     state.items.some((order) =>
       order.returns.some((orderReturn) => orderReturn.status === "STARTED" || orderReturn.status === "RESTOCKED"),
     );
+  // Counts each reload that's ended, worked or not, so one that fails still sets the next. A failed
+  // reload leaves the list as it was, so waiting on the list alone would stop for good.
+  const [polls, setPolls] = useState(0);
   useEffect(() => {
     if (!unfinished) {
       return;
     }
-    const timer = setTimeout(reload, RETURN_REFRESH_MS);
+    const timer = setTimeout(() => {
+      list.reload()
+        .catch((error: Error) => onError(error.message))
+        .finally(() => setPolls((count) => count + 1));
+    }, RETURN_REFRESH_MS);
     return () => clearTimeout(timer);
-  }, [unfinished, state]);
+  }, [unfinished, polls]);
 
   // The form and its focused button go away, so focus goes back to the button that opened it
   function closeReturn(orderId: string) {

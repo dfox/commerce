@@ -297,6 +297,7 @@ class FrontendMirrorTest {
     /** A record at each level, mapped as the routes map them, with and without what's optional */
     private val records: List<Record> = listOf(
         RecordView(
+            id = "carts/0000000000@0000000000000000001",
             log = "carts",
             key = cartId.toString(),
             type = "CartItemAdded",
@@ -308,6 +309,7 @@ class FrontendMirrorTest {
             details = """{"type":"CartItemAdded","level":"INFO","key":"$cartId","payload":{"quantity":1}}"""
         ),
         RecordView(
+            id = "carts/0000000000@0000000000000000002",
             log = "operations",
             key = "cart",
             type = "CartRefused",
@@ -319,6 +321,7 @@ class FrontendMirrorTest {
             details = """{"type":"CartRefused","level":"WARN","key":"cart","payload":{}}"""
         ),
         RecordView(
+            id = "carts/0000000000@0000000000000000003",
             log = "operations",
             key = "jobs",
             type = "PeriodicJobFailed",

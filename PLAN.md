@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#163**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#164**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -66,16 +66,16 @@ The code reviews of 2026-12-10 found the bugs below, which are being fixed in th
 - [x] #145 A sales rebuild on a real broker never finishes
 - [x] #147 A rebuild that fails leaves its new generation running
 - [x] #148 One error stops a node following newer sales report generations
-- [ ] #154 The entity log asks for a version again and again while it fails
-- [ ] #155 Removing a cart item drops keyboard focus to the top of the page
-- [ ] #156 A slow reload can show an older read over a newer one
-- [ ] #157 A page turned while an action runs is turned back when it finishes
-- [ ] #158 One failed refresh stops the orders table following a return
-- [ ] #159 The records list can mix up two records written at once
+- [x] #154 The entity log asks for a version again and again while it fails
+- [x] #155 Removing a cart item drops keyboard focus to the top of the page
+- [x] #156 A slow reload can show an older read over a newer one
+- [x] #157 A page turned while an action runs is turned back when it finishes
+- [x] #158 One failed refresh stops the orders table following a return
+- [x] #159 The records list can mix up two records written at once
 - [ ] #150 Consumer backlogs are wrong for a group that reads several topics
 - [ ] #151 Closing a log while something reads it can throw
-- [ ] #160 A photo picked while an action runs is ignored, and can't be picked again
-- [ ] #161 The product form fills itself from the update's answer
+- [x] #160 A photo picked while an action runs is ignored, and can't be picked again
+- [x] #161 The product form fills itself from the update's answer
 - [ ] #128, #130 and #134, once #119 is decided
 
 ## Planned and proposed
@@ -86,7 +86,7 @@ The code reviews of 2026-12-10 found the bugs below, which are being fixed in th
 
 Nothing runs the shop in a browser. The frontend's tests run in Node, on logic that needs no DOM, and the integrated suite drives the API through Ktor's test host. So what only a browser does goes untested: the pages themselves, the cookies a browser keeps or refuses, `SameSite` and redirects, the admin page sending itself to sign in on a 401, and the shop's "Sign in" and "Sign out". `SignInOnKeycloakTest` already plays a browser by hand, finding Keycloak's form with a regex and carrying its cookies itself, which breaks if Keycloak's page changes and doesn't show what a real browser would do.
 
-Playwright could drive a real browser through a few whole journeys: buying something, signing in with a cart, and an admin editing a product. They'd sit beside the integrated suite's green paths, not replace the route and service tests, since a browser test is slow and has more ways to fail for reasons that aren't the code's. Playwright has a Java API, so the journeys could run in the integrated suite against a node listening on a real port, as `MetricsTest` starts one, rather than as a second test runner in Node. Either way, CI would download a browser, and the frontend's rule against adding a test library would need revisiting. Keycloak only sends browsers back to `http://localhost:8080`, so the node would need that port, or the test's realm another redirect.
+Playwright could drive a real browser through a few whole journeys: buying something, signing in with a cart, and an admin editing a product. They'd sit beside the integrated suite's green paths, not replace the route and service tests, since a browser test is slow and has more ways to fail for reasons that aren't the code's. Playwright has a Java API, so the journeys could run in the integrated suite against a node listening on a real port, as `MetricsTest` starts one, rather than as a second test runner in Node. Either way, CI would download a browser, and the frontend's test rule, which allows React Testing Library but no other test library, would need revisiting. Keycloak only sends browsers back to `http://localhost:8080`, so the node would need that port, or the test's realm another redirect.
 
 ### #119. Investigations that read the topics when asked
 
@@ -496,70 +496,6 @@ Each node checks the index's mark when it starts, so on a new index every node i
 Once on 2026-11-30, the shop's products failed to load while the cart was still loading, and the shop stayed that way until the page was reloaded. It couldn't be made to happen again, so the cause isn't known. The likeliest was a node that was still starting, which answers with an empty 503, and `apiFetch` now waits as its `Retry-After` says and asks again for a read, so that cause is handled. A list whose first load fails any other way, such as a network error or a 500, still keeps the error until an action or a reload, since `usePages`, `usePagedList` and `useLoad` never read it again. The status in the error band, such as "(503)", would say which it was if it happens again.
 
 **Direction.** Wait for it to happen again and read the status. A list that offered to try again, beside its error, would cover any cause without retrying an error that won't go away.
-
-#### #154. The entity log asks for a version again and again while it fails
-
-**Open** · Frontend
-
-`EntityLogApp` builds its target from the URL on every render, and `VersionPanel` loads a version with that target in `useLoad`'s dependencies. When the load fails, its error band re-renders the page, the new target object runs the load again, and it fails again, with no pause, for as long as the failure lasts. Even when nothing fails, showing or dismissing any error band loads the version again.
-
-**Direction.** Depend on the target's kind and ID rather than the object, or make the target once.
-
-#### #155. Removing a cart item drops keyboard focus to the top of the page
-
-**Open** · Frontend, accessibility
-
-`CartItems` moves focus after an item is removed, or its changes notice dismissed, with effects that run when `items` changes. But `CartPage` passes a new array on every render, so the render that starts the action runs them while the item is still there, which clears what they were waiting for. When the reloaded cart arrives, the focused button has gone and focus falls to the document, so a keyboard or screen-reader user loses their place.
-
-**Direction.** Clear each ref only once its item has gone or its changes are cleared, or depend on something stable, such as the product IDs.
-
-#### #156. A slow reload can show an older read over a newer one
-
-**Open** · Frontend
-
-`useLoad.reload` shows whatever its load returns, without checking that it's still the latest, and the load comes from the render the action started in. So in the admin, an admin who saves product A and then picks product B can have A's reload arrive after B's load, and the edit panel goes blank until something else reloads it. `useShopperCart.reload` has the same problem.
-
-**Direction.** Number the reads, as `usePagedList` does, and drop any that isn't the latest.
-
-#### #157. A page turned while an action runs is turned back when it finishes
-
-**Open** · Frontend
-
-`usePages` and `usePagedList` reload with the pages they had when the action started, and the pager and "Show more" aren't disabled while an action runs. So an admin who starts a search rebuild and turns to page 2 is sent back to page 1 when it finishes, and a page added to the dead letters with "Show more" during a replay goes away.
-
-**Direction.** Read the current pages when the reload runs, such as from a ref, or disable paging while an action runs.
-
-#### #158. One failed refresh stops the orders table following a return
-
-**Open** · Frontend
-
-While a return is in progress, `OrdersTable` reloads every second, from an effect that runs when the list changes. A reload that fails leaves the list as it was, so the effect doesn't run again and no more reloads are set. The return then shows as started after it's been restocked and refunded, until the admin does something else.
-
-**Direction.** Set the next reload when one fails too, or reload on an interval while anything is unfinished.
-
-#### #159. The records list can mix up two records written at once
-
-**Open** · Frontend, back office
-
-Each row of `RecordList` is keyed by its topic, time, key and type, which two records can share, such as the same refusal recorded twice for one aggregate in a millisecond. React then warns of duplicate keys, and after a reload one row can show the other's content, or its open details can move to the wrong record.
-
-**Direction.** Key rows by something the server makes unique, such as the record's ID in the index, which `TopicRecord` would need to carry.
-
-#### #160. A photo picked while an action runs is ignored, and can't be picked again
-
-**Open** · Frontend
-
-The photo input is only marked disabled while an action runs, so its picker still opens. `PhotoControls` then skips the upload without clearing the input or saying why, and picking the same file again later fires no change, so the photo still isn't added.
-
-**Direction.** Clear the input when the pick is skipped, and say that another change is saving.
-
-#### #161. The product form fills itself from the update's answer
-
-**Open** · Frontend
-
-`ProductForm.save` loads the form from what `updateProduct` answered, where the frontend's rule is to ignore what a change answers and reload from the server. It works today, since the answer is the product, but it's the one place that trusts an answer.
-
-**Direction.** Fill the form from the product the page reloads after the save.
 
 #### #82. A photo that's uploaded but never added stays in the store
 

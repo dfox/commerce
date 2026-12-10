@@ -148,6 +148,7 @@
     "photos": "Fotos",
     "noPhotos": "Todavía no hay fotos. La tienda muestra la primera.",
     "addPhoto": "Añadir una foto (JPEG, PNG o WebP)",
+    "photoWhileSaving": "Se estaba guardando otro cambio, así que la foto no se ha añadido. Vuelve a elegirla.",
     "photoNumber": "{{name}}, foto {{number}}",
     "earlier": "Antes",
     "later": "Después",

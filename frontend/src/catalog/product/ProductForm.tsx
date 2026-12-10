@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { buttonClass } from "../../ui/ActionButton";
 import { AttributeFields } from "../attribute/AttributeFields";
@@ -49,6 +49,9 @@ export function ProductForm({
   // The version that the form's values came from, which reloading the list doesn't change, so
   // that saving can't silently overwrite a change made since
   const [version, setVersion] = useState(product?.version);
+  // Whether a save worked and the form waits for the product that the page reloads after it, which
+  // it then shows, rather than what the save answered
+  const saved = useRef(false);
 
   // Changing a field clears its problems, which the next save checks again
   const clearProblems = (field: string) =>
@@ -71,6 +74,13 @@ export function ProductForm({
     setProblems([]);
   }
 
+  useEffect(() => {
+    if (saved.current && product) {
+      saved.current = false;
+      load(product);
+    }
+  }, [product?.version]);
+
   async function save() {
     const parsedPrice = parseMoneyInput(price, STORE_CURRENCY);
     if (parsedPrice === null) {
@@ -83,7 +93,8 @@ export function ProductForm({
     };
 
     if (product && version !== undefined) {
-      load(await updateProduct(product.id, version, fields));
+      await updateProduct(product.id, version, fields);
+      saved.current = true;
     }
     else {
       onCreated?.((await createProduct(sku, fields)).id);

@@ -48,7 +48,7 @@ export function RecordList({ target, onError }: { target: RecordsTarget; onError
             </thead>
             <tbody>
               {state.items.map((record) => (
-                <tr key={`${record.log}/${record.writtenAt}/${record.key}/${record.type}`}>
+                <tr key={record.id}>
                   <td className={TD}>{new Date(record.writtenAt).toLocaleString(i18n.language)}</td>
                   <td className={TD}>{record.log}</td>
                   <td className={TD}>

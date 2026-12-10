@@ -35,6 +35,12 @@ export function usePages<T>(
   const shownFor = useRef({ query, language: i18n.language });
   // Numbers each load as it begins
   const loads = useRef(0);
+  // Where the pages showing start, as of the latest render, which an action that started before a
+  // page was turned reloads after it
+  const shownStarts = useRef(state.starts);
+  useEffect(() => {
+    shownStarts.current = state.starts;
+  });
 
   async function load(at: (string | null)[], signal?: AbortSignal) {
     loads.current += 1;
@@ -75,6 +81,6 @@ export function usePages<T>(
     next: () => turnTo(nextStarts(state)),
     previous: () => turnTo(previousStarts(state)),
     turning: state.turning,
-    reload: () => load(state.starts),
+    reload: () => load(shownStarts.current),
   };
 }

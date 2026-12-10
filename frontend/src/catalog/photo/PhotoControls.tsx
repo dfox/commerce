@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../../ui/ActionButton";
 import { ACTIONS, HEADING, LABEL, PANEL } from "../../ui/ui";
@@ -24,6 +24,8 @@ export function PhotoControls({
   const { t } = useTranslation();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  // Whether the last photo chosen came while another change was saving, so it wasn't added
+  const [skipped, setSkipped] = useState(false);
   const ids = product.photos.map((photo) => photo.id);
 
   function add(file: File) {
@@ -105,12 +107,18 @@ export function PhotoControls({
           aria-disabled={disabled}
           onChange={(event) => {
             const file = event.target.files?.[0];
+            setSkipped(file !== undefined && disabled);
             if (file && !disabled) {
               add(file);
+            }
+            else {
+              // So choosing the same file again still counts as a change
+              event.target.value = "";
             }
           }}
         />
       </label>
+      {skipped && <p role="status" className="m-0">{t("admin.photoWhileSaving")}</p>}
     </div>
   );
 }

@@ -30,6 +30,10 @@ export function CartItems({
   const emptyRef = useRef<HTMLParagraphElement>(null);
   const removing = useRef<{ productId: string; index: number } | null>(null);
   const acknowledging = useRef<string | null>(null);
+  // What the effects below look at, which items are there and whether each has changes. The page
+  // passes a new array each time it renders, such as when an action starts, and an effect that ran
+  // then would find the item still there and forget it before the reloaded cart arrives.
+  const shown = items.map((item) => `${item.productId}:${item.changes.length}`).join(",");
 
   // A removed item takes its focused button with it, so focus moves to the item that
   // replaced it, or the last item, or the empty message if there are none left
@@ -43,7 +47,7 @@ export function CartItems({
     const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>("[data-remove]");
     const target = buttons?.[Math.min(removed.index, buttons.length - 1)] ?? emptyRef.current;
     target?.focus();
-  }, [items]);
+  }, [shown]);
 
   // Acknowledging removes the notice and its focused button, so focus moves to the item's name.
   // If the notice is still there, such as after a failure, the button keeps focus.
@@ -53,7 +57,7 @@ export function CartItems({
     if (items.some((item) => item.productId === productId && item.changes.length === 0)) {
       document.getElementById(`item-${productId}`)?.focus();
     }
-  }, [items]);
+  }, [shown]);
 
   if (items.length === 0) {
     return <p ref={emptyRef} tabIndex={-1} className="m-0">{t("cart.empty")}</p>;

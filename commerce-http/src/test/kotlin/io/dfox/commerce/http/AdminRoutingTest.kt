@@ -769,6 +769,7 @@ class AdminRoutingTest {
 
     // A cart's item, added by a shopper's request
     private val requestRecord = RecordView(
+        id = "carts/0000000000@0000000000000000007",
         log = "carts",
         key = "cart-1",
         type = "CartItemAdded",
