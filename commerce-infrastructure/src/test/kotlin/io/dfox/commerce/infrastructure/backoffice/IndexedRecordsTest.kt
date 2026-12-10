@@ -12,6 +12,8 @@ import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.JsonMessages
 import io.dfox.commerce.infrastructure.messaging.LogRecord
+import io.dfox.commerce.infrastructure.messaging.SoleSweeper
+import io.dfox.commerce.infrastructure.messaging.Sweeper
 import io.dfox.commerce.infrastructure.messaging.PartitionOffset
 import io.dfox.commerce.infrastructure.messaging.Via
 import io.dfox.commerce.infrastructure.search.RecordDocument
@@ -108,8 +110,22 @@ class IndexedRecordsTest {
         return log to consumer
     }
 
-    private fun records(vararg logs: EventLog<*>, gatherFor: Duration = 10.milliseconds) =
-        IndexedRecords(logs.toList(), index, serviceLog, clock = { at }, pollInterval = 10.milliseconds, gatherFor = gatherFor)
+    private fun records(
+        vararg logs: EventLog<*>,
+        gatherFor: Duration = 10.milliseconds,
+        sweeper: Sweeper = SoleSweeper,
+        checkBuiltEvery: Duration = 1.hours
+    ) =
+        IndexedRecords(
+            logs = logs.toList(),
+            index,
+            serviceLog,
+            clock = { at },
+            pollInterval = 10.milliseconds,
+            gatherFor = gatherFor,
+            sweeper = sweeper,
+            checkBuiltEvery = checkBuiltEvery
+        )
 
     @Test
     fun `writes each waiting record as the logger writes it, and acknowledges it once it's written`() = runBlocking {
@@ -230,6 +246,53 @@ class IndexedRecordsTest {
         job.cancel()
 
         assertEquals(listOf(listOf(documentOf(first))), written)
+    }
+
+    @Test
+    fun `when running it reads again straight away after a full batch, since more is waiting`() = runBlocking {
+        val full = (1L..500L).map { record(it) }
+        val (log, _) = logOf(full, listOf(record(501)))
+        coEvery { index.isBuilt() } returns true
+
+        val job = records(log, gatherFor = 1.hours).launchIn(this)
+        withTimeout(10.seconds) {
+            while (written.size < 2) {
+                delay(10)
+            }
+        }
+        job.cancel()
+
+        assertEquals(listOf(500, 1), written.map { it.size })
+    }
+
+    @Test
+    fun `when running an index that's lost after it was built is built again`() = runBlocking {
+        val (log, _) = logOf()
+        val built = CompletableDeferred<Unit>()
+        coEvery { index.isBuilt() } returns true andThen false
+        coEvery { index.markBuilt() } answers { val _ = built.complete(Unit) }
+
+        val job = records(log, checkBuiltEvery = 10.milliseconds).launchIn(this)
+        withTimeout(10.seconds) { built.await() }
+        job.cancel()
+    }
+
+    @Test
+    fun `when running only the node that sweeps builds the index`() = runBlocking {
+        val (log, _) = logOf()
+        coEvery { index.isBuilt() } returns false
+
+        val elsewhere = object : Sweeper {
+            override fun sweepsHere() = false
+        }
+
+        val job = records(log, sweeper = elsewhere, checkBuiltEvery = 10.milliseconds).launchIn(this)
+        // Long enough for several checks, had this node made them
+        delay(200)
+        job.cancel()
+
+        coVerifyCalled(times = 0) { index.isBuilt() }
+        coVerifyCalled(times = 0) { index.markBuilt() }
     }
 
     @Test

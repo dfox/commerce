@@ -261,7 +261,12 @@ class Dependencies(
     val eventLogger = EventLogger(topics.all)
 
     /** Every topic's records, kept in an index to be found by the work they were written for */
-    val records = IndexedRecords(topics.all, recordIndex, serviceLog("records"))
+    val records = IndexedRecords(
+        logs = topics.all,
+        index = recordIndex,
+        serviceLog = serviceLog("records"),
+        sweeper = topics.sweeper
+    )
 
     /** What a piece of work led to, and what was done for someone, for the back office */
     val recordService = RecordService(records)

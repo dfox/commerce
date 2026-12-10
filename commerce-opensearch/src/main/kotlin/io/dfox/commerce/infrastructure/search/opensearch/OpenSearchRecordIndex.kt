@@ -31,9 +31,6 @@ class OpenSearchRecordIndex(config: OpenSearchConfig) : RecordIndex, AutoCloseab
 
     private val creating = Mutex()
 
-    /** Whether the index is known to exist, which is only touched under the lock */
-    private var created = false
-
     /** Writes the records in one bulk request, each under its ID, so writing one again changes nothing */
     override suspend fun putAll(records: Collection<RecordDocument>) {
         if (records.isEmpty()) {
@@ -145,12 +142,17 @@ class OpenSearchRecordIndex(config: OpenSearchConfig) : RecordIndex, AutoCloseab
     /** The text, or null where the field is null or missing */
     private fun JsonNode.textOrNull(): String? = takeUnless { it.isNull || it.isMissingNode }?.asText()
 
-    /** Makes the index if it doesn't exist yet */
+    /**
+     * Makes the index if it isn't there. It asks each time, rather than remembering, since
+     * OpenSearch can lose the index while the server runs, and a write to an index that isn't there
+     * makes one with a mapping OpenSearch guesses, where an ID is text that can't be sorted on. One
+     * request at a time asks, so one that finds the index being made waits until its shard is ready,
+     * rather than being told it exists and searching a shard that isn't.
+     */
     private suspend fun ensureCreated() {
         creating.withLock {
-            if (!created) {
+            if (!http.exists()) {
                 create()
-                created = true
             }
         }
     }

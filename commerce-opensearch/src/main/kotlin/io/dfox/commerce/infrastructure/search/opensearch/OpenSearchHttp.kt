@@ -58,6 +58,13 @@ internal class OpenSearchHttp(val base: String, private val json: ObjectMapper) 
     }
 
     /**
+     * Says whether the index is there.
+     *
+     * @return true if it is, and false if it isn't, or OpenSearch didn't answer as it should
+     */
+    suspend fun exists(): Boolean = request("HEAD", "", body = null).statusCode() == 200
+
+    /**
      * Says whether the index's mapping holds a mark, in its `_meta`, which no query reads.
      *
      * @param mark the mark's name

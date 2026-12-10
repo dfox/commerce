@@ -8,6 +8,8 @@ import io.dfox.commerce.infrastructure.messaging.EventDecodeFailed
 import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.JsonMessages
 import io.dfox.commerce.infrastructure.messaging.LogRecord
+import io.dfox.commerce.infrastructure.messaging.SoleSweeper
+import io.dfox.commerce.infrastructure.messaging.Sweeper
 import io.dfox.commerce.infrastructure.search.RecordDocument
 import io.dfox.commerce.infrastructure.search.RecordIndex
 import io.dfox.commerce.infrastructure.search.RecordPage
@@ -26,6 +28,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -51,15 +54,19 @@ data class RecordIndexingFailed(
  * work, and writes each record as the logger writes it, under its log and its place there, so a
  * record written again changes nothing. A record that can't be read is kept too, as what went
  * wrong reading it. When the index is new, such as after OpenSearch lost it, [buildIfNew] writes
- * everything the logs still hold, since the group would only carry on from where it got to.
+ * everything the logs still hold, since the group would only carry on from where it got to. Only
+ * the node that sweeps builds it, since every node would write the same, and it checks every
+ * [checkBuiltEvery], since the index can be lost while the nodes run.
  *
  * @param logs every log to keep
  * @param index where the records are kept
  * @param serviceLog where a batch that fails is reported
  * @param clock the time, which a failure is reported at
  * @param pollInterval how long to wait for records, and how long to wait after a batch that failed
- * @param gatherFor how long to wait after writing a batch, so the records that arrive meanwhile go
- * in the next one
+ * @param gatherFor how long to wait after writing a batch that wasn't full, so the records that
+ * arrive meanwhile go in the next one
+ * @param sweeper whether this node is the one that builds the index
+ * @param checkBuiltEvery how often the node that sweeps checks that the index has been built
  */
 class IndexedRecords(
     private val logs: List<EventLog<*>>,
@@ -67,7 +74,9 @@ class IndexedRecords(
     private val serviceLog: ServiceLog,
     private val clock: () -> Instant = ::now,
     private val pollInterval: Duration = 1.seconds,
-    private val gatherFor: Duration = 1.seconds
+    private val gatherFor: Duration = 1.seconds,
+    private val sweeper: Sweeper = SoleSweeper,
+    private val checkBuiltEvery: Duration = 1.minutes
 ) : Records {
     // Each log's consumer, by the log's name
     private val consumers: Map<String, EventConsumer<*>> = logs.associate { it.name to it.consumer(GROUP) }
@@ -89,18 +98,21 @@ class IndexedRecords(
 
     /**
      * Keeps writing each log's records until the scope is cancelled, reading the logs side by side,
-     * and builds the index beside them if it's new. After writing a batch it waits [gatherFor]
-     * before reading the log again. A batch that fails is reported, and tried again after
-     * [pollInterval], while the other logs carry on, and so is a build that fails.
+     * and, on the node that sweeps, builds the index beside them whenever it's new. After writing a
+     * batch that wasn't full it waits [gatherFor] before reading the log again. A batch that fails is
+     * reported, and tried again after [pollInterval], while the other logs carry on, and so is a
+     * build that fails.
      *
      * @param scope what the writing runs in
      * @return the writing's job
      */
     fun launchIn(scope: CoroutineScope): Job = scope.launch(Dispatchers.Default) {
-        // Beside the group, since it reads every log from the start, which can take a while
+        // Beside the group, since it reads every log from the start, which can take a while. A build
+        // that failed is tried again sooner than the next check.
         launch {
-            while (!tryToBuild()) {
-                delay(pollInterval)
+            while (true) {
+                val built = !sweeper.sweepsHere() || tryToBuild()
+                delay(if (built) checkBuiltEvery else pollInterval)
             }
         }
         consumers.forEach { (name, consumer) ->
@@ -110,8 +122,9 @@ class IndexedRecords(
                     report = { e -> serviceLog.recordEvent(RecordIndexingFailed(clock(), name, cause = e)) }
                 ) {
                     // A poll answers as soon as anything is there, so under load each would be
-                    // a request to the index for a few records, and the search can wait a second
-                    if (indexBatch(consumer, pollInterval) > 0) {
+                    // a request to the index for a few records, and the search can wait a second.
+                    // A full batch means more is waiting, so the next is read straight away.
+                    if (indexBatch(consumer, pollInterval) in 1 until BATCH_SIZE) {
                         delay(gatherFor)
                     }
                 }

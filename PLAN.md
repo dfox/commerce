@@ -6,7 +6,7 @@ This file holds everything that isn't built yet: work in progress, what's planne
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#164**.
+**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#165**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
@@ -37,46 +37,7 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
-### The code reviews' bugs
-
-**In progress** · Several areas
-
-The code reviews of 2026-12-10 found the bugs below, which are being fixed in this order: security first, then what a shopper sees, then what stalls work in the background, then the rest. Each item's own entry says what happens and how to fix it. Tick an item off here, and delete its entry, once it's fixed.
-
-#128, #130 and #134 wait on whether #119 replaces the index of records, which would remove them.
-
-- [x] #137 Signing in could send the browser to another site
-- [x] #120 Asking for a cart as its shopper leaves answers 500
-- [x] #122 A shopper's leaving that throws stops the expiry sweep
-- [x] #123 A finished checkout whose cart was merged away can't be finished again
-- [x] #129 A record that can't be written stops its log being indexed
-- [x] #121 A shopper who left leaves a cart behind each time they ask for one, with #142
-
-  *2026-12-10: the shopper is given the cart before it's saved, so a removed shopper is refused before any cart exists, and `ShopperRemoved` from `createCart` isn't reported. POST /cart keeps its second call, as the one exception to one service call per route, since only a route can start a session.*
-
-- [x] #140 A sign-in attempt's cookie doesn't say when it runs out
-- [x] #138 Another site can sign an admin out
-- [x] #139 A sign-in while the realm's keys can't be fetched says it expired
-- [x] #131 Records written in the same millisecond can come back out of order
-- [x] #133 The build clears each batch after handing it to the index
-- [x] #132 A record's time is the command's, not when the log took it
-- [x] #141 A cart event's SSE ID doesn't name its stream
-- [x] #146 A save whose reply is late ends the subscription that made it
-- [x] #149 If the replies loop fails once, every save on the node times out
-- [x] #145 A sales rebuild on a real broker never finishes
-- [x] #147 A rebuild that fails leaves its new generation running
-- [x] #148 One error stops a node following newer sales report generations
-- [x] #154 The entity log asks for a version again and again while it fails
-- [x] #155 Removing a cart item drops keyboard focus to the top of the page
-- [x] #156 A slow reload can show an older read over a newer one
-- [x] #157 A page turned while an action runs is turned back when it finishes
-- [x] #158 One failed refresh stops the orders table following a return
-- [x] #159 The records list can mix up two records written at once
-- [x] #150 Consumer backlogs are wrong for a group that reads several topics
-- [x] #151 Closing a log while something reads it can throw
-- [x] #160 A photo picked while an action runs is ignored, and can't be picked again
-- [x] #161 The product form fills itself from the update's answer
-- [ ] #128, #130 and #134, once #119 is decided
+Nothing is in progress.
 
 ## Planned and proposed
 
@@ -87,30 +48,6 @@ The code reviews of 2026-12-10 found the bugs below, which are being fixed in th
 Nothing runs the shop in a browser. The frontend's tests run in Node, on logic that needs no DOM, and the integrated suite drives the API through Ktor's test host. So what only a browser does goes untested: the pages themselves, the cookies a browser keeps or refuses, `SameSite` and redirects, the admin page sending itself to sign in on a 401, and the shop's "Sign in" and "Sign out". `SignInOnKeycloakTest` already plays a browser by hand, finding Keycloak's form with a regex and carrying its cookies itself, which breaks if Keycloak's page changes and doesn't show what a real browser would do.
 
 Playwright could drive a real browser through a few whole journeys: buying something, signing in with a cart, and an admin editing a product. They'd sit beside the integrated suite's green paths, not replace the route and service tests, since a browser test is slow and has more ways to fail for reasons that aren't the code's. Playwright has a Java API, so the journeys could run in the integrated suite against a node listening on a real port, as `MetricsTest` starts one, rather than as a second test runner in Node. Either way, CI would download a browser, and the frontend's test rule, which allows React Testing Library but no other test library, would need revisiting. Keycloak only sends browsers back to `http://localhost:8080`, so the node would need that port, or the test's realm another redirect.
-
-### #119. Investigations that read the topics when asked
-
-**Proposed** · Back office, operations
-
-The back office finds records by correlation ID or actor in a copy of every topic that [IndexedRecords](commerce-infrastructure/src/main/kotlin/io/dfox/commerce/infrastructure/backoffice/IndexedRecords.kt) keeps in OpenSearch. That copy is made all the time, for something that's used now and then: support looking into what happened to a shopper who wrote in, or a bug someone reported, and forensics after the fact. Neither needs an answer within milliseconds, and keeping the copy costs every request (#118), as well as the code that builds it again when OpenSearch loses it.
-
-The topics already hold everything, and the event topics keep it forever. Each record carries its correlation ID and actor in its headers, so a scan can skip a record without reading its body, and Kafka can find where a time starts in each partition, so a window such as "last Tuesday afternoon" reads only that part. Reading the log again to answer a question is also what event sourcing is meant to make possible, which suits the teaching.
-
-So an admin would ask for an investigation: an actor or a correlation ID, and optionally a time window. The request is published as `InvestigationRequested`, with who asked, which is itself a record worth having for forensics. One node takes it, through a consumer group as the sweeps do, scans the topics, writes the records it found as a report to SeaweedFS, since a report can be too large for a topic, and publishes `InvestigationCompleted` with the report's ID, or `InvestigationFailed`. The back office lists investigations with their state and opens a finished report. Reports would expire after a while, so they don't become a lasting copy of the topics.
-
-What it gives up:
-
-- **Each step waits.** Support moves from a shopper's requests to one of them and back, and every new question is a new scan. A report for an actor could show everything under the correlation IDs it found, which answers most of what comes next.
-- **The operations topic keeps 7 days.** The index keeps errors beyond that, since it never removes anything, but a scan only finds what the topic still holds.
-- **A scan competes with the shop** while it runs. Running one at a time, or reading at a capped rate, keeps that small.
-
-A smaller index of only correlation IDs, actors, times and places would answer faster, but would bring back a cost on every record and the code for building it again.
-
-If it's built, `IndexedRecords`, the OpenSearch record index and its build would go, and so would #118.
-
-**To decide.** How long the operations topic keeps its records, now that it would be the only copy. Whether the records page goes now or once investigations replace it.
-
-**Decisions.** *2026-12-03: proposed by the user, to replace keeping a searchable copy of every record.*
 
 ## Out of scope
 
@@ -143,6 +80,28 @@ The cart shows what changed about each product since it was added, worked out wh
 **Out of scope** · Sales
 
 A checkout's total is its unit prices times its quantities, in USD.
+
+### #119. Investigations that read the topics when asked
+
+**Out of scope** · Back office, operations
+
+The back office finds records by correlation ID or actor in a copy of every topic that [IndexedRecords](commerce-infrastructure/src/main/kotlin/io/dfox/commerce/infrastructure/backoffice/IndexedRecords.kt) keeps in OpenSearch. That copy is made all the time, for something that's used now and then: support looking into what happened to a shopper who wrote in, or a bug someone reported, and forensics after the fact. Neither needs an answer within milliseconds, and keeping the copy costs every request (#118), as well as the code that builds it again when OpenSearch loses it.
+
+The topics already hold everything, and the event topics keep it forever. Each record carries its correlation ID and actor in its headers, so a scan can skip a record without reading its body, and Kafka can find where a time starts in each partition, so a window such as "last Tuesday afternoon" reads only that part. Reading the log again to answer a question is also what event sourcing is meant to make possible, which suits the teaching.
+
+So an admin would ask for an investigation: an actor or a correlation ID, and optionally a time window. The request is published as `InvestigationRequested`, with who asked, which is itself a record worth having for forensics. One node takes it, through a consumer group as the sweeps do, scans the topics, writes the records it found as a report to SeaweedFS, since a report can be too large for a topic, and publishes `InvestigationCompleted` with the report's ID, or `InvestigationFailed`. The back office lists investigations with their state and opens a finished report. Reports would expire after a while, so they don't become a lasting copy of the topics.
+
+What it gives up:
+
+- **Each step waits.** Support moves from a shopper's requests to one of them and back, and every new question is a new scan. A report for an actor could show everything under the correlation IDs it found, which answers most of what comes next.
+- **The operations topic keeps 7 days.** The index keeps errors beyond that, since it never removes anything, but a scan only finds what the topic still holds.
+- **A scan competes with the shop** while it runs. Running one at a time, or reading at a capped rate, keeps that small.
+
+A smaller index of only correlation IDs, actors, times and places would answer faster, but would bring back a cost on every record and the code for building it again.
+
+If it's built, `IndexedRecords`, the OpenSearch record index and its build would go, and so would #118.
+
+**Decisions.** *2026-12-03: proposed by the user, to replace keeping a searchable copy of every record.* *2026-12-10: not to be built. The back office keeps finding records in its copy of every topic in OpenSearch, and that copy's gaps, #128, #130 and #134, are fixed instead.*
 
 ## Known gaps
 
@@ -354,6 +313,12 @@ Losing it mustn't fail a request, so `TopicServiceLog` catches the failure. This
 
 A malformed ID or body gets its 400 before any service runs. Ktor logs its own errors.
 
+#### #164. Closing a log can hang on a group consumer's close
+
+**Open** · Messaging
+
+On 2026-12-10, a run of the integrated suite hung for two hours in `ServerTest`'s `closeServers`. Inside `KafkaEventLog.close`, a group `Consumer.close` was waiting in `runBlocking(dispatcher)` for its block to run on the consumer's dispatcher, which is `Dispatchers.IO` limited to one thread. In a thread dump, no thread was in the consumer and every IO worker was idle, so the block was never run. Nothing stops this wait, so the process can't stop. It didn't happen again on the next run, and the cause isn't known. A coroutine dump the next time it happens would show what the dispatcher thinks it's running. Separately from the cause, a time limit on the close, as `closeReader` has, would let the process stop anyway.
+
 ### Performance and cluster
 
 #### #118. A consumer group commits every record on its own
@@ -372,7 +337,7 @@ The index of records made every request slower when it arrived in `d5ae267`. Ben
 
 What's left is still slower than before the index, and the commits look like the likeliest cause, since saves, which wait on Kafka, are still slower too *(inferred: not measured on their own)*.
 
-**Direction.** Let a consumer acknowledge a run of records at once, such as everything up to a record in its partition, and commit once for it. That's a change to `EventConsumer`, so `EventLogContract` would need a rule for it. The logger and the indexer would acknowledge each partition's list once it's handled. If [#119](#119-investigations-that-read-the-topics-when-asked) replaces the index, only the logger's commits are left.
+**Direction.** Let a consumer acknowledge a run of records at once, such as everything up to a record in its partition, and commit once for it. That's a change to `EventConsumer`, so `EventLogContract` would need a rule for it. The logger and the indexer would acknowledge each partition's list once it's handled.
 
 #### #78. The sales report's lag leaves out what Streams has buffered
 
@@ -432,34 +397,6 @@ A node now answers 503 until its Kafka Streams and sales report run, so nothing 
 **Direction.** Seed several products at once, which is safe since a product's first stock can't be received twice and each SKU is checked in its own partition. Warming a node up before it takes traffic would shorten the slow minute, at the cost of a start that takes longer.
 
 **Decisions.** *2026-11-17: a node answers 503, with Retry-After, until its aggregates and sales report run, and the balancer tries a read on another node when it gets one. Seeding in parallel and warming up are left for now.*
-
-### Back office records
-
-These are gaps in the copy of every topic that [IndexedRecords](commerce-infrastructure/src/main/kotlin/io/dfox/commerce/infrastructure/backoffice/IndexedRecords.kt) keeps in OpenSearch. If #119 replaces that copy with investigations run when asked, #128, #130 and #134 go with it.
-
-#### #128. The index of records can fall behind and not catch up
-
-**Open** · Back office
-
-Each log's loop waits `gatherFor`, a second, after every batch that wasn't empty, so that under light load each write to the index carries more than a few records. But it waits after a full batch too, so each log is written at no more than about 500 records a second. Say the `records` group starts on a new index, or after a reset, with millions of records to read: that takes hours. And traffic faster than that leaves the group further behind for as long as it lasts, so a search by correlation ID misses the latest records, although the KDoc says it's about a second behind.
-
-**Direction.** Wait only when a batch wasn't full, since a full one means more is waiting.
-
-#### #130. An index that OpenSearch loses isn't built again until the node restarts
-
-**Open** · Back office
-
-`buildIfNew` checks the index's mark once, when the node starts, and its KDoc says it builds the index again after OpenSearch lost it. But if OpenSearch loses it while the node runs, such as when it restarts without its storage, nothing checks again. The group writes only new records, so every older one stays missing until a node restarts. `OpenSearchRecordIndex` also remembers that it created the index, so the group's writes have OpenSearch make a new one with a mapping it guesses, where `id` is text rather than a keyword, so sorting on it may fail.
-
-**Direction.** Check the mark from time to time, or when a write finds the index missing, and build it then. `OpenSearchRecordIndex` would need to forget that it created the index.
-
-#### #134. Every node builds the index of records at once
-
-**Open** · Back office, cluster
-
-Each node checks the index's mark when it starts, so on a new index every node in the cluster reads every topic and writes all of it, and three nodes do the work three times. The writes are the same, so the index ends up right, and it only happens on a new index.
-
-**Direction.** Have one node build it, as one node sweeps carts.
 
 ### Bounded contexts
 
