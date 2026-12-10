@@ -63,9 +63,9 @@ The code reviews of 2026-12-10 found the bugs below, which are being fixed in th
 - [x] #141 A cart event's SSE ID doesn't name its stream
 - [x] #146 A save whose reply is late ends the subscription that made it
 - [x] #149 If the replies loop fails once, every save on the node times out
-- [ ] #145 A sales rebuild on a real broker never finishes
-- [ ] #147 A rebuild that fails leaves its new generation running
-- [ ] #148 One error stops a node following newer sales report generations
+- [x] #145 A sales rebuild on a real broker never finishes
+- [x] #147 A rebuild that fails leaves its new generation running
+- [x] #148 One error stops a node following newer sales report generations
 - [ ] #154 The entity log asks for a version again and again while it fails
 - [ ] #155 Removing a cart item drops keyboard focus to the top of the page
 - [ ] #156 A slow reload can show an older read over a newer one
@@ -241,30 +241,6 @@ The sweep only reads reservations that are holding or held, so one recorded as r
 There's no inspection step.
 
 ### Messaging and choreography
-
-#### #145. A sales rebuild on a real broker never finishes
-
-**Open** · Reporting, Kafka
-
-`StreamsProductSalesReport.rebuild` waits until the new generation's report has reached each partition's end offset less one. But sales' records are written by the aggregates' topology inside a transaction, so the last offset in each partition is the transaction's commit marker, not a record, and the newest record the report can reach is two before the end. So a rebuild waits out its 5 minutes and throws, unless a new sale happens to arrive in every partition meanwhile. The tests don't catch it, since they publish sales without a transaction.
-
-**Direction.** Count a partition as caught up when nothing committed is left after the report's place, such as by asking a `read_committed` consumer where its end is, and test with sales written in a transaction.
-
-#### #147. A rebuild that fails leaves its new generation running
-
-**Open** · Reporting, Kafka
-
-If `rebuild` throws after opening the next generation, as #145 makes it do, that generation's `KafkaStreams` is never closed, and keeps its threads, its metrics and the lock on its state directory. Trying again opens the same generation number, so a second `KafkaStreams` with the same application ID starts against the same directory and fails to lock it, or rebalances against its twin.
-
-**Direction.** Close the generation when the rebuild fails, and when `follow` fails to open one.
-
-#### #148. One error stops a node following newer sales report generations
-
-**Open** · Reporting, Kafka
-
-`start` launches a loop that follows the generation topic, with no error handling. If `latestGeneration()` throws, such as on a broker blip, or opening the new generation times out, the loop ends, and the node keeps serving the old generation's totals after the other nodes have moved on.
-
-**Direction.** Run each step with `keepRunning`, as the subscriptions do, reporting what fails.
 
 #### #150. Consumer backlogs are wrong for a group that reads several topics
 

@@ -18,6 +18,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.apache.kafka.clients.consumer.ConsumerConfig
+import org.apache.kafka.clients.consumer.KafkaConsumer
+import org.apache.kafka.clients.producer.KafkaProducer
+import org.apache.kafka.clients.producer.ProducerConfig
+import org.apache.kafka.clients.producer.ProducerRecord
+import org.apache.kafka.common.TopicPartition
+import org.apache.kafka.common.serialization.ByteArrayDeserializer
+import org.apache.kafka.common.serialization.ByteArraySerializer
+import java.time.Duration
+import java.util.UUID
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlinx.coroutines.async
@@ -69,6 +79,44 @@ class StreamsProductSalesReportTest {
             }
         }
 
+    /**
+     * Writes every record in sales' log again, each in a transaction, as the aggregates write sales,
+     * so each partition that had one ends with the marker that commits it, which no reader sees
+     */
+    private fun writeSalesAgainInTransactions() {
+        val topic = logs.config.prefix + TopicSpecs.sales.name
+        val records = KafkaConsumer(
+            mapOf(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to logs.config.bootstrapServers),
+            ByteArrayDeserializer(),
+            ByteArrayDeserializer()
+        ).use { consumer ->
+            val partitions = consumer.partitionsFor(topic).map { TopicPartition(topic, it.partition()) }
+            consumer.assign(partitions)
+            consumer.seekToBeginning(partitions)
+            val ends = consumer.endOffsets(partitions)
+            buildList {
+                while (partitions.any { consumer.position(it) < ends.getValue(it) }) {
+                    addAll(consumer.poll(Duration.ofSeconds(1)))
+                }
+            }
+        }
+        KafkaProducer(
+            mapOf(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to logs.config.bootstrapServers,
+                ProducerConfig.TRANSACTIONAL_ID_CONFIG to "sales-test-${UUID.randomUUID()}"
+            ),
+            ByteArraySerializer(),
+            ByteArraySerializer()
+        ).use { producer ->
+            producer.initTransactions()
+            records.forEach { record ->
+                producer.beginTransaction()
+                val _ = producer.send(ProducerRecord(topic, record.partition(), record.key(), record.value(), record.headers()))
+                producer.commitTransaction()
+            }
+        }
+    }
+
     private suspend fun StreamsProductSalesReport.bestSellers(): List<Pair<ProductId, Int>> =
         findPage(after = null, size = 50).items.map { it.productId to it.unitsSold }
 
@@ -100,6 +148,17 @@ class StreamsProductSalesReportTest {
         assertEquals(listOf(productA), first.items.map { it.productId })
         assertEquals(listOf(productB), second.items.map { it.productId })
         assertEquals(null, second.next)
+    }
+
+    @Test
+    fun `a rebuild finishes when sales were written in transactions, whose markers end each partition`() = runBlocking {
+        val _ = sales.publish(sale(2, productA))
+        writeSalesAgainInTransactions()
+        val report = report()
+        eventually { report.findSummary().orders == 2 }
+
+        assertEquals(SalesSummary(orders = 2, revenue = Money.usd(4000).unwrap()), report.rebuild())
+        assertEquals(1, report.generationNumber)
     }
 
     @Test

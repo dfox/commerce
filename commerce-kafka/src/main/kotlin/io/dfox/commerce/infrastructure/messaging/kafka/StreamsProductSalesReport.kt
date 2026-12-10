@@ -12,12 +12,13 @@ import io.dfox.commerce.service.reporting.SalesSummary
 import io.dfox.commerce.service.reporting.SoldProduct
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import io.dfox.commerce.infrastructure.keepRunning
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -25,7 +26,6 @@ import kotlinx.coroutines.withContext
 import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.AdminClientConfig
 import org.apache.kafka.clients.admin.NewTopic
-import org.apache.kafka.clients.admin.OffsetSpec
 import org.apache.kafka.clients.consumer.ConsumerConfig
 import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.clients.producer.KafkaProducer
@@ -144,7 +144,9 @@ class StreamsProductSalesReport(
         val number = latestGeneration() ?: 0
         current.set(open(number, ready = number > 0))
         return scope.launch {
-            while (isActive) {
+            // Nothing here can report a failure, but a node that stopped following would serve an
+            // old generation's totals for good, so it tries again on the next turn
+            keepRunning(pause = FOLLOW_EVERY, report = {}) {
                 delay(FOLLOW_EVERY)
                 follow()
             }
@@ -165,15 +167,18 @@ class StreamsProductSalesReport(
     override suspend fun rebuild(): SalesSummary {
         moving.withLock {
             val number = generation().number + 1
-            val ends = withContext(Dispatchers.IO) { endOffsetsOf(salesTopic) }
+            val lasts = withContext(Dispatchers.IO) { lastRecordsOf(salesTopic) }
             val next = open(number, ready = false)
-            awaitCaughtUp(next, ends)
-            withContext(Dispatchers.IO) {
-                val _ = producer.send(ProducerRecord(reportTopicOf(number), ReportKeys.READY, number.toString().toByteArray())).get()
-            }
-            awaitReady(next)
-            withContext(Dispatchers.IO) {
-                val _ = producer.send(ProducerRecord(generationTopic, CURRENT, number.toString().toByteArray())).get()
+            // A generation left running would hold its state directory, which trying again needs
+            closingOnFailure(next) {
+                awaitCaughtUp(next, lasts)
+                withContext(Dispatchers.IO) {
+                    val _ = producer.send(ProducerRecord(reportTopicOf(number), ReportKeys.READY, number.toString().toByteArray())).get()
+                }
+                awaitReady(next)
+                withContext(Dispatchers.IO) {
+                    val _ = producer.send(ProducerRecord(generationTopic, CURRENT, number.toString().toByteArray())).get()
+                }
             }
             moveTo(next)
         }
@@ -225,26 +230,38 @@ class StreamsProductSalesReport(
             streams.start()
             Generation(number, streams, KafkaStreamsMetrics(streams, Tags.of(CLIENT_TAG, "sales-report")).also { it.bindTo(meters) })
         }
-        await("generation $number to run") {
-            when (generation.streams.state()) {
-                KafkaStreams.State.RUNNING -> true
-                KafkaStreams.State.ERROR, KafkaStreams.State.NOT_RUNNING ->
-                    throw IllegalStateException("The sales report's generation $number stopped")
-                else -> false
+        closingOnFailure(generation) {
+            await("generation $number to run") {
+                when (generation.streams.state()) {
+                    KafkaStreams.State.RUNNING -> true
+                    KafkaStreams.State.ERROR, KafkaStreams.State.NOT_RUNNING ->
+                        throw IllegalStateException("The sales report's generation $number stopped")
+                    else -> false
+                }
             }
-        }
-        if (ready) {
-            awaitReady(generation)
+            if (ready) {
+                awaitReady(generation)
+            }
         }
         return generation
     }
 
-    /** Waits until [generation]'s report has got as far through each partition of sales' log as [ends] */
-    private suspend fun awaitCaughtUp(generation: Generation, ends: Map<Int, Long>) =
+    /** Runs [block], and stops [generation] on this node if it throws */
+    private suspend fun closingOnFailure(generation: Generation, block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: Throwable) {
+            withContext(NonCancellable + Dispatchers.IO) { generation.close() }
+            throw e
+        }
+    }
+
+    /** Waits until [generation]'s report has counted the record at each of [lasts], by partition */
+    private suspend fun awaitCaughtUp(generation: Generation, lasts: Map<Int, Long>) =
         await("generation ${generation.number} to catch up") {
             val report = generation.report()
-            ends.all { (partition, end) ->
-                end == 0L || (report.get(ReportKeys.positionOf(partition))?.let { String(it).toLong() } ?: -1) >= end - 1
+            lasts.all { (partition, last) ->
+                (report.get(ReportKeys.positionOf(partition))?.let { String(it).toLong() } ?: -1) >= last
             }
         }
 
@@ -288,13 +305,56 @@ class StreamsProductSalesReport(
             }
         }
 
-    /** Each partition of [topic], with the offset after its last record */
-    private fun endOffsetsOf(topic: String): Map<Int, Long> {
-        val partitions = admin.describeTopics(listOf(topic)).allTopicNames().get().getValue(topic).partitions()
-            .map { TopicPartition(topic, it.partition()) }
-        return admin.listOffsets(partitions.associateWith { OffsetSpec.latest() }).all().get()
-            .mapKeys { (partition, _) -> partition.partition() }
-            .mapValues { (_, offsets) -> offsets.offset() }
+    /**
+     * Each partition of [topic] that holds a committed record, with the offset of its last one.
+     * Sales are written in transactions, and a partition's last offset is then the marker that
+     * commits one, which no reader sees, so the last record is found by reading back from the end.
+     */
+    private fun lastRecordsOf(topic: String): Map<Int, Long> =
+        KafkaConsumer(
+            mapOf(
+                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to config.bootstrapServers,
+                ConsumerConfig.ISOLATION_LEVEL_CONFIG to "read_committed",
+                ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG to false
+            ),
+            ByteArrayDeserializer(),
+            ByteArrayDeserializer()
+        ).use { consumer ->
+            consumer.partitionsFor(topic).mapNotNull { info ->
+                val partition = TopicPartition(topic, info.partition())
+                lastRecordIn(consumer, partition)?.let { last -> info.partition() to last }
+            }.toMap()
+        }
+
+    /**
+     * The offset of the last committed record in [partition], or null if it has none. It reads from
+     * a little before the end, and from twice as far back each time it finds nothing, since what
+     * follows the last record is usually just a marker.
+     */
+    private fun lastRecordIn(consumer: KafkaConsumer<ByteArray, ByteArray>, partition: TopicPartition): Long? {
+        consumer.assign(listOf(partition))
+        val start = consumer.beginningOffsets(listOf(partition)).getValue(partition)
+        consumer.seekToEnd(listOf(partition))
+        val end = consumer.position(partition)
+        val deadline = System.nanoTime() + waitLimit.inWholeNanoseconds
+        var span = LOOK_BACK
+        var from = end
+        while (from > start) {
+            from = maxOf(start, end - span)
+            consumer.seek(partition, from)
+            var last: Long? = null
+            while (consumer.position(partition) < end) {
+                if (System.nanoTime() > deadline) {
+                    throw IllegalStateException("Waited $waitLimit to read the end of $partition")
+                }
+                consumer.poll(POLL_WAIT).records(partition).lastOrNull()?.let { record -> last = record.offset() }
+            }
+            if (last != null) {
+                return last
+            }
+            span *= 2
+        }
+        return null
     }
 
     /**
@@ -362,5 +422,8 @@ class StreamsProductSalesReport(
         val REVENUE_REFRESH = 1.seconds
         val CLOSE_WAIT: JavaDuration = JavaDuration.ofSeconds(30)
         val POLL_WAIT: JavaDuration = JavaDuration.ofSeconds(5)
+
+        /** How far back from a partition's end to look for its last record at first */
+        const val LOOK_BACK = 16L
     }
 }
