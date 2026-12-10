@@ -10,7 +10,8 @@ import kotlin.time.Instant
  * @property key the key it was published under, such as a cart's ID
  * @property type what kind of record it is, such as "CartItemAdded"
  * @property level how a log treats it, such as "WARN" for a refusal
- * @property writtenAt when its log took it
+ * @property writtenAt when it was written, as its writer stamped it, which for an aggregate's event is when the
+ * command that saved it was sent
  * @property correlationId the work it was written for, or null if it doesn't say
  * @property actor who started that work, or null if it doesn't say
  * @property via the subscription or job that wrote it, or null if none did

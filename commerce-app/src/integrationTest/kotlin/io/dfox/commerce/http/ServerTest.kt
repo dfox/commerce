@@ -446,13 +446,13 @@ class ServerTest {
         }
 
         assertEquals(
-            listOf("$cartId:0", "$cartId:1", "$cartId:2", "$cartId:3"),
+            listOf("cart:$cartId:0", "cart:$cartId:1", "cart:$cartId:2", "cart:$cartId:3"),
             received.map { it.id }
         )
         assertEquals("CartCreated", received.first().eventType)
 
         val added = received.last()
-        assertEquals("$cartId:3", added.id)
+        assertEquals("cart:$cartId:3", added.id)
         assertEquals("CartItemAdded", added.eventType)
 
         // Sent with the work it was written for beside the event's own fields

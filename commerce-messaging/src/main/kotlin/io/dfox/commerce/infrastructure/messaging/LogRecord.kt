@@ -26,6 +26,14 @@ interface LogPosition {
     fun encoded(): String
 
     /**
+     * Writes the position as text that sorts in the order of its stream, for something that keeps
+     * records outside the log, such as a search index, to list them in that order.
+     *
+     * @return the position as text, which sorts after the text of any earlier position in its stream
+     */
+    fun ordered(): String
+
+    /**
      * Says whether this position has got as far as another in the same stream, such as a reader's
      * place having got as far as a record. Streams aren't in order with each other.
      *
@@ -50,8 +58,8 @@ interface LogPosition {
  * @property actor who the work it was published for was started by, or null if that work named no
  * one
  * @property via the [Via] it was published through, or null if no subscription or job published it
- * @property writtenAt when the log took it, or null if the log doesn't say, as only a test's log
- * doesn't
+ * @property writtenAt when it was written, as its writer stamped it, which for an aggregate's event
+ * is when the command that saved it was sent, or null if the record doesn't say
  */
 data class LogRecord<out E : Any>(
     val log: String,

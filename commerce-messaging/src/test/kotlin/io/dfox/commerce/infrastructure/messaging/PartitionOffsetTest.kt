@@ -17,6 +17,13 @@ class PartitionOffsetTest {
     }
 
     @Test
+    fun `a position's ordered text sorts as its partition and offset do as numbers`() {
+        val positions = listOf(PartitionOffset(2, 9), PartitionOffset(2, 10), PartitionOffset(2, Long.MAX_VALUE), PartitionOffset(10, 0))
+
+        assertEquals(positions.map { it.ordered() }, positions.map { it.ordered() }.sorted())
+    }
+
+    @Test
     fun `text that isn't a partition and an offset is a bug`() {
         val error = assertFailsWith<IllegalArgumentException> { PartitionOffset.parse("p7@42") }
 

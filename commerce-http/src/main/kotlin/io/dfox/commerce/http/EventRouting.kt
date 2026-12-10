@@ -47,7 +47,7 @@ fun Route.eventRoutes(eventFeed: DomainEventFeed) {
 // event field, so that a client gets every event without having to list their names.
 
 /** Names a cart's event's stream and place in it */
-private fun CartEvent.serverSentEventId() = "$id:$sequenceNumber"
+private fun CartEvent.serverSentEventId() = "cart:$id:$sequenceNumber"
 
 /** Names a product's stock event's stream and place in it */
 private fun InventoryEvent.serverSentEventId() = "inventory:$productId:$sequenceNumber"

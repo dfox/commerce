@@ -150,13 +150,14 @@ class IndexedRecords(
     private suspend fun rebuild(): Int {
         var written = 0
         for (log in logs) {
-            val batch = mutableListOf<RecordDocument>()
+            var batch = mutableListOf<RecordDocument>()
             log.readAll().collect { record ->
                 batch += documentOf(record)
                 if (batch.size == BATCH_SIZE) {
                     index.putAll(batch)
                     written += batch.size
-                    batch.clear()
+                    // A new list rather than clearing this one, which the index may still hold
+                    batch = mutableListOf()
                 }
             }
             index.putAll(batch)
@@ -191,13 +192,14 @@ class IndexedRecords(
             JsonMessages.recordJson(record.copy(event = Err(EventDecodeFailed("Couldn't be written: $e"))))
         }
         return RecordDocument(
-            id = "${record.log}/${record.position.encoded()}",
+            // Records written in the same millisecond are listed by their ID, so it sorts as the log does
+            id = "${record.log}/${record.position.ordered()}",
             log = record.log,
             key = record.key,
             type = written.type,
             level = written.level,
-            writtenAt = record.writtenAt
-                ?: throw IllegalStateException("${record.log} gave a record with no time, which only a test's log does"),
+            // One that doesn't say when it was written is kept at when it was found, so it can still be found
+            writtenAt = record.writtenAt ?: clock(),
             correlationId = record.correlationId?.toString(),
             actor = record.actor?.toString(),
             via = record.via?.toString(),

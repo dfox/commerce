@@ -57,10 +57,10 @@ The code reviews of 2026-12-10 found the bugs below, which are being fixed in th
 - [x] #140 A sign-in attempt's cookie doesn't say when it runs out
 - [x] #138 Another site can sign an admin out
 - [x] #139 A sign-in while the realm's keys can't be fetched says it expired
-- [ ] #131 Records written in the same millisecond can come back out of order
-- [ ] #133 The build clears each batch after handing it to the index
-- [ ] #132 A record's time is the command's, not when the log took it
-- [ ] #141 A cart event's SSE ID doesn't name its stream
+- [x] #131 Records written in the same millisecond can come back out of order
+- [x] #133 The build clears each batch after handing it to the index
+- [x] #132 A record's time is the command's, not when the log took it
+- [x] #141 A cart event's SSE ID doesn't name its stream
 - [ ] #128, #130 and #134, once #119 is decided
 
 ## Planned and proposed
@@ -438,30 +438,6 @@ Each log's loop waits `gatherFor`, a second, after every batch that wasn't empty
 
 **Direction.** Check the mark from time to time, or when a write finds the index missing, and build it then. `OpenSearchRecordIndex` would need to forget that it created the index.
 
-#### #131. Records written in the same millisecond can come back out of order
-
-**Open** · Back office
-
-A page of records is sorted by time and then by ID, and the ID is `log/partition@offset` as text, so `carts/0@10` comes before `carts/0@9`. Ties are common, since every record one command writes through the aggregates' topology has that command's time. So a correlation ID's records, which are listed oldest first, can show a cart's 100th event before its 99th.
-
-**Direction.** Sort on the partition and offset as numbers, as fields of their own, or pad them in the ID.
-
-#### #132. A record's time is the command's, not when the log took it
-
-**Open** · Messaging
-
-`KafkaEventLog` gives a `LogRecord` its Kafka record's timestamp as `writtenAt`, which `LogRecord`'s KDoc says is when the log took it. For what the aggregates' topology writes, that's the command's time, so a command that waited in its topic, such as during a rebalance, has its events shown earlier than records written in between. A record without a timestamp, which Kafka marks as -1, shows as 1969-12-31.
-
-**Direction.** Say in the KDoc what the time is, and read a missing timestamp as `null`.
-
-#### #133. The build clears each batch after handing it to the index
-
-**Open** · Back office
-
-`rebuild` passes its list to `RecordIndex.putAll` and then clears it, ready for the next batch. That's only right while every index has finished with the list when `putAll` returns. One that kept it, such as a test that captures the argument, would find it empty.
-
-**Direction.** Start a new list for each batch.
-
 #### #134. Every node builds the index of records at once
 
 **Open** · Back office, cluster
@@ -481,14 +457,6 @@ Each node checks the index's mark when it starts, so on a new index every node i
 **Direction.** Ports owned by sales, such as "what's available", with adapters in infrastructure, would close this, at the cost of a translation layer for every cross-context call.
 
 ### Frontend and API
-
-#### #141. A cart event's SSE ID doesn't name its stream
-
-**Open** · API
-
-Each event's SSE ID starts with its stream, such as `inventory:` or `checkout:`, so the IDs of different streams can't collide, except a cart event's, which is `$id:$sequenceNumber`. The frontend uses `lastEventId` as an event's ID, so a cart event is the one it can't tell by its prefix.
-
-**Direction.** Make it `cart:$id:$sequenceNumber`, and check what the frontend does with it.
 
 #### #106. A list that fails its first load stays failed until the page is reloaded
 

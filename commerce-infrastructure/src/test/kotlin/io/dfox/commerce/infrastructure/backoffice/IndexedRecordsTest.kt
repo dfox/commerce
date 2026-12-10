@@ -39,6 +39,7 @@ import kotlin.test.assertIs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -78,7 +79,7 @@ class IndexedRecordsTest {
     private fun documentOf(record: LogRecord<Any>): RecordDocument {
         val json = JsonMessages.recordJson(record)
         return RecordDocument(
-            id = "inventory/${record.position.encoded()}",
+            id = "inventory/${record.position.ordered()}",
             log = "inventory",
             key = record.key,
             type = json.type,
@@ -161,10 +162,13 @@ class IndexedRecordsTest {
     }
 
     @Test
-    fun `a record with no time is a bug`() = runBlocking {
+    fun `a record that doesn't say when it was written is kept at when it was found`() = runBlocking {
         val (log, _) = logOf(listOf(record(1).copy(writtenAt = null)))
+        val found = at + 1.minutes
 
-        val _ = assertFailsWith<IllegalStateException> { records(log).runOnce() }
+        val _ = IndexedRecords(logs = listOf(log), index, serviceLog, clock = { found }).runOnce()
+
+        assertEquals(found, written.single().single().writtenAt)
     }
 
     @Test
@@ -192,7 +196,7 @@ class IndexedRecordsTest {
         val (log, _) = logOf(listOf(record(1)), all = listOf(record(2)))
         coEvery { index.putAll(any()) } answers {
             val batch = firstArg<Collection<RecordDocument>>().toList()
-            if (batch.any { it.id == "inventory/0@1" }) {
+            if (batch.any { it.id == "inventory/${PartitionOffset(0, 1).ordered()}" }) {
                 throw IllegalStateException("OpenSearch is down")
             }
             written += batch
@@ -200,7 +204,7 @@ class IndexedRecordsTest {
 
         val job = records(log).launchIn(this)
         withTimeout(10.seconds) {
-            while (written.flatten().none { it.id == "inventory/0@2" } || serviceLog.events.isEmpty()) {
+            while (written.flatten().none { it.id == "inventory/${PartitionOffset(0, 2).ordered()}" } || serviceLog.events.isEmpty()) {
                 delay(10)
             }
         }

@@ -12,6 +12,9 @@ data class PartitionOffset(val partition: Int, val offset: Long) : LogPosition {
 
     override fun encoded(): String = "$partition@$offset"
 
+    /** The partition and offset with leading zeros to their longest, so that text sorts as numbers do */
+    override fun ordered(): String = "%010d@%019d".format(partition, offset)
+
     override fun reaches(other: LogPosition): Boolean =
         other is PartitionOffset && other.partition == partition && offset >= other.offset
 

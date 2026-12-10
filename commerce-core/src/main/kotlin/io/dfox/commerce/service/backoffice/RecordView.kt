@@ -14,7 +14,8 @@ import kotlin.uuid.Uuid
  * @property type what kind of record it is, such as "CartItemAdded"
  * @property level how a log treats it: "ERROR" for a failure, "WARN" for a refusal, and "INFO" for
  * anything else
- * @property writtenAt when its topic took it
+ * @property writtenAt when it was written, as its writer stamped it, which for an aggregate's event is when the
+ * command that saved it was sent
  * @property correlationId the work it was written for, or null if it doesn't say
  * @property actor who started that work, or null if it doesn't say
  * @property via the subscription or job that wrote it, or null if the actor's own request did

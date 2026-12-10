@@ -86,7 +86,7 @@ class EventRoutingTest {
 
         assertEquals(
             setOf(
-                "$cartId:0" to "CartCreated",
+                "cart:$cartId:0" to "CartCreated",
                 "product:$productId:0" to "ProductCreated",
                 "inventory:$productId:1" to "StockReceived",
                 "checkout:$checkoutId:1" to "CheckoutCompletionBegan",
